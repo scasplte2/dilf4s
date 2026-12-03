@@ -9,7 +9,7 @@ import { ArrayValue, MapValue, Preview, Value, type Value as V } from "@kd5ujc/d
 import { describe, expect, it } from "vitest";
 
 import { compared, sized } from "../src/gas.js";
-import { DEFAULT_GAS_LIMIT, evaluate, parse, parseValue, SCHEDULE_V1, type Outcome } from "../src/index.js";
+import { DEFAULT_GAS_LIMIT, evaluate, messageOf, parse, parseValue, SCHEDULE_V1, siteOf, toWire, type Outcome } from "../src/index.js";
 import { expectOk } from "./vectors.js";
 
 const S = SCHEDULE_V1;
@@ -356,9 +356,10 @@ describe("metering", { timeout: 120_000 }, () => {
     const third = expectOk(Value.number(10n ** 1000n + 1n, 3n), "a third");
     for (const p of ['{"cat": {"var": "xs"}}', '{"join": [{"var": "xs"}, ""]}']) {
       const o = evaluated(p, obj([["xs", arr([third])]]));
-      const rendered = JSON.stringify(o.result.ok ? null : o.result.error);
-      expect(rendered).not.toContain("0000000000");
-      expect(rendered).toContain("a rational of 3322/2 bits");
+      const e = o.result.ok ? expect.unreachable("no decimal form") : o.result.error;
+      expect(JSON.stringify(e)).not.toContain("0000000000");
+      expect(messageOf(e)).toContain("a rational of 3322/2 bits");
+      expect(toWire(e)).toStrictEqual({ kind: "Arithmetic", op: siteOf(e), reason: { kind: "NonTerminatingDecimal", numeratorBits: 3322, denominatorBits: 2 } });
     }
   });
 

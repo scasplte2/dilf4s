@@ -9,7 +9,7 @@ import { cbor, DomainTag, models, taggedHash, Value, valueCommitment } from "@kd
 import { zk } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, parse, parseValue, siteOf, type JlvmError, VERSION, LATEST_SCHEDULE } from "../src/index.js";
+import { Bindings, committedError, evaluate, parse, parseValue, VERSION, LATEST_SCHEDULE } from "../src/index.js";
 import { bytes, expectOk, hex, loadVectors } from "./vectors.js";
 
 type Call = models.zkJlvmVectors.ZkJlvmCall;
@@ -24,13 +24,6 @@ const concat = (parts: readonly Uint8Array[]): Uint8Array => {
   parts.reduce((at, p) => (out.set(p, at), at + p.length), 0);
   return out;
 };
-
-/** The error record of the vectors (`jlvm-vectors.cddl`): the kind, the site and the cause's family and kind. */
-function record(e: JlvmError): models.jlvmVectors.JlvmError {
-  const op = siteOf(e);
-  const cause = e.kind === "Crypto" && e.cause !== undefined ? { [e.cause.kind.charAt(0).toLowerCase() + e.cause.kind.slice(1)]: e.cause.error.kind } : undefined;
-  return { error: e.kind, ...(op === undefined ? {} : { op }), ...(cause === undefined ? {} : { cause }) } as models.jlvmVectors.JlvmError;
-}
 
 /** The UTF-8 byte order of two names. */
 function byUtf8(a: string, b: string): number {
@@ -54,7 +47,7 @@ function statement(call: Call): StatementHex {
     bindings: hex(tagged("dilf4s/zk/jlvm/bindings/v1", concat(each))),
     gasLimit: call.gasLimit,
     gasUsed: BigInt(o.gasUsed),
-    outcome: o.result.ok ? { result: hex(tagged("dilf4s/zk/jlvm/result/v1", commit(o.result.value))) } : record(o.result.error),
+    outcome: o.result.ok ? { result: hex(tagged("dilf4s/zk/jlvm/result/v1", commit(o.result.value))) } : committedError(o.result.error),
   };
 }
 

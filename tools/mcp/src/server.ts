@@ -27,6 +27,12 @@ export interface ServerOptions {
   readonly gasCap?: number;
 }
 
+/** Why no server was made: a gas cap that is not a whole number from 0 to `max` ({@link GAS_CAP_CEILING}). */
+export interface GasCapRange {
+  readonly kind: "GasCapRange";
+  readonly max: number;
+}
+
 /** A JLVM MCP server, ready to connect to one transport. */
 export interface JlvmServer {
   /** Its gas cap. */
@@ -45,9 +51,9 @@ export const toCallToolResult = (r: ToolResult): CallToolResult => ({
 });
 
 /** A server with these options; a gas cap that is not a whole number from 0 to {@link GAS_CAP_CEILING} is refused. */
-export function createServer(options: ServerOptions = {}): { readonly ok: true; readonly value: JlvmServer } | { readonly ok: false; readonly error: string } {
+export function createServer(options: ServerOptions = {}): { readonly ok: true; readonly value: JlvmServer } | { readonly ok: false; readonly error: GasCapRange } {
   const cap: unknown = options.gasCap ?? DEFAULT_GAS_CAP;
-  if (typeof cap !== "number" || !Number.isSafeInteger(cap) || cap < 0 || cap > GAS_CAP_CEILING) return { ok: false, error: `the gas cap must be a whole number from 0 to ${GAS_CAP_CEILING.toString()}` };
+  if (typeof cap !== "number" || !Number.isSafeInteger(cap) || cap < 0 || cap > GAS_CAP_CEILING) return { ok: false, error: { kind: "GasCapRange", max: GAS_CAP_CEILING } };
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- the low-level Server: see the module's header
   const server = new Server(SERVER_INFO, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS.map((t) => ({ ...t })) }));

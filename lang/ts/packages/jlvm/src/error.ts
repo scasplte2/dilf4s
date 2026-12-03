@@ -1,20 +1,19 @@
 /**
- * Every way a parse or an evaluation can fail (`JlvmError.scala`). The error's kinds and its site are generated from
- * `shared/schemas/jlvm-errors.cddl`; evaluation failures are reported with the gas they used.
- *
- * A failure is built only from a typed reason: a closed union mirroring the Scala reference's `MalformedReason`,
- * `TypeReason`, `ArgumentCount`, `ArithmeticReason`, `DomainReason` and `LimitReason`, carrying structured payloads and
- * the original typed cause. Its `message` is the reason's presentation, rendered here and nowhere else, so the wire
- * shape (`models.jlvmErrors.JlvmError`) stays the same while every native failure keeps its reason.
+ * Every way a parse or an evaluation can fail (`JlvmError.scala`), typed as `shared/schemas/jlvm-errors.cddl` types it:
+ * the kinds, sites, reasons, roles, counts and constructs are the generated ones, so a native failure's wire form
+ * ({@link toWire}) is the reference's for the same input. A native failure differs from its wire form only where
+ * TypeScript keeps more, each typed: a decoder's whole failure (its retained cause included), the refusal under a
+ * reason the wire names alone (a non-terminating decimal, a negative magnitude, an encoding past its bound), the gas
+ * limit as given, the gas an evaluation needed, and an evaluator's own fault. None is rendered into the error: a message
+ * is {@link messageOf}'s presentation, made here and nowhere else.
  */
-import { describeFailure, err, type CanonicalError, type cbor, type DecodeFailure, type Err, type HashErrorOf, type json, type models, type Preview, type RationalValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { describeFailure, err, refusalOf, type CanonicalError, type cbor, type DecodeFailure, type Err, type json, type models, type Preview, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { isResult, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
 import { opFromWire, type JlvmOp } from "./op.js";
 
-/** A parse or evaluation failure on the wire (generated): the presentation view every {@link JlvmError} satisfies. */
+/** A parse or evaluation failure on the wire (generated): what {@link toWire} gives for every {@link JlvmError}. */
 export type JlvmWireError = models.jlvmErrors.JlvmError;
-
 
 /** The kind of a {@link JlvmError} (generated). */
 export type JlvmErrorKind = models.jlvmErrors.JlvmErrorKind;
@@ -22,24 +21,33 @@ export type JlvmErrorKind = models.jlvmErrors.JlvmErrorKind;
 /** Where an operation-level error arose: an operation's own wire name, or `var` (generated). */
 export type JlvmSite = models.jlvmErrors.JlvmSite;
 
-/** A value's kind, as the data model names it. */
+/** A value's kind, as the data model names it (the wire's `value-kind`). */
 export type ValueKind = Value["kind"];
 
-/** The construct a value bound applies to: an operation, or an array or object literal (`JlvmError.Construct`). */
-export type Construct = JlvmOp | "array" | "object";
+/** What built a value a bound refused: an operation, or an array or object literal (generated). */
+export type Construct = models.jlvmErrors.JlvmConstruct;
 
-/** How many arguments a call takes (`JlvmError.ArgumentCount`). */
-export type ArgumentCount =
-  | { readonly kind: "Exactly"; readonly count: number }
-  | { readonly kind: "Between"; readonly min: number; readonly max: number }
-  | { readonly kind: "AtLeast"; readonly min: number };
+/** How many arguments a call takes (generated). */
+export type ArgumentCount = models.jlvmErrors.JlvmArgumentCount;
 
 export const exactly = (count: number): ArgumentCount => ({ kind: "Exactly", count });
 export const between = (min: number, max: number): ArgumentCount => ({ kind: "Between", min, max });
 export const atLeast = (min: number): ArgumentCount => ({ kind: "AtLeast", min });
 
-/** A name that reads like an operation but was removed, each with what to write instead (`JlvmError.RemovedOp`). */
-export type RemovedOp = "prove_dlog_verify" | "prove_dhtuple_verify" | "mpt_verify" | "mpt_prefix_verify" | "smt_verify" | "noop";
+/** A name that reads like an operation but was removed (generated). */
+export type RemovedOp = models.jlvmErrors.JlvmRemovedOp;
+
+/** A name heading an array that reads as a call (generated). */
+export type CallName = models.jlvmErrors.JlvmCallName;
+
+/** Why a `var` path does not parse (generated). */
+export type PathRefusal = models.jlvmErrors.JlvmPathRefusal;
+
+/** Which argument, or which part of one, a refusal is about (generated). */
+export type Role = models.jlvmErrors.JlvmRole;
+
+/** A tree head's role in a Merkle operation (generated). */
+export type TreeHead = models.jlvmErrors.JlvmTreeHead;
 
 /** A Crypto error's cause: the family that refused, and its typed refusal (generated). */
 export type JlvmCryptoCause = models.jlvmErrors.JlvmCryptoCause;
@@ -47,227 +55,198 @@ export type JlvmCryptoCause = models.jlvmErrors.JlvmCryptoCause;
 /** A cryptographic family, by its normative name. */
 export type CryptoFamily = JlvmCryptoCause["kind"];
 
-/** A tree head's role in a Merkle operation. */
-export type HeadRole = "head" | "oldHead" | "newHead";
-
-/** Which argument, or which part of one, a refusal is about (`JlvmError.Role`). */
-export type Role =
-  | "argument"
-  | "key"
-  | "keys"
-  | "mode"
-  | "entries"
-  | "prefix"
-  | "from"
-  | "until"
-  | "root"
-  | "leaf"
-  | "rfc6962Leaf"
-  | HeadRole
-  | "index"
-  | "siblings"
-  | "depth"
-  | "vkey"
-  | "publicValues"
-  | "proof"
-  | "pk"
-  | "alpha"
-  | "a"
-  | "b"
-  | "point"
-  | "scalar"
-  | { readonly kind: "Input"; readonly index: number }
-  | { readonly kind: "Sibling"; readonly index: number }
-  | { readonly kind: "Pair"; readonly index: number }
-  | { readonly kind: "PairG1"; readonly index: number }
-  | { readonly kind: "PairG2"; readonly index: number }
-  | { readonly kind: "HeadRoot"; readonly head: HeadRole };
-
-/** A facility a cryptographic operation builds once, at load (`CryptoReason.Unavailable`). */
-export type CryptoFacility = "Sp1Groth16Key" | "MerkleHashing" | "TrieHashing";
-
-/** Why a cryptographic operation refused its input (`JlvmError.CryptoReason`). */
-export type CryptoReason =
-  | { readonly kind: "Refused"; readonly cause: JlvmCryptoCause; readonly role: Role }
-  | { readonly kind: "InvalidInput"; readonly family: CryptoFamily; readonly cause: TypeMismatch }
-  | { readonly kind: "Unavailable"; readonly facility: "Sp1Groth16Key"; readonly cause: FamilyError<"Groth16"> | TypeMismatch }
-  | { readonly kind: "Unavailable"; readonly facility: "MerkleHashing" | "TrieHashing"; readonly cause: TypeMismatch }
-  | { readonly kind: "NoRecoveredKey" }
-  | { readonly kind: "ByteWidth"; readonly role: Role; readonly expected: number; readonly actual: number }
-  | { readonly kind: "PairCount"; readonly max: number; readonly actual: number }
-  | { readonly kind: "PairWidth"; readonly index: number; readonly actual: number }
-  | { readonly kind: "TreeSize"; readonly role: HeadRole }
-  | { readonly kind: "TreeHead"; readonly role: HeadRole }
-  | { readonly kind: "ResultEncoding"; readonly cause: CanonicalError };
-
-/** A name heading an array that reads as a call (`JlvmError.CallName`). */
-export type CallName = { readonly kind: "Operation"; readonly op: JlvmOp; readonly name: Preview } | { readonly kind: "Variable" } | { readonly kind: "Removed"; readonly op: RemovedOp };
-
-/** Why core has no number for a result (`RationalValue.number`'s refusal, which covers `IntValue.of`'s). */
-export type NumberCause = Extract<ReturnType<typeof RationalValue.number>, { readonly ok: false }>["error"];
-
 /** The typed refusal of family `F` (generated). */
 export type FamilyError<F extends CryptoFamily> = Extract<JlvmCryptoCause, { readonly kind: F }>["error"];
 
-/** A kind an operand was expected to have, as the operation names it. */
-export type ExpectedKind = "number" | "integer" | "string" | "string key" | "array" | "object" | "bytes" | "bytes or hex text" | "bytes or a string";
+/** The role of an operation's argument with no more particular one. */
+export const ARGUMENT: Role = Object.freeze({ kind: "Argument" });
 
-/** Why a program is not one of this language version (`JlvmError.MalformedReason`). */
-export type MalformedReason =
-  | { readonly kind: "EmptyProgram" }
-  | { readonly kind: "NotJson" }
-  | { readonly kind: "NotCanonicalJson"; readonly cause: CanonicalError }
-  | { readonly kind: "NotAValue"; readonly cause: CanonicalError }
-  | { readonly kind: "NotCanonicalProgram"; readonly cause: CanonicalError }
-  | { readonly kind: "Decode"; readonly cause: DecodeFailure }
-  | { readonly kind: "ProgramTag"; readonly cause: HashErrorOf<"InvalidDomainTag"> | TypeMismatch }
-  | { readonly kind: "UnpairedSurrogate"; readonly cause: CanonicalError }
-  | { readonly kind: "NoJsonText"; readonly cause: json.RenderError }
-  | { readonly kind: "NoJsonSurface"; readonly cause: json.RenderError }
-  | { readonly kind: "BytesWithoutHex"; readonly cause: CanonicalError }
-  | { readonly kind: "RenderTooLarge"; readonly max: number }
-  | { readonly kind: "HexTextSurface" }
-  | { readonly kind: "ObjectShape" }
-  | { readonly kind: "VarPathShape" }
-  | { readonly kind: "VarArguments" }
-  | { readonly kind: "UnquotedDefault" }
-  | { readonly kind: "NullDefault" }
-  | { readonly kind: "NullLiteral" }
-  | { readonly kind: "EmptyPathSegment"; readonly path: Preview }
-  | { readonly kind: "EmptyBindingName"; readonly path: Preview }
-  | { readonly kind: "SpreadUnsupported"; readonly op: JlvmOp }
-  | { readonly kind: "SpreadArgumentList"; readonly op: JlvmOp }
-  | { readonly kind: "SpreadKind"; readonly op: JlvmOp; readonly actual: ValueKind }
-  | { readonly kind: "BindingShadow"; readonly path: Preview; readonly name: Preview }
-  | { readonly kind: "ObjectKeys"; readonly cause: CanonicalError }
-  | { readonly kind: "FormArguments"; readonly op: JlvmOp; readonly expected: ArgumentCount; readonly actual: number }
-  | { readonly kind: "BindingName"; readonly name: Preview }
-  | { readonly kind: "BindingShape" }
-  | { readonly kind: "BindingsShape" }
-  | { readonly kind: "DuplicateBinding" }
-  | { readonly kind: "UnboundBinding"; readonly name: Preview }
-  | { readonly kind: "ArrayCall"; readonly call: CallName }
-  | { readonly kind: "RemovedOperation"; readonly op: RemovedOp }
-  | { readonly kind: "UnknownOperation"; readonly name: Preview }
-  | { readonly kind: "NotAnOperation"; readonly name: Preview };
+/** The kinds an operand may have, in the order the reference lists them at its site. */
+export type Expected = readonly [ValueKind, ...ValueKind[]];
 
-/** Why an operand has the wrong kind (`JlvmError.TypeReason`). */
-export type TypeReason =
-  | { readonly kind: "Expected"; readonly expected: ExpectedKind; readonly actual: ValueKind; readonly role: Role }
-  | { readonly kind: "Entry" }
-  | { readonly kind: "Ordering"; readonly left: ValueKind; readonly right: ValueKind }
-  | { readonly kind: "Length"; readonly actual: ValueKind }
-  | { readonly kind: "TextRendering"; readonly actual: ValueKind }
-  | { readonly kind: "Membership"; readonly needle: ValueKind; readonly haystack: ValueKind }
-  | { readonly kind: "ComputedPath"; readonly actual: ValueKind }
-  | { readonly kind: "PathSegment"; readonly actual: ValueKind }
-  | { readonly kind: "SpreadArgument"; readonly actual: ValueKind }
-  | { readonly kind: "KeyPath"; readonly actual: ValueKind };
+const kinds = (...ks: Expected): Expected => Object.freeze(ks);
 
-/** Why arithmetic has no result (`JlvmError.ArithmeticReason`). */
+/** The lists of kinds the operations expect, each in the reference's order. */
+export const KINDS = Object.freeze({
+  number: kinds("int", "rational"),
+  int: kinds("int"),
+  text: kinds("text"),
+  bytes: kinds("bytes"),
+  array: kinds("array"),
+  map: kinds("map"),
+  bytesOrText: kinds("bytes", "text"),
+  textOrArray: kinds("text", "array"),
+  textOrInt: kinds("text", "int"),
+});
+
+/** Why a program is not one of this language version: the wire's reasons, a decoder's failure kept whole. */
+export type MalformedReason = Exclude<models.jlvmErrors.JlvmMalformedReason, { readonly kind: "Decode" }> | { readonly kind: "Decode"; readonly cause: DecodeFailure };
+
+/** Why an operand has the wrong kind (generated). */
+export type TypeReason = models.jlvmErrors.JlvmTypeReason;
+
+/** Why arithmetic has no result: the wire's reasons, a non-terminating decimal with core's refusal kept. */
 export type ArithmeticReason =
-  | { readonly kind: "DivisionByZero" }
-  | { readonly kind: "ExponentRange"; readonly limit: number }
+  | Exclude<models.jlvmErrors.JlvmArithmeticReason, { readonly kind: "NonTerminatingDecimal" }>
   | { readonly kind: "NonTerminatingDecimal"; readonly numeratorBits: number; readonly denominatorBits: number; readonly cause: json.DecimalError };
 
-/** Why a value of the right kind is outside an operation's domain (`JlvmError.DomainReason`). */
-export type DomainReason =
-  | { readonly kind: "EmptySeparator" }
-  | { readonly kind: "InvalidHex" }
-  | { readonly kind: "NegativeInteger"; readonly cause: TypeMismatch }
-  | { readonly kind: "PathSegmentWidth" }
-  | { readonly kind: "IntegerWidth"; readonly max: number }
-  | { readonly kind: "IntegerDoesNotFit"; readonly width: number }
-  | { readonly kind: "ComputedPath"; readonly cause: JlvmError }
-  | { readonly kind: "MerkleProfile" }
-  | { readonly kind: "TrieModeShape" }
-  | { readonly kind: "TrieMode"; readonly cause: FamilyError<"Trie"> | TypeMismatch };
-
-/** Which resource bound a program or value passed (`JlvmError.LimitReason`). */
-export type LimitReason =
-  | { readonly kind: "CountBound"; readonly cause: CanonicalError }
-  | { readonly kind: "NumberBits"; readonly op: JlvmOp; readonly max: number }
-  | { readonly kind: "NumberValue"; readonly op: JlvmOp; readonly cause: NumberCause }
-  | { readonly kind: "ResultBits"; readonly op: JlvmOp; readonly max: number }
-  | { readonly kind: "ValueWeight"; readonly where: Construct; readonly max: bigint }
-  | { readonly kind: "UnpairedSurrogate"; readonly where: Construct; readonly cause: CanonicalError }
-  | { readonly kind: "NotBytes"; readonly where: Construct; readonly cause: CanonicalError }
-  | { readonly kind: "Canonical"; readonly where: Construct; readonly cause: CanonicalError }
-  | { readonly kind: "KeyBytes"; readonly op: JlvmOp; readonly max: number }
-  | { readonly kind: "KeyEncoding"; readonly op: JlvmOp; readonly max: number; readonly cause: cbor.EncodeError }
-  | { readonly kind: "SurfaceDepth"; readonly actual: number; readonly max: number }
-  | { readonly kind: "ProgramSize"; readonly max: number }
-  | { readonly kind: "ProgramDepth"; readonly max: number }
-  | { readonly kind: "CanonicalDepth"; readonly cause: Extract<CanonicalError, { readonly kind: "DepthExceeded" }> }
-  | { readonly kind: "CanonicalWeight"; readonly max: bigint }
-  | { readonly kind: "ProgramEncoding"; readonly cause: cbor.EncodeError }
-  | { readonly kind: "NegativeGas"; readonly requested: number }
-  | { readonly kind: "GasRange"; readonly requested: number; readonly max: number };
+/** Why a value of the right kind is outside an operation's domain: the wire's reasons, a negative magnitude's refusal kept. */
+export type DomainReason = Exclude<models.jlvmErrors.JlvmDomainReason, { readonly kind: "NegativeInteger" }> | { readonly kind: "NegativeInteger"; readonly cause: TypeMismatch };
 
 /**
- * A parse or evaluation failure, native: the wire shape of its kind (a {@link JlvmWireError}), with the typed reason
- * its message presents and the causes it retains (`JlvmError.scala`).
+ * An evaluator's own fault in a cryptographic operation, never an input's (the wire's `Unavailable`): a facility built
+ * once, at load, that is not there, or a package refusing an argument's JavaScript type, which every argument passed
+ * to it has.
+ */
+export type CryptoFault =
+  | { readonly kind: "Sp1Groth16Key"; readonly cause: FamilyError<"Groth16"> }
+  | { readonly kind: "MerkleHashing"; readonly cause: TypeMismatch }
+  | { readonly kind: "TrieHashing"; readonly cause: TypeMismatch }
+  | { readonly kind: "ArgumentType"; readonly family: CryptoFamily; readonly cause: TypeMismatch }
+  | { readonly kind: "KeyMode"; readonly cause: FamilyError<"Trie"> | TypeMismatch };
+
+/** A family's refusal of an argument: the reason a `Crypto` error holding the family's typed refusal has. */
+export type Refusal = Extract<models.jlvmErrors.JlvmCryptoReason, { readonly kind: "Refused" }>;
+
+/** Why a cryptographic operation refused its input: the wire's reasons, an evaluator's fault kept typed. */
+export type CryptoReason = Exclude<models.jlvmErrors.JlvmCryptoReason, { readonly kind: "Unavailable" }> | { readonly kind: "Unavailable"; readonly fault: CryptoFault };
+
+/**
+ * Which resource bound a program or value passed: the wire's reasons, with the gas limit as the caller gave it and the
+ * encoder's refusal under an encoding bound kept.
+ */
+export type LimitReason =
+  | Exclude<models.jlvmErrors.JlvmLimitReason, { readonly kind: "ValueEncoding" | "NegativeGas" | "GasRange" | "ProgramEncoding" }>
+  | { readonly kind: "ValueEncoding"; readonly op: JlvmOp; readonly max: number; readonly cause?: cbor.EncodeError }
+  | { readonly kind: "NegativeGas"; readonly requested: number }
+  | { readonly kind: "GasRange"; readonly requested: number; readonly max: number }
+  | { readonly kind: "ProgramEncoding"; readonly max: number; readonly cause: cbor.EncodeError };
+
+/**
+ * A parse or evaluation failure, native: its wire form's fields (`JlvmError.scala`), each reason with what TypeScript
+ * keeps beside it, and for `OutOfGas` the gas the evaluation needed, which is informative (jlvm.md section 3).
  */
 export type JlvmError =
-  | { readonly kind: "Malformed"; readonly reason: MalformedReason; readonly message: string }
-  | { readonly kind: "Type"; readonly op: JlvmSite; readonly reason: TypeReason; readonly message: string }
-  | { readonly kind: "Arity"; readonly op: JlvmSite; readonly expected: ArgumentCount; readonly actual: number; readonly message: string }
-  | { readonly kind: "Arithmetic"; readonly op: JlvmSite; readonly reason: ArithmeticReason; readonly message: string }
-  | { readonly kind: "Domain"; readonly op: JlvmSite; readonly reason: DomainReason; readonly message: string }
-  | { readonly kind: "Crypto"; readonly op: JlvmSite; readonly reason: Refusal; readonly message: string; readonly cause: JlvmCryptoCause }
-  | { readonly kind: "Crypto"; readonly op: JlvmSite; readonly reason: Exclude<CryptoReason, Refusal>; readonly message: string; readonly cause?: never }
-  | { readonly kind: "Limit"; readonly reason: LimitReason; readonly message: string }
+  | { readonly kind: "Malformed"; readonly reason: MalformedReason }
+  | { readonly kind: "Type"; readonly op: JlvmSite; readonly reason: TypeReason }
+  | { readonly kind: "Arity"; readonly op: JlvmSite; readonly expected: ArgumentCount; readonly actual: number }
+  | { readonly kind: "Arithmetic"; readonly op: JlvmSite; readonly reason: ArithmeticReason }
+  | { readonly kind: "Domain"; readonly op: JlvmSite; readonly reason: DomainReason }
+  | { readonly kind: "Crypto"; readonly op: JlvmSite; readonly reason: Refusal; readonly cause: JlvmCryptoCause }
+  | { readonly kind: "Crypto"; readonly op: JlvmSite; readonly reason: Exclude<CryptoReason, Refusal>; readonly cause?: never }
+  | { readonly kind: "Limit"; readonly reason: LimitReason }
   | { readonly kind: "OutOfGas"; readonly required: number; readonly available: number };
 
-export const malformed = (reason: MalformedReason): JlvmError => ({ kind: "Malformed", reason, message: malformedMessage(reason) });
-export const typeError = (op: JlvmSite, reason: TypeReason): JlvmError => ({ kind: "Type", op, reason, message: typeMessage(reason) });
-export const arity = (op: JlvmSite, expected: ArgumentCount, actual: number): JlvmError => ({
-  kind: "Arity",
-  op,
-  expected,
-  actual,
-  message: `takes ${countMessage(expected)} arguments, got ${actual.toString()}`,
-});
-export const arithmetic = (op: JlvmSite, reason: ArithmeticReason): JlvmError => ({ kind: "Arithmetic", op, reason, message: arithmeticMessage(reason) });
-export const domain = (op: JlvmSite, reason: DomainReason): JlvmError => ({ kind: "Domain", op, reason, message: domainMessage(reason) });
-export const limit = (reason: LimitReason): JlvmError => ({ kind: "Limit", reason, message: limitMessage(reason) });
+export const malformed = (reason: MalformedReason): JlvmError => ({ kind: "Malformed", reason });
+export const typeError = (op: JlvmSite, reason: TypeReason): JlvmError => ({ kind: "Type", op, reason });
+export const arity = (op: JlvmSite, expected: ArgumentCount, actual: number): JlvmError => ({ kind: "Arity", op, expected, actual });
+export const arithmetic = (op: JlvmSite, reason: ArithmeticReason): JlvmError => ({ kind: "Arithmetic", op, reason });
+export const domain = (op: JlvmSite, reason: DomainReason): JlvmError => ({ kind: "Domain", op, reason });
+export const limit = (reason: LimitReason): JlvmError => ({ kind: "Limit", reason });
 
-/** A family's refusal: the reason a `Crypto` error with a normative cause holds. */
-export type Refusal = Extract<CryptoReason, { readonly kind: "Refused" }>;
+/** A `Crypto` error the operation's own checks make: no normative cause. */
+export const cryptoError = (op: JlvmSite, reason: Exclude<CryptoReason, Refusal>): JlvmError => ({ kind: "Crypto", op, reason });
 
-/** A `Crypto` error; its normative `cause` is the refusing family's, present exactly when a family refused. */
-export const cryptoError = (op: JlvmSite, reason: CryptoReason): JlvmError =>
-  reason.kind === "Refused" ? { kind: "Crypto", op, reason, message: cryptoMessage(reason), cause: reason.cause } : { kind: "Crypto", op, reason, message: cryptoMessage(reason) };
+/** A `Crypto` error holding family `cause.kind`'s refusal of the argument `role`: its normative cause. */
+export const refusedError = (op: JlvmSite, cause: JlvmCryptoCause, role: Role = ARGUMENT): JlvmError => ({ kind: "Crypto", op, reason: { kind: "Refused", role }, cause });
 
-/** The wire view of `e` (`jlvm-errors.cddl`): its kind, site, message and normative cause, without the native reason. */
-export function toWire(e: JlvmError): JlvmWireError {
-  switch (e.kind) {
-    case "Malformed":
-    case "Limit":
-      return { kind: e.kind, message: e.message };
-    case "Type":
-    case "Arity":
-    case "Arithmetic":
-    case "Domain":
-      return { kind: e.kind, op: e.op, message: e.message };
-    case "Crypto":
-      return e.cause === undefined ? { kind: "Crypto", op: e.op, message: e.message } : { kind: "Crypto", op: e.op, message: e.message, cause: e.cause };
-    case "OutOfGas":
-      return { kind: "OutOfGas", required: e.required, available: e.available };
-  }
-}
+/** A type error for an operand that is none of the `expected` kinds. */
+export const expectedKind = (op: JlvmSite, expected: Expected, v: Value, role: Role = ARGUMENT): JlvmError => typeError(op, { kind: "Expected", expected, actual: v.kind, role });
 
-/** A type error for an operand that is not of the `expected` kind. */
-export const expectedKind = (op: JlvmSite, expected: ExpectedKind, v: Value, role: Role = "argument"): JlvmError => typeError(op, { kind: "Expected", expected, actual: v.kind, role });
+/** The construct of an operation's result. */
+export const operation = (op: JlvmOp): Construct => ({ kind: "Operation", op });
+
+/** A canonical refusal of `op`'s result: a depth bound, a duplicate key or a number past the data model's bounds. */
+export const canonicalLimit = (op: JlvmOp, cause: CanonicalError): JlvmError => limit({ kind: "Canonical", construct: operation(op), cause });
 
 /** A failed result holding `e`. */
 export const fail = (e: JlvmError): Err<JlvmError> => err(e);
 
+// ---- the wire form
+
+/** The wire view of `e` (`jlvm-errors.cddl`): its kind, site, typed reason and normative cause, nothing TypeScript keeps beside them. */
+export function toWire(e: JlvmError): JlvmWireError {
+  switch (e.kind) {
+    case "Malformed":
+      return { kind: "Malformed", reason: malformedWire(e.reason) };
+    case "Type":
+      return { kind: "Type", op: e.op, reason: e.reason };
+    case "Arity":
+      return { kind: "Arity", op: e.op, expected: e.expected, actual: e.actual };
+    case "Arithmetic":
+      return { kind: "Arithmetic", op: e.op, reason: arithmeticWire(e.reason) };
+    case "Domain":
+      return { kind: "Domain", op: e.op, reason: domainWire(e.reason) };
+    case "Crypto":
+      return e.cause === undefined ? { kind: "Crypto", op: e.op, reason: cryptoWire(e.reason) } : { kind: "Crypto", op: e.op, reason: e.reason, cause: e.cause };
+    case "Limit":
+      return { kind: "Limit", reason: limitWire(e.reason) };
+    case "OutOfGas":
+      return { kind: "OutOfGas", available: e.available };
+  }
+}
+
+function malformedWire(r: MalformedReason): models.jlvmErrors.JlvmMalformedReason {
+  if (r.kind !== "Decode") return r;
+  // core's wire form of a decoder's failure: its reason, the first steps of its path, and the path's length
+  const d = refusalOf(r.cause);
+  return d.kind === "Decode" ? d : { kind: "Canonical", cause: d.cause };
+}
+
+const arithmeticWire = (r: ArithmeticReason): models.jlvmErrors.JlvmArithmeticReason =>
+  r.kind === "NonTerminatingDecimal" ? { kind: "NonTerminatingDecimal", numeratorBits: r.numeratorBits, denominatorBits: r.denominatorBits } : r;
+
+const domainWire = (r: DomainReason): models.jlvmErrors.JlvmDomainReason => (r.kind === "NegativeInteger" ? { kind: "NegativeInteger" } : r);
+
+const cryptoWire = (r: CryptoReason): models.jlvmErrors.JlvmCryptoReason => (r.kind === "Unavailable" ? { kind: "Unavailable" } : r);
+
+/** The bit length of a positive gas limit: how the wire names one past the largest. */
+const bitLength = (n: number): number => BigInt(n).toString(2).length;
+
+function limitWire(r: LimitReason): models.jlvmErrors.JlvmLimitReason {
+  switch (r.kind) {
+    case "ValueEncoding":
+      return { kind: "ValueEncoding", op: r.op, max: r.max };
+    case "NegativeGas":
+      return { kind: "NegativeGas" };
+    case "GasRange":
+      return { kind: "GasRange", bits: bitLength(r.requested), max: r.max };
+    case "ProgramEncoding":
+      return { kind: "ProgramEncoding", max: r.max };
+    case "NumberBits":
+    case "ValueWeight":
+    case "Canonical":
+    case "SurfaceDepth":
+    case "ProgramSize":
+    case "ProgramDepth":
+    case "CanonicalDepth":
+    case "CanonicalWeight":
+      return r;
+  }
+}
+
 // ---- presentation: the only place a reason becomes text
 
-/** An error's message: its reason's presentation, or the gas it ran out of (`JlvmError.message`). */
+/** An error's message: its reason's presentation (`JlvmError.message`). */
 export function messageOf(e: JlvmError): string {
-  return e.kind === "OutOfGas" ? `out of gas: ${e.required.toString()} required, ${e.available.toString()} available` : e.message;
+  switch (e.kind) {
+    case "Malformed":
+      return malformedMessage(e.reason);
+    case "Type":
+      return typeMessage(e.reason);
+    case "Arity":
+      return `takes ${countMessage(e.expected)} arguments, got ${e.actual.toString()}`;
+    case "Arithmetic":
+      return arithmeticMessage(e.reason);
+    case "Domain":
+      return domainMessage(e.reason);
+    case "Crypto":
+      return e.cause === undefined ? cryptoMessage(e.reason) : `${roleMessage(e.reason.role)}: ${e.cause.kind} refused it (${e.cause.error.kind})`;
+    case "Limit":
+      return limitMessage(e.reason);
+    case "OutOfGas":
+      return `out of gas: ${e.required.toString()} required, ${e.available.toString()} available`;
+  }
 }
 
 /** A value kind as the language names it: numbers are one kind, text is a string and a map an object. */
@@ -278,35 +257,19 @@ export function kindLabel(k: ValueKind): string {
     case "bool":
       return "boolean";
     case "int":
+      return "an integer";
     case "rational":
-      return "number";
+      return "a rational";
     case "text":
-      return "string";
+      return "a string";
     case "bytes":
       return "bytes";
     case "array":
-      return "array";
+      return "an array";
     case "map":
-      return "object";
+      return "an object";
   }
 }
-
-const expectedLabel = (k: ExpectedKind): string => {
-  switch (k) {
-    case "number":
-    case "string":
-    case "string key":
-    case "object":
-      return `a ${k}`;
-    case "integer":
-    case "array":
-      return `an ${k}`;
-    case "bytes":
-    case "bytes or hex text":
-    case "bytes or a string":
-      return k;
-  }
-};
 
 /** What to write instead of a removed operation. */
 export function removedHint(op: RemovedOp): string {
@@ -325,7 +288,7 @@ export function removedHint(op: RemovedOp): string {
   }
 }
 
-export function countMessage(c: ArgumentCount): string {
+function countMessage(c: ArgumentCount): string {
   switch (c.kind) {
     case "Exactly":
       return c.count.toString();
@@ -337,9 +300,6 @@ export function countMessage(c: ArgumentCount): string {
 }
 
 const preview = (p: Preview): string => p.toString();
-
-/** A rendering's refusal by its kind: a canonical refusal's own kind, or `TooLarge`. */
-const renderKind = (e: json.RenderError): string => (e.kind === "Canonical" ? e.cause.kind : e.kind);
 
 /** A call name as written: an operation's own spelling (a short name, never truncated), `var`, or the removed name. */
 function spelling(c: CallName): string {
@@ -353,36 +313,29 @@ function spelling(c: CallName): string {
   }
 }
 
-const MODE_MESSAGE = "the trie refuses the mode";
-
-export function malformedMessage(r: MalformedReason): string {
+function pathMessage(r: PathRefusal): string {
   switch (r.kind) {
-    case "EmptyProgram":
-      return "an empty program";
-    case "NotJson":
-      return "not JSON";
-    case "NotCanonicalJson":
-      return `not canonical JSON: ${r.cause.kind}`;
-    case "NotAValue":
-      return `not a value: ${r.cause.kind}`;
-    case "NotCanonicalProgram":
-      return `not a canonical program: ${r.cause.kind}`;
+    case "EmptyPathSegment":
+      return `empty segment in var path ${preview(r.path)}`;
+    case "EmptyBindingName":
+      return `empty binding name in ${preview(r.path)}`;
+  }
+}
+
+function malformedMessage(r: MalformedReason): string {
+  switch (r.kind) {
+    case "Canonical":
+      return `not canonical JSON or CBOR: ${r.cause.kind}`;
+    case "Render":
+      return r.cause.kind === "TooLarge" ? `the value is too large to render (over ${r.cause.limit.toString()} bytes)` : `no JSON surface form: ${r.cause.cause.kind}`;
     case "Decode":
       return `not a canonical program: ${describeFailure(r.cause)}`;
-    case "ProgramTag":
-      return `the program tag is not a domain tag: ${r.cause.kind}`;
-    case "UnpairedSurrogate":
-      return `text with an unpaired surrogate: ${r.cause.kind}`;
-    case "NoJsonText":
-      return `no JSON text: ${renderKind(r.cause)}`;
-    case "NoJsonSurface":
-      return `no JSON surface form: ${renderKind(r.cause)}`;
-    case "BytesWithoutHex":
-      return `bytes with no hex form: ${r.cause.kind}`;
-    case "RenderTooLarge":
-      return `the value is too large to render (over ${r.max.toString()} bytes)`;
+    case "NotJson":
+      return "not JSON";
     case "HexTextSurface":
       return "a value with 0x-hex text has no JSON surface form";
+    case "MissingSubexpression":
+      return "a node without its sub-expression";
     case "ObjectShape":
       return 'object takes an object: {"object": {key: expression, ...}}';
     case "VarPathShape":
@@ -391,23 +344,21 @@ export function malformedMessage(r: MalformedReason): string {
       return "var takes a path, or [path, default]";
     case "UnquotedDefault":
       return 'a var default is a literal value: quote an object or array default with {"literal": ...}';
+    case "VarPath":
+      return pathMessage(r.refusal);
+    case "UnspellablePath":
+      return `the var path ${preview(r.path)} has no text form: use the exact-segment form`;
     case "NullDefault":
       return "a var default is never null: the canonical form cannot tell it from no default";
-    case "NullLiteral":
-      return "the null literal is written as {}, never as a literal of null";
-    case "EmptyPathSegment":
-      return `empty segment in var path ${preview(r.path)}`;
-    case "EmptyBindingName":
-      return `empty binding name in ${preview(r.path)}`;
     case "SpreadUnsupported":
       return `${r.op} does not spread its argument`;
     case "SpreadArgumentList":
       return `a spread ${r.op} takes one expression, not an argument list`;
     case "SpreadKind":
-      return `a spread ${r.op} takes an array, and its argument is always of kind ${kindLabel(r.actual)}`;
+      return `a spread ${r.op} takes an array, and its argument is always ${kindLabel(r.actual)}`;
     case "BindingShadow":
       return `${preview(r.path)} starts with ${preview(r.name)}, which let binds: read the binding with a leading '$', the data as {"var": [[name, ...]]}, or a callback element's field as "$current." and the name`;
-    case "ObjectKeys":
+    case "ObjectKey":
       return `an object literal's keys are distinct text: ${r.cause.kind}`;
     case "FormArguments":
       return `${r.op} takes ${countMessage(r.expected)} arguments, got ${r.actual.toString()}`;
@@ -421,6 +372,8 @@ export function malformedMessage(r: MalformedReason): string {
       return "let binds a name twice";
     case "UnboundBinding":
       return `the binding ${preview(r.name)} is not bound`;
+    case "UnsupportedOperation":
+      return `${r.op} has no ${r.form} form`;
     case "ArrayCall": {
       const name = spelling(r.call);
       const call = r.call.kind === "Removed" ? `"${name}" is not an operation: ${removedHint(r.call.op)}` : `write the call as {"${name}": [...]}`;
@@ -430,50 +383,104 @@ export function malformedMessage(r: MalformedReason): string {
       return `"${r.op}" is not an operation: ${removedHint(r.op)}`;
     case "UnknownOperation":
       return `unknown operation ${preview(r.name)}: write single-key data as {"object": {...}} or {"literal": {...}}`;
-    case "NotAnOperation":
-      return `${preview(r.name)} is not an operation of this language version`;
   }
 }
 
-export function roleMessage(r: Role): string {
-  if (typeof r === "object") {
-    switch (r.kind) {
-      case "Input":
-        return `input[${r.index.toString()}]`;
-      case "Sibling":
-        return `sibling[${r.index.toString()}]`;
-      case "Pair":
-        return `pair[${r.index.toString()}]`;
-      case "PairG1":
-        return `pair[${r.index.toString()}].g1`;
-      case "PairG2":
-        return `pair[${r.index.toString()}].g2`;
-      case "HeadRoot":
-        return `${r.head}.root`;
-    }
-  }
-  return r === "rfc6962Leaf" ? "an rfc6962 leaf" : r;
-}
-
-const facilityMessage = (f: CryptoFacility): string => {
-  switch (f) {
-    case "Sp1Groth16Key":
-      return "SP1's Groth16 verifying key";
-    case "MerkleHashing":
-      return "SHA-256 Merkle hashing";
-    case "TrieHashing":
-      return "SHA-256 trie hashing";
-  }
-};
-
-export function cryptoMessage(r: CryptoReason): string {
+/** Which argument a refusal is about, as text. */
+function roleMessage(r: Role): string {
   switch (r.kind) {
-    case "Refused":
-      return `${roleMessage(r.role)}: ${r.cause.kind} refused it (${r.cause.error.kind})`;
-    case "InvalidInput":
-      return `${r.family} refused an argument's JavaScript type (${r.cause.kind})`;
+    case "Input":
+      return `input[${r.index.toString()}]`;
+    case "Sibling":
+      return `sibling[${r.index.toString()}]`;
+    case "Pair":
+      return `pair[${r.index.toString()}]`;
+    case "PairG1":
+      return `pair[${r.index.toString()}].g1`;
+    case "PairG2":
+      return `pair[${r.index.toString()}].g2`;
+    case "Head":
+      return r.head;
+    case "HeadRoot":
+      return `${r.head}.root`;
+    case "Argument":
+      return "an argument";
+    case "Key":
+      return "key";
+    case "Keys":
+      return "keys";
+    case "Mode":
+      return "mode";
+    case "Entries":
+      return "entries";
+    case "Prefix":
+      return "prefix";
+    case "From":
+      return "from";
+    case "Until":
+      return "until";
+    case "Root":
+      return "root";
+    case "Leaf":
+      return "leaf";
+    case "Rfc6962Leaf":
+      return "an rfc6962 leaf";
+    case "Index":
+      return "index";
+    case "Siblings":
+      return "siblings";
+    case "Depth":
+      return "depth";
+    case "Vkey":
+      return "vkey";
+    case "PublicValues":
+      return "publicValues";
+    case "Proof":
+      return "proof";
+    case "PublicKey":
+      return "pk";
+    case "Alpha":
+      return "alpha";
+    case "A":
+      return "a";
+    case "B":
+      return "b";
+    case "Point":
+      return "point";
+    case "Scalar":
+      return "scalar";
+    case "Sum":
+      return "a + b";
+    case "Pairing":
+      return "a pair";
+    case "Path":
+      return "a computed path";
+    case "Segment":
+      return "a path segment";
+    case "Spread":
+      return "a spread argument";
+  }
+}
+
+function faultMessage(f: CryptoFault): string {
+  switch (f.kind) {
+    case "Sp1Groth16Key":
+      return `SP1's Groth16 verifying key is unavailable: ${f.cause.kind}`;
+    case "MerkleHashing":
+      return `SHA-256 Merkle hashing is unavailable: ${f.cause.kind}`;
+    case "TrieHashing":
+      return `SHA-256 trie hashing is unavailable: ${f.cause.kind}`;
+    case "ArgumentType":
+      return `${f.family} refused an argument's JavaScript type (${f.cause.kind})`;
+    case "KeyMode":
+      return `the trie refused a key mode's construction (${f.cause.kind})`;
+  }
+}
+
+function cryptoMessage(r: Exclude<CryptoReason, Refusal>): string {
+  switch (r.kind) {
     case "Unavailable":
-      return `${facilityMessage(r.facility)} is unavailable: ${r.cause.kind}`;
+      return faultMessage(r.fault);
     case "NoRecoveredKey":
       return "the signature recovers no key (r or s out of range, high s, or r not an x-coordinate)";
     case "ByteWidth":
@@ -483,18 +490,18 @@ export function cryptoMessage(r: CryptoReason): string {
     case "PairWidth":
       return `pair[${r.index.toString()}]: expected [g1, g2], got ${r.actual.toString()} elements`;
     case "TreeSize":
-      return `${r.role}.size is a tree size`;
+      return `${r.head}.size is a tree size`;
     case "TreeHead":
-      return `${r.role} is a tree head {root, size}`;
-    case "ResultEncoding":
-      return `the result does not encode: ${r.cause.kind}`;
+      return `${r.head} is a tree head {root, size}`;
   }
 }
 
-export function typeMessage(r: TypeReason): string {
+function typeMessage(r: TypeReason): string {
   switch (r.kind) {
-    case "Expected":
-      return `${r.role === "argument" ? "" : `${roleMessage(r.role)}: `}expected ${expectedLabel(r.expected)}, got ${kindLabel(r.actual)}`;
+    case "Expected": {
+      const where = r.role.kind === "Argument" ? "" : `${roleMessage(r.role)}: `;
+      return `${where}expected ${r.expected.map(kindLabel).join(" or ")}, got ${kindLabel(r.actual)}`;
+    }
     case "Entry":
       return "an entry is [key, value], with a value";
     case "Ordering":
@@ -505,18 +512,12 @@ export function typeMessage(r: TypeReason): string {
       return `cannot render ${kindLabel(r.actual)} as text`;
     case "Membership":
       return `cannot look for ${kindLabel(r.needle)} in ${kindLabel(r.haystack)}`;
-    case "ComputedPath":
-      return `a computed path is text or an array of segments, got ${kindLabel(r.actual)}`;
-    case "PathSegment":
-      return `a path segment is text or an integer, got ${kindLabel(r.actual)}`;
-    case "SpreadArgument":
-      return `a spread argument is an array, got ${kindLabel(r.actual)}`;
-    case "KeyPath":
-      return `a key is a string path, got ${kindLabel(r.actual)}`;
+    case "ResultText":
+      return `the result is not well-formed text: ${r.cause.kind}`;
   }
 }
 
-export function arithmeticMessage(r: ArithmeticReason): string {
+function arithmeticMessage(r: ArithmeticReason): string {
   switch (r.kind) {
     case "DivisionByZero":
       return "division by zero";
@@ -527,7 +528,7 @@ export function arithmeticMessage(r: ArithmeticReason): string {
   }
 }
 
-export function domainMessage(r: DomainReason): string {
+function domainMessage(r: DomainReason): string {
   switch (r.kind) {
     case "EmptySeparator":
       return "the separator must not be empty";
@@ -542,38 +543,37 @@ export function domainMessage(r: DomainReason): string {
     case "IntegerDoesNotFit":
       return `the integer does not fit in ${r.width.toString()} bytes`;
     case "ComputedPath":
-      return messageOf(r.cause);
+      return pathMessage(r.refusal);
     case "MerkleProfile":
       return 'the only optional profile is "rfc6962"';
     case "TrieModeShape":
       return 'a mode is {"fixed": n} or {"variable": max}';
     case "TrieMode":
-      return `${MODE_MESSAGE}: ${r.cause.kind}`;
+      return `the trie refuses the mode: ${r.reason.kind}`;
   }
 }
 
-export function limitMessage(r: LimitReason): string {
+function constructMessage(c: Construct): string {
+  switch (c.kind) {
+    case "Operation":
+      return c.op;
+    case "ArrayLiteral":
+      return "array";
+    case "ObjectLiteral":
+      return "object";
+  }
+}
+
+function limitMessage(r: LimitReason): string {
   switch (r.kind) {
-    case "CountBound":
-      return "a count past the integer bound";
     case "NumberBits":
       return `${r.op}: a number exceeds ${r.max.toString()} bits`;
-    case "NumberValue":
-      return `${r.op}: no number: ${r.cause.kind}`;
-    case "ResultBits":
-      return `${r.op}: the result would exceed ${r.max.toString()} bits`;
     case "ValueWeight":
-      return `${r.where}: the result exceeds weight ${r.max.toString()}`;
-    case "UnpairedSurrogate":
-      return `${r.where}: text with an unpaired surrogate`;
-    case "NotBytes":
-      return `${r.where}: not bytes`;
+      return `${constructMessage(r.construct)}: the result exceeds weight ${r.max.toString()}`;
     case "Canonical":
-      return r.cause.kind === "DepthExceeded" ? `${r.where}: nests deeper than ${r.cause.limit.toString()}` : `${r.where}: ${r.cause.kind}`;
-    case "KeyBytes":
-      return `${r.op}: a byte string past ${r.max.toString()} bytes`;
-    case "KeyEncoding":
-      return `${r.op}: the encoding exceeds ${r.max.toString()} bytes (${r.cause.kind})`;
+      return r.cause.kind === "DepthExceeded" ? `${constructMessage(r.construct)}: nests deeper than ${r.cause.limit.toString()}` : `${constructMessage(r.construct)}: ${r.cause.kind}`;
+    case "ValueEncoding":
+      return `${r.op}: a value's encoding is over ${r.max.toString()} bytes`;
     case "SurfaceDepth":
       return `the program's JSON surface nests ${r.actual.toString()} deep, deeper than ${r.max.toString()}`;
     case "ProgramSize":
@@ -581,15 +581,59 @@ export function limitMessage(r: LimitReason): string {
     case "ProgramDepth":
       return `the program nests deeper than ${r.max.toString()}`;
     case "CanonicalDepth":
-      return `the program nests deeper than its canonical form allows (${r.cause.limit.toString()} levels)`;
+      return `the program nests deeper than its canonical form allows (${r.max.toString()} levels)`;
     case "CanonicalWeight":
       return `the form weighs more than any program's, ${r.max.toString()}`;
     case "ProgramEncoding":
-      return `the program's encoding is over the encoding ceiling: ${r.cause.kind}`;
+      return `the program's encoding is over ${r.max.toString()} bytes (${r.cause.kind})`;
     case "NegativeGas":
       return "a gas limit is negative";
     case "GasRange":
-      return `a gas limit of ${BigInt(r.requested).toString(2).length.toString()} bits is over 2^53 - 1`;
+      return `a gas limit of ${bitLength(r.requested).toString()} bits is over 2^53 - 1`;
+  }
+}
+
+// ---- the committed form (docs/specs/zk-jlvm.md section 2)
+
+/** What a zk-JLVM statement commits to of `e` (`zk-jlvm.cddl` `zk-jlvm-error`): its kind, its site, and its cause's family and kind. */
+export function committedError(e: JlvmError): models.zkJlvm.ZkJlvmError {
+  switch (e.kind) {
+    case "Malformed":
+    case "Limit":
+    case "OutOfGas":
+      return { error: e.kind };
+    case "Type":
+    case "Arity":
+    case "Arithmetic":
+    case "Domain":
+      return { error: e.kind, op: e.op };
+    case "Crypto":
+      return e.cause === undefined ? { error: e.kind, op: e.op } : { error: e.kind, op: e.op, cause: committedCause(e.cause) };
+  }
+}
+
+function committedCause(c: JlvmCryptoCause): models.zkJlvm.ZkJlvmCause {
+  switch (c.kind) {
+    case "Signing":
+      return { signing: c.error.kind };
+    case "Sigma":
+      return { sigma: c.error.kind };
+    case "Zk":
+      return { zk: c.error.kind };
+    case "Groth16":
+      return { groth16: c.error.kind };
+    case "Vrf":
+      return { vrf: c.error.kind };
+    case "Hash":
+      return { hash: c.error.kind };
+    case "Merkle":
+      return { merkle: c.error.kind };
+    case "Trie":
+      return { trie: c.error.kind };
+    case "Poseidon":
+      return { poseidon: c.error.kind };
+    case "PoseidonMerkle":
+      return { poseidonMerkle: c.error.kind };
   }
 }
 
@@ -604,7 +648,7 @@ export const NOT_A_JLVM_ERROR: unique symbol = Symbol("not a JLVM error");
  * object, a revoked Proxy, one revoked while it is read, an unknown kind, or an `op` that is no site) is
  * {@link NOT_A_JLVM_ERROR}. An exception the caller's own code raises (a getter, a trap) propagates.
  */
-export function siteOf(e: JlvmWireError): JlvmSite | undefined | typeof NOT_A_JLVM_ERROR {
+export function siteOf(e: JlvmWireError | JlvmError): JlvmSite | undefined | typeof NOT_A_JLVM_ERROR {
   const given: unknown = e;
   if (!isResult(given)) return NOT_A_JLVM_ERROR;
   const kind: unknown = readGuarded(given, "kind");

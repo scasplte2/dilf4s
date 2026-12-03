@@ -20,7 +20,7 @@ import { argumentType, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/i
 
 import { decodeProgram, fromCanonicalValue, isProgram, Program } from "./ast.js";
 import { Bindings, isBindings } from "./bindings.js";
-import { limit as limitError, messageOf, siteOf, toWire } from "./error.js";
+import { committedError, limit as limitError, messageOf, siteOf, toWire } from "./error.js";
 import { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed } from "./op.js";
 import type { JlvmError } from "./error.js";
 import { DEFAULT_GAS_LIMIT, LATEST_SCHEDULE, MAX_GAS_LIMIT, SCHEDULE_V1, type GasSchedule } from "./gas.js";
@@ -37,13 +37,12 @@ export type {
   ArithmeticReason,
   CallName,
   Construct,
-  CryptoFacility,
   CryptoFamily,
+  CryptoFault,
   CryptoReason,
   DomainReason,
-  ExpectedKind,
+  Expected,
   FamilyError,
-  HeadRole,
   JlvmCryptoCause,
   JlvmError,
   JlvmErrorKind,
@@ -51,14 +50,15 @@ export type {
   JlvmWireError,
   LimitReason,
   MalformedReason,
-  NumberCause,
+  PathRefusal,
   Refusal,
   RemovedOp,
   Role,
+  TreeHead,
   TypeReason,
   ValueKind,
 } from "./error.js";
-export { messageOf, NOT_A_JLVM_ERROR, siteOf, toWire } from "./error.js";
+export { committedError, messageOf, NOT_A_JLVM_ERROR, siteOf, toWire } from "./error.js";
 export { DEFAULT_GAS_LIMIT, GCD_LIMBS, LATEST_SCHEDULE, MAX_GAS_LIMIT, RENDER_LIMBS, SCHEDULE_V1, type GasSchedule, type Merging, type OpCost, type Rate, type Search, type SizeUnit } from "./gas.js";
 export { dataCharge, exponentCharge, IO_CHARGES_V2, programCharge, rationalCharge, resultCharge, type IoCharges } from "./io-charges.js";
 export { MAX_WARNINGS, type Warning } from "./machine.js";
@@ -217,7 +217,7 @@ export function evaluate(program: Program | Compiled, data: Value, options: Eval
 // evaluation reads, or hang state on the package. An explicit stack; the exports form a small tree of the package's
 // own objects, and a core value they hold is frozen already
 // every export that is an object or a function, listed here (a test checks that none is missed)
-const freezing: unknown[] = [parse, parseValue, render, fromCanonical, decode, compile, evaluate, Compiled, Bindings, isBindings, Program, siteOf, messageOf, toWire, SCHEDULE_V1, IO_CHARGES_V2, programCharge, dataCharge, rationalCharge, exponentCharge, resultCharge, ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed];
+const freezing: unknown[] = [parse, parseValue, render, fromCanonical, decode, compile, evaluate, Compiled, Bindings, isBindings, Program, siteOf, messageOf, toWire, committedError, SCHEDULE_V1, IO_CHARGES_V2, programCharge, dataCharge, rationalCharge, exponentCharge, resultCharge, ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed];
 const frozenAlready = new WeakSet();
 for (let x = freezing.pop(); x !== undefined; x = freezing.pop()) {
   if (typeof x !== "object" && typeof x !== "function") continue;

@@ -20,7 +20,9 @@ its canonical form as hex, and the canonical form's weight and depth, or the ref
 ```
 
 gives `{"ok": true, "id": "…", "canonical": "a2…", "weight": 33, "depth": 4}`. Text that is not JSON gives
-`{"ok": false, "refusal": {"kind": "Malformed", "message": "…", "where": {"argument": "program", "offset": 10}}}`.
+`{"ok": false, "refusal": {"kind": "Malformed", "message": "…", "where": {"argument": "program", "offset": 10},
+"reason": {"kind": "Malformed", "reason": {"kind": "Canonical", "cause": {"kind": "JsonSyntax", …}}}}}`: a JLVM
+refusal's `reason` is the JLVM's typed error, its wire form (`shared/schemas/jlvm-errors.cddl`, `jlvm-error`).
 
 ### `jlvm_evaluate`
 
@@ -33,7 +35,11 @@ Runs a program on data, with host bindings (read as `{"var": "$name"}`) and a ga
 gives:
 
 - the outcome, as the conformance vectors record it: `{"value": {"cbor": "14", "json": "20", "weight": 1}}`, or
-  `{"error": {"error": "Type", "op": "abs", "message": "…"}}`, with a `Crypto` error's `cause` as `{family: kind}`.
+  `{"error": {"error": "Type", "op": "abs", "reason": {"kind": "Type", "op": "abs", "reason": {…}}, "message": "…"}}`,
+  with a `Crypto` error's `cause` as `{family: kind}`. The `reason` is the error's wire form
+  (`shared/schemas/jlvm-errors.cddl`, `jlvm-error`): its typed reason, and a `Crypto` error's whole normative cause.
+  The `message` is presentation only. A reason whose wire form does not encode, or renders past the output bound, is
+  left out and said to be: `"omitted": {"reason": "NotEncodable"}` or `"TooLarge"`.
   A value with no surface JSON (it holds `0x`-hex text, or a non-terminating rational) says so in `omitted`, and so
   does one past the output bound;
 - `gasUsed`, `gasLimit` and the `warnings`;
@@ -93,7 +99,7 @@ A host embedding the server calls `createServer({ gasCap })` and connects it to 
 - **Pure.** No tool reads a file, the network, a clock or the environment (a source scan checks it); the same
   arguments give the same result.
 - **Refusals are results.** Every refusal is a structured result, `{"ok": false, "refusal": {"kind", "message",
-  "where"}}`, matching the tool's output schema. Only the caller's misuse of the protocol (`InvalidArguments`: a field
+  "where"}}`, with a JLVM refusal's typed `reason`, matching the tool's output schema. Only the caller's misuse of the protocol (`InvalidArguments`: a field
   missing, of the wrong type, or unknown; `UnknownTool`) sets MCP's `isError`. Nothing throws.
 
 ## Tests

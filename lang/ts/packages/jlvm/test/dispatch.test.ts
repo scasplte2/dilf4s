@@ -165,9 +165,9 @@ describe("the published schedule", () => {
 
 describe("siteOf", () => {
   it("names an error's site, and refuses what is not a JLVM error, guarded, never thrown on", () => {
-    expect(siteOf({ kind: "Type", op: "+", message: "" })).toBe("+");
-    expect(siteOf({ kind: "Domain", op: "var", message: "" })).toBe("var");
-    expect(siteOf({ kind: "Limit", message: "" })).toBeUndefined();
+    expect(siteOf({ kind: "Type", op: "+", reason: { kind: "Entry" } })).toBe("+");
+    expect(siteOf({ kind: "Domain", op: "var", reason: { kind: "EmptySeparator" } })).toBe("var");
+    expect(siteOf({ kind: "Limit", reason: { kind: "NegativeGas" } })).toBeUndefined();
     const revoked = Proxy.revocable({ kind: "Type", op: "+" }, {});
     revoked.revoke();
     const selfRevoking = Proxy.revocable(

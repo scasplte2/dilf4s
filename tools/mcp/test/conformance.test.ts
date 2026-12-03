@@ -3,17 +3,21 @@
  * in memory, each giving the
  * vector's value (canonical CBOR, and its surface JSON exactly when the vector records one) or error (kind, `op`,
  * cause), its gas and its warnings. A text that does not parse is a refusal, which the vectors record as that error
- * with no gas. Every proved call of `shared/vectors/zk_jlvm_v1.json` gives the file's statement, whose canonical CBOR is
- * the proof's public values.
+ * with no gas. Each error, and each refusal of a text, holds as its typed reason exactly the wire form
+ * (`jlvm-errors.cddl`) of the error the jlvm package gives for the same case. Every proved call of
+ * `shared/vectors/zk_jlvm_v1.json` gives the file's statement, whose canonical CBOR is the proof's public values.
  *
  * The cases whose bindings are built with shared parts (`built`) are heavier than any text the server accepts: each is
  * checked to be so.
  */
-import { json, models } from "@kd5ujc/dilf4s-core";
+import { isDeepStrictEqual } from "node:util";
+
+import { json, models, type Value } from "@kd5ujc/dilf4s-core";
+import { Bindings, evaluate, parse, parseValue, toWire, type JlvmError } from "@kd5ujc/dilf4s-jlvm";
 import { describe, expect, it } from "vitest";
 
 import { GAS_CAP_CEILING, MAX_TEXT_BYTES, measure } from "../src/index.js";
-import { built, connected, loadVectors, type Called } from "./support.js";
+import { built, connected, expectOk, loadVectors, type Called } from "./support.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -83,6 +87,43 @@ function actual(r: Called): string {
   return `error ${e.error ?? "?"} op ${e.op ?? "none"} cause ${cause === undefined ? "none" : `${family(cause[0])}:${cause[1]}`}${tail}`;
 }
 
+/**
+ * The case's error, run by the jlvm package directly as the vectors run a case (the program, the data, then each
+ * binding in order; the first refusal wins), or `undefined` for a value or a case the server refuses before the JLVM.
+ */
+function direct(c: Case, limit: bigint): JlvmError | undefined {
+  if (!fits(c) || limit > BigInt(GAS_CAP_CEILING)) return undefined;
+  const program = parse(c.program);
+  if (!program.ok) return program.error.kind === "TypeMismatch" ? undefined : program.error;
+  const data = parseValue(c.data);
+  if (!data.ok) return data.error.kind === "TypeMismatch" ? undefined : data.error;
+  const env: [string, Value][] = [];
+  for (const [k, t] of c.env ?? []) {
+    const v = parseValue(t);
+    if (!v.ok) return v.error.kind === "TypeMismatch" ? undefined : v.error;
+    env.push([k, v.value]);
+  }
+  const o = expectOk(evaluate(program.value, data.value, { env: expectOk(Bindings.of(env), "the bindings"), gasLimit: Number(limit) }), "evaluates");
+  return o.result.ok ? undefined : o.result.error;
+}
+
+/** An error's wire form as its canonical JSON, what the tool's typed reason is; or, if it does not encode, its omission. */
+function wireJson(e: JlvmError): Readonly<Record<string, unknown>> {
+  const v = models.jlvmErrors.JlvmError.encode(toWire(e));
+  if (!v.ok) return { omitted: { reason: "NotEncodable" } };
+  const reason: unknown = JSON.parse(expectOk(json.renderWithin(v.value, json.MAX_RENDER_BYTES), "renders"));
+  return { reason };
+}
+
+/** The typed reason a result holds, or its omission: an error outcome's, or a refusal's; none for a value or the server's own refusal. */
+function reasonOf(r: Called): Readonly<Record<string, unknown>> | undefined {
+  const s = r.structured;
+  const holder = s["ok"] === true ? (s["outcome"] as { readonly error?: Readonly<Record<string, unknown>> }).error : (s["refusal"] as Readonly<Record<string, unknown>>);
+  if (holder === undefined) return undefined;
+  if ("reason" in holder) return { reason: holder["reason"] };
+  return "omitted" in holder ? { omitted: holder["omitted"] } : undefined;
+}
+
 const argsOf = (c: { readonly program: string; readonly data: string; readonly env?: ReadonlyMap<string, string>; readonly gasLimit?: bigint }, defaultLimit: bigint): Readonly<Record<string, unknown>> => ({
   program: c.program,
   data: c.data,
@@ -102,17 +143,43 @@ describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
     expect(textual.filter((c) => !fits(c)).map((c) => c.name)).toEqual(["dilf4s JSON exponent budget: a program past it is refused", "dilf4s JSON exponent budget: a binding past it is refused"]);
   });
 
-  it("each textual case gives the vector's outcome, gas and warnings, its value's JSON included", async () => {
+  it("each textual case gives the vector's outcome, gas and warnings, its value's JSON included, and each error its typed reason", async () => {
     // the highest cap, so the cases with a limit past the default run at their own
     const { call, close } = await connected({ gasCap: GAS_CAP_CEILING });
     const failures: string[] = [];
+    let reasoned = 0;
+    const unreasoned: string[] = [];
+    const omitted: string[] = [];
     for (const c of textual) {
-      const got = actual(await call("jlvm_evaluate", argsOf(c, vectors.gasLimit)));
-      const want = expectedOf(c, c.gasLimit ?? vectors.gasLimit);
+      const r = await call("jlvm_evaluate", argsOf(c, vectors.gasLimit));
+      const got = actual(r);
+      const limit = c.gasLimit ?? vectors.gasLimit;
+      const want = expectedOf(c, limit);
       if (got !== want) failures.push(`${c.name}: want ${want.slice(0, 300)}, got ${got.slice(0, 300)}`);
+      const e = direct(c, limit);
+      const wantReason = e === undefined ? undefined : wireJson(e);
+      if (wantReason !== undefined && "reason" in wantReason) reasoned++;
+      else if (wantReason !== undefined) omitted.push(c.name);
+      else if ("error" in c.outcome) unreasoned.push(c.name);
+      if (!isDeepStrictEqual(reasonOf(r), wantReason)) failures.push(`${c.name}: reason want ${JSON.stringify(wantReason)}, got ${JSON.stringify(reasonOf(r))}`);
     }
     await close();
     expect(failures).toEqual([]);
+    // every textual case the vectors record as an error, but those the server refuses before the JLVM reads them: two
+    // past its measure, four past its highest gas cap
+    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2265);
+    expect(reasoned, "the cases whose result holds a typed reason").toBe(2258);
+    // the depth asked for, saturated to 2^63 - 1, is past what TypeScript's model of PoseidonMerkle's Depth holds (a
+    // safe integer): its record and message are shown, and the reason is omitted, said to be NotEncodable
+    expect(omitted).toEqual(["dilf4s pmt_verify: depth binding: a 2^100 depth"]);
+    expect(unreasoned).toEqual([
+      "dilf4s JSON exponent budget: a program past it is refused",
+      "dilf4s JSON exponent budget: a binding past it is refused",
+      "dilf4s gas limit: 2^53 is Limit, with no gas used",
+      "dilf4s gas limit: 2^53 is Limit before the program is compiled",
+      "dilf4s gas limit: a program that is not JSON is Malformed, even at 2^53",
+      "dilf4s gas limit: a binding that is not JSON is Malformed, even at 2^53",
+    ].sort((a, b) => textual.findIndex((c) => c.name === a) - textual.findIndex((c) => c.name === b)));
   });
 
   it("each case whose bindings are built with shared parts has a binding no text within the cap can carry", () => {

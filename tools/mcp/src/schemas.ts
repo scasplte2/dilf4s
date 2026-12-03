@@ -14,6 +14,37 @@ const COUNT = { type: "integer", minimum: 0 } as const;
 
 const SURFACE = `JSON surface text (docs/specs/jlvm.md section 1): canonical JSON, with "0x" + lowercase hex strings as bytes; at most ${MAX_TEXT_BYTES.toString()} bytes, counting each number's exponent as that many digits.`;
 
+const SITE = { type: "string" } as const;
+
+/** A typed reason, a count or a cause: a family's case, by its `kind`, with that case's own fields. */
+const CASE = { type: "object", required: ["kind"], properties: { kind: { type: "string" } } } as const;
+
+/**
+ * A JLVM error's typed reason: its wire form, `jlvm-error` of `shared/schemas/jlvm-errors.cddl`, as canonical JSON.
+ * Each kind's own fields, exactly; the reason, count and cause families are the schema's.
+ */
+const wireError: Schema = {
+  description: "The JLVM error's wire form (shared/schemas/jlvm-errors.cddl, jlvm-error): its kind, its op, its typed reason, and a Crypto error's normative cause.",
+  oneOf: [
+    { type: "object", required: ["kind", "reason"], properties: { kind: { const: "Malformed" }, reason: CASE }, additionalProperties: false },
+    { type: "object", required: ["kind", "op", "reason"], properties: { kind: { const: "Type" }, op: SITE, reason: CASE }, additionalProperties: false },
+    { type: "object", required: ["kind", "op", "expected", "actual"], properties: { kind: { const: "Arity" }, op: SITE, expected: CASE, actual: COUNT }, additionalProperties: false },
+    { type: "object", required: ["kind", "op", "reason"], properties: { kind: { const: "Arithmetic" }, op: SITE, reason: CASE }, additionalProperties: false },
+    { type: "object", required: ["kind", "op", "reason"], properties: { kind: { const: "Domain" }, op: SITE, reason: CASE }, additionalProperties: false },
+    {
+      type: "object",
+      required: ["kind", "op", "reason"],
+      properties: { kind: { const: "Crypto" }, op: SITE, reason: CASE, cause: { type: "object", required: ["kind", "error"], properties: { kind: { type: "string" }, error: CASE }, additionalProperties: false } },
+      additionalProperties: false,
+    },
+    { type: "object", required: ["kind", "reason"], properties: { kind: { const: "Limit" }, reason: CASE }, additionalProperties: false },
+    { type: "object", required: ["kind", "available"], properties: { kind: { const: "OutOfGas" }, available: COUNT }, additionalProperties: false },
+  ],
+};
+
+/** Why a JLVM error's typed reason is left out: its wire form does not encode, or renders past the output bound. */
+const OMITTED_REASON = { type: "object", required: ["reason"], properties: { reason: { enum: ["NotEncodable", "TooLarge"] } }, additionalProperties: false } as const;
+
 const refusal: Schema = {
   type: "object",
   required: ["ok", "refusal"],
@@ -25,6 +56,8 @@ const refusal: Schema = {
       properties: {
         kind: { enum: ["InvalidArguments", "UnknownTool", "InputTooLarge", "GasLimitOutOfRange", "Malformed", "Limit", "OutputTooLarge"] },
         message: { type: "string" },
+        reason: wireError,
+        omitted: OMITTED_REASON,
         where: {
           type: "object",
           required: ["argument"],
@@ -40,13 +73,28 @@ const refusal: Schema = {
 
 const oneOf = (success: Schema): Schema => ({ type: "object", anyOf: [success, refusal] });
 
+const ERROR_KINDS = ["Malformed", "Type", "Arity", "Arithmetic", "Domain", "Crypto", "Limit", "OutOfGas"] as const;
+const CAUSE = { type: "object", minProperties: 1, maxProperties: 1, additionalProperties: { type: "string" } } as const;
+
+/** An error as a statement commits to it (`zk-jlvm.cddl` `zk-jlvm-error`): its kind, `op` and cause's family and kind. */
+const committedRecord: Schema = {
+  type: "object",
+  required: ["error"],
+  properties: { error: { enum: ERROR_KINDS }, op: SITE, cause: CAUSE },
+  additionalProperties: false,
+};
+
+/** An error as a result shows it: the committed record, its typed reason or why it is omitted, and the informative message or gas. */
 const errorRecord: Schema = {
   type: "object",
   required: ["error"],
+  oneOf: [{ required: ["reason"] }, { required: ["omitted"] }],
   properties: {
-    error: { enum: ["Malformed", "Type", "Arity", "Arithmetic", "Domain", "Crypto", "Limit", "OutOfGas"] },
-    op: { type: "string" },
-    cause: { type: "object", minProperties: 1, maxProperties: 1, additionalProperties: { type: "string" } },
+    error: { enum: ERROR_KINDS },
+    op: SITE,
+    cause: CAUSE,
+    reason: wireError,
+    omitted: OMITTED_REASON,
     message: { type: "string" },
     required: COUNT,
     available: COUNT,
@@ -78,7 +126,7 @@ const statement: Schema = {
     bindings: DIGEST,
     gasLimit: COUNT,
     gasUsed: COUNT,
-    outcome: { anyOf: [{ type: "object", required: ["result"], properties: { result: DIGEST }, additionalProperties: false }, errorRecord] },
+    outcome: { anyOf: [{ type: "object", required: ["result"], properties: { result: DIGEST }, additionalProperties: false }, committedRecord] },
   },
   additionalProperties: false,
 };
@@ -103,7 +151,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
     name: "jlvm_check",
     title: "Check a JLVM program",
     description:
-      "Parses and compiles a JLVM program (dilf4s JLVM, language 1). Returns its identity (taggedHash SHA-256 \"dilf4s/jlvm/program/v1\" of its canonical CBOR), its canonical form as hex, and the canonical form's weight and depth; or the refusal: its kind, message and where (the argument, and the offset of a JSON error). Example: {\"program\": \"{\\\"+\\\": [1, {\\\"var\\\": \\\"x\\\"}]}\"}.",
+      "Parses and compiles a JLVM program (dilf4s JLVM, language 1). Returns its identity (taggedHash SHA-256 \"dilf4s/jlvm/program/v1\" of its canonical CBOR), its canonical form as hex, and the canonical form's weight and depth; or the refusal: its kind, message and where (the argument, and the offset of a JSON error), and for a JLVM refusal its typed reason (the error's wire form, shared/schemas/jlvm-errors.cddl). Example: {\"program\": \"{\\\"+\\\": [1, {\\\"var\\\": \\\"x\\\"}]}\"}.",
     inputSchema: { type: "object", properties: { program }, required: ["program"], additionalProperties: false },
     outputSchema: oneOf({
       type: "object",
@@ -116,7 +164,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
   {
     name: "jlvm_evaluate",
     title: "Evaluate a JLVM program",
-    description: `Evaluates a JLVM program on input data, with host bindings (read as {"var": "$name"}) and a gas limit (default 2^24, at most the server's cap). Deterministic: the result is a function of the arguments alone. Returns the outcome as the conformance vectors record it (a value as canonical CBOR hex and surface JSON, or an error's kind, op, cause and message), the gas used, the warnings, and the zk-jlvm statement (docs/specs/zk-jlvm.md): the program's identity, the input and bindings commitments, the outcome's digest, and its canonical CBOR, which a proved call's public values must equal. A text that does not parse is refused before anything runs. Example: {"program": "{\\"*\\": [{\\"var\\": \\"$rate\\"}, {\\"var\\": \\"amount\\"}]}", "data": "{\\"amount\\": 40}", "bindings": {"rate": "0.5"}, "gasLimit": 100000}.`,
+    description: `Evaluates a JLVM program on input data, with host bindings (read as {"var": "$name"}) and a gas limit (default 2^24, at most the server's cap). Deterministic: the result is a function of the arguments alone. Returns the outcome as the conformance vectors record it (a value as canonical CBOR hex and surface JSON, or an error's kind, op and cause, its typed reason (the error's wire form, shared/schemas/jlvm-errors.cddl) and its message), the gas used, the warnings, and the zk-jlvm statement (docs/specs/zk-jlvm.md): the program's identity, the input and bindings commitments, the outcome's digest, and its canonical CBOR, which a proved call's public values must equal. A text that does not parse is refused before anything runs. Example: {"program": "{\\"*\\": [{\\"var\\": \\"$rate\\"}, {\\"var\\": \\"amount\\"}]}", "data": "{\\"amount\\": 40}", "bindings": {"rate": "0.5"}, "gasLimit": 100000}.`,
     inputSchema: {
       type: "object",
       properties: {

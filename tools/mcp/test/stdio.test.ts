@@ -26,7 +26,7 @@ async function serve(maxLineBytes = 1 << 20): Promise<{ readonly input: PassThro
     },
   });
   const made = createServer();
-  if (!made.ok) throw new Error(made.error);
+  if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
   await made.value.connect(admitted(stdioTransport(input, out, maxLineBytes), input));
   const replies = (): readonly Reply[] =>
     written

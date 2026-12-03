@@ -9,15 +9,16 @@
 import { cbor, describeSchemaReason, DomainTag, digest, hashCommitment, json, models, Preview, taggedHash, toHex, Value, type Result } from "@kd5ujc/dilf4s-core";
 import {
   Bindings,
+  committedError,
   compile,
   DEFAULT_GAS_LIMIT,
   evaluate,
   LATEST_SCHEDULE,
-  NOT_A_JLVM_ERROR,
+  messageOf,
   opNamed,
   parse,
   parseValue,
-  siteOf,
+  toWire,
   VERSION,
   type JlvmError,
   type Outcome,
@@ -41,11 +42,24 @@ export interface Where {
   readonly offset?: number;
 }
 
-export interface Refusal {
+/**
+ * Why a JLVM error's typed reason is left out of a result: its wire form does not encode (it holds an integer the
+ * TypeScript model cannot), or it renders past the output bound.
+ */
+export type ReasonOmission = "NotEncodable" | "TooLarge";
+
+/** A JLVM error's typed reason ({@link reasonOf}), or why it is left out. */
+type Reasoned = { readonly reason: unknown } | { readonly omitted: { readonly reason: ReasonOmission } };
+
+/**
+ * A refusal: its kind, where it arose, and its message, which is presentation only. A JLVM refusal (`Malformed`,
+ * `Limit`) also holds the JLVM's typed error as `reason`, its wire form, or says why it is `omitted`.
+ */
+export type Refusal = {
   readonly kind: RefusalKind;
   readonly message: string;
   readonly where: Where;
-}
+} & (Reasoned | { readonly reason?: never; readonly omitted?: never });
 
 export interface Refused {
   readonly ok: false;
@@ -58,7 +72,7 @@ export interface ToolResult {
   readonly isError: boolean;
 }
 
-const refused = (kind: RefusalKind, message: string, where: Where): Refused => ({ ok: false, refusal: { kind, message, where } });
+const refused = (kind: RefusalKind, message: string, where: Where, reasoned?: Reasoned): Refused => ({ ok: false, refusal: { kind, message, where, ...reasoned } });
 
 const MISUSE: ReadonlySet<RefusalKind> = new Set<RefusalKind>(["InvalidArguments", "UnknownTool"]);
 
@@ -160,14 +174,28 @@ function gasLimitOf(args: Args, cap: number): Result<number, Refused> {
 
 // ------------------------------------------------------------------ parsing
 
-/** A JLVM parse refusal, with the offset of the JSON error when the text is not canonical JSON. */
+/**
+ * `e`'s wire form (`shared/schemas/jlvm-errors.cddl` `jlvm-error`) as its canonical JSON: the typed reason a client
+ * reads, beside the message it shows. One that does not encode, or renders past the output bound, is left out and
+ * said to be, as a value's renderings are.
+ */
+function reasonOf(e: JlvmError): Reasoned {
+  const encoded = models.jlvmErrors.JlvmError.encode(toWire(e));
+  if (!encoded.ok) return { omitted: { reason: "NotEncodable" } };
+  const rendered = json.renderWithin(encoded.value, MAX_OUTPUT_BYTES);
+  if (!rendered.ok) return { omitted: { reason: rendered.error.kind === "TooLarge" ? "TooLarge" : "NotEncodable" } };
+  // core's own canonical JSON, read back as the structured content it is
+  const reason: unknown = JSON.parse(rendered.value);
+  return { reason };
+}
+
+/** A JLVM parse refusal, with its typed reason, and the offset of the JSON error when the text is not canonical JSON. */
 function parseRefusal(e: JlvmError, t: string, where: Where): Refused {
   const kind: RefusalKind = e.kind === "Limit" ? "Limit" : "Malformed";
-  const message = e.kind === "OutOfGas" ? "out of gas" : bounded(e.message);
   // the failure path only, within the text cap: core's parser says where the JSON broke
   const j = json.parse(t);
   const offset = !j.ok && "offset" in j.error && typeof j.error.offset === "number" ? j.error.offset : undefined;
-  return refused(kind, message, offset === undefined ? where : { ...where, offset });
+  return refused(kind, bounded(messageOf(e)), offset === undefined ? where : { ...where, offset }, reasonOf(e));
 }
 
 function programOf(t: string): Result<Program, Refused> {
@@ -197,19 +225,12 @@ function rendered(v: Value): Readonly<Record<string, unknown>> {
   };
 }
 
-/** A family's name as the vectors key a cause: lower camel case (`PoseidonMerkle` is `poseidonMerkle`). */
-const family = (kind: string): string => kind.charAt(0).toLowerCase() + kind.slice(1);
-
-/** An error's normative record (`jlvm-vectors.cddl` `jlvm-error`): its kind, `op` and cause. */
-function record(e: JlvmError): models.jlvmVectors.JlvmError {
-  const op = siteOf(e);
-  const cause = e.kind === "Crypto" && e.cause !== undefined ? { [family(e.cause.kind)]: e.cause.error.kind } : undefined;
-  return { error: e.kind, ...(op === undefined || op === NOT_A_JLVM_ERROR ? {} : { op }), ...(cause === undefined ? {} : { cause }) } as models.jlvmVectors.JlvmError;
-}
-
-/** An error as the result shows it: its normative record, then its informative fields. */
+/**
+ * An error as the result shows it: its normative record (its kind, `op` and cause's family and kind, as the vectors
+ * and the statement record it), its typed reason ({@link reasonOf}) or why it is omitted, then its informative fields.
+ */
 function shownError(e: JlvmError): Readonly<Record<string, unknown>> {
-  return { ...record(e), ...(e.kind === "OutOfGas" ? { required: e.required, available: e.available } : { message: bounded(e.message) }) };
+  return { ...committedError(e), ...reasonOf(e), ...(e.kind === "OutOfGas" ? { required: e.required, available: e.available } : { message: bounded(messageOf(e)) }) };
 }
 
 // ------------------------------------------------------------------ the statement (docs/specs/zk-jlvm.md section 2)
@@ -250,7 +271,7 @@ function statementOf(program: Program, data: Value, env: readonly (readonly [str
   const binds = bindingsDigest(env);
   const value = o.result.ok ? taggedCommitment(TAGS.result, o.result.value) : undefined;
   if (!id.ok || input === undefined || binds === undefined || (o.result.ok && value === undefined)) return undefined;
-  const outcome: models.zkJlvm.ZkJlvmOutcome = o.result.ok ? { result: value ?? new Uint8Array(32) } : record(o.result.error);
+  const outcome: models.zkJlvm.ZkJlvmOutcome = o.result.ok ? { result: value ?? new Uint8Array(32) } : committedError(o.result.error);
   const s: models.zkJlvm.ZkJlvmStatement = {
     version: 1n,
     language: BigInt(VERSION),
@@ -298,7 +319,7 @@ export function check(given: unknown): ToolResult {
   const id = program.value.id();
   const canonical = program.value.canonical();
   const encoded = cbor.encodeWithin(canonical, MAX_OUTPUT_BYTES);
-  if (!id.ok) return result(refused("Limit", "the program has no identity: its encoding is over the ceiling", { argument: "program" }));
+  if (!id.ok) return result(id.error.kind === "TypeMismatch" ? refused("InvalidArguments", "not a program", { argument: "program" }) : parseRefusal(id.error, t.value, { argument: "program" }));
   return result({
     ok: true,
     id: hex(id.value),

@@ -136,12 +136,13 @@ describe("pmt_verify binds the program's depth", () => {
       for (const [index, positionBits] of [["4", 3], ["-1", 0]] as const) {
         const e = expectErr(pmt(`${lit(root)}, ${lit(leaf)}, ${index}, [${sibling}, ${lit(right)}], 2`).result, `index ${index} before ${sibling}`);
         const cause = { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth: 2 } } as const;
-        expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "index", cause }, message: messageOf(e), cause });
+        expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Index" } }, cause });
       }
     }
     // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
     const text = expectErr(pmt(`${lit(root)}, ${lit(leaf)}, 3, ["x", ${lit(right)}], 2`).result, "a text sibling");
-    expect(text).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: "bytes", actual: "text", role: { kind: "Sibling", index: 0 } }, message: messageOf(text) });
+    expect(text).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: ["bytes"], actual: "text", role: { kind: "Sibling", index: 0 } } });
+    expect(messageOf(text)).toBe("sibling[0]: expected bytes, got a string");
   });
 
   it("a depth outside 1..256 is Depth, saturated to 64 bits, before the siblings are counted", () => {
@@ -157,9 +158,9 @@ describe("pmt_verify binds the program's depth", () => {
     expect(refusal(four)).toEqual({ kind: "Arity", op: "pmt_verify", cause: undefined });
     // the native payloads: the kind the depth must have and the role it is checked in; the count taken and given
     const notInteger = expectErr(text.result, "a text depth");
-    expect(notInteger).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: "integer", actual: "text", role: "depth" }, message: messageOf(notInteger) });
+    expect(notInteger).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: ["int"], actual: "text", role: { kind: "Depth" } } });
     const count = expectErr(four.result, "four arguments");
-    expect(count).toStrictEqual({ kind: "Arity", op: "pmt_verify", expected: { kind: "Exactly", count: 5 }, actual: 4, message: messageOf(count) });
+    expect(count).toStrictEqual({ kind: "Arity", op: "pmt_verify", expected: { kind: "Exactly", count: 5 }, actual: 4 });
   });
 });
 
@@ -171,6 +172,7 @@ describe("cheap checks first (conformance.md, decoding order)", () => {
     expect(outcome(o)).toBe("error Type op merkle_verify cause none");
     // the native payload: the leaf's kind in its role, never the proof's Merkle Encoding
     const e = expectErr(o.result, "a text rfc6962 leaf");
-    expect(e).toStrictEqual({ kind: "Type", op: "merkle_verify", reason: { kind: "Expected", expected: "bytes", actual: "text", role: "rfc6962Leaf" }, message: messageOf(e) });
+    expect(e).toStrictEqual({ kind: "Type", op: "merkle_verify", reason: { kind: "Expected", expected: ["bytes"], actual: "text", role: { kind: "Rfc6962Leaf" } } });
+    expect(messageOf(e)).toBe("an rfc6962 leaf: expected bytes, got a string");
   });
 });

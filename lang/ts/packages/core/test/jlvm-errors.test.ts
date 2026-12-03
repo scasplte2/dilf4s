@@ -3,13 +3,17 @@ import { describe, expect, it } from "vitest";
 import { codec, DomainTag, fromHex, models, taggedHash } from "../src/index.js";
 import { expectOk, hexOf, loadVectors } from "./vectors.js";
 
-type JlvmErrorKind = models.jlvmVectors.JlvmErrorKind;
+type JlvmErrorKind = models.jlvmErrors.JlvmErrorKind;
+
+/** For each kind of the wire family (`jlvm-errors.cddl` `jlvm-error`), whether its generated alternative has an `op`. */
+type Sited = { readonly [K in JlvmErrorKind]: "op" extends keyof Extract<models.jlvmErrors.JlvmError, { readonly kind: K }> ? true : false };
 
 /**
- * Whether each kind of the schema's `jlvm-error-kind` carries a normative `op` (jlvm.md section 3). A `Record` keyed by
- * the generated union, so a new kind does not compile until it is listed here.
+ * Whether each kind of the schema's `jlvm-error-kind` carries a normative `op` (jlvm.md section 3). Keyed by the
+ * generated union and typed by the generated wire family, so a new kind, or a kind that gains or loses its `op`, does
+ * not compile until it is listed here as the family has it.
  */
-const hasSite: Readonly<Record<JlvmErrorKind, boolean>> = {
+const hasSite: Sited = {
   Malformed: false,
   Type: true,
   Arity: true,

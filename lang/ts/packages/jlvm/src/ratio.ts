@@ -7,14 +7,16 @@
  */
 import { IntValue, RationalValue } from "@kd5ujc/dilf4s-core";
 
-import { arithmetic, limit } from "./error.js";
+import { arithmetic, canonicalLimit } from "./error.js";
 import type { JlvmOp } from "./op.js";
 import { bad, good, parts, type Num, type Out } from "./values.js";
 
 /** The number `n / d` (`d > 0`), reduced; within the data model's bound, as every result here is. */
 function number(op: JlvmOp, n: bigint, d: bigint): Out<Num> {
   const r = d === 1n ? IntValue.of(n) : RationalValue.number(n, d);
-  return r.ok ? good(r.value) : bad(limit({ kind: "NumberValue", op, cause: r.error }));
+  if (r.ok) return good(r.value);
+  // d > 0, so core's refusal is a bound, never a zero denominator; one would be the arithmetic's
+  return bad(r.error.kind === "DivisionByZero" ? arithmetic(op, { kind: "DivisionByZero" }) : canonicalLimit(op, r.error));
 }
 
 const integer = (op: JlvmOp, n: bigint): Out<Num> => number(op, n, 1n);

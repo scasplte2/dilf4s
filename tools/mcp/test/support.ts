@@ -66,7 +66,7 @@ export interface Called {
 /** A client connected in memory to a new server, its tools listed first so that it validates every result. */
 export async function connected(options?: ServerOptions): Promise<{ readonly call: (name: string, args?: unknown) => Promise<Called>; readonly close: () => Promise<void> }> {
   const made = createServer(options);
-  if (!made.ok) throw new Error(made.error);
+  if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await made.value.connect(serverSide);
   const client = new Client({ name: "dilf4s-mcp-test", version: "0.0.0" });
