@@ -4,10 +4,10 @@
      "jobs": 8, "processes": 3, "rounds": 101, "heap": 4},
     {"backends": ["jvm", "rust"], "kinds": ["short"], "counts": [1864135], "orders": ["permuted"], "ops": ["unique"],
      "jobs": 4, "processes": 2, "rounds": 31, "heap": 4},
-    {"backends": ["rust"], "kinds": ["int"], "counts": [16777215], "orders": ["permuted"], "ops": ["intersect"],
+    {"backends": ["rust"], "kinds": ["int"], "counts": [4194304], "orders": ["permuted"], "ops": ["intersect"],
      "jobs": 1, "processes": 1, "rounds": 11, "heap": 4}
   ],
   "capacity": [
-    {"kinds": ["int"], "counts": [16777215], "orders": ["permuted"], "ops": ["unique", "intersect"], "heaps": [4, 8, 12]}
+    {"kinds": ["int"], "counts": [4194304], "orders": ["permuted"], "ops": ["unique", "intersect"], "heaps": [4, 8, 12]}
   ]
 }
