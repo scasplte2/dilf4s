@@ -559,14 +559,16 @@ circe's is reachable from the error.
 
 **Refused before converting.** An input over a length limit is refused by its length before it is split, decoded as
 text or hex-encoded: a state key over 256 characters before it is split into segments, trie-key bytes over 256 before
-they are read as UTF-8 or ASCII, a storage namespace over 255 characters before it is encoded, a word-list separator
-that is not one Unicode scalar value in O(1) (its stored length and at most two UTF-16 units in TypeScript, its stored
-code-point count and then its one code point in Python; §8), with no preview, a digest's hex with more digits than its width (after an optional `0x`) before it is decoded,
-reading at most one digit past the width (a character that is not a hex digit within that reach is `InvalidHex` at its
-offset, so the outcome does not depend on how a language measures the rest of the text), a
-word list of other than 2048 words before any word is normalised, and an integer wider than a field element before
-its bytes are taken. Such a refusal holds the length alone, never a preview, since measuring a preview's
-length reads the whole text. A state-key refusal names a segment by its position, never its text.
+they are read as UTF-8 or ASCII, a storage namespace over 255 characters before it is encoded, a digest's hex with more
+digits than its width (after an optional `0x`) before it is decoded, reading at most one digit past the width (a
+character that is not a hex digit within that reach is `InvalidHex` at its offset, so the outcome does not depend on how
+a language measures the rest of the text), a word list of other than 2048 words before any word is normalised, and an
+integer wider than a field element before its bytes are taken. Such a refusal holds the length alone, never a preview,
+since measuring a preview's length reads the whole text. A state-key refusal names a segment by its position, never its
+text. A word-list separator that is not one Unicode scalar value is refused in O(1) too, but by a rule of its own, not
+its length: TypeScript reads its stored length and at most two UTF-16 units, Python its stored code-point count and
+then its one code point, so a lone surrogate of the right length is refused alike. Its refusal (`Separator`) holds
+neither a length nor a preview (§8).
 
 **Fixed-width keys.** Version keys and top-trie slots have the width the verifier trusts (at most 1024 bytes,
 `versioned-trie.md` §3), checked before they are read, so a message may name one in hex: its size is the verifier's
