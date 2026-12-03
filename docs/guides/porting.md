@@ -28,7 +28,8 @@ because later phases load their vectors through earlier phases' code.
 4. Build each `built-value` (a leaf and steps; `conformance.md` §6, "Inputs") with sharing. Never encode, render or
    copy one whole: some rows describe values of 64 MiB or more in a few bytes. See `rs/core/tests/common/mod.rs:46`
    and `rs/zk/cases/src/vectors.rs:585`.
-5. Compare each outcome by its kind and its normative fields only (`conformance.md` §3). Never compare a message.
+5. Compare each outcome whole where the vector records the whole error (`conformance.md` §2), and otherwise by its
+   kind and its normative fields only (§3). Never compare a message.
 6. Check kind coverage over the generated kind list: every kind has a row, or is one of `conformance.md` §6's
    exemptions.
 
