@@ -276,6 +276,14 @@ struct TraitRef {
     args: Vec<Shape>,
 }
 
+/// Where an error type `Crates::error_of` found is read.
+enum Origin {
+    /// in the environment `error_of` was given: the type is written in the path it was given
+    Given,
+    /// in a type alias's own environment: the alias fixes it, or it is a parameter's default
+    Alias(Env),
+}
+
 /// The scanned modules, by full path, and their impls.
 #[derive(Default)]
 struct Crates<'a> {
@@ -607,31 +615,45 @@ impl<'a> Crates<'a> {
     /// The scanned structs, enums and unions a `Result<T, E>`'s error names.
     fn error_roots(&self, env: &Env, ty: &'a TypePath, fuel: u8) -> Vec<FullPath> {
         let mut roots = Vec::new();
-        if let Some((env, error)) = self.error_of(env, ty, fuel) {
+        if let Some((origin, error)) = self.error_of(env, ty, fuel) {
+            let env = match origin {
+                Origin::Given => env.clone(),
+                Origin::Alias(alias_env) => alias_env,
+            };
             self.nominals(&env, error, fuel, &mut roots);
         }
         roots
     }
 
-    /// The error type of a `Result`, or of an alias of a `Result` whose error is one of the alias's type parameters (the
-    /// use's argument, else the parameter's default), with the environment it is read in.
-    fn error_of(&self, env: &Env, ty: &'a TypePath, fuel: u8) -> Option<(Env, &'a Type)> {
+    /// The error type of a `Result`, or of an alias of one, with where it is read: an alias's error written as one of
+    /// its own type parameters takes the use's argument (else the parameter's default, read in the alias); any other
+    /// error an alias fixes is read where the alias that fixes it is written, whatever the use's arguments.
+    fn error_of(&self, env: &Env, ty: &'a TypePath, fuel: u8) -> Option<(Origin, &'a Type)> {
         let fuel = fuel.checked_sub(1)?;
         let Named::Path(path) = self.named(env, ty, fuel)? else { return None };
         if Known::of(&path) == Some(Known::Result) {
-            return type_args(&ty.path).get(1).map(|error| (env.clone(), *error));
+            return type_args(&ty.path).get(1).map(|error| (Origin::Given, *error));
         }
         let (module, generics, Type::Path(aliased)) = self.alias(&path)? else { return None };
         let alias_env = Env::of(module, generics, None);
-        let (_, Type::Path(error)) = self.error_of(&alias_env, aliased, fuel)? else { return None };
-        let name = error.path.get_ident().filter(|_| error.qself.is_none())?;
+        let (origin, error) = self.error_of(&alias_env, aliased, fuel)?;
+        if let Origin::Alias(_) = origin {
+            return Some((origin, error));
+        }
         let mut params = generics.params.iter().filter(|param| !matches!(param, GenericParam::Lifetime(_)));
-        let index = params.clone().position(|param| matches!(param, GenericParam::Type(t) if t.ident == *name))?;
+        let name = match error {
+            Type::Path(p) if p.qself.is_none() => p.path.get_ident(),
+            _ => None,
+        };
+        let index = name.and_then(|name| {
+            params.clone().position(|param| matches!(param, GenericParam::Type(t) if t.ident == *name))
+        });
+        let Some(index) = index else { return Some((Origin::Alias(alias_env), error)) };
         match generic_args(&ty.path).get(index) {
-            Some(GenericArgument::Type(arg)) => Some((env.clone(), arg)),
+            Some(GenericArgument::Type(arg)) => Some((Origin::Given, arg)),
             Some(_) => None,
             None => match params.nth(index)? {
-                GenericParam::Type(t) => t.default.as_ref().map(|default| (alias_env, default)),
+                GenericParam::Type(t) => t.default.as_ref().map(|default| (Origin::Alias(alias_env), default)),
                 GenericParam::Const(_) | GenericParam::Lifetime(_) => None,
             },
         }
@@ -1227,6 +1249,23 @@ fn the_text_check_reaches_every_type_an_error_carries() {
         (
             "struct Data {\n    message: String,\n}\ntype Result<T, E = Typed> = core::result::Result<T, E>;\nfn f() -> Result<Data> {}",
             vec![],
+        ),
+        // an inner alias's default is read where that alias is written, not as the outer alias's same-named parameter
+        (
+            "struct Typed;\nstruct Data {\n    message: String,\n}\ntype Inner<T, E = Typed> = core::result::Result<T, E>;\n\
+             type Outer<Typed> = Inner<Typed>;\nfn f() -> Outer<Data> {}",
+            vec![],
+        ),
+        (
+            "struct Typed {\n    message: String,\n}\nstruct Data;\ntype Inner<T, E = Typed> = core::result::Result<T, E>;\n\
+             type Outer<Typed> = Inner<Typed>;\nfn f() -> Outer<Data> {}",
+            vec![StringError::Field(TextField::Message, Text::String)],
+        ),
+        // an error an alias fixes is that alias's, whatever the use's arguments
+        (
+            "struct Failure {\n    message: String,\n}\ntype Res<T> = core::result::Result<T, Failure>;\n\
+             type Wrap<Failure> = Res<Failure>;\nfn f() -> Wrap<u8> {}",
+            vec![StringError::Field(TextField::Message, Text::String)],
         ),
         // data an error carries, and text only an Ok value reaches, stay data
         (
