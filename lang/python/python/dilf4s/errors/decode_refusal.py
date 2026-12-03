@@ -4,6 +4,8 @@ Bytes or text refused as a typed model: not canonical, or a canonical value not 
 ModelError).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

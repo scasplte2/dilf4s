@@ -1,11 +1,14 @@
 package xyz.kd5ujc.crypto.kes
 
+import xyz.kd5ujc.core.canonical.WireProjection
 import xyz.kd5ujc.models.crypto_errors.KesErrorKind
+import xyz.kd5ujc.models.{crypto_errors => wire}
 
 /**
  * A KES refusal (docs/specs/kes.md section 5): a wrong size or parameter, a period outside `[0, total)`, a key at its
  * last period asked to evolve (`Exhausted`), or a key whose parts disagree. Its kind is generated from
- * `shared/schemas/crypto-errors.cddl`; [[message]] renders it for presentation only.
+ * `shared/schemas/crypto-errors.cddl`, and it projects onto its generated wire view ([[KesError.wireProjection]]);
+ * [[message]] renders it for presentation only.
  */
 enum KesError {
   case Malformed(reason: KesError.MalformedReason)
@@ -33,11 +36,11 @@ enum KesError {
 object KesError {
 
   /** An exact-width input of a KES operation. */
-  enum Subject(val label: String) {
-    case Seed extends Subject("KES seed")
-    case SigningKey extends Subject("KES signing key")
-    case VerifyingKey extends Subject("KES verifying key")
-    case Signature extends Subject("KES signature")
+  enum Subject(val label: String, val view: wire.KesSubject) {
+    case Seed extends Subject("KES seed", wire.KesSubject.Seed)
+    case SigningKey extends Subject("KES signing key", wire.KesSubject.SigningKey)
+    case VerifyingKey extends Subject("KES verifying key", wire.KesSubject.VerifyingKey)
+    case Signature extends Subject("KES signature", wire.KesSubject.Signature)
   }
 
   enum MalformedReason {
@@ -75,10 +78,10 @@ object KesError {
   }
 
   /** A sum tree whose active leaf is meant: a sum key's own, or a product key's super or sub tree. */
-  enum TreeRole(val label: String) {
-    case Sum extends TreeRole("active")
-    case Super extends TreeRole("super")
-    case Sub extends TreeRole("sub")
+  enum TreeRole(val label: String, val view: wire.KesTree) {
+    case Sum extends TreeRole("active", wire.KesTree.Sum)
+    case Super extends TreeRole("super", wire.KesTree.Super)
+    case Sub extends TreeRole("sub", wire.KesTree.Sub)
   }
 
   /** How a signing key's parts disagree; `height` is that of the subtree where they do. */
@@ -114,5 +117,32 @@ object KesError {
       case ErasedLeaf(tree)               => s"the ${tree.label} leaf is erased"
       case UncertifiedSubtree             => "the super signature does not certify the sub tree"
     }
+  }
+
+  private val malformedView: WireProjection[MalformedReason, wire.KesMalformedReason] = {
+    case MalformedReason.Width(subject, expected, actual) => wire.KesMalformedReason.Width(subject.view, expected, actual)
+    case MalformedReason.Depth(actual, max)               => wire.KesMalformedReason.Depth(actual.toLong, max)
+    case MalformedReason.Height(actual, max)              => wire.KesMalformedReason.Height(actual.toLong, max)
+    case MalformedReason.Heights(superHeight, subHeight, max) =>
+      wire.KesMalformedReason.Heights(superHeight.toLong, subHeight.toLong, max)
+    case MalformedReason.HashOutput(outputSize, minimum) => wire.KesMalformedReason.HashOutput(outputSize, minimum)
+  }
+
+  private val inconsistencyView: WireProjection[Inconsistency, wire.KesInconsistency] = {
+    case Inconsistency.RightSeed(height)              => wire.KesInconsistency.RightSeed(height)
+    case Inconsistency.RightSeedState(period, height) => wire.KesInconsistency.RightSeedState(period, height)
+    case Inconsistency.ActiveSubtree(height)          => wire.KesInconsistency.ActiveSubtree(height)
+    case Inconsistency.LeafKey                        => wire.KesInconsistency.LeafKey
+    case Inconsistency.LeafNotErased(tree)            => wire.KesInconsistency.LeafNotErased(tree.view)
+    case Inconsistency.ErasedLeaf(tree)               => wire.KesInconsistency.ErasedLeaf(tree.view)
+    case Inconsistency.UncertifiedSubtree             => wire.KesInconsistency.UncertifiedSubtree
+  }
+
+  /** The wire view of a refusal: what a vector pins (conformance.md section 6). */
+  given wireProjection: WireProjection[KesError, wire.KesError] = {
+    case Malformed(reason)                      => wire.KesError.Malformed(malformedView.wire(reason))
+    case PeriodOutOfRange(period, first, total) => wire.KesError.PeriodOutOfRange(period, first, total)
+    case Exhausted(period)                      => wire.KesError.Exhausted(period)
+    case InconsistentKey(reason)                => wire.KesError.InconsistentKey(inconsistencyView.wire(reason))
   }
 }

@@ -32,6 +32,7 @@ object CanonicalEmitterSuite extends FunSuite {
         "jlvm-errors",
         "store-errors",
         "proofs-errors",
+        "bloom-errors",
         "limits"
       )
     val out = Main.generate(modules.toVector.map(m => m -> read(s"shared/schemas/$m.cddl")), "xyz.kd5ujc.models").map(_.toMap)
@@ -45,6 +46,7 @@ object CanonicalEmitterSuite extends FunSuite {
       QName("jlvm-errors", "jlvm-error"),
       QName("jlvm-errors", "jlvm-crypto-cause"),
       QName("crypto-errors", "sigma-error"),
+      QName("crypto-errors", "sigma-prover-error"),
       QName("crypto-errors", "crypto-error"),
       QName("crypto-errors", "key-error"),
       QName("crypto-errors", "ecrecover-error"),
@@ -57,7 +59,8 @@ object CanonicalEmitterSuite extends FunSuite {
       QName("proofs-errors", "trie-error"),
       QName("proofs-errors", "poseidon-merkle-error"),
       QName("proofs-errors", "versioned-trie-error"),
-      QName("store-errors", "store-error")
+      QName("store-errors", "store-error"),
+      QName("bloom-errors", "bloom-error")
     )
     val cddl = """extra-kind = "Failed" / "Missing"
                   |extra = { "kind": "Failed" // "kind": "Missing" }
@@ -97,6 +100,7 @@ object CanonicalEmitterSuite extends FunSuite {
             "xyz.kd5ujc.jlvm.JlvmError",
             "xyz.kd5ujc.jlvm.CryptoCause",
             "xyz.kd5ujc.crypto.sigma.SigmaError",
+            "xyz.kd5ujc.crypto.sigma.SigmaProver.Error",
             "xyz.kd5ujc.crypto.signing.CryptoError",
             "xyz.kd5ujc.crypto.keys.KeyError",
             "xyz.kd5ujc.crypto.signing.Ecrecover.Error",
@@ -109,7 +113,8 @@ object CanonicalEmitterSuite extends FunSuite {
             "xyz.kd5ujc.accumulators.trie.TrieError",
             "xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError",
             "xyz.kd5ujc.accumulators.versioned.VersionedTrieError",
-            "xyz.kd5ujc.storage.StoreError"
+            "xyz.kd5ujc.storage.StoreError",
+            "xyz.kd5ujc.core.bloom.BloomError"
           ),
           NativeErrorFamily.values.toVector.map(_.native)
         )

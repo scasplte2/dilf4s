@@ -4,6 +4,8 @@ Why a key of the right length is not a key (signing.md section 1), checked in th
 point's encoding (with BLS's subgroup), the identity.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

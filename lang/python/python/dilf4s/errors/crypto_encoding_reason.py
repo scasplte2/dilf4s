@@ -4,6 +4,8 @@ Why bytes are not their subject (signing.md section 1), checked in this order: t
 signature's point before its scalar).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

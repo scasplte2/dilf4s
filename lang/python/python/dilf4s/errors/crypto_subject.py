@@ -3,6 +3,8 @@
 What bytes a crypto refusal read: a scheme's key or signature, or another input of a scheme's operation.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

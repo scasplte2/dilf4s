@@ -214,30 +214,57 @@ object TypedCryptoErrorSuite extends FunSuite {
     rejected.foldLeft(expect.same(6, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
 
-  test("no generated crypto family type or companion exists beside the native ones") {
-    // each family's type and its companion, probed apart: the generated module holds only their kind enums, but for a
-    // family without free text, whose wire view it holds (CryptoError, KeyError: see the projection suite)
-    val probes = List(
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.VrfError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.VrfError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KesError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KesError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.ZkError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.Groth16Error"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.Groth16Error")
+  test("every generated crypto family view exists, as its native's projection") {
+    // no crypto family holds text: each family's view is the target of its native's projection
+    val views = List(
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.signing.CryptoError, xyz.kd5ujc.models.crypto_errors.CryptoError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.keys.KeyError, xyz.kd5ujc.models.crypto_errors.KeyError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.signing.Ecrecover.Error, xyz.kd5ujc.models.crypto_errors.EcrecoverError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault, xyz.kd5ujc.models.crypto_errors.EcrecoverKeyFault]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.vrf.VrfError, xyz.kd5ujc.models.crypto_errors.VrfError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.kes.KesError, xyz.kd5ujc.models.crypto_errors.KesError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.crypto_errors.SigmaError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.sigma.SigmaProver.Error, xyz.kd5ujc.models.crypto_errors.SigmaProverError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.zk.ZkError, xyz.kd5ujc.models.crypto_errors.ZkError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.zk.Groth16Error, xyz.kd5ujc.models.crypto_errors.Groth16Error]]"
+      )
     )
-    // the same probe forms compile for the kind enums the module does hold, and for the views of the typed families
-    val controls = List(
+    // no view takes text where the native's typed reason is
+    val textual = List(
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.CryptoError.InvalidEncoding(\"key\", \"short\")"),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.KeyError.InvalidPath(\"tooDeep\", \"short\")"),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.VrfError.Malformed(\"key\", \"short\")"),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.KesError.InconsistentKey(\"short leaf\")"),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.ZkError.Malformed(\"short\")"),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.Groth16Error.Rejected(\"wrong VK root\")")
+    )
+    // and the kind enums stay beside the views
+    val kinds = List(
       typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KeyError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KeyError")
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind")
     )
-    probes
-      .foldLeft(expect.same(8, probes.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
-      .and(expect.same(List.fill(6)(List.empty), controls))
+    expect
+      .same(List.fill(10)(List.empty), views)
+      .and(textual.foldLeft(expect.same(6, textual.size))((acc, errors) => acc.and(expect(errors.nonEmpty, "a view takes text"))))
+      .and(expect.same(List.fill(2)(List.empty), kinds))
   }
 }

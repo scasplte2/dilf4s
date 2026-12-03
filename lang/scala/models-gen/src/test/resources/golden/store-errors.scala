@@ -3,6 +3,199 @@ package xyz.kd5ujc.models.store_errors
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}
 
+/** The backend operation that failed. Opening names no path on the wire (the reference keeps it natively). */
+enum StoreBackendOperation(val wire: String) {
+  case LoadLibrary extends StoreBackendOperation("loadLibrary")
+  case Open extends StoreBackendOperation("open")
+  case Compact extends StoreBackendOperation("compact")
+  case Get extends StoreBackendOperation("get")
+  case MultiGet extends StoreBackendOperation("multiGet")
+  case BatchPut extends StoreBackendOperation("batchPut")
+  case BatchDelete extends StoreBackendOperation("batchDelete")
+  case Write extends StoreBackendOperation("write")
+  case Seek extends StoreBackendOperation("seek")
+  case Iterate extends StoreBackendOperation("iterate")
+  case Status extends StoreBackendOperation("status")
+}
+
+object StoreBackendOperation {
+
+  private lazy val byWire = StoreBackendOperation.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[StoreBackendOperation] = byWire.get(wire)
+
+  lazy val codec: Codec[StoreBackendOperation] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[StoreBackendOperation](v, List(), List(("loadLibrary", StoreBackendOperation.LoadLibrary), ("open", StoreBackendOperation.Open), ("compact", StoreBackendOperation.Compact), ("get", StoreBackendOperation.Get), ("multiGet", StoreBackendOperation.MultiGet), ("batchPut", StoreBackendOperation.BatchPut), ("batchDelete", StoreBackendOperation.BatchDelete), ("write", StoreBackendOperation.Write), ("seek", StoreBackendOperation.Seek), ("iterate", StoreBackendOperation.Iterate), ("status", StoreBackendOperation.Status)))
+  )
+}
+
+/**
+ * `store-config-reason` (`shared/schemas/store-errors.cddl`): an error family, by kind ([[StoreConfigReasonKind]]).
+ *
+ * A backend setting outside the range it works in: the value given and the least one allowed.
+ */
+sealed trait StoreConfigReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: StoreConfigReasonKind
+}
+
+object StoreConfigReason {
+  /**
+   * The scan chunk size.
+   *
+   * @param actual The value given.
+   * @param minimum The least allowed.
+   */
+  final case class ScanChunkSize(actual: Int, minimum: Int) extends StoreConfigReason {
+    def kind: StoreConfigReasonKind = StoreConfigReasonKind.ScanChunkSize
+  }
+
+  /**
+   * The block cache's size in bytes.
+   *
+   * @param actual The value given.
+   * @param minimum The least allowed.
+   */
+  final case class BlockCacheBytes(actual: Long, minimum: Long) extends StoreConfigReason {
+    def kind: StoreConfigReasonKind = StoreConfigReasonKind.BlockCacheBytes
+  }
+
+  lazy val codec: Codec[StoreConfigReason] = Codec(
+    {
+      case a: StoreConfigReason.ScanChunkSize =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ScanChunkSize"),
+          Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual),
+          Codec.field("minimum", Codec.intIn(-2147483648, 2147483647), a.minimum)
+        ))
+      case a: StoreConfigReason.BlockCacheBytes =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "BlockCacheBytes"),
+          Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual),
+          Codec.field("minimum", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.minimum)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreConfigReason](
+      "ScanChunkSize" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreConfigReason](Set("kind", "actual", "minimum")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.intIn(-2147483648, 2147483647).decoder)
+            minimum <- fields$.required("minimum")(using Codec.intIn(-2147483648, 2147483647).decoder)
+          } yield StoreConfigReason.ScanChunkSize(actual, minimum)
+        },
+      "BlockCacheBytes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreConfigReason](Set("kind", "actual", "minimum")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            minimum <- fields$.required("minimum")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreConfigReason.BlockCacheBytes(actual, minimum)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[StoreConfigReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[StoreConfigReason] = codec.decoder
+}
+
+enum StoreConfigReasonKind(val wire: String) {
+  case ScanChunkSize extends StoreConfigReasonKind("ScanChunkSize")
+  case BlockCacheBytes extends StoreConfigReasonKind("BlockCacheBytes")
+}
+
+object StoreConfigReasonKind {
+
+  private lazy val byWire = StoreConfigReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[StoreConfigReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[StoreConfigReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[StoreConfigReasonKind](v, List(), List(("ScanChunkSize", StoreConfigReasonKind.ScanChunkSize), ("BlockCacheBytes", StoreConfigReasonKind.BlockCacheBytes)))
+  )
+}
+
+/**
+ * What a store was encoding or decoding: a key, a value, a namespace, a state key, a version record, a trie node record,
+ * or a Merkle log's state.
+ */
+enum StoreContext(val wire: String) {
+  case Key extends StoreContext("key")
+  case Value extends StoreContext("value")
+  case Namespace extends StoreContext("namespace")
+  case StateKey extends StoreContext("stateKey")
+  case VersionRecord extends StoreContext("versionRecord")
+  case TrieNode extends StoreContext("trieNode")
+  case MerkleLogState extends StoreContext("merkleLogState")
+}
+
+object StoreContext {
+
+  private lazy val byWire = StoreContext.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[StoreContext] = byWire.get(wire)
+
+  lazy val codec: Codec[StoreContext] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[StoreContext](v, List(), List(("key", StoreContext.Key), ("value", StoreContext.Value), ("namespace", StoreContext.Namespace), ("stateKey", StoreContext.StateKey), ("versionRecord", StoreContext.VersionRecord), ("trieNode", StoreContext.TrieNode), ("merkleLogState", StoreContext.MerkleLogState)))
+  )
+}
+
+enum StoreCorruptionReasonKind(val wire: String) {
+  case Width extends StoreCorruptionReasonKind("Width")
+  case VersionRecordCount extends StoreCorruptionReasonKind("VersionRecordCount")
+  case Value extends StoreCorruptionReasonKind("Value")
+  case Hash extends StoreCorruptionReasonKind("Hash")
+  case TrieBranchInvariant extends StoreCorruptionReasonKind("TrieBranchInvariant")
+  case NodeHashMismatch extends StoreCorruptionReasonKind("NodeHashMismatch")
+  case MissingPerfectNode extends StoreCorruptionReasonKind("MissingPerfectNode")
+  case SequenceRecordTooShort extends StoreCorruptionReasonKind("SequenceRecordTooShort")
+  case MissingSequenceEntry extends StoreCorruptionReasonKind("MissingSequenceEntry")
+  case MissingHead extends StoreCorruptionReasonKind("MissingHead")
+  case StoresOutOfStep extends StoreCorruptionReasonKind("StoresOutOfStep")
+  case IndexOutOfStep extends StoreCorruptionReasonKind("IndexOutOfStep")
+}
+
+object StoreCorruptionReasonKind {
+
+  private lazy val byWire = StoreCorruptionReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[StoreCorruptionReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[StoreCorruptionReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[StoreCorruptionReasonKind](v, List(), List(("Width", StoreCorruptionReasonKind.Width), ("VersionRecordCount", StoreCorruptionReasonKind.VersionRecordCount), ("Value", StoreCorruptionReasonKind.Value), ("Hash", StoreCorruptionReasonKind.Hash), ("TrieBranchInvariant", StoreCorruptionReasonKind.TrieBranchInvariant), ("NodeHashMismatch", StoreCorruptionReasonKind.NodeHashMismatch), ("MissingPerfectNode", StoreCorruptionReasonKind.MissingPerfectNode), ("SequenceRecordTooShort", StoreCorruptionReasonKind.SequenceRecordTooShort), ("MissingSequenceEntry", StoreCorruptionReasonKind.MissingSequenceEntry), ("MissingHead", StoreCorruptionReasonKind.MissingHead), ("StoresOutOfStep", StoreCorruptionReasonKind.StoresOutOfStep), ("IndexOutOfStep", StoreCorruptionReasonKind.IndexOutOfStep)))
+  )
+}
+
+enum StoreEncodingReasonKind(val wire: String) {
+  case FixedWidth extends StoreEncodingReasonKind("FixedWidth")
+  case InvalidUtf8 extends StoreEncodingReasonKind("InvalidUtf8")
+  case UnterminatedComponent extends StoreEncodingReasonKind("UnterminatedComponent")
+  case InvalidEscape extends StoreEncodingReasonKind("InvalidEscape")
+  case Value extends StoreEncodingReasonKind("Value")
+  case Hash extends StoreEncodingReasonKind("Hash")
+  case EncodedSize extends StoreEncodingReasonKind("EncodedSize")
+  case StateKey extends StoreEncodingReasonKind("StateKey")
+  case NamespaceCharacters extends StoreEncodingReasonKind("NamespaceCharacters")
+  case NamespaceBytes extends StoreEncodingReasonKind("NamespaceBytes")
+}
+
+object StoreEncodingReasonKind {
+
+  private lazy val byWire = StoreEncodingReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[StoreEncodingReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[StoreEncodingReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[StoreEncodingReasonKind](v, List(), List(("FixedWidth", StoreEncodingReasonKind.FixedWidth), ("InvalidUtf8", StoreEncodingReasonKind.InvalidUtf8), ("UnterminatedComponent", StoreEncodingReasonKind.UnterminatedComponent), ("InvalidEscape", StoreEncodingReasonKind.InvalidEscape), ("Value", StoreEncodingReasonKind.Value), ("Hash", StoreEncodingReasonKind.Hash), ("EncodedSize", StoreEncodingReasonKind.EncodedSize), ("StateKey", StoreEncodingReasonKind.StateKey), ("NamespaceCharacters", StoreEncodingReasonKind.NamespaceCharacters), ("NamespaceBytes", StoreEncodingReasonKind.NamespaceBytes)))
+  )
+}
+
 /** Every kind of StoreError, in the family's order. */
 enum StoreErrorKind(val wire: String) {
   case Encoding extends StoreErrorKind("Encoding")
@@ -12,6 +205,7 @@ enum StoreErrorKind(val wire: String) {
   case Pruned extends StoreErrorKind("Pruned")
   case Backend extends StoreErrorKind("Backend")
   case Corrupt extends StoreErrorKind("Corrupt")
+  case InvalidConfig extends StoreErrorKind("InvalidConfig")
 }
 
 object StoreErrorKind {
@@ -23,6 +217,26 @@ object StoreErrorKind {
 
   lazy val codec: Codec[StoreErrorKind] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[StoreErrorKind](v, List(), List(("Encoding", StoreErrorKind.Encoding), ("NotFound", StoreErrorKind.NotFound), ("VersionConflict", StoreErrorKind.VersionConflict), ("UnknownVersion", StoreErrorKind.UnknownVersion), ("Pruned", StoreErrorKind.Pruned), ("Backend", StoreErrorKind.Backend), ("Corrupt", StoreErrorKind.Corrupt)))
+    (v: CanonicalValue) => Codec.selectAlternative[StoreErrorKind](v, List(), List(("Encoding", StoreErrorKind.Encoding), ("NotFound", StoreErrorKind.NotFound), ("VersionConflict", StoreErrorKind.VersionConflict), ("UnknownVersion", StoreErrorKind.UnknownVersion), ("Pruned", StoreErrorKind.Pruned), ("Backend", StoreErrorKind.Backend), ("Corrupt", StoreErrorKind.Corrupt), ("InvalidConfig", StoreErrorKind.InvalidConfig)))
+  )
+}
+
+/** A record of the store's own layout. */
+enum StoreRecord(val wire: String) {
+  case Version extends StoreRecord("version")
+  case TrieState extends StoreRecord("trieState")
+  case VersionIndex extends StoreRecord("versionIndex")
+}
+
+object StoreRecord {
+
+  private lazy val byWire = StoreRecord.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[StoreRecord] = byWire.get(wire)
+
+  lazy val codec: Codec[StoreRecord] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[StoreRecord](v, List(), List(("version", StoreRecord.Version), ("trieState", StoreRecord.TrieState), ("versionIndex", StoreRecord.VersionIndex)))
   )
 }

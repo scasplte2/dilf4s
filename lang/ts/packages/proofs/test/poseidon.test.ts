@@ -131,7 +131,10 @@ describe("Poseidon", () => {
     expect(expectErr(poseidon.PoseidonMerkleProof.decode(encode(4n, [0n, 0n])), "position").kind).toBe("Position");
     expect(expectOk(poseidon.PoseidonMerkleProof.decode(encode(3n, [0n, 0n])), "decodes").position).toBe(3n);
     expect(expectOk(poseidon.PoseidonMerkleProof.decode(encode(0n, [])), "depth 0").depth).toBe(0);
-    expect(expectErr(poseidon.PoseidonMerkleProof.decode(Value.null), "not a map").kind).toBe("Encoding");
+    expect(expectErr(poseidon.PoseidonMerkleProof.decode(Value.null), "not a map")).toEqual({
+      kind: "Encoding",
+      reason: { kind: "Value", cause: { kind: "Decode", reason: { kind: "ExpectedType", expected: ["map"], actual: "null" }, path: [], depth: 0 } },
+    });
     expect(expectErr(poseidon.PoseidonMerkleProof.of(-1n, []), "negative").kind).toBe("Position");
   });
 

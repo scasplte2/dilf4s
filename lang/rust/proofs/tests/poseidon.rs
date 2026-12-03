@@ -24,11 +24,13 @@ use std::str::FromStr;
 use std::sync::LazyLock;
 
 use common::load;
+use dilf4s_core::codec::{DecodeReason, ValueKind};
+use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound};
 use dilf4s_core::generated::poseidon_vectors::PoseidonVectors;
 use dilf4s_core::hash::{Digest, Hasher, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::poseidon::merkle::{
-    MAX_DEPTH, PoseidonMerkleError, PoseidonMerkleErrorKind, PoseidonMerkleProof, compute_root, verify_absence,
+    MAX_DEPTH, PoseidonEncodingReason, PoseidonMerkleError, PoseidonMerkleProof, compute_root, verify_absence,
     verify_inclusion, zero_hashes,
 };
 use dilf4s_proofs::poseidon::{
@@ -396,19 +398,33 @@ fn the_verifier_depth_binds_the_proof() {
     assert_eq!(verify_absence(&deepest, zeros[MAX_DEPTH], MAX_DEPTH), Ok(true));
 }
 
+/// A proof that does not decode, by the decoder's reason, at `depth` steps from the root.
+fn undecodable(reason: DecodeReason, depth: u64) -> PoseidonMerkleError {
+    PoseidonMerkleError::Encoding {
+        reason: PoseidonEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path: Vec::new(), depth } },
+    }
+}
+
+/// The error with its decode cause's path cleared, so the reason and the outer kinds are compared: the decode path is
+/// pinned after `DecodeFailure`'s path is typed (lane L1).
+fn pathless(mut e: PoseidonMerkleError) -> PoseidonMerkleError {
+    if let PoseidonMerkleError::Encoding {
+        reason: PoseidonEncodingReason::Value { cause: DecodeRefusal::Decode { path, .. } },
+    } = &mut e
+    {
+        path.clear();
+    }
+    e
+}
+
 #[test]
 fn malformed_merkle_proofs() {
     let s = fr("7");
-    assert_eq!(
-        PoseidonMerkleProof::new(BigUint::from(4u32), vec![s, s]).unwrap_err().kind(),
-        PoseidonMerkleErrorKind::Position
-    );
+    let position = |position_bits, depth| Err(PoseidonMerkleError::Position { position_bits, depth });
+    assert_eq!(PoseidonMerkleProof::new(BigUint::from(4u32), vec![s, s]), position(3, 2));
     assert!(PoseidonMerkleProof::new(BigUint::from(3u32), vec![s, s]).is_ok());
     assert!(PoseidonMerkleProof::new(BigUint::from(0u32), vec![]).is_ok());
-    assert_eq!(
-        PoseidonMerkleProof::new(BigUint::from(1u32), vec![]).unwrap_err().kind(),
-        PoseidonMerkleErrorKind::Position
-    );
+    assert_eq!(PoseidonMerkleProof::new(BigUint::from(1u32), vec![]), position(1, 0));
     let wire = |position: BigInt, siblings: Vec<BigInt>| {
         Value::map([
             ("position".into(), Value::integer(position).unwrap()),
@@ -419,28 +435,42 @@ fn malformed_merkle_proofs() {
         ])
         .unwrap()
     };
+    assert_eq!(PoseidonMerkleProof::from_value(&wire(BigInt::from(2), vec![BigInt::from(1)])), position(2, 1));
+    // the schema's refusals, at the position and at a sibling: the decode path is pinned after DecodeFailure's path is
+    // typed (lane L1)
+    let zero = || Some(IntegerBound::Exact { value: BigInt::from(0) });
     assert_eq!(
-        PoseidonMerkleProof::from_value(&wire(BigInt::from(2), vec![BigInt::from(1)])).unwrap_err().kind(),
-        PoseidonMerkleErrorKind::Position
+        PoseidonMerkleProof::from_value(&wire(BigInt::from(-1), vec![])).map_err(pathless),
+        Err(undecodable(
+            DecodeReason::IntegerRange {
+                bits: 0,
+                lower: zero(),
+                upper: Some(IntegerBound::Wide { negative: false, bits: 256 })
+            },
+            1
+        ))
     );
     assert_eq!(
-        PoseidonMerkleProof::from_value(&wire(BigInt::from(-1), vec![])).unwrap_err().kind(),
-        PoseidonMerkleErrorKind::Encoding
+        PoseidonMerkleProof::from_value(&wire(BigInt::from(0), vec![BigInt::from(r())])).map_err(pathless),
+        Err(undecodable(
+            DecodeReason::IntegerRange {
+                bits: 254,
+                lower: zero(),
+                upper: Some(IntegerBound::Wide { negative: false, bits: 254 })
+            },
+            2
+        ))
     );
     assert_eq!(
-        PoseidonMerkleProof::from_value(&wire(BigInt::from(0), vec![BigInt::from(r())])).unwrap_err().kind(),
-        PoseidonMerkleErrorKind::Encoding
+        PoseidonMerkleProof::from_value(&Value::int(0)),
+        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int }, 0))
     );
-    assert_eq!(PoseidonMerkleProof::from_value(&Value::int(0)).unwrap_err().kind(), PoseidonMerkleErrorKind::Encoding);
     let deep = vec![BigInt::from(0); 257];
     assert_eq!(
-        PoseidonMerkleProof::from_value(&wire(BigInt::from(0), deep)).unwrap_err().kind(),
-        PoseidonMerkleErrorKind::Encoding
+        PoseidonMerkleProof::from_value(&wire(BigInt::from(0), deep)).map_err(pathless),
+        Err(undecodable(DecodeReason::ArrayLength { actual: 257, lower: 0, upper: Some(256) }, 1))
     );
-    assert_eq!(
-        PoseidonMerkleProof::new(BigUint::from(0u32), vec![s; 257]).unwrap_err().kind(),
-        PoseidonMerkleErrorKind::Position
-    );
+    assert_eq!(PoseidonMerkleProof::new(BigUint::from(0u32), vec![s; 257]), position(0, 257));
 }
 
 #[test]

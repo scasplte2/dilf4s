@@ -3,6 +3,8 @@
 A key derivation the reference refuses (signing.md sections 2 and 3).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

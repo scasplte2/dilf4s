@@ -25,8 +25,11 @@ enum RT:
   case SizedBytes(lo: Int, hi: Int)
   case SizedText(lo: Int, hi: Int)
 
-  /** `text .regexp "pattern"`: text matching the whole pattern. */
-  case MatchingText(pattern: String)
+  /**
+   * `text .regexp "pattern"`: text matching the whole pattern. `(text .size (lo..hi)) .regexp "pattern"` bounds it too:
+   * `lo` to `hi` UTF-8 bytes, checked before the pattern.
+   */
+  case MatchingText(pattern: String, size: Option[(Int, Int)] = None)
   case Ref(target: QName)
   case Choice(alts: Vector[RT])
 
@@ -317,6 +320,11 @@ final class Schema(val modules: Map[String, Module]):
           case (RT.Prim(PrimKind.Text), Ast.Control.Regexp) =>
             arg match
               case Ast.Ty.Literal(Ast.Lit.TextL(pattern)) => success(RT.MatchingText(pattern))
+              case _                                      => success(RT.Unsupported(UnsupportedFeature.Control(op)))
+          // a sized text with a pattern: `(text .size (lo..hi)) .regexp "pattern"`
+          case (RT.SizedText(lo, hi), Ast.Control.Regexp) =>
+            arg match
+              case Ast.Ty.Literal(Ast.Lit.TextL(pattern)) => success(RT.MatchingText(pattern, Some((lo, hi))))
               case _                                      => success(RT.Unsupported(UnsupportedFeature.Control(op)))
           case (RT.Prim(PrimKind.Bytes), Ast.Control.Cbor) =>
             ty(arg, scope, env, ctx, expanding).map(RT.CborOf(_))

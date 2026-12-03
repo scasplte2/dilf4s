@@ -4,6 +4,8 @@ Why ecrecover (jlvm.md section 6) refused its input, checked in this order: the 
 its recovery ID `v`; and for a public key's address, the key's form.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

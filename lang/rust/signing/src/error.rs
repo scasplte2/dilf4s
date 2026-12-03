@@ -10,6 +10,10 @@ pub use dilf4s_core::generated::crypto_errors::{
     MnemonicReason, PassphraseReason, PathRefusal, SigmaError, SigmaErrorKind, SigningScheme, VrfError, VrfErrorKind,
     WordListReason,
 };
+pub use dilf4s_core::generated::crypto_errors::{
+    GroupDecodeReason, KesInconsistency, KesKeyPart, KesMalformedReason, KesSubject, KesTree, SigmaPointRole,
+    SigmaPropositionReason, SigmaPropositionType, VrfHashToCurveReason, VrfSubject,
+};
 
 /// A derivation path [`crate::keys::path::parse`] refuses: the narrow error of a parse, which converts into
 /// [`KeyError::InvalidPath`] so `?` works in a function returning [`KeyError`].

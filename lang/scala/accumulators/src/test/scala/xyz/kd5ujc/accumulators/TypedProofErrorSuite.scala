@@ -144,7 +144,9 @@ object TypedProofErrorSuite extends FunSuite {
       typeCheckErrors(
         "import xyz.kd5ujc.accumulators.merkle.MerkleError.*; RootMismatch(scodec.bits.ByteVector(1), scodec.bits.ByteVector(2))"
       ),
-      typeCheckErrors("import xyz.kd5ujc.accumulators.merkle.MerkleError.*; Encoding(EncodingReason.HeadSize(-1L))"),
+      typeCheckErrors(
+        "import xyz.kd5ujc.accumulators.merkle.MerkleError.*; Encoding(EncodingReason.HeadSize(xyz.kd5ujc.accumulators.merkle.MerkleHead.Head, -1L))"
+      ),
       typeCheckErrors("import xyz.kd5ujc.accumulators.trie.TrieError.*; InvalidKey(KeyReason.FixedWidth(0, 1024))"),
       typeCheckErrors("import xyz.kd5ujc.accumulators.trie.TrieError.*; MissingNode(scodec.bits.ByteVector(1))"),
       typeCheckErrors("import xyz.kd5ujc.accumulators.trie.TrieError.*; InvalidNode(NodeReason.BranchChildren)"),

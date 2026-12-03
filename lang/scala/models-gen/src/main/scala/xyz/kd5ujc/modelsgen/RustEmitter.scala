@@ -94,9 +94,15 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
     case FieldType.SizedBytes(lo, hi) if lo == hi => Rs(s"[u8; $lo]", s"c::FixedBytes<$lo>", s"c::FixedBytes::<$lo>").asRight
     case FieldType.SizedBytes(lo, hi)             => Rs("Vec<u8>", "c::SizedBytes", s"c::SizedBytes { lo: $lo, hi: ${bound(hi)} }").asRight
     case FieldType.SizedText(lo, hi)              => Rs("String", "c::SizedText", s"c::SizedText { lo: $lo, hi: ${bound(hi)} }").asRight
-    case FieldType.Matching(p)                    => Rs("String", "c::Matching", s"c::Matching(c::TextPattern::${patternName(p)})").asRight
-    case FieldType.LitInt(v)                      => Rs("()", "c::LiteralInt", s"c::LiteralInt($v)", Storage.Literal).asRight
-    case FieldType.LitText(v)                     => Rs("()", "c::LiteralText", s"c::LiteralText(${string(v)})", Storage.Literal).asRight
+    case FieldType.Matching(p, None)              => Rs("String", "c::Matching", s"c::Matching(c::TextPattern::${patternName(p)})").asRight
+    case FieldType.Matching(p, Some((lo, hi))) =>
+      Rs(
+        "String",
+        "c::SizedMatching",
+        s"c::SizedMatching { pattern: c::TextPattern::${patternName(p)}, lo: $lo, hi: ${bound(hi)} }"
+      ).asRight
+    case FieldType.LitInt(v)  => Rs("()", "c::LiteralInt", s"c::LiteralInt($v)", Storage.Literal).asRight
+    case FieldType.LitText(v) => Rs("()", "c::LiteralText", s"c::LiteralText(${string(v)})", Storage.Literal).asRight
     // an error's field: the core's Preview, decoded only as `Preview::of` could have built it
     case FieldType.Preview => Rs("c::Preview", "c::Previewed", "c::Previewed").asRight
     case FieldType.Ref(q) =>

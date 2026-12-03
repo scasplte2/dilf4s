@@ -280,33 +280,31 @@ public class ProofVectorsTest {
   @Test
   void zk() throws IOException {
     final Value.Map z = file("zk_v1.json");
-    assertEquals(List.of(20, 23, 21, 18), Stream.of("add", "mul", "pairing", "sp1Groth16").map(s -> rows(z, s).size()).toList());
+    assertEquals(List.of(21, 24, 22, 18), Stream.of("add", "mul", "pairing", "sp1Groth16").map(s -> rows(z, s).size()).toList());
     assertAll(Stream.of(
       rows(z, "add").stream().map(r -> (Executable) () -> point(r, Zk.add(hexAt(r, "a"), hexAt(r, "b")))),
       rows(z, "mul").stream().map(r -> (Executable) () -> point(r, Zk.mul(hexAt(r, "point"), hexAt(r, "scalar")))),
       rows(z, "pairing").stream().map(r -> (Executable) () -> {
         final var got = Zk.pairing(rows(r, "pairs").stream().map(x -> Map.entry(hexAt(x, "g1"), hexAt(x, "g2"))).toList());
-        final Value.Map result = map(get(r, "result"));
-        if (result.get("value").isPresent()) {
-          assertEquals(bool(result, "value"), ok(got, str(r, "name")), str(r, "name"));
-        } else {
-          assertEquals(kind(ZK_KINDS, str(result, "error")), err(got, str(r, "name")).kind(), str(r, "name"));
-        }
+        final Object actual = switch (got) {
+          case Result.Ok<Boolean, xyz.kd5ujc.dilf4s.error.ZkError> o -> Map.of("value", o.value());
+          case Result.Err<Boolean, xyz.kd5ujc.dilf4s.error.ZkError> e -> Map.of("error", ErrorWire.zk(e.error()));
+        };
+        assertEquals(ErrorWire.row(r, "result"), actual, str(r, "name"));
       }),
       rows(z, "sp1Groth16").stream().map(r -> (Executable) () -> {
         final var got = Zk.sp1Verify(hexAt(r, "programVKey"), hexAt(r, "publicValues"), hexAt(r, "proofBytes"));
-        assertEquals(outcome(str(r, "result"), "verified", GROTH16_KINDS), outcome(got, Groth16Error::kind), str(r, "name"));
+        assertEquals(ErrorWire.row(r, "result"), ErrorWire.outcome(got, "verified", ErrorWire::groth16), str(r, "name"));
       })
     ).flatMap(s -> s));
   }
 
   private static void point(Value.Map r, Result<byte[], xyz.kd5ujc.dilf4s.error.ZkError> got) {
-    final Value.Map result = map(get(r, "result"));
-    if (result.get("point").isPresent()) {
-      assertEquals(str(result, "point"), hex(ok(got, str(r, "name"))), str(r, "name"));
-    } else {
-      assertEquals(kind(ZK_KINDS, str(result, "error")), err(got, str(r, "name")).kind(), str(r, "name"));
-    }
+    final Object actual = switch (got) {
+      case Result.Ok<byte[], xyz.kd5ujc.dilf4s.error.ZkError> o -> Map.of("point", hex(o.value()));
+      case Result.Err<byte[], xyz.kd5ujc.dilf4s.error.ZkError> e -> Map.of("error", ErrorWire.zk(e.error()));
+    };
+    assertEquals(ErrorWire.row(r, "result"), actual, str(r, "name"));
   }
 
   @Test

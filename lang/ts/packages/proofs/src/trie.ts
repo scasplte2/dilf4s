@@ -10,14 +10,15 @@
  * item): an argument of the wrong type is core's `TypeMismatch` (check.ts). A caller's key or bound is read through
  * one plain view of its own memory, used for the check and the walk alike, so its own `length` is never believed.
  */
-import { BYTES_TAG, codec, describeFailure, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { BYTES_TAG, codec, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownBytes, ownCopy, ownCopyPrefix, readGuarded, toHexOf } from "@kd5ujc/dilf4s-core/internal";
 
 import * as B from "./bits.js";
 import * as L from "./listing.js";
 import { bytesEqual, compareBytes, ConstantTag, copyBytes, concatBytes } from "./bytes.js";
+import { decodeRefusal, invalidLength } from "./causes.js";
 import { algorithmArg, bigintArg, bytesArg, expected, expectedAt, isMeasuredBytes, isObject, isSized, measured, NOT_A_NUMBER, NOT_A_VALUE, NOT_BYTES, readArray, readIterable, readPair, valueArg, type Measured } from "./check.js";
-import { bitsOf, decodeInput, MAX_PROOF_WEIGHT } from "./input.js";
+import { decodeInput, MAX_PROOF_WEIGHT } from "./input.js";
 import { TRIE, type TrieInternals } from "./trie-internal.js";
 
 /**
@@ -49,8 +50,18 @@ type Refusal = TrieError | TypeMismatch;
 const claimsWithin = (values: readonly Value[]): Result<undefined, TrieError> =>
   values.reduce((t, v) => t + v.weight, 0n) <= MAX_PROOF_WEIGHT ? ok(undefined) : err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
 
-const encoding = (reason: string): Result<never, TrieError> => err({ kind: "Encoding", reason });
-const invalidProof = (reason: string): Result<never, TrieError> => err({ kind: "InvalidProof", reason });
+type EncodingReason = models.proofsErrors.TrieEncodingReason;
+type DigestSubject = models.proofsErrors.TrieDigestSubject;
+
+const encoding = (reason: EncodingReason): Result<never, TrieError> => err({ kind: "Encoding", reason });
+const invalidProof = (reason: models.proofsErrors.TrieProofReason): Result<never, TrieError> => err({ kind: "InvalidProof", reason });
+const invalidKey = (reason: models.proofsErrors.TrieKeyReason): Result<never, TrieError> => err({ kind: "InvalidKey", reason });
+/** A proof or a model that does not decode or encode: `Encoding`, holding the codec's refusal. */
+const valueRefusal = (e: codec.ModelError): TrieError => ({ kind: "Encoding", reason: { kind: "Value", cause: decodeRefusal(e) } });
+/** A digest of `actual` bytes, refused as `subject`. */
+const invalidDigest = (h: TrieHashing, subject: DigestSubject, actual: number): Result<never, TrieError> =>
+  encoding({ kind: "InvalidDigest", subject, error: invalidLength(h.algorithm, h.size, actual) });
+const ROOT: DigestSubject = Object.freeze({ kind: "Root" });
 
 // ------------------------------------------------------------------ key modes (section 1)
 
@@ -94,7 +105,7 @@ export class KeyMode {
     if (typeof (bytes as unknown) !== "number") return err(NOT_A_NUMBER);
     return Number.isInteger(bytes) && bytes >= 1 && bytes <= MAX_FIXED_BYTES
       ? ok(new KeyMode(TOKEN, "fixed", bytes))
-      : err({ kind: "InvalidKey", reason: `fixed key length must be 1..${MAX_FIXED_BYTES.toString()}` });
+      : invalidKey({ kind: "FixedWidth", maximum: MAX_FIXED_BYTES });
   }
 
   /** Keys of at most `maxBytes` bytes, `0..MAX_VARIABLE_BYTES` (`InvalidKey`); a limit that is not a number is a `TypeMismatch`. */
@@ -102,7 +113,7 @@ export class KeyMode {
     if (typeof (maxBytes as unknown) !== "number") return err(NOT_A_NUMBER);
     return Number.isInteger(maxBytes) && maxBytes >= 0 && maxBytes <= MAX_VARIABLE_BYTES
       ? ok(new KeyMode(TOKEN, "variable", maxBytes))
-      : err({ kind: "InvalidKey", reason: `variable key limit must be 0..${MAX_VARIABLE_BYTES.toString()}` });
+      : invalidKey({ kind: "VariableWidth", maximum: MAX_VARIABLE_BYTES });
   }
 
   /** The longest possible path, in bits. */
@@ -135,8 +146,8 @@ const VALID: Result<undefined, never> = Object.freeze(ok(undefined));
 
 /** {@link KeyMode.checkKey} of a key of `n` bytes (its internal length). */
 function checkKeyLength(mode: KeyMode, n: number): Result<undefined, TrieError> {
-  if (mode.kind === "fixed") return n === mode.bytes ? VALID : err({ kind: "InvalidKey", reason: `fixed(${mode.bytes.toString()}) mode needs ${mode.bytes.toString()}-byte keys, got ${n.toString()}` });
-  return n <= mode.bytes ? VALID : err({ kind: "InvalidKey", reason: `variable(${mode.bytes.toString()}) mode allows at most ${mode.bytes.toString()} bytes, got ${n.toString()}` });
+  if (mode.kind === "fixed") return n === mode.bytes ? VALID : invalidKey({ kind: "FixedLength", bytes: mode.bytes, actual: n });
+  return n <= mode.bytes ? VALID : invalidKey({ kind: "VariableLength", maxBytes: mode.bytes, actual: n });
 }
 
 /** {@link KeyMode.checkKey} of a plain key. */
@@ -157,17 +168,18 @@ export class Segment {
   }
 
   /**
-   * The segment of the wire form `{n, b}`: `len(b) == ceil(n / 8)` and zero padding bits (`Encoding`). A count that is
-   * not a `bigint`, or bytes that are not a `Uint8Array`, are a `TypeMismatch`; the bytes are copied.
+   * The segment of the wire form `{n, b}`: `len(b) == ceil(n / 8)` (`SegmentLength`), then zero padding bits
+   * (`SegmentPadding`), both `Encoding`. A count that is not a `bigint` of the wire form's range (0 to 2^63 - 1), or
+   * bytes that are not a `Uint8Array`, are a `TypeMismatch`; the bytes are copied.
    */
   static of(n: bigint, b: Uint8Array): Result<Segment, Refusal> {
-    const count = bigintArg(n);
+    const count = countArg(n);
     if (!count.ok) return count;
     // the count first, then the bytes within the width it allows (bytes past it refused by their length, uncopied),
     // copied before their padding is checked: the bytes validated are the bytes the segment keeps
     const bytes = ownCopy(b, segmentWidth(count.value));
     if (bytes === undefined) return err(NOT_BYTES);
-    if (typeof bytes === "number") return encoding(`segment of ${countText(count.value)} in ${bytes.toString()} bytes`);
+    if (typeof bytes === "number") return segmentLength(count.value, bytes);
     const bits = segmentBits(count.value, bytes);
     return bits.ok ? ok(new Segment(TOKEN, bits.value)) : bits;
   }
@@ -195,20 +207,30 @@ const segmentWidth = (n: bigint): number => {
   return w > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(w);
 };
 
-/** A segment's count of bits as a refusal names it: one too wide for 64 bits by its size (its digits are superlinear and unpaid). */
-const countText = (n: bigint): string => (bitsOf(n) <= 64 ? `${n.toString()} bits` : `a ${bitsOf(n).toString()}-bit count of bits`);
+/** The largest count of bits a segment's wire form holds (`trie-segment`'s `n`). */
+const MAX_COUNT = (1n << 63n) - 1n;
+const NOT_A_COUNT = expected("a bigint count of 0 to 2^63 - 1 bits");
 
+/** `x` if it is a `bigint` count of the wire form's range: a count outside it is no segment's (a `TypeMismatch`). */
+function countArg(x: unknown): Result<bigint, TypeMismatch> {
+  const n = bigintArg(x);
+  return !n.ok || (n.value >= 0n && n.value <= MAX_COUNT) ? n : err(NOT_A_COUNT);
+}
+
+/** A segment of `n` bits in `bytes` bytes, other than `ceil(n / 8)`. */
+const segmentLength = (n: bigint, bytes: number): Result<never, TrieError> => encoding({ kind: "SegmentLength", bits: n, bytes });
+
+/** A segment's bits from a count of the wire form's range (0 to 2^63 - 1) and its measured bytes: length, then padding. */
 function segmentBits(n: bigint, b: Measured): Result<B.Bits, TrieError> {
   const len = BigInt(b.length);
-  // bigint division truncates toward zero, so a negative length would pass the byte count: refuse it first; bytes
-  // past their bound (an Oversized) never pass the count, and are refused with it
-  if (n < 0n || n > len * 8n || len !== (n + 7n) / 8n || !isMeasuredBytes(b)) {
-    return encoding(`segment of ${countText(n)} in ${b.length.toString()} bytes`);
-  }
+  // bytes past their bound (an Oversized) never pass the count, and are refused with it; bigint division truncates
+  // toward zero, so a negative count would pass the byte count: one reaches here only past the package's API (every
+  // count is checked to be of the wire form's range where it enters), and is refused all the same
+  if (n < 0n || n > len * 8n || len !== (n + 7n) / 8n || !isMeasuredBytes(b)) return segmentLength(n, b.length);
   const bits = Number(n);
   const rem = bits % 8;
   const last = b[b.length - 1] ?? 0;
-  if (rem !== 0 && (last & (0xff >> rem)) !== 0) return encoding("segment padding bits must be zero");
+  if (rem !== 0 && (last & (0xff >> rem)) !== 0) return encoding({ kind: "SegmentPadding" });
   return ok({ bytes: copyBytes(b), length: bits });
 }
 
@@ -276,7 +298,7 @@ export class TrieHashing {
       const c = h.#value.commitment(value);
       if (c.ok) return c;
       // the value is checked first, so the commitment can only be too large
-      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : { kind: "Encoding", reason: c.error.reason });
+      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : valueRefusal({ kind: "Canonical", error: c.error }));
     };
     internals.bytesHash = (h, b) => h.#value.hashParts([Uint8Array.of(BYTES_TAG), b]);
     internals.leafBits = (h, segment, valueHash) =>
@@ -448,7 +470,7 @@ export class TrieProof {
       }
     }
     const v = models.trie.TrieProof.encode(out);
-    if (!v.ok) return encoding(v.error.kind);
+    if (!v.ok) return err(valueRefusal({ kind: "Canonical", error: v.error }));
     // a proof every verifier would refuse is never emitted
     return v.value.weight <= MAX_PROOF_WEIGHT ? v : err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
   }
@@ -458,7 +480,7 @@ Object.freeze(TrieProof.prototype);
 
 function decodeProof(h: TrieHashing, value: Value): Result<TrieProof, TrieError> {
   const w = decodeInput(models.trie.TrieProof, value);
-  return w.ok ? fromRecords(h, w.value) : encoding(describeFailure(w.error));
+  return w.ok ? fromRecords(h, w.value) : err(valueRefusal({ kind: "Decode", error: w.error }));
 }
 
 /**
@@ -491,11 +513,11 @@ const recordWeight = (r: MeasuredRecord): number => {
  * `MAX_PROOF_WEIGHT` are refused on each before a record is checked.
  */
 function fromRecords(hashing: TrieHashing, records: readonly MeasuredRecord[]): Result<TrieProof, TrieError> {
-  if (!withinProofWeight(records)) return encoding(describeFailure(codec.overWeight(MAX_PROOF_WEIGHT)));
+  if (!withinProofWeight(records)) return err(valueRefusal({ kind: "Decode", error: codec.overWeight(MAX_PROOF_WEIGHT) }));
   if (records.length === 0) return ok(createProof(undefined));
   const stack: Open[] = [];
   for (const [i, r] of records.entries()) {
-    const rec = record(hashing, r);
+    const rec = record(hashing, r, i);
     if (!rec.ok) return rec;
     if ("wantLeft" in rec.value) {
       stack.push(rec.value);
@@ -505,7 +527,7 @@ function fromRecords(hashing: TrieHashing, records: readonly MeasuredRecord[]): 
     let node: ProofNode = rec.value;
     for (;;) {
       const o = stack.pop();
-      if (o === undefined) return i === records.length - 1 ? ok(createProof(node)) : encoding("trailing proof records");
+      if (o === undefined) return i === records.length - 1 ? ok(createProof(node)) : encoding({ kind: "TrailingRecords" });
       if (o.wantLeft && o.left === undefined) {
         if (o.wantRight) {
           stack.push({ ...o, left: node });
@@ -515,7 +537,7 @@ function fromRecords(hashing: TrieHashing, records: readonly MeasuredRecord[]): 
       } else node = { kind: "branch", segment: o.segment, value: o.value, left: o.left, right: node };
     }
   }
-  return encoding("proof ended with unfinished branches");
+  return encoding({ kind: "UnfinishedBranches" });
 }
 
 /**
@@ -542,7 +564,8 @@ const recordArg =
   // refused by their length as segmentBits words it, uncopied; one longer than a mode allows is refused when the proof
   // is checked, and one too heavy to encode when it is encoded)
   const b = ownCopy(readGuarded(s, "b"), typeof n === "bigint" ? Math.min(segmentWidth(n), Number(MAX_PROOF_WEIGHT)) : 0);
-  if (typeof n !== "bigint" || b === undefined) return bad;
+  // a count outside the wire form's range is no record's
+  if (typeof n !== "bigint" || n < 0n || n > MAX_COUNT || b === undefined) return bad;
   const v: unknown = readGuarded(r, "v");
   const vb = v === undefined ? undefined : ownCopy(v, size);
   if (v !== undefined && vb === undefined) return bad;
@@ -555,13 +578,18 @@ const recordArg =
 
 const wireSegment = (s: B.Bits): models.trie.TrieSegment => ({ n: BigInt(s.length), b: s.bytes.slice(0, (s.length + 7) >> 3) });
 
-/** A digest of the hashing's size, copied, or `Encoding`: measured, so a length (one past its bound, never copied) is refused here. */
-function digestOf(hashing: TrieHashing, b: Measured): Result<Uint8Array, TrieError> {
-  return isSized(b, hashing.size) ? ok(copyBytes(b)) : encoding(`a digest is ${hashing.size.toString()} bytes, got ${b.length.toString()}`);
+/**
+ * A digest of the hashing's size, copied, or `Encoding` naming it as `subject`: measured, so a length (one past its
+ * bound, never copied) is refused here.
+ */
+function digestOf(hashing: TrieHashing, b: Measured, subject: DigestSubject): Result<Uint8Array, TrieError> {
+  return isSized(b, hashing.size) ? ok(copyBytes(b)) : invalidDigest(hashing, subject, b.length);
 }
 
-/** The refusal of a digest not of the hashing's size, by its measured length (trieRoot refuses each entry as it reads it, as before). */
-const longDigest = (size: number, length: number): Result<never, TrieError> => encoding(`a digest is ${size.toString()} bytes, got ${length.toString()}`);
+/** A proof record's digest, by the record's pre-order index and its field. */
+const recordDigest = (index: number, field: models.proofsErrors.TrieRecordField): DigestSubject => ({ kind: "Record", index, field });
+/** A caller's value hash, by its entry's index. */
+const valueHashAt = (index: number): DigestSubject => ({ kind: "ValueHash", index });
 
 /** A trie record as a caller's object is read: each byte field copied, or the length of one past its bound. */
 type MeasuredRecord =
@@ -569,70 +597,82 @@ type MeasuredRecord =
   | { readonly s: { readonly n: bigint; readonly b: Measured }; readonly v: Measured }
   | { readonly s: { readonly n: bigint; readonly b: Measured }; readonly v?: Measured; readonly c: "left" | "right" | "both" };
 
-/** One typed record: a finished node, or an open branch awaiting children. */
-function record(hashing: TrieHashing, r: MeasuredRecord): Result<ProofNode | Open, TrieError> {
+/** One typed record, the `index`th in pre-order: a finished node, or an open branch awaiting children. */
+function record(hashing: TrieHashing, r: MeasuredRecord, index: number): Result<ProofNode | Open, TrieError> {
   if ("h" in r) {
-    const h = digestOf(hashing, r.h);
+    const h = digestOf(hashing, r.h, recordDigest(index, "stubHash"));
     return h.ok ? ok({ kind: "stub", hash: h.value }) : h;
   }
   const segment = segmentBits(r.s.n, r.s.b);
   if (!segment.ok) return segment;
   if (!("c" in r)) {
-    const v = digestOf(hashing, r.v);
+    const v = digestOf(hashing, r.v, recordDigest(index, "leafValue"));
     return v.ok ? ok({ kind: "leaf", segment: segment.value, value: v.value }) : v;
   }
-  const value = r.v === undefined ? ok(undefined) : digestOf(hashing, r.v);
+  const value = r.v === undefined ? ok(undefined) : digestOf(hashing, r.v, recordDigest(index, "branchValue"));
   if (!value.ok) return value;
   const [wantLeft, wantRight] = r.c === "left" ? [true, false] : r.c === "right" ? [false, true] : [true, true];
-  if (!validBranch(value.value, (wantLeft ? 1 : 0) + (wantRight ? 1 : 0))) return encoding("branch needs two children, or one child and a value");
+  if (!validBranch(value.value, (wantLeft ? 1 : 0) + (wantRight ? 1 : 0))) return encoding({ kind: "BranchChildren" });
   return ok({ segment: segment.value, value: value.value, wantLeft, wantRight, left: undefined });
 }
 
 // ------------------------------------------------------------------ verification
 
-/** A pending step of the post-order hash: visit a node at a bit depth, or combine a branch's children. */
-type HashTask = { readonly visit: ProofNode; readonly depth: number } | { readonly combine: Branch };
+/** A branch whose children are being hashed: where its segment ends, and its left child's hash once that is known. */
+interface Frame {
+  readonly branch: Branch;
+  readonly here: number;
+  readonly left: Uint8Array | undefined;
+  /** Whether the child being hashed is the right one. */
+  readonly inRight: boolean;
+}
 
-/** The partial trie's hash, enforcing the branch invariant, the mode, and the key-length bound (section 4, check 2). */
+/** A key mode as a refusal names it. */
+const modeOf = (mode: KeyMode): models.proofsErrors.TrieKeyMode => (mode.kind === "fixed" ? { kind: "Fixed", bytes: mode.bytes } : { kind: "Variable", maxBytes: mode.bytes });
+
+/**
+ * The partial trie's hash, enforcing the branch invariant, the mode, and the key-length bound (section 4, check 2): each
+ * node checked in pre-order (a branch's children, then its value, then its depth), hashed in post-order with an explicit
+ * stack of the branches whose children are being hashed. The top's hash is the one known when that stack is empty.
+ */
 function hashProof(hashing: TrieHashing, mode: KeyMode, top: ProofNode): Result<Uint8Array, TrieError> {
-  const tasks: HashTask[] = [{ visit: top, depth: 0 }];
-  const done: Uint8Array[] = [];
-  const pop = (present: boolean): Uint8Array | undefined => (present ? done.pop() : undefined);
-  for (let t = tasks.pop(); t !== undefined; t = tasks.pop()) {
-    if ("combine" in t) {
-      const b = t.combine;
-      const right = pop(b.right !== undefined);
-      const left = pop(b.left !== undefined);
-      done.push(internals.branchBits(hashing, b.segment, b.value, left, right));
+  const open: Frame[] = [];
+  let node = top;
+  let depth = 0;
+  for (;;) {
+    let hash: Uint8Array;
+    if (node.kind === "branch") {
+      const here = depth + node.segment.length;
+      const children = (node.left === undefined ? 0 : 1) + (node.right === undefined ? 0 : 1);
+      const child = node.left ?? node.right;
+      if (child === undefined || !validBranch(node.value, children)) return invalidProof({ kind: "BranchChildren" });
+      if (node.value !== undefined && (!mode.allowsBranchValues || here % 8 !== 0 || here > mode.maxBits)) return invalidProof({ kind: "BranchValue", bit: BigInt(here), mode: modeOf(mode) });
+      if (here + 1 > mode.maxBits) return invalidProof({ kind: "BranchDepth", bit: BigInt(here), mode: modeOf(mode) });
+      open.push({ branch: node, here, left: undefined, inRight: node.left === undefined });
+      node = child;
+      depth = here + 1;
       continue;
     }
-    const node = t.visit;
-    switch (node.kind) {
-      case "stub":
-        done.push(node.hash);
-        break;
-      case "leaf": {
-        const bits = t.depth + node.segment.length;
-        const lengthOk = mode.kind === "fixed" ? bits === mode.maxBits : bits <= mode.maxBits && bits % 8 === 0;
-        if (!lengthOk) return invalidProof(`leaf ends at bit ${bits.toString()}, invalid for ${mode.toString()}`);
-        done.push(internals.leafBits(hashing, node.segment, node.value));
+    if (node.kind === "leaf") {
+      const end = depth + node.segment.length;
+      const keyLength = mode.kind === "fixed" ? end === mode.maxBits : end <= mode.maxBits && end % 8 === 0;
+      if (!keyLength) return invalidProof({ kind: "LeafEnd", bit: BigInt(end), mode: modeOf(mode) });
+      hash = internals.leafBits(hashing, node.segment, node.value);
+    } else hash = node.hash;
+    // up to the next branch whose right child is still to be hashed, combining each finished branch on the way
+    for (;;) {
+      const f = open.pop();
+      if (f === undefined) return ok(hash);
+      const right = f.branch.right;
+      if (!f.inRight && right !== undefined) {
+        open.push({ branch: f.branch, here: f.here, left: hash, inRight: true });
+        node = right;
+        depth = f.here + 1;
         break;
       }
-      case "branch": {
-        const here = t.depth + node.segment.length;
-        const children = (node.left === undefined ? 0 : 1) + (node.right === undefined ? 0 : 1);
-        if (!validBranch(node.value, children)) return invalidProof("branch needs two children, or one child and a value");
-        if (node.value !== undefined && (!mode.allowsBranchValues || here % 8 !== 0 || here > mode.maxBits))
-          return invalidProof(`branch value at bit ${here.toString()} is invalid for ${mode.toString()}`);
-        if (here + 1 > mode.maxBits) return invalidProof(`branch at bit ${here.toString()} exceeds ${mode.toString()}`);
-        tasks.push({ combine: node });
-        if (node.right !== undefined) tasks.push({ visit: node.right, depth: here + 1 });
-        if (node.left !== undefined) tasks.push({ visit: node.left, depth: here + 1 });
-      }
+      hash = internals.branchBits(hashing, f.branch.segment, f.branch.value, f.inRight ? f.left : hash, f.inRight ? hash : undefined);
     }
   }
-  const root = done.pop();
-  return root === undefined ? invalidProof("no root") : ok(root);
 }
 
 /**
@@ -640,10 +680,10 @@ function hashProof(hashing: TrieHashing, mode: KeyMode, top: ProofNode): Result<
  * copied, so a root of any length is never hex-encoded whole), refused before the proof is decoded or hashed
  * (docs/specs/conformance.md sections 5 and 8).
  */
-const rootWidth = (size: number, length: number): Result<never, TrieError> => encoding(`the root is ${size.toString()} bytes, got ${length.toString()}`);
+const rootWidth = (h: TrieHashing, length: number): Result<never, TrieError> => invalidDigest(h, ROOT, length);
 
 /** A caller's root as {@link rootArg} measured it, narrowed to a digest of the hashing's size, or {@link rootWidth}. */
-const rootDigest = (h: TrieHashing, root: Measured): Result<Uint8Array, TrieError> => (isSized(root, h.size) ? ok(root) : rootWidth(h.size, root.length));
+const rootDigest = (h: TrieHashing, root: Measured): Result<Uint8Array, TrieError> => (isSized(root, h.size) ? ok(root) : rootWidth(h, root.length));
 
 const NOT_A_HASHING = expected("a TrieHashing");
 const NOT_A_MODE = expected("a KeyMode");
@@ -662,12 +702,12 @@ export function check(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, pro
   const r = ownBytes(root, hashing.size);
   if (r === undefined) return err(NOT_BYTES);
   if (!isProof(proof)) return err(NOT_A_PROOF);
-  return typeof r === "number" ? rootWidth(hashing.size, r) : checkOf(hashing, mode, r, proof);
+  return typeof r === "number" ? rootWidth(hashing, r) : checkOf(hashing, mode, r, proof);
 }
 
 /** A proof checked against owned root bytes: the root's width first, before the proof is hashed; then its root. */
 function checkOf(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, proof: TrieProof): Result<VerifiedTrieProof, TrieError> {
-  if (root.length !== hashing.size) return rootWidth(hashing.size, root.length);
+  if (root.length !== hashing.size) return rootWidth(hashing, root.length);
   const top = topOf(proof);
   const computed = top === undefined ? ok(hashing.empty) : hashProof(hashing, mode, top);
   if (!computed.ok) return computed;
@@ -823,7 +863,7 @@ export class VerifiedTrieProof {
     const p = queryArg(this.mode, prefix);
     if (!p.ok) return p;
     const c = claimedArg(this.mode, claimed);
-    return c.ok ? verdictOf(L.listsPrefix(this.#top, p.value, c.value)) : c;
+    return c.ok ? verdictOf("prefix", L.listsPrefix(this.#top, p.value, c.value)) : c;
   }
 
   /** Whether `claimed`, in key order, is exactly the listing of `[from, until)`, as {@link listsPrefix} compares it. */
@@ -835,7 +875,7 @@ export class VerifiedTrieProof {
     const u = optionalQueryArg(this.mode, until);
     if (!u.ok) return u;
     const c = claimedArg(this.mode, claimed);
-    return c.ok ? verdictOf(L.listsRange(this.#top, f.value, u.value, c.value)) : c;
+    return c.ok ? verdictOf("range", L.listsRange(this.#top, f.value, u.value, c.value)) : c;
   }
 }
 Object.freeze(VerifiedTrieProof);
@@ -867,8 +907,8 @@ function lookupPath(top: ProofNode | undefined, path: B.Bits): Lookup {
 
 const listingOf = (entries: readonly TrieEntry[] | undefined): Listing => (entries === undefined ? NOT_COVERED : listed(entries));
 
-const verdictOf = (v: boolean | undefined): Result<boolean, TrieError> =>
-  v === undefined ? err({ kind: "NotCovered", what: "the proof does not cover the whole query" }) : ok(v);
+/** A listing's verdict, or `NotCovered` naming the query asked (a prefix's or a range's listing). */
+const verdictOf = (query: models.proofsErrors.TrieQuery, v: boolean | undefined): Result<boolean, TrieError> => (v === undefined ? err({ kind: "NotCovered", query }) : ok(v));
 
 // ------------------------------------------------------------------ JLVM operations (jlvm.md section 6)
 
@@ -942,7 +982,7 @@ export function trieVerify(hashing: TrieHashing, mode: KeyMode, root: Uint8Array
     case "absent":
       return ok(isAbsence(claim.value));
     case "notCovered":
-      return err({ kind: "NotCovered", what: "the proof does not reach this key" });
+      return err({ kind: "NotCovered", query: "key" });
   }
 }
 
@@ -968,7 +1008,7 @@ const entriesArg = (mode: KeyMode, entries: unknown): Result<ClaimedRead[], Type
 function claimedEntries(hashing: TrieHashing, mode: KeyMode, entries: readonly ClaimedRead[]): Result<readonly TrieEntry[], TrieError> {
   const owned: (readonly [Uint8Array, Value])[] = [];
   for (const [key, value] of entries) {
-    if (value.kind === "null") return encoding("an entry is [key, value], with a value");
+    if (value.kind === "null") return encoding({ kind: "NullEntryValue" });
     const k = checkKeyLength(mode, key.length);
     if (!k.ok) return k;
     // a key past the mode's bound never passes the length check above
@@ -1011,7 +1051,7 @@ export function triePrefixVerify(hashing: TrieHashing, mode: KeyMode, root: Uint
   if (!claimed.ok) return claimed;
   const v = verified(h, m, rd.value, p);
   if (!v.ok || v.value === null) return v.ok ? ok(false) : v;
-  return verdictOf(L.listsPrefix(verifiedTop(v.value), pre.value, claimed.value));
+  return verdictOf("prefix", L.listsPrefix(verifiedTop(v.value), pre.value, claimed.value));
 }
 
 /** `trie_range_verify [mode, root, from, until, entries, proof]`: `until` null is unbounded. Checked as {@link triePrefixVerify}. */
@@ -1046,7 +1086,7 @@ export function trieRangeVerify(
   if (!claimed.ok) return claimed;
   const v = verified(h, m, rd.value, p);
   if (!v.ok || v.value === null) return v.ok ? ok(false) : v;
-  return verdictOf(L.listsRange(verifiedTop(v.value), f.value, u.value, claimed.value));
+  return verdictOf("range", L.listsRange(verifiedTop(v.value), f.value, u.value, claimed.value));
 }
 
 // ------------------------------------------------------------------ building
@@ -1078,7 +1118,7 @@ export function trieRoot(hashing: TrieHashing, mode: KeyMode, entries: Iterable<
     const valueHash = ownCopy(readGuarded(pair, 1), h.value.size);
     if (valueHash === undefined || typeof key === "number") return notEntry(i);
     const vn = typeof valueHash === "number" ? valueHash : valueHash.length;
-    if (typeof valueHash === "number" || vn !== h.value.size) return longDigest(h.value.size, vn);
+    if (typeof valueHash === "number" || vn !== h.value.size) return invalidDigest(h.value, valueHashAt(i), vn);
     return ok([key, valueHash] as const);
   });
   return given.ok ? trieRootOf(h.value, m.value, given.value) : given;
@@ -1087,10 +1127,10 @@ export function trieRoot(hashing: TrieHashing, mode: KeyMode, entries: Iterable<
 /** {@link trieRoot} of plain entries, their keys owned. */
 function trieRootOf(hashing: TrieHashing, mode: KeyMode, entries: readonly (readonly [Uint8Array, Uint8Array])[]): Result<Uint8Array, TrieError> {
   const given: (readonly [Uint8Array, Uint8Array])[] = [];
-  for (const [key, valueHash] of entries) {
+  for (const [i, [key, valueHash]] of entries.entries()) {
     const k = checkKey(mode, key);
     if (!k.ok) return k;
-    const v = digestOf(hashing, valueHash);
+    const v = digestOf(hashing, valueHash, valueHashAt(i));
     if (!v.ok) return v;
     given.push([key, v.value]);
   }
@@ -1131,7 +1171,7 @@ function trieRootOf(hashing: TrieHashing, mode: KeyMode, entries: readonly (read
     if (left) tasks.push({ lo: restStart, hi: split, offset: pos + 1 });
   }
   const root = done.pop();
-  return root === undefined ? err({ kind: "InvalidNode", reason: "no root" }) : ok(root);
+  return root === undefined ? err({ kind: "InvalidNode", reason: "builderState" }) : ok(root);
 }
 
 // a caller importing trie-internal.js by its URL can call this: a node keeps copies of a record's bytes (segmentBits,

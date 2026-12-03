@@ -50,10 +50,12 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
     case FieldType.Ref(q) =>
       val name = if (full) s"$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}" else qualified(rule.module, q)
       (name, s"Codec.defer($name.codec)")
-    case FieldType.AnyValue          => ("CanonicalValue", "Codec.any")
-    case FieldType.LitInt(v)         => (s"$v", s"Codec.literalInt[$v]($v)")
-    case FieldType.LitText(v)        => (literal(v), s"Codec.literalText[${literal(v)}](${literal(v)})")
-    case FieldType.Matching(pattern) => ("String", s"Codec.matching(${literal(pattern)}.r)")
+    case FieldType.AnyValue                => ("CanonicalValue", "Codec.any")
+    case FieldType.LitInt(v)               => (s"$v", s"Codec.literalInt[$v]($v)")
+    case FieldType.LitText(v)              => (literal(v), s"Codec.literalText[${literal(v)}](${literal(v)})")
+    case FieldType.Matching(pattern, None) => ("String", s"Codec.matching(${literal(pattern)}.r)")
+    case FieldType.Matching(pattern, Some((lo, hi))) =>
+      ("String", s"Codec.sizedMatching(${literal(pattern)}.r, $lo, ${bound(hi, "")})")
     case FieldType.TextMap(value) =>
       val (t, c) = tc(rule, value, full)
       (s"CanonicalEntries[$t]", s"Codec.textMap($c)")
@@ -423,6 +425,7 @@ object CanonicalEmitter {
     case Jlvm extends NativeErrorFamily(QName("jlvm-errors", "jlvm-error"), "xyz.kd5ujc.jlvm.JlvmError")
     case JlvmCause extends NativeErrorFamily(QName("jlvm-errors", "jlvm-crypto-cause"), "xyz.kd5ujc.jlvm.CryptoCause")
     case Sigma extends NativeErrorFamily(QName("crypto-errors", "sigma-error"), "xyz.kd5ujc.crypto.sigma.SigmaError")
+    case SigmaProver extends NativeErrorFamily(QName("crypto-errors", "sigma-prover-error"), "xyz.kd5ujc.crypto.sigma.SigmaProver.Error")
     case Signing extends NativeErrorFamily(QName("crypto-errors", "crypto-error"), "xyz.kd5ujc.crypto.signing.CryptoError")
     case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"), "xyz.kd5ujc.crypto.keys.KeyError")
     case Ecrecover extends NativeErrorFamily(QName("crypto-errors", "ecrecover-error"), "xyz.kd5ujc.crypto.signing.Ecrecover.Error")
@@ -439,6 +442,7 @@ object CanonicalEmitter {
     case VersionedTrie
         extends NativeErrorFamily(QName("proofs-errors", "versioned-trie-error"), "xyz.kd5ujc.accumulators.versioned.VersionedTrieError")
     case Store extends NativeErrorFamily(QName("store-errors", "store-error"), "xyz.kd5ujc.storage.StoreError")
+    case Bloom extends NativeErrorFamily(QName("bloom-errors", "bloom-error"), "xyz.kd5ujc.core.bloom.BloomError")
   }
 
   object NativeErrorFamily {

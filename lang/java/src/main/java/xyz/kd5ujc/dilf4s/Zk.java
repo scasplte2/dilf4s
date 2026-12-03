@@ -60,7 +60,7 @@ public final class Zk {
    */
   public static Result<Boolean, ZkError> pairing(List<Map.Entry<byte[], byte[]>> pairs) {
     return Args.of(PAIRS, pairs).entries(PAIRS, pairs)
-      .then(ZkError.TypeMismatch::new, () -> Proofs.bn254Pairing(pairs.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList()));
+      .then(ZkError.TypeMismatch::new, () -> Proofs.bn254Pairing(pairs));
   }
 
   /**

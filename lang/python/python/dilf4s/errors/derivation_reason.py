@@ -5,6 +5,8 @@ in argument order (conformance.md section 5): a seed's or root's length; for pub
 then the index's hardening, then the key's point; then the derivation itself.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

@@ -8,6 +8,1434 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core"
 )
 
+// StoreBackendOperation is `store-backend-operation` (shared/schemas/store-errors.cddl).
+//
+// The backend operation that failed. Opening names no path on the wire (the reference keeps it natively).
+type StoreBackendOperation string
+
+// StoreBackendOperationLoadLibrary is the text "loadLibrary".
+const StoreBackendOperationLoadLibrary StoreBackendOperation = "loadLibrary"
+
+// StoreBackendOperationOpen is the text "open".
+const StoreBackendOperationOpen StoreBackendOperation = "open"
+
+// StoreBackendOperationCompact is the text "compact".
+const StoreBackendOperationCompact StoreBackendOperation = "compact"
+
+// StoreBackendOperationGet is the text "get".
+const StoreBackendOperationGet StoreBackendOperation = "get"
+
+// StoreBackendOperationMultiGet is the text "multiGet".
+const StoreBackendOperationMultiGet StoreBackendOperation = "multiGet"
+
+// StoreBackendOperationBatchPut is the text "batchPut".
+const StoreBackendOperationBatchPut StoreBackendOperation = "batchPut"
+
+// StoreBackendOperationBatchDelete is the text "batchDelete".
+const StoreBackendOperationBatchDelete StoreBackendOperation = "batchDelete"
+
+// StoreBackendOperationWrite is the text "write".
+const StoreBackendOperationWrite StoreBackendOperation = "write"
+
+// StoreBackendOperationSeek is the text "seek".
+const StoreBackendOperationSeek StoreBackendOperation = "seek"
+
+// StoreBackendOperationIterate is the text "iterate".
+const StoreBackendOperationIterate StoreBackendOperation = "iterate"
+
+// StoreBackendOperationStatus is the text "status".
+const StoreBackendOperationStatus StoreBackendOperation = "status"
+
+// Valid reports whether x is a member of StoreBackendOperation.
+func (x StoreBackendOperation) Valid() bool {
+	switch x {
+	case StoreBackendOperationLoadLibrary, StoreBackendOperationOpen, StoreBackendOperationCompact, StoreBackendOperationGet, StoreBackendOperationMultiGet, StoreBackendOperationBatchPut, StoreBackendOperationBatchDelete, StoreBackendOperationWrite, StoreBackendOperationSeek, StoreBackendOperationIterate, StoreBackendOperationStatus:
+		return true
+	}
+	return false
+}
+
+// AllStoreBackendOperation is every member of StoreBackendOperation, in schema order: a fresh slice.
+func AllStoreBackendOperation() []StoreBackendOperation {
+	return []StoreBackendOperation{StoreBackendOperationLoadLibrary, StoreBackendOperationOpen, StoreBackendOperationCompact, StoreBackendOperationGet, StoreBackendOperationMultiGet, StoreBackendOperationBatchPut, StoreBackendOperationBatchDelete, StoreBackendOperationWrite, StoreBackendOperationSeek, StoreBackendOperationIterate, StoreBackendOperationStatus}
+}
+
+// EncodeStoreBackendOperation is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeStoreBackendOperation(x StoreBackendOperation, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "StoreBackendOperation", at)
+}
+
+// DecodeStoreBackendOperation is the member of StoreBackendOperation that v is.
+func DecodeStoreBackendOperation(v core.Value) (StoreBackendOperation, error) {
+	return core.DecodeTextChoice(v, StoreBackendOperation.Valid)
+}
+
+// StoreConfigReason is `store-config-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreConfigReasonKind).
+//
+// A backend setting outside the range it works in: the value given and the least one allowed.
+type StoreConfigReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() StoreConfigReasonKind
+	isStoreConfigReason()
+}
+
+// The scan chunk size.
+type StoreConfigReasonScanChunkSize struct {
+	// The value given.
+	Actual int32
+
+	// The least allowed.
+	Minimum int32
+}
+
+// Kind is StoreConfigReasonKindScanChunkSize.
+func (StoreConfigReasonScanChunkSize) Kind() StoreConfigReasonKind {
+	return StoreConfigReasonKindScanChunkSize
+}
+
+func (StoreConfigReasonScanChunkSize) isStoreConfigReason() {}
+
+// Error is the kind and its fields.
+func (e StoreConfigReasonScanChunkSize) Error() string {
+	return fmt.Sprintf("ScanChunkSize (actual: %v, minimum: %v)", e.Actual, e.Minimum)
+}
+
+// The block cache's size in bytes.
+type StoreConfigReasonBlockCacheBytes struct {
+	// The value given.
+	Actual int64
+
+	// The least allowed.
+	Minimum int64
+}
+
+// Kind is StoreConfigReasonKindBlockCacheBytes.
+func (StoreConfigReasonBlockCacheBytes) Kind() StoreConfigReasonKind {
+	return StoreConfigReasonKindBlockCacheBytes
+}
+
+func (StoreConfigReasonBlockCacheBytes) isStoreConfigReason() {}
+
+// Error is the kind and its fields.
+func (e StoreConfigReasonBlockCacheBytes) Error() string {
+	return fmt.Sprintf("BlockCacheBytes (actual: %v, minimum: %v)", e.Actual, e.Minimum)
+}
+
+// EncodeStoreConfigReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of StoreConfigReason held by value, is a TypeMismatch.
+func EncodeStoreConfigReason(x StoreConfigReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case StoreConfigReasonScanChunkSize:
+		f0, err := core.EncodeLiteralText("ScanChunkSize", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int32In{Lo: -2147483648, Hi: 2147483647}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Int32In{Lo: -2147483648, Hi: 2147483647}.Encode(e.Minimum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1), core.Req("minimum", f2))
+	case StoreConfigReasonBlockCacheBytes:
+		f0, err := core.EncodeLiteralText("BlockCacheBytes", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Minimum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1), core.Req("minimum", f2))
+	}
+	return core.Value{}, core.NoAlternative("StoreConfigReason")
+}
+
+// DecodeStoreConfigReason is the StoreConfigReason that v is, by its "kind" first.
+func DecodeStoreConfigReason(v core.Value) (StoreConfigReason, error) {
+	i, err := core.KindOf(v, []string{"ScanChunkSize", "BlockCacheBytes"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "actual", "minimum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "minimum", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreConfigReasonScanChunkSize{Actual: f0, Minimum: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "actual", "minimum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "minimum", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreConfigReasonBlockCacheBytes{Actual: f0, Minimum: f1}, nil
+	}
+}
+
+// StoreConfigReasonKind is `store-config-reason-kind` (shared/schemas/store-errors.cddl).
+type StoreConfigReasonKind string
+
+// StoreConfigReasonKindScanChunkSize is the text "ScanChunkSize".
+const StoreConfigReasonKindScanChunkSize StoreConfigReasonKind = "ScanChunkSize"
+
+// StoreConfigReasonKindBlockCacheBytes is the text "BlockCacheBytes".
+const StoreConfigReasonKindBlockCacheBytes StoreConfigReasonKind = "BlockCacheBytes"
+
+// Valid reports whether x is a member of StoreConfigReasonKind.
+func (x StoreConfigReasonKind) Valid() bool {
+	switch x {
+	case StoreConfigReasonKindScanChunkSize, StoreConfigReasonKindBlockCacheBytes:
+		return true
+	}
+	return false
+}
+
+// AllStoreConfigReasonKind is every member of StoreConfigReasonKind, in schema order: a fresh slice.
+func AllStoreConfigReasonKind() []StoreConfigReasonKind {
+	return []StoreConfigReasonKind{StoreConfigReasonKindScanChunkSize, StoreConfigReasonKindBlockCacheBytes}
+}
+
+// EncodeStoreConfigReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeStoreConfigReasonKind(x StoreConfigReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "StoreConfigReasonKind", at)
+}
+
+// DecodeStoreConfigReasonKind is the member of StoreConfigReasonKind that v is.
+func DecodeStoreConfigReasonKind(v core.Value) (StoreConfigReasonKind, error) {
+	return core.DecodeTextChoice(v, StoreConfigReasonKind.Valid)
+}
+
+// StoreContext is `store-context` (shared/schemas/store-errors.cddl).
+//
+// What a store was encoding or decoding: a key, a value, a namespace, a state key, a version record, a trie node record,
+// or a Merkle log's state.
+type StoreContext string
+
+// StoreContextKey is the text "key".
+const StoreContextKey StoreContext = "key"
+
+// StoreContextValue is the text "value".
+const StoreContextValue StoreContext = "value"
+
+// StoreContextNamespace is the text "namespace".
+const StoreContextNamespace StoreContext = "namespace"
+
+// StoreContextStateKey is the text "stateKey".
+const StoreContextStateKey StoreContext = "stateKey"
+
+// StoreContextVersionRecord is the text "versionRecord".
+const StoreContextVersionRecord StoreContext = "versionRecord"
+
+// StoreContextTrieNode is the text "trieNode".
+const StoreContextTrieNode StoreContext = "trieNode"
+
+// StoreContextMerkleLogState is the text "merkleLogState".
+const StoreContextMerkleLogState StoreContext = "merkleLogState"
+
+// Valid reports whether x is a member of StoreContext.
+func (x StoreContext) Valid() bool {
+	switch x {
+	case StoreContextKey, StoreContextValue, StoreContextNamespace, StoreContextStateKey, StoreContextVersionRecord, StoreContextTrieNode, StoreContextMerkleLogState:
+		return true
+	}
+	return false
+}
+
+// AllStoreContext is every member of StoreContext, in schema order: a fresh slice.
+func AllStoreContext() []StoreContext {
+	return []StoreContext{StoreContextKey, StoreContextValue, StoreContextNamespace, StoreContextStateKey, StoreContextVersionRecord, StoreContextTrieNode, StoreContextMerkleLogState}
+}
+
+// EncodeStoreContext is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeStoreContext(x StoreContext, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "StoreContext", at)
+}
+
+// DecodeStoreContext is the member of StoreContext that v is.
+func DecodeStoreContext(v core.Value) (StoreContext, error) {
+	return core.DecodeTextChoice(v, StoreContext.Valid)
+}
+
+// StoreCorruptionReason is `store-corruption-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreCorruptionReasonKind).
+//
+// How stored bytes violate the layout this library wrote.
+type StoreCorruptionReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() StoreCorruptionReasonKind
+	isStoreCorruptionReason()
+}
+
+// A record of another width than its layout's.
+type StoreCorruptionReasonWidth struct {
+	// Which record.
+	Record StoreRecord
+
+	// Its length in bytes.
+	Actual uint64
+
+	// Its layout's width.
+	Expected uint64
+}
+
+// Kind is StoreCorruptionReasonKindWidth.
+func (StoreCorruptionReasonWidth) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindWidth
+}
+
+func (StoreCorruptionReasonWidth) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonWidth) Error() string {
+	return fmt.Sprintf("Width (record: %v, actual: %v, expected: %v)", e.Record, e.Actual, e.Expected)
+}
+
+// Another number of version records than expected.
+type StoreCorruptionReasonVersionRecordCount struct {
+	// How many there are.
+	Actual uint64
+
+	// How many there should be.
+	Expected uint64
+}
+
+// Kind is StoreCorruptionReasonKindVersionRecordCount.
+func (StoreCorruptionReasonVersionRecordCount) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindVersionRecordCount
+}
+
+func (StoreCorruptionReasonVersionRecordCount) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonVersionRecordCount) Error() string {
+	return fmt.Sprintf("VersionRecordCount (actual: %v, expected: %v)", e.Actual, e.Expected)
+}
+
+// A stored value that does not decode as its model.
+type StoreCorruptionReasonValue struct {
+	// What it is.
+	Context StoreContext
+
+	// The codec's refusal.
+	Cause core.DecodeRefusal
+}
+
+// Kind is StoreCorruptionReasonKindValue.
+func (StoreCorruptionReasonValue) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindValue
+}
+
+func (StoreCorruptionReasonValue) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonValue) Error() string {
+	return fmt.Sprintf("Value (context: %v, cause: %v)", e.Context, e.Cause)
+}
+
+// A stored digest that is not one of the hash's.
+type StoreCorruptionReasonHash struct {
+	// The hash family's refusal.
+	Err core.HashError
+}
+
+// Kind is StoreCorruptionReasonKindHash.
+func (StoreCorruptionReasonHash) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindHash
+}
+
+func (StoreCorruptionReasonHash) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonHash) Error() string {
+	return fmt.Sprintf("Hash (error: %v)", e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e StoreCorruptionReasonHash) Unwrap() error {
+	return e.Err
+}
+
+// A stored trie node that breaks the branch invariant.
+type StoreCorruptionReasonTrieBranchInvariant struct{}
+
+// Kind is StoreCorruptionReasonKindTrieBranchInvariant.
+func (StoreCorruptionReasonTrieBranchInvariant) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindTrieBranchInvariant
+}
+
+func (StoreCorruptionReasonTrieBranchInvariant) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (StoreCorruptionReasonTrieBranchInvariant) Error() string {
+	return "TrieBranchInvariant"
+}
+
+// A stored node whose hash is not its key.
+type StoreCorruptionReasonNodeHashMismatch struct {
+	// The node's key.
+	Expected core.DigestHex
+
+	// What it hashes to.
+	Computed core.DigestHex
+}
+
+// Kind is StoreCorruptionReasonKindNodeHashMismatch.
+func (StoreCorruptionReasonNodeHashMismatch) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindNodeHashMismatch
+}
+
+func (StoreCorruptionReasonNodeHashMismatch) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonNodeHashMismatch) Error() string {
+	return fmt.Sprintf("NodeHashMismatch (expected: %v, computed: %v)", e.Expected, e.Computed)
+}
+
+// A perfect subtree's node that is not stored.
+type StoreCorruptionReasonMissingPerfectNode struct {
+	// Its level.
+	Level uint64
+
+	// Its index at that level.
+	Index uint64
+}
+
+// Kind is StoreCorruptionReasonKindMissingPerfectNode.
+func (StoreCorruptionReasonMissingPerfectNode) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindMissingPerfectNode
+}
+
+func (StoreCorruptionReasonMissingPerfectNode) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonMissingPerfectNode) Error() string {
+	return fmt.Sprintf("MissingPerfectNode (level: %v, index: %v)", e.Level, e.Index)
+}
+
+// A sequence index record shorter than its layout.
+type StoreCorruptionReasonSequenceRecordTooShort struct {
+	// Its length in bytes.
+	Actual uint64
+
+	// The least length.
+	Minimum uint64
+}
+
+// Kind is StoreCorruptionReasonKindSequenceRecordTooShort.
+func (StoreCorruptionReasonSequenceRecordTooShort) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindSequenceRecordTooShort
+}
+
+func (StoreCorruptionReasonSequenceRecordTooShort) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonSequenceRecordTooShort) Error() string {
+	return fmt.Sprintf("SequenceRecordTooShort (actual: %v, minimum: %v)", e.Actual, e.Minimum)
+}
+
+// A sequence without its index entry.
+type StoreCorruptionReasonMissingSequenceEntry struct {
+	// The sequence.
+	Sequence int64
+}
+
+// Kind is StoreCorruptionReasonKindMissingSequenceEntry.
+func (StoreCorruptionReasonMissingSequenceEntry) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindMissingSequenceEntry
+}
+
+func (StoreCorruptionReasonMissingSequenceEntry) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonMissingSequenceEntry) Error() string {
+	return fmt.Sprintf("MissingSequenceEntry (sequence: %v)", e.Sequence)
+}
+
+// A sequence without its head.
+type StoreCorruptionReasonMissingHead struct {
+	// The sequence.
+	Sequence int64
+}
+
+// Kind is StoreCorruptionReasonKindMissingHead.
+func (StoreCorruptionReasonMissingHead) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindMissingHead
+}
+
+func (StoreCorruptionReasonMissingHead) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonMissingHead) Error() string {
+	return fmt.Sprintf("MissingHead (sequence: %v)", e.Sequence)
+}
+
+// The state, history and value stores at different generations.
+type StoreCorruptionReasonStoresOutOfStep struct {
+	// The state store's.
+	State int64
+
+	// The history store's.
+	History int64
+
+	// The value store's.
+	Values int64
+}
+
+// Kind is StoreCorruptionReasonKindStoresOutOfStep.
+func (StoreCorruptionReasonStoresOutOfStep) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindStoresOutOfStep
+}
+
+func (StoreCorruptionReasonStoresOutOfStep) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonStoresOutOfStep) Error() string {
+	return fmt.Sprintf("StoresOutOfStep (state: %v, history: %v, values: %v)", e.State, e.History, e.Values)
+}
+
+// The version index out of step with its sequence.
+type StoreCorruptionReasonIndexOutOfStep struct {
+	// The sequence.
+	Sequence int64
+
+	// Whether the current entry is present.
+	CurrentPresent bool
+
+	// Whether the next entry is present.
+	NextPresent bool
+}
+
+// Kind is StoreCorruptionReasonKindIndexOutOfStep.
+func (StoreCorruptionReasonIndexOutOfStep) Kind() StoreCorruptionReasonKind {
+	return StoreCorruptionReasonKindIndexOutOfStep
+}
+
+func (StoreCorruptionReasonIndexOutOfStep) isStoreCorruptionReason() {}
+
+// Error is the kind and its fields.
+func (e StoreCorruptionReasonIndexOutOfStep) Error() string {
+	return fmt.Sprintf("IndexOutOfStep (sequence: %v, currentPresent: %v, nextPresent: %v)", e.Sequence, e.CurrentPresent, e.NextPresent)
+}
+
+// EncodeStoreCorruptionReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of StoreCorruptionReason held by value, is a TypeMismatch.
+func EncodeStoreCorruptionReason(x StoreCorruptionReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case StoreCorruptionReasonWidth:
+		f0, err := core.EncodeLiteralText("Width", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeStoreRecord(e.Record, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("record", f1), core.Req("actual", f2), core.Req("expected", f3))
+	case StoreCorruptionReasonVersionRecordCount:
+		f0, err := core.EncodeLiteralText("VersionRecordCount", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1), core.Req("expected", f2))
+	case StoreCorruptionReasonValue:
+		f0, err := core.EncodeLiteralText("Value", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeStoreContext(e.Context, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeDecodeRefusal(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("context", f1), core.Req("cause", f2))
+	case StoreCorruptionReasonHash:
+		f0, err := core.EncodeLiteralText("Hash", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeHashError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case StoreCorruptionReasonTrieBranchInvariant:
+		f0, err := core.EncodeLiteralText("TrieBranchInvariant", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case StoreCorruptionReasonNodeHashMismatch:
+		f0, err := core.EncodeLiteralText("NodeHashMismatch", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeDigestHex(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeDigestHex(e.Computed, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("computed", f2))
+	case StoreCorruptionReasonMissingPerfectNode:
+		f0, err := core.EncodeLiteralText("MissingPerfectNode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Level, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("level", f1), core.Req("index", f2))
+	case StoreCorruptionReasonSequenceRecordTooShort:
+		f0, err := core.EncodeLiteralText("SequenceRecordTooShort", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Minimum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1), core.Req("minimum", f2))
+	case StoreCorruptionReasonMissingSequenceEntry:
+		f0, err := core.EncodeLiteralText("MissingSequenceEntry", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Sequence, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("sequence", f1))
+	case StoreCorruptionReasonMissingHead:
+		f0, err := core.EncodeLiteralText("MissingHead", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Sequence, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("sequence", f1))
+	case StoreCorruptionReasonStoresOutOfStep:
+		f0, err := core.EncodeLiteralText("StoresOutOfStep", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.State, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.History, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Values, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("state", f1), core.Req("history", f2), core.Req("values", f3))
+	case StoreCorruptionReasonIndexOutOfStep:
+		f0, err := core.EncodeLiteralText("IndexOutOfStep", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Sequence, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeBool(e.CurrentPresent, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.EncodeBool(e.NextPresent, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("sequence", f1), core.Req("currentPresent", f2), core.Req("nextPresent", f3))
+	}
+	return core.Value{}, core.NoAlternative("StoreCorruptionReason")
+}
+
+// DecodeStoreCorruptionReason is the StoreCorruptionReason that v is, by its "kind" first.
+func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
+	i, err := core.KindOf(v, []string{"Width", "VersionRecordCount", "Value", "Hash", "TrieBranchInvariant", "NodeHashMismatch", "MissingPerfectNode", "SequenceRecordTooShort", "MissingSequenceEntry", "MissingHead", "StoresOutOfStep", "IndexOutOfStep"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "record", "actual", "expected")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "record", DecodeStoreRecord)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonWidth{Record: f0, Actual: f1, Expected: f2}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "actual", "expected")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonVersionRecordCount{Actual: f0, Expected: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "context", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "context", DecodeStoreContext)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonValue{Context: f0, Cause: f1}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", core.DecodeHashError)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonHash{Err: f0}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonTrieBranchInvariant{}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "expected", "computed")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.DecodeDigestHex)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "computed", core.DecodeDigestHex)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonNodeHashMismatch{Expected: f0, Computed: f1}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "level", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "level", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonMissingPerfectNode{Level: f0, Index: f1}, nil
+	case 7:
+		f, err := core.RecordFields(v, "kind", "actual", "minimum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonSequenceRecordTooShort{Actual: f0, Minimum: f1}, nil
+	case 8:
+		f, err := core.RecordFields(v, "kind", "sequence")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonMissingSequenceEntry{Sequence: f0}, nil
+	case 9:
+		f, err := core.RecordFields(v, "kind", "sequence")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonMissingHead{Sequence: f0}, nil
+	case 10:
+		f, err := core.RecordFields(v, "kind", "state", "history", "values")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "state", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "history", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "values", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonStoresOutOfStep{State: f0, History: f1, Values: f2}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "sequence", "currentPresent", "nextPresent")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "currentPresent", core.DecodeBool)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "nextPresent", core.DecodeBool)
+		if err != nil {
+			return nil, err
+		}
+		return StoreCorruptionReasonIndexOutOfStep{Sequence: f0, CurrentPresent: f1, NextPresent: f2}, nil
+	}
+}
+
+// StoreCorruptionReasonKind is `store-corruption-reason-kind` (shared/schemas/store-errors.cddl).
+type StoreCorruptionReasonKind string
+
+// StoreCorruptionReasonKindWidth is the text "Width".
+const StoreCorruptionReasonKindWidth StoreCorruptionReasonKind = "Width"
+
+// StoreCorruptionReasonKindVersionRecordCount is the text "VersionRecordCount".
+const StoreCorruptionReasonKindVersionRecordCount StoreCorruptionReasonKind = "VersionRecordCount"
+
+// StoreCorruptionReasonKindValue is the text "Value".
+const StoreCorruptionReasonKindValue StoreCorruptionReasonKind = "Value"
+
+// StoreCorruptionReasonKindHash is the text "Hash".
+const StoreCorruptionReasonKindHash StoreCorruptionReasonKind = "Hash"
+
+// StoreCorruptionReasonKindTrieBranchInvariant is the text "TrieBranchInvariant".
+const StoreCorruptionReasonKindTrieBranchInvariant StoreCorruptionReasonKind = "TrieBranchInvariant"
+
+// StoreCorruptionReasonKindNodeHashMismatch is the text "NodeHashMismatch".
+const StoreCorruptionReasonKindNodeHashMismatch StoreCorruptionReasonKind = "NodeHashMismatch"
+
+// StoreCorruptionReasonKindMissingPerfectNode is the text "MissingPerfectNode".
+const StoreCorruptionReasonKindMissingPerfectNode StoreCorruptionReasonKind = "MissingPerfectNode"
+
+// StoreCorruptionReasonKindSequenceRecordTooShort is the text "SequenceRecordTooShort".
+const StoreCorruptionReasonKindSequenceRecordTooShort StoreCorruptionReasonKind = "SequenceRecordTooShort"
+
+// StoreCorruptionReasonKindMissingSequenceEntry is the text "MissingSequenceEntry".
+const StoreCorruptionReasonKindMissingSequenceEntry StoreCorruptionReasonKind = "MissingSequenceEntry"
+
+// StoreCorruptionReasonKindMissingHead is the text "MissingHead".
+const StoreCorruptionReasonKindMissingHead StoreCorruptionReasonKind = "MissingHead"
+
+// StoreCorruptionReasonKindStoresOutOfStep is the text "StoresOutOfStep".
+const StoreCorruptionReasonKindStoresOutOfStep StoreCorruptionReasonKind = "StoresOutOfStep"
+
+// StoreCorruptionReasonKindIndexOutOfStep is the text "IndexOutOfStep".
+const StoreCorruptionReasonKindIndexOutOfStep StoreCorruptionReasonKind = "IndexOutOfStep"
+
+// Valid reports whether x is a member of StoreCorruptionReasonKind.
+func (x StoreCorruptionReasonKind) Valid() bool {
+	switch x {
+	case StoreCorruptionReasonKindWidth, StoreCorruptionReasonKindVersionRecordCount, StoreCorruptionReasonKindValue, StoreCorruptionReasonKindHash, StoreCorruptionReasonKindTrieBranchInvariant, StoreCorruptionReasonKindNodeHashMismatch, StoreCorruptionReasonKindMissingPerfectNode, StoreCorruptionReasonKindSequenceRecordTooShort, StoreCorruptionReasonKindMissingSequenceEntry, StoreCorruptionReasonKindMissingHead, StoreCorruptionReasonKindStoresOutOfStep, StoreCorruptionReasonKindIndexOutOfStep:
+		return true
+	}
+	return false
+}
+
+// AllStoreCorruptionReasonKind is every member of StoreCorruptionReasonKind, in schema order: a fresh slice.
+func AllStoreCorruptionReasonKind() []StoreCorruptionReasonKind {
+	return []StoreCorruptionReasonKind{StoreCorruptionReasonKindWidth, StoreCorruptionReasonKindVersionRecordCount, StoreCorruptionReasonKindValue, StoreCorruptionReasonKindHash, StoreCorruptionReasonKindTrieBranchInvariant, StoreCorruptionReasonKindNodeHashMismatch, StoreCorruptionReasonKindMissingPerfectNode, StoreCorruptionReasonKindSequenceRecordTooShort, StoreCorruptionReasonKindMissingSequenceEntry, StoreCorruptionReasonKindMissingHead, StoreCorruptionReasonKindStoresOutOfStep, StoreCorruptionReasonKindIndexOutOfStep}
+}
+
+// EncodeStoreCorruptionReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeStoreCorruptionReasonKind(x StoreCorruptionReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "StoreCorruptionReasonKind", at)
+}
+
+// DecodeStoreCorruptionReasonKind is the member of StoreCorruptionReasonKind that v is.
+func DecodeStoreCorruptionReasonKind(v core.Value) (StoreCorruptionReasonKind, error) {
+	return core.DecodeTextChoice(v, StoreCorruptionReasonKind.Valid)
+}
+
+// StoreEncodingReason is `store-encoding-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreEncodingReasonKind).
+//
+// Why a key or value failed to encode or decode.
+type StoreEncodingReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() StoreEncodingReasonKind
+	isStoreEncodingReason()
+}
+
+// A fixed-width key or field of another length.
+type StoreEncodingReasonFixedWidth struct {
+	// The width.
+	Expected uint64
+
+	// The length in bytes.
+	Actual uint64
+}
+
+// Kind is StoreEncodingReasonKindFixedWidth.
+func (StoreEncodingReasonFixedWidth) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindFixedWidth
+}
+
+func (StoreEncodingReasonFixedWidth) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e StoreEncodingReasonFixedWidth) Error() string {
+	return fmt.Sprintf("FixedWidth (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
+// Text that is not well-formed UTF-8.
+type StoreEncodingReasonInvalidUtf8 struct{}
+
+// Kind is StoreEncodingReasonKindInvalidUtf8.
+func (StoreEncodingReasonInvalidUtf8) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindInvalidUtf8
+}
+
+func (StoreEncodingReasonInvalidUtf8) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (StoreEncodingReasonInvalidUtf8) Error() string {
+	return "InvalidUtf8"
+}
+
+// A key component without its terminator.
+type StoreEncodingReasonUnterminatedComponent struct{}
+
+// Kind is StoreEncodingReasonKindUnterminatedComponent.
+func (StoreEncodingReasonUnterminatedComponent) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindUnterminatedComponent
+}
+
+func (StoreEncodingReasonUnterminatedComponent) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (StoreEncodingReasonUnterminatedComponent) Error() string {
+	return "UnterminatedComponent"
+}
+
+// A key component with an escape outside the layout.
+type StoreEncodingReasonInvalidEscape struct{}
+
+// Kind is StoreEncodingReasonKindInvalidEscape.
+func (StoreEncodingReasonInvalidEscape) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindInvalidEscape
+}
+
+func (StoreEncodingReasonInvalidEscape) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (StoreEncodingReasonInvalidEscape) Error() string {
+	return "InvalidEscape"
+}
+
+// A value that does not decode as its model, or does not encode.
+type StoreEncodingReasonValue struct {
+	// The codec's refusal.
+	Cause core.DecodeRefusal
+}
+
+// Kind is StoreEncodingReasonKindValue.
+func (StoreEncodingReasonValue) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindValue
+}
+
+func (StoreEncodingReasonValue) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e StoreEncodingReasonValue) Error() string {
+	return fmt.Sprintf("Value (cause: %v)", e.Cause)
+}
+
+// A digest that is not one of the hash's.
+type StoreEncodingReasonHash struct {
+	// The hash family's refusal.
+	Err core.HashError
+}
+
+// Kind is StoreEncodingReasonKindHash.
+func (StoreEncodingReasonHash) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindHash
+}
+
+func (StoreEncodingReasonHash) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e StoreEncodingReasonHash) Error() string {
+	return fmt.Sprintf("Hash (error: %v)", e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e StoreEncodingReasonHash) Unwrap() error {
+	return e.Err
+}
+
+// An encoding over the byte limit.
+type StoreEncodingReasonEncodedSize struct {
+	// The limit (MaxEncodedBytes).
+	Limit uint64
+}
+
+// Kind is StoreEncodingReasonKindEncodedSize.
+func (StoreEncodingReasonEncodedSize) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindEncodedSize
+}
+
+func (StoreEncodingReasonEncodedSize) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e StoreEncodingReasonEncodedSize) Error() string {
+	return fmt.Sprintf("EncodedSize (limit: %v)", e.Limit)
+}
+
+// A state key that breaks the grammar.
+type StoreEncodingReasonStateKey struct {
+	// The state key's refusal.
+	Err core.StateKeyError
+}
+
+// Kind is StoreEncodingReasonKindStateKey.
+func (StoreEncodingReasonStateKey) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindStateKey
+}
+
+func (StoreEncodingReasonStateKey) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e StoreEncodingReasonStateKey) Error() string {
+	return fmt.Sprintf("StateKey (error: %v)", e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e StoreEncodingReasonStateKey) Unwrap() error {
+	return e.Err
+}
+
+// A namespace of more characters than its bytes allow.
+type StoreEncodingReasonNamespaceCharacters struct {
+	// Its number of characters.
+	Actual uint64
+
+	// The most UTF-8 bytes it holds.
+	Maximum uint64
+}
+
+// Kind is StoreEncodingReasonKindNamespaceCharacters.
+func (StoreEncodingReasonNamespaceCharacters) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindNamespaceCharacters
+}
+
+func (StoreEncodingReasonNamespaceCharacters) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e StoreEncodingReasonNamespaceCharacters) Error() string {
+	return fmt.Sprintf("NamespaceCharacters (actual: %v, maximum: %v)", e.Actual, e.Maximum)
+}
+
+// A namespace whose UTF-8 length is outside the bounds.
+type StoreEncodingReasonNamespaceBytes struct {
+	// The namespace.
+	Name core.Preview
+
+	// The least UTF-8 bytes.
+	Minimum uint64
+
+	// The most UTF-8 bytes.
+	Maximum uint64
+}
+
+// Kind is StoreEncodingReasonKindNamespaceBytes.
+func (StoreEncodingReasonNamespaceBytes) Kind() StoreEncodingReasonKind {
+	return StoreEncodingReasonKindNamespaceBytes
+}
+
+func (StoreEncodingReasonNamespaceBytes) isStoreEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e StoreEncodingReasonNamespaceBytes) Error() string {
+	return fmt.Sprintf("NamespaceBytes (name: %v, minimum: %v, maximum: %v)", e.Name, e.Minimum, e.Maximum)
+}
+
+// EncodeStoreEncodingReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of StoreEncodingReason held by value, is a TypeMismatch.
+func EncodeStoreEncodingReason(x StoreEncodingReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case StoreEncodingReasonFixedWidth:
+		f0, err := core.EncodeLiteralText("FixedWidth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("actual", f2))
+	case StoreEncodingReasonInvalidUtf8:
+		f0, err := core.EncodeLiteralText("InvalidUtf8", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case StoreEncodingReasonUnterminatedComponent:
+		f0, err := core.EncodeLiteralText("UnterminatedComponent", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case StoreEncodingReasonInvalidEscape:
+		f0, err := core.EncodeLiteralText("InvalidEscape", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case StoreEncodingReasonValue:
+		f0, err := core.EncodeLiteralText("Value", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeDecodeRefusal(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case StoreEncodingReasonHash:
+		f0, err := core.EncodeLiteralText("Hash", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeHashError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case StoreEncodingReasonEncodedSize:
+		f0, err := core.EncodeLiteralText("EncodedSize", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("limit", f1))
+	case StoreEncodingReasonStateKey:
+		f0, err := core.EncodeLiteralText("StateKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeStateKeyError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case StoreEncodingReasonNamespaceCharacters:
+		f0, err := core.EncodeLiteralText("NamespaceCharacters", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1), core.Req("maximum", f2))
+	case StoreEncodingReasonNamespaceBytes:
+		f0, err := core.EncodeLiteralText("NamespaceBytes", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Name, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Minimum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("name", f1), core.Req("minimum", f2), core.Req("maximum", f3))
+	}
+	return core.Value{}, core.NoAlternative("StoreEncodingReason")
+}
+
+// DecodeStoreEncodingReason is the StoreEncodingReason that v is, by its "kind" first.
+func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
+	i, err := core.KindOf(v, []string{"FixedWidth", "InvalidUtf8", "UnterminatedComponent", "InvalidEscape", "Value", "Hash", "EncodedSize", "StateKey", "NamespaceCharacters", "NamespaceBytes"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonFixedWidth{Expected: f0, Actual: f1}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonInvalidUtf8{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonUnterminatedComponent{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonInvalidEscape{}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonValue{Cause: f0}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", core.DecodeHashError)
+		if err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonHash{Err: f0}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonEncodedSize{Limit: f0}, nil
+	case 7:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", core.DecodeStateKeyError)
+		if err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonStateKey{Err: f0}, nil
+	case 8:
+		f, err := core.RecordFields(v, "kind", "actual", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonNamespaceCharacters{Actual: f0, Maximum: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "name", "minimum", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "name", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreEncodingReasonNamespaceBytes{Name: f0, Minimum: f1, Maximum: f2}, nil
+	}
+}
+
+// StoreEncodingReasonKind is `store-encoding-reason-kind` (shared/schemas/store-errors.cddl).
+type StoreEncodingReasonKind string
+
+// StoreEncodingReasonKindFixedWidth is the text "FixedWidth".
+const StoreEncodingReasonKindFixedWidth StoreEncodingReasonKind = "FixedWidth"
+
+// StoreEncodingReasonKindInvalidUtf8 is the text "InvalidUtf8".
+const StoreEncodingReasonKindInvalidUtf8 StoreEncodingReasonKind = "InvalidUtf8"
+
+// StoreEncodingReasonKindUnterminatedComponent is the text "UnterminatedComponent".
+const StoreEncodingReasonKindUnterminatedComponent StoreEncodingReasonKind = "UnterminatedComponent"
+
+// StoreEncodingReasonKindInvalidEscape is the text "InvalidEscape".
+const StoreEncodingReasonKindInvalidEscape StoreEncodingReasonKind = "InvalidEscape"
+
+// StoreEncodingReasonKindValue is the text "Value".
+const StoreEncodingReasonKindValue StoreEncodingReasonKind = "Value"
+
+// StoreEncodingReasonKindHash is the text "Hash".
+const StoreEncodingReasonKindHash StoreEncodingReasonKind = "Hash"
+
+// StoreEncodingReasonKindEncodedSize is the text "EncodedSize".
+const StoreEncodingReasonKindEncodedSize StoreEncodingReasonKind = "EncodedSize"
+
+// StoreEncodingReasonKindStateKey is the text "StateKey".
+const StoreEncodingReasonKindStateKey StoreEncodingReasonKind = "StateKey"
+
+// StoreEncodingReasonKindNamespaceCharacters is the text "NamespaceCharacters".
+const StoreEncodingReasonKindNamespaceCharacters StoreEncodingReasonKind = "NamespaceCharacters"
+
+// StoreEncodingReasonKindNamespaceBytes is the text "NamespaceBytes".
+const StoreEncodingReasonKindNamespaceBytes StoreEncodingReasonKind = "NamespaceBytes"
+
+// Valid reports whether x is a member of StoreEncodingReasonKind.
+func (x StoreEncodingReasonKind) Valid() bool {
+	switch x {
+	case StoreEncodingReasonKindFixedWidth, StoreEncodingReasonKindInvalidUtf8, StoreEncodingReasonKindUnterminatedComponent, StoreEncodingReasonKindInvalidEscape, StoreEncodingReasonKindValue, StoreEncodingReasonKindHash, StoreEncodingReasonKindEncodedSize, StoreEncodingReasonKindStateKey, StoreEncodingReasonKindNamespaceCharacters, StoreEncodingReasonKindNamespaceBytes:
+		return true
+	}
+	return false
+}
+
+// AllStoreEncodingReasonKind is every member of StoreEncodingReasonKind, in schema order: a fresh slice.
+func AllStoreEncodingReasonKind() []StoreEncodingReasonKind {
+	return []StoreEncodingReasonKind{StoreEncodingReasonKindFixedWidth, StoreEncodingReasonKindInvalidUtf8, StoreEncodingReasonKindUnterminatedComponent, StoreEncodingReasonKindInvalidEscape, StoreEncodingReasonKindValue, StoreEncodingReasonKindHash, StoreEncodingReasonKindEncodedSize, StoreEncodingReasonKindStateKey, StoreEncodingReasonKindNamespaceCharacters, StoreEncodingReasonKindNamespaceBytes}
+}
+
+// EncodeStoreEncodingReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeStoreEncodingReasonKind(x StoreEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "StoreEncodingReasonKind", at)
+}
+
+// DecodeStoreEncodingReasonKind is the member of StoreEncodingReasonKind that v is.
+func DecodeStoreEncodingReasonKind(v core.Value) (StoreEncodingReasonKind, error) {
+	return core.DecodeTextChoice(v, StoreEncodingReasonKind.Valid)
+}
+
 // StoreError is `store-error` (shared/schemas/store-errors.cddl): an error family, by kind (StoreErrorKind).
 //
 // Typed storage failures, raised through `cats.mtl.Raise[F, StoreError]`.
@@ -21,10 +1449,10 @@ type StoreError interface {
 // A key or value failed to encode or decode.
 type StoreErrorEncoding struct {
 	// What was being encoded or decoded.
-	Context string
+	Context StoreContext
 
 	// Why.
-	Reason string
+	Reason StoreEncodingReason
 }
 
 // Kind is StoreErrorKindEncoding.
@@ -123,13 +1551,10 @@ func (e StoreErrorPruned) Error() string {
 	return fmt.Sprintf("Pruned (requested: %v, floor: %v)", e.Requested, e.Floor)
 }
 
-// The backend reported a failure (I/O, corruption, lock contention).
+// The backend reported a failure (I/O, corruption, lock contention): its own failure is kept natively.
 type StoreErrorBackend struct {
 	// The operation that failed.
-	Operation string
-
-	// Why.
-	Reason string
+	Operation StoreBackendOperation
 }
 
 // Kind is StoreErrorKindBackend.
@@ -141,13 +1566,13 @@ func (StoreErrorBackend) isStoreError() {}
 
 // Error is the kind and its fields.
 func (e StoreErrorBackend) Error() string {
-	return fmt.Sprintf("Backend (operation: %v, reason: %v)", e.Operation, e.Reason)
+	return fmt.Sprintf("Backend (operation: %v)", e.Operation)
 }
 
 // Stored bytes violate the layout this library wrote.
 type StoreErrorCorrupt struct {
-	// Why.
-	Reason string
+	// How.
+	Reason StoreCorruptionReason
 }
 
 // Kind is StoreErrorKindCorrupt.
@@ -160,6 +1585,24 @@ func (StoreErrorCorrupt) isStoreError() {}
 // Error is the kind and its fields.
 func (e StoreErrorCorrupt) Error() string {
 	return fmt.Sprintf("Corrupt (reason: %v)", e.Reason)
+}
+
+// A backend refused to open with a setting it cannot honour.
+type StoreErrorInvalidConfig struct {
+	// Which setting, and the bound.
+	Reason StoreConfigReason
+}
+
+// Kind is StoreErrorKindInvalidConfig.
+func (StoreErrorInvalidConfig) Kind() StoreErrorKind {
+	return StoreErrorKindInvalidConfig
+}
+
+func (StoreErrorInvalidConfig) isStoreError() {}
+
+// Error is the kind and its fields.
+func (e StoreErrorInvalidConfig) Error() string {
+	return fmt.Sprintf("InvalidConfig (reason: %v)", e.Reason)
 }
 
 // EncodeStoreError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
@@ -175,11 +1618,11 @@ func EncodeStoreError(x StoreError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Context, inner)
+		f1, err := EncodeStoreContext(e.Context, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Reason, inner)
+		f2, err := EncodeStoreEncodingReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -245,21 +1688,27 @@ func EncodeStoreError(x StoreError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Operation, inner)
+		f1, err := EncodeStoreBackendOperation(e.Operation, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Reason, inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		return inner.Record(core.Req("kind", f0), core.Req("operation", f1), core.Req("reason", f2))
+		return inner.Record(core.Req("kind", f0), core.Req("operation", f1))
 	case StoreErrorCorrupt:
 		f0, err := core.EncodeLiteralText("Corrupt", inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeStoreCorruptionReason(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case StoreErrorInvalidConfig:
+		f0, err := core.EncodeLiteralText("InvalidConfig", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeStoreConfigReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -270,7 +1719,7 @@ func EncodeStoreError(x StoreError, at core.Encoding) (core.Value, error) {
 
 // DecodeStoreError is the StoreError that v is, by its "kind" first.
 func DecodeStoreError(v core.Value) (StoreError, error) {
-	i, err := core.KindOf(v, []string{"Encoding", "NotFound", "VersionConflict", "UnknownVersion", "Pruned", "Backend", "Corrupt"})
+	i, err := core.KindOf(v, []string{"Encoding", "NotFound", "VersionConflict", "UnknownVersion", "Pruned", "Backend", "Corrupt", "InvalidConfig"})
 	if err != nil {
 		return nil, err
 	}
@@ -280,11 +1729,11 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "context", core.DecodeText)
+		f0, err := core.Required(f, "context", DecodeStoreContext)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", core.DecodeText)
+		f1, err := core.Required(f, "reason", DecodeStoreEncodingReason)
 		if err != nil {
 			return nil, err
 		}
@@ -346,29 +1795,35 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		}
 		return StoreErrorPruned{Requested: f0, Floor: f1}, nil
 	case 5:
-		f, err := core.RecordFields(v, "kind", "operation", "reason")
+		f, err := core.RecordFields(v, "kind", "operation")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "operation", core.DecodeText)
+		f0, err := core.Required(f, "operation", DecodeStoreBackendOperation)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", core.DecodeText)
+		return StoreErrorBackend{Operation: f0}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "reason")
 		if err != nil {
 			return nil, err
 		}
-		return StoreErrorBackend{Operation: f0, Reason: f1}, nil
+		f0, err := core.Required(f, "reason", DecodeStoreCorruptionReason)
+		if err != nil {
+			return nil, err
+		}
+		return StoreErrorCorrupt{Reason: f0}, nil
 	default:
 		f, err := core.RecordFields(v, "kind", "reason")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeStoreConfigReason)
 		if err != nil {
 			return nil, err
 		}
-		return StoreErrorCorrupt{Reason: f0}, nil
+		return StoreErrorInvalidConfig{Reason: f0}, nil
 	}
 }
 
@@ -398,10 +1853,13 @@ const StoreErrorKindBackend StoreErrorKind = "Backend"
 // StoreErrorKindCorrupt is the text "Corrupt".
 const StoreErrorKindCorrupt StoreErrorKind = "Corrupt"
 
+// StoreErrorKindInvalidConfig is the text "InvalidConfig".
+const StoreErrorKindInvalidConfig StoreErrorKind = "InvalidConfig"
+
 // Valid reports whether x is a member of StoreErrorKind.
 func (x StoreErrorKind) Valid() bool {
 	switch x {
-	case StoreErrorKindEncoding, StoreErrorKindNotFound, StoreErrorKindVersionConflict, StoreErrorKindUnknownVersion, StoreErrorKindPruned, StoreErrorKindBackend, StoreErrorKindCorrupt:
+	case StoreErrorKindEncoding, StoreErrorKindNotFound, StoreErrorKindVersionConflict, StoreErrorKindUnknownVersion, StoreErrorKindPruned, StoreErrorKindBackend, StoreErrorKindCorrupt, StoreErrorKindInvalidConfig:
 		return true
 	}
 	return false
@@ -409,7 +1867,7 @@ func (x StoreErrorKind) Valid() bool {
 
 // AllStoreErrorKind is every member of StoreErrorKind, in schema order: a fresh slice.
 func AllStoreErrorKind() []StoreErrorKind {
-	return []StoreErrorKind{StoreErrorKindEncoding, StoreErrorKindNotFound, StoreErrorKindVersionConflict, StoreErrorKindUnknownVersion, StoreErrorKindPruned, StoreErrorKindBackend, StoreErrorKindCorrupt}
+	return []StoreErrorKind{StoreErrorKindEncoding, StoreErrorKindNotFound, StoreErrorKindVersionConflict, StoreErrorKindUnknownVersion, StoreErrorKindPruned, StoreErrorKindBackend, StoreErrorKindCorrupt, StoreErrorKindInvalidConfig}
 }
 
 // EncodeStoreErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -420,4 +1878,42 @@ func EncodeStoreErrorKind(x StoreErrorKind, at core.Encoding) (core.Value, error
 // DecodeStoreErrorKind is the member of StoreErrorKind that v is.
 func DecodeStoreErrorKind(v core.Value) (StoreErrorKind, error) {
 	return core.DecodeTextChoice(v, StoreErrorKind.Valid)
+}
+
+// StoreRecord is `store-record` (shared/schemas/store-errors.cddl).
+//
+// A record of the store's own layout.
+type StoreRecord string
+
+// StoreRecordVersion is the text "version".
+const StoreRecordVersion StoreRecord = "version"
+
+// StoreRecordTrieState is the text "trieState".
+const StoreRecordTrieState StoreRecord = "trieState"
+
+// StoreRecordVersionIndex is the text "versionIndex".
+const StoreRecordVersionIndex StoreRecord = "versionIndex"
+
+// Valid reports whether x is a member of StoreRecord.
+func (x StoreRecord) Valid() bool {
+	switch x {
+	case StoreRecordVersion, StoreRecordTrieState, StoreRecordVersionIndex:
+		return true
+	}
+	return false
+}
+
+// AllStoreRecord is every member of StoreRecord, in schema order: a fresh slice.
+func AllStoreRecord() []StoreRecord {
+	return []StoreRecord{StoreRecordVersion, StoreRecordTrieState, StoreRecordVersionIndex}
+}
+
+// EncodeStoreRecord is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeStoreRecord(x StoreRecord, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "StoreRecord", at)
+}
+
+// DecodeStoreRecord is the member of StoreRecord that v is.
+func DecodeStoreRecord(v core.Value) (StoreRecord, error) {
+	return core.DecodeTextChoice(v, StoreRecord.Valid)
 }

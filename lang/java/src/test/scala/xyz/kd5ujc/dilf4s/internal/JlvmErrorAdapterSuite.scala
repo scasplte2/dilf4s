@@ -31,9 +31,9 @@ object JlvmErrorAdapterSuite extends FunSuite {
       .and(expect.same(JError.Kind.values.toVector.filterNot(_ == JError.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
-  test("a retained Sigma point cause renders its exact role at the Java boundary") {
-    val refusal = SigmaError.InvalidPoint(SigmaError.PointRole.H, Secp256k1Group.DecodeError.WrongSize(32, 33))
-    val javaRefusal = new JSigma.InvalidPoint("h", "a group element is 33 bytes, got 32")
+  test("a retained Sigma point cause keeps its exact role and typed reason at the Java boundary") {
+    val refusal = SigmaError.InvalidPoint(SigmaError.PointRole.H, Secp256k1Group.DecodeError.Width(33, 32))
+    val javaRefusal = new JSigma.InvalidPoint(JSigma.PointRole.H, new JSigma.GroupDecodeReason.Width(33, 32))
     val error = JlvmError.Crypto(Op.SigmaVerify, CryptoReason.Refused(CryptoCause.Sigma(refusal)))
     expect
       .same(javaRefusal, Errors.sigmaError(refusal))

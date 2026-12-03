@@ -37,7 +37,9 @@ vt-version-key-refusal = { "kind": "InvalidVersion" }
 ; are the default key's (below 2^63); at any other width they are the bytes version key's, whose version is its key.
 ; "replica" applies "deltas" (each the hex of a canonical versioned-trie-delta) in order to an empty replica;
 ; "historical" decodes "proof" (a versioned-trie-proof) and verifies the state at the version keyed "at" against
-; "root". Every proof and delta is SHA-256.
+; "root": under the bytes key the version is "at" itself, given to the verifier as it is, so a version of another width
+; reaches the verifier, which refuses it (InvalidVersion) before it binds the proof to the root (conformance.md section
+; 5, stage 1). Every proof and delta is SHA-256.
 vt-version-error-case = {
   "name": text,
   "width": uint,
@@ -51,13 +53,16 @@ vt-version-error-case = {
 
 vt-version-check = "replica" / "historical"
 
-vt-version-error = vt-version-not-increasing / vt-unknown-version
+vt-version-error = vt-version-not-increasing / vt-unknown-version / vt-invalid-version
 
 ; A delta whose version is not above the replica's head: the head's key and the delta's.
 vt-version-not-increasing = { "kind": "VersionNotIncreasing", "head": errors.version-key-hex, "next": errors.version-key-hex }
 
 ; A version the proof shows was never committed.
 vt-unknown-version = { "kind": "UnknownVersion", "version": errors.version-key-hex }
+
+; A version asked that the version key refuses, and why (normative: the whole refusal).
+vt-invalid-version = { "kind": "InvalidVersion", "reason": errors.version-refusal }
 
 ; A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
 ; "accepted", or TypeMismatch, the typed encoder's CanonicalError; its decoder refuses the same texts), and the

@@ -124,7 +124,7 @@ object CryptoVectors {
         "path" -> p.asJson,
         "result" -> ChildIndex
           .path(p)
-          .fold(e => Json.obj("error" -> WireJson.of(KeyError.view(e))), is => Json.obj("indices" -> is.map(_.serialized).asJson))
+          .fold(e => Json.obj("error" -> WireJson.of(e)), is => Json.obj("indices" -> is.map(_.serialized).asJson))
       )
     }
 
@@ -141,7 +141,7 @@ object CryptoVectors {
       val refusal = r.left.toOption
       val kind = refusal.map(_.kind)
       FixtureViolation.ensure(kind.contains(expected), FixtureInvariant.Derivation(expected, kind))
-      val error = refusal.fold(Json.Null)(e => WireJson.of(KeyError.view(e)))
+      val error = refusal.fold(Json.Null)(e => WireJson.of(e))
       Json.obj((List("name" -> name.asJson, "check" -> check.asJson) ++ fields :+ ("error" -> error))*)
     }
     def entropy(name: String, e: ByteVector) =

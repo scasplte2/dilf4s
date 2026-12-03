@@ -21,15 +21,16 @@ use std::collections::BTreeMap;
 
 use common::{bytes, load};
 use dilf4s_core::cbor;
-use dilf4s_core::codec::{Codec, Model};
+use dilf4s_core::codec::{Codec, DecodeReason, Model, ValueKind};
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::trie::{TRIE_PROOF, TrieBranch, TrieChildren, TrieLeaf, TrieRecord, TrieSegment, TrieStub};
 use dilf4s_core::generated::trie_vectors::{TrieLookupResult, TrieMode, TrieRangeResult, TrieVectors};
 use dilf4s_core::hash::{Digest, DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::Bits;
-use dilf4s_proofs::trie::TrieErrorKind;
 use dilf4s_proofs::trie::{
-    self, KeyMode, Lookup, TrieError, TrieHashing, TrieProof, root_from_entries, trie_prefix_verify, trie_range_verify,
+    self, KeyMode, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieKeyMode, TrieKeyReason,
+    TrieProof, TrieProofReason, TrieQuery, TrieRecordField, root_from_entries, trie_prefix_verify, trie_range_verify,
     trie_verify,
 };
 
@@ -50,6 +51,50 @@ fn mode_of(m: &TrieMode) -> KeyMode {
         TrieMode::TrieFixedMode(f) => KeyMode::fixed(f.fixed).unwrap(),
         TrieMode::TrieVariableMode(v) => KeyMode::variable(v.variable).unwrap(),
     }
+}
+
+/// `Encoding`, of the reason.
+fn encoding(reason: TrieEncodingReason) -> TrieError {
+    TrieError::Encoding { reason }
+}
+
+/// `InvalidProof`, of the reason.
+fn invalid(reason: TrieProofReason) -> TrieError {
+    TrieError::InvalidProof { reason }
+}
+
+/// `InvalidKey`, of the reason.
+fn invalid_key(reason: TrieKeyReason) -> TrieError {
+    TrieError::InvalidKey { reason }
+}
+
+/// A SHA-256 digest of `actual` bytes, where 32 are expected.
+fn width(actual: u64) -> HashError {
+    HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual }
+}
+
+/// The digest of a record's field of the wrong width.
+fn record_digest(index: u64, field: TrieRecordField, actual: u64) -> TrieError {
+    encoding(TrieEncodingReason::InvalidDigest {
+        subject: TrieDigestSubject::Record { index, field },
+        error: width(actual),
+    })
+}
+
+/// A proof that does not decode, by the decoder's reason, at `depth` steps from the root.
+fn undecodable(reason: DecodeReason, depth: u64) -> TrieError {
+    encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path: Vec::new(), depth } })
+}
+
+/// The error with its decode cause's path cleared, so the reason and the outer kinds are compared: the decode path is
+/// pinned after `DecodeFailure`'s path is typed (lane L1).
+fn pathless(mut e: TrieError) -> TrieError {
+    if let TrieError::Encoding { reason: TrieEncodingReason::Value { cause: DecodeRefusal::Decode { path, .. } } } =
+        &mut e
+    {
+        path.clear();
+    }
+    e
 }
 
 fn listing(entries: &[dilf4s_core::generated::trie_vectors::TrieListed]) -> Vec<(Vec<u8>, Digest<H>)> {
@@ -168,7 +213,13 @@ fn fixtures() {
         }
         // another root is a root mismatch: None, never an error
         assert!(proof.verify(&t, mode, &t.empty()).unwrap().is_none());
-        assert_eq!(proof.check(&t, mode, &t.empty()).unwrap_err().kind(), TrieErrorKind::RootMismatch);
+        assert_eq!(
+            proof.check(&t, mode, &t.empty()).map(drop),
+            Err(TrieError::RootMismatch {
+                expected: dilf4s_core::hex::encode(t.empty().as_bytes()),
+                computed: f.root.clone()
+            })
+        );
     }
     eprintln!("trie: {} fixtures, {lookups} lookups, {prefixes} prefix and {ranges} range listings", v.fixtures.len());
 }
@@ -306,38 +357,40 @@ fn jlvm_trie_verify() {
     assert!(!trie_verify(&t, c.mode, &other, b"a", &Value::bytes(vec![0x61, 0x61]), &full).unwrap());
     // a key too long for the mode, a root of the wrong length, an undecodable proof: errors
     assert_eq!(
-        trie_verify(&t, c.mode, &c.root, b"abcde", &Value::Null, &full).unwrap_err().kind(),
-        TrieErrorKind::InvalidKey
+        trie_verify(&t, c.mode, &c.root, b"abcde", &Value::Null, &full),
+        Err(invalid_key(TrieKeyReason::VariableLength { max_bytes: 4, actual: 5 }))
     );
     assert_eq!(
-        trie_verify(&t, c.mode, &c.root[1..], b"a", &Value::Null, &full).unwrap_err().kind(),
-        TrieErrorKind::Encoding
+        trie_verify(&t, c.mode, &c.root[1..], b"a", &Value::Null, &full),
+        Err(encoding(TrieEncodingReason::InvalidDigest { subject: TrieDigestSubject::Root, error: width(31) }))
     );
     assert_eq!(
-        trie_verify(&t, c.mode, &c.root, b"a", &Value::Null, &Value::int(1)).unwrap_err().kind(),
-        TrieErrorKind::Encoding
+        trie_verify(&t, c.mode, &c.root, b"a", &Value::Null, &Value::int(1)),
+        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Int }, 0))
     );
     // a stub on the key's path: not covered, an error; elsewhere: still answers
     let stubbed = c.proof(&[bits(b"ab")]);
     assert_eq!(
-        trie_verify(&t, c.mode, &c.root, b"abc", &Value::int(3), &stubbed).unwrap_err().kind(),
-        TrieErrorKind::NotCovered
+        trie_verify(&t, c.mode, &c.root, b"abc", &Value::int(3), &stubbed),
+        Err(TrieError::NotCovered { query: TrieQuery::Key })
     );
     assert!(trie_verify(&t, c.mode, &c.root, b"ba", &Value::array(vec![Value::int(1)]).unwrap(), &stubbed).unwrap());
     // the wrong mode: fixed keys of another length, or a structure the mode forbids
     let fixed = KeyMode::fixed(2).unwrap();
     assert_eq!(
-        trie_verify(&t, fixed, &c.root, b"a", &Value::Null, &full).unwrap_err().kind(),
-        TrieErrorKind::InvalidKey
+        trie_verify(&t, fixed, &c.root, b"a", &Value::Null, &full),
+        Err(invalid_key(TrieKeyReason::FixedLength { bytes: 2, actual: 1 }))
     );
+    // the root branch holds the empty key's value, which a fixed mode never holds
     assert_eq!(
-        trie_verify(&t, fixed, &c.root, b"ab", &Value::Null, &full).unwrap_err().kind(),
-        TrieErrorKind::InvalidProof
+        trie_verify(&t, fixed, &c.root, b"ab", &Value::Null, &full),
+        Err(invalid(TrieProofReason::BranchValue { bit: 0, mode: TrieKeyMode::Fixed { bytes: 2 } }))
     );
+    // the branch at "ab" (bit 16) has a child, "abc", past variable(2)'s 16 bits
     let narrow = KeyMode::variable(2).unwrap();
     assert_eq!(
-        trie_verify(&t, narrow, &c.root, b"ab", &Value::Null, &full).unwrap_err().kind(),
-        TrieErrorKind::InvalidProof
+        trie_verify(&t, narrow, &c.root, b"ab", &Value::Null, &full),
+        Err(invalid(TrieProofReason::BranchDepth { bit: 16, mode: TrieKeyMode::Variable { max_bytes: 2 } }))
     );
 }
 
@@ -386,12 +439,12 @@ fn jlvm_listings() {
     let es = under(b"a");
     let claim: Vec<(&[u8], &Value)> = es.iter().map(|(k, v)| (k.as_slice(), v)).collect();
     assert_eq!(
-        trie_prefix_verify(&t, c.mode, &c.root, b"a", &claim, &stubbed).unwrap_err().kind(),
-        TrieErrorKind::NotCovered
+        trie_prefix_verify(&t, c.mode, &c.root, b"a", &claim, &stubbed),
+        Err(TrieError::NotCovered { query: TrieQuery::Prefix })
     );
     assert_eq!(
-        trie_range_verify(&t, c.mode, &c.root, b"a", Some(b"b"), &claim, &stubbed).unwrap_err().kind(),
-        TrieErrorKind::NotCovered
+        trie_range_verify(&t, c.mode, &c.root, b"a", Some(b"b"), &claim, &stubbed),
+        Err(TrieError::NotCovered { query: TrieQuery::Range })
     );
     let es = under(b"b");
     let claim: Vec<(&[u8], &Value)> = es.iter().map(|(k, v)| (k.as_slice(), v)).collect();
@@ -400,13 +453,13 @@ fn jlvm_listings() {
     // a null value in a claim, or a key invalid for the mode, is malformed
     let null = Value::Null;
     assert_eq!(
-        trie_prefix_verify(&t, c.mode, &c.root, b"b", &[(b"b", &null)], &full).unwrap_err().kind(),
-        TrieErrorKind::Encoding
+        trie_prefix_verify(&t, c.mode, &c.root, b"b", &[(b"b", &null)], &full),
+        Err(encoding(TrieEncodingReason::NullEntryValue))
     );
     let x = Value::int(1);
     assert_eq!(
-        trie_prefix_verify(&t, c.mode, &c.root, b"b", &[(b"bbbbbb", &x)], &full).unwrap_err().kind(),
-        TrieErrorKind::InvalidKey
+        trie_prefix_verify(&t, c.mode, &c.root, b"b", &[(b"bbbbbb", &x)], &full),
+        Err(invalid_key(TrieKeyReason::VariableLength { max_bytes: 4, actual: 6 }))
     );
 }
 
@@ -427,8 +480,8 @@ fn malformed_records() {
     // trailing records, missing children
     let mut trailing = full.clone();
     trailing.push(full[full.len() - 1].clone());
-    assert_eq!(decode(&trailing).unwrap_err().kind(), TrieErrorKind::Encoding);
-    assert_eq!(decode(&full[..full.len() - 1]).unwrap_err().kind(), TrieErrorKind::Encoding);
+    assert_eq!(decode(&trailing), Err(encoding(TrieEncodingReason::TrailingRecords)));
+    assert_eq!(decode(&full[..full.len() - 1]), Err(encoding(TrieEncodingReason::UnfinishedBranches)));
     // a branch whose mask breaks the invariant: one child, no value
     let bad_mask = full
         .iter()
@@ -439,25 +492,42 @@ fn malformed_records() {
             other => other.clone(),
         })
         .collect::<Vec<_>>();
-    assert_eq!(decode(&bad_mask).unwrap_err().kind(), TrieErrorKind::Encoding);
-    // segments: non-zero padding, and len(b) != ceil(n/8)
+    assert_eq!(decode(&bad_mask), Err(encoding(TrieEncodingReason::BranchChildren)));
+    // segments: len(b) != ceil(n/8), checked first, then non-zero padding
     let leaf = |n: u64, b: Vec<u8>| vec![TrieRecord::TrieLeaf(TrieLeaf { s: TrieSegment { n, b }, v: vec![0; 32] })];
     assert!(decode(&leaf(3, vec![0b1110_0000])).is_ok());
-    assert_eq!(decode(&leaf(3, vec![0b1110_0001])).unwrap_err().kind(), TrieErrorKind::Encoding);
-    assert_eq!(decode(&leaf(3, vec![0b1110_0000, 0])).unwrap_err().kind(), TrieErrorKind::Encoding);
-    assert_eq!(decode(&leaf(9, vec![0xff])).unwrap_err().kind(), TrieErrorKind::Encoding);
-    assert_eq!(decode(&leaf(0, vec![0])).unwrap_err().kind(), TrieErrorKind::Encoding);
-    // digests of the wrong length
+    assert_eq!(decode(&leaf(3, vec![0b1110_0001])), Err(encoding(TrieEncodingReason::SegmentPadding)));
+    let length = |bits, bytes| Err(encoding(TrieEncodingReason::SegmentLength { bits, bytes }));
+    assert_eq!(decode(&leaf(3, vec![0b1110_0000, 0])), length(3, 2));
+    assert_eq!(decode(&leaf(3, vec![0b1110_0001, 1])), length(3, 2), "the length before the padding");
+    assert_eq!(decode(&leaf(9, vec![0xff])), length(9, 1));
+    assert_eq!(decode(&leaf(0, vec![0])), length(0, 1));
+    // digests of the wrong length, by the record's pre-order index and field
     assert_eq!(
-        decode(&[TrieRecord::TrieStub(TrieStub { h: vec![0; 31] })]).unwrap_err().kind(),
-        TrieErrorKind::Encoding
+        decode(&[TrieRecord::TrieStub(TrieStub { h: vec![0; 31] })]),
+        Err(record_digest(0, TrieRecordField::StubHash, 31))
     );
+    let mut short_leaf = full.clone();
+    let last = short_leaf.len() - 1;
+    let TrieRecord::TrieLeaf(l) = &mut short_leaf[last] else { panic!("the last record is a leaf") };
+    l.v.push(0);
+    assert_eq!(decode(&short_leaf), Err(record_digest(last as u64, TrieRecordField::LeafValue, 33)));
+    let mut short_value = full.clone();
+    let TrieRecord::TrieBranch(b) = &mut short_value[0] else { panic!("the first record is the root branch") };
+    b.v.as_mut().unwrap().pop();
+    assert_eq!(decode(&short_value), Err(record_digest(0, TrieRecordField::BranchValue, 31)));
     // a record matching none of the shapes, and a non-array
     let odd =
         Value::array(vec![Value::map([("h".into(), Value::bytes(vec![0; 32])), ("s".into(), Value::int(1))]).unwrap()])
             .unwrap();
-    assert_eq!(TrieProof::<H>::from_value(&odd).unwrap_err().kind(), TrieErrorKind::Encoding);
-    assert_eq!(TrieProof::<H>::from_value(&Value::int(0)).unwrap_err().kind(), TrieErrorKind::Encoding);
+    assert_eq!(
+        TrieProof::<H>::from_value(&odd).map_err(pathless),
+        Err(undecodable(DecodeReason::NoMapAlternative { keys: 2 }, 1))
+    );
+    assert_eq!(
+        TrieProof::<H>::from_value(&Value::int(0)),
+        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Int }, 0))
+    );
 }
 
 #[test]
@@ -470,15 +540,18 @@ fn structural_checks() {
     };
     let root = t.empty();
     // a fixed-mode leaf must end exactly at the key length
-    for (n, ok) in [(16, true), (15, false), (8, false)] {
+    let fixed_end = |bit| Err(invalid(TrieProofReason::LeafEnd { bit, mode: TrieKeyMode::Fixed { bytes: 2 } }));
+    for (n, refused) in [(16, Ok(())), (15, fixed_end(15)), (8, fixed_end(8))] {
         let p = decode(&[leaf(n)]).unwrap();
-        assert_eq!(p.verify(&t, fixed2, &root).map(|_| ()).is_ok(), ok, "fixed leaf of {n} bits");
+        assert_eq!(p.verify(&t, fixed2, &root).map(drop), refused, "fixed leaf of {n} bits");
     }
     // a variable-mode leaf ends on a byte boundary within the limit
     let var1 = KeyMode::variable(1).unwrap();
-    for (n, ok) in [(0, true), (8, true), (4, false), (16, false)] {
+    let variable_end =
+        |bit| Err(invalid(TrieProofReason::LeafEnd { bit, mode: TrieKeyMode::Variable { max_bytes: 1 } }));
+    for (n, refused) in [(0, Ok(())), (8, Ok(())), (4, variable_end(4)), (16, variable_end(16))] {
         let p = decode(&[leaf(n)]).unwrap();
-        assert_eq!(p.verify(&t, var1, &root).is_ok(), ok, "variable leaf of {n} bits");
+        assert_eq!(p.verify(&t, var1, &root).map(drop), refused, "variable leaf of {n} bits");
     }
     // branch values only in variable mode, on byte boundaries
     let branch = |n: u64, value: bool| {
@@ -489,13 +562,22 @@ fn structural_checks() {
         })
     };
     let p = decode(&[branch(8, true), leaf(7)]).unwrap();
-    assert_eq!(p.verify(&t, fixed2, &root).unwrap_err().kind(), TrieErrorKind::InvalidProof);
+    assert_eq!(
+        p.verify(&t, fixed2, &root).map(drop),
+        Err(invalid(TrieProofReason::BranchValue { bit: 8, mode: TrieKeyMode::Fixed { bytes: 2 } }))
+    );
     assert!(p.verify(&t, KeyMode::variable(2).unwrap(), &root).unwrap().is_none());
     let p = decode(&[branch(7, true), leaf(0)]).unwrap();
-    assert_eq!(p.verify(&t, KeyMode::variable(2).unwrap(), &root).unwrap_err().kind(), TrieErrorKind::InvalidProof);
+    assert_eq!(
+        p.verify(&t, KeyMode::variable(2).unwrap(), &root).map(drop),
+        Err(invalid(TrieProofReason::BranchValue { bit: 7, mode: TrieKeyMode::Variable { max_bytes: 2 } }))
+    );
     // a branch whose children would pass the key length
     let p = decode(&[branch(16, false), leaf(0), leaf(0)]).unwrap();
-    assert_eq!(p.verify(&t, fixed2, &root).unwrap_err().kind(), TrieErrorKind::InvalidProof);
+    assert_eq!(
+        p.verify(&t, fixed2, &root).map(drop),
+        Err(invalid(TrieProofReason::BranchDepth { bit: 16, mode: TrieKeyMode::Fixed { bytes: 2 } }))
+    );
     // a valid two-leaf fixed proof, recomputed
     let p = decode(&[branch(3, false), leaf(12), leaf(12)]).unwrap();
     let r = p.compute_root(&t, fixed2).unwrap();
@@ -528,17 +610,30 @@ fn tampered_vector_proofs_are_root_mismatches() {
 
 #[test]
 fn modes() {
-    assert!(KeyMode::fixed(0).is_err());
-    assert!(KeyMode::fixed(1025).is_err());
+    let fixed_width = Err(invalid_key(TrieKeyReason::FixedWidth { maximum: 1024 }));
+    let variable_width = Err(invalid_key(TrieKeyReason::VariableWidth { maximum: 65535 }));
+    assert_eq!(KeyMode::fixed(0), fixed_width);
+    assert_eq!(KeyMode::fixed(1025), fixed_width);
     assert!(KeyMode::fixed(1024).is_ok());
     assert!(KeyMode::variable(65535).is_ok());
-    assert_eq!(KeyMode::variable(65536).unwrap_err().kind(), TrieErrorKind::InvalidKey);
+    assert_eq!(KeyMode::variable(65536), variable_width);
     let m = |k: &str, n: i64| Value::map([(k.into(), Value::int(n))]).unwrap();
     assert_eq!(KeyMode::from_value(&m("fixed", 8)).unwrap(), KeyMode::fixed(8).unwrap());
     assert_eq!(KeyMode::from_value(&m("variable", 256)).unwrap(), KeyMode::variable(256).unwrap());
-    assert_eq!(KeyMode::from_value(&m("fixed", 0)).unwrap_err().kind(), TrieErrorKind::InvalidKey);
-    assert_eq!(KeyMode::from_value(&m("fixed", -1)).unwrap_err().kind(), TrieErrorKind::InvalidKey);
-    assert_eq!(KeyMode::from_value(&m("other", 1)).unwrap_err().kind(), TrieErrorKind::Encoding);
+    assert_eq!(KeyMode::from_value(&m("fixed", 0)), fixed_width);
+    assert_eq!(KeyMode::from_value(&m("fixed", -1)), fixed_width, "an integer out of range is the mode's width");
+    assert_eq!(KeyMode::from_value(&m("variable", -1)), variable_width);
+    assert_eq!(KeyMode::from_value(&m("variable", 65536)), variable_width);
+    let shape = Err(encoding(TrieEncodingReason::ModeShape));
+    assert_eq!(KeyMode::from_value(&m("other", 1)), shape);
+    assert_eq!(KeyMode::from_value(&Value::int(1)), shape);
+    assert_eq!(KeyMode::from_value(&Value::map([("fixed".into(), Value::text("1"))]).unwrap()), shape);
+    assert_eq!(
+        KeyMode::from_value(
+            &Value::map([("fixed".into(), Value::int(1)), ("variable".into(), Value::int(1))]).unwrap()
+        ),
+        shape
+    );
     let _ = TrieRecord::to_value(&TrieRecord::TrieStub(TrieStub { h: vec![] }));
 }
 
@@ -569,19 +664,84 @@ fn deep_proofs_do_not_recurse() {
     drop(p);
 }
 
+/// A record whose segment count the schema refuses (past `2^63 - 1`) has no canonical value: `from_records` refuses it
+/// exactly as encoding the record refuses it (the generated codec's refusal), before the segment's length or padding is
+/// read. The largest count the schema takes goes on to those checks.
+#[test]
+fn a_segment_count_past_the_schema_is_refused_as_its_encoding() {
+    let max = i64::MAX.unsigned_abs();
+    let leaf = |n: u64| TrieRecord::TrieLeaf(TrieLeaf { s: TrieSegment { n, b: vec![] }, v: vec![0; 32] });
+    let branch =
+        |n: u64| TrieRecord::TrieBranch(TrieBranch { s: TrieSegment { n, b: vec![] }, v: None, c: TrieChildren::Both });
+    assert_eq!(decode(&[leaf(max)]), Err(encoding(TrieEncodingReason::SegmentLength { bits: max, bytes: 0 })));
+    for past in [leaf(max + 1), branch(max + 1), leaf(u64::MAX)] {
+        let cause = past.to_value().expect_err("the generated codec refuses the count");
+        let refused = Err(encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Canonical { cause } }));
+        assert_eq!(decode(core::slice::from_ref(&past)), refused, "{past:?}: the count, before the length");
+    }
+    assert_eq!(
+        decode(&[branch(max), leaf(0), leaf(0)]),
+        Err(encoding(TrieEncodingReason::SegmentLength { bits: max, bytes: 0 })),
+        "a branch of the largest count goes on to its length"
+    );
+    // the records' schema whole before any record's meaning, as decoding: a later record's count past the schema
+    // answers before an earlier record's segment of the wrong length (or a trailing record)
+    let past = leaf(max + 1);
+    let cause = past.to_value().expect_err("the generated codec refuses the count");
+    let refused = Err(encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Canonical { cause } }));
+    assert_eq!(decode(&[leaf(1), past.clone()]), refused, "the later count before the earlier length");
+    assert_eq!(decode(&[leaf(0), leaf(0), past]), refused, "the later count before the trailing record");
+}
+
 /// Every `malformed` row: decoding refuses the mode-free rules as `Encoding` (the branch invariant among them), and
-/// verification against the root the records hash to refuses the mode's rules as `InvalidProof`.
+/// verification against the root the records hash to refuses the mode's rules as `InvalidProof`. Each row's refusal
+/// is exactly the reference's (`TrieVectors.scala`), and its kind the one the row records.
 #[test]
 fn malformed_vectors() {
     let v: TrieVectors = load("trie_v1.json");
     let t = TrieHashing::<H>::new();
-    assert_eq!(v.malformed.len(), 15, "malformed rows");
+    let fixed = |bytes| TrieKeyMode::Fixed { bytes };
+    let variable = |max_bytes| TrieKeyMode::Variable { max_bytes };
+    let expected: BTreeMap<&str, TrieError> = BTreeMap::from([
+        ("branch-one-child-no-value", encoding(TrieEncodingReason::BranchChildren)),
+        ("branch-one-child-no-value-fixed", encoding(TrieEncodingReason::BranchChildren)),
+        // a children code of 0 is no code at all: the schema refuses it, at the first record's "c"; the decode path is
+        // pinned after DecodeFailure's path is typed (lane L1)
+        (
+            "branch-no-children",
+            undecodable(
+                DecodeReason::UnknownEnumInteger {
+                    enum_name: dilf4s_core::Preview::of("TrieChildren"),
+                    actual_bits: 0,
+                },
+                2,
+            ),
+        ),
+        ("non-zero-padding", encoding(TrieEncodingReason::SegmentPadding)),
+        ("segment-length-mismatch", encoding(TrieEncodingReason::SegmentLength { bits: 9, bytes: 1 })),
+        ("short-digest", record_digest(0, TrieRecordField::StubHash, 31)),
+        ("trailing-record", encoding(TrieEncodingReason::TrailingRecords)),
+        ("unfinished-branch", encoding(TrieEncodingReason::UnfinishedBranches)),
+        ("fixed-leaf-too-short", invalid(TrieProofReason::LeafEnd { bit: 8, mode: fixed(2) })),
+        ("fixed-leaf-too-long", invalid(TrieProofReason::LeafEnd { bit: 16, mode: fixed(1) })),
+        ("fixed-branch-value", invalid(TrieProofReason::BranchValue { bit: 0, mode: fixed(1) })),
+        ("fixed-branch-too-deep", invalid(TrieProofReason::BranchDepth { bit: 8, mode: fixed(1) })),
+        ("variable-leaf-unaligned", invalid(TrieProofReason::LeafEnd { bit: 4, mode: variable(1) })),
+        ("variable-leaf-too-long", invalid(TrieProofReason::LeafEnd { bit: 16, mode: variable(1) })),
+        ("variable-branch-value-unaligned", invalid(TrieProofReason::BranchValue { bit: 4, mode: variable(1) })),
+    ]);
+    assert_eq!(
+        v.malformed.iter().map(|c| c.name.as_str()).collect::<std::collections::BTreeSet<_>>(),
+        expected.keys().copied().collect(),
+        "every malformed row has its refusal, and no other"
+    );
+    assert_eq!(v.malformed.len(), expected.len(), "no row repeats a name");
     for c in &v.malformed {
-        let kind = TrieProof::<H>::from_value(&cbor::decode(&bytes(&c.cbor)).unwrap())
+        let refused = TrieProof::<H>::from_value(&cbor::decode(&bytes(&c.cbor)).unwrap())
             .and_then(|p| p.verify(&t, mode_of(&c.mode), &d(&c.root)).map(|_| ()))
-            .err()
-            .map(|e| e.kind());
-        assert_eq!(kind, Some(c.error), "{}", c.name);
+            .map_err(pathless);
+        assert_eq!(refused, Err(expected[c.name.as_str()].clone()), "{}", c.name);
+        assert_eq!(refused.map_err(|e| e.kind()), Err(c.error), "{}: the row's kind", c.name);
     }
 }
 
@@ -645,8 +805,7 @@ fn a_proof_over_max_proof_weight_is_never_emitted() {
     let limit = dilf4s_proofs::MAX_PROOF_WEIGHT;
     let heaviest = usize::try_from(limit - 46).unwrap();
     assert_eq!(leaf(heaviest).unwrap().to_value().map(|v| v.weight()), Ok(limit));
-    let over = TrieError::Encoding { reason: format!("{}", dilf4s_core::codec::over_weight(limit)) };
-    assert_eq!(leaf(heaviest + 1), Err(over));
+    assert_eq!(leaf(heaviest + 1), Err(undecodable(DecodeReason::OverWeight { limit }, 0)));
     assert!(leaf(1024).unwrap().to_value().is_ok_and(|v| v.weight() <= limit));
 }
 
@@ -661,21 +820,23 @@ type Padded = (Box<dyn Fn(usize) -> Vec<TrieRecord>>, Box<dyn Fn(usize) -> TrieE
 #[test]
 fn records_over_the_proof_weight_are_refused_as_their_value_is() {
     let limit = dilf4s_proofs::MAX_PROOF_WEIGHT;
-    let over = Err(TrieError::Encoding { reason: format!("{}", dilf4s_core::codec::over_weight(limit)) });
+    let over = Err(undecodable(DecodeReason::OverWeight { limit }, 0));
     let segment = |n: u64, b: Vec<u8>| TrieSegment { n, b };
-    let wrong_digest = |pad: usize| TrieError::Encoding {
-        reason: format!("{}", Digest::<H>::from_slice(&vec![0; pad]).map(|_| ()).unwrap_err()),
-    };
-    let wrong_segment = |pad: usize| TrieError::Encoding {
-        reason: format!("segment of 8 bits in {pad} bytes, or with non-zero padding bits"),
-    };
+    let wrong_digest = |field| move |pad: usize| record_digest(0, field, pad as u64);
+    let wrong_segment = |pad: usize| encoding(TrieEncodingReason::SegmentLength { bits: 8, bytes: pad as u64 });
     let shapes: [(&str, Padded); 5] = [
-        ("stub", (Box::new(|pad| vec![TrieRecord::TrieStub(TrieStub { h: vec![7; pad] })]), Box::new(wrong_digest))),
+        (
+            "stub",
+            (
+                Box::new(|pad| vec![TrieRecord::TrieStub(TrieStub { h: vec![7; pad] })]),
+                Box::new(wrong_digest(TrieRecordField::StubHash)),
+            ),
+        ),
         (
             "leaf",
             (
                 Box::new(move |pad| vec![TrieRecord::TrieLeaf(TrieLeaf { s: segment(0, vec![]), v: vec![1; pad] })]),
-                Box::new(wrong_digest),
+                Box::new(wrong_digest(TrieRecordField::LeafValue)),
             ),
         ),
         (
@@ -720,7 +881,7 @@ fn records_over_the_proof_weight_are_refused_as_their_value_is() {
                         TrieRecord::TrieStub(TrieStub { h: vec![5; pad] }),
                     ]
                 }),
-                Box::new(|_| TrieError::Encoding { reason: "trailing proof records".into() }),
+                Box::new(|_| encoding(TrieEncodingReason::TrailingRecords)),
             ),
         ),
     ];
@@ -734,7 +895,6 @@ fn records_over_the_proof_weight_are_refused_as_their_value_is() {
         assert_eq!(TrieProof::<H>::from_value(&at_value), Err(at_limit(pad)), "{shape} at the limit, as a value");
         assert_eq!(decode(&past), over, "{shape} past the limit");
         assert_eq!(TrieProof::<H>::from_value(&past_value), over, "{shape} past the limit, as a value");
-        assert_eq!(decode(&past).map_err(|e| e.kind()), Err(TrieErrorKind::Encoding), "{shape}");
     }
 }
 
@@ -748,9 +908,9 @@ fn caller_arguments_are_checked_before_the_proof() {
     let t = TrieHashing::<H>::new();
     let full = c.proof(&[]);
     let short = &c.root[..31];
-    // the reason is the wire's text: the root's typed width refusal, rendered
-    let width = HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual: 31 };
-    let root_refusal = TrieError::Encoding { reason: format!("root: {width}") };
+    // the root's typed width refusal, naming the root
+    let root_refusal =
+        encoding(TrieEncodingReason::InvalidDigest { subject: TrieDigestSubject::Root, error: width(31) });
     let heavy = Value::bytes(vec![0u8; usize::try_from(dilf4s_proofs::MAX_PROOF_WEIGHT).unwrap()]);
     assert!(heavy.weight() > dilf4s_proofs::MAX_PROOF_WEIGHT);
     assert_eq!(trie::root_of::<H>(short), Err(root_refusal.clone()), "the root parsed alone");
@@ -774,8 +934,8 @@ fn caller_arguments_are_checked_before_the_proof() {
     );
     // then the key, then the claim
     assert_eq!(
-        trie_verify(&t, c.mode, &c.root, b"abcde", &heavy, &full).unwrap_err().kind(),
-        TrieErrorKind::InvalidKey,
+        trie_verify(&t, c.mode, &c.root, b"abcde", &heavy, &full),
+        Err(invalid_key(TrieKeyReason::VariableLength { max_bytes: 4, actual: 5 })),
         "key before claim"
     );
     assert_eq!(
@@ -805,5 +965,37 @@ fn caller_arguments_are_checked_before_the_proof() {
         trie_range_verify(&t, c.mode, short, b"", None, &heavy_entry, &full),
         Err(root_refusal),
         "range: weight"
+    );
+}
+
+/// A branch record is checked in its fields' order, as every SDK checks it: its segment, its value's digest, then the
+/// branch invariant (two children, or one and a value).
+#[test]
+fn a_branch_record_is_checked_in_its_fields_order() {
+    let digest = Digest::<H>::from_slice(&[7; 32]).unwrap().as_bytes().to_vec();
+    let short = vec![7; 31];
+    let leaf = TrieRecord::TrieLeaf(TrieLeaf { s: TrieSegment { n: 0, b: vec![] }, v: digest.clone() });
+    // one child and no value breaks the invariant; a 31-byte value is no digest; one bit in two bytes is no segment
+    let branch = |n: u64, b: Vec<u8>, v: Option<Vec<u8>>| {
+        TrieRecord::TrieBranch(TrieBranch { s: TrieSegment { n, b }, v, c: TrieChildren::Left })
+    };
+    let refused = |records: &[TrieRecord]| TrieProof::<H>::from_records(records).map(drop).unwrap_err();
+    assert_eq!(
+        refused(&[branch(1, vec![0, 0], Some(short.clone())), leaf.clone()]),
+        TrieError::from(TrieEncodingReason::SegmentLength { bits: 1, bytes: 2 }),
+        "the segment first"
+    );
+    assert_eq!(
+        refused(&[branch(0, vec![], Some(short)), leaf.clone()]),
+        TrieError::from(TrieEncodingReason::InvalidDigest {
+            subject: TrieDigestSubject::Record { index: 0, field: TrieRecordField::BranchValue },
+            error: HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual: 31 },
+        }),
+        "then the value's digest"
+    );
+    assert_eq!(
+        refused(&[branch(0, vec![], None), leaf]),
+        TrieError::from(TrieEncodingReason::BranchChildren),
+        "then the invariant"
     );
 }

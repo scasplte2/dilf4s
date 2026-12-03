@@ -354,11 +354,7 @@ public class SigningVectorsTest {
       }))),
       rejections.stream().map(r -> (Executable) () -> {
         final Result<byte[], VrfError> got = Vrf.verify(suite(str(r, "suite")), hexAt(r, "verifyingKey"), hexAt(r, "alpha"), hexAt(r, "pi"));
-        assertEquals(
-          outcome(str(r, "result"), "valid", VRF_KINDS),
-          outcome(got, VrfError::kind),
-          str(r, "suite") + " " + str(r, "name")
-        );
+        assertEquals(ErrorWire.row(r, "result"), ErrorWire.outcome(got, "valid", ErrorWire::vrf), str(r, "suite") + " " + str(r, "name"));
       })
     ));
     assertEquals(33, rejections.size());
@@ -382,7 +378,7 @@ public class SigningVectorsTest {
     }));
     final List<Value.Map> refusals = rows(kes, "refusals");
     assertEquals(
-      Map.of(Labels.KesCheck.PARAMETERS, 12L, Labels.KesCheck.GENERATE, 6L, Labels.KesCheck.LOAD, 18L, Labels.KesCheck.EVOLVE, 6L, Labels.KesCheck.VERIFY, 24L),
+      Map.of(Labels.KesCheck.PARAMETERS, 12L, Labels.KesCheck.GENERATE, 6L, Labels.KesCheck.LOAD, 19L, Labels.KesCheck.EVOLVE, 6L, Labels.KesCheck.VERIFY, 27L),
       refusals.stream().collect(Collectors.groupingBy(r -> label(Labels.KesCheck.values(), str(r, "check")), Collectors.counting())),
       "the refusal rows of each check"
     );
@@ -397,21 +393,15 @@ public class SigningVectorsTest {
         case VERIFY -> Kes.verify(c, hexAt(r, "verifyingKey"), num(r, "period"), hexAt(r, "message"), hexAt(r, "signature"));
       };
       final String what = str(r, "check") + " " + str(r, "name");
-      assertEquals(
-        Labels.KesOutcome.of(str(r, "outcome")),
-        got.fold(e -> new Labels.KesOutcome.Refused(e.kind()), Labels.KesOutcome.Verdict::new),
-        what
-      );
-      // a refusal whose payload is typed, exactly: the row's period, and the construction's periods
+      // the whole outcome: a verdict, or the refusal with every field the row pins
+      final Object outcome = switch (got) {
+        case Result.Ok<Boolean, KesError> o -> o.value() ? "accepted" : "rejected";
+        case Result.Err<Boolean, KesError> e -> Map.of("error", ErrorWire.kes(e.error()));
+      };
+      assertEquals(ErrorWire.row(r, "outcome"), outcome, what);
+      // and a period refusal names the construction's periods, from its parameters
       got.failure().ifPresent(e -> {
-        switch (e) {
-          case KesError.PeriodOutOfRange x -> assertEquals(new KesError.PeriodOutOfRange(num(r, "period"), periods(c)), x, what);
-          case KesError.Exhausted x -> assertEquals(new KesError.Exhausted(num(r, "period")), x, what);
-          // the binding gives these reasons only as text
-          case KesError.Malformed x -> {}
-          case KesError.InconsistentKey x -> {}
-          case KesError.TypeMismatch x -> {}
-        }
+        if (e instanceof KesError.PeriodOutOfRange x) assertEquals(new KesError.PeriodOutOfRange(num(r, "period"), 0, periods(c)), x, what);
       });
     }));
   }
@@ -437,14 +427,14 @@ public class SigningVectorsTest {
   void sigma() throws IOException {
     final Value.Map refusals = file("sigma_refusals_v1.json");
     final List<Value.Map> rows = rows(refusals, "cases");
-    assertEquals(20, rows.size());
+    assertEquals(21, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final Result<Boolean, SigmaError> got = Sigma.verify(cbor(str(r, "proposition")), hexAt(r, "proof"), hexAt(r, "message"));
-      final Labels.SigmaOutcome actual = got.fold(
-        e -> new Labels.SigmaOutcome.Refused(e.kind()),
-        Labels.SigmaOutcome.Verdict::new
-      );
-      assertEquals(Labels.SigmaOutcome.of(str(r, "outcome")), actual, str(r, "name"));
+      final Object actual = switch (got) {
+        case Result.Ok<Boolean, SigmaError> o -> o.value() ? "accepted" : "rejected";
+        case Result.Err<Boolean, SigmaError> e -> Map.of("error", ErrorWire.sigma(e.error()));
+      };
+      assertEquals(ErrorWire.row(r, "outcome"), actual, str(r, "name"));
     }));
   }
 }

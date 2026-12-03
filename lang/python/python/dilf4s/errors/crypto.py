@@ -6,6 +6,8 @@ key InvalidKey. BackendFailure is a library's own failure on input it should acc
 no vector records one.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

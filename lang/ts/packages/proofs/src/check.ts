@@ -6,7 +6,7 @@
  * Internal: not exported from the package.
  */
 import { err, isValue, ok, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { close, isAlgorithm, isArrayGuarded, isArrayLength, isResult, isRevokedProxy, NOT_A_RESULT, NOT_ITERABLE, openWith, ownBytes, readGuarded, UNBOUNDED, readStep, REVOKED, typeMismatch, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
+import { bytesLength, close, isAlgorithm, isArrayGuarded, isArrayLength, isResult, isRevokedProxy, NOT_A_RESULT, NOT_ITERABLE, openWith, ownBytes, ownCopy, readGuarded, UNBOUNDED, readStep, REVOKED, typeMismatch, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
 import type { HashAlgorithm } from "@kd5ujc/dilf4s-core";
 
 export const NOT_BYTES = typeMismatch("expected a Uint8Array");
@@ -15,6 +15,22 @@ export const NOT_A_BIGINT = typeMismatch("expected a bigint");
 export const NOT_A_NUMBER = typeMismatch("expected a number");
 export const NOT_A_STRING = typeMismatch("expected a string");
 export const NOT_AN_ALGORITHM = typeMismatch("expected a HashAlgorithm");
+
+/**
+ * `x` if it is a `Uint8Array` of exactly `width` bytes, through core's byte boundary (`ownBytes`: a view of stable
+ * memory, or one copy); else its length, measured by its internal length with nothing copied (`bytesLength`); or
+ * `undefined` for what is not bytes. For a fixed-width argument whose width a check refuses before any copy is made.
+ */
+export function exactBytes(x: unknown, width: number): Uint8Array | number | undefined {
+  const n = bytesLength(x);
+  return n === undefined || n !== width ? n : ownBytes(x, width);
+}
+
+/** {@link exactBytes} for bytes kept, or still in use while caller code runs: always one copy (`ownCopy`). */
+export function exactCopy(x: unknown, width: number): Uint8Array | number | undefined {
+  const n = bytesLength(x);
+  return n === undefined || n !== width ? n : ownCopy(x, width);
+}
 
 /** The refusal of an argument that is not `what` (`a TrieProof`, `an array`, ...). */
 export const expected = (what: string): TypeMismatch => typeMismatch(`expected ${what}`);

@@ -4,6 +4,8 @@ Why a BIP-39 phrase is refused (signing.md section 2.1), checked in this order: 
 split) its word count, each word's membership in order, and the checksum.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

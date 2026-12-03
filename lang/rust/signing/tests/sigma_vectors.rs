@@ -23,10 +23,12 @@ mod common;
 
 use common::{bytes, load};
 use dilf4s_core::Value;
-use dilf4s_core::generated::sigma_refusal_vectors::{SigmaOutcome, SigmaRefusalVectors};
+use dilf4s_core::generated::codec_errors::ValueKind;
+use dilf4s_core::generated::sigma_refusal_vectors::{SigmaFailure, SigmaOutcome, SigmaRefusalVectors};
 use dilf4s_core::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
-use dilf4s_signing::SigmaError;
+use dilf4s_signing::error::{GroupDecodeReason, SigmaPointRole, SigmaPropositionReason, SigmaPropositionType};
 use dilf4s_signing::sigma::{self, MAX_DEPTH, MAX_WEIGHT, Proposition};
+use dilf4s_signing::{SigmaError, SigmaErrorKind};
 
 /// Bytes from the vectors' `0x`-prefixed hex (`hex0x` in the schema).
 fn hex0x(text: &str) -> Vec<u8> {
@@ -185,9 +187,23 @@ fn off_curve() -> Vec<u8> {
     p
 }
 
-/// The refusal's kind as its name, or `Ok`.
-fn kind<T: std::fmt::Debug>(r: Result<T, SigmaError>) -> String {
-    r.err().map_or_else(|| "Ok".into(), |e| format!("{:?}", e.kind()))
+/// A call's outcome without its value: `Ok`, or the whole refusal.
+fn outcome<T>(r: Result<T, SigmaError>) -> Result<(), SigmaError> {
+    r.map(|_| ())
+}
+
+/// An `InvalidProposition` refusal.
+const fn proposition(reason: SigmaPropositionReason) -> Result<(), SigmaError> {
+    Err(SigmaError::InvalidProposition { reason })
+}
+
+/// An `InvalidPoint` refusal of `pk`.
+const fn pk(reason: GroupDecodeReason) -> Result<(), SigmaError> {
+    Err(SigmaError::InvalidPoint { role: SigmaPointRole::Pk, reason })
+}
+
+const fn identity(role: SigmaPointRole) -> Result<(), SigmaError> {
+    proposition(SigmaPropositionReason::Identity { role })
 }
 
 #[test]
@@ -202,49 +218,75 @@ fn group_elements_decode_only_in_canonical_form() {
         "0x0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\
          483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
     );
-    assert_eq!(kind(Proposition::dlog(&g)), "Ok");
-    assert_eq!(kind(Proposition::dlog(&uncompressed)), "InvalidPoint", "uncompressed");
-    assert_eq!(kind(Proposition::dlog(&prefix04)), "InvalidPoint", "prefix 04 at 33 bytes");
-    assert_eq!(kind(Proposition::dlog(&beyond)), "InvalidPoint", "x beyond the field");
-    assert_eq!(kind(Proposition::dlog(&x5)), "InvalidPoint", "x = 5 has no y");
-    assert_eq!(kind(Proposition::dlog(&g[1..])), "InvalidPoint", "short");
+    assert_eq!(outcome(Proposition::dlog(&g)), Ok(()));
+    assert_eq!(
+        outcome(Proposition::dlog(&uncompressed)),
+        pk(GroupDecodeReason::Width { expected: 33, actual: 65 }),
+        "uncompressed"
+    );
+    assert_eq!(
+        outcome(Proposition::dlog(&prefix04)),
+        pk(GroupDecodeReason::InvalidPrefix { actual: 4 }),
+        "prefix 04 at 33 bytes"
+    );
+    // x is checked below the field modulus before it is decompressed (sigma.md section 1)
+    assert_eq!(outcome(Proposition::dlog(&beyond)), pk(GroupDecodeReason::CoordinateRange), "x beyond the field");
+    let mut at_p = vec![0x02];
+    at_p.extend(hex0x("0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"));
+    assert_eq!(outcome(Proposition::dlog(&at_p)), pk(GroupDecodeReason::CoordinateRange), "x = p");
+    assert_eq!(outcome(Proposition::dlog(&x5)), pk(GroupDecodeReason::NotOnCurve), "x = 5 has no y");
+    assert_eq!(outcome(Proposition::dlog(&g[1..])), pk(GroupDecodeReason::Width { expected: 33, actual: 32 }), "short");
     let mut odd = g.clone();
     odd[0] = 0x03;
-    assert_eq!(kind(Proposition::dlog(&odd)), "Ok", "-G");
+    assert_eq!(outcome(Proposition::dlog(&odd)), Ok(()), "-G");
     assert_ne!(Proposition::dlog(&odd).unwrap(), Proposition::dlog(&g).unwrap());
 }
 
 #[test]
 fn the_identity_is_no_statement_point() {
     let (g, o) = (generator(), [0u8; 33]);
-    assert_eq!(kind(Proposition::dlog(&o)), "InvalidProposition", "dlog(O)");
-    assert_eq!(kind(Proposition::dh_tuple(&g, &g, &o, &o)), "InvalidProposition", "u = v = O");
-    assert_eq!(kind(Proposition::dh_tuple(&o, &g, &g, &g)), "InvalidProposition", "an identity base");
-    assert_eq!(kind(sigma::verify_dlog_bytes(&o, b"m", &[0; 56])), "InvalidProposition", "the identity key");
-    assert_eq!(kind(sigma::verify_dlog_bytes(&g[1..], b"m", &[0; 56])), "InvalidPoint", "a short key");
+    assert_eq!(outcome(Proposition::dlog(&o)), identity(SigmaPointRole::Pk), "dlog(O)");
+    assert_eq!(outcome(Proposition::dh_tuple(&g, &g, &o, &o)), identity(SigmaPointRole::U), "u = v = O");
+    assert_eq!(outcome(Proposition::dh_tuple(&o, &g, &g, &g)), identity(SigmaPointRole::G), "an identity base");
+    assert_eq!(outcome(sigma::verify_dlog_bytes(&o, b"m", &[0; 56])), identity(SigmaPointRole::Pk), "the identity key");
+    assert_eq!(
+        outcome(sigma::verify_dlog_bytes(&g[1..], b"m", &[0; 56])),
+        pk(GroupDecodeReason::Width { expected: 33, actual: 32 }),
+        "a short key"
+    );
 }
 
 #[test]
 fn connectives_are_bounded_and_never_trivial() {
     let leaf = || Proposition::dlog(&generator()).unwrap();
     let leaves = |n: usize| (0..n).map(|_| leaf()).collect::<Vec<_>>();
-    assert_eq!(kind(Proposition::and(vec![])), "InvalidProposition", "empty and");
-    assert_eq!(kind(Proposition::or(vec![])), "InvalidProposition", "empty or");
-    assert_eq!(kind(Proposition::threshold(0, leaves(1))), "InvalidProposition", "k = 0");
-    assert_eq!(kind(Proposition::threshold(2, leaves(1))), "InvalidProposition", "k > n");
-    assert_eq!(kind(Proposition::and(leaves(255))), "Ok", "255 children");
-    assert_eq!(kind(Proposition::and(leaves(256))), "InvalidProposition", "256 children");
-    assert_eq!(kind(Proposition::threshold(1, leaves(256))), "InvalidProposition", "a threshold of 256");
+    let empty = proposition(SigmaPropositionReason::EmptyChildren);
+    let too_wide = proposition(SigmaPropositionReason::Children { max: 255 });
+    assert_eq!(outcome(Proposition::and(vec![])), empty, "empty and");
+    assert_eq!(outcome(Proposition::or(vec![])), empty, "empty or");
+    assert_eq!(
+        outcome(Proposition::threshold(0, leaves(1))),
+        proposition(SigmaPropositionReason::Threshold { k: 0, children: 1 }),
+        "k = 0"
+    );
+    assert_eq!(
+        outcome(Proposition::threshold(2, leaves(1))),
+        proposition(SigmaPropositionReason::Threshold { k: 2, children: 1 }),
+        "k > n"
+    );
+    assert_eq!(outcome(Proposition::and(leaves(255))), Ok(()), "255 children");
+    assert_eq!(outcome(Proposition::and(leaves(256))), too_wide, "256 children");
+    assert_eq!(outcome(Proposition::threshold(1, leaves(256))), too_wide, "a threshold of 256");
 
     let nest = |depth: usize| (1..depth).try_fold(leaf(), |c, _| Proposition::and(vec![c]));
     assert_eq!(nest(MAX_DEPTH).unwrap().depth(), 64);
-    assert_eq!(kind(nest(MAX_DEPTH + 1)), "InvalidProposition", "65 deep");
+    assert_eq!(outcome(nest(MAX_DEPTH + 1)), proposition(SigmaPropositionReason::Depth { max: 64 }), "65 deep");
 
     let wide = |groups: usize, each: usize| {
         Proposition::and((0..groups).map(|_| Proposition::and(leaves(each)).unwrap()).collect())
     };
     assert_eq!(wide(16, 255).unwrap().leaves(), 4080);
-    assert_eq!(kind(wide(17, 241)), "InvalidProposition", "4097 leaves");
+    assert_eq!(outcome(wide(17, 241)), proposition(SigmaPropositionReason::Leaves { max: 4096 }), "4097 leaves");
 }
 
 fn map(entries: &[(&str, Value)]) -> Value {
@@ -256,32 +298,52 @@ fn the_canonical_form_takes_exactly_its_types_fields() {
     let g = Value::bytes(generator());
     let dlog = map(&[("type", Value::text("dlog")), ("pk", g.clone())]);
     let children = |cs: Vec<Value>| Value::array(cs).unwrap();
-    let decode = |v: &Value| kind(Proposition::from_value(v));
-    assert_eq!(decode(&dlog), "Ok");
-    assert_eq!(decode(&Value::text("dlog")), "InvalidProposition", "not an object");
-    assert_eq!(decode(&map(&[("type", Value::text("xor")), ("pk", g.clone())])), "InvalidProposition", "type");
-    assert_eq!(decode(&map(&[("pk", g.clone())])), "InvalidProposition", "no type");
+    let decode = |v: &Value| outcome(Proposition::from_value(v));
+    assert_eq!(decode(&dlog), Ok(()));
+    assert_eq!(decode(&Value::text("dlog")), proposition(SigmaPropositionReason::ExpectedObject), "not an object");
+    let unknown = proposition(SigmaPropositionReason::UnknownType);
+    assert_eq!(decode(&map(&[("type", Value::text("xor")), ("pk", g.clone())])), unknown, "type");
+    assert_eq!(decode(&map(&[("pk", g.clone())])), unknown, "no type");
     assert_eq!(
         decode(&map(&[("type", Value::text("dlog")), ("pk", g.clone()), ("g", g.clone())])),
-        "InvalidProposition",
+        proposition(SigmaPropositionReason::Fields { proposition: SigmaPropositionType::Dlog, count: 3 }),
         "an extra field"
     );
     assert_eq!(
         decode(&map(&[("type", Value::text("dlog")), ("pk", Value::text("02"))])),
-        "InvalidProposition",
+        proposition(SigmaPropositionReason::PointBytes { role: SigmaPointRole::Pk, actual: Some(ValueKind::Text) }),
         "pk text"
     );
-    assert_eq!(decode(&map(&[("type", Value::text("dlog")), ("pk", Value::bytes(off_curve()))])), "InvalidPoint");
-    assert_eq!(decode(&map(&[("type", Value::text("and")), ("children", children(vec![dlog.clone()]))])), "Ok", "and");
-    assert_eq!(decode(&map(&[("type", Value::text("and")), ("children", dlog.clone())])), "InvalidProposition");
+    assert_eq!(
+        decode(&map(&[("type", Value::text("dlog")), ("pk", Value::bytes(off_curve()))])),
+        pk(GroupDecodeReason::NotOnCurve)
+    );
+    assert_eq!(
+        decode(&map(&[("type", Value::text("and")), ("children", children(vec![dlog.clone()]))])),
+        Ok(()),
+        "and"
+    );
+    assert_eq!(
+        decode(&map(&[("type", Value::text("and")), ("children", dlog.clone())])),
+        proposition(SigmaPropositionReason::ChildrenArray)
+    );
     let threshold = |k: Value| {
         map(&[("type", Value::text("threshold")), ("k", k), ("children", children(vec![dlog.clone(), dlog.clone()]))])
     };
-    assert_eq!(decode(&threshold(Value::int(2))), "Ok", "2-of-2");
-    assert_eq!(decode(&threshold(Value::int(3))), "InvalidProposition", "3-of-2");
-    assert_eq!(decode(&threshold(Value::int(-1))), "InvalidProposition", "k = -1");
-    assert_eq!(decode(&threshold(Value::int(1u64 << 40))), "InvalidProposition", "k beyond an Int");
-    assert_eq!(decode(&threshold(Value::text("2"))), "InvalidProposition", "k text");
+    let integer = proposition(SigmaPropositionReason::ThresholdInteger);
+    assert_eq!(decode(&threshold(Value::int(2))), Ok(()), "2-of-2");
+    assert_eq!(
+        decode(&threshold(Value::int(3))),
+        proposition(SigmaPropositionReason::Threshold { k: 3, children: 2 }),
+        "3-of-2"
+    );
+    assert_eq!(
+        decode(&threshold(Value::int(-1))),
+        proposition(SigmaPropositionReason::Threshold { k: -1, children: 2 }),
+        "k = -1"
+    );
+    assert_eq!(decode(&threshold(Value::int(1u64 << 40))), integer, "k beyond an Int");
+    assert_eq!(decode(&threshold(Value::text("2"))), integer, "k text");
 }
 
 fn dlog_of(pk: Vec<u8>) -> Value {
@@ -296,12 +358,9 @@ fn threshold_of(k: i64, children: Vec<Value>) -> Value {
     map(&[("type", Value::text("threshold")), ("k", Value::int(k)), ("children", Value::array(children).unwrap())])
 }
 
-/// The reason of an `InvalidProposition`, or the kind of any other outcome.
-fn reason(v: &Value) -> String {
-    match Proposition::from_value(v) {
-        Err(SigmaError::InvalidProposition { reason }) => reason,
-        other => kind(other),
-    }
+/// A canonical form's decoding: `Ok`, or the whole refusal.
+fn reason(v: &Value) -> Result<(), SigmaError> {
+    outcome(Proposition::from_value(v))
 }
 
 /// `n` children, the first `bad` of them with an off-curve point.
@@ -318,7 +377,7 @@ fn grouped(groups: usize, each: usize, last: Value) -> Value {
 
 #[test]
 fn a_connective_wider_than_255_is_refused_before_its_children_are_decoded() {
-    let too_wide = "a connective has at most 255 children";
+    let too_wide = proposition(SigmaPropositionReason::Children { max: 255 });
     assert_eq!(reason(&connective("and", with_bad_first(256, 1))), too_wide, "256 children, child 0 off the curve");
     assert_eq!(reason(&connective("or", with_bad_first(256, 256))), too_wide, "256 children, all off the curve");
     assert_eq!(reason(&threshold_of(0, with_bad_first(256, 1))), too_wide, "the width before k = 0");
@@ -326,28 +385,33 @@ fn a_connective_wider_than_255_is_refused_before_its_children_are_decoded() {
     // within the width, the children are decoded before the connective's other checks
     assert_eq!(
         reason(&connective("and", with_bad_first(255, 1))),
-        "InvalidPoint",
+        pk(GroupDecodeReason::NotOnCurve),
         "255 children, child 0 off the curve"
     );
-    assert_eq!(reason(&threshold_of(0, with_bad_first(2, 1))), "InvalidPoint", "a bad child before k = 0");
     assert_eq!(
-        reason(&connective("and", vec![])),
-        "a connective needs at least one child: an empty one holds for anyone"
+        reason(&threshold_of(0, with_bad_first(2, 1))),
+        pk(GroupDecodeReason::NotOnCurve),
+        "a bad child before k = 0"
     );
+    assert_eq!(reason(&connective("and", vec![])), proposition(SigmaPropositionReason::EmptyChildren));
 }
 
 #[test]
 fn the_4097th_leaf_is_refused_before_its_points_are_decoded() {
-    let too_many = "a proposition has at most 4096 leaves";
-    assert_eq!(reason(&grouped(16, 255, dlog_of(generator()))), "Ok", "4080 leaves");
-    assert_eq!(reason(&grouped(32, 128, dlog_of(off_curve()))), "InvalidPoint", "4096 leaves, the last off the curve");
-    assert_eq!(reason(&grouped(32, 128, dlog_of(generator()))), "Ok", "4096 leaves");
+    let too_many = proposition(SigmaPropositionReason::Leaves { max: 4096 });
+    assert_eq!(reason(&grouped(16, 255, dlog_of(generator()))), Ok(()), "4080 leaves");
+    assert_eq!(
+        reason(&grouped(32, 128, dlog_of(off_curve()))),
+        pk(GroupDecodeReason::NotOnCurve),
+        "4096 leaves, the last off the curve"
+    );
+    assert_eq!(reason(&grouped(32, 128, dlog_of(generator()))), Ok(()), "4096 leaves");
     assert_eq!(reason(&grouped(17, 241, dlog_of(generator()))), too_many, "4097 leaves");
     assert_eq!(reason(&grouped(17, 241, dlog_of(off_curve()))), too_many, "4097 leaves, the last off the curve");
     // a leaf's own fields are checked before the bound
     assert_eq!(
         reason(&grouped(17, 241, map(&[("type", Value::text("dlog"))]))),
-        "dlog takes exactly the fields pk",
+        proposition(SigmaPropositionReason::Fields { proposition: SigmaPropositionType::Dlog, count: 1 }),
         "4097 leaves, the last without its pk"
     );
 }
@@ -355,8 +419,12 @@ fn the_4097th_leaf_is_refused_before_its_points_are_decoded() {
 #[test]
 fn depth_is_checked_once_the_children_are_decoded() {
     let chain = |leaf: Value| (1..=MAX_DEPTH).fold(leaf, |c, _| connective("and", vec![c]));
-    assert_eq!(reason(&chain(dlog_of(generator()))), "a proposition nests at most 64 deep", "65 deep");
-    assert_eq!(reason(&chain(dlog_of(off_curve()))), "InvalidPoint", "65 deep over a point off the curve");
+    assert_eq!(reason(&chain(dlog_of(generator()))), proposition(SigmaPropositionReason::Depth { max: 64 }), "65 deep");
+    assert_eq!(
+        reason(&chain(dlog_of(off_curve()))),
+        pk(GroupDecodeReason::NotOnCurve),
+        "65 deep over a point off the curve"
+    );
 }
 
 /// The heaviest valid proposition (`docs/specs/sigma.md` section 3): a one-`k` threshold over 255 more, which share
@@ -377,8 +445,12 @@ fn a_proposition_heavier_than_the_heaviest_valid_one_is_refused_before_decoding(
     // a dlog weighs 15 plus its key's length
     let at = |n: u64| dlog_of(vec![2; usize::try_from(n).unwrap()]);
     assert_eq!(at(MAX_WEIGHT - 15).weight(), MAX_WEIGHT);
-    assert_eq!(reason(&at(MAX_WEIGHT - 15)), "InvalidPoint", "at the bound, the key is decoded");
-    let over = "a proposition weighs at most 7900416";
+    assert_eq!(
+        reason(&at(MAX_WEIGHT - 15)),
+        pk(GroupDecodeReason::Width { expected: 33, actual: MAX_WEIGHT - 15 }),
+        "at the bound, the key is decoded"
+    );
+    let over = proposition(SigmaPropositionReason::Weight { max: 7_900_416 });
     assert_eq!(reason(&at(MAX_WEIGHT - 14)), over, "one over the bound, before the key is decoded");
     assert_eq!(
         reason(&connective("and", vec![dlog_of(off_curve()), dlog_of(vec![2; 7_900_400])])),
@@ -386,7 +458,11 @@ fn a_proposition_heavier_than_the_heaviest_valid_one_is_refused_before_decoding(
         "before the first child"
     );
     assert_eq!(reason(&Value::text("x".repeat(7_900_416))), over, "before the type");
-    assert_eq!(reason(&Value::text("x".repeat(7_900_415))), "a proposition is an object", "a value at the bound");
+    assert_eq!(
+        reason(&Value::text("x".repeat(7_900_415))),
+        proposition(SigmaPropositionReason::ExpectedObject),
+        "a value at the bound"
+    );
 }
 
 #[test]
@@ -394,7 +470,7 @@ fn a_deep_canonical_form_is_malformed_not_a_stack_overflow() {
     let deep = (0..120).fold(map(&[("type", Value::text("dlog")), ("pk", Value::bytes(generator()))]), |c, _| {
         map(&[("type", Value::text("or")), ("children", Value::array(vec![c]).unwrap())])
     });
-    assert_eq!(kind(Proposition::from_value(&deep)), "InvalidProposition");
+    assert_eq!(reason(&deep), proposition(SigmaPropositionReason::Depth { max: 64 }));
 }
 
 #[test]
@@ -429,21 +505,21 @@ fn a_proof_is_bound_to_its_proposition() {
     assert_eq!(or.proof_length(), 24 + 24 + 64);
     let two_of_three = Proposition::threshold(2, vec![leaf(), leaf(), leaf()]).unwrap();
     assert_eq!(two_of_three.proof_length(), 24 + 24 + 96);
-    assert_eq!(kind(sigma::verify(&or, &proof, &message)), "ProofLength");
+    assert_eq!(sigma::verify(&or, &proof, &message), Err(SigmaError::ProofLength { expected: 112, actual: 56 }));
 }
 
-/// The schema's outcome of a verification: a result, or the refusal's kind.
+/// The schema's outcome of a verification: a result, or the whole refusal.
 fn sigma_outcome(r: &Result<bool, SigmaError>) -> SigmaOutcome {
     match r {
         Ok(true) => SigmaOutcome::Accepted,
         Ok(false) => SigmaOutcome::Rejected,
-        Err(e) => SigmaOutcome::SigmaErrorKind(e.kind()),
+        Err(e) => SigmaOutcome::SigmaFailure(SigmaFailure { error: e.clone() }),
     }
 }
 
-/// Every `sigma_refusals_v1.json` case gives its outcome by kind, the proposition decoded from its canonical CBOR.
+/// Every `sigma_refusals_v1.json` case gives its whole outcome, the proposition decoded from its canonical CBOR.
 #[test]
-fn refusals_by_kind() {
+fn refusals_whole() {
     let v: SigmaRefusalVectors = load("sigma_refusals_v1.json");
     let failures: Vec<String> = v
         .cases
@@ -455,13 +531,13 @@ fn refusals_by_kind() {
         })
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(v.cases.len(), 20, "refusal cases");
+    assert_eq!(v.cases.len(), 21, "refusal cases");
 }
 
 /// The reference's outcome on every case of the two Ergo-checked files, in order: exact where those files allow
 /// `false` or an error.
 #[test]
-fn ergo_checked_cases_by_kind() {
+fn ergo_checked_cases_whole() {
     let v: SigmaRefusalVectors = load("sigma_refusals_v1.json");
     for (file, outcomes) in [("sigma_v1.json", &v.ergo_cases), ("sigma_dilf4s_v1.json", &v.dilf4s_cases)] {
         let cases: SigmaVectors = load(file);
@@ -480,7 +556,17 @@ fn ergo_checked_cases_by_kind() {
 #[test]
 fn every_sigma_error_kind_has_a_row() {
     let v: SigmaRefusalVectors = load("sigma_refusals_v1.json");
-    for kind in SigmaOutcome::ALL {
-        assert!(v.cases.iter().any(|c| c.outcome == kind), "no sigma_refusals_v1.json row has outcome {kind:?}");
+    let kind = |o: &SigmaOutcome| match o {
+        SigmaOutcome::SigmaFailure(SigmaFailure { error }) => Some(error.kind()),
+        SigmaOutcome::Accepted | SigmaOutcome::Rejected => None,
+    };
+    for k in SigmaErrorKind::ALL {
+        assert!(
+            v.cases.iter().any(|c| kind(&c.outcome) == Some(k)),
+            "no sigma_refusals_v1.json row has a {k:?} outcome"
+        );
+    }
+    for result in [SigmaOutcome::Accepted, SigmaOutcome::Rejected] {
+        assert!(v.cases.iter().any(|c| c.outcome == result), "no sigma_refusals_v1.json row has outcome {result:?}");
     }
 }

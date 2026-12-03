@@ -6,7 +6,7 @@ use core::fmt;
 
 use dilf4s_core::Preview;
 
-use super::VersionedTrieError;
+use super::{VersionKeyFormat, VersionRefusal, VersionedTrieError};
 
 pub use dilf4s_core::generated::codec_errors::{StateKeyError, StateKeyErrorKind};
 
@@ -165,8 +165,14 @@ pub trait VersionKey {
     fn decode(&self, bytes: &[u8]) -> Result<Self::Version, VersionedTrieError>;
 }
 
-fn invalid(reason: String) -> VersionedTrieError {
-    VersionedTrieError::InvalidVersion { reason }
+/// A version's bit length, as a refusal names it.
+fn bits(v: u64) -> u64 {
+    u64::from(u64::BITS.saturating_sub(v.leading_zeros()))
+}
+
+/// Bytes of another length than a key of `width`: `EncodedWidth`.
+fn encoded_width(width: u16, bytes: &[u8]) -> VersionedTrieError {
+    VersionRefusal::EncodedWidth { expected: u64::from(width), actual: size(bytes.len()) }.into()
 }
 
 /// Non-negative integers as `w` unsigned big-endian bytes, `1 <= w <= 8`. The default is 8 bytes, the JLVM's
@@ -191,7 +197,7 @@ impl U64Key {
     /// The key of `width` bytes.
     pub fn new(width: u8) -> Result<Self, VersionedTrieError> {
         if !(1..=8).contains(&width) {
-            return Err(invalid(alloc::format!("an integer version key is 1..8 bytes, not {width}")));
+            return Err(VersionRefusal::Width { format: VersionKeyFormat::UnsignedLong, maximum: 8 }.into());
         }
         let max = if width == 8 {
             Self::DEFAULT.max
@@ -216,7 +222,7 @@ impl VersionKey for U64Key {
 
     fn encode(&self, version: &u64) -> Result<Vec<u8>, VersionedTrieError> {
         if *version > self.max {
-            return Err(invalid(alloc::format!("version {version} is outside 0..{}", self.max)));
+            return Err(VersionRefusal::ValueRange { negative: false, bits: bits(*version), maximum: self.max }.into());
         }
         let all = version.to_be_bytes();
         let skip = 8usize.saturating_sub(usize::from(self.width));
@@ -225,11 +231,11 @@ impl VersionKey for U64Key {
 
     fn decode(&self, bytes: &[u8]) -> Result<u64, VersionedTrieError> {
         if bytes.len() != usize::from(self.width) {
-            return Err(invalid(alloc::format!("a version key is {} bytes, got {}", self.width, bytes.len())));
+            return Err(encoded_width(u16::from(self.width), bytes));
         }
         let v = bytes.iter().fold(0u64, |acc, &b| acc.checked_shl(8).unwrap_or(0) | u64::from(b));
         if v > self.max {
-            return Err(invalid(alloc::format!("version {} exceeds {}", dilf4s_core::hex::encode(bytes), self.max)));
+            return Err(VersionRefusal::EncodedRange { bits: bits(v), maximum: self.max }.into());
         }
         Ok(v)
     }
@@ -247,7 +253,11 @@ impl BytesKey {
         if (1..=crate::trie::MAX_FIXED_BYTES).contains(&width) {
             Ok(Self { width })
         } else {
-            Err(invalid(alloc::format!("a version key is 1..{} bytes, not {width}", crate::trie::MAX_FIXED_BYTES)))
+            Err(VersionRefusal::Width {
+                format: VersionKeyFormat::Bytes,
+                maximum: u64::from(crate::trie::MAX_FIXED_BYTES),
+            }
+            .into())
         }
     }
 }
@@ -264,10 +274,6 @@ impl VersionKey for BytesKey {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Vec<u8>, VersionedTrieError> {
-        if bytes.len() == usize::from(self.width) {
-            Ok(bytes.to_vec())
-        } else {
-            Err(invalid(alloc::format!("a version key is {} bytes, got {}", self.width, bytes.len())))
-        }
+        if bytes.len() == usize::from(self.width) { Ok(bytes.to_vec()) } else { Err(encoded_width(self.width, bytes)) }
     }
 }

@@ -187,7 +187,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
     "metakit gas vector 203" -> JlvmError.Crypto(
       Op.SigmaVerify,
       CryptoReason.Refused(
-        CryptoCause.Sigma(SigmaError.InvalidPoint(SigmaError.PointRole.PublicKey, Secp256k1Group.DecodeError.WrongSize(64L, 33)))
+        CryptoCause.Sigma(SigmaError.InvalidPoint(SigmaError.PointRole.PublicKey, Secp256k1Group.DecodeError.Width(33, 64L)))
       )
     )
   )

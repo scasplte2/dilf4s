@@ -24,12 +24,24 @@ const ZERO32 = new Uint8Array(32);
 const leafVk = (seed: Uint8Array): Uint8Array => noble.getPublicKey(seed);
 const leafSign = (seed: Uint8Array, message: Uint8Array): Uint8Array => noble.sign(message, seed);
 
-const malformed = (what: string, reason: string): KesError => ({ kind: "Malformed", what, reason });
-const inconsistent = (reason: string): KesError => ({ kind: "InconsistentKey", reason });
-const sizeError = (what: string, expected: number, got: number): KesError =>
-  malformed(what, `expected ${String(expected)} bytes, got ${String(got)}`);
-const outOfRange = (period: number, total: number): KesError => ({ kind: "PeriodOutOfRange", period, total });
-const inRange = (period: number, total: number): boolean => Number.isInteger(period) && period >= 0 && period < total;
+type KesMalformedReason = models.cryptoErrors.KesMalformedReason;
+type KesInconsistency = models.cryptoErrors.KesInconsistency;
+type KesSubject = models.cryptoErrors.KesSubject;
+type KesTree = models.cryptoErrors.KesTree;
+
+const malformed = (reason: KesMalformedReason): KesError => ({ kind: "Malformed", reason });
+const inconsistent = (reason: KesInconsistency): KesError => ({ kind: "InconsistentKey", reason });
+const sizeError = (subject: KesSubject, expected: number, actual: number): KesError => malformed({ kind: "Width", subject, expected, actual });
+/** A period outside `[first, total)`: `first` is 0, or a key's own period when it is evolved forward. */
+const outOfRange = (period: number, first: number, total: number): KesError => ({ kind: "PeriodOutOfRange", period, first, total });
+const inRange = (period: number, total: number): boolean => period >= 0 && period < total;
+const erasedLeaf = (tree: KesTree): KesError => inconsistent({ kind: "ErasedLeaf", tree });
+
+/** A period, height or depth that is a number but not a safe integer: the schema's refusals hold integers. */
+const NOT_AN_INTEGER = expected("a safe integer");
+
+/** The refusal of a caller's integer argument, or `undefined` for a safe integer. */
+const integerError = (x: unknown): TypeMismatch | undefined => (typeof x !== "number" ? NOT_A_NUMBER : Number.isSafeInteger(x) ? undefined : NOT_AN_INTEGER);
 
 /** A KES refusal, or an argument of the wrong type. */
 export type KesRefusal = KesError | TypeMismatch;
@@ -38,11 +50,11 @@ export type KesRefusal = KesError | TypeMismatch;
  * The caller's bytes, measured by their internal length and copied once if it is `expected` (the copy itself, no
  * wrapper around it); else the refusal: `TypeMismatch` for what is not a `Uint8Array`, `Malformed` for another size.
  */
-function sized(what: string, expected: number, bytes: unknown): Uint8Array | Err<KesRefusal> {
+function sized(subject: KesSubject, expected: number, bytes: unknown): Uint8Array | Err<KesRefusal> {
   const own = ownCopy(bytes, expected);
   if (own === undefined) return err(NOT_BYTES);
   const got = typeof own === "number" ? own : own.length;
-  return typeof own !== "number" && got === expected ? own : err(sizeError(what, expected, got));
+  return typeof own !== "number" && got === expected ? own : err(sizeError(subject, expected, got));
 }
 
 /** A scheme's verification of checked arguments: a key and a signature of their lengths (copies), a period in range, a message's plain view. */
@@ -56,12 +68,14 @@ type KesCheck<S> = (scheme: S, vk: Uint8Array, period: number, message: Uint8Arr
 function verifyChecked<S>(scheme: S, vkLength: number, sigLength: number, total: number, check: KesCheck<S>, vk: unknown, period: unknown, message: unknown, signature: unknown): Result<boolean, KesRefusal> {
   const m = viewOf(message);
   if (m === undefined) return err(NOT_BYTES);
-  if (typeof period !== "number") return err(NOT_A_NUMBER);
-  const k = sized("KES verifying key", vkLength, vk);
+  const notInteger = integerError(period);
+  if (notInteger !== undefined) return err(notInteger);
+  const p = period as number;
+  const k = sized("verifyingKey", vkLength, vk);
   if (!(k instanceof Uint8Array)) return k;
-  const s = sized("KES signature", sigLength, signature);
+  const s = sized("signature", sigLength, signature);
   if (!(s instanceof Uint8Array)) return s;
-  return inRange(period, total) ? verdict(check(scheme, k, period, m, s)) : err(outOfRange(period, total));
+  return inRange(p, total) ? verdict(check(scheme, k, p, m, s)) : err(outOfRange(p, 0, total));
 }
 
 const SUM_KEY = mint();
@@ -186,7 +200,7 @@ class MerkleKesOps {
       const sub = t.rightSeed === undefined ? undefined : this.gen(t.rightSeed, d - 1);
       return sub !== undefined && equal(this.root(sub), t.right)
         ? ok({ leaf: false, active: sub, rightSeed: undefined, left: t.left, right: t.right })
-        : err(inconsistent(`the right seed at height ${String(d)} does not match its root`));
+        : err(inconsistent({ kind: "RightSeed", height: d }));
     }
     const a = this.evolve(t.active, d - 1, period - half);
     return a.ok ? ok({ ...t, active: a.value, rightSeed: undefined }) : a;
@@ -216,27 +230,28 @@ class MerkleKesOps {
     return 64 + (32 + 2 * this.n) * d;
   }
 
-  /** A tree of height `d` at `period`: right seeds are zero exactly when used, and every active root is checked. */
-  decode(b: Uint8Array, d: number, period: number, leafErased: boolean): Result<Tree, KesError> {
+  /**
+   * A tree of height `d` at `period`: right seeds are zero exactly when used, and every active root is checked. `erased`
+   * is the tree whose active leaf must be erased, if it must.
+   */
+  decode(b: Uint8Array, d: number, period: number, erased: KesTree | undefined): Result<Tree, KesError> {
     if (d === 0) {
       const seed = b.slice(0, 32);
       const vk = b.slice(32, 64);
       const zero = isZero(seed);
-      if (leafErased && zero) return ok({ leaf: true, seed: undefined, vk });
+      if (erased !== undefined) return zero ? ok({ leaf: true, seed: undefined, vk }) : err(inconsistent({ kind: "LeafNotErased", tree: erased }));
       // an active leaf is checked against its key, never by its bytes: an all-zero seed is a valid Ed25519 seed
-      if (!leafErased && equal(leafVk(seed), vk)) return ok({ leaf: true, seed, vk });
-      return err(inconsistent("leaf seed and verifying key disagree"));
+      return equal(leafVk(seed), vk) ? ok({ leaf: true, seed, vk }) : err(inconsistent({ kind: "LeafKey" }));
     }
     const half = 2 ** (d - 1);
     const at = this.encodedLength(d - 1);
     const seed = b.slice(at, at + 32);
     const left = b.slice(at + 32, at + 32 + this.n);
     const right = b.slice(at + 32 + this.n, at + 32 + 2 * this.n);
-    const active = this.decode(b.subarray(0, at), d - 1, period % half, leafErased);
+    const active = this.decode(b.subarray(0, at), d - 1, period % half, erased);
     if (!active.ok) return active;
-    if ((period < half) !== !isZero(seed))
-      return err(inconsistent(`right seed state does not match period ${String(period)} at height ${String(d)}`));
-    if (!equal(this.root(active.value), period < half ? left : right)) return err(inconsistent(`active subtree root mismatch at height ${String(d)}`));
+    if ((period < half) !== !isZero(seed)) return err(inconsistent({ kind: "RightSeedState", period, height: d }));
+    if (!equal(this.root(active.value), period < half ? left : right)) return err(inconsistent({ kind: "ActiveSubtree", height: d }));
     return ok({ leaf: false, active: active.value, rightSeed: period < half ? seed : undefined, left, right });
   }
 }
@@ -246,14 +261,16 @@ Object.freeze(MerkleKesOps.prototype);
 /** A hash of at least 32 bytes of output; one that is not a `HashAlgorithm` (from a JavaScript caller) is a `TypeMismatch`. */
 function hashCheck(hash: HashAlgorithm): Result<HashAlgorithm, KesRefusal> {
   if (!isAlgorithm(hash)) return err(expected("a HashAlgorithm"));
-  return outputSizeOf(hash) >= 32 ? ok(hash) : err(malformed("KES hash", `${hash} has an output below 32 bytes`));
+  return outputSizeOf(hash) >= 32 ? ok(hash) : err(malformed({ kind: "HashOutput", outputSize: outputSizeOf(hash), minimum: 32 }));
 }
 
 function evolveTo<K extends KesKey>(key: K, target: unknown, total: number, evolve: (k: K) => Result<K, KesRefusal>): Result<K, KesRefusal> {
-  if (typeof target !== "number") return err(NOT_A_NUMBER);
-  if (!Number.isInteger(target) || target < key.period || target >= total) return err(outOfRange(target, total));
+  const notInteger = integerError(target);
+  if (notInteger !== undefined) return err(notInteger);
+  const t = target as number;
+  if (t < key.period || t >= total) return err(outOfRange(t, key.period, total));
   let k = key;
-  while (k.period < target) {
+  while (k.period < t) {
     const next = evolve(k);
     if (!next.ok) return next;
     k = next.value;
@@ -291,7 +308,7 @@ export class KesSumKey extends KesKey {
     const m = signedOf(message);
     if (m === undefined) return err(NOT_BYTES);
     const s = this.#ops.sign(this.#tree, this.scheme.height, this.period, m);
-    return s === undefined ? err(inconsistent("the active leaf is erased")) : ok(s);
+    return s === undefined ? err(erasedLeaf("sum")) : ok(s);
   }
 
   /** The key for the next period. */
@@ -345,16 +362,15 @@ export class KesSum {
   static of(hash: HashAlgorithm, height: number): Result<KesSum, KesRefusal> {
     const h = hashCheck(hash);
     if (!h.ok) return h;
-    if (typeof (height as unknown) !== "number") return err(NOT_A_NUMBER);
-    return Number.isInteger(height) && height >= 0 && height <= MAX_HEIGHT
-      ? ok(new KesSum(INTERNAL, hash, height))
-      : err(malformed("KES height", `expected 0..${String(MAX_HEIGHT)}, got ${String(height)}`));
+    const notInteger = integerError(height);
+    if (notInteger !== undefined) return err(notInteger);
+    return height >= 0 && height <= MAX_HEIGHT ? ok(new KesSum(INTERNAL, hash, height)) : err(malformed({ kind: "Height", actual: height, max: MAX_HEIGHT }));
   }
 
   /** The period-0 key of a 32-byte seed; what is not a `Uint8Array` is a `TypeMismatch`. */
   generate(seed: Uint8Array): Result<KesSumKey, KesRefusal> {
     if (!SUM.has(this)) return err(NOT_SUM);
-    const s = sized("KES seed", 32, seed);
+    const s = sized("seed", 32, seed);
     return s instanceof Uint8Array ? ok(new KesSumKey(INTERNAL, this, this.#ops, this.#ops.gen(s, this.height), 0)) : s;
   }
 
@@ -366,11 +382,12 @@ export class KesSum {
     if (!SUM.has(this)) return err(NOT_SUM);
     // decoding retains slices of the input: it is measured by its internal length, then copied once, so a wrong-sized
     // input is refused without copying it, and the bytes decoded are the bytes measured
-    const raw = sized("KES key", this.keyLength, input);
+    const raw = sized("signingKey", this.keyLength, input);
     if (!(raw instanceof Uint8Array)) return raw;
-    if (typeof (period as unknown) !== "number") return err(NOT_A_NUMBER);
-    if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, this.totalPeriods));
-    const t = this.#ops.decode(raw, this.height, period, false);
+    const notInteger = integerError(period);
+    if (notInteger !== undefined) return err(notInteger);
+    if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, 0, this.totalPeriods));
+    const t = this.#ops.decode(raw, this.height, period, undefined);
     return t.ok ? ok(new KesSumKey(INTERNAL, this, this.#ops, t.value, period)) : t;
   }
 
@@ -432,7 +449,7 @@ function certify(scheme: KesProduct, ops: MerkleKesOps, superTree: Tree, superPe
   const subTree = ops.gen(subSeed, scheme.subHeight);
   const superSig = ops.sign(superTree, scheme.superHeight, superPeriod, ops.productMessage(ops.root(subTree)));
   return superSig === undefined
-    ? err(inconsistent("the super leaf is erased"))
+    ? err(erasedLeaf("super"))
     : ok(new KesProductKey(INTERNAL, scheme, ops, { superTree: eraseActiveLeaf(superTree), subTree, nextSeed, superSig }, period));
 }
 
@@ -466,7 +483,7 @@ export class KesProductKey extends KesKey {
     if (m === undefined) return err(NOT_BYTES);
     const { subTree, superSig } = this.#parts;
     const sub = this.#ops.sign(subTree, this.scheme.subHeight, this.period % 2 ** this.scheme.subHeight, m);
-    return sub === undefined ? err(inconsistent("the sub leaf is erased")) : ok(concat(superSig, this.#ops.root(subTree), sub));
+    return sub === undefined ? err(erasedLeaf("sub")) : ok(concat(superSig, this.#ops.root(subTree), sub));
   }
 
   /** Within a sub tree, evolve it; at its end, evolve the super tree and certify the next sub tree. */
@@ -530,17 +547,16 @@ export class KesProduct {
   static of(hash: HashAlgorithm, superHeight: number, subHeight: number): Result<KesProduct, KesRefusal> {
     const h = hashCheck(hash);
     if (!h.ok) return h;
-    if (typeof (superHeight as unknown) !== "number" || typeof (subHeight as unknown) !== "number") return err(NOT_A_NUMBER);
-    const valid = Number.isInteger(superHeight) && Number.isInteger(subHeight) && superHeight >= 0 && subHeight >= 0 && superHeight + subHeight <= MAX_HEIGHT;
-    return valid
-      ? ok(new KesProduct(INTERNAL, hash, superHeight, subHeight))
-      : err(malformed("KES heights", `expected non-negative heights summing to at most ${String(MAX_HEIGHT)}, got (${String(superHeight)}, ${String(subHeight)})`));
+    const notInteger = integerError(superHeight) ?? integerError(subHeight);
+    if (notInteger !== undefined) return err(notInteger);
+    const valid = superHeight >= 0 && subHeight >= 0 && superHeight + subHeight <= MAX_HEIGHT;
+    return valid ? ok(new KesProduct(INTERNAL, hash, superHeight, subHeight)) : err(malformed({ kind: "Heights", superHeight, subHeight, max: MAX_HEIGHT }));
   }
 
   /** The period-0 key of a 32-byte seed; what is not a `Uint8Array` is a `TypeMismatch`. */
   generate(seed: Uint8Array): Result<KesProductKey, KesRefusal> {
     if (!PRODUCT.has(this)) return err(NOT_PRODUCT);
-    const s = sized("KES seed", 32, seed);
+    const s = sized("seed", 32, seed);
     if (!(s instanceof Uint8Array)) return s;
     const [superSeed, chainSeed] = this.#ops.expand(s);
     return certify(this, this.#ops, this.#ops.gen(superSeed, this.superHeight), 0, chainSeed, 0);
@@ -552,24 +568,25 @@ export class KesProduct {
    */
   load(input: Uint8Array, period: number): Result<KesProductKey, KesRefusal> {
     if (!PRODUCT.has(this)) return err(NOT_PRODUCT);
-    const raw = sized("KES key", this.keyLength, input);
+    const raw = sized("signingKey", this.keyLength, input);
     if (!(raw instanceof Uint8Array)) return raw;
-    if (typeof (period as unknown) !== "number") return err(NOT_A_NUMBER);
-    if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, this.totalPeriods));
+    const notInteger = integerError(period);
+    if (notInteger !== undefined) return err(notInteger);
+    if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, 0, this.totalPeriods));
     const ops = this.#ops;
     const subPeriods = 2 ** this.subHeight;
     const supLen = ops.encodedLength(this.superHeight);
     const subLen = ops.encodedLength(this.subHeight);
     const tSup = Math.floor(period / subPeriods);
-    const sup = ops.decode(raw.subarray(0, supLen), this.superHeight, tSup, true);
+    const sup = ops.decode(raw.subarray(0, supLen), this.superHeight, tSup, "super");
     if (!sup.ok) return sup;
-    const sub = ops.decode(raw.subarray(supLen, supLen + subLen), this.subHeight, period % subPeriods, false);
+    const sub = ops.decode(raw.subarray(supLen, supLen + subLen), this.subHeight, period % subPeriods, undefined);
     if (!sub.ok) return sub;
     const nextSeed = raw.slice(supLen + subLen, supLen + subLen + 32);
     const superSig = raw.slice(supLen + subLen + 32);
     return ops.verify(ops.root(sup.value), this.superHeight, tSup, ops.productMessage(ops.root(sub.value)), superSig)
       ? ok(new KesProductKey(INTERNAL, this, ops, { superTree: sup.value, subTree: sub.value, nextSeed, superSig }, period))
-      : err(inconsistent("the super signature does not certify the sub tree"));
+      : err(inconsistent({ kind: "UncertifiedSubtree" }));
   }
 
   /** The scheme-level forms; each delegates to the key. A key not made by this package is a `TypeMismatch`. */
@@ -653,7 +670,7 @@ function cardanoUpdate(sk: Uint8Array, d: number, t: number): Result<Uint8Array 
   if (t + 1 === half) {
     // activating the right half regenerates it from r1, checked against the stored vk1, and zeroes r1
     const right = cardanoGen(r1, d - 1);
-    return equal(cardanoVk(right, d - 1), vks.subarray(32)) ? ok(concat(right, ZERO32, vks)) : err(inconsistent(`r1 at depth ${String(d)} does not match vk1`));
+    return equal(cardanoVk(right, d - 1), vks.subarray(32)) ? ok(concat(right, ZERO32, vks)) : err(inconsistent({ kind: "RightSeed", height: d }));
   }
   const next = cardanoUpdate(sk.subarray(0, skLen(d - 1)), d - 1, t + 1 < half ? t : t - half);
   if (!next.ok || next.value === undefined) return next;
@@ -668,8 +685,8 @@ function cardanoCheck(sk: Uint8Array, d: number, t: number): Result<true, KesErr
   const r1 = sk.subarray(skLen(d - 1), skLen(d - 1) + 32);
   const vk0 = sk.subarray(skLen(d - 1) + 32, skLen(d - 1) + 64);
   const vk1 = sk.subarray(skLen(d - 1) + 64, skLen(d));
-  if ((t >= half) !== isZero(r1)) return err(inconsistent(`r1 state does not match period ${String(t)} at depth ${String(d)}`));
-  if (!equal(cardanoVk(inner, d - 1), t < half ? vk0 : vk1)) return err(inconsistent(`active subtree does not match its vk at depth ${String(d)}`));
+  if ((t >= half) !== isZero(r1)) return err(inconsistent({ kind: "RightSeedState", period: t, height: d }));
+  if (!equal(cardanoVk(inner, d - 1), t < half ? vk0 : vk1)) return err(inconsistent({ kind: "ActiveSubtree", height: d }));
   return cardanoCheck(inner, d - 1, t % half);
 }
 
@@ -755,8 +772,9 @@ export class CardanoSumKes {
 
   /** `SumKES` of depth 0 to 7 (`Sum0KES` to `Sum7KES`); a depth that is not a number is a `TypeMismatch`. */
   static of(depth: number): Result<CardanoSumKes, KesRefusal> {
-    if (typeof (depth as unknown) !== "number") return err(NOT_A_NUMBER);
-    return Number.isInteger(depth) && depth >= 0 && depth <= CARDANO_MAX_DEPTH ? ok(new CardanoSumKes(INTERNAL, depth)) : err(malformed("KES depth", `expected 0..${String(CARDANO_MAX_DEPTH)}, got ${String(depth)}`));
+    const notInteger = integerError(depth);
+    if (notInteger !== undefined) return err(notInteger);
+    return depth >= 0 && depth <= CARDANO_MAX_DEPTH ? ok(new CardanoSumKes(INTERNAL, depth)) : err(malformed({ kind: "Depth", actual: depth, max: CARDANO_MAX_DEPTH }));
   }
 
   /** `Sum6KES`: 64 periods, 448-byte signatures, 608-byte keys. */
@@ -765,7 +783,7 @@ export class CardanoSumKes {
   /** The period-0 key for a 32-byte seed (`genKeyKES`); what is not a `Uint8Array` is a `TypeMismatch`. */
   generate(seed: Uint8Array): Result<CardanoSumKesKey, KesRefusal> {
     if (!CARDANO.has(this)) return err(NOT_CARDANO);
-    const s = sized("KES seed", 32, seed);
+    const s = sized("seed", 32, seed);
     return s instanceof Uint8Array ? ok(new CardanoSumKesKey(INTERNAL, this, cardanoGen(s, this.depth), 0)) : s;
   }
 
@@ -776,10 +794,11 @@ export class CardanoSumKes {
   load(input: Uint8Array, period: number): Result<CardanoSumKesKey, KesRefusal> {
     if (!CARDANO.has(this)) return err(NOT_CARDANO);
     // the key keeps the encoding itself, so it must own it: measured, then copied once
-    const raw = sized("KES signing key", this.signingKeyLength, input);
+    const raw = sized("signingKey", this.signingKeyLength, input);
     if (!(raw instanceof Uint8Array)) return raw;
-    if (typeof (period as unknown) !== "number") return err(NOT_A_NUMBER);
-    if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, this.totalPeriods));
+    const notInteger = integerError(period);
+    if (notInteger !== undefined) return err(notInteger);
+    if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, 0, this.totalPeriods));
     const c = cardanoCheck(raw, this.depth, period);
     return c.ok ? ok(new CardanoSumKesKey(INTERNAL, this, raw, period)) : c;
   }

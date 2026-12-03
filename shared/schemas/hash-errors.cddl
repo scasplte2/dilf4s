@@ -45,6 +45,11 @@ algorithm-blake2b-512 = "BLAKE2b-512"
 ; separation tag is empty), "outputLength" (the length asked for is not 1 to `limit`).
 expansion-refusal = "emptyDst" / "outputLength"
 
+; A digest as a refusal names it: its full lowercase hex, never truncated and with no `0x`. A digest is at most 64
+; bytes, the widest output of `hash-algorithm` (SHA-512, SHA3-512, BLAKE2b-512), and a digest of another width is
+; refused before a refusal names it (conformance.md section 5, "Decoding order"), so this is at most 128 characters.
+digest-hex = (text .size (0..128)) .regexp "([0-9a-f]{2})*"
+
 ; Caller text as an error holds it: each SDK's own Preview (conformance.md section 8), whose normative fields these
 ; are. It is not generated; an error's field naming it holds the SDK's Preview. Its length is at most 2^53 - 1 UTF-8
 ; bytes, which every SDK holds exactly.

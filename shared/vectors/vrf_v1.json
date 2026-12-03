@@ -231,7 +231,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616264",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70110e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c08",
-      "result" : "ChallengeMismatch"
+      "result" : {
+        "error" : {
+          "kind" : "ChallengeMismatch"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -239,7 +243,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70100e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c08",
-      "result" : "ChallengeMismatch"
+      "result" : {
+        "error" : {
+          "kind" : "ChallengeMismatch"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -247,7 +255,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70110e83beb9316709b2436f8c26e308bdf38c578a16fb07fcecead9a5c56e1a699fc11a5117fe813bc2f5b198d5c19c18",
-      "result" : "NonCanonicalScalar"
+      "result" : {
+        "error" : {
+          "kind" : "NonCanonicalScalar"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -255,7 +267,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "0200000000000000000000000000000000000000000000000000000000000000110e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c08",
-      "result" : "InvalidGamma"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidGamma"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -263,7 +279,11 @@
       "verifyingKey" : "0200000000000000000000000000000000000000000000000000000000000000",
       "alpha" : "616263",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70110e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c08",
-      "result" : "InvalidPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -271,7 +291,11 @@
       "verifyingKey" : "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "alpha" : "616263",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70110e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c08",
-      "result" : "InvalidPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -279,7 +303,11 @@
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "alpha" : "616263",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70110e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c08",
-      "result" : "SmallOrderPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "SmallOrderPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -287,7 +315,11 @@
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "alpha" : "616263",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70110e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c08",
-      "result" : "SmallOrderPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "SmallOrderPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -295,7 +327,14 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531",
       "alpha" : "616263",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70110e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c08",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 31,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "publicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -303,7 +342,14 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "3743d6556abe90ede08c716ecb58180d4b6509e60653ba312ec0a1fe6ab90a70110e83beb9316709b2436f8c26e308bd06b9612dfc97f5a3164ee202e7743b549fc11a5117fe813bc2f5b198d5c19c",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 79,
+          "expected" : 80,
+          "kind" : "Malformed",
+          "subject" : "proof"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -319,7 +365,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616264",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88ffa87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e1500d",
-      "result" : "ChallengeMismatch"
+      "result" : {
+        "error" : {
+          "kind" : "ChallengeMismatch"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -327,7 +377,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88fea87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e1500d",
-      "result" : "ChallengeMismatch"
+      "result" : {
+        "error" : {
+          "kind" : "ChallengeMismatch"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -335,7 +389,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88ffa87c19809b43e889d38ca2e206c654fadbb2209c276e35d163e44b1237736925a2d83d5ab533add19cf743c1e1501d",
-      "result" : "NonCanonicalScalar"
+      "result" : {
+        "error" : {
+          "kind" : "NonCanonicalScalar"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -343,7 +401,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "0200000000000000000000000000000000000000000000000000000000000000ffa87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e1500d",
-      "result" : "InvalidGamma"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidGamma"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -351,7 +413,11 @@
       "verifyingKey" : "0200000000000000000000000000000000000000000000000000000000000000",
       "alpha" : "616263",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88ffa87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e1500d",
-      "result" : "InvalidPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -359,7 +425,11 @@
       "verifyingKey" : "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "alpha" : "616263",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88ffa87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e1500d",
-      "result" : "InvalidPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -367,7 +437,11 @@
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "alpha" : "616263",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88ffa87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e1500d",
-      "result" : "SmallOrderPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "SmallOrderPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -375,7 +449,11 @@
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "alpha" : "616263",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88ffa87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e1500d",
-      "result" : "SmallOrderPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "SmallOrderPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -383,7 +461,14 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531",
       "alpha" : "616263",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88ffa87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e1500d",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 31,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "publicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -391,7 +476,14 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "1e8eeb656832d2097ce8d65269ab3389d006c652afd12ab703fdcf340f16fa88ffa87c19809b43e889d38ca2e206c6540d08bdc381c45bddfac6eca8333d945425a2d83d5ab533add19cf743c1e150",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 79,
+          "expected" : 80,
+          "kind" : "Malformed",
+          "subject" : "proof"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -407,7 +499,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616264",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207013de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e85734703",
-      "result" : "ChallengeMismatch"
+      "result" : {
+        "error" : {
+          "kind" : "ChallengeMismatch"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -415,7 +511,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207003de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e85734703",
-      "result" : "ChallengeMismatch"
+      "result" : {
+        "error" : {
+          "kind" : "ChallengeMismatch"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -423,7 +523,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207013de88f834b0a3b00161288afb95bb278e60829709df023a9b933f3a20a3ab4327bd1c93ebbf2434813015e85734713",
-      "result" : "NonCanonicalScalar"
+      "result" : {
+        "error" : {
+          "kind" : "NonCanonicalScalar"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -431,7 +535,11 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "0200000000000000000000000000000000000000000000000000000000000000013de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e85734703",
-      "result" : "InvalidGamma"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidGamma"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -439,7 +547,11 @@
       "verifyingKey" : "0200000000000000000000000000000000000000000000000000000000000000",
       "alpha" : "616263",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207013de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e85734703",
-      "result" : "InvalidPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -447,7 +559,11 @@
       "verifyingKey" : "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "alpha" : "616263",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207013de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e85734703",
-      "result" : "InvalidPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -455,7 +571,11 @@
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "alpha" : "616263",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207013de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e85734703",
-      "result" : "SmallOrderPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "SmallOrderPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -463,7 +583,11 @@
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "alpha" : "616263",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207013de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e85734703",
-      "result" : "SmallOrderPublicKey"
+      "result" : {
+        "error" : {
+          "kind" : "SmallOrderPublicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -471,7 +595,14 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531",
       "alpha" : "616263",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207013de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e85734703",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 31,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "publicKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -479,7 +610,14 @@
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "alpha" : "616263",
       "pi" : "2e52229edf693035555e7d5a71b8e7725ada5cf3db802e7951654a920243e207013de88f834b0a3b00161288afb95bb28b1213cc553adecbd21c3c50c4105b9f327bd1c93ebbf2434813015e857347",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 79,
+          "expected" : 80,
+          "kind" : "Malformed",
+          "subject" : "proof"
+        }
+      }
     }
   ],
   "keyDecoding" : [
@@ -493,19 +631,40 @@
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
       "name" : "short",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 31,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
       "name" : "long",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 33,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",
       "name" : "empty",
       "bytes" : "",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 0,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
@@ -517,19 +676,40 @@
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
       "name" : "short",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 31,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
       "name" : "long",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 33,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-ELL2",
       "name" : "empty",
       "bytes" : "",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 0,
+          "expected" : 32,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
@@ -541,25 +721,50 @@
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
       "name" : "short",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 63,
+          "expected" : 64,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
       "name" : "long",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b800",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 65,
+          "expected" : 64,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
       "name" : "empty",
       "bytes" : "",
-      "result" : "Malformed"
+      "result" : {
+        "error" : {
+          "actual" : 0,
+          "expected" : 64,
+          "kind" : "Malformed",
+          "subject" : "signingKey"
+        }
+      }
     },
     {
       "suite" : "ECVRF-ED25519-SHA512-Elligator2 (draft-03)",
       "name" : "other-public-key",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fb2a942ff4c98718bed76e255987f6d59b1a72d3b2cd2510003e6170ac63a9ffb",
-      "result" : "KeyMismatch"
+      "result" : {
+        "error" : {
+          "kind" : "KeyMismatch"
+        }
+      }
     }
   ]
 }

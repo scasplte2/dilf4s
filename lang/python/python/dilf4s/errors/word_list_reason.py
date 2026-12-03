@@ -4,6 +4,8 @@ Why a caller's BIP-39 word list is refused (signing.md section 2.1), checked in 
 each word's code points in order, then (normalised) the words together.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

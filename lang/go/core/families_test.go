@@ -480,3 +480,28 @@ func TestAChoiceRefusesAWrongKindByWhatItHas(t *testing.T) {
 	_, err = core.DecodeDecodeReason(mustJSON(t, `{"kind":"InvalidPreview","refusal":true}`))
 	expectRefusal(t, "a reason's text choice given a boolean", err, []string{"refusal"}, core.DecodeReasonExpectedType{Expected: kinds(core.ValueKindText), Actual: core.ValueKindBool})
 }
+
+// A sized pattern (`(text .size (lo..hi)) .regexp`) checks the size before the pattern, decoding and encoding alike.
+func TestASizedPatternChecksItsSizeFirst(t *testing.T) {
+	codec := core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 4}
+	long, _ := core.Text("zzzzzz")
+	_, err := codec.Decode(long)
+	expectRefusal(t, "a long text that does not match", err, []string{}, core.DecodeReasonTextLength{Actual: 6, Lower: 0, Upper: core.Some[uint64](4)})
+	odd, _ := core.Text("abc")
+	_, err = codec.Decode(odd)
+	expectRefusal(t, "a short text that does not match", err, []string{}, core.DecodeReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("abc")})
+	fits, _ := core.Text("abcd")
+	if s, err := codec.Decode(fits); s != "abcd" || err != nil {
+		t.Errorf("a fitting text decodes: %q, %v", s, err)
+	}
+	if v, err := codec.Encode("abcd", core.Encoding{}); err != nil || !v.Equal(fits) {
+		t.Errorf("a fitting text encodes: %v, %v", v, err)
+	}
+	var mismatch core.CanonicalErrorTypeMismatch
+	if _, err := codec.Encode("zzzzzz", core.Encoding{}); !errors.As(err, &mismatch) {
+		t.Errorf("a long text is refused on encoding: %v", err)
+	}
+	if _, err := codec.Encode("abc", core.Encoding{}); !errors.As(err, &mismatch) {
+		t.Errorf("a short text that does not match is refused on encoding: %v", err)
+	}
+}

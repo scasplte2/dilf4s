@@ -3,6 +3,150 @@ package xyz.kd5ujc.models.proofs_errors
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}
 
+/**
+ * `merkle-digest-subject` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[MerkleDigestSubjectKind]]).
+ *
+ * Which of a Merkle call's digests is refused: a proof path's element by its index, a caller's leaf hash by its index in
+ * the list of leaves, the leaf hash an inclusion is checked for, or a trusted root (a head's root is its call's root:
+ * `merkle_verify`'s head is `root`, `merkle_consistency_verify`'s heads `oldRoot` and `newRoot`).
+ */
+sealed trait MerkleDigestSubject extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: MerkleDigestSubjectKind
+}
+
+object MerkleDigestSubject {
+  /**
+   * A proof path's element.
+   *
+   * @param index Its index, from 0.
+   */
+  final case class Path(index: Long) extends MerkleDigestSubject {
+    def kind: MerkleDigestSubjectKind = MerkleDigestSubjectKind.Path
+  }
+
+  /**
+   * A caller's leaf hash.
+   *
+   * @param index Its index in the list of leaves, from 0.
+   */
+  final case class LeafHashes(index: Long) extends MerkleDigestSubject {
+    def kind: MerkleDigestSubjectKind = MerkleDigestSubjectKind.LeafHashes
+  }
+
+  /** The leaf hash an inclusion is checked for. */
+  case object LeafHash extends MerkleDigestSubject {
+    def kind: MerkleDigestSubjectKind = MerkleDigestSubjectKind.LeafHash
+  }
+
+  /** The trusted root. */
+  case object Root extends MerkleDigestSubject {
+    def kind: MerkleDigestSubjectKind = MerkleDigestSubjectKind.Root
+  }
+
+  /** The trusted old root. */
+  case object OldRoot extends MerkleDigestSubject {
+    def kind: MerkleDigestSubjectKind = MerkleDigestSubjectKind.OldRoot
+  }
+
+  /** The trusted new root. */
+  case object NewRoot extends MerkleDigestSubject {
+    def kind: MerkleDigestSubjectKind = MerkleDigestSubjectKind.NewRoot
+  }
+
+  lazy val codec: Codec[MerkleDigestSubject] = Codec(
+    {
+      case a: MerkleDigestSubject.Path =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Path"),
+          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+        ))
+      case a: MerkleDigestSubject.LeafHashes =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "LeafHashes"),
+          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+        ))
+      case MerkleDigestSubject.LeafHash =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "LeafHash")
+        ))
+      case MerkleDigestSubject.Root =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Root")
+        ))
+      case MerkleDigestSubject.OldRoot =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "OldRoot")
+        ))
+      case MerkleDigestSubject.NewRoot =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NewRoot")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleDigestSubject](
+      "Path" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind", "index")) { fields$ =>
+          for {
+            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield MerkleDigestSubject.Path(index)
+        },
+      "LeafHashes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind", "index")) { fields$ =>
+          for {
+            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield MerkleDigestSubject.LeafHashes(index)
+        },
+      "LeafHash" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind")) { _ => scala.util.Right(MerkleDigestSubject.LeafHash) },
+      "Root" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind")) { _ => scala.util.Right(MerkleDigestSubject.Root) },
+      "OldRoot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind")) { _ => scala.util.Right(MerkleDigestSubject.OldRoot) },
+      "NewRoot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind")) { _ => scala.util.Right(MerkleDigestSubject.NewRoot) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[MerkleDigestSubject] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[MerkleDigestSubject] = codec.decoder
+}
+
+enum MerkleDigestSubjectKind(val wire: String) {
+  case Path extends MerkleDigestSubjectKind("Path")
+  case LeafHashes extends MerkleDigestSubjectKind("LeafHashes")
+  case LeafHash extends MerkleDigestSubjectKind("LeafHash")
+  case Root extends MerkleDigestSubjectKind("Root")
+  case OldRoot extends MerkleDigestSubjectKind("OldRoot")
+  case NewRoot extends MerkleDigestSubjectKind("NewRoot")
+}
+
+object MerkleDigestSubjectKind {
+
+  private lazy val byWire = MerkleDigestSubjectKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[MerkleDigestSubjectKind] = byWire.get(wire)
+
+  lazy val codec: Codec[MerkleDigestSubjectKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[MerkleDigestSubjectKind](v, List(), List(("Path", MerkleDigestSubjectKind.Path), ("LeafHashes", MerkleDigestSubjectKind.LeafHashes), ("LeafHash", MerkleDigestSubjectKind.LeafHash), ("Root", MerkleDigestSubjectKind.Root), ("OldRoot", MerkleDigestSubjectKind.OldRoot), ("NewRoot", MerkleDigestSubjectKind.NewRoot)))
+  )
+}
+
+enum MerkleEncodingReasonKind(val wire: String) {
+  case Value extends MerkleEncodingReasonKind("Value")
+  case InvalidDigest extends MerkleEncodingReasonKind("InvalidDigest")
+  case HeadShape extends MerkleEncodingReasonKind("HeadShape")
+  case HeadSize extends MerkleEncodingReasonKind("HeadSize")
+}
+
+object MerkleEncodingReasonKind {
+
+  private lazy val byWire = MerkleEncodingReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[MerkleEncodingReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[MerkleEncodingReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[MerkleEncodingReasonKind](v, List(), List(("Value", MerkleEncodingReasonKind.Value), ("InvalidDigest", MerkleEncodingReasonKind.InvalidDigest), ("HeadShape", MerkleEncodingReasonKind.HeadShape), ("HeadSize", MerkleEncodingReasonKind.HeadSize)))
+  )
+}
+
 /** Every kind of MerkleError, in the family's order. */
 enum MerkleErrorKind(val wire: String) {
   case IndexOutOfRange extends MerkleErrorKind("IndexOutOfRange")
@@ -26,6 +170,26 @@ object MerkleErrorKind {
   )
 }
 
+/** A tree head of `merkle_verify` (`head`) or `merkle_consistency_verify` (`oldHead`, `newHead`). */
+enum MerkleHead(val wire: String) {
+  case Head extends MerkleHead("head")
+  case OldHead extends MerkleHead("oldHead")
+  case NewHead extends MerkleHead("newHead")
+}
+
+object MerkleHead {
+
+  private lazy val byWire = MerkleHead.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[MerkleHead] = byWire.get(wire)
+
+  lazy val codec: Codec[MerkleHead] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[MerkleHead](v, List(), List(("head", MerkleHead.Head), ("oldHead", MerkleHead.OldHead), ("newHead", MerkleHead.NewHead)))
+  )
+}
+
 /**
  * A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
  * than 64 bits in TypeScript (a bigint, saturated at the signed 64-bit range before it is held), so every SDK holds it
@@ -35,6 +199,256 @@ type MerklePosition = BigInt
 
 object MerklePosition {
   lazy val codec: Codec[MerklePosition] = Codec.int
+}
+
+/** Which Merkle proof a path belongs to. */
+enum MerkleProofForm(val wire: String) {
+  case Inclusion extends MerkleProofForm("inclusion")
+  case Consistency extends MerkleProofForm("consistency")
+}
+
+object MerkleProofForm {
+
+  private lazy val byWire = MerkleProofForm.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[MerkleProofForm] = byWire.get(wire)
+
+  lazy val codec: Codec[MerkleProofForm] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[MerkleProofForm](v, List(), List(("inclusion", MerkleProofForm.Inclusion), ("consistency", MerkleProofForm.Consistency)))
+  )
+}
+
+/**
+ * `merkle-proof-reason` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[MerkleProofReasonKind]]).
+ *
+ * Why a well-formed Merkle proof proves nothing (RFC 9162 sections 2.1.3.2 and 2.1.4.2), in the order the verifier meets
+ * them.
+ */
+sealed trait MerkleProofReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: MerkleProofReasonKind
+}
+
+object MerkleProofReason {
+  /**
+   * A path that ends before the tree's (or the sizes') last level.
+   *
+   * @param proof The proof.
+   */
+  final case class PathTooShort(proof: xyz.kd5ujc.models.proofs_errors.MerkleProofForm) extends MerkleProofReason {
+    def kind: MerkleProofReasonKind = MerkleProofReasonKind.PathTooShort
+  }
+
+  /**
+   * A path with digests past the tree's (or the sizes') last level.
+   *
+   * @param proof The proof.
+   */
+  final case class PathTooLong(proof: xyz.kd5ujc.models.proofs_errors.MerkleProofForm) extends MerkleProofReason {
+    def kind: MerkleProofReasonKind = MerkleProofReasonKind.PathTooLong
+  }
+
+  /** A consistency proof from size 0 with a path, or with an old root other than the empty tree's. */
+  case object EmptyOldTree extends MerkleProofReason {
+    def kind: MerkleProofReasonKind = MerkleProofReasonKind.EmptyOldTree
+  }
+
+  /** A consistency proof between equal sizes with a path, or with different roots. */
+  case object EqualSizes extends MerkleProofReason {
+    def kind: MerkleProofReasonKind = MerkleProofReasonKind.EqualSizes
+  }
+
+  /** A consistency proof between different sizes with no path. */
+  case object EmptyPath extends MerkleProofReason {
+    def kind: MerkleProofReasonKind = MerkleProofReasonKind.EmptyPath
+  }
+
+  lazy val codec: Codec[MerkleProofReason] = Codec(
+    {
+      case a: MerkleProofReason.PathTooShort =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "PathTooShort"),
+          Codec.field("proof", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofForm.codec), a.proof)
+        ))
+      case a: MerkleProofReason.PathTooLong =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "PathTooLong"),
+          Codec.field("proof", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofForm.codec), a.proof)
+        ))
+      case MerkleProofReason.EmptyOldTree =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EmptyOldTree")
+        ))
+      case MerkleProofReason.EqualSizes =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EqualSizes")
+        ))
+      case MerkleProofReason.EmptyPath =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EmptyPath")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleProofReason](
+      "PathTooShort" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleProofReason](Set("kind", "proof")) { fields$ =>
+          for {
+            proof <- fields$.required("proof")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofForm.codec).decoder)
+          } yield MerkleProofReason.PathTooShort(proof)
+        },
+      "PathTooLong" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleProofReason](Set("kind", "proof")) { fields$ =>
+          for {
+            proof <- fields$.required("proof")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofForm.codec).decoder)
+          } yield MerkleProofReason.PathTooLong(proof)
+        },
+      "EmptyOldTree" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleProofReason](Set("kind")) { _ => scala.util.Right(MerkleProofReason.EmptyOldTree) },
+      "EqualSizes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleProofReason](Set("kind")) { _ => scala.util.Right(MerkleProofReason.EqualSizes) },
+      "EmptyPath" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleProofReason](Set("kind")) { _ => scala.util.Right(MerkleProofReason.EmptyPath) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[MerkleProofReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[MerkleProofReason] = codec.decoder
+}
+
+enum MerkleProofReasonKind(val wire: String) {
+  case PathTooShort extends MerkleProofReasonKind("PathTooShort")
+  case PathTooLong extends MerkleProofReasonKind("PathTooLong")
+  case EmptyOldTree extends MerkleProofReasonKind("EmptyOldTree")
+  case EqualSizes extends MerkleProofReasonKind("EqualSizes")
+  case EmptyPath extends MerkleProofReasonKind("EmptyPath")
+}
+
+object MerkleProofReasonKind {
+
+  private lazy val byWire = MerkleProofReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[MerkleProofReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[MerkleProofReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[MerkleProofReasonKind](v, List(), List(("PathTooShort", MerkleProofReasonKind.PathTooShort), ("PathTooLong", MerkleProofReasonKind.PathTooLong), ("EmptyOldTree", MerkleProofReasonKind.EmptyOldTree), ("EqualSizes", MerkleProofReasonKind.EqualSizes), ("EmptyPath", MerkleProofReasonKind.EmptyPath)))
+  )
+}
+
+/**
+ * `poseidon-element-subject` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[PoseidonElementSubjectKind]]).
+ *
+ * Which field element a Poseidon tree call refuses: a proof's sibling by its index, the leaf, the root, or a tree
+ * entry's leaf by the entry's index.
+ */
+sealed trait PoseidonElementSubject extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: PoseidonElementSubjectKind
+}
+
+object PoseidonElementSubject {
+  /**
+   * A proof's sibling.
+   *
+   * @param index Its index, from 0.
+   */
+  final case class Sibling(index: Long) extends PoseidonElementSubject {
+    def kind: PoseidonElementSubjectKind = PoseidonElementSubjectKind.Sibling
+  }
+
+  /** The leaf a proof is checked for. */
+  case object Leaf extends PoseidonElementSubject {
+    def kind: PoseidonElementSubjectKind = PoseidonElementSubjectKind.Leaf
+  }
+
+  /** The trusted root. */
+  case object Root extends PoseidonElementSubject {
+    def kind: PoseidonElementSubjectKind = PoseidonElementSubjectKind.Root
+  }
+
+  /**
+   * A tree entry's leaf.
+   *
+   * @param index The entry's index, from 0.
+   */
+  final case class Entry(index: Long) extends PoseidonElementSubject {
+    def kind: PoseidonElementSubjectKind = PoseidonElementSubjectKind.Entry
+  }
+
+  lazy val codec: Codec[PoseidonElementSubject] = Codec(
+    {
+      case a: PoseidonElementSubject.Sibling =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Sibling"),
+          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+        ))
+      case PoseidonElementSubject.Leaf =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Leaf")
+        ))
+      case PoseidonElementSubject.Root =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Root")
+        ))
+      case a: PoseidonElementSubject.Entry =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Entry"),
+          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonElementSubject](
+      "Sibling" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind", "index")) { fields$ =>
+          for {
+            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PoseidonElementSubject.Sibling(index)
+        },
+      "Leaf" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind")) { _ => scala.util.Right(PoseidonElementSubject.Leaf) },
+      "Root" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind")) { _ => scala.util.Right(PoseidonElementSubject.Root) },
+      "Entry" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind", "index")) { fields$ =>
+          for {
+            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PoseidonElementSubject.Entry(index)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[PoseidonElementSubject] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[PoseidonElementSubject] = codec.decoder
+}
+
+enum PoseidonElementSubjectKind(val wire: String) {
+  case Sibling extends PoseidonElementSubjectKind("Sibling")
+  case Leaf extends PoseidonElementSubjectKind("Leaf")
+  case Root extends PoseidonElementSubjectKind("Root")
+  case Entry extends PoseidonElementSubjectKind("Entry")
+}
+
+object PoseidonElementSubjectKind {
+
+  private lazy val byWire = PoseidonElementSubjectKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[PoseidonElementSubjectKind] = byWire.get(wire)
+
+  lazy val codec: Codec[PoseidonElementSubjectKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[PoseidonElementSubjectKind](v, List(), List(("Sibling", PoseidonElementSubjectKind.Sibling), ("Leaf", PoseidonElementSubjectKind.Leaf), ("Root", PoseidonElementSubjectKind.Root), ("Entry", PoseidonElementSubjectKind.Entry)))
+  )
+}
+
+enum PoseidonEncodingReasonKind(val wire: String) {
+  case Value extends PoseidonEncodingReasonKind("Value")
+  case Element extends PoseidonEncodingReasonKind("Element")
+}
+
+object PoseidonEncodingReasonKind {
+
+  private lazy val byWire = PoseidonEncodingReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[PoseidonEncodingReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[PoseidonEncodingReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[PoseidonEncodingReasonKind](v, List(), List(("Value", PoseidonEncodingReasonKind.Value), ("Element", PoseidonEncodingReasonKind.Element)))
+  )
 }
 
 /**
@@ -141,6 +555,124 @@ object PoseidonMerkleErrorKind {
   )
 }
 
+/**
+ * `trie-digest-subject` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[TrieDigestSubjectKind]]).
+ *
+ * Which of a trie call's digests is refused: the trusted root, a proof record's digest (by the record's pre-order index
+ * and its field), or a caller's value hash (by its entry's index).
+ */
+sealed trait TrieDigestSubject extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: TrieDigestSubjectKind
+}
+
+object TrieDigestSubject {
+  /** The trusted root. */
+  case object Root extends TrieDigestSubject {
+    def kind: TrieDigestSubjectKind = TrieDigestSubjectKind.Root
+  }
+
+  /**
+   * A proof record's digest.
+   *
+   * @param index The record's pre-order index, from 0.
+   * @param field Its field.
+   */
+  final case class Record(index: Long, field: xyz.kd5ujc.models.proofs_errors.TrieRecordField) extends TrieDigestSubject {
+    def kind: TrieDigestSubjectKind = TrieDigestSubjectKind.Record
+  }
+
+  /**
+   * A caller's value hash.
+   *
+   * @param index Its entry's index, from 0.
+   */
+  final case class ValueHash(index: Long) extends TrieDigestSubject {
+    def kind: TrieDigestSubjectKind = TrieDigestSubjectKind.ValueHash
+  }
+
+  lazy val codec: Codec[TrieDigestSubject] = Codec(
+    {
+      case TrieDigestSubject.Root =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Root")
+        ))
+      case a: TrieDigestSubject.Record =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Record"),
+          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index),
+          Codec.field("field", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieRecordField.codec), a.field)
+        ))
+      case a: TrieDigestSubject.ValueHash =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ValueHash"),
+          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieDigestSubject](
+      "Root" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieDigestSubject](Set("kind")) { _ => scala.util.Right(TrieDigestSubject.Root) },
+      "Record" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieDigestSubject](Set("kind", "index", "field")) { fields$ =>
+          for {
+            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            field <- fields$.required("field")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieRecordField.codec).decoder)
+          } yield TrieDigestSubject.Record(index, field)
+        },
+      "ValueHash" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieDigestSubject](Set("kind", "index")) { fields$ =>
+          for {
+            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieDigestSubject.ValueHash(index)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[TrieDigestSubject] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[TrieDigestSubject] = codec.decoder
+}
+
+enum TrieDigestSubjectKind(val wire: String) {
+  case Root extends TrieDigestSubjectKind("Root")
+  case Record extends TrieDigestSubjectKind("Record")
+  case ValueHash extends TrieDigestSubjectKind("ValueHash")
+}
+
+object TrieDigestSubjectKind {
+
+  private lazy val byWire = TrieDigestSubjectKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrieDigestSubjectKind] = byWire.get(wire)
+
+  lazy val codec: Codec[TrieDigestSubjectKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrieDigestSubjectKind](v, List(), List(("Root", TrieDigestSubjectKind.Root), ("Record", TrieDigestSubjectKind.Record), ("ValueHash", TrieDigestSubjectKind.ValueHash)))
+  )
+}
+
+enum TrieEncodingReasonKind(val wire: String) {
+  case Value extends TrieEncodingReasonKind("Value")
+  case InvalidDigest extends TrieEncodingReasonKind("InvalidDigest")
+  case SegmentLength extends TrieEncodingReasonKind("SegmentLength")
+  case SegmentPadding extends TrieEncodingReasonKind("SegmentPadding")
+  case BranchChildren extends TrieEncodingReasonKind("BranchChildren")
+  case UnfinishedBranches extends TrieEncodingReasonKind("UnfinishedBranches")
+  case TrailingRecords extends TrieEncodingReasonKind("TrailingRecords")
+  case NullEntryValue extends TrieEncodingReasonKind("NullEntryValue")
+  case ModeShape extends TrieEncodingReasonKind("ModeShape")
+}
+
+object TrieEncodingReasonKind {
+
+  private lazy val byWire = TrieEncodingReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrieEncodingReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[TrieEncodingReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrieEncodingReasonKind](v, List(), List(("Value", TrieEncodingReasonKind.Value), ("InvalidDigest", TrieEncodingReasonKind.InvalidDigest), ("SegmentLength", TrieEncodingReasonKind.SegmentLength), ("SegmentPadding", TrieEncodingReasonKind.SegmentPadding), ("BranchChildren", TrieEncodingReasonKind.BranchChildren), ("UnfinishedBranches", TrieEncodingReasonKind.UnfinishedBranches), ("TrailingRecords", TrieEncodingReasonKind.TrailingRecords), ("NullEntryValue", TrieEncodingReasonKind.NullEntryValue), ("ModeShape", TrieEncodingReasonKind.ModeShape)))
+  )
+}
+
 /** Every kind of TrieError, in the family's order. */
 enum TrieErrorKind(val wire: String) {
   case InvalidKey extends TrieErrorKind("InvalidKey")
@@ -167,15 +699,694 @@ object TrieErrorKind {
 }
 
 /**
+ * `trie-key-mode` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[TrieKeyModeKind]]).
+ *
+ * A trie's key mode (trie.md section 1): `fixed(bytes)` or `variable(maxBytes)`.
+ */
+sealed trait TrieKeyMode extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: TrieKeyModeKind
+}
+
+object TrieKeyMode {
+  /**
+   * Keys of exactly `bytes` bytes.
+   *
+   * @param bytes The key length, 1 to 1024.
+   */
+  final case class Fixed(bytes: Long) extends TrieKeyMode {
+    def kind: TrieKeyModeKind = TrieKeyModeKind.Fixed
+  }
+
+  /**
+   * Keys of at most `maxBytes` bytes.
+   *
+   * @param maxBytes The longest key, 0 to 65535.
+   */
+  final case class Variable(maxBytes: Long) extends TrieKeyMode {
+    def kind: TrieKeyModeKind = TrieKeyModeKind.Variable
+  }
+
+  lazy val codec: Codec[TrieKeyMode] = Codec(
+    {
+      case a: TrieKeyMode.Fixed =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Fixed"),
+          Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes)
+        ))
+      case a: TrieKeyMode.Variable =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Variable"),
+          Codec.field("maxBytes", Codec.longIn(0L, 9223372036854775807L), a.maxBytes)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieKeyMode](
+      "Fixed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyMode](Set("kind", "bytes")) { fields$ =>
+          for {
+            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieKeyMode.Fixed(bytes)
+        },
+      "Variable" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyMode](Set("kind", "maxBytes")) { fields$ =>
+          for {
+            maxBytes <- fields$.required("maxBytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieKeyMode.Variable(maxBytes)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[TrieKeyMode] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[TrieKeyMode] = codec.decoder
+}
+
+enum TrieKeyModeKind(val wire: String) {
+  case Fixed extends TrieKeyModeKind("Fixed")
+  case Variable extends TrieKeyModeKind("Variable")
+}
+
+object TrieKeyModeKind {
+
+  private lazy val byWire = TrieKeyModeKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrieKeyModeKind] = byWire.get(wire)
+
+  lazy val codec: Codec[TrieKeyModeKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrieKeyModeKind](v, List(), List(("Fixed", TrieKeyModeKind.Fixed), ("Variable", TrieKeyModeKind.Variable)))
+  )
+}
+
+/**
+ * `trie-key-reason` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[TrieKeyReasonKind]]).
+ *
+ * Why a key, or a key mode, is refused (trie.md section 1).
+ */
+sealed trait TrieKeyReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: TrieKeyReasonKind
+}
+
+object TrieKeyReason {
+  /**
+   * A key of another length than a `fixed(bytes)` mode's.
+   *
+   * @param bytes The mode's key length.
+   * @param actual The key's length in bytes.
+   */
+  final case class FixedLength(bytes: Long, actual: Long) extends TrieKeyReason {
+    def kind: TrieKeyReasonKind = TrieKeyReasonKind.FixedLength
+  }
+
+  /**
+   * A key longer than a `variable(maxBytes)` mode allows.
+   *
+   * @param maxBytes The mode's longest key.
+   * @param actual The key's length in bytes.
+   */
+  final case class VariableLength(maxBytes: Long, actual: Long) extends TrieKeyReason {
+    def kind: TrieKeyReasonKind = TrieKeyReasonKind.VariableLength
+  }
+
+  /**
+   * A `fixed` key length outside 1 to `maximum`.
+   *
+   * @param maximum The largest key length (TrieMaxFixedKeyBytes).
+   */
+  final case class FixedWidth(maximum: Long) extends TrieKeyReason {
+    def kind: TrieKeyReasonKind = TrieKeyReasonKind.FixedWidth
+  }
+
+  /**
+   * A `variable` key limit outside 0 to `maximum`.
+   *
+   * @param maximum The largest key limit (TrieMaxVariableKeyBytes).
+   */
+  final case class VariableWidth(maximum: Long) extends TrieKeyReason {
+    def kind: TrieKeyReasonKind = TrieKeyReasonKind.VariableWidth
+  }
+
+  /**
+   * A trie restored into a store of another mode.
+   *
+   * @param store The store's mode.
+   * @param trie The trie's mode.
+   */
+  final case class StoreMode(store: xyz.kd5ujc.models.proofs_errors.TrieKeyMode, trie: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieKeyReason {
+    def kind: TrieKeyReasonKind = TrieKeyReasonKind.StoreMode
+  }
+
+  /** Keys given to a sorted build (an SDK's replica trie) that do not strictly increase. */
+  case object KeyOrder extends TrieKeyReason {
+    def kind: TrieKeyReasonKind = TrieKeyReasonKind.KeyOrder
+  }
+
+  lazy val codec: Codec[TrieKeyReason] = Codec(
+    {
+      case a: TrieKeyReason.FixedLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "FixedLength"),
+          Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: TrieKeyReason.VariableLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VariableLength"),
+          Codec.field("maxBytes", Codec.longIn(0L, 9223372036854775807L), a.maxBytes),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: TrieKeyReason.FixedWidth =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "FixedWidth"),
+          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+        ))
+      case a: TrieKeyReason.VariableWidth =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VariableWidth"),
+          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+        ))
+      case a: TrieKeyReason.StoreMode =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "StoreMode"),
+          Codec.field("store", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.store),
+          Codec.field("trie", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.trie)
+        ))
+      case TrieKeyReason.KeyOrder =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "KeyOrder")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieKeyReason](
+      "FixedLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "bytes", "actual")) { fields$ =>
+          for {
+            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieKeyReason.FixedLength(bytes, actual)
+        },
+      "VariableLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "maxBytes", "actual")) { fields$ =>
+          for {
+            maxBytes <- fields$.required("maxBytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieKeyReason.VariableLength(maxBytes, actual)
+        },
+      "FixedWidth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "maximum")) { fields$ =>
+          for {
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieKeyReason.FixedWidth(maximum)
+        },
+      "VariableWidth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "maximum")) { fields$ =>
+          for {
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieKeyReason.VariableWidth(maximum)
+        },
+      "StoreMode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "store", "trie")) { fields$ =>
+          for {
+            store <- fields$.required("store")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec).decoder)
+            trie <- fields$.required("trie")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec).decoder)
+          } yield TrieKeyReason.StoreMode(store, trie)
+        },
+      "KeyOrder" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind")) { _ => scala.util.Right(TrieKeyReason.KeyOrder) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[TrieKeyReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[TrieKeyReason] = codec.decoder
+}
+
+enum TrieKeyReasonKind(val wire: String) {
+  case FixedLength extends TrieKeyReasonKind("FixedLength")
+  case VariableLength extends TrieKeyReasonKind("VariableLength")
+  case FixedWidth extends TrieKeyReasonKind("FixedWidth")
+  case VariableWidth extends TrieKeyReasonKind("VariableWidth")
+  case StoreMode extends TrieKeyReasonKind("StoreMode")
+  case KeyOrder extends TrieKeyReasonKind("KeyOrder")
+}
+
+object TrieKeyReasonKind {
+
+  private lazy val byWire = TrieKeyReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrieKeyReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[TrieKeyReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrieKeyReasonKind](v, List(), List(("FixedLength", TrieKeyReasonKind.FixedLength), ("VariableLength", TrieKeyReasonKind.VariableLength), ("FixedWidth", TrieKeyReasonKind.FixedWidth), ("VariableWidth", TrieKeyReasonKind.VariableWidth), ("StoreMode", TrieKeyReasonKind.StoreMode), ("KeyOrder", TrieKeyReasonKind.KeyOrder)))
+  )
+}
+
+/**
+ * Why a node, or an SDK's own trie state, is refused: a branch with fewer than two children and no value (no reference
+ * reader produces one; a corrupt store record is the store's `Corrupt`), or a tree builder's or a replica trie's own
+ * state that is inconsistent, which no input reaches.
+ */
+enum TrieNodeReason(val wire: String) {
+  case BranchChildren extends TrieNodeReason("branchChildren")
+  case BuilderState extends TrieNodeReason("builderState")
+  case ReplicaState extends TrieNodeReason("replicaState")
+}
+
+object TrieNodeReason {
+
+  private lazy val byWire = TrieNodeReason.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrieNodeReason] = byWire.get(wire)
+
+  lazy val codec: Codec[TrieNodeReason] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrieNodeReason](v, List(), List(("branchChildren", TrieNodeReason.BranchChildren), ("builderState", TrieNodeReason.BuilderState), ("replicaState", TrieNodeReason.ReplicaState)))
+  )
+}
+
+/**
+ * `trie-proof-reason` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[TrieProofReasonKind]]).
+ *
+ * Why a partial trie breaks the mode's structural rules (trie.md section 4 step 2). Each node is checked in pre-order;
+ * a branch's children first, then its value, then its depth. A bit position is counted from the top, saturated at
+ * 2^63 - 1, and held exactly in every SDK (TypeScript a bigint).
+ */
+sealed trait TrieProofReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: TrieProofReasonKind
+}
+
+object TrieProofReason {
+  /**
+   * A leaf ending at `bit`, which is no key length of the mode (fixed: exactly the key length; variable: a byte
+   * boundary within it).
+   *
+   * @param bit Where the leaf ends.
+   * @param mode The mode.
+   */
+  final case class LeafEnd(bit: BigInt, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
+    def kind: TrieProofReasonKind = TrieProofReasonKind.LeafEnd
+  }
+
+  /** A branch with fewer than two children and no value, or no child at all. */
+  case object BranchChildren extends TrieProofReason {
+    def kind: TrieProofReasonKind = TrieProofReasonKind.BranchChildren
+  }
+
+  /**
+   * A branch value at `bit`, where the mode holds none (fixed mode, off a byte boundary, or past the key length).
+   *
+   * @param bit Where the branch's segment ends.
+   * @param mode The mode.
+   */
+  final case class BranchValue(bit: BigInt, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
+    def kind: TrieProofReasonKind = TrieProofReasonKind.BranchValue
+  }
+
+  /**
+   * A branch at `bit`, where the mode's keys have ended: it leaves no bit for a child.
+   *
+   * @param bit Where the branch's segment ends.
+   * @param mode The mode.
+   */
+  final case class BranchDepth(bit: BigInt, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
+    def kind: TrieProofReasonKind = TrieProofReasonKind.BranchDepth
+  }
+
+  /** A trie's own full listing that reaches a stub: its nodes are inconsistent. */
+  case object IncompleteListing extends TrieProofReason {
+    def kind: TrieProofReasonKind = TrieProofReasonKind.IncompleteListing
+  }
+
+  lazy val codec: Codec[TrieProofReason] = Codec(
+    {
+      case a: TrieProofReason.LeafEnd =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "LeafEnd"),
+          Codec.field("bit", Codec.uint, a.bit),
+          Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
+        ))
+      case TrieProofReason.BranchChildren =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "BranchChildren")
+        ))
+      case a: TrieProofReason.BranchValue =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "BranchValue"),
+          Codec.field("bit", Codec.uint, a.bit),
+          Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
+        ))
+      case a: TrieProofReason.BranchDepth =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "BranchDepth"),
+          Codec.field("bit", Codec.uint, a.bit),
+          Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
+        ))
+      case TrieProofReason.IncompleteListing =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "IncompleteListing")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieProofReason](
+      "LeafEnd" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind", "bit", "mode")) { fields$ =>
+          for {
+            bit <- fields$.required("bit")(using Codec.uint.decoder)
+            mode <- fields$.required("mode")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec).decoder)
+          } yield TrieProofReason.LeafEnd(bit, mode)
+        },
+      "BranchChildren" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind")) { _ => scala.util.Right(TrieProofReason.BranchChildren) },
+      "BranchValue" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind", "bit", "mode")) { fields$ =>
+          for {
+            bit <- fields$.required("bit")(using Codec.uint.decoder)
+            mode <- fields$.required("mode")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec).decoder)
+          } yield TrieProofReason.BranchValue(bit, mode)
+        },
+      "BranchDepth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind", "bit", "mode")) { fields$ =>
+          for {
+            bit <- fields$.required("bit")(using Codec.uint.decoder)
+            mode <- fields$.required("mode")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec).decoder)
+          } yield TrieProofReason.BranchDepth(bit, mode)
+        },
+      "IncompleteListing" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind")) { _ => scala.util.Right(TrieProofReason.IncompleteListing) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[TrieProofReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[TrieProofReason] = codec.decoder
+}
+
+enum TrieProofReasonKind(val wire: String) {
+  case LeafEnd extends TrieProofReasonKind("LeafEnd")
+  case BranchChildren extends TrieProofReasonKind("BranchChildren")
+  case BranchValue extends TrieProofReasonKind("BranchValue")
+  case BranchDepth extends TrieProofReasonKind("BranchDepth")
+  case IncompleteListing extends TrieProofReasonKind("IncompleteListing")
+}
+
+object TrieProofReasonKind {
+
+  private lazy val byWire = TrieProofReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrieProofReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[TrieProofReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrieProofReasonKind](v, List(), List(("LeafEnd", TrieProofReasonKind.LeafEnd), ("BranchChildren", TrieProofReasonKind.BranchChildren), ("BranchValue", TrieProofReasonKind.BranchValue), ("BranchDepth", TrieProofReasonKind.BranchDepth), ("IncompleteListing", TrieProofReasonKind.IncompleteListing)))
+  )
+}
+
+/** What a verified trie proof was asked that it does not reach: a key, a prefix's listing, or a range's. */
+enum TrieQuery(val wire: String) {
+  case Key extends TrieQuery("key")
+  case Prefix extends TrieQuery("prefix")
+  case Range extends TrieQuery("range")
+}
+
+object TrieQuery {
+
+  private lazy val byWire = TrieQuery.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrieQuery] = byWire.get(wire)
+
+  lazy val codec: Codec[TrieQuery] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrieQuery](v, List(), List(("key", TrieQuery.Key), ("prefix", TrieQuery.Prefix), ("range", TrieQuery.Range)))
+  )
+}
+
+/** The digest field of a proof record. */
+enum TrieRecordField(val wire: String) {
+  case StubHash extends TrieRecordField("stubHash")
+  case LeafValue extends TrieRecordField("leafValue")
+  case BranchValue extends TrieRecordField("branchValue")
+}
+
+object TrieRecordField {
+
+  private lazy val byWire = TrieRecordField.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrieRecordField] = byWire.get(wire)
+
+  lazy val codec: Codec[TrieRecordField] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrieRecordField](v, List(), List(("stubHash", TrieRecordField.StubHash), ("leafValue", TrieRecordField.LeafValue), ("branchValue", TrieRecordField.BranchValue)))
+  )
+}
+
+/**
+ * `trusted-root` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[TrustedRootKind]]).
+ *
+ * A trusted or claimed root as a versioned-trie refusal names it: its hex at the digest's width, or, of another width,
+ * by its width alone, never hex-encoded whole (conformance.md section 8).
+ */
+sealed trait TrustedRoot extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: TrustedRootKind
+}
+
+object TrustedRoot {
+  /**
+   * A root of the digest's width.
+   *
+   * @param hex Its hex.
+   */
+  final case class Digest(hex: xyz.kd5ujc.models.hash_errors.DigestHex) extends TrustedRoot {
+    def kind: TrustedRootKind = TrustedRootKind.Digest
+  }
+
+  /**
+   * A root of another width than the digest's.
+   *
+   * @param bytes Its width in bytes.
+   */
+  final case class Width(bytes: Long) extends TrustedRoot {
+    def kind: TrustedRootKind = TrustedRootKind.Width
+  }
+
+  lazy val codec: Codec[TrustedRoot] = Codec(
+    {
+      case a: TrustedRoot.Digest =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Digest"),
+          Codec.field("hex", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.hex)
+        ))
+      case a: TrustedRoot.Width =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Width"),
+          Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrustedRoot](
+      "Digest" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrustedRoot](Set("kind", "hex")) { fields$ =>
+          for {
+            hex <- fields$.required("hex")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+          } yield TrustedRoot.Digest(hex)
+        },
+      "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrustedRoot](Set("kind", "bytes")) { fields$ =>
+          for {
+            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrustedRoot.Width(bytes)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[TrustedRoot] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[TrustedRoot] = codec.decoder
+}
+
+enum TrustedRootKind(val wire: String) {
+  case Digest extends TrustedRootKind("Digest")
+  case Width extends TrustedRootKind("Width")
+}
+
+object TrustedRootKind {
+
+  private lazy val byWire = TrustedRootKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[TrustedRootKind] = byWire.get(wire)
+
+  lazy val codec: Codec[TrustedRootKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[TrustedRootKind](v, List(), List(("Digest", TrustedRootKind.Digest), ("Width", TrustedRootKind.Width)))
+  )
+}
+
+/**
+ * Which version key a width refusal is about: the versioned trie's configured width, a `Long` version key's, or a bytes
+ * version key's.
+ */
+enum VersionKeyFormat(val wire: String) {
+  case Configured extends VersionKeyFormat("configured")
+  case UnsignedLong extends VersionKeyFormat("unsignedLong")
+  case Bytes extends VersionKeyFormat("bytes")
+}
+
+object VersionKeyFormat {
+
+  private lazy val byWire = VersionKeyFormat.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VersionKeyFormat] = byWire.get(wire)
+
+  lazy val codec: Codec[VersionKeyFormat] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VersionKeyFormat](v, List(), List(("configured", VersionKeyFormat.Configured), ("unsignedLong", VersionKeyFormat.UnsignedLong), ("bytes", VersionKeyFormat.Bytes)))
+  )
+}
+
+/**
  * A version as a versioned-trie refusal names it: its version key's full lowercase hex, never truncated and with no
  * `0x`. A version key is exactly the configured width `w` bytes, at most 1024 (the history trie is `fixed(w)`,
  * trie.md section 1), and a version is encoded at that width before a refusal names it, so this is at most 2048
- * characters, a bound no caller can lengthen (versioned-trie.md section 2).
+ * characters, a bound no caller can lengthen (versioned-trie.md section 2), and a decoded refusal holds no longer one.
  */
 type VersionKeyHex = String
 
 object VersionKeyHex {
-  lazy val codec: Codec[VersionKeyHex] = Codec.matching("([0-9a-f]{2})*".r)
+  lazy val codec: Codec[VersionKeyHex] = Codec.sizedMatching("([0-9a-f]{2})*".r, 0, Some(2048))
+}
+
+/**
+ * `version-refusal` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[VersionRefusalKind]]).
+ *
+ * Why a version key refuses a version, or bytes as a version (versioned-trie.md section 2). A version is named by its
+ * sign and bit length, never its digits.
+ */
+sealed trait VersionRefusal extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: VersionRefusalKind
+}
+
+object VersionRefusal {
+  /**
+   * A width outside 1 to `maximum` for its format.
+   *
+   * @param format Which key.
+   * @param maximum The widest allowed.
+   */
+  final case class Width(format: xyz.kd5ujc.models.proofs_errors.VersionKeyFormat, maximum: Long) extends VersionRefusal {
+    def kind: VersionRefusalKind = VersionRefusalKind.Width
+  }
+
+  /**
+   * A key of another length than the key's width.
+   *
+   * @param expected The key's width.
+   * @param actual The key's length in bytes.
+   */
+  final case class EncodedWidth(expected: Long, actual: Long) extends VersionRefusal {
+    def kind: VersionRefusalKind = VersionRefusalKind.EncodedWidth
+  }
+
+  /**
+   * A version outside 0 to `maximum`.
+   *
+   * @param negative Whether it is negative.
+   * @param bits Its bit length (of its magnitude).
+   * @param maximum The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a bigint), up to 2^63 - 1 for the default key.
+   */
+  final case class ValueRange(negative: Boolean, bits: Long, maximum: BigInt) extends VersionRefusal {
+    def kind: VersionRefusalKind = VersionRefusalKind.ValueRange
+  }
+
+  /**
+   * A key whose version is above `maximum` (for the default key, one whose top bit is set).
+   *
+   * @param bits The bit length of the version the key spells.
+   * @param maximum The largest version the key decodes, exactly (TypeScript a bigint).
+   */
+  final case class EncodedRange(bits: Long, maximum: BigInt) extends VersionRefusal {
+    def kind: VersionRefusalKind = VersionRefusalKind.EncodedRange
+  }
+
+  /** A version key of the caller's own (TypeScript) refused a version: its reason is the caller's, never recorded. */
+  case object CallerKey extends VersionRefusal {
+    def kind: VersionRefusalKind = VersionRefusalKind.CallerKey
+  }
+
+  lazy val codec: Codec[VersionRefusal] = Codec(
+    {
+      case a: VersionRefusal.Width =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Width"),
+          Codec.field("format", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyFormat.codec), a.format),
+          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+        ))
+      case a: VersionRefusal.EncodedWidth =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EncodedWidth"),
+          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: VersionRefusal.ValueRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ValueRange"),
+          Codec.field("negative", Codec.bool, a.negative),
+          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits),
+          Codec.field("maximum", Codec.uint, a.maximum)
+        ))
+      case a: VersionRefusal.EncodedRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EncodedRange"),
+          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits),
+          Codec.field("maximum", Codec.uint, a.maximum)
+        ))
+      case VersionRefusal.CallerKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "CallerKey")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VersionRefusal](
+      "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "format", "maximum")) { fields$ =>
+          for {
+            format <- fields$.required("format")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyFormat.codec).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield VersionRefusal.Width(format, maximum)
+        },
+      "EncodedWidth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "expected", "actual")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield VersionRefusal.EncodedWidth(expected, actual)
+        },
+      "ValueRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "negative", "bits", "maximum")) { fields$ =>
+          for {
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.uint.decoder)
+          } yield VersionRefusal.ValueRange(negative, bits, maximum)
+        },
+      "EncodedRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "bits", "maximum")) { fields$ =>
+          for {
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.uint.decoder)
+          } yield VersionRefusal.EncodedRange(bits, maximum)
+        },
+      "CallerKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind")) { _ => scala.util.Right(VersionRefusal.CallerKey) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[VersionRefusal] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[VersionRefusal] = codec.decoder
+}
+
+enum VersionRefusalKind(val wire: String) {
+  case Width extends VersionRefusalKind("Width")
+  case EncodedWidth extends VersionRefusalKind("EncodedWidth")
+  case ValueRange extends VersionRefusalKind("ValueRange")
+  case EncodedRange extends VersionRefusalKind("EncodedRange")
+  case CallerKey extends VersionRefusalKind("CallerKey")
+}
+
+object VersionRefusalKind {
+
+  private lazy val byWire = VersionRefusalKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VersionRefusalKind] = byWire.get(wire)
+
+  lazy val codec: Codec[VersionRefusalKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VersionRefusalKind](v, List(), List(("Width", VersionRefusalKind.Width), ("EncodedWidth", VersionRefusalKind.EncodedWidth), ("ValueRange", VersionRefusalKind.ValueRange), ("EncodedRange", VersionRefusalKind.EncodedRange), ("CallerKey", VersionRefusalKind.CallerKey)))
+  )
 }
 
 /** Every kind of VersionedTrieError, in the family's order. */
@@ -211,6 +1422,405 @@ object VersionedTrieErrorKind {
 }
 
 /**
+ * Which of a versioned-trie call's digests is refused: one inside a decoded record, the trusted root, or a state root (a
+ * head's, or a history entry's).
+ */
+enum VtDigestSubject(val wire: String) {
+  case Encoded extends VtDigestSubject("encoded")
+  case Root extends VtDigestSubject("root")
+  case StateRoot extends VtDigestSubject("stateRoot")
+  case HistoryRoot extends VtDigestSubject("historyRoot")
+}
+
+object VtDigestSubject {
+
+  private lazy val byWire = VtDigestSubject.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtDigestSubject] = byWire.get(wire)
+
+  lazy val codec: Codec[VtDigestSubject] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtDigestSubject](v, List(), List(("encoded", VtDigestSubject.Encoded), ("root", VtDigestSubject.Root), ("stateRoot", VtDigestSubject.StateRoot), ("historyRoot", VtDigestSubject.HistoryRoot)))
+  )
+}
+
+/**
+ * `vt-limit-subject` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[VtLimitSubjectKind]]).
+ *
+ * What a versioned-trie TooLarge or TooDeep refusal measured: a proof, a delta or a snapshot chunk a store would
+ * produce, a value's commitment, a state value (by its key), or a snapshot reader's running total of a resource (only
+ * the budget's limit crosses the wire, never the total reached).
+ */
+sealed trait VtLimitSubject extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: VtLimitSubjectKind
+}
+
+object VtLimitSubject {
+  /** A proof. */
+  case object Proof extends VtLimitSubject {
+    def kind: VtLimitSubjectKind = VtLimitSubjectKind.Proof
+  }
+
+  /** A delta. */
+  case object Delta extends VtLimitSubject {
+    def kind: VtLimitSubjectKind = VtLimitSubjectKind.Delta
+  }
+
+  /** A snapshot chunk. */
+  case object SnapshotChunk extends VtLimitSubject {
+    def kind: VtLimitSubjectKind = VtLimitSubjectKind.SnapshotChunk
+  }
+
+  /** A value's commitment. */
+  case object ValueCommitment extends VtLimitSubject {
+    def kind: VtLimitSubjectKind = VtLimitSubjectKind.ValueCommitment
+  }
+
+  /**
+   * A state value.
+   *
+   * @param key Its key.
+   */
+  final case class StateValue(key: xyz.kd5ujc.core.canonical.Preview) extends VtLimitSubject {
+    def kind: VtLimitSubjectKind = VtLimitSubjectKind.StateValue
+  }
+
+  /**
+   * A snapshot reader's total of a resource.
+   *
+   * @param resource The resource.
+   */
+  final case class SnapshotTotal(resource: xyz.kd5ujc.models.proofs_errors.VtSnapshotResource) extends VtLimitSubject {
+    def kind: VtLimitSubjectKind = VtLimitSubjectKind.SnapshotTotal
+  }
+
+  lazy val codec: Codec[VtLimitSubject] = Codec(
+    {
+      case VtLimitSubject.Proof =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Proof")
+        ))
+      case VtLimitSubject.Delta =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Delta")
+        ))
+      case VtLimitSubject.SnapshotChunk =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SnapshotChunk")
+        ))
+      case VtLimitSubject.ValueCommitment =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ValueCommitment")
+        ))
+      case a: VtLimitSubject.StateValue =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "StateValue"),
+          Codec.field("key", Codec.preview, a.key)
+        ))
+      case a: VtLimitSubject.SnapshotTotal =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SnapshotTotal"),
+          Codec.field("resource", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotResource.codec), a.resource)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VtLimitSubject](
+      "Proof" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtLimitSubject](Set("kind")) { _ => scala.util.Right(VtLimitSubject.Proof) },
+      "Delta" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtLimitSubject](Set("kind")) { _ => scala.util.Right(VtLimitSubject.Delta) },
+      "SnapshotChunk" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtLimitSubject](Set("kind")) { _ => scala.util.Right(VtLimitSubject.SnapshotChunk) },
+      "ValueCommitment" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtLimitSubject](Set("kind")) { _ => scala.util.Right(VtLimitSubject.ValueCommitment) },
+      "StateValue" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtLimitSubject](Set("kind", "key")) { fields$ =>
+          for {
+            key <- fields$.required("key")(using Codec.preview.decoder)
+          } yield VtLimitSubject.StateValue(key)
+        },
+      "SnapshotTotal" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtLimitSubject](Set("kind", "resource")) { fields$ =>
+          for {
+            resource <- fields$.required("resource")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotResource.codec).decoder)
+          } yield VtLimitSubject.SnapshotTotal(resource)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[VtLimitSubject] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[VtLimitSubject] = codec.decoder
+}
+
+enum VtLimitSubjectKind(val wire: String) {
+  case Proof extends VtLimitSubjectKind("Proof")
+  case Delta extends VtLimitSubjectKind("Delta")
+  case SnapshotChunk extends VtLimitSubjectKind("SnapshotChunk")
+  case ValueCommitment extends VtLimitSubjectKind("ValueCommitment")
+  case StateValue extends VtLimitSubjectKind("StateValue")
+  case SnapshotTotal extends VtLimitSubjectKind("SnapshotTotal")
+}
+
+object VtLimitSubjectKind {
+
+  private lazy val byWire = VtLimitSubjectKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtLimitSubjectKind] = byWire.get(wire)
+
+  lazy val codec: Codec[VtLimitSubjectKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtLimitSubjectKind](v, List(), List(("Proof", VtLimitSubjectKind.Proof), ("Delta", VtLimitSubjectKind.Delta), ("SnapshotChunk", VtLimitSubjectKind.SnapshotChunk), ("ValueCommitment", VtLimitSubjectKind.ValueCommitment), ("StateValue", VtLimitSubjectKind.StateValue), ("SnapshotTotal", VtLimitSubjectKind.SnapshotTotal)))
+  )
+}
+
+enum VtMalformedReasonKind(val wire: String) {
+  case Value extends VtMalformedReasonKind("Value")
+  case InvalidDigest extends VtMalformedReasonKind("InvalidDigest")
+  case MissingProof extends VtMalformedReasonKind("MissingProof")
+  case WrongTopSlot extends VtMalformedReasonKind("WrongTopSlot")
+  case MissingVersion extends VtMalformedReasonKind("MissingVersion")
+  case InvalidHeadHistory extends VtMalformedReasonKind("InvalidHeadHistory")
+  case HistoricalProofForCurrent extends VtMalformedReasonKind("HistoricalProofForCurrent")
+  case MissingAsOfStateRoot extends VtMalformedReasonKind("MissingAsOfStateRoot")
+  case WriteRemoveOverlap extends VtMalformedReasonKind("WriteRemoveOverlap")
+  case DuplicateWrite extends VtMalformedReasonKind("DuplicateWrite")
+  case VersionMismatch extends VtMalformedReasonKind("VersionMismatch")
+  case WrongHistoricalStateRoot extends VtMalformedReasonKind("WrongHistoricalStateRoot")
+  case CommittedVersionClaimedAbsent extends VtMalformedReasonKind("CommittedVersionClaimedAbsent")
+  case AbsentVersionClaimedPresent extends VtMalformedReasonKind("AbsentVersionClaimedPresent")
+  case AnswerAfterTarget extends VtMalformedReasonKind("AnswerAfterTarget")
+  case WrongAsOfHistory extends VtMalformedReasonKind("WrongAsOfHistory")
+  case NullUpsert extends VtMalformedReasonKind("NullUpsert")
+  case Snapshot extends VtMalformedReasonKind("Snapshot")
+}
+
+object VtMalformedReasonKind {
+
+  private lazy val byWire = VtMalformedReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtMalformedReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[VtMalformedReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtMalformedReasonKind](v, List(), List(("Value", VtMalformedReasonKind.Value), ("InvalidDigest", VtMalformedReasonKind.InvalidDigest), ("MissingProof", VtMalformedReasonKind.MissingProof), ("WrongTopSlot", VtMalformedReasonKind.WrongTopSlot), ("MissingVersion", VtMalformedReasonKind.MissingVersion), ("InvalidHeadHistory", VtMalformedReasonKind.InvalidHeadHistory), ("HistoricalProofForCurrent", VtMalformedReasonKind.HistoricalProofForCurrent), ("MissingAsOfStateRoot", VtMalformedReasonKind.MissingAsOfStateRoot), ("WriteRemoveOverlap", VtMalformedReasonKind.WriteRemoveOverlap), ("DuplicateWrite", VtMalformedReasonKind.DuplicateWrite), ("VersionMismatch", VtMalformedReasonKind.VersionMismatch), ("WrongHistoricalStateRoot", VtMalformedReasonKind.WrongHistoricalStateRoot), ("CommittedVersionClaimedAbsent", VtMalformedReasonKind.CommittedVersionClaimedAbsent), ("AbsentVersionClaimedPresent", VtMalformedReasonKind.AbsentVersionClaimedPresent), ("AnswerAfterTarget", VtMalformedReasonKind.AnswerAfterTarget), ("WrongAsOfHistory", VtMalformedReasonKind.WrongAsOfHistory), ("NullUpsert", VtMalformedReasonKind.NullUpsert), ("Snapshot", VtMalformedReasonKind.Snapshot)))
+  )
+}
+
+/** Which part of a versioned-trie proof: the top trie, the state trie's or the history trie's. */
+enum VtProofPart(val wire: String) {
+  case Top extends VtProofPart("top")
+  case State extends VtProofPart("state")
+  case History extends VtProofPart("history")
+}
+
+object VtProofPart {
+
+  private lazy val byWire = VtProofPart.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtProofPart] = byWire.get(wire)
+
+  lazy val codec: Codec[VtProofPart] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtProofPart](v, List(), List(("top", VtProofPart.Top), ("state", VtProofPart.State), ("history", VtProofPart.History)))
+  )
+}
+
+/**
+ * `vt-proof-query` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[VtProofQueryKind]]).
+ *
+ * What a versioned-trie proof was asked that it does not reach (neither presence nor absence is proven): a state key, a
+ * namespace's listing, a range of state keys, a top slot, a version, the history from the head up, a range of versions,
+ * or the history up to a version.
+ */
+sealed trait VtProofQuery extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: VtProofQueryKind
+}
+
+object VtProofQuery {
+  /**
+   * A state key.
+   *
+   * @param key The key.
+   */
+  final case class Key(key: xyz.kd5ujc.core.canonical.Preview) extends VtProofQuery {
+    def kind: VtProofQueryKind = VtProofQueryKind.Key
+  }
+
+  /**
+   * A namespace's listing.
+   *
+   * @param namespace The namespace.
+   */
+  final case class Namespace(namespace: xyz.kd5ujc.core.canonical.Preview) extends VtProofQuery {
+    def kind: VtProofQueryKind = VtProofQueryKind.Namespace
+  }
+
+  /**
+   * The state keys in `[from, until)` (no `until`: unbounded).
+   *
+   * @param from The range's start.
+   * @param until Its end, if bounded.
+   */
+  final case class StateRange(from: xyz.kd5ujc.core.canonical.Preview, until: Option[xyz.kd5ujc.core.canonical.Preview]) extends VtProofQuery {
+    def kind: VtProofQueryKind = VtProofQueryKind.StateRange
+  }
+
+  /**
+   * A slot of the top trie.
+   *
+   * @param slot The slot.
+   */
+  final case class TopSlot(slot: xyz.kd5ujc.models.proofs_errors.VtTopSlot) extends VtProofQuery {
+    def kind: VtProofQueryKind = VtProofQueryKind.TopSlot
+  }
+
+  /**
+   * A version.
+   *
+   * @param version Its key.
+   */
+  final case class Version(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtProofQuery {
+    def kind: VtProofQueryKind = VtProofQueryKind.Version
+  }
+
+  /** The history from the head's version up. */
+  case object HistoryFromHead extends VtProofQuery {
+    def kind: VtProofQueryKind = VtProofQueryKind.HistoryFromHead
+  }
+
+  /**
+   * The committed versions in `[from, until)` (no `until`: unbounded).
+   *
+   * @param from The range's start, by its key.
+   * @param until Its end, by its key, if bounded.
+   */
+  final case class Versions(from: xyz.kd5ujc.models.proofs_errors.VersionKeyHex, until: Option[xyz.kd5ujc.models.proofs_errors.VersionKeyHex]) extends VtProofQuery {
+    def kind: VtProofQueryKind = VtProofQueryKind.Versions
+  }
+
+  /**
+   * The history up to a version.
+   *
+   * @param version The version's key.
+   */
+  final case class HistoryThrough(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtProofQuery {
+    def kind: VtProofQueryKind = VtProofQueryKind.HistoryThrough
+  }
+
+  lazy val codec: Codec[VtProofQuery] = Codec(
+    {
+      case a: VtProofQuery.Key =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Key"),
+          Codec.field("key", Codec.preview, a.key)
+        ))
+      case a: VtProofQuery.Namespace =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Namespace"),
+          Codec.field("namespace", Codec.preview, a.namespace)
+        ))
+      case a: VtProofQuery.StateRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "StateRange"),
+          Codec.field("from", Codec.preview, a.from),
+          Codec.optionalField("until", Codec.preview, a.until)
+        ))
+      case a: VtProofQuery.TopSlot =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TopSlot"),
+          Codec.field("slot", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtTopSlot.codec), a.slot)
+        ))
+      case a: VtProofQuery.Version =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Version"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+      case VtProofQuery.HistoryFromHead =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "HistoryFromHead")
+        ))
+      case a: VtProofQuery.Versions =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Versions"),
+          Codec.field("from", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.from),
+          Codec.optionalField("until", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.until)
+        ))
+      case a: VtProofQuery.HistoryThrough =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "HistoryThrough"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VtProofQuery](
+      "Key" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind", "key")) { fields$ =>
+          for {
+            key <- fields$.required("key")(using Codec.preview.decoder)
+          } yield VtProofQuery.Key(key)
+        },
+      "Namespace" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind", "namespace")) { fields$ =>
+          for {
+            namespace <- fields$.required("namespace")(using Codec.preview.decoder)
+          } yield VtProofQuery.Namespace(namespace)
+        },
+      "StateRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind", "from", "until")) { fields$ =>
+          for {
+            from <- fields$.required("from")(using Codec.preview.decoder)
+            until <- fields$.optional("until")(using Codec.preview.decoder)
+          } yield VtProofQuery.StateRange(from, until)
+        },
+      "TopSlot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind", "slot")) { fields$ =>
+          for {
+            slot <- fields$.required("slot")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtTopSlot.codec).decoder)
+          } yield VtProofQuery.TopSlot(slot)
+        },
+      "Version" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtProofQuery.Version(version)
+        },
+      "HistoryFromHead" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind")) { _ => scala.util.Right(VtProofQuery.HistoryFromHead) },
+      "Versions" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind", "from", "until")) { fields$ =>
+          for {
+            from <- fields$.required("from")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+            until <- fields$.optional("until")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtProofQuery.Versions(from, until)
+        },
+      "HistoryThrough" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtProofQuery.HistoryThrough(version)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[VtProofQuery] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[VtProofQuery] = codec.decoder
+}
+
+enum VtProofQueryKind(val wire: String) {
+  case Key extends VtProofQueryKind("Key")
+  case Namespace extends VtProofQueryKind("Namespace")
+  case StateRange extends VtProofQueryKind("StateRange")
+  case TopSlot extends VtProofQueryKind("TopSlot")
+  case Version extends VtProofQueryKind("Version")
+  case HistoryFromHead extends VtProofQueryKind("HistoryFromHead")
+  case Versions extends VtProofQueryKind("Versions")
+  case HistoryThrough extends VtProofQueryKind("HistoryThrough")
+}
+
+object VtProofQueryKind {
+
+  private lazy val byWire = VtProofQueryKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtProofQueryKind] = byWire.get(wire)
+
+  lazy val codec: Codec[VtProofQueryKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtProofQueryKind](v, List(), List(("Key", VtProofQueryKind.Key), ("Namespace", VtProofQueryKind.Namespace), ("StateRange", VtProofQueryKind.StateRange), ("TopSlot", VtProofQueryKind.TopSlot), ("Version", VtProofQueryKind.Version), ("HistoryFromHead", VtProofQueryKind.HistoryFromHead), ("Versions", VtProofQueryKind.Versions), ("HistoryThrough", VtProofQueryKind.HistoryThrough)))
+  )
+}
+
+/**
  * Which recomputed root differs from the claimed or trusted one: the commitment root, the state trie's, the history
  * trie's, or a delta's parent.
  */
@@ -231,5 +1841,296 @@ object VtRootComponent {
   lazy val codec: Codec[VtRootComponent] = Codec(
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[VtRootComponent](v, List(), List(("root", VtRootComponent.Root), ("state", VtRootComponent.State), ("history", VtRootComponent.History), ("parent", VtRootComponent.Parent)))
+  )
+}
+
+/** Which part of a snapshot a chunk holds. */
+enum VtSnapshotPart(val wire: String) {
+  case State extends VtSnapshotPart("state")
+  case History extends VtSnapshotPart("history")
+}
+
+object VtSnapshotPart {
+
+  private lazy val byWire = VtSnapshotPart.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtSnapshotPart] = byWire.get(wire)
+
+  lazy val codec: Codec[VtSnapshotPart] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtSnapshotPart](v, List(), List(("state", VtSnapshotPart.State), ("history", VtSnapshotPart.History)))
+  )
+}
+
+/**
+ * `vt-snapshot-refusal` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[VtSnapshotRefusalKind]]).
+ *
+ * Why a snapshot is refused (versioned-trie.md section 7), chunk by chunk.
+ */
+sealed trait VtSnapshotRefusal extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: VtSnapshotRefusalKind
+}
+
+object VtSnapshotRefusal {
+  /** Its head is not the trusted head. */
+  case object UntrustedHead extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.UntrustedHead
+  }
+
+  /** It does not start with its head. */
+  case object MissingInitialHead extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.MissingInitialHead
+  }
+
+  /** A second head. */
+  case object RepeatedHead extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.RepeatedHead
+  }
+
+  /** A chunk after the head's version. */
+  case object AfterHeadVersion extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.AfterHeadVersion
+  }
+
+  /** State entries after the history. */
+  case object StateAfterHistory extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.StateAfterHistory
+  }
+
+  /** The head's version with another state root than the head's. */
+  case object WrongHeadStateRoot extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.WrongHeadStateRoot
+  }
+
+  /** It ends before the head's version. */
+  case object IncompleteHistory extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.IncompleteHistory
+  }
+
+  /**
+   * A chunk of a number of items outside 1 to `maximum`.
+   *
+   * @param part Which part.
+   * @param actual Its number of items.
+   * @param maximum The most a chunk holds (MaxChunkEntries).
+   */
+  final case class ChunkSize(part: xyz.kd5ujc.models.proofs_errors.VtSnapshotPart, actual: Long, maximum: Long) extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.ChunkSize
+  }
+
+  /**
+   * A state entry whose value is null.
+   *
+   * @param key Its key.
+   */
+  final case class NullValue(key: xyz.kd5ujc.core.canonical.Preview) extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.NullValue
+  }
+
+  /**
+   * A state key that does not follow the one before it.
+   *
+   * @param previous The key before, by its hex.
+   * @param next The key, by its hex.
+   */
+  final case class KeysOutOfOrder(previous: xyz.kd5ujc.core.canonical.Preview, next: xyz.kd5ujc.core.canonical.Preview) extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.KeysOutOfOrder
+  }
+
+  /**
+   * A history version that does not follow the one before it.
+   *
+   * @param previous The version before.
+   * @param next The version.
+   */
+  final case class VersionsOutOfOrder(previous: xyz.kd5ujc.models.proofs_errors.VersionKeyHex, next: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.VersionsOutOfOrder
+  }
+
+  /**
+   * A history version after the head's.
+   *
+   * @param version The version.
+   */
+  final case class VersionAfterHead(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtSnapshotRefusal {
+    def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.VersionAfterHead
+  }
+
+  lazy val codec: Codec[VtSnapshotRefusal] = Codec(
+    {
+      case VtSnapshotRefusal.UntrustedHead =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UntrustedHead")
+        ))
+      case VtSnapshotRefusal.MissingInitialHead =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingInitialHead")
+        ))
+      case VtSnapshotRefusal.RepeatedHead =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "RepeatedHead")
+        ))
+      case VtSnapshotRefusal.AfterHeadVersion =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "AfterHeadVersion")
+        ))
+      case VtSnapshotRefusal.StateAfterHistory =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "StateAfterHistory")
+        ))
+      case VtSnapshotRefusal.WrongHeadStateRoot =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "WrongHeadStateRoot")
+        ))
+      case VtSnapshotRefusal.IncompleteHistory =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "IncompleteHistory")
+        ))
+      case a: VtSnapshotRefusal.ChunkSize =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ChunkSize"),
+          Codec.field("part", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotPart.codec), a.part),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
+          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+        ))
+      case a: VtSnapshotRefusal.NullValue =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NullValue"),
+          Codec.field("key", Codec.preview, a.key)
+        ))
+      case a: VtSnapshotRefusal.KeysOutOfOrder =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "KeysOutOfOrder"),
+          Codec.field("previous", Codec.preview, a.previous),
+          Codec.field("next", Codec.preview, a.next)
+        ))
+      case a: VtSnapshotRefusal.VersionsOutOfOrder =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VersionsOutOfOrder"),
+          Codec.field("previous", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.previous),
+          Codec.field("next", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.next)
+        ))
+      case a: VtSnapshotRefusal.VersionAfterHead =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VersionAfterHead"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VtSnapshotRefusal](
+      "UntrustedHead" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.UntrustedHead) },
+      "MissingInitialHead" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.MissingInitialHead) },
+      "RepeatedHead" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.RepeatedHead) },
+      "AfterHeadVersion" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.AfterHeadVersion) },
+      "StateAfterHistory" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.StateAfterHistory) },
+      "WrongHeadStateRoot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.WrongHeadStateRoot) },
+      "IncompleteHistory" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.IncompleteHistory) },
+      "ChunkSize" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind", "part", "actual", "maximum")) { fields$ =>
+          for {
+            part <- fields$.required("part")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotPart.codec).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield VtSnapshotRefusal.ChunkSize(part, actual, maximum)
+        },
+      "NullValue" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind", "key")) { fields$ =>
+          for {
+            key <- fields$.required("key")(using Codec.preview.decoder)
+          } yield VtSnapshotRefusal.NullValue(key)
+        },
+      "KeysOutOfOrder" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind", "previous", "next")) { fields$ =>
+          for {
+            previous <- fields$.required("previous")(using Codec.preview.decoder)
+            next <- fields$.required("next")(using Codec.preview.decoder)
+          } yield VtSnapshotRefusal.KeysOutOfOrder(previous, next)
+        },
+      "VersionsOutOfOrder" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind", "previous", "next")) { fields$ =>
+          for {
+            previous <- fields$.required("previous")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+            next <- fields$.required("next")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtSnapshotRefusal.VersionsOutOfOrder(previous, next)
+        },
+      "VersionAfterHead" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtSnapshotRefusal.VersionAfterHead(version)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[VtSnapshotRefusal] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[VtSnapshotRefusal] = codec.decoder
+}
+
+enum VtSnapshotRefusalKind(val wire: String) {
+  case UntrustedHead extends VtSnapshotRefusalKind("UntrustedHead")
+  case MissingInitialHead extends VtSnapshotRefusalKind("MissingInitialHead")
+  case RepeatedHead extends VtSnapshotRefusalKind("RepeatedHead")
+  case AfterHeadVersion extends VtSnapshotRefusalKind("AfterHeadVersion")
+  case StateAfterHistory extends VtSnapshotRefusalKind("StateAfterHistory")
+  case WrongHeadStateRoot extends VtSnapshotRefusalKind("WrongHeadStateRoot")
+  case IncompleteHistory extends VtSnapshotRefusalKind("IncompleteHistory")
+  case ChunkSize extends VtSnapshotRefusalKind("ChunkSize")
+  case NullValue extends VtSnapshotRefusalKind("NullValue")
+  case KeysOutOfOrder extends VtSnapshotRefusalKind("KeysOutOfOrder")
+  case VersionsOutOfOrder extends VtSnapshotRefusalKind("VersionsOutOfOrder")
+  case VersionAfterHead extends VtSnapshotRefusalKind("VersionAfterHead")
+}
+
+object VtSnapshotRefusalKind {
+
+  private lazy val byWire = VtSnapshotRefusalKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtSnapshotRefusalKind] = byWire.get(wire)
+
+  lazy val codec: Codec[VtSnapshotRefusalKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtSnapshotRefusalKind](v, List(), List(("UntrustedHead", VtSnapshotRefusalKind.UntrustedHead), ("MissingInitialHead", VtSnapshotRefusalKind.MissingInitialHead), ("RepeatedHead", VtSnapshotRefusalKind.RepeatedHead), ("AfterHeadVersion", VtSnapshotRefusalKind.AfterHeadVersion), ("StateAfterHistory", VtSnapshotRefusalKind.StateAfterHistory), ("WrongHeadStateRoot", VtSnapshotRefusalKind.WrongHeadStateRoot), ("IncompleteHistory", VtSnapshotRefusalKind.IncompleteHistory), ("ChunkSize", VtSnapshotRefusalKind.ChunkSize), ("NullValue", VtSnapshotRefusalKind.NullValue), ("KeysOutOfOrder", VtSnapshotRefusalKind.KeysOutOfOrder), ("VersionsOutOfOrder", VtSnapshotRefusalKind.VersionsOutOfOrder), ("VersionAfterHead", VtSnapshotRefusalKind.VersionAfterHead)))
+  )
+}
+
+/**
+ * What a snapshot reader's budget limits (versioned-trie.md section 7): state entries plus history entries, or their
+ * bytes.
+ */
+enum VtSnapshotResource(val wire: String) {
+  case Items extends VtSnapshotResource("items")
+  case Bytes extends VtSnapshotResource("bytes")
+}
+
+object VtSnapshotResource {
+
+  private lazy val byWire = VtSnapshotResource.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtSnapshotResource] = byWire.get(wire)
+
+  lazy val codec: Codec[VtSnapshotResource] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtSnapshotResource](v, List(), List(("items", VtSnapshotResource.Items), ("bytes", VtSnapshotResource.Bytes)))
+  )
+}
+
+/**
+ * A slot of the top trie (versioned-trie.md section 3): `0x00` the version key, `0x01` the state root, `0x02` the history
+ * root.
+ */
+enum VtTopSlot(val wire: String) {
+  case Version extends VtTopSlot("version")
+  case StateRoot extends VtTopSlot("stateRoot")
+  case HistoryRoot extends VtTopSlot("historyRoot")
+}
+
+object VtTopSlot {
+
+  private lazy val byWire = VtTopSlot.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[VtTopSlot] = byWire.get(wire)
+
+  lazy val codec: Codec[VtTopSlot] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[VtTopSlot](v, List(), List(("version", VtTopSlot.Version), ("stateRoot", VtTopSlot.StateRoot), ("historyRoot", VtTopSlot.HistoryRoot)))
   )
 }

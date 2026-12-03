@@ -3,6 +3,8 @@
 One step of a path from the root: a map key, previewed (it may be the caller's), or an array index.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

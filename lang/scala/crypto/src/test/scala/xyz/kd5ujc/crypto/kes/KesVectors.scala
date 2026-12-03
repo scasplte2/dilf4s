@@ -6,7 +6,7 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp}
 
 import xyz.kd5ujc.core.hash.{Blake2b256, Sha3_512}
-import xyz.kd5ujc.crypto.{CryptoFixtureFailure, FixtureInvariant, FixtureViolation}
+import xyz.kd5ujc.crypto.{CryptoFixtureFailure, FixtureInvariant, FixtureViolation, WireJson}
 import xyz.kd5ujc.models.kes_vectors.{KesCheck, KesConstruction, KesOutcome}
 
 import io.circe.Json
@@ -90,7 +90,7 @@ object KesVectors {
   private val ok: Outcome = Right(Accepted)
   private val no: Outcome = Right(Rejected)
 
-  /** The vectors pin the outcome by its kind; the whole refusal is compared before it is rendered. */
+  /** The vectors pin the outcome whole (a refusal as its wire view), compared before it is rendered. */
   private def refusal(
     name:         String,
     check:        KesCheck,
@@ -109,7 +109,7 @@ object KesVectors {
         "construction" -> construction.wire.asJson,
         "parameters"   -> parameters
       ) ++
-      fields :+ ("outcome" -> actual.fold(_.kind.wire, _.wire).asJson))*
+      fields :+ ("outcome" -> actual.fold(WireJson.refusal(_), _.wire.asJson)))*
     )
   }
 
@@ -201,6 +201,8 @@ object KesVectors {
       verify("short-key", o.vk.dropRight(1), 1L, message, sig1, shortVk),
       verify("short-signature", o.vk, 1L, message, sig1.dropRight(1), shortSignature),
       verify("past-the-last-period", o.vk, o.total, message, sig1, pastTheEnd),
+      // a period is the caller's signed integer, named as given
+      verify("negative-period", o.vk, -1L, message, sig1, Left(KesError.PeriodOutOfRange(-1L, 0, o.total))),
       // the key's length, then the signature's, then the period
       verify("short-key-short-signature-past-the-last-period", o.vk.dropRight(1), o.total, message, sig1.dropRight(1), shortVk),
       verify("short-signature-past-the-last-period", o.vk, o.total, message, sig1.dropRight(1), shortSignature)
@@ -261,7 +263,18 @@ object KesVectors {
         Inconsistency.RightSeedState(1, 1),
         Inconsistency.RightSeedState(0, 2)
       )
-    ).flatMap(operationRows)
+    ).flatMap(operationRows) :+ {
+      // a product's super tree has its active leaf erased at every period: a seed there is refused before the roots
+      val unerased = at(productKeys, 0L).bytes.update(0L, 1.toByte)
+      refusal(
+        "super-leaf-holding-a-seed",
+        KesCheck.Load,
+        KesConstruction.Dilf4sProduct,
+        Json.obj("hash" -> "BLAKE2b-256".asJson, "superHeight" -> 1.asJson, "subHeight" -> 2.asJson),
+        List("key"      -> unerased.toHex.asJson, "period"     -> 0.asJson),
+        Left(KesError.InconsistentKey(Inconsistency.LeafNotErased(KesError.TreeRole.Super)))
+      )(accepted(product.load(unerased, 0L)))
+    }
   }
 
   def render: String = {

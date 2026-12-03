@@ -4,6 +4,8 @@ Why bytes are not a secp256k1 public key, checked in this order: SEC1's compress
 or its uncompressed form (`04`, then x and y: 65 bytes), then a point of the curve.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

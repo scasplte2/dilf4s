@@ -194,7 +194,7 @@ export class TrieMap<P> {
       const checked = TRIE.checkKey(mode, key);
       if (!checked.ok) return checked;
       // for byte strings, bitwise order with a prefix first is unsigned lexicographic byte order
-      if (previous !== undefined && compareBytes(previous, key) >= 0) return err({ kind: "InvalidKey", reason: "keys must strictly increase" });
+      if (previous !== undefined && compareBytes(previous, key) >= 0) return err({ kind: "InvalidKey", reason: { kind: "KeyOrder" } });
       previous = copyBytes(key);
       keys.push(B.bitsOf(previous));
       slots.push({ payload, hash: copyBytes(hash) });
@@ -227,7 +227,7 @@ export class TrieMap<P> {
       if (left) tasks.push({ lo: restStart, hi: split, offset: pos + 1 });
     }
     const top = done.pop();
-    return top === undefined ? err({ kind: "InvalidNode", reason: "no root" }) : ok(new TrieMap(hashing, mode, top, keys.length));
+    return top === undefined ? err({ kind: "InvalidNode", reason: "replicaState" }) : ok(new TrieMap(hashing, mode, top, keys.length));
   }
 }
 Object.freeze(TrieMap);
