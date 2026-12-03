@@ -42,11 +42,7 @@ object Signatures {
     message:   Array[Byte],
     signature: Array[Byte]
   ): Result[java.lang.Boolean, JCryptoError] =
-    crypto(
-      (codec.verifyingKey(bv(key)), codec.signature(bv(signature))).mapN((k, s) =>
-        java.lang.Boolean.valueOf(verifier.verify(k, bv(message), s))
-      )
-    )
+    crypto(SchemeCodec.verifyAnyBytes(codec, verifier)(bv(key), bv(message), bv(signature)).map(java.lang.Boolean.valueOf))
 
   private def signWith[S](codec: SchemeCodec[S], signer: Signer[S])(
     key:     Array[Byte],
@@ -188,11 +184,7 @@ object Signatures {
 
   /** Standard BIP-340: the message is exactly 32 bytes, as `bip340_verify` reads it. */
   def bip340Verify(b: Secp256k1, k: Array[Byte], m: Array[Byte], s: Array[Byte]): Result[java.lang.Boolean, JCryptoError] =
-    crypto(
-      (b.bip340Codec.verifyingKey(bv(k)), Message32.from(bv(m)), b.bip340Codec.signature(bv(s))).mapN((key, msg, sig) =>
-        java.lang.Boolean.valueOf(b.bip340Verify(key, msg, sig))
-      )
-    )
+    crypto(b.bip340VerifyBytes(bv(k), bv(m), bv(s)).map(java.lang.Boolean.valueOf))
   def bip340Sign(b: Secp256k1, k: Array[Byte], m: Array[Byte], aux: Array[Byte]): Result[Array[Byte], JCryptoError] =
     crypto(
       (b.bip340Codec.signingKey(bv(k)), Message32.from(bv(m))).tupled.flatMap { case (key, msg) => b.bip340SignWithAux(key, msg, bv(aux)) }

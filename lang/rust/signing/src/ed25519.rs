@@ -10,6 +10,7 @@ use curve25519_dalek::scalar::Scalar;
 use curve25519_dalek::traits::IsIdentity;
 
 use crate::error::{CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
+use crate::scheme::Scheme as _;
 use crate::util::{canonical_y, exact, halves, invalid_key, sha512};
 
 /// Verifying key length.
@@ -155,25 +156,20 @@ pub fn verify_libsodium(key: &VerifyingKey, message: &[u8], signature: &Signatur
     r.compress().to_bytes() == r_bytes && !r.is_small_order()
 }
 
-/// ZIP-215 verification over raw encodings: the key is decoded first, then the signature.
+/// ZIP-215 verification over raw encodings: the key's and the signature's widths, then the key, then the signature
+/// ([`Scheme::verify_bytes`]).
 pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-    let key = VerifyingKey::from_bytes(key)?;
-    let signature = Signature::from_bytes(signature)?;
-    Ok(verify(&key, message, &signature))
+    crate::scheme::Ed25519::verify_bytes(key, message, signature)
 }
 
 /// Strict verification over raw encodings, decoded as [`verify_bytes`] decodes them.
 pub fn verify_strict_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-    let key = VerifyingKey::from_bytes(key)?;
-    let signature = Signature::from_bytes(signature)?;
-    Ok(verify_strict(&key, message, &signature))
+    crate::scheme::Ed25519Strict::verify_bytes(key, message, signature)
 }
 
-/// libsodium verification over raw encodings.
+/// libsodium verification over raw encodings, decoded as [`verify_bytes`] decodes them.
 pub fn verify_libsodium_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-    let key = VerifyingKey::from_bytes(key)?;
-    let signature = Signature::from_bytes(signature)?;
-    Ok(verify_libsodium(&key, message, &signature))
+    crate::scheme::Ed25519Libsodium::verify_bytes(key, message, signature)
 }
 
 #[cfg(feature = "sign")]

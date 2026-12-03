@@ -349,10 +349,12 @@ export const Slip10Vector: c.Codec<Slip10Vector> = c.record<Slip10Vector>({
 /**
  * `verification-case` (`shared/schemas/signing-vectors.cddl`).
  *
- * A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
- * recorded as the part refused and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid").
- * "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
- * verification and "Ed25519-libsodium" under libsodium's rule.
+ * A verdict to reproduce. A call with several faults is refused for the first in conformance.md section 5's order:
+ * the key's, the message's (BIP-340's 32 bytes; the other schemes take any) and the signature's widths, in argument
+ * order, then the key's rules (its point), then the signature's (signing.md section 1). A refusal is recorded as the
+ * part it names and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid"). Rows with two faults
+ * pin the order for every scheme. "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215,
+ * "Ed25519-strict" under strict verification and "Ed25519-libsodium" under libsodium's rule.
  */
 export interface VerificationCase {
   readonly scheme: string;
@@ -372,10 +374,14 @@ export const VerificationCase: c.Codec<VerificationCase> = c.record<Verification
   result: c.required("result", c.defer(() => VerificationResult)),
 });
 
-/** `verification-part` (`shared/schemas/signing-vectors.cddl`). */
-export type VerificationPart = "verifyingKey" | "signature";
+/**
+ * `verification-part` (`shared/schemas/signing-vectors.cddl`).
+ *
+ * The part a refusal names: an InvalidKey is the key's, an InvalidEncoding its subject's.
+ */
+export type VerificationPart = "verifyingKey" | "message" | "signature";
 
-export const VerificationPart: c.Codec<VerificationPart> = c.union<VerificationPart>("VerificationPart", [], ["verifyingKey", "signature"]);
+export const VerificationPart: c.Codec<VerificationPart> = c.union<VerificationPart>("VerificationPart", [], ["verifyingKey", "message", "signature"]);
 
 /** `verification-refusal` (`shared/schemas/signing-vectors.cddl`). */
 export interface VerificationRefusal {

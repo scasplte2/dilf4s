@@ -12,6 +12,7 @@ import {
   checkedPublicKey,
   checkedSign,
   checkedVerify,
+  encodingsOf,
   seedIsKey,
   signatureOf,
   signingKeyOf,
@@ -73,7 +74,7 @@ function ecdsaScheme<S extends EcdsaSchemeName>(name: S, curve: ECDSA): EcdsaSch
     ...seedIsKey(codec),
     sign: checkedSign(name, (sk, message) => curve.sign(message, sk, SIGN_OPTS)),
     verify: checkedVerify(name, verifiedMessage, raw),
-    verifyBytes: verifyBytesWith(codec, verifiedMessage, raw),
+    verifyBytes: verifyBytesWith(codec, encodingsOf(name, 33, 64), verifiedMessage, raw),
   });
 }
 

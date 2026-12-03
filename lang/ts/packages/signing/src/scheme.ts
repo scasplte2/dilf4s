@@ -7,9 +7,9 @@
  * check, then its scheme): a key of another scheme is refused, not verified under rules it was not decoded by.
  */
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 
-import { lengthError, type CryptoError, type CryptoSubject } from "./errors.js";
+import { lengthError, signatureSubject, verifyingKeySubject, type CryptoError, type CryptoSubject, type SigningScheme } from "./errors.js";
 import { ownSignature, ownSigningKey, ownVerifyingKey, Signature, SigningKey, VerifyingKey, type KeyPair, type SchemeName } from "./keys.js";
 import { movedTo, signedOf, verdict, viewOf } from "./internal/check.js";
 import { INTERNAL } from "./internal/token.js";
@@ -31,14 +31,17 @@ export interface SchemeCodec<S extends SchemeName> {
 }
 
 /**
- * Verification of decoded values, and over raw encodings (the key is decoded first, then the signature). A message,
- * key or signature of the wrong type is a `TypeMismatch`, never `false` and never `true`.
+ * Verification of decoded values, and over raw encodings (`conformance.md` section 5's order, see `verifyBytesWith`). A
+ * message, key or signature of the wrong type is a `TypeMismatch`, never `false` and never `true`.
  */
 export interface Verifier<S extends SchemeName, M = Uint8Array> {
   /** The verdict over a decoded key and signature of this scheme. */
   readonly verify: (key: VerifyingKey<S>, message: M, signature: Signature<S>) => Result<boolean, TypeMismatch>;
-  /** The verdict over raw encodings: the message's type checked, then the key decoded, then the signature. */
-  readonly verifyBytes: (key: Uint8Array, message: M, signature: Uint8Array) => Result<boolean, CryptoRefusal>;
+  /**
+   * The verdict over raw encodings, the message's bytes included: every argument's type, then the key's, the message's
+   * and the signature's widths, then the key's rules, then the signature's.
+   */
+  readonly verifyBytes: (key: Uint8Array, message: Uint8Array, signature: Uint8Array) => Result<boolean, CryptoRefusal>;
 }
 
 /** Deterministic key derivation from a 32-byte seed (`signing.md` section 1.7). */
@@ -79,6 +82,33 @@ export interface MessageReader<M> {
 /** A message to verify, as a plain view (see `viewOf`); what is not a `Uint8Array` is a `TypeMismatch`. */
 export const verifiedMessage: MessageReader<Uint8Array> = Object.freeze({ read: viewOf, refusal: argumentType("bytes", 1) });
 
+/** A fixed-width encoding: the subject a refusal of another width names, and the width. */
+export interface Encoding {
+  readonly subject: CryptoSubject;
+  readonly width: number;
+}
+
+/** A scheme's verifying-key and signature encodings, as the scheme its refusals name reads them. */
+export interface Encodings {
+  readonly verifyingKey: Encoding;
+  readonly signature: Encoding;
+}
+
+export const encodingsOf = (scheme: SigningScheme, verifyingKey: number, signature: number): Encodings =>
+  Object.freeze({
+    verifyingKey: Object.freeze({ subject: verifyingKeySubject(scheme), width: verifyingKey }),
+    signature: Object.freeze({ subject: signatureSubject(scheme), width: signature }),
+  });
+
+/** A raw message: read as `verifiedMessage` reads it, and measured against `encoding` where its scheme fixes one. */
+export interface RawMessages extends MessageReader<Uint8Array> {
+  readonly encoding?: Encoding;
+}
+
+/** Bytes of a fixed width: `undefined` when they are, else the refusal of their width. */
+const misfit = (e: Encoding, actual: number): Result<never, CryptoError> | undefined =>
+  actual === e.width ? undefined : err(lengthError(e.subject, e.width, actual));
+
 /** A verification over the scheme's key, message and signature bytes, each already checked. */
 export type RawVerify<M> = (key: Uint8Array, message: M, signature: Uint8Array) => boolean;
 
@@ -106,16 +136,33 @@ export function checkedVerify<S extends SchemeName, M>(
   };
 }
 
-/** Composes the decoders with a raw verification: the message's type, then the key, then the signature. */
-export function verifyBytesWith<S extends SchemeName, M>(
+/**
+ * Composes the decoders with a raw verification. A call with several faults is refused for the first in
+ * `conformance.md` section 5's order: every argument's type in argument order, then the key's, the message's (where
+ * `messages` fixes its width) and the signature's widths, measured, none of their bytes read, then the key's rules
+ * (its point), then the signature's.
+ */
+export function verifyBytesWith<S extends SchemeName>(
   codec: SchemeCodec<S>,
-  messages: MessageReader<M>,
-  raw: RawVerify<M>,
+  encodings: Encodings,
+  messages: RawMessages,
+  raw: RawVerify<Uint8Array>,
 ): (key: Uint8Array, message: unknown, signature: Uint8Array) => Result<boolean, CryptoRefusal> {
+  const notKey = Object.freeze(err(argumentType("bytes", 0)));
   const notMessage = Object.freeze(err(messages.refusal));
+  const notSignature = Object.freeze(err(argumentType("bytes", 2)));
   return (key, message, signature) => {
+    const keyLength = bytesLength(key);
+    if (keyLength === undefined) return notKey;
     const m = messages.read(message);
     if (m === undefined) return notMessage;
+    const signatureLength = bytesLength(signature);
+    if (signatureLength === undefined) return notSignature;
+    const width =
+      misfit(encodings.verifyingKey, keyLength) ??
+      (messages.encoding === undefined ? undefined : misfit(messages.encoding, m.length)) ??
+      misfit(encodings.signature, signatureLength);
+    if (width !== undefined) return width;
     const k = codec.verifyingKey(key);
     if (!k.ok) return k;
     // the signature's decoder takes it first: here it is argument 2

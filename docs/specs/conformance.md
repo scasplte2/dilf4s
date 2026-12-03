@@ -199,7 +199,9 @@ a fixed order, the same in every implementation, in three stages:
    before any sibling is read as a field element (`jlvm.md` §6); a versioned-trie query the trusted root, then every
    version it names (the version asked, a range's ends, each claimed version) by its version key (`InvalidVersion`),
    before the proof is bound to the root (`versioned_trie_v1.json`'s `versionErrors` pin a version one byte short
-   against a root the proof does not bind to). BN254's operations check every argument's width (addition's two
+   against a root the proof does not bind to). A signature verification over raw encodings measures the key's, the
+   message's (BIP-340's 32 bytes) and the signature's widths in argument order before it decodes the key's point,
+   then the signature's rules (`signing.md` §1; `signing_v1.json`'s `verification` rows with two faults). BN254's operations check every argument's width (addition's two
    points, multiplication's point then scalar, each pair's G1 then G2 point) before any point is decoded, and Groth16
    makes the proof's own checks (its width, an identity among `A`, `B` and `C`, `A`'s coordinates) before the inputs'
    number, each input's width and its field membership (`zk.md` §1 and §2 Order).

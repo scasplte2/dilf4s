@@ -1413,10 +1413,12 @@ func DecodeSlip10Vector(v core.Value) (Slip10Vector, error) {
 
 // VerificationCase is `verification-case` (shared/schemas/signing-vectors.cddl).
 //
-// A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
-// recorded as the part refused and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid").
-// "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
-// verification and "Ed25519-libsodium" under libsodium's rule.
+// A verdict to reproduce. A call with several faults is refused for the first in conformance.md section 5's order:
+// the key's, the message's (BIP-340's 32 bytes; the other schemes take any) and the signature's widths, in argument
+// order, then the key's rules (its point), then the signature's (signing.md section 1). A refusal is recorded as the
+// part it names and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid"). Rows with two faults
+// pin the order for every scheme. "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215,
+// "Ed25519-strict" under strict verification and "Ed25519-libsodium" under libsodium's rule.
 type VerificationCase struct {
 	// Scheme is the `scheme` entry.
 	Scheme string
@@ -1504,10 +1506,15 @@ func DecodeVerificationCase(v core.Value) (VerificationCase, error) {
 }
 
 // VerificationPart is `verification-part` (shared/schemas/signing-vectors.cddl).
+//
+// The part a refusal names: an InvalidKey is the key's, an InvalidEncoding its subject's.
 type VerificationPart string
 
 // VerificationPartVerifyingKey is the text "verifyingKey".
 const VerificationPartVerifyingKey VerificationPart = "verifyingKey"
+
+// VerificationPartMessage is the text "message".
+const VerificationPartMessage VerificationPart = "message"
 
 // VerificationPartSignature is the text "signature".
 const VerificationPartSignature VerificationPart = "signature"
@@ -1515,7 +1522,7 @@ const VerificationPartSignature VerificationPart = "signature"
 // Valid reports whether x is a member of VerificationPart.
 func (x VerificationPart) Valid() bool {
 	switch x {
-	case VerificationPartVerifyingKey, VerificationPartSignature:
+	case VerificationPartVerifyingKey, VerificationPartMessage, VerificationPartSignature:
 		return true
 	}
 	return false
@@ -1523,7 +1530,7 @@ func (x VerificationPart) Valid() bool {
 
 // AllVerificationPart is every member of VerificationPart, in schema order: a fresh slice.
 func AllVerificationPart() []VerificationPart {
-	return []VerificationPart{VerificationPartVerifyingKey, VerificationPartSignature}
+	return []VerificationPart{VerificationPartVerifyingKey, VerificationPartMessage, VerificationPartSignature}
 }
 
 // EncodeVerificationPart is the canonical value of x; a value that is not a member is a TypeMismatch.

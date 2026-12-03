@@ -76,25 +76,26 @@ final class Secp256k1 private (native: Native) {
     val name: String = "secp256k1-ECDSA"
     def signingKey(bytes: ByteVector): Either[CryptoError, SigningKey[Secp256k1Ecdsa]] = secretKey(Scheme.Secp256k1Ecdsa, bytes)
 
+    def verifyingKeyWidth(bytes: ByteVector): Either[CryptoError, Unit] =
+      SchemeCodec.sized(Subject.VerifyingKey(Scheme.Secp256k1Ecdsa), 33, bytes).void
+    def signatureWidth(bytes: ByteVector): Either[CryptoError, Unit] =
+      SchemeCodec.sized(Subject.Signature(Scheme.Secp256k1Ecdsa), 64, bytes).void
+
     /** 33-byte compressed SEC1 point (tag 02 or 03), checked on the curve. */
     def verifyingKey(bytes: ByteVector): Either[CryptoError, VerifyingKey[Secp256k1Ecdsa]] =
-      SchemeCodec
-        .sized(Subject.VerifyingKey(Scheme.Secp256k1Ecdsa), 33, bytes)
-        .flatMap(b =>
-          Either
-            .cond(SchemeCodec.compressedTag(b), b, CryptoError.InvalidKey(KeyReason.CompressedPoint(Scheme.Secp256k1Ecdsa)))
-            .flatMap(parsedPoint(Scheme.Secp256k1Ecdsa, _))
-            .as(VerifyingKey[Secp256k1Ecdsa](b))
-        )
+      verifyingKeyWidth(bytes).flatMap(_ =>
+        Either
+          .cond(SchemeCodec.compressedTag(bytes), bytes, CryptoError.InvalidKey(KeyReason.CompressedPoint(Scheme.Secp256k1Ecdsa)))
+          .flatMap(parsedPoint(Scheme.Secp256k1Ecdsa, _))
+          .as(VerifyingKey[Secp256k1Ecdsa](bytes))
+      )
 
     /**
      * 64-byte compact `r || s` with `1 <= r < n` and `1 <= s < n` (`EcdsaScalarRange`), then `s <= n/2` (`HighS`): the
      * high-S twin is rejected (malleability).
      */
     def signature(bytes: ByteVector): Either[CryptoError, Signature[Secp256k1Ecdsa]] =
-      if (bytes.size != 64L)
-        CryptoError.InvalidEncoding(Subject.Signature(Scheme.Secp256k1Ecdsa), EncodingReason.Length(64, bytes.size)).asLeft
-      else {
+      signatureWidth(bytes).flatMap { _ =>
         val (r, s) = (BigInt(1, bytes.take(32).toArray), BigInt(1, bytes.drop(32).toArray))
         val refused = (reason: EncodingReason) => CryptoError.InvalidEncoding(Subject.Signature(Scheme.Secp256k1Ecdsa), reason)
         Either
@@ -135,17 +136,13 @@ final class Secp256k1 private (native: Native) {
     val name: String = scheme.label
     def signingKey(bytes: ByteVector): Either[CryptoError, SigningKey[S]] = secretKey(scheme, bytes)
 
+    def verifyingKeyWidth(bytes: ByteVector): Either[CryptoError, Unit] = SchemeCodec.sized(Subject.VerifyingKey(scheme), 32, bytes).void
+    def signatureWidth(bytes:    ByteVector): Either[CryptoError, Unit] = SchemeCodec.sized(Subject.Signature(scheme), 64, bytes).void
+
     /** 32-byte x-only key; it must lift to a curve point (even y). */
     def verifyingKey(bytes: ByteVector): Either[CryptoError, VerifyingKey[S]] =
-      SchemeCodec
-        .sized(Subject.VerifyingKey(scheme), 32, bytes)
-        .flatMap(b => parsedPoint(scheme, ByteVector(0x02) ++ b).as(VerifyingKey[S](b)))
-    def signature(bytes: ByteVector): Either[CryptoError, Signature[S]] =
-      Either.cond(
-        bytes.size == 64L,
-        Signature[S](bytes),
-        CryptoError.InvalidEncoding(Subject.Signature(scheme), EncodingReason.Length(64, bytes.size))
-      )
+      verifyingKeyWidth(bytes).flatMap(_ => parsedPoint(scheme, ByteVector(0x02) ++ bytes).as(VerifyingKey[S](bytes)))
+    def signature(bytes: ByteVector): Either[CryptoError, Signature[S]] = signatureWidth(bytes).as(Signature[S](bytes))
   }
 
   private def xOnly[S](key: SigningKey[?]): VerifyingKey[S] =
@@ -176,6 +173,13 @@ final class Secp256k1 private (native: Native) {
 
   def bip340Verify(key: VerifyingKey[Bip340], message: Message32, signature: Signature[Bip340]): Boolean =
     verifyRaw(key, message.bytes, signature)
+
+  /**
+   * Standard BIP-340 over raw encodings, the message's 32 bytes measured between the key's width and the signature's
+   * ([[SchemeCodec.verifyBytes]]).
+   */
+  def bip340VerifyBytes(key: ByteVector, message: ByteVector, signature: ByteVector): Either[CryptoError, Boolean] =
+    SchemeCodec.verifyBytes(bip340Codec, Message32.from)(bip340Verify)(key, message, signature)
 
   val bip340SeedDerivation: SeedDerivation[Bip340] = new SeedDerivation[Bip340] {
     val seedLength: Long = 32

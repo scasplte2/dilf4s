@@ -41,6 +41,35 @@ interface Adapter {
 
 const m32 = (m: Uint8Array): Message32 => expectOk(Message32.of(m), "32-byte message");
 
+/** The part a verification refusal names, by its typed subject (an `InvalidKey` is always the key's). */
+const partOf = (e: CryptoError): models.signingVectors.VerificationPart | undefined => {
+  switch (e.kind) {
+    case "InvalidKey":
+      return "verifyingKey";
+    case "InvalidEncoding":
+      switch (e.subject.kind) {
+        case "VerifyingKey":
+          return "verifyingKey";
+        case "Bip340Message":
+          return "message";
+        case "Signature":
+          return "signature";
+        case "SigningKey":
+        case "Bip340AuxiliaryRandomness":
+        case "NonceRandomness":
+        case "RistrettoSeed":
+        case "BlsAggregate":
+        case "HashToCurveDst":
+        case "EcrecoverDigest":
+        case "EcrecoverSignature":
+          return undefined;
+      }
+      return undefined;
+    case "BackendFailure":
+      return undefined;
+  }
+};
+
 const adapters: Record<string, Adapter> = {
   Ed25519: {
     fromSeed: (seed) => {
@@ -73,7 +102,7 @@ const adapters: Record<string, Adapter> = {
       const kp = expectOk(bip340.fromSeed(seed), "seed");
       return { sk: kp.signing.bytes, vk: kp.verifying.bytes, sign: (m) => expectOk(bip340.sign(kp.signing, m32(m), randomness), "sign").bytes };
     },
-    verifyBytes: (vk, m, sig) => bip340.verifyBytes(vk, m32(m), sig),
+    verifyBytes: bip340.verifyBytes,
     verifyingKey: bip340.verifyingKey,
   },
   "secp256k1-tagged-Schnorr": {
@@ -143,20 +172,25 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
   }
 
   test("verification verdicts: valid, invalid, or the part refused and its whole error", { timeout: 60_000 }, () => {
-    expect(vectors.verification.length).toBe(678);
+    expect(vectors.verification.length).toBe(706);
     const mismatches: string[] = [];
     const outcomes: { readonly name: string; readonly result: unknown }[] = [];
     for (const c of vectors.verification) {
       const a = adapter(c.scheme);
       const r = a.verifyBytes(h(c.verifyingKey), h(c.message), h(c.signature));
-      // the key is decoded first, so an error is the key's exactly when the key alone fails to decode
-      const actual: models.signingVectors.VerificationResult = r.ok
-        ? r.value
-          ? "valid"
-          : "invalid"
+      // a refusal names its part by its subject: with several faults, the first in conformance.md section 5's order
+      const part = r.ok || r.error.kind === "TypeMismatch" ? undefined : partOf(r.error);
+      const actual: unknown = r.ok
+        ? a.verifyingKey(h(c.verifyingKey)).ok
+          ? r.value
+            ? "valid"
+            : "invalid"
+          : "a malformed key verified"
         : r.error.kind === "TypeMismatch"
           ? "invalid"
-          : { part: a.verifyingKey(h(c.verifyingKey)).ok ? "signature" : "verifyingKey", error: r.error };
+          : part === undefined
+            ? "a refusal of no part"
+            : { part, error: r.error };
       // a vector's inputs are bytes, so a TypeMismatch is a failure of this test, never a verdict
       if (!r.ok && r.error.kind === "TypeMismatch") mismatches.push(`${c.scheme}/${c.name}: ${describeSchemaReason(r.error.reason)}`);
       outcomes.push({ name: `${c.scheme}/${c.name}`, result: actual });

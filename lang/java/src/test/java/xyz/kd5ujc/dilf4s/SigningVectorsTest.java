@@ -66,7 +66,7 @@ public class SigningVectorsTest {
   @Test
   void verification() {
     final List<Value.Map> rows = rows(signing, "verification");
-    assertEquals(678, rows.size());
+    assertEquals(706, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final String what = str(r, "scheme") + " " + str(r, "name");
       final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));
@@ -118,8 +118,9 @@ public class SigningVectorsTest {
   private record Refusal(Optional<Labels.Part> part, Value error) {}
 
   /**
-   * The input a refusal names: an encoding refusal's subject, read as this scheme's verifying key or signature (none
-   * for another subject); a key refusal's, the verifying key, the only key verification takes.
+   * The input a refusal names: an encoding refusal's subject, read as this scheme's verifying key, message (BIP-340's
+   * 32 bytes) or signature (none for another subject); a key refusal's, the verifying key, the only key verification
+   * takes. With several faults the refusal is the first in conformance.md section 5's order, so the part is the error's.
    */
   private static Optional<Labels.Part> part(Labels.Scheme scheme, CryptoError e) {
     return switch (e) {
@@ -129,7 +130,9 @@ public class SigningVectorsTest {
         case CryptoError.Subject.Signature g ->
           g.scheme() == scheme.scheme() ? Optional.of(Labels.Part.SIGNATURE) : Optional.<Labels.Part>empty();
         case CryptoError.Subject.SigningKey k -> Optional.<Labels.Part>empty();
-        case CryptoError.Subject.Input i -> Optional.<Labels.Part>empty();
+        case CryptoError.Subject.Input i -> i == CryptoError.Subject.Input.BIP340_MESSAGE && scheme == Labels.Scheme.BIP340
+          ? Optional.of(Labels.Part.MESSAGE)
+          : Optional.<Labels.Part>empty();
       };
       case CryptoError.InvalidKey x -> Optional.of(Labels.Part.VERIFYING_KEY);
       case CryptoError.BackendFailure x -> Optional.empty();

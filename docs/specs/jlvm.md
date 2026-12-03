@@ -488,6 +488,8 @@ The backends are loaded once, at the edge (`Jlvm.load`). Every node therefore ev
 no operation's availability depends on the classpath.
 
 All inputs are bytes. Malformed input is a `Crypto` error; a well-formed signature that does not verify is `false`.
+A call with several malformed inputs is refused as `signing.md` §1 orders raw verification: every width first, in
+argument order, then the key's point, then the signature's rules.
 
 | Operation | Arguments | Scheme |
 |---|---|---|

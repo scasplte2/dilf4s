@@ -810,10 +810,12 @@ impl c::Model for Slip10Vector {
 
 /// `verification-case` (`shared/schemas/signing-vectors.cddl`).
 ///
-/// A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
-/// recorded as the part refused and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid").
-/// "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
-/// verification and "Ed25519-libsodium" under libsodium's rule.
+/// A verdict to reproduce. A call with several faults is refused for the first in conformance.md section 5's order:
+/// the key's, the message's (BIP-340's 32 bytes; the other schemes take any) and the signature's widths, in argument
+/// order, then the key's rules (its point), then the signature's (signing.md section 1). A refusal is recorded as the
+/// part it names and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid"). Rows with two faults
+/// pin the order for every scheme. "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215,
+/// "Ed25519-strict" under strict verification and "Ed25519-libsodium" under libsodium's rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerificationCase {
     /// The `scheme` entry.
@@ -856,10 +858,14 @@ impl c::Model for VerificationCase {
 }
 
 /// `verification-part` (`shared/schemas/signing-vectors.cddl`).
+///
+/// The part a refusal names: an InvalidKey is the key's, an InvalidEncoding its subject's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VerificationPart {
     /// The text `verifyingKey`.
     VerifyingKey,
+    /// The text `message`.
+    Message,
     /// The text `signature`.
     Signature,
 }
@@ -868,13 +874,15 @@ impl c::Model for VerificationPart {
     fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
             Self::VerifyingKey => Ok(c::Value::text("verifyingKey")),
+            Self::Message => Ok(c::Value::text("message")),
             Self::Signature => Ok(c::Value::text("signature")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["verifyingKey", "signature"])? {
+        match c::select_alternative(value, &[], &["verifyingKey", "message", "signature"])? {
             0 => Ok(Self::VerifyingKey),
+            1 => Ok(Self::Message),
             _ => Ok(Self::Signature),
         }
     }
@@ -882,13 +890,14 @@ impl c::Model for VerificationPart {
 
 impl VerificationPart {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 2] = [Self::VerifyingKey, Self::Signature];
+    pub const ALL: [Self; 3] = [Self::VerifyingKey, Self::Message, Self::Signature];
 }
 
 impl core::fmt::Display for VerificationPart {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::VerifyingKey => f.write_str("verifyingKey"),
+            Self::Message => f.write_str("message"),
             Self::Signature => f.write_str("signature"),
         }
     }

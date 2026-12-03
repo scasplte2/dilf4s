@@ -96,11 +96,10 @@ macro_rules! ecdsa_scheme {
             key.inner.verify_prehash(&sha256(&[message]), &signature.inner).is_ok()
         }
 
-        /// Verification over raw encodings: the key is decoded first, then the signature.
+        /// Verification over raw encodings: the key's and the signature's widths, then the key, then the signature
+        /// ([`crate::scheme::Scheme::verify_bytes`]).
         pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-            let key = VerifyingKey::from_bytes(key)?;
-            let signature = Signature::from_bytes(signature)?;
-            Ok(verify(&key, message, &signature))
+            <crate::scheme::$scheme as crate::scheme::Scheme>::verify_bytes(key, message, signature)
         }
 
         #[cfg(feature = "sign")]

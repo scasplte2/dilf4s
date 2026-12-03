@@ -33,24 +33,28 @@ final class Bls12381 private () {
   private def secret(key: SigningKey[BlsPop]): Either[CryptoError, SecretKey] =
     call(Operation.BlsSecret) { val sk = new SecretKey(); sk.from_bendian(key.bytes.toArray); sk }
 
+  /** A public key's width alone, the first check of [[g1]]. */
+  private def g1Width(bytes: ByteVector): Either[CryptoError, Unit] =
+    SchemeCodec.sized(Subject.VerifyingKey(Scheme.Bls), PublicKeyLength, bytes).void
+
+  /** A signature's width alone, the first check of [[g2]]. */
+  private def g2Width(bytes: ByteVector): Either[CryptoError, Unit] =
+    SchemeCodec.sized(Subject.Signature(Scheme.Bls), SignatureLength, bytes).void
+
   /** KeyValidate, in its order: a compressed G1 point, not the identity, in the subgroup. */
   private def g1(bytes: ByteVector): Either[CryptoError, P1_Affine] =
-    if (bytes.size != PublicKeyLength)
-      CryptoError.InvalidEncoding(Subject.VerifyingKey(Scheme.Bls), EncodingReason.Length(PublicKeyLength, bytes.size)).asLeft
-    else
-      call(Operation.BlsG1Decode)(new P1_Affine(bytes.toArray))
-        .leftMap(e => CryptoError.InvalidKey(KeyReason.Decode(Scheme.Bls, DecodeFailure.Backend(e))))
-        .flatMap(p => Either.cond(!p.is_inf(), p, CryptoError.InvalidKey(KeyReason.Decode(Scheme.Bls, DecodeFailure.Identity))))
-        .flatMap(p => Either.cond(p.in_group(), p, CryptoError.InvalidKey(KeyReason.BlsSubgroup)))
+    g1Width(bytes) >>
+    call(Operation.BlsG1Decode)(new P1_Affine(bytes.toArray))
+      .leftMap(e => CryptoError.InvalidKey(KeyReason.Decode(Scheme.Bls, DecodeFailure.Backend(e))))
+      .flatMap(p => Either.cond(!p.is_inf(), p, CryptoError.InvalidKey(KeyReason.Decode(Scheme.Bls, DecodeFailure.Identity))))
+      .flatMap(p => Either.cond(p.in_group(), p, CryptoError.InvalidKey(KeyReason.BlsSubgroup)))
 
   /** A compressed G2 point in the subgroup (the identity decodes, but never verifies). */
   private def g2(bytes: ByteVector): Either[CryptoError, P2_Affine] =
-    if (bytes.size != SignatureLength)
-      CryptoError.InvalidEncoding(Subject.Signature(Scheme.Bls), EncodingReason.Length(SignatureLength, bytes.size)).asLeft
-    else
-      call(Operation.BlsG2Decode)(new P2_Affine(bytes.toArray))
-        .leftMap(e => CryptoError.InvalidEncoding(Subject.Signature(Scheme.Bls), EncodingReason.BlsDecode(e)))
-        .flatMap(p => Either.cond(p.in_group(), p, CryptoError.InvalidEncoding(Subject.Signature(Scheme.Bls), EncodingReason.OutsideG2)))
+    g2Width(bytes) >>
+    call(Operation.BlsG2Decode)(new P2_Affine(bytes.toArray))
+      .leftMap(e => CryptoError.InvalidEncoding(Subject.Signature(Scheme.Bls), EncodingReason.BlsDecode(e)))
+      .flatMap(p => Either.cond(p.in_group(), p, CryptoError.InvalidEncoding(Subject.Signature(Scheme.Bls), EncodingReason.OutsideG2)))
 
   implicit val codec: SchemeCodec[BlsPop] = new SchemeCodec[BlsPop] {
     val name: String = "BLS12-381-PoP"
@@ -64,8 +68,10 @@ final class Bls12381 private () {
             CryptoError.InvalidKey(KeyReason.ScalarRange(Scheme.Bls))
           )
         )
-    def verifyingKey(bytes: ByteVector): Either[CryptoError, VerifyingKey[BlsPop]] = g1(bytes).as(VerifyingKey[BlsPop](bytes))
-    def signature(bytes:    ByteVector): Either[CryptoError, Signature[BlsPop]] = g2(bytes).as(Signature[BlsPop](bytes))
+    def verifyingKeyWidth(bytes: ByteVector): Either[CryptoError, Unit] = g1Width(bytes)
+    def signatureWidth(bytes:    ByteVector): Either[CryptoError, Unit] = g2Width(bytes)
+    def verifyingKey(bytes:      ByteVector): Either[CryptoError, VerifyingKey[BlsPop]] = g1(bytes).as(VerifyingKey[BlsPop](bytes))
+    def signature(bytes:         ByteVector): Either[CryptoError, Signature[BlsPop]] = g2(bytes).as(Signature[BlsPop](bytes))
   }
 
   /** The public key of a secret key; a native failure is a typed error, never a substitute key. */

@@ -22,7 +22,8 @@ use dilf4s_core::generated::signing_vectors::{
 };
 use dilf4s_signing::keys::path;
 use dilf4s_signing::{
-    CryptoError, CryptoErrorKind, KeyError, PathRefusal, SchemeId, bls, ecdsa, ed25519, ristretto255, schnorr,
+    CryptoError, CryptoErrorKind, CryptoSubject, KeyError, PathRefusal, SchemeId, bls, ecdsa, ed25519, ristretto255,
+    schnorr,
 };
 
 /// A verification refusal as the row records it: the part and the whole error.
@@ -30,7 +31,7 @@ fn refusal(part: VerificationPart, e: &CryptoError) -> VerificationResult {
     VerificationResult::VerificationRefusal(VerificationRefusal { part, error: e.clone() })
 }
 
-/// Decodes just the verifying key of a scheme, to tell a malformed key from a malformed signature.
+/// Decodes just the verifying key of a scheme: a malformed one never verifies.
 fn key_decodes(id: SchemeId, key: &[u8]) -> Result<(), CryptoError> {
     match id {
         SchemeId::Ed25519 | SchemeId::Ed25519Strict | SchemeId::Ed25519Libsodium => {
@@ -42,6 +43,28 @@ fn key_decodes(id: SchemeId, key: &[u8]) -> Result<(), CryptoError> {
         SchemeId::TaggedSchnorr => schnorr::tagged::VerifyingKey::from_bytes(key).map(|_| ()),
         SchemeId::Ristretto255Schnorr => ristretto255::VerifyingKey::from_bytes(key).map(|_| ()),
         SchemeId::BlsPop => bls::VerifyingKey::from_bytes(key).map(|_| ()),
+    }
+}
+
+/// The part a verification refusal names, by its typed subject (`InvalidKey` is always the key's), or none for a
+/// refusal no raw verification gives.
+const fn part(e: &CryptoError) -> Option<VerificationPart> {
+    match e {
+        CryptoError::InvalidKey { .. } => Some(VerificationPart::VerifyingKey),
+        CryptoError::InvalidEncoding { subject, .. } => match subject {
+            CryptoSubject::VerifyingKey { .. } => Some(VerificationPart::VerifyingKey),
+            CryptoSubject::Bip340Message => Some(VerificationPart::Message),
+            CryptoSubject::Signature { .. } => Some(VerificationPart::Signature),
+            CryptoSubject::SigningKey { .. }
+            | CryptoSubject::Bip340AuxiliaryRandomness
+            | CryptoSubject::NonceRandomness
+            | CryptoSubject::RistrettoSeed
+            | CryptoSubject::BlsAggregate
+            | CryptoSubject::HashToCurveDst
+            | CryptoSubject::EcrecoverDigest
+            | CryptoSubject::EcrecoverSignature => None,
+        },
+        CryptoError::BackendFailure { .. } => None,
     }
 }
 
@@ -57,11 +80,13 @@ fn verification_verdicts() {
             };
             let (key, message, signature) = (bytes(&c.verifying_key), bytes(&c.message), bytes(&c.signature));
             let verdict = id.verify_bytes(&key, &message, &signature);
-            // the key is decoded first, then the signature: the refusal is the key's exactly when the key alone fails
+            // a refusal names its part by its subject: with several faults, the first in conformance.md section 5's order
             let actual = match (key_decodes(id, &key), &verdict) {
                 (Err(_), Ok(_)) => return Some(format!("{} {}: a malformed key verified", c.scheme, c.name)),
-                (Err(_), Err(e)) => refusal(VerificationPart::VerifyingKey, e),
-                (Ok(()), Err(e)) => refusal(VerificationPart::Signature, e),
+                (_, Err(e)) => match part(e) {
+                    Some(p) => refusal(p, e),
+                    None => return Some(format!("{} {}: {e:?} names no part of a verification", c.scheme, c.name)),
+                },
                 (Ok(()), Ok(true)) => VerificationResult::Valid,
                 (Ok(()), Ok(false)) => VerificationResult::Invalid,
             };
@@ -69,7 +94,7 @@ fn verification_verdicts() {
         })
         .collect();
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
-    assert_eq!(v.verification.len(), 678, "verification cases");
+    assert_eq!(v.verification.len(), 706, "verification cases");
 }
 
 #[test]
