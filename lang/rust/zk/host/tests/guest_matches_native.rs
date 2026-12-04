@@ -19,10 +19,9 @@
 
 use std::collections::BTreeMap;
 
-use dilf4s_core::DecodeFailure;
 use dilf4s_core::codec::MAX_WIRE_PATH;
 use dilf4s_core::codec::Model as _;
-use dilf4s_core::generated::codec_errors::{DecodeReason, NotJson, PathSegment, ValueKind};
+use dilf4s_core::generated::codec_errors::{CanonicalErrorKind, DecodeReason, NotJson, PathSegment, ValueKind};
 use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::{
     JlvmError as JlvmErrorView, JlvmErrorKind, JlvmRole, JlvmSite, JlvmTypeReason,
@@ -32,12 +31,16 @@ use dilf4s_core::generated::kes_vectors::KesCheck;
 use dilf4s_core::generated::signing_vectors::SigningVectors;
 use dilf4s_core::hash::HashError;
 use dilf4s_core::json;
+use dilf4s_core::{CanonicalError, DecodeFailure};
 use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, MalformedReason};
 use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId, VectorError};
-use dilf4s_zk_cases::{Body, Case, Informative, JlvmRefusal, Output, Request, Warning, Wire, run};
+use dilf4s_zk_cases::{
+    Body, Case, Family, Informative, JlvmRefusal, Output, Request, Response, Unencodable, Unwired, UnwiredCause,
+    Warning, Wire, run,
+};
 use dilf4s_zk_host::execute;
 use sp1_core_executor::SyscallCode;
-use sp1_sdk::ExecutionReport;
+use sp1_sdk::{ExecutionReport, SP1PublicValues};
 
 /// Executes a family's cases in the guest and checks them; `syscalls` must each have been called.
 async fn check(family: &str, named: Vec<Named>, syscalls: &[SyscallCode]) {
@@ -53,7 +56,7 @@ async fn check_beyond(family: &str, named: Vec<Named>, syscalls: &[SyscallCode],
     let (response, report) = execute(&Request::Run(cases)).await.unwrap_or_else(|e| panic!("{family}: {e}"));
     assert!(response.zkvm, "{family}: the guest was not built for target_os = \"zkvm\"");
     let Body::Run(guest) = response.body else { panic!("{family}: the guest answered another request") };
-    let guest = guest.unwrap_or_else(|f| panic!("{family}: in the guest, a {f:?} value does not encode"));
+    let guest = guest.unwrap_or_else(|u| panic!("{family}: in the guest, a value does not encode: {u:?}"));
     assert_eq!(guest.len(), named.len(), "{family}: outcome count");
 
     let mut failures: Vec<String> = Vec::new();
@@ -577,6 +580,35 @@ fn every_operation_runs_in_the_guest() {
 fn the_jlvm_sample_is_exact() {
     let sample = vectors::jlvm(real_inputs).unwrap();
     assert_eq!(sample.rows.len(), 757, "the JLVM rows the guest runs");
+}
+
+/// A value that does not encode crosses SP1's public values with its cause: whole, as the refusal's own canonical CBOR,
+/// or, for a refusal its own codec refuses, as its kind and the kind of what refused it.
+#[test]
+fn an_unencodable_value_crosses_the_boundary_with_its_cause() {
+    let committed = |cause: &CanonicalError| {
+        let sent = Unwired::of(&Unencodable { family: Family::PoseidonMerkle, cause: cause.clone() });
+        let mut values = SP1PublicValues::new();
+        values.write(&Response { zkvm: true, body: Body::Run(Err(sent.clone())) });
+        let read = SP1PublicValues::from(values.as_slice()).read::<Response>();
+        (sent, read.body)
+    };
+    let whole = CanonicalError::DepthExceeded { limit: 64 };
+    let (sent, read) = committed(&whole);
+    assert_eq!(read, Body::Run(Err(sent.clone())), "the whole cause, read back");
+    let UnwiredCause::Whole(cause) = sent.cause else { panic!("{whole:?} encodes, so it crosses whole: {sent:?}") };
+    assert_eq!(cause.decode(), Ok(whole), "the cause, decoded");
+    let past = CanonicalError::UnexpectedEnd { offset: u64::MAX };
+    let (sent, read) = committed(&past);
+    let kinds = Unwired {
+        family: Family::PoseidonMerkle,
+        cause: UnwiredCause::Kinds {
+            cause: CanonicalErrorKind::UnexpectedEnd,
+            refused: CanonicalErrorKind::TypeMismatch,
+        },
+    };
+    assert_eq!(sent, kinds, "an offset past 2^53 - 1 does not encode: its kinds");
+    assert_eq!(read, Body::Run(Err(kinds)), "the kinds, read back");
 }
 
 #[test]

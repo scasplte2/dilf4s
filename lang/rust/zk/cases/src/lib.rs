@@ -26,7 +26,7 @@ use core::fmt;
 
 use dilf4s_core::built::{self, BuildError};
 use dilf4s_core::codec::MAX_WIRE_PATH;
-use dilf4s_core::generated::codec_errors::{NotJson, PathSegment};
+use dilf4s_core::generated::codec_errors::{CanonicalErrorKind, NotJson, PathSegment};
 use dilf4s_core::generated::jlvm_errors::JlvmError as JlvmErrorView;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{CanonicalError, cbor};
@@ -472,8 +472,7 @@ pub enum Family {
 }
 
 /// A native value its family's codec refuses to encode, so it cannot cross the boundary: the value breaks its own
-/// schema. A harness fault, never a case's outcome. The guest commits only the family ([`Body::Run`]); the native run
-/// of the same cases reports it with its cause.
+/// schema. A harness fault, never a case's outcome. The guest commits it as an [`Unwired`] ([`Body::Run`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unencodable {
     /// The value's family.
@@ -491,6 +490,43 @@ impl fmt::Display for Unencodable {
 impl core::error::Error for Unencodable {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         Some(&self.cause)
+    }
+}
+
+/// An [`Unencodable`] as the guest commits it: the family, and the codec's refusal whole, as its own canonical CBOR.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Unwired {
+    /// The value's family.
+    pub family: Family,
+    /// The codec's refusal.
+    pub cause: UnwiredCause,
+}
+
+/// An [`Unwired`]'s cause across the boundary.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum UnwiredCause {
+    /// The refusal whole, as its own canonical CBOR.
+    Whole(Wire<CanonicalError>),
+    /// A refusal its own codec refuses too, a field past its schema's bound (an offset past 2^53 - 1): its kind, and
+    /// the kind of the refusal its encoding met.
+    Kinds {
+        /// The refusal's kind.
+        #[serde(with = "crate::wire::canonical_kind")]
+        cause: CanonicalErrorKind,
+        /// The kind of the refusal that stopped its encoding.
+        #[serde(with = "crate::wire::canonical_kind")]
+        refused: CanonicalErrorKind,
+    },
+}
+
+impl Unwired {
+    /// `e` as the guest commits it: its cause whole where that encodes, its kinds where it does not.
+    pub fn of(e: &Unencodable) -> Self {
+        let cause = Wire::new(&e.cause).map_or_else(
+            |refused| UnwiredCause::Kinds { cause: e.cause.kind(), refused: refused.kind() },
+            UnwiredCause::Whole,
+        );
+        Self { family: e.family, cause }
     }
 }
 
@@ -603,9 +639,8 @@ pub struct Response {
 /// The answer to a request.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum Body {
-    /// Each case's outcome, in order; or the family of a value that did not encode ([`Unencodable`], whose cause the
-    /// native run of the same cases keeps).
-    Run(Result<Vec<Outcome>, Family>),
+    /// Each case's outcome, in order; or a value that did not encode, with its cause ([`Unwired`]).
+    Run(Result<Vec<Outcome>, Unwired>),
     /// What [`leaves::commit`] gives.
     Leaves(Result<Vec<Vec<u8>>, LeafError>),
 }

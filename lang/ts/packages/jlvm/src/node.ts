@@ -252,11 +252,14 @@ function named(bindings: readonly (readonly [string, Expr])[]): Out<readonly (re
   return unbindable === undefined ? good(bindings) : bad(malformed({ kind: "BindingName", name: Preview.of(unbindable[0]) }));
 }
 
-/** `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with the bindings in code-point order of the names. */
+/**
+ * `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with the bindings in code-point order of the names. The
+ * arguments' shape is checked first, then each binding in order, its shape and then its name (jlvm.md section 4.2).
+ */
 function letForm(args: readonly Expr[], lets: Lets): Planned {
   const [first, body] = args;
-  const pairs = bindingPairs(first);
   if (args.length !== 2 || body === undefined) return failed({ kind: "BindingsShape" });
+  const pairs = bindingPairs(first);
   if (!pairs.ok) return pairs;
   const bs = pairs.value;
   const sorted = bs.map((_, i) => i).sort((a, b) => compareCodePoints(bs[a]?.[0] ?? "", bs[b]?.[0] ?? ""));

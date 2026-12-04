@@ -179,10 +179,10 @@ async function calledOverStdio(c: Case, limit: bigint): Promise<Called> {
 
 describe("jlvm_v2.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
-    expect(vectors.cases.length, "cases").toBe(3489);
-    expect(textual.length, "textual cases").toBe(3462);
+    expect(vectors.cases.length, "cases").toBe(3490);
+    expect(textual.length, "textual cases").toBe(3463);
     expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(27);
-    expect(committed.size, "the file's rows, each named once").toBe(3489);
+    expect(committed.size, "the file's rows, each named once").toBe(3490);
   });
 
   it("every text of every case a text carries is within the server's caps, but the rows past the exponent budget", () => {
@@ -224,9 +224,9 @@ describe("jlvm_v2.json through jlvm_evaluate", { timeout: 600_000 }, () => {
     ]);
     // every textual case the vectors record as an error holds the row's error as its reason, but the eight of those
     // the server refuses before the JLVM reads them
-    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2313);
+    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2314);
     expect([...ADMITTED.keys()].filter((name) => committed.get(name) !== undefined).length, "the error rows refused before the JLVM").toBe(8);
-    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2305);
+    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2306);
   });
 
   it("each case whose bindings are built with shared parts has a binding no text within the cap can carry", () => {

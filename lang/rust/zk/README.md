@@ -83,7 +83,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | BN254 and SP1 Groth16 | Every add, mul, pairing and `sp1Groth16` case |
 | Poseidon | Hashes and Merkle roots |
 | VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v2.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 757 of the 3489 rows of `jlvm_v2.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
+| JLVM | 757 of the 3490 rows of `jlvm_v2.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 
@@ -94,9 +94,10 @@ For each family the test asserts four things:
 2. **Guest and native outcomes are identical.** They are compared as typed values on every case, with no exceptions:
    outputs byte for byte, and a refusal as the whole error of the family that refused it (`Failure`). The guest commits
    a refusal as its canonical CBOR (`Wire`), made and read back only through the family's own codec, so serde carries
-   bytes and never an error message. A native refusal its codec does not encode is a typed `Unencodable`: the guest
-   commits its family, and the native run of the same cases keeps its cause. A JLVM error is compared as its schema
-   view.
+   bytes and never an error message. A native refusal its codec does not encode is a typed `Unencodable`. The guest
+   commits it as an `Unwired`: the family and the codec's refusal whole, as that refusal's own canonical CBOR. A
+   refusal with a field past its schema's bound (an offset past 2^53 − 1) does not encode either, so it keeps its kind
+   and the kind of the refusal that stopped it. A JLVM error is compared as its schema view.
 3. **The native outcome is the one the vector records.** So the comparison cannot pass on a bug that guest and native share.
 4. **ecrecover recovers the signer exactly once.** For each committed secp256k1 signature, exactly one parity recovers the signer.
 

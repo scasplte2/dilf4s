@@ -99,6 +99,11 @@ impl Flag {
         Self::ALL.into_iter().find(|f| f.word() == word)
     }
 
+    /// Whether `word` has a flag's form, `--` and a name, so it is no flag's value, whether a flag or a mistyped one.
+    fn form(word: &str) -> bool {
+        word.starts_with("--")
+    }
+
     const fn usage(self) -> &'static str {
         match self {
             Self::Case => "--case NAME",
@@ -148,7 +153,7 @@ enum Usage {
     },
     /// A flag that takes one value, given twice.
     Repeated(Flag),
-    /// A flag that takes a value, last on the line or followed by a flag.
+    /// A flag that takes a value, last on the line or followed by a word in a flag's form ([`Flag::form`]).
     Missing(Flag),
     /// A value the flag does not take (the value).
     Invalid {
@@ -237,9 +242,10 @@ impl<'a> Flags<'a> {
             if !flag.repeats() && out.iter().any(|(f, _)| *f == flag) {
                 return Err(Usage::Repeated(flag));
             }
-            // a flag's word is never its value: `--out --cpu` gives no directory, rather than one named `--cpu`
+            // a word in a flag's form is never a value, a flag or not: `--out --cpu` and `--out --cpuu` give no
+            // directory, rather than one named `--cpu` or `--cpuu`
             let value = if flag.takes_value() {
-                Some(words.next_if(|w| Flag::of(w).is_none()).ok_or(Usage::Missing(flag))?.as_str())
+                Some(words.next_if(|w| !Flag::form(w)).ok_or(Usage::Missing(flag))?.as_str())
             } else {
                 None
             };
@@ -652,7 +658,7 @@ mod tests {
     #[test]
     fn a_command_line_that_is_not_one_is_refused_by_its_case() {
         let twice = format!("{CASE}=a");
-        let cases: [(&[&str], Usage); 24] = [
+        let cases: [(&[&str], Usage); 26] = [
             (&[], Usage::Command),
             (&["verify"], Usage::Command),
             (&["--case", CASE], Usage::Command),
@@ -676,6 +682,8 @@ mod tests {
             // a flag where a value belongs is no value: no file named `--cpu`, and `--cpu` is not taken from `prove`
             (&["execute", "--call", "--cpu"], Usage::Missing(Flag::Call)),
             (&["prove", "--case", "a", "--mode", "core", "--out", "--cpu"], Usage::Missing(Flag::Out)),
+            (&["execute", "--call", "--review-unknown-flag"], Usage::Missing(Flag::Call)),
+            (&["prove", "--case", "a", "--mode", "core", "--out", "--cpuu"], Usage::Missing(Flag::Out)),
             (&["vector", "--proof", "--check"], Usage::Missing(Flag::Proof)),
             (&["vector", "--proof", "=f"], Usage::Invalid { flag: Flag::Proof, value: String::from("=f") }),
             (

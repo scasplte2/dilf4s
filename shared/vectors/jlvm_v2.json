@@ -73661,6 +73661,22 @@
       ]
     },
     {
+      "name" : "reason: of a let with no body and a name it cannot bind, the arguments are refused first: Malformed BindingsShape",
+      "program" : "{\"let\":[[[\"$x\",1]]]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Malformed",
+          "reason" : {
+            "kind" : "BindingsShape"
+          }
+        }
+      },
+      "gasUsed" : 0,
+      "warnings" : [
+      ]
+    },
+    {
       "name" : "reason: a key naming no operation is Malformed UnknownOperation",
       "program" : "{\"nope\":1}",
       "data" : "null",

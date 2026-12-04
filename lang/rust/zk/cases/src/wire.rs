@@ -3,7 +3,7 @@
 //! bytes and nothing more. A value becomes one through its own codec ([`Wire::new`], refused as the codec refuses it)
 //! and is read back through it ([`Wire::decode`]), each refusal typed, so serde never encodes, decodes or reports a
 //! model. [`scheme`], [`suite`] and [`hash`] carry a signature scheme, a VRF suite and a hash by the name the vectors
-//! spell, parsed into the closed type on each side.
+//! spell, parsed into the closed type on each side; [`canonical_kind`] a canonical-error kind by its schema index.
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -114,6 +114,25 @@ impl<T> Visitor<'_> for Named<T> {
 
     fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<T, E> {
         (self.parse)(v).ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(v), &self))
+    }
+}
+
+/// A canonical-error kind by its index in the schema's order (`CanonicalErrorKind::ALL`).
+pub(crate) mod canonical_kind {
+    use dilf4s_core::generated::codec_errors::CanonicalErrorKind;
+    use serde::de::{Error as _, Unexpected};
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
+
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's `with` passes a reference")]
+    pub(crate) fn serialize<S: Serializer>(kind: &CanonicalErrorKind, s: S) -> Result<S::Ok, S::Error> {
+        kind.index().serialize(s)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<CanonicalErrorKind, D::Error> {
+        let index = usize::deserialize(d)?;
+        CanonicalErrorKind::ALL.get(index).copied().ok_or_else(|| {
+            D::Error::invalid_value(Unexpected::Other("an index past the kinds"), &"a canonical-error kind's index")
+        })
     }
 }
 

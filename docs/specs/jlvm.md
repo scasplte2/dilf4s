@@ -414,6 +414,12 @@ the names.
 - Each binding sees the earlier ones, and the body sees all of them.
 - A name is non-empty, has no `.`, and has no leading `$`.
 - A name may not be bound twice in one `let`.
+- Its refusals, all parse errors (`Malformed`), come in this order:
+  1. arguments other than `[bindings, body]` (`BindingsShape`), checked before any binding is read;
+  2. each binding in order, its shape (`BindingShape`, or `BindingsShape` for bindings that are neither an array nor
+     an object) and then its name (`BindingName`);
+  3. a name bound twice (`DuplicateBinding`);
+  4. then each binding's expression and the body, in order.
 - A binding is read only as `$name`.
   - A plain path whose first segment names a binding in scope is a parse error, so `{"var": "x"}` never reads the
     data where the binding `x` was meant.
