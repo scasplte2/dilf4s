@@ -105,10 +105,12 @@ that form's CBOR (`Parser.decode`). The refusals come in this order, which is no
    value built with shared parts can weigh far more than it occupies, and reading it would expand it.
 3. A value that is not a `jlvm-program` of `jlvm.cddl`, anywhere in it (a root that is not a map, a version other
    than 1, an unknown operation), is `Malformed`.
-4. A `var` path that does not parse is `Malformed`.
+4. A `var` path that does not parse is `Malformed`: of several, the first reading the form left to right (each node's
+   arguments in order, a map's entries in its canonical key order).
 5. The depth and size bounds (above) are `Limit`.
-6. The shapes the canonical form rejects (a spread of a non-variadic operation, or of an array expression; a null
-   default) are `Malformed`.
+6. The shapes the canonical form rejects (a spread of a non-variadic operation, or of an array expression) are
+   `Malformed`. A null default cannot occur: the canonical form drops a null entry, so `{"var": "a", "default": null}`
+   reads as `{"var": "a"}`.
 7. The rendered surface's depth, and the canonical form itself, as for every program.
 
 `jlvm_v1.json`'s `decodings` pin the order, each a form built with shared parts.
@@ -532,8 +534,9 @@ no operation's availability depends on the classpath.
 All inputs are bytes. Malformed input is a `Crypto` error; a well-formed signature that does not verify is `false`.
 A single-key signature verification (`ed25519_verify`, `ed25519_verify_strict`, `secp256k1_verify`, `bip340_verify`,
 `bls_verify`) with several malformed inputs is refused as `signing.md` §1 orders raw verification: every width first,
-in argument order, then the key's point, then the signature's rules. `bls_aggregate_verify` decodes each key in turn,
-its width then its point, before it measures the signature.
+in argument order, then the key's point, then the signature's rules. `bls_aggregate_verify` is refused in the
+same order (`conformance.md` §5): every key's width, in order, and the signature's, then each key's point, in order,
+then the signature's rules.
 
 | Operation | Arguments | Scheme |
 |---|---|---|
