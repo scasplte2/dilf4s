@@ -30,9 +30,10 @@ use dilf4s_core::generated::jlvm_errors::{
 use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmOutcome, JlvmValue};
 use dilf4s_core::generated::kes_vectors::KesCheck;
 use dilf4s_core::generated::signing_vectors::SigningVectors;
+use dilf4s_core::hash::HashError;
 use dilf4s_core::json;
 use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, MalformedReason};
-use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId};
+use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId, VectorError};
 use dilf4s_zk_cases::{Body, Case, Informative, JlvmRefusal, Output, Request, Warning, Wire, run};
 use dilf4s_zk_host::execute;
 use sp1_core_executor::SyscallCode;
@@ -48,10 +49,11 @@ async fn check(family: &str, named: Vec<Named>, syscalls: &[SyscallCode]) {
 async fn check_beyond(family: &str, named: Vec<Named>, syscalls: &[SyscallCode], base: Option<&ExecutionReport>) {
     assert!(!named.is_empty(), "{family}: no cases");
     let cases: Vec<_> = named.iter().map(|n| n.case.clone()).collect();
-    let native = run(&cases);
+    let native = run(&cases).unwrap_or_else(|e| panic!("{family}: natively, {e}"));
     let (response, report) = execute(&Request::Run(cases)).await.unwrap_or_else(|e| panic!("{family}: {e}"));
     assert!(response.zkvm, "{family}: the guest was not built for target_os = \"zkvm\"");
     let Body::Run(guest) = response.body else { panic!("{family}: the guest answered another request") };
+    let guest = guest.unwrap_or_else(|f| panic!("{family}: in the guest, a {f:?} value does not encode"));
     assert_eq!(guest.len(), named.len(), "{family}: outcome count");
 
     let mut failures: Vec<String> = Vec::new();
@@ -103,16 +105,16 @@ fn scheme(ids: &'static [SchemeId]) -> impl Fn(SchemeId) -> bool {
     move |s| ids.contains(&s)
 }
 
-/// `signing_v1.json`, decoded into its generated type.
+/// `signing_v2.json`, decoded into its generated type.
 fn signing_vectors() -> SigningVectors {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v1.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v2.json");
     let text = std::fs::read_to_string(path).unwrap();
     SigningVectors::from_value(&json::parse(&text).unwrap()).unwrap()
 }
 
 /// A row's scheme; a name no scheme has fails the test.
 fn scheme_of(name: &str) -> SchemeId {
-    vectors::scheme(name).unwrap_or_else(|e| panic!("signing_v1.json: {e}"))
+    vectors::scheme(name).unwrap_or_else(|e| panic!("signing_v2.json: {e}"))
 }
 
 /// Whether the scheme verifies Ed25519 signatures, under any of the three rules.
@@ -200,7 +202,7 @@ async fn sigma() {
 #[tokio::test]
 async fn bn254_and_groth16() {
     let cases = vectors::bn254().unwrap();
-    // each section of zk_v1.json counted apart, by the case it becomes
+    // each section of zk_v2.json counted apart, by the case it becomes
     let count = |pick: fn(&Case) -> bool| cases.iter().filter(|n| pick(&n.case)).count();
     assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 21, "bn254: additions");
     assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 24, "bn254: multiplications");
@@ -534,7 +536,7 @@ async fn jlvm() {
 }
 
 /// Every operation of the closed list runs in the guest: with a value, with a negative verdict where it gives one, and
-/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v1.json` has of it; and an operation said never
+/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v2.json` has of it; and an operation said never
 /// to refuse has no refusal in the file.
 #[test]
 fn every_operation_runs_in_the_guest() {
@@ -557,10 +559,10 @@ fn every_operation_runs_in_the_guest() {
             failures.push(format!("{name}: no row run in the guest refuses"));
         }
         if !refuses && file.keys().any(refusal) {
-            failures.push(format!("{name}: said never to refuse, yet jlvm_v1.json has a refusal at its site"));
+            failures.push(format!("{name}: said never to refuse, yet jlvm_v2.json has a refusal at its site"));
         }
         for shown in file.keys().filter(|s| !run.contains_key(*s)) {
-            failures.push(format!("{name}: jlvm_v1.json shows {shown:?}, which no row run in the guest does"));
+            failures.push(format!("{name}: jlvm_v2.json shows {shown:?}, which no row run in the guest does"));
         }
         let per =
             |m: &BTreeMap<Shows, usize>| m.iter().map(|(s, n)| format!("{s:?} {n}")).collect::<Vec<_>>().join(", ");
@@ -608,33 +610,36 @@ fn a_jlvm_refusal_keeps_what_its_view_leaves_out() {
         }))
     };
     let pairs = [
-        (deep(16), deep(17), Informative::DecodePath(vec![Wire(PathSegment::Index { index: 16 })])),
+        (deep(16), deep(17), Informative::DecodePath(vec![Wire::new(&PathSegment::Index { index: 16 }).unwrap()])),
         (gas(12), gas(13), Informative::Required(12)),
         (
             decimal(NotJson::NonTerminatingRational),
             decimal(NotJson::OverLongNumber),
-            Informative::Decimal(Wire(NotJson::NonTerminatingRational)),
+            Informative::Decimal(Wire::new(&NotJson::NonTerminatingRational).unwrap()),
         ),
     ];
     for (one, other, informative) in pairs {
-        let (a, b) = (JlvmRefusal::from(&one), JlvmRefusal::from(&other));
-        assert_eq!(a, JlvmRefusal { view: Wire(one.view()), informative }, "{one:?}");
+        let (a, b) = (JlvmRefusal::of(&one).unwrap(), JlvmRefusal::of(&other).unwrap());
+        assert_eq!(a, JlvmRefusal { view: Wire::new(&one.view()).unwrap(), informative }, "{one:?}");
         assert_eq!(a.view, b.view, "{one:?}: the same view");
         assert_ne!(a, b, "{one:?}: a different outcome");
-        let expected = Expect::Jlvm { result: Err(one.view()), gas: 10, warnings: Vec::new() };
+        let expected = Expect::Jlvm { result: Err(Wire::new(&one.view()).unwrap()), gas: 10, warnings: Vec::new() };
         for refusal in [a, b] {
             let outcome = Output::Jlvm { result: Err(Box::new(refusal)), gas: 10, warnings: Vec::new() };
             assert!(expected.holds(&Ok(outcome)));
         }
     }
     let limit = NativeJlvmError::Limit(LimitReason::NegativeGas);
-    assert_eq!(JlvmRefusal::from(&limit), JlvmRefusal { view: Wire(limit.view()), informative: Informative::Nothing });
+    assert_eq!(
+        JlvmRefusal::of(&limit).unwrap(),
+        JlvmRefusal { view: Wire::new(&limit.view()).unwrap(), informative: Informative::Nothing }
+    );
     // a path the view holds whole leaves nothing out
     let shallow = NativeJlvmError::Malformed(MalformedReason::Decode(DecodeFailure {
         path: (0..MAX_WIRE_PATH).map(|i| PathSegment::Index { index: u64::try_from(i).unwrap() }).collect(),
         reason: DecodeReason::NoMapAlternative { keys: 2 },
     }));
-    assert_eq!(JlvmRefusal::from(&shallow).informative, Informative::DecodePath(Vec::new()));
+    assert_eq!(JlvmRefusal::of(&shallow).unwrap().informative, Informative::DecodePath(Vec::new()));
 }
 
 #[test]
@@ -653,7 +658,7 @@ fn warning_expectations_reject_changed_contents_with_the_same_count() {
     }
 }
 
-/// A row as `jlvm_v1.json` has it, of the given program and data texts.
+/// A row as `jlvm_v2.json` has it, of the given program and data texts.
 fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
     JlvmCase {
         name: String::from("a row"),
@@ -662,6 +667,7 @@ fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
         env: None,
         built: None,
         gas_limit: None,
+        sweep: None,
         outcome,
         gas_used: 0,
         warnings: Vec::new(),
@@ -685,7 +691,7 @@ fn the_selector_reads_operations_not_names() {
                 r#"{{"{b}": [{{"var": "{a}"}}, "{a}", {{"object": {{"{a}": "{a}"}}}}, {{"literal": {{"{a}": ["{a}"]}}}}]}}"#
             );
             let data = format!(r#"{{"{a}": "{a}"}}"#);
-            let shown = vectors::shows(&row(&program, &data, value())).map(|(op, _)| op);
+            let shown = vectors::shows(&row(&program, &data, value())).unwrap().map(|(op, _)| op);
             if shown != Some(outer) {
                 failures.push(format!("{program}: shows {shown:?}, not {b}"));
             }
@@ -697,7 +703,7 @@ fn the_selector_reads_operations_not_names() {
         [("getKey", JlvmOp::Get), ("setKey", JlvmOp::Set), ("deleteKey", JlvmOp::Unset), ("size", JlvmOp::Length)]
     {
         let program = format!(r#"{{"{alias}": [{{"var": "m"}}, "k"]}}"#);
-        let shown = vectors::shows(&row(&program, "null", value())).map(|(o, _)| o);
+        let shown = vectors::shows(&row(&program, "null", value())).unwrap().map(|(o, _)| o);
         if shown != Some(op) {
             failures.push(format!("{program}: shows {shown:?}, not {}", op.wire()));
         }
@@ -714,14 +720,35 @@ fn the_selector_reads_operations_not_names() {
         },
     });
     let program = r#"{"cat": ["sha256", {"sha3_256": [{"var": "bls_aggregate_verify"}]}]}"#;
-    let shown = vectors::shows(&row(program, "null", refused));
+    let shown = vectors::shows(&row(program, "null", refused)).unwrap();
     if shown != Some((JlvmOp::Sha3_256, Shows::Refusal { error: JlvmErrorKind::Type, cause: None })) {
         failures.push(format!("{program}: shows {shown:?}, not a sha3_256 refusal"));
     }
     // a program that calls nothing shows nothing, whatever its path and its data name
-    let shown = vectors::shows(&row(r#"{"var": "bip340_verify"}"#, r#"{"bip340_verify": "sha3_256"}"#, value()));
+    let shown =
+        vectors::shows(&row(r#"{"var": "bip340_verify"}"#, r#"{"bip340_verify": "sha3_256"}"#, value())).unwrap();
     if shown.is_some() {
         failures.push(format!("a var read naming bip340_verify shows {shown:?}"));
     }
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// A value row the selector cannot read is refused with its typed cause, never taken to show nothing: a value that is
+/// not hex, and a program the JLVM does not parse.
+#[test]
+fn the_selector_refuses_a_row_it_cannot_read() {
+    let not_hex = JlvmOutcome::JlvmValue(JlvmValue { cbor: String::from("f5x"), json: None });
+    let shown = vectors::shows(&row(r#"{"not": [false]}"#, "null", not_hex));
+    assert!(
+        matches!(shown, Err(VectorError::Hex(HashError::InvalidHex { offset: 2 }))),
+        "a value that is not hex: {shown:?}"
+    );
+    let text = r#"{"not": [false]"#;
+    let value = JlvmOutcome::JlvmValue(JlvmValue { cbor: String::from("f5"), json: None });
+    let parsed = dilf4s_jlvm::parse(text).unwrap_err();
+    let shown = vectors::shows(&row(text, "null", value));
+    assert!(
+        matches!(&shown, Err(VectorError::Program(e)) if **e == parsed),
+        "a program that does not parse: {shown:?}"
+    );
 }
