@@ -710,7 +710,13 @@ impl<C: Codec> Codec for VecOf<C> {
         }
         let mut items = Vec::with_capacity(value.len().min(RESERVED_VALUES));
         for x in value {
-            items.push(self.element.encode_at(x, inner)?);
+            let item = self.element.encode_at(x, inner)?;
+            // each element is encoded before the values grow for it, and they grow at most to the array's length,
+            // which MAX_VALUES bounds, so a growth's layout never overflows (Vec's own doubling could pass it)
+            if items.len() == items.capacity() {
+                items.reserve_exact(items.len().min(value.len().saturating_sub(items.len())));
+            }
+            items.push(item);
         }
         Value::array(items)
     }

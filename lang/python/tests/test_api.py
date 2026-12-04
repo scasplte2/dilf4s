@@ -393,6 +393,22 @@ def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monk
     assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + operand), (
         "grouped operand"
     )
+    # a sized text's bound is read as the shared generator reads it, before the pattern or the profile
+    bounded = two + 'names = [0*2 name]\n\nname = (text .size {b}) .regexp ("0|[1-9][0-9]*")\n\nlimit = {c}\n'
+    field = family.format(a='"kind": "A", "n": names')
+    non_literal = gen.NonLiteralBound("x-errors", '"bogus"')
+    assert outcome(field + bounded.format(b='"bogus"', c="8")) == non_literal, "a bound naming no integer"
+    assert outcome(family.format(a='"kind": "A", "n": tstr .size "bogus"') + two) == non_literal, "on free text too"
+    reversed_range = gen.SizeBound("x-errors", "(8..1)")
+    assert outcome(field + bounded.format(b="(8..1)", c="8")) == reversed_range, "a reversed range"
+    assert outcome(field + bounded.format(b="(1...1)", c="8")) == gen.SizeBound("x-errors", "(1...1)"), "no size"
+    assert outcome(field + bounded.format(b="-1", c="8")) == gen.SizeBound("x-errors", "-1"), "a negative size"
+    assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="(0..limit)", c="0x10")), "a named end"
+    cyclic = bounded.format(b="(0..limit)", c="other") + "other = limit\n"
+    assert outcome(field + cyclic) == gen.AliasCycle("x-errors", "limit"), "a named end that names itself"
+    other_control = two + 'names = [0*2 name]\n\nname = (text .default "0") .regexp "0|[1-9][0-9]*"\n'
+    on_no_text = gen.UntypedField("x-errors", '(text .default "0") .regexp "0|[1-9][0-9]*"')
+    assert outcome(field + other_control) == on_no_text, "a pattern on no text or sized text"
     empty = gen.UntypedField("x-errors", "()")
     assert outcome(family.format(a='"kind": "A", "n": nothing') + two + "nothing = ()\n") == empty, "an empty group"
     commented = two + "names = [0*2 name]\n\nname = text ; .regexp appears only in this comment\n"

@@ -68,6 +68,16 @@ PATTERNS: Final = (
     "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*",
 )
 ENUM_CASE = re.compile(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\s*")
+# a sized text, `text .size B`, and its bound
+SIZED = re.compile(r"(?:text|tstr)\s+\.size\s+(.+)", re.DOTALL)
+# a size range, `lo..hi` (inclusive) or `lo...hi` (exclusive)
+SIZE_RANGE = re.compile(r"(.+?)\s*(\.\.\.|\.\.)\s*(.+)", re.DOTALL)
+# an integer literal: decimal, hexadecimal or binary, signed
+INTEGER = re.compile(r"(-?)(?:0x([0-9A-Fa-f]+)|0b([01]+)|([0-9]+))")
+# a rule's name, possibly another schema's (`hash.max-safe-integer`)
+NAME = re.compile(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?")
+# the largest size the shared generator takes (a Scala Int)
+MAX_SIZE: Final = 2**31 - 1
 ARRAY = re.compile(
     r"^\[\s*(?:(?P<optional>\?)|(?P<plus>\+)|(?P<least>[0-9]*)\s*(?P<star>\*)\s*(?P<most>[0-9]*))?\s*(?P<element>.+?)\s*\]$"
 )
@@ -135,6 +145,32 @@ class AliasCycle(Exception):  # noqa: N818 - named like the Scala generator's re
 
     file: str
     name: str
+
+
+@dataclass
+class NonLiteralBound(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """A size bound's end that is neither an integer literal nor a rule naming one.
+
+    Attributes:
+        file: The schema file.
+        expr: The end, as the schema writes it.
+    """
+
+    file: str
+    expr: str
+
+
+@dataclass
+class SizeBound(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """A `.size` bound that is no size: not an integer or a range of them, or ends outside 0 to 2^31 - 1 or reversed.
+
+    Attributes:
+        file: The schema file.
+        expr: The bound, as the schema writes it.
+    """
+
+    file: str
+    expr: str
 
 
 @dataclass
@@ -370,6 +406,17 @@ def ungrouped(expr: str) -> str:
     return inner
 
 
+def size_bound(expr: str) -> str | None:
+    """The bound of a sized text (`text .size (1..8)`), or None when the type is no sized text."""
+    sized = SIZED.fullmatch(expr)
+    if sized is None:
+        return None
+    bound = sized.group(1).strip()
+    # one operand: a whole group, or one token (`text .size (1..8) / bool` is a choice, not a bound)
+    whole = bound.startswith("(") and closing(bound) == len(bound) - 1
+    return bound if whole or not re.search(r"\s", bound) else None
+
+
 def closing(expr: str) -> int | None:
     """The index of the parenthesis closing the one `expr` opens with, skipping text literals; None if unclosed."""
     depth = 0
@@ -557,18 +604,29 @@ class Schemas:
 
         Raises:
             AliasCycle: An alias leads back to itself.
+            NonLiteralBound: A `.size` bound's end that names no integer.
+            SizeBound: A `.size` bound that is no size.
             UnsupportedPattern: A pattern outside the profile's.
-            UntypedField: An empty group, or a `.regexp` whose pattern is not a text literal.
+            UntypedField: An empty group, or a `.regexp` that is not on a text or a sized text, or whose pattern is not
+                a text literal.
         """
         inner = ungrouped(innermost(expr))
         if not inner:
             raise UntypedField(file, innermost(expr))
         head = inner.lstrip("( ").split(maxsplit=1)[0]
         if head in {"text", "tstr"}:
+            written = REGEXP.search(inner)
+            # the type the pattern is on, or the whole type when there is none
+            base = ungrouped(inner[: written.start()]) if written else inner
+            bound = size_bound(base)
+            # a sized text's bound is read first, as the shared generator types a field before the profile checks it
+            if bound is not None:
+                self.check_size(file, bound)
             if ".regexp" not in inner:
                 return True
-            written = REGEXP.search(inner)
-            operand = ungrouped(written.group(1)) if written else ""
+            if written is None or (bound is None and base not in {"text", "tstr"}):
+                raise UntypedField(file, inner)
+            operand = ungrouped(written.group(1))
             if not LITERAL.fullmatch(operand):
                 raise UntypedField(file, inner)
             if unquote(operand) not in PATTERNS:
@@ -589,6 +647,49 @@ class Schemas:
             return False
         alternatives = choices(rule)
         return len(alternatives) == 1 and LITERAL.fullmatch(alternatives[0]) is not None
+
+    def check_size(self, file: str, bound: str) -> None:
+        """Refuse a `.size` bound the shared generator refuses: a size or a range of sizes, from 0 to 2^31 - 1.
+
+        Raises:
+            AliasCycle: An end's rule leads back to itself.
+            NonLiteralBound: An end that names no integer.
+            SizeBound: A bound that is no size.
+        """
+        written = ungrouped(bound)
+        ranged = SIZE_RANGE.fullmatch(written)
+        if ranged:
+            lo, hi = self.int_of(file, ranged.group(1)), self.int_of(file, ranged.group(3))
+            valid = 0 <= lo <= hi <= MAX_SIZE and (ranged.group(2) == ".." or hi > lo)
+        elif INTEGER.fullmatch(written) or LITERAL.fullmatch(written) or NAME.fullmatch(written):
+            valid = 0 <= self.int_of(file, written) <= MAX_SIZE
+        else:
+            valid = False
+        if not valid:
+            raise SizeBound(file, bound.strip())
+
+    def int_of(self, file: str, expr: str, seen: frozenset[tuple[str, str]] = frozenset()) -> int:
+        """The integer a size bound's end is: a literal, or a rule naming one.
+
+        Raises:
+            AliasCycle: A rule leads back to itself.
+            NonLiteralBound: The end names no integer.
+        """
+        written = expr.strip()
+        literal = INTEGER.fullmatch(written)
+        if literal:
+            sign, hexadecimal, binary, decimal = literal.groups()
+            magnitude = int(hexadecimal, 16) if hexadecimal else int(binary, 2) if binary else int(decimal)
+            return -magnitude if sign else magnitude
+        target = self.resolve(file, written) if NAME.fullmatch(written) else None
+        if target is None:
+            raise NonLiteralBound(file, written)
+        if target in seen:
+            raise AliasCycle(*target)
+        alternatives = choices(self.rules[target[0]][target[1]])
+        if len(alternatives) != 1:
+            raise NonLiteralBound(file, written)
+        return self.int_of(target[0], alternatives[0], seen | {target})
 
     def resolve(self, file: str, ref: str) -> tuple[str, str] | None:
         """The (file, rule) a reference names, or None when it is not a rule."""

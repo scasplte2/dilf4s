@@ -611,3 +611,25 @@ fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to
         "2^63 - 1 is a bound, reported exactly"
     );
 }
+
+#[test]
+fn an_array_past_its_reservation_grows_to_its_length_and_refuses_a_late_element_as_alone() {
+    use dilf4s_core::codec::{U64In, UINT, VecOf};
+    use dilf4s_core::error::SchemaReason;
+    // past the 1024 values reserved up front, the values grow as the elements are built, up to the array's length
+    let values: Vec<u64> = (0..5000).collect();
+    let every = VecOf { element: UINT, min: 0, max: None };
+    let encoded = every.encode(&values).unwrap();
+    assert_eq!(every.decode(&encoded).unwrap(), values, "every element, in order, through several growths");
+    let mut late = vec![0_u64; 3000];
+    late[2999] = 11;
+    let small = VecOf { element: U64In { lo: 0, hi: 10 }, min: 0, max: None };
+    let exact = |n: u64| Some(IntegerBound::Exact { value: BigInt::from(n) });
+    assert_eq!(
+        small.encode(&late).unwrap_err(),
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange { negative: false, bits: 4, lower: exact(0), upper: exact(10) }
+        },
+        "the last element's own refusal, past two growths"
+    );
+}
