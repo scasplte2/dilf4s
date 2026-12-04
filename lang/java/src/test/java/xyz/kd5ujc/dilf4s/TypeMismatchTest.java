@@ -15,13 +15,13 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
-import xyz.kd5ujc.dilf4s.error.Argument;
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.CryptoCause;
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.Groth16Error;
 import xyz.kd5ujc.dilf4s.error.HashError;
+import xyz.kd5ujc.dilf4s.error.HostType;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
@@ -39,9 +39,11 @@ import xyz.kd5ujc.dilf4s.error.VrfError;
 import xyz.kd5ujc.dilf4s.error.ZkError;
 
 /**
- * What a {@code TypeMismatch} names past the null arguments {@code NeverThrowsTest} passes: a null part of an argument
- * (a collection's element, a record's component) names that argument, after every argument itself is checked; and the
- * canonical family's mismatches that are not nulls are typed. Each family's records carry its own kinds.
+ * What a {@code TypeMismatch} names past the null arguments {@code NeverThrowsTest} passes, as the schema's
+ * {@code ArgumentType}: a null element of a list argument names the element's host type, the argument's position and
+ * the element's index; a null component of a record, or a null key or value of a map, names the argument's own host
+ * type and position, with no element; every argument itself is checked first. The canonical family's mismatches that
+ * are not nulls are typed. Each family's records carry its own kinds.
  */
 public class TypeMismatchTest {
 
@@ -64,47 +66,99 @@ public class TypeMismatchTest {
     return words;
   }
 
-  private static CanonicalError nullCanonical(Argument a) {
-    return new CanonicalError.TypeMismatch(new SchemaReason.NullArgument(a));
+  /** The argument at {@code position}, of {@code expected}, refused as a whole. */
+  private static SchemaReason.ArgumentType arg(HostType expected, long position) {
+    return new SchemaReason.ArgumentType(expected, position, OptionalLong.empty());
+  }
+
+  /** The element at {@code index}, of {@code expected}, of the list argument at {@code position}. */
+  private static SchemaReason.ArgumentType element(HostType expected, long position, long index) {
+    return new SchemaReason.ArgumentType(expected, position, OptionalLong.of(index));
+  }
+
+  private static CanonicalError nullCanonical(SchemaReason.ArgumentType reason) {
+    return new CanonicalError.TypeMismatch(reason);
   }
 
   @Test
   void aNullPartNamesItsArgument() {
     final Jlvm.Program program = V.ok(Jlvm.parse("1"), "program");
     assertAll(
-      () -> assertEquals(nullCanonical(Argument.ITEMS), err(Value.array(Arrays.asList(Value.nul(), null)), "an array with a null item")),
-      () -> assertEquals(nullCanonical(Argument.ENTRIES), err(Value.map(withNullValue()), "a map with a null value")),
+      () -> assertEquals(nullCanonical(element(HostType.VALUE, 0, 1)), err(Value.array(Arrays.asList(Value.nul(), null)), "an array with a null item")),
+      () -> assertEquals(nullCanonical(arg(HostType.MAP, 0)), err(Value.map(withNullValue()), "a map with a null value")),
       () -> assertEquals(
-        new MerkleError.TypeMismatch(Argument.LEAF_HASHES),
+        new MerkleError.TypeMismatch(element(HostType.BYTES, 2, 1)),
         err(Merkle.root(Merkle.Profile.DILF4S, SHA256, Arrays.asList(new byte[32], null)), "a null leaf hash")
       ),
       () -> assertEquals(
-        new MerkleError.TypeMismatch(Argument.PROOF),
+        new MerkleError.TypeMismatch(arg(HostType.INCLUSION_PROOF, 4)),
         err(Merkle.verifyInclusion(Merkle.Profile.DILF4S, SHA256, new byte[32], new byte[32], new Merkle.InclusionProof(0, 1, Arrays.asList((byte[]) null))), "a null in a proof's path")
       ),
-      () -> assertEquals(new ZkError.TypeMismatch(Argument.PAIRS), err(Zk.pairing(List.of(entry(new byte[64], (byte[]) null))), "a pair with a null G2 point")),
-      () -> assertEquals(new KesError.TypeMismatch(Argument.CONSTRUCTION), err(Kes.shape(new Kes.Construction.Sum(null, 1)), "a construction with no hash")),
+      () -> assertEquals(new ZkError.TypeMismatch(element(HostType.POINT_PAIR, 0, 0)), err(Zk.pairing(List.of(entry(new byte[64], (byte[]) null))), "a pair with a null G2 point")),
+      () -> assertEquals(new KesError.TypeMismatch(arg(HostType.KES_CONSTRUCTION, 0)), err(Kes.shape(new Kes.Construction.Sum(null, 1)), "a construction with no hash")),
       () -> assertEquals(
-        new KesError.TypeMismatch(Argument.KEY),
+        new KesError.TypeMismatch(arg(HostType.KES_KEY, 1)),
         err(Kes.evolve(new Kes.Construction.CardanoSum(1), new Kes.Key(null, 0, new byte[0])), "a key with no key bytes")
       ),
-      () -> assertEquals(new KeyError.TypeMismatch(Argument.ROOT), err(Icarus.derive(new Signing.ExtendedKey(null, new byte[32]), List.of()), "a root with no key")),
-      () -> assertEquals(new KeyError.TypeMismatch(Argument.WORDS), err(Bip39.wordList(Bip39.Language.ENGLISH, wordsWithANull()), "a null word")),
+      () -> assertEquals(new KeyError.TypeMismatch(arg(HostType.EXTENDED_KEY, 0)), err(Icarus.derive(new Signing.ExtendedKey(null, new byte[32]), List.of()), "a root with no key")),
+      () -> assertEquals(new KeyError.TypeMismatch(element(HostType.TEXT, 1, 1000)), err(Bip39.wordList(Bip39.Language.ENGLISH, wordsWithANull()), "a null word")),
       () -> assertEquals(
-        new PoseidonMerkleError.TypeMismatch(Argument.PROOF),
+        new PoseidonMerkleError.TypeMismatch(arg(HostType.POSEIDON_MERKLE_PROOF, 0)),
         err(Poseidon.check(new Poseidon.MerkleProof(BigInteger.ZERO, null)), "a proof with no siblings")
       ),
       () -> assertEquals(
-        new TrieError.TypeMismatch(Argument.ENTRIES),
+        new TrieError.TypeMismatch(element(HostType.KEY_VALUE_HASH, 2, 0)),
         err(Trie.root(SHA256, V.ok(Trie.fixed(2), "mode"), List.of(entry((byte[]) null, new byte[32]))), "an entry with a null key")
       ),
       () -> assertEquals(
-        new VersionedTrieError.TypeMismatch(Argument.CLAIMED),
+        new VersionedTrieError.TypeMismatch(element(HostType.VERSION_ROOT, 6, 0)),
         err(VersionedTrie.verifyVersions(8, SHA256, new byte[32], Value.nul(), 0, OptionalLong.empty(), List.of(entry(0L, (byte[]) null))), "a claim with no root")
       ),
       () -> assertEquals(
-        new JlvmError.TypeMismatch(Argument.ENV),
+        new JlvmError.TypeMismatch(arg(HostType.MAP, 3)),
         err(Jlvm.evaluate(V.backends(), program, Value.nul(), withNullValue(), Jlvm.DEFAULT_GAS_LIMIT), "a binding with a null value")
+      )
+    );
+  }
+
+  /**
+   * A list argument's null element by its index and the element's own host type, after the fixed-cost checks; a null
+   * component of a record by the record's type and no element, a list inside a record included.
+   */
+  @Test
+  void aNullElementIsNamedByItsIndex() {
+    final Hashing.Algorithm sha = SHA256;
+    final Trie.KeyMode mode = V.ok(Trie.fixed(2), "mode");
+    final List<Map.Entry<byte[], Value>> claims = Arrays.asList(entry(new byte[2], Value.nul()), entry(new byte[2], (Value) null));
+    assertAll(
+      () -> assertEquals(
+        new CryptoError.TypeMismatch(element(HostType.BYTES, 1, 2)),
+        err(Bls.aggregate(V.backends(), Arrays.asList(new byte[96], new byte[96], null)), "a null third signature")
+      ),
+      () -> assertEquals(
+        new CryptoError.TypeMismatch(element(HostType.MAP_ENTRY, 1, 0)),
+        err(Bls.aggregateVerify(V.backends(), Arrays.asList((Map.Entry<byte[], byte[]>) null), new byte[96]), "a null pair")
+      ),
+      () -> assertEquals(
+        new KeyError.TypeMismatch(element(HostType.CHILD_INDEX, 1, 1)),
+        err(Signing.slip10Ed25519(new byte[32], Arrays.asList(new Signing.ChildIndex(0, true), null)), "a null second step")
+      ),
+      () -> assertEquals(new PoseidonError.TypeMismatch(element(HostType.INTEGER, 0, 1)), err(Poseidon.hash(Arrays.asList(BigInteger.ONE, null)), "a null input")),
+      () -> assertEquals(
+        new PoseidonMerkleError.TypeMismatch(element(HostType.POSITIONED_LEAF, 1, 1)),
+        err(Poseidon.treeRoot(1, Arrays.asList(entry(BigInteger.ZERO, BigInteger.ONE), entry(BigInteger.ONE, (BigInteger) null))), "an entry with no leaf")
+      ),
+      () -> assertEquals(
+        new PoseidonMerkleError.TypeMismatch(arg(HostType.POSEIDON_MERKLE_PROOF, 1)),
+        err(Poseidon.verifyInclusion(BigInteger.ONE, new Poseidon.MerkleProof(BigInteger.ZERO, Arrays.asList(BigInteger.ONE, null)), BigInteger.ONE, 2), "a null sibling")
+      ),
+      () -> assertEquals(
+        new TrieError.TypeMismatch(element(HostType.KEY_VALUE, 4, 1)),
+        err(Trie.verifyPrefix(sha, mode, new byte[32], new byte[0], claims, Value.nul()), "a claim with no value")
+      ),
+      () -> assertEquals(
+        new MerkleError.TypeMismatch(arg(HostType.CONSISTENCY_PROOF, 1)),
+        err(Merkle.encode(sha, new Merkle.ConsistencyProof(1, 2, Arrays.asList(new byte[32], null))), "a null in a consistency path")
       )
     );
   }
@@ -113,12 +167,12 @@ public class TypeMismatchTest {
   void everyArgumentIsCheckedBeforeAnyPart() {
     assertAll(
       // the root holds a null key and the path is null: the path, an argument, is named before the root's part
-      () -> assertEquals(new KeyError.TypeMismatch(Argument.PATH), err(Icarus.derive(new Signing.ExtendedKey(null, new byte[32]), null), "a null path")),
+      () -> assertEquals(new KeyError.TypeMismatch(arg(HostType.ARRAY, 1)), err(Icarus.derive(new Signing.ExtendedKey(null, new byte[32]), null), "a null path")),
       // a construction with no hash and a null seed: the seed first
-      () -> assertEquals(new KesError.TypeMismatch(Argument.SEED), err(Kes.generate(new Kes.Construction.Sum(null, 1), null), "a null seed")),
+      () -> assertEquals(new KesError.TypeMismatch(arg(HostType.BYTES, 1)), err(Kes.generate(new Kes.Construction.Sum(null, 1), null), "a null seed")),
       // a proof with no siblings, and a null root after it: the root first
       () -> assertEquals(
-        new PoseidonMerkleError.TypeMismatch(Argument.ROOT),
+        new PoseidonMerkleError.TypeMismatch(arg(HostType.INTEGER, 2)),
         err(Poseidon.verifyInclusion(BigInteger.ONE, new Poseidon.MerkleProof(BigInteger.ZERO, null), null, 1), "a null root")
       )
     );
@@ -175,7 +229,7 @@ public class TypeMismatchTest {
       () -> assertEquals(NumberError.Kind.DIVISION_BY_ZERO, e.kind()),
       () -> assertEquals(new NumberError.IntegerTooWide(Value.MAX_INTEGER_BITS), err(Value.number(wide, BigInteger.ONE), "a wide integer")),
       () -> assertEquals(new NumberError.RationalTooWide(Value.MAX_RATIONAL_BITS), err(Value.number(BigInteger.ONE, wide.add(BigInteger.ONE)), "a wide rational")),
-      () -> assertEquals(new NumberError.TypeMismatch(new SchemaReason.NullArgument(Argument.DENOMINATOR)), err(Value.number(BigInteger.ONE, null), "a null denominator")),
+      () -> assertEquals(new NumberError.TypeMismatch(arg(HostType.INTEGER, 1)), err(Value.number(BigInteger.ONE, null), "a null denominator")),
       () -> assertEquals(
         List.of("DivisionByZero", "RationalTooWide", "IntegerTooWide", "TypeMismatch"),
         java.util.Arrays.stream(NumberError.Kind.values()).map(NumberError.Kind::wire).toList()
@@ -199,12 +253,12 @@ public class TypeMismatchTest {
 
   @Test
   void aNullValueToRenderIsACanonicalMismatch() {
-    assertEquals(new RenderError.Canonical(nullCanonical(Argument.VALUE)), err(Json.renderWithin(null, 1), "a null value"));
+    assertEquals(new RenderError.Canonical(nullCanonical(arg(HostType.VALUE, 0))), err(Json.renderWithin(null, 1), "a null value"));
   }
 
   @Test
   void eachFamilysTypeMismatchHasItsFamilysKind() {
-    final Argument a = Argument.VALUE;
+    final SchemaReason.ArgumentType a = arg(HostType.VALUE, 0);
     assertAll(
       () -> assertEquals(HashError.Kind.TYPE_MISMATCH, new HashError.TypeMismatch(a).kind()),
       () -> assertEquals(CryptoError.Kind.TYPE_MISMATCH, new CryptoError.TypeMismatch(a).kind()),
@@ -221,8 +275,8 @@ public class TypeMismatchTest {
       () -> assertEquals(StateKeyError.Kind.TYPE_MISMATCH, new StateKeyError.TypeMismatch(a).kind()),
       () -> assertEquals(VersionedTrieError.Kind.TYPE_MISMATCH, new VersionedTrieError.TypeMismatch(a).kind()),
       () -> assertEquals(JlvmError.Kind.TYPE_MISMATCH, new JlvmError.TypeMismatch(a).kind()),
-      () -> assertEquals(EncodeError.Kind.TYPE_MISMATCH, new EncodeError.TypeMismatch(new SchemaReason.NullArgument(a)).kind()),
-      () -> assertEquals(NumberError.Kind.TYPE_MISMATCH, new NumberError.TypeMismatch(new SchemaReason.NullArgument(a)).kind()),
+      () -> assertEquals(EncodeError.Kind.TYPE_MISMATCH, new EncodeError.TypeMismatch(a).kind()),
+      () -> assertEquals(NumberError.Kind.TYPE_MISMATCH, new NumberError.TypeMismatch(a).kind()),
       () -> assertEquals(CanonicalError.Kind.TYPE_MISMATCH, nullCanonical(a).kind()),
       () -> assertEquals(EncodeError.Kind.TOO_LARGE, new EncodeError.TooLarge(1).kind()),
       () -> assertEquals(RenderError.Kind.TOO_LARGE, new RenderError.TooLarge(1).kind()),

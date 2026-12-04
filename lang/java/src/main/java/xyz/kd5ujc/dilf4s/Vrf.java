@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.Arrays;
 
@@ -81,7 +81,7 @@ public final class Vrf {
    * @return the output, or the refusal
    */
   public static Result<byte[], VrfError> verify(Suite suite, byte[] verifyingKey, byte[] alpha, byte[] pi) {
-    return Args.of(SUITE, suite).and(VERIFYING_KEY, verifyingKey).and(ALPHA, alpha).and(PI, pi)
+    return Args.of(0, VRF_SUITE, suite).and(1, BYTES, verifyingKey).and(2, BYTES, alpha).and(3, BYTES, pi)
       .then(VrfError.TypeMismatch::new, () -> Signatures.vrfVerify(suite, verifyingKey, alpha, pi));
   }
 
@@ -94,7 +94,7 @@ public final class Vrf {
    * @return the proof, or the refusal
    */
   public static Result<Proof, VrfError> prove(Suite suite, byte[] signingKey, byte[] alpha) {
-    return Args.of(SUITE, suite).and(SIGNING_KEY, signingKey).and(ALPHA, alpha)
+    return Args.of(0, VRF_SUITE, suite).and(1, BYTES, signingKey).and(2, BYTES, alpha)
       .then(VrfError.TypeMismatch::new, () -> Signatures.vrfProve(suite, signingKey, alpha));
   }
 
@@ -106,7 +106,7 @@ public final class Vrf {
    * @return the verifying key, or the refusal
    */
   public static Result<byte[], VrfError> publicKey(Suite suite, byte[] signingKey) {
-    return Args.of(SUITE, suite).and(SIGNING_KEY, signingKey)
+    return Args.of(0, VRF_SUITE, suite).and(1, BYTES, signingKey)
       .then(VrfError.TypeMismatch::new, () -> Signatures.vrfPublicKey(suite, signingKey));
   }
 
@@ -118,7 +118,7 @@ public final class Vrf {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, VrfError> fromSeed(Suite suite, byte[] seed) {
-    return Args.of(SUITE, suite).and(SEED, seed)
+    return Args.of(0, VRF_SUITE, suite).and(1, BYTES, seed)
       .then(VrfError.TypeMismatch::new, () -> Signatures.vrfFromSeed(suite, seed));
   }
 
@@ -130,7 +130,7 @@ public final class Vrf {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], VrfError> checkVerifyingKey(Suite suite, byte[] verifyingKey) {
-    return Args.of(SUITE, suite).and(VERIFYING_KEY, verifyingKey)
+    return Args.of(0, VRF_SUITE, suite).and(1, BYTES, verifyingKey)
       .then(VrfError.TypeMismatch::new, () -> Signatures.vrfCheckKey(suite, verifyingKey));
   }
 }

@@ -60,11 +60,13 @@ public sealed interface HashError
   }
 
   /**
-   * {@code TypeMismatch}: a null argument.
+   * {@code TypeMismatch}: a null argument, or a null element or component of one: the schema's {@code ArgumentType}
+   * (its wire form is {@code canonical-error}'s {@code TypeMismatch} holding it, as each SDK refuses an argument not
+   * of its host type).
    *
-   * @param argument the argument that was null
+   * @param reason the argument's host type and position, and the null element's index
    */
-  record TypeMismatch(Argument argument) implements HashError {
+  record TypeMismatch(SchemaReason.ArgumentType reason) implements HashError {
     @Override
     public Kind kind() {
       return Kind.TYPE_MISMATCH;
@@ -83,7 +85,7 @@ public sealed interface HashError
     INVALID_EXPANSION("InvalidExpansion"),
     /** {@code UnknownAlgorithm}. */
     UNKNOWN_ALGORITHM("UnknownAlgorithm"),
-    /** {@code TypeMismatch}: a null argument. */
+    /** {@code TypeMismatch}: a null argument ({@link SchemaReason.ArgumentType}). */
     TYPE_MISMATCH("TypeMismatch");
 
     private final String wire;

@@ -8,7 +8,6 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
 import java.math.BigInteger;
 import java.util.Arrays;
@@ -25,12 +24,12 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
-import xyz.kd5ujc.dilf4s.error.Argument;
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.Groth16Error;
 import xyz.kd5ujc.dilf4s.error.HashError;
+import xyz.kd5ujc.dilf4s.error.HostType;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
@@ -48,10 +47,12 @@ import xyz.kd5ujc.dilf4s.error.VrfError;
 import xyz.kd5ujc.dilf4s.error.ZkError;
 
 /**
- * No call throws, and a null is refused by name: every public static method of the API, and every public method of a
- * sample of each kind of object it returns, is called once for each reference parameter, with that argument null, the
- * ones before it present and the ones after it null (zero for a primitive). It returns; a fallible one returns its
- * family's {@code TypeMismatch} naming that parameter ({@link Argument}), since a call checks its arguments in order.
+ * No call throws, and a null is refused by its place: every public static method of the API, and every public method
+ * of a sample of each kind of object it returns, is called once for each reference parameter, with that argument null,
+ * the ones before it present and the ones after it null (zero for a primitive). It returns; a fallible one returns its
+ * family's {@code TypeMismatch} holding the schema's {@code ArgumentType}: that parameter's host type (by its Java type,
+ * {@link #HOST_TYPES}) and its position (primitives counted, a receiver not), since a call checks its arguments in
+ * order.
  */
 public class NeverThrowsTest {
 
@@ -100,16 +101,16 @@ public class NeverThrowsTest {
     );
   }
 
-  /** Each family's refusal of a null argument, by its role: the record a call of that family returns for one. */
-  private static Map.Entry<Class<?>, Function<Argument, Object>> refusal(Class<?> family, Function<Argument, Object> f) {
+  /** Each family's refusal of a null argument: the record a call of that family returns for one. */
+  private static Map.Entry<Class<?>, Function<SchemaReason.ArgumentType, Object>> refusal(Class<?> family, Function<SchemaReason.ArgumentType, Object> f) {
     return Map.entry(family, f);
   }
 
-  private static final Map<Class<?>, Function<Argument, Object>> NULL_REFUSAL = Map.ofEntries(
-    refusal(CanonicalError.class, a -> new CanonicalError.TypeMismatch(new SchemaReason.NullArgument(a))),
-    refusal(RenderError.class, a -> new RenderError.Canonical(new CanonicalError.TypeMismatch(new SchemaReason.NullArgument(a)))),
-    refusal(EncodeError.class, a -> new EncodeError.TypeMismatch(new SchemaReason.NullArgument(a))),
-    refusal(NumberError.class, a -> new NumberError.TypeMismatch(new SchemaReason.NullArgument(a))),
+  private static final Map<Class<?>, Function<SchemaReason.ArgumentType, Object>> NULL_REFUSAL = Map.ofEntries(
+    refusal(CanonicalError.class, CanonicalError.TypeMismatch::new),
+    refusal(RenderError.class, a -> new RenderError.Canonical(new CanonicalError.TypeMismatch(a))),
+    refusal(EncodeError.class, EncodeError.TypeMismatch::new),
+    refusal(NumberError.class, NumberError.TypeMismatch::new),
     refusal(HashError.class, HashError.TypeMismatch::new),
     refusal(CryptoError.class, CryptoError.TypeMismatch::new),
     refusal(KeyError.class, KeyError.TypeMismatch::new),
@@ -127,13 +128,50 @@ public class NeverThrowsTest {
     refusal(JlvmError.class, JlvmError.TypeMismatch::new)
   );
 
-  /** The role a parameter's null is refused as: the {@link Argument} of its name. */
-  private static Argument role(Parameter p) {
-    assertTrue(p.isNamePresent(), "the API keeps its parameters' names (-parameters): " + p);
-    return Arrays.stream(Argument.values())
-      .filter(a -> a.parameter().equals(p.getName()))
-      .findFirst()
-      .orElseThrow(() -> new V.UnknownLabel("argument", p.getName()));
+  /** The host type of each Java type a parameter of the API has: the schema's member the binding names it by. */
+  private static final Map<Class<?>, HostType> HOST_TYPES = Map.ofEntries(
+    Map.entry(byte[].class, HostType.BYTES),
+    Map.entry(String.class, HostType.TEXT),
+    Map.entry(BigInteger.class, HostType.INTEGER),
+    Map.entry(Value.class, HostType.VALUE),
+    Map.entry(List.class, HostType.ARRAY),
+    Map.entry(Map.class, HostType.MAP),
+    Map.entry(Optional.class, HostType.OPTIONAL),
+    Map.entry(OptionalLong.class, HostType.OPTIONAL),
+    Map.entry(Backends.class, HostType.BACKENDS),
+    Map.entry(Hashing.Algorithm.class, HostType.HASH_ALGORITHM),
+    Map.entry(Hashing.DomainTag.class, HostType.DOMAIN_TAG),
+    Map.entry(Merkle.Profile.class, HostType.MERKLE_HASHING),
+    Map.entry(Merkle.InclusionProof.class, HostType.INCLUSION_PROOF),
+    Map.entry(Merkle.ConsistencyProof.class, HostType.CONSISTENCY_PROOF),
+    Map.entry(Trie.KeyMode.class, HostType.KEY_MODE),
+    Map.entry(Kes.Construction.class, HostType.KES_CONSTRUCTION),
+    Map.entry(Kes.Key.class, HostType.KES_KEY),
+    Map.entry(Jlvm.Program.class, HostType.PROGRAM),
+    Map.entry(Jlvm.Compiled.class, HostType.COMPILED_PROGRAM),
+    Map.entry(Bip39.Language.class, HostType.WORD_LIST_LANGUAGE),
+    Map.entry(Bip39.WordList.class, HostType.WORD_LIST),
+    Map.entry(Bip39.Mnemonic.class, HostType.MNEMONIC),
+    Map.entry(Signing.ExtendedKey.class, HostType.EXTENDED_KEY),
+    Map.entry(Signing.ChildIndex.class, HostType.CHILD_INDEX),
+    Map.entry(Vrf.Suite.class, HostType.VRF_SUITE),
+    Map.entry(Poseidon.MerkleProof.class, HostType.POSEIDON_MERKLE_PROOF)
+  );
+
+  /** A parameter's null as the schema's {@code ArgumentType}: its type's host type and its position, no element. */
+  private static SchemaReason.ArgumentType argumentType(Method m, int position) {
+    final Class<?> type = m.getParameterTypes()[position];
+    final HostType expected = Optional.ofNullable(HOST_TYPES.get(type)).orElseThrow(() -> new MissingHostType(type, m));
+    return new SchemaReason.ArgumentType(expected, position, OptionalLong.empty());
+  }
+
+  /** A parameter type {@link #HOST_TYPES} does not name. */
+  private static final class MissingHostType extends AssertionError {
+    private static final long serialVersionUID = 1L;
+
+    MissingHostType(Class<?> type, Method m) {
+      super("no host type for " + type.getName() + ", a parameter of " + m.toGenericString());
+    }
   }
 
   /** A method's refusal family: the {@code E} of the {@code Result<T, E>} it returns, if it returns one. */
@@ -152,7 +190,7 @@ public class NeverThrowsTest {
       .mapToObj(j -> j < position && !types[j].isPrimitive() ? Optional.ofNullable(present.get(types[j])).orElseThrow(() -> new MissingSample(types[j], m)) : zero(types[j]))
       .toArray();
     final Optional<Object> refusal = position < types.length
-      ? family(m).map(f -> Optional.ofNullable(NULL_REFUSAL.get(f)).orElseThrow(() -> new MissingFamily(f, m)).apply(role(m.getParameters()[position])))
+      ? family(m).map(f -> Optional.ofNullable(NULL_REFUSAL.get(f)).orElseThrow(() -> new MissingFamily(f, m)).apply(argumentType(m, position)))
       : Optional.empty();
     try {
       return new Called(m.toGenericString(), position, Optional.empty(), m.invoke(target, args), refusal);
@@ -204,13 +242,13 @@ public class NeverThrowsTest {
   private static void check(List<Called> calls) {
     assertTrue(calls.size() > 0, "methods were called");
     assertEquals(List.of(), calls.stream().filter(c -> c.thrown().isPresent()).toList(), "calls that threw");
-    // a fallible call with a null returns exactly Err of its family's refusal naming that parameter: not Ok, not a
-    // null result, not Err(null), not another refusal
+    // a fallible call with a null returns exactly Err of its family's refusal of that parameter: not Ok, not a null
+    // result, not Err(null), not another refusal
     final List<String> misnamed = calls.stream()
       .filter(c -> c.refusal().isPresent() && !Objects.equals(new Result.Err<>(c.refusal().get()), c.returned()))
       .map(c -> c.method() + " #" + c.position() + ": expected " + new Result.Err<>(c.refusal().get()) + ", got " + c.returned())
       .toList();
-    assertEquals(List.of(), misnamed, "a null is its family's TypeMismatch, naming its parameter");
+    assertEquals(List.of(), misnamed, "a null is its family's TypeMismatch, naming its parameter's host type and position");
   }
 
   @Test
@@ -227,7 +265,7 @@ public class NeverThrowsTest {
 
   /** Every refusal family of the API is one {@link #NULL_REFUSAL} covers, and each it covers is one a call returns. */
   @Test
-  void everyFamilyRefusesANullByName() throws Exception {
+  void everyFamilyRefusesANullArgument() throws Exception {
     final Set<Class<?>> returned = Stream.concat(
       Api.publicClasses().stream().flatMap(c -> methods(c, true)),
       samples().stream().flatMap(s -> Stream.concat(methods(s.getClass(), false), Arrays.stream(s.getClass().getInterfaces()).flatMap(i -> methods(i, false))))

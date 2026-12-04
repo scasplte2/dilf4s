@@ -4,8 +4,8 @@ package xyz.kd5ujc.dilf4s.error;
  * Why a value or an argument does not fit its type ({@link CanonicalError.TypeMismatch}): {@code schema-reason} of
  * {@code shared/schemas/codec-errors.cddl}, its cases named and shaped as the schema's. The reference's refusals of a
  * value outside its schema are the schema's cases (sizes and bounds, a pattern, a JSON decoder's refusal projected to
- * bounded typed details: {@code docs/specs/conformance.md} section 8); a null argument is {@link NullArgument}, Java's
- * host case, by the parameter's role. It holds caller text only as a {@link Preview}.
+ * bounded typed details: {@code docs/specs/conformance.md} section 8); a null argument is {@link ArgumentType}, the
+ * schema's host case, by its parameter's host type and position. It holds caller text only as a {@link Preview}.
  */
 public sealed interface SchemaReason
   permits
@@ -16,7 +16,7 @@ public sealed interface SchemaReason
     SchemaReason.TextLength,
     SchemaReason.ArrayLength,
     SchemaReason.PatternMismatch,
-    SchemaReason.NullArgument {
+    SchemaReason.ArgumentType {
 
   /**
    * A scale bound outside {@code 0..maximum}.
@@ -82,12 +82,15 @@ public sealed interface SchemaReason
   record PatternMismatch(ProfilePattern pattern, Preview actual) implements SchemaReason {}
 
   /**
-   * A null argument: Java's host case, where the schema's dynamically typed SDKs name an argument of the wrong host
-   * type by its position.
+   * A null argument, or a null element or component of one: the schema's {@code ArgumentType}, as every SDK names an
+   * argument not of its host type. A null list element names the element's type and its index; a null component of a
+   * record, or a null key or value of a map, names the argument's own type and no element.
    *
-   * @param argument the argument that was null, by its role
+   * @param expected the parameter's host type, or a list element's
+   * @param position the parameter's position in the method's parameter list, from 0 (a receiver is not counted)
+   * @param element the index of the null element of a list argument, from 0, when the list itself is present
    */
-  record NullArgument(Argument argument) implements SchemaReason {}
+  record ArgumentType(HostType expected, long position, java.util.OptionalLong element) implements SchemaReason {}
 
   /** Why a JSON decoder refused a value: its texts only as previews, and the value only by its kind. */
   sealed interface JsonDecoderReason permits JsonDecoderReason.WrongType, JsonDecoderReason.MissingField, JsonDecoderReason.Custom {

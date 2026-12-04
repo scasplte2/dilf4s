@@ -1073,21 +1073,22 @@ object EncodeErrorKind {
  * from 0 to 2^64 - 1; text (TypeScript `string`, Python `str`); text without surrogates (which no SDK text holds); one
  * character; bytes (TypeScript `Uint8Array`, Python `bytes`, `bytearray` or a `memoryview` not released); a function; an
  * array (Python a `list` or a `tuple`); an iterable; an iterator's step result; an object of named fields; a map (Python
- * a `dict`); a `[key, value]` pair; an options object. The core's types: a canonical value; a rational value; a map
- * shape; a preview; a hash algorithm's name; a domain tag; a hash state (Go `hash.Hash`); an incremental hash the SDK
- * started; a tagged hash; a built-value step; a result of the type a caller's function must give. Signing: a signature
+ * a `dict`); a `[key, value]` pair; an options object; an optional value (Java `Optional` and `OptionalLong`). The
+ * core's types: a canonical value; a rational value; a map shape; a preview; a hash algorithm's name; a domain tag; a
+ * hash state (Go `hash.Hash`); an incremental hash the SDK started; a tagged hash; a built-value step; a result of the
+ * type a caller's function must give; the native backends the SDK loaded (Java `Backends`). Signing: a signature
  * scheme's name; a signing scheme's name; a VRF suite's name; a signing key; a BLS12-381-PoP signing key; a verifying
  * key; a signature; a VRF proof; an extended key; a child index; a secret (bytes, or a secret the SDK made); a source of
- * randomness and the randomness it gives; no randomness (a deterministic scheme); a mnemonic; a word list; a 32-byte
- * message; a sum KES construction, a product KES construction, a Cardano sum KES construction, a KES key of its
- * construction; a sigma proposition; a Groth16 verifying key; a BN254 scalar field element; a pair of curve points'
- * bytes. Proofs: a Merkle tree's hashing; a Merkle head; an inclusion proof; a consistency proof; a proof of the
- * hashing's algorithm; a Poseidon Merkle proof; a `[position, leaf]` pair; a trie's key mode; a trie's hashing; a trie
- * key segment; a trie proof; a verified trie proof; a trie record; a trie entry; a `[key, value]` trie pair; a `[key,
- * valueHash]` pair; a state key; a state namespace; a version key; a versioned trie; a versioned head; a versioned-trie
- * proof; a `[version, root]` pair; a `[stateKey, value]` pair; a verified state; a snapshot chunk; a snapshot reader; a
- * snapshot; a delta; a replica. JLVM: a program; a program or a compiled program; host bindings; a published gas
- * schedule.
+ * randomness and the randomness it gives; no randomness (a deterministic scheme); a mnemonic; a word list; a word list's
+ * language (Java `Bip39.Language`); a 32-byte message; a sum KES construction, a product KES construction, a Cardano sum
+ * KES construction, any of the three (Java `Kes.Construction`), a KES key of its construction; a sigma proposition; a
+ * Groth16 verifying key; a BN254 scalar field element; a pair of curve points' bytes. Proofs: a Merkle tree's hashing; a
+ * Merkle head; an inclusion proof; a consistency proof; a proof of the hashing's algorithm; a Poseidon Merkle proof; a
+ * `[position, leaf]` pair; a trie's key mode; a trie's hashing; a trie key segment; a trie proof; a verified trie proof;
+ * a trie record; a trie entry; a `[key, value]` trie pair; a `[key, valueHash]` pair; a state key; a state namespace; a
+ * version key; a versioned trie; a versioned head; a versioned-trie proof; a `[version, root]` pair; a `[stateKey,
+ * value]` pair; a verified state; a snapshot chunk; a snapshot reader; a snapshot; a delta; a replica. JLVM: a program;
+ * a program or a compiled program; a compiled program; host bindings; a published gas schedule.
  */
 enum HostType(val wire: String) {
   case Boolean extends HostType("boolean")
@@ -1111,6 +1112,7 @@ enum HostType(val wire: String) {
   case Map extends HostType("map")
   case MapEntry extends HostType("mapEntry")
   case Options extends HostType("options")
+  case Optional extends HostType("optional")
   case Value extends HostType("value")
   case Rational extends HostType("rational")
   case MapShape extends HostType("mapShape")
@@ -1122,6 +1124,7 @@ enum HostType(val wire: String) {
   case TaggedHash extends HostType("taggedHash")
   case BuildStep extends HostType("buildStep")
   case CallerResult extends HostType("callerResult")
+  case Backends extends HostType("backends")
   case SignatureScheme extends HostType("signatureScheme")
   case SigningScheme extends HostType("signingScheme")
   case VrfSuite extends HostType("vrfSuite")
@@ -1137,10 +1140,12 @@ enum HostType(val wire: String) {
   case NoRandomness extends HostType("noRandomness")
   case Mnemonic extends HostType("mnemonic")
   case WordList extends HostType("wordList")
+  case WordListLanguage extends HostType("wordListLanguage")
   case Message32 extends HostType("message32")
   case KesSum extends HostType("kesSum")
   case KesProduct extends HostType("kesProduct")
   case CardanoSumKes extends HostType("cardanoSumKes")
+  case KesConstruction extends HostType("kesConstruction")
   case KesKey extends HostType("kesKey")
   case SigmaProposition extends HostType("sigmaProposition")
   case Groth16VerifyingKey extends HostType("groth16VerifyingKey")
@@ -1178,6 +1183,7 @@ enum HostType(val wire: String) {
   case Replica extends HostType("replica")
   case Program extends HostType("program")
   case ProgramOrCompiled extends HostType("programOrCompiled")
+  case CompiledProgram extends HostType("compiledProgram")
   case Bindings extends HostType("bindings")
   case GasSchedule extends HostType("gasSchedule")
 
@@ -1194,7 +1200,7 @@ object HostType {
 
   lazy val codec: Codec[HostType] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[HostType](v, List(), List(("boolean", HostType.Boolean), ("integer", HostType.Integer), ("natural", HostType.Natural), ("number", HostType.Number), ("wholeNumber", HostType.WholeNumber), ("int64", HostType.Int64), ("safeSize", HostType.SafeSize), ("uint32", HostType.Uint32), ("uint64", HostType.Uint64), ("text", HostType.Text), ("scalarText", HostType.ScalarText), ("character", HostType.Character), ("bytes", HostType.Bytes), ("function", HostType.Function), ("array", HostType.Array), ("iterable", HostType.Iterable), ("iteratorResult", HostType.IteratorResult), ("record", HostType.Record), ("map", HostType.Map), ("mapEntry", HostType.MapEntry), ("options", HostType.Options), ("value", HostType.Value), ("rational", HostType.Rational), ("mapShape", HostType.MapShape), ("preview", HostType.Preview), ("hashAlgorithm", HostType.HashAlgorithm), ("domainTag", HostType.DomainTag), ("hashState", HostType.HashState), ("hashing", HostType.Hashing), ("taggedHash", HostType.TaggedHash), ("buildStep", HostType.BuildStep), ("callerResult", HostType.CallerResult), ("signatureScheme", HostType.SignatureScheme), ("signingScheme", HostType.SigningScheme), ("vrfSuite", HostType.VrfSuite), ("signingKey", HostType.SigningKey), ("blsSigningKey", HostType.BlsSigningKey), ("verifyingKey", HostType.VerifyingKey), ("signature", HostType.Signature), ("vrfProof", HostType.VrfProof), ("extendedKey", HostType.ExtendedKey), ("childIndex", HostType.ChildIndex), ("secret", HostType.Secret), ("randomness", HostType.Randomness), ("noRandomness", HostType.NoRandomness), ("mnemonic", HostType.Mnemonic), ("wordList", HostType.WordList), ("message32", HostType.Message32), ("kesSum", HostType.KesSum), ("kesProduct", HostType.KesProduct), ("cardanoSumKes", HostType.CardanoSumKes), ("kesKey", HostType.KesKey), ("sigmaProposition", HostType.SigmaProposition), ("groth16VerifyingKey", HostType.Groth16VerifyingKey), ("fr", HostType.Fr), ("pointPair", HostType.PointPair), ("merkleHashing", HostType.MerkleHashing), ("merkleHead", HostType.MerkleHead), ("inclusionProof", HostType.InclusionProof), ("consistencyProof", HostType.ConsistencyProof), ("proofOfAlgorithm", HostType.ProofOfAlgorithm), ("poseidonMerkleProof", HostType.PoseidonMerkleProof), ("positionedLeaf", HostType.PositionedLeaf), ("keyMode", HostType.KeyMode), ("trieHashing", HostType.TrieHashing), ("segment", HostType.Segment), ("trieProof", HostType.TrieProof), ("verifiedTrieProof", HostType.VerifiedTrieProof), ("trieRecord", HostType.TrieRecord), ("trieEntry", HostType.TrieEntry), ("keyValue", HostType.KeyValue), ("keyValueHash", HostType.KeyValueHash), ("stateKey", HostType.StateKey), ("stateNamespace", HostType.StateNamespace), ("versionKey", HostType.VersionKey), ("versionedTrie", HostType.VersionedTrie), ("versionedHead", HostType.VersionedHead), ("versionedTrieProof", HostType.VersionedTrieProof), ("versionRoot", HostType.VersionRoot), ("stateEntry", HostType.StateEntry), ("verifiedState", HostType.VerifiedState), ("snapshotChunk", HostType.SnapshotChunk), ("snapshotReader", HostType.SnapshotReader), ("snapshot", HostType.Snapshot), ("delta", HostType.Delta), ("replica", HostType.Replica), ("program", HostType.Program), ("programOrCompiled", HostType.ProgramOrCompiled), ("bindings", HostType.Bindings), ("gasSchedule", HostType.GasSchedule)))
+    (v: CanonicalValue) => Codec.selectAlternative[HostType](v, List(), List(("boolean", HostType.Boolean), ("integer", HostType.Integer), ("natural", HostType.Natural), ("number", HostType.Number), ("wholeNumber", HostType.WholeNumber), ("int64", HostType.Int64), ("safeSize", HostType.SafeSize), ("uint32", HostType.Uint32), ("uint64", HostType.Uint64), ("text", HostType.Text), ("scalarText", HostType.ScalarText), ("character", HostType.Character), ("bytes", HostType.Bytes), ("function", HostType.Function), ("array", HostType.Array), ("iterable", HostType.Iterable), ("iteratorResult", HostType.IteratorResult), ("record", HostType.Record), ("map", HostType.Map), ("mapEntry", HostType.MapEntry), ("options", HostType.Options), ("optional", HostType.Optional), ("value", HostType.Value), ("rational", HostType.Rational), ("mapShape", HostType.MapShape), ("preview", HostType.Preview), ("hashAlgorithm", HostType.HashAlgorithm), ("domainTag", HostType.DomainTag), ("hashState", HostType.HashState), ("hashing", HostType.Hashing), ("taggedHash", HostType.TaggedHash), ("buildStep", HostType.BuildStep), ("callerResult", HostType.CallerResult), ("backends", HostType.Backends), ("signatureScheme", HostType.SignatureScheme), ("signingScheme", HostType.SigningScheme), ("vrfSuite", HostType.VrfSuite), ("signingKey", HostType.SigningKey), ("blsSigningKey", HostType.BlsSigningKey), ("verifyingKey", HostType.VerifyingKey), ("signature", HostType.Signature), ("vrfProof", HostType.VrfProof), ("extendedKey", HostType.ExtendedKey), ("childIndex", HostType.ChildIndex), ("secret", HostType.Secret), ("randomness", HostType.Randomness), ("noRandomness", HostType.NoRandomness), ("mnemonic", HostType.Mnemonic), ("wordList", HostType.WordList), ("wordListLanguage", HostType.WordListLanguage), ("message32", HostType.Message32), ("kesSum", HostType.KesSum), ("kesProduct", HostType.KesProduct), ("cardanoSumKes", HostType.CardanoSumKes), ("kesConstruction", HostType.KesConstruction), ("kesKey", HostType.KesKey), ("sigmaProposition", HostType.SigmaProposition), ("groth16VerifyingKey", HostType.Groth16VerifyingKey), ("fr", HostType.Fr), ("pointPair", HostType.PointPair), ("merkleHashing", HostType.MerkleHashing), ("merkleHead", HostType.MerkleHead), ("inclusionProof", HostType.InclusionProof), ("consistencyProof", HostType.ConsistencyProof), ("proofOfAlgorithm", HostType.ProofOfAlgorithm), ("poseidonMerkleProof", HostType.PoseidonMerkleProof), ("positionedLeaf", HostType.PositionedLeaf), ("keyMode", HostType.KeyMode), ("trieHashing", HostType.TrieHashing), ("segment", HostType.Segment), ("trieProof", HostType.TrieProof), ("verifiedTrieProof", HostType.VerifiedTrieProof), ("trieRecord", HostType.TrieRecord), ("trieEntry", HostType.TrieEntry), ("keyValue", HostType.KeyValue), ("keyValueHash", HostType.KeyValueHash), ("stateKey", HostType.StateKey), ("stateNamespace", HostType.StateNamespace), ("versionKey", HostType.VersionKey), ("versionedTrie", HostType.VersionedTrie), ("versionedHead", HostType.VersionedHead), ("versionedTrieProof", HostType.VersionedTrieProof), ("versionRoot", HostType.VersionRoot), ("stateEntry", HostType.StateEntry), ("verifiedState", HostType.VerifiedState), ("snapshotChunk", HostType.SnapshotChunk), ("snapshotReader", HostType.SnapshotReader), ("snapshot", HostType.Snapshot), ("delta", HostType.Delta), ("replica", HostType.Replica), ("program", HostType.Program), ("programOrCompiled", HostType.ProgramOrCompiled), ("compiledProgram", HostType.CompiledProgram), ("bindings", HostType.Bindings), ("gasSchedule", HostType.GasSchedule)))
   )
 }
 

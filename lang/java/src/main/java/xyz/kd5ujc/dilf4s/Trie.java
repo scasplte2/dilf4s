@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.List;
 import java.util.Map;
@@ -88,7 +88,7 @@ public final class Trie {
    * @return the hash, or {@code TooLarge}
    */
   public static Result<byte[], EncodeError> valueHash(Hashing.Algorithm algorithm, Value value) {
-    return Args.of(ALGORITHM, algorithm).and(VALUE, value)
+    return Args.of(0, HASH_ALGORITHM, algorithm).and(1, VALUE, value)
       .then(Wrap::nullEncode, () -> Proofs.trieValue(algorithm, Wrap.scala(value)));
   }
 
@@ -101,7 +101,7 @@ public final class Trie {
    * @return the root, or the refusal
    */
   public static Result<byte[], TrieError> root(Hashing.Algorithm algorithm, KeyMode mode, List<Map.Entry<byte[], byte[]>> entries) {
-    return Args.of(ALGORITHM, algorithm).and(MODE, mode).and(ENTRIES, entries).entries(ENTRIES, entries)
+    return Args.of(0, HASH_ALGORITHM, algorithm).and(1, KEY_MODE, mode).and(2, ARRAY, entries).entries(2, KEY_VALUE_HASH, entries)
       .then(TrieError.TypeMismatch::new, () -> Proofs.trieRoot(algorithm, mode.scala, entries.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList()));
   }
 
@@ -199,7 +199,7 @@ public final class Trie {
      * @return the lookup, or the refusal of a key the mode does not accept
      */
     public Result<Lookup, TrieError> lookup(byte[] key) {
-      return Args.of(KEY, key)
+      return Args.of(0, BYTES, key)
         .then(TrieError.TypeMismatch::new, () -> scala.lookup(key));
     }
 
@@ -211,7 +211,7 @@ public final class Trie {
      * @return the listing, empty when not covered, or {@code TypeMismatch} for a null prefix
      */
     public Result<Optional<List<Entry>>, TrieError> prefix(byte[] prefix) {
-      return Args.of(PREFIX, prefix)
+      return Args.of(0, BYTES, prefix)
         .then(TrieError.TypeMismatch::new, () -> Result.ok(scala.prefix(prefix).map(List::copyOf)));
     }
 
@@ -223,7 +223,7 @@ public final class Trie {
      * @return the listing, empty when not covered, or {@code TypeMismatch} for a null argument
      */
     public Result<Optional<List<Entry>>, TrieError> range(byte[] from, Optional<byte[]> until) {
-      return Args.of(FROM, from).and(UNTIL, until)
+      return Args.of(0, BYTES, from).and(1, OPTIONAL, until)
         .then(TrieError.TypeMismatch::new, () -> Result.ok(scala.range(from, until.map(byte[]::clone)).map(List::copyOf)));
     }
   }
@@ -240,7 +240,7 @@ public final class Trie {
    * @return the verified proof, or the refusal
    */
   public static Result<Verified, TrieError> check(Hashing.Algorithm algorithm, KeyMode mode, byte[] root, Value proof) {
-    return Args.of(ALGORITHM, algorithm).and(MODE, mode).and(ROOT, root).and(PROOF, proof)
+    return Args.of(0, HASH_ALGORITHM, algorithm).and(1, KEY_MODE, mode).and(2, BYTES, root).and(3, VALUE, proof)
       .then(TrieError.TypeMismatch::new, () -> Proofs.trieCheck(algorithm, mode.scala, root, Wrap.scala(proof)).map(Verified::new));
   }
 
@@ -256,12 +256,12 @@ public final class Trie {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, TrieError> verify(Hashing.Algorithm algorithm, KeyMode mode, byte[] root, byte[] key, Optional<Value> claim, Value proof) {
-    return Args.of(ALGORITHM, algorithm)
-      .and(MODE, mode)
-      .and(ROOT, root)
-      .and(KEY, key)
-      .and(CLAIM, claim)
-      .and(PROOF, proof)
+    return Args.of(0, HASH_ALGORITHM, algorithm)
+      .and(1, KEY_MODE, mode)
+      .and(2, BYTES, root)
+      .and(3, BYTES, key)
+      .and(4, OPTIONAL, claim)
+      .and(5, VALUE, proof)
       .then(TrieError.TypeMismatch::new, () -> Proofs.trieVerify(algorithm, mode.scala, root, key, claim.map(Wrap::scala), Wrap.scala(proof)));
   }
 
@@ -289,13 +289,13 @@ public final class Trie {
     List<Map.Entry<byte[], Value>> entries,
     Value proof
   ) {
-    return Args.of(ALGORITHM, algorithm)
-      .and(MODE, mode)
-      .and(ROOT, root)
-      .and(PREFIX, prefix)
-      .and(ENTRIES, entries)
-      .and(PROOF, proof)
-      .entries(ENTRIES, entries)
+    return Args.of(0, HASH_ALGORITHM, algorithm)
+      .and(1, KEY_MODE, mode)
+      .and(2, BYTES, root)
+      .and(3, BYTES, prefix)
+      .and(4, ARRAY, entries)
+      .and(5, VALUE, proof)
+      .entries(4, KEY_VALUE, entries)
       .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixVerify(algorithm, mode.scala, root, prefix, claims(entries), Wrap.scala(proof)));
   }
 
@@ -321,14 +321,14 @@ public final class Trie {
     List<Map.Entry<byte[], Value>> entries,
     Value proof
   ) {
-    return Args.of(ALGORITHM, algorithm)
-      .and(MODE, mode)
-      .and(ROOT, root)
-      .and(FROM, from)
-      .and(UNTIL, until)
-      .and(ENTRIES, entries)
-      .and(PROOF, proof)
-      .entries(ENTRIES, entries)
+    return Args.of(0, HASH_ALGORITHM, algorithm)
+      .and(1, KEY_MODE, mode)
+      .and(2, BYTES, root)
+      .and(3, BYTES, from)
+      .and(4, OPTIONAL, until)
+      .and(5, ARRAY, entries)
+      .and(6, VALUE, proof)
+      .entries(5, KEY_VALUE, entries)
       .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeVerify(algorithm, mode.scala, root, from, until.map(byte[]::clone), claims(entries), Wrap.scala(proof)));
   }
 }

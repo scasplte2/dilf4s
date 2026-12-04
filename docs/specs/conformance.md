@@ -423,11 +423,12 @@ projected to bounded typed details, `JsonDecoderRefusal`, §8), the encoder's si
 host case: an argument (`ArgumentType`, by its position in the call, from 0, and an array argument's element), a
 method's receiver (`ReceiverType`) or a part of a typed value (`ValueType`) not of the `host-type` the SDK takes there.
 Host types are each SDK's own, and only an SDK whose host types do not rule a wrong one out can be given one
-(TypeScript, Python, a Go zero value or nil), so no vector records a host case. The Java binding, whose only host
-fault is a null, names it by the parameter's role (`SchemaReason.NullArgument`, with an `Argument`) and has no wire form
-for it. Scala's `CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` are native ADTs that project onto
-the generated views (`CanonicalWire`, one exhaustive `WireProjection` each), and its vector generator writes rows
-through them. A canonical refusal's reasons are closed types too: `JsonSyntax`'s `reason` (`json-syntax-reason`),
+(TypeScript, Python, a Go zero value or nil, a Java null), so no vector records a host case. The Java binding's only
+host fault is a null, which it refuses as `ArgumentType` too: the parameter's host type (by its Java type) and its
+position in the method's parameter list, and for a null list element the element's host type and index. Scala's
+`CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` are native ADTs that project onto the generated
+views (`CanonicalWire`, one exhaustive `WireProjection` each), and its vector generator writes rows through them. A
+canonical refusal's reasons are closed types too: `JsonSyntax`'s `reason` (`json-syntax-reason`),
 `NonCanonical`'s (`non-canonical-reason`), `NotJsonRepresentable`'s `what` (`not-json`), and two families nested in it,
 `InvalidNumber`'s `bound` (`number-bound`: the `Digits` counted, or the `Scale` saturated at the 32-bit range, each with
 its `limit`) and `Unsupported`'s `item` (`unsupported-item`: a float or simple value by its additional information, a
@@ -671,7 +672,7 @@ checked wrapper of a caller's key) before a refusal names it.
 
 - *Free text and raw-string fields.* Messages are not normative (§2). `DecodeFailure.reason` is typed in every SDK
   (`codec-errors.cddl`'s `decode-reason`; Scala's `DecodeReason`), and so is `TypeMismatch.reason` (`schema-reason`;
-  Java's `SchemaReason`, its null argument by its `Argument`); their messages are rendered from them. The other
+  Java's `SchemaReason`, its null argument the schema's `ArgumentType`); their messages are rendered from them. The other
   free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (the trusted root's hex; Scala's Merkle and trie families hold roots as bytes, in the
   table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by

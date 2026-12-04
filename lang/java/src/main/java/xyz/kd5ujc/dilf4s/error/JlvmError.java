@@ -137,11 +137,13 @@ public sealed interface JlvmError
   }
 
   /**
-   * {@code TypeMismatch}: a null argument.
+   * {@code TypeMismatch}: a null argument, or a null element or component of one: the schema's {@code ArgumentType}
+   * (its wire form is {@code canonical-error}'s {@code TypeMismatch} holding it, as each SDK refuses an argument not
+   * of its host type).
    *
-   * @param argument the argument that was null
+   * @param reason the argument's host type and position, and the null element's index
    */
-  record TypeMismatch(Argument argument) implements JlvmError {
+  record TypeMismatch(SchemaReason.ArgumentType reason) implements JlvmError {
     @Override
     public Kind kind() {
       return Kind.TYPE_MISMATCH;
@@ -166,7 +168,7 @@ public sealed interface JlvmError
     LIMIT("Limit"),
     /** {@code OutOfGas}. */
     OUT_OF_GAS("OutOfGas"),
-    /** {@code TypeMismatch}: a null argument. */
+    /** {@code TypeMismatch}: a null argument ({@link SchemaReason.ArgumentType}). */
     TYPE_MISMATCH("TypeMismatch");
 
     private final String wire;

@@ -2192,21 +2192,22 @@ func DecodeEncodeErrorKind(v Value) (EncodeErrorKind, error) {
 // from 0 to 2^64 - 1; text (TypeScript `string`, Python `str`); text without surrogates (which no SDK text holds); one
 // character; bytes (TypeScript `Uint8Array`, Python `bytes`, `bytearray` or a `memoryview` not released); a function; an
 // array (Python a `list` or a `tuple`); an iterable; an iterator's step result; an object of named fields; a map (Python
-// a `dict`); a `[key, value]` pair; an options object. The core's types: a canonical value; a rational value; a map
-// shape; a preview; a hash algorithm's name; a domain tag; a hash state (Go `hash.Hash`); an incremental hash the SDK
-// started; a tagged hash; a built-value step; a result of the type a caller's function must give. Signing: a signature
+// a `dict`); a `[key, value]` pair; an options object; an optional value (Java `Optional` and `OptionalLong`). The
+// core's types: a canonical value; a rational value; a map shape; a preview; a hash algorithm's name; a domain tag; a
+// hash state (Go `hash.Hash`); an incremental hash the SDK started; a tagged hash; a built-value step; a result of the
+// type a caller's function must give; the native backends the SDK loaded (Java `Backends`). Signing: a signature
 // scheme's name; a signing scheme's name; a VRF suite's name; a signing key; a BLS12-381-PoP signing key; a verifying
 // key; a signature; a VRF proof; an extended key; a child index; a secret (bytes, or a secret the SDK made); a source of
-// randomness and the randomness it gives; no randomness (a deterministic scheme); a mnemonic; a word list; a 32-byte
-// message; a sum KES construction, a product KES construction, a Cardano sum KES construction, a KES key of its
-// construction; a sigma proposition; a Groth16 verifying key; a BN254 scalar field element; a pair of curve points'
-// bytes. Proofs: a Merkle tree's hashing; a Merkle head; an inclusion proof; a consistency proof; a proof of the
-// hashing's algorithm; a Poseidon Merkle proof; a `[position, leaf]` pair; a trie's key mode; a trie's hashing; a trie
-// key segment; a trie proof; a verified trie proof; a trie record; a trie entry; a `[key, value]` trie pair; a `[key,
-// valueHash]` pair; a state key; a state namespace; a version key; a versioned trie; a versioned head; a versioned-trie
-// proof; a `[version, root]` pair; a `[stateKey, value]` pair; a verified state; a snapshot chunk; a snapshot reader; a
-// snapshot; a delta; a replica. JLVM: a program; a program or a compiled program; host bindings; a published gas
-// schedule.
+// randomness and the randomness it gives; no randomness (a deterministic scheme); a mnemonic; a word list; a word list's
+// language (Java `Bip39.Language`); a 32-byte message; a sum KES construction, a product KES construction, a Cardano sum
+// KES construction, any of the three (Java `Kes.Construction`), a KES key of its construction; a sigma proposition; a
+// Groth16 verifying key; a BN254 scalar field element; a pair of curve points' bytes. Proofs: a Merkle tree's hashing; a
+// Merkle head; an inclusion proof; a consistency proof; a proof of the hashing's algorithm; a Poseidon Merkle proof; a
+// `[position, leaf]` pair; a trie's key mode; a trie's hashing; a trie key segment; a trie proof; a verified trie proof;
+// a trie record; a trie entry; a `[key, value]` trie pair; a `[key, valueHash]` pair; a state key; a state namespace; a
+// version key; a versioned trie; a versioned head; a versioned-trie proof; a `[version, root]` pair; a `[stateKey,
+// value]` pair; a verified state; a snapshot chunk; a snapshot reader; a snapshot; a delta; a replica. JLVM: a program;
+// a program or a compiled program; a compiled program; host bindings; a published gas schedule.
 type HostType string
 
 // HostTypeBoolean is the text "boolean".
@@ -2272,6 +2273,9 @@ const HostTypeMapEntry HostType = "mapEntry"
 // HostTypeOptions is the text "options".
 const HostTypeOptions HostType = "options"
 
+// HostTypeOptional is the text "optional".
+const HostTypeOptional HostType = "optional"
+
 // HostTypeValue is the text "value".
 const HostTypeValue HostType = "value"
 
@@ -2304,6 +2308,9 @@ const HostTypeBuildStep HostType = "buildStep"
 
 // HostTypeCallerResult is the text "callerResult".
 const HostTypeCallerResult HostType = "callerResult"
+
+// HostTypeBackends is the text "backends".
+const HostTypeBackends HostType = "backends"
 
 // HostTypeSignatureScheme is the text "signatureScheme".
 const HostTypeSignatureScheme HostType = "signatureScheme"
@@ -2350,6 +2357,9 @@ const HostTypeMnemonic HostType = "mnemonic"
 // HostTypeWordList is the text "wordList".
 const HostTypeWordList HostType = "wordList"
 
+// HostTypeWordListLanguage is the text "wordListLanguage".
+const HostTypeWordListLanguage HostType = "wordListLanguage"
+
 // HostTypeMessage32 is the text "message32".
 const HostTypeMessage32 HostType = "message32"
 
@@ -2361,6 +2371,9 @@ const HostTypeKesProduct HostType = "kesProduct"
 
 // HostTypeCardanoSumKes is the text "cardanoSumKes".
 const HostTypeCardanoSumKes HostType = "cardanoSumKes"
+
+// HostTypeKesConstruction is the text "kesConstruction".
+const HostTypeKesConstruction HostType = "kesConstruction"
 
 // HostTypeKesKey is the text "kesKey".
 const HostTypeKesKey HostType = "kesKey"
@@ -2473,6 +2486,9 @@ const HostTypeProgram HostType = "program"
 // HostTypeProgramOrCompiled is the text "programOrCompiled".
 const HostTypeProgramOrCompiled HostType = "programOrCompiled"
 
+// HostTypeCompiledProgram is the text "compiledProgram".
+const HostTypeCompiledProgram HostType = "compiledProgram"
+
 // HostTypeBindings is the text "bindings".
 const HostTypeBindings HostType = "bindings"
 
@@ -2482,7 +2498,7 @@ const HostTypeGasSchedule HostType = "gasSchedule"
 // Valid reports whether x is a member of HostType.
 func (x HostType) Valid() bool {
 	switch x {
-	case HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeBindings, HostTypeGasSchedule:
+	case HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeOptional, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeBackends, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeWordListLanguage, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesConstruction, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeCompiledProgram, HostTypeBindings, HostTypeGasSchedule:
 		return true
 	}
 	return false
@@ -2490,7 +2506,7 @@ func (x HostType) Valid() bool {
 
 // AllHostType is every member of HostType, in schema order: a fresh slice.
 func AllHostType() []HostType {
-	return []HostType{HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeBindings, HostTypeGasSchedule}
+	return []HostType{HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeOptional, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeBackends, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeWordListLanguage, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesConstruction, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeCompiledProgram, HostTypeBindings, HostTypeGasSchedule}
 }
 
 // EncodeHostType is the canonical value of x; a value that is not a member is a TypeMismatch.
