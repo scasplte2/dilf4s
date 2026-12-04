@@ -65,8 +65,9 @@ fn scheme<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<SchemeId, Fail<'py>
     SchemeId::from_name(&name(obj, HostType::SignatureScheme, place)?).ok_or_else(refused)
 }
 
-/// Bytes-level verification: the key is decoded first, then the signature, then the message. Malformed input is a
-/// `CryptoError`; a well-formed signature that does not verify is `False`.
+/// Bytes-level verification: the key's, the message's and the signature's widths, then the key, then the signature
+/// (`signing.md` section 1). Malformed input is a `CryptoError`; a well-formed signature that does not verify is
+/// `False`.
 #[pyfunction]
 fn signing_verify(
     scheme_name: &Bound<'_, PyAny>,
@@ -77,6 +78,9 @@ fn signing_verify(
     let py = key.py();
     call(py, || {
         let id = scheme(scheme_name, at(0))?;
+        // every argument's type, then every width, before a buffer is copied: a malformed call copies nothing
+        let lengths = (bytes_len(key, at(1))?, bytes_len(message, at(2))?, bytes_len(signature, at(3))?);
+        id.measure(lengths.0, lengths.1, lengths.2).map_err(crypto(py))?;
         // one buffer passed as more than one argument is copied once
         let mut reads = Reads::default();
         let (k, m, s) = (reads.read(key, at(1))?, reads.read(message, at(2))?, reads.read(signature, at(3))?);
@@ -551,17 +555,18 @@ impl PySigningKey {
     fn bls_derive_child(&self, index: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = index.py();
         call(py, || {
-            // an int that is no 32-bit index is the scheme's typed refusal, as every SDK gives it
+            // the receiver, then the index's type, then its range, as TypeScript checks them
+            let Secret::Bls(k) = &self.0 else {
+                return Err(receiver(HostType::BlsSigningKey));
+            };
             if !is_int(index) {
                 return Err(at(0).refused(HostType::Integer));
             }
+            // an int that is no 32-bit index is the scheme's typed refusal, as every SDK gives it
             let i = index
                 .extract::<u32>()
                 .map_err(|_| crypto(py)(CryptoError::InvalidKey { reason: CryptoKeyReason::Eip2333Index }))?;
-            match &self.0 {
-                Secret::Bls(k) => Ok(py_signing_key(py, Secret::Bls(bls::derive_child_sk(k, i).map_err(crypto(py))?))?),
-                _ => Err(receiver(HostType::BlsSigningKey)),
-            }
+            Ok(py_signing_key(py, Secret::Bls(bls::derive_child_sk(k, i).map_err(crypto(py))?))?)
         })
     }
 

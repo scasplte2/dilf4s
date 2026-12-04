@@ -35,6 +35,14 @@ the first rule the key breaks (`reason`: `ScalarRange`, `NotCompressed`, `NotAPo
 the scheme). The length is checked first, then each scheme's rules in the order below. The `keyDecoding` and
 `verification` vectors record each refusal whole, and every implementation must give it exactly.
 
+**Verification over raw encodings** (`verify_bytes`, `verifyBytes`, the JLVM's signature operations) takes a verifying
+key, a message and a signature, and refuses a call with several faults for the first in `conformance.md` §5's order:
+the key's, the message's and the signature's widths, in argument order, then the key's rules (its point), then the
+signature's. Only BIP-340 fixes a message's width (32 bytes, §1.4); the other schemes take a message of any length.
+So a key that is no point beside a signature of the wrong length is refused for the signature's width, and a key that
+is no point beside a signature breaking its scheme's rules for the key. A decoded key and signature then verify or not.
+The `verification` vectors pin this order for every scheme with rows that hold two faults.
+
 ### 1.1 Ed25519
 
 Signing follows RFC 8032 §5.1.6 (pure Ed25519, no context). The secret key is the 32-byte seed.

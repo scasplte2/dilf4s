@@ -1,10 +1,11 @@
 """`shared/vectors/signing_v1.json` through the Python API: every scheme signs and verifies byte for byte, every verdict
 and refusal, key decoding, BIP-39, SLIP-10, BIP-32, Icarus and path strictness."""
 
-from typing import Final, get_args
+from typing import Final, assert_never, get_args
 
 from dilf4s import Err, Ok
 from dilf4s.errors import (
+    canonical,
     crypto,
     crypto_encoding_reason,
     crypto_key_reason,
@@ -12,6 +13,7 @@ from dilf4s.errors import (
     derivation_reason,
     key,
     mnemonic_reason,
+    schema_reason,
     word_list_reason,
 )
 from dilf4s.signing import (
@@ -100,24 +102,64 @@ def test_every_committed_signature_verifies() -> None:
     assert count == 7 * 3 * 3 + 3
 
 
+def subject_part(s: crypto_subject.CryptoSubject) -> str | None:
+    """The verification part an encoding refusal's subject names; none for a subject verification never reads."""
+    match s:
+        case crypto_subject.VerifyingKey():
+            return "verifyingKey"
+        case crypto_subject.Bip340Message():
+            return "message"
+        case crypto_subject.Signature():
+            return "signature"
+        case (
+            crypto_subject.SigningKey()
+            | crypto_subject.Bip340AuxiliaryRandomness()
+            | crypto_subject.NonceRandomness()
+            | crypto_subject.RistrettoSeed()
+            | crypto_subject.BlsAggregate()
+            | crypto_subject.HashToCurveDst()
+            | crypto_subject.EcrecoverDigest()
+            | crypto_subject.EcrecoverSignature()
+        ):
+            return None
+        case _:
+            assert_never(s)
+
+
+def part(e: crypto.CryptoError | canonical.TypeMismatch) -> str | None:
+    """The part a verification refusal names, by its typed subject (an `InvalidKey` is always the key's); none for a
+    refusal of no part, a `TypeMismatch` among them, as a row's inputs are bytes."""
+    match e:
+        case crypto.InvalidKey():
+            return "verifyingKey"
+        case crypto.InvalidEncoding():
+            return subject_part(e.subject)
+        case crypto.BackendFailure() | canonical.TypeMismatch():
+            return None
+        case _:
+            assert_never(e)
+
+
 def verdict(c: Json) -> Json:
-    """A verification row's result: the key is decoded first, then the signature."""
+    """A verification row's result: with several faults, the first in conformance.md section 5's order. A malformed
+    key that verifies, or a refusal that names no part, fails the test at once: no row records either."""
+    what = f"{c['scheme']} {c['name']}"
     k, m, s = (bytes.fromhex(c[f]) for f in ("verifyingKey", "message", "signature"))
-    key_alone = decode_verifying_key(c["scheme"], k)
     match verify(c["scheme"], k, m, s):
-        case Ok(True):
-            return "valid"
-        case Ok(False):
-            return "invalid"
+        case Ok(verified):
+            decoded = decode_verifying_key(c["scheme"], k)
+            assert isinstance(decoded, Ok), f"{what}: a key refused as {decoded} verified as {verified}"
+            return "valid" if verified else "invalid"
         case Err(e):
-            part = "verifyingKey" if isinstance(key_alone, Err) else "signature"
-            return {"part": part, "error": as_row(e)}
+            refused = part(e)
+            assert refused is not None, f"{what}: {e} names no part"
+            return {"part": refused, "error": as_row(e)}
 
 
 def test_verification_verdicts() -> None:
     rows = VECTORS["verification"]
     failures(rows, lambda c: differs(f"{c['scheme']} {c['name']}", "verdict", c["result"], verdict(c)))
-    assert len(rows) == 678, f"{len(rows)} verification cases"
+    assert len(rows) == 708, f"{len(rows)} verification cases"
 
 
 def test_verifying_key_decoding() -> None:
@@ -319,6 +361,7 @@ def test_correctly_typed_arguments_that_break_a_rule_are_typed_refusals() -> Non
     tagged = ok(SigningKey.from_seed("secp256k1-tagged-Schnorr", seed), "tagged")
     ristretto = ok(SigningKey.from_seed("ristretto255-Schnorr", seed), "ristretto")
     bls_key = ok(SigningKey.from_seed("BLS12-381-PoP", seed), "bls")
+    key_of_ed25519 = ok(SigningKey.from_seed("Ed25519", seed), "ed25519")
     assert err(tagged.sign(b"m", bytes(31)), "31 bytes of auxiliary randomness") == crypto.InvalidEncoding(
         crypto_subject.Bip340AuxiliaryRandomness(), crypto_encoding_reason.Width(32, 31)
     )
@@ -329,6 +372,10 @@ def test_correctly_typed_arguments_that_break_a_rule_are_typed_refusals() -> Non
         crypto_key_reason.Eip2333Index()
     )
     assert err(bls_key.bls_derive_child(-1), "a negative index") == crypto.InvalidKey(crypto_key_reason.Eip2333Index())
+    # the receiver comes before the index: another scheme's key has no child, whatever the index
+    not_bls = mismatch(schema_reason.ReceiverType(expected="blsSigningKey"))
+    assert key_of_ed25519.bls_derive_child(-1) == not_bls, "an Ed25519 key with an index out of range"
+    assert key_of_ed25519.bls_derive_child(untyped("0")) == not_bls, "an Ed25519 key with an index of no integer"
     no_separator = key.InvalidWordList(word_list_reason.Separator(), None)
     english = [f"w{i}" for i in range(2048)]
     assert err(WordList.of(english, "ab"), "two code points") == no_separator
@@ -411,6 +458,9 @@ def test_a_signature_checks_its_widths_in_argument_order() -> None:
     assert err(k.sign(bytes(32), bytearray(31)), "then the randomness") == crypto.InvalidEncoding(
         crypto_subject.Bip340AuxiliaryRandomness(), crypto_encoding_reason.Width(32, 31)
     )
+    assert err(
+        k.sign(bytes(32), memoryview(bytes(33))), "a long view of randomness, by its width"
+    ) == crypto.InvalidEncoding(crypto_subject.Bip340AuxiliaryRandomness(), crypto_encoding_reason.Width(32, 33))
 
 
 def test_a_separator_is_read_by_its_own_code_points() -> None:

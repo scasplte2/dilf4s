@@ -28,6 +28,7 @@ import { literalTaggedHash, TAGS } from "./internal/tags.js";
 import {
   checkedPublicKey,
   checkedVerify,
+  encodingsOf,
   seedIsKey,
   signatureOf,
   signingKeyOf,
@@ -37,6 +38,7 @@ import {
   verifyingKeyOf,
   type CryptoRefusal,
   type MessageReader,
+  type RawMessages,
   type SchemeCodec,
   type SeedDerivation,
   type Verifier,
@@ -88,6 +90,15 @@ const message32s: SignedMessages = Object.freeze({
   read: (m: unknown) => message32Of(m),
   is: (m: unknown) => message32Of(m) !== undefined,
   refusal: NOT_A_MESSAGE32,
+});
+
+/**
+ * A raw BIP-340 message for `verifyBytes`: bytes, as any scheme's raw message is read, then exactly 32 of them, measured
+ * between the key's width and the signature's (`conformance.md` section 5).
+ */
+const rawMessage32s: RawMessages = Object.freeze({
+  ...verifiedMessage,
+  encoding: Object.freeze({ subject: Object.freeze({ kind: "Bip340Message" } as const), width: 32 }),
 });
 
 /**
@@ -225,7 +236,7 @@ export const bip340: Bip340Scheme = Object.freeze({
   sign: (key: SigningKey<"BIP-340">, message: Message32, aux: Uint8Array) => signWith("BIP-340", key, message, message32s, own, aux, auxOf),
   signRandom: (key: SigningKey<"BIP-340">, message: Message32) => signWith("BIP-340", key, message, message32s, own, undefined, freshAux),
   verify: checkedVerify("BIP-340", message32s, verifyRaw),
-  verifyBytes: verifyBytesWith(bip340Codec, message32s, verifyRaw),
+  verifyBytes: verifyBytesWith(bip340Codec, encodingsOf("BIP-340", 32, 64), rawMessage32s, verifyRaw),
 });
 
 /** The dilf4s scheme signs `taggedHash_SHA256("dilf4s/sig/bip340/v1", message)` with BIP-340. */
@@ -252,5 +263,5 @@ export const taggedSchnorr: TaggedSchnorrScheme = Object.freeze({
   signRandom: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array) =>
     signWith("secp256k1-tagged-Schnorr", key, message, signedMessages, digestOf, undefined, freshAux),
   verify: checkedVerify("secp256k1-tagged-Schnorr", verifiedMessage, taggedVerify),
-  verifyBytes: verifyBytesWith(taggedCodec, verifiedMessage, taggedVerify),
+  verifyBytes: verifyBytesWith(taggedCodec, encodingsOf("secp256k1-tagged-Schnorr", 32, 64), verifiedMessage, taggedVerify),
 });

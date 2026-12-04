@@ -26,6 +26,7 @@ import {
   checkedPublicKey,
   checkedSign,
   checkedVerify,
+  encodingsOf,
   signatureOf,
   signingKeyOf,
   sized,
@@ -220,7 +221,7 @@ export const blsPop: BlsScheme = Object.freeze({
   ...codec,
   sign: checkedSign(NAME, (sk, message) => signRaw(sk, message, SIGNATURE_DST_BYTES)),
   verify: checkedVerify(NAME, verifiedMessage, verifyRaw),
-  verifyBytes: verifyBytesWith(codec, verifiedMessage, verifyRaw),
+  verifyBytes: verifyBytesWith(codec, encodingsOf(NAME, 48, 96), verifiedMessage, verifyRaw),
   aggregate: (signatures: readonly Signature<typeof NAME>[]) => {
     const given = readArray(signatures, "array", 0, (s, i) => {
       const b = signatureBytes(s, NAME, 0);

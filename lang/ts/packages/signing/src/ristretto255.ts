@@ -17,6 +17,7 @@ import { L, scalarBytes } from "./internal/edwards.js";
 import {
   checkedPublicKey,
   checkedVerify,
+  encodingsOf,
   signatureOf,
   signingKeyOf,
   sized,
@@ -162,7 +163,7 @@ export const ristretto255Schnorr: Ristretto255Scheme = Object.freeze({
   sign: (key: SigningKey<typeof NAME>, message: Uint8Array, randomness: Uint8Array) => signChecked(key, message, randomness, randomnessOf),
   signRandom: (key: SigningKey<typeof NAME>, message: Uint8Array) => signChecked(key, message, undefined, freshRandomness),
   verify: checkedVerify(NAME, verifiedMessage, verify),
-  verifyBytes: verifyBytesWith(codec, verifiedMessage, verify),
+  verifyBytes: verifyBytesWith(codec, encodingsOf(NAME, 32, 64), verifiedMessage, verify),
   /** `SHA-512(seed) mod L`, rejecting the (negligible) zero scalar. */
   fromSeed: (seed: Uint8Array) => {
     const s = sized({ kind: "RistrettoSeed" }, 32, seed);

@@ -158,29 +158,30 @@ pub type TrieEntry<'v> = (&'v [u8], &'v Value);
 
 /// The cryptography behind the JLVM's cryptographic operations. Each method receives arguments the JLVM has already
 /// checked as documented, and returns `Err` for malformed input, `Ok(false)` (or `Ok(None)`) for a well-formed input that
-/// does not verify.
+/// does not verify. A signature verification refuses several faults in `signing.md` section 1's order: the key's, the
+/// message's and the signature's widths, then the key's point, then the signature's rules.
 pub trait CryptoBackend {
-    /// Ed25519 under ZIP-215: decode the 32-byte key, then the 64-byte signature, then verify.
+    /// Ed25519 under ZIP-215: a 32-byte key and a 64-byte signature, decoded and verified.
     fn ed25519_verify(&self, key: &[u8], message: &[u8], signature: &[u8])
     -> core::result::Result<bool, CryptoFailure>;
-    /// Ed25519 under strict rules (canonical `A` and `R`, neither of small order): decode the key under ZIP-215, then
-    /// the signature, then verify.
+    /// Ed25519 under strict rules (canonical `A` and `R`, neither of small order): the key decoded under ZIP-215, the
+    /// signature under those rules, then verified.
     fn ed25519_verify_strict(
         &self,
         key: &[u8],
         message: &[u8],
         signature: &[u8],
     ) -> core::result::Result<bool, CryptoFailure>;
-    /// ECDSA over secp256k1 (SHA-256 of the message, compact low-S): decode the key, then the signature, then verify.
+    /// ECDSA over secp256k1 (SHA-256 of the message, compact low-S): the key and signature decoded, then verified.
     fn secp256k1_verify(
         &self,
         key: &[u8],
         message: &[u8],
         signature: &[u8],
     ) -> core::result::Result<bool, CryptoFailure>;
-    /// BLS12-381 minimal-pubkey-size: decode the key, then the signature, then verify.
+    /// BLS12-381 minimal-pubkey-size: the key and signature decoded, then verified.
     fn bls_verify(&self, key: &[u8], message: &[u8], signature: &[u8]) -> core::result::Result<bool, CryptoFailure>;
-    /// BIP-340: decode the key, check the message is 32 bytes, decode the signature, then verify.
+    /// BIP-340: the message is 32 bytes; the key and signature decoded, then verified.
     fn bip340_verify(&self, key: &[u8], message: &[u8], signature: &[u8]) -> core::result::Result<bool, CryptoFailure>;
     /// Fast aggregate BLS verification: decode every key in order, then the signature, then verify.
     fn bls_aggregate_verify(

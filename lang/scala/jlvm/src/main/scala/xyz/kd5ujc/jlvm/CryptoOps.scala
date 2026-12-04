@@ -65,23 +65,13 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
     }
 
   /** `[key, message, signature]`, all bytes. */
+  /** `[key, message, signature]` over raw encodings, refused in `conformance.md` section 5's order (`SchemeCodec.verifyBytes`). */
   private def signature[S](op: Op, args: Vector[CanonicalValue])(codec: SchemeCodec[S], verifier: Verifier[S]): Result =
-    triple(op, args).flatMap {
-      case (k, m, s) =>
-        (codec.verifyingKey(k), codec.signature(s)).tupled.leftMap(crypto(op)).map {
-          case (key, sig) =>
-            Values.bool(verifier.verify(key, m, sig))
-        }
-    }
+    triple(op, args).flatMap { case (k, m, s) => SchemeCodec.verifyAnyBytes(codec, verifier)(k, m, s).bimap(crypto(op), Values.bool) }
 
-  /** Standard BIP-340: the message is exactly 32 bytes. */
+  /** Standard BIP-340: the message is exactly 32 bytes, measured between the key's width and the signature's. */
   private def bip340(op: Op, args: Vector[CanonicalValue]): Result =
-    triple(op, args).flatMap {
-      case (k, m, s) =>
-        (secp.bip340Codec.verifyingKey(k), Message32.from(m), secp.bip340Codec.signature(s)).tupled
-          .leftMap(crypto(op))
-          .map { case (key, msg, sig) => Values.bool(secp.bip340Verify(key, msg, sig)) }
-    }
+    triple(op, args).flatMap { case (k, m, s) => secp.bip340VerifyBytes(k, m, s).bimap(crypto(op), Values.bool) }
 
   /**
    * `[digest32, signature65]`: the signer's 20-byte Ethereum address. A signature that recovers no key is an error, not a

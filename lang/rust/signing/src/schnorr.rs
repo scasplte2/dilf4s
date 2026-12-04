@@ -204,12 +204,10 @@ pub fn tagged_digest(message: &[u8]) -> [u8; 32] {
 pub mod bip340 {
     schnorr_scheme!("BIP-340", Bip340, [u8; 32], crate::schnorr::exact_message);
 
-    /// Verification over raw encodings: the key, then the signature, then the 32-byte message are decoded.
+    /// Verification over raw encodings: the key's, the 32-byte message's and the signature's widths, then the key,
+    /// then the signature ([`crate::scheme::Scheme::verify_bytes`]).
     pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-        let key = VerifyingKey::from_bytes(key)?;
-        let signature = Signature::from_bytes(signature)?;
-        let message: [u8; 32] = exact(CryptoSubject::Bip340Message, message)?;
-        Ok(verify(&key, &message, &signature))
+        <crate::scheme::Bip340 as crate::scheme::Scheme>::verify_bytes(key, message, signature)
     }
 }
 
@@ -217,11 +215,10 @@ pub mod bip340 {
 pub mod tagged {
     schnorr_scheme!("secp256k1-tagged-Schnorr", Secp256k1TaggedSchnorr, [u8], crate::schnorr::tagged_digest);
 
-    /// Verification over raw encodings: the key is decoded first, then the signature.
+    /// Verification over raw encodings: the key's and the signature's widths, then the key, then the signature
+    /// ([`crate::scheme::Scheme::verify_bytes`]).
     pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-        let key = VerifyingKey::from_bytes(key)?;
-        let signature = Signature::from_bytes(signature)?;
-        Ok(verify(&key, message, &signature))
+        <crate::scheme::TaggedSchnorr as crate::scheme::Scheme>::verify_bytes(key, message, signature)
     }
 }
 

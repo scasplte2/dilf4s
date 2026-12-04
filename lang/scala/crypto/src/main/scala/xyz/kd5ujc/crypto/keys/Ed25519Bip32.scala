@@ -38,6 +38,8 @@ object Ed25519Bip32 {
           Either
             .cond(validKL(b.take(32)), new SigningKey[Ed25519Bip32](b), CryptoError.InvalidKey(KeyReason.Ed25519Bip32Scalar))
         )
+    def verifyingKeyWidth(bytes: ByteVector): Either[CryptoError, Unit] = Ed25519.codec.verifyingKeyWidth(bytes)
+    def signatureWidth(bytes:    ByteVector): Either[CryptoError, Unit] = Ed25519.codec.signatureWidth(bytes)
     def verifyingKey(bytes: ByteVector): Either[CryptoError, VerifyingKey[Ed25519Bip32]] =
       Ed25519.codec.verifyingKey(bytes).map(k => VerifyingKey[Ed25519Bip32](k.bytes))
     def signature(bytes: ByteVector): Either[CryptoError, Signature[Ed25519Bip32]] =

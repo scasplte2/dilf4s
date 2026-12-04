@@ -51,10 +51,12 @@ path-indices = { "indices": [* uint] }
 ; PopProve of each seed's BLS key (DST BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_).
 bls-pop-vector = { "signingKey": hex, "verifyingKey": hex, "proof": hex }
 
-; A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
-; recorded as the part refused and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid").
-; "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
-; verification and "Ed25519-libsodium" under libsodium's rule.
+; A verdict to reproduce. A call with several faults is refused for the first in conformance.md section 5's order:
+; the key's, the message's (BIP-340's 32 bytes; the other schemes take any) and the signature's widths, in argument
+; order, then the key's rules (its point), then the signature's (signing.md section 1). A refusal is recorded as the
+; part it names and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid"). Rows with two faults
+; pin the order for every scheme. "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215,
+; "Ed25519-strict" under strict verification and "Ed25519-libsodium" under libsodium's rule.
 verification-case = {
   "scheme": text,
   "name": text,
@@ -68,7 +70,8 @@ verification-result = "valid" / "invalid" / verification-refusal
 
 verification-refusal = { "part": verification-part, "error": errors.crypto-error }
 
-verification-part = "verifyingKey" / "signature"
+; The part a refusal names: an InvalidKey is the key's, an InvalidEncoding its subject's.
+verification-part = "verifyingKey" / "message" / "signature"
 
 ; A key-derivation call the reference refuses, with its whole KeyError (signing.md sections 2 and 3). "check" names it:
 ; "bip39-entropy" (BIP-39 entropy to a mnemonic: "entropy"), "bip39-phrase" (a phrase to its entropy, English list:

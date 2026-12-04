@@ -161,10 +161,10 @@ async fn ed25519() {
         .filter(|s| VectorScheme::from_name(&s.scheme).is_ed25519())
         .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
         .collect();
-    assert_eq!(rows, 627, "ed25519: verification rows under the three rules");
+    assert_eq!(rows, 633, "ed25519: verification rows under the three rules");
     assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
     let cases = vectors::signatures(|s: &str| VectorScheme::from_name(s).is_ed25519()).unwrap();
-    assert_eq!(cases.len(), 636, "ed25519: every verification row and committed signature is a case");
+    assert_eq!(cases.len(), 642, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
@@ -179,10 +179,10 @@ async fn ristretto255() {
         .filter(|s| ristretto(&s.scheme))
         .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
         .collect();
-    assert_eq!(rows, 8, "ristretto255: verification rows, the hedged and legacy nonces among them");
+    assert_eq!(rows, 11, "ristretto255: verification rows, the hedged and legacy nonces among them");
     assert_eq!(committed, [3, 3, 3], "ristretto255: committed signatures per key");
     let cases = vectors::signatures(ristretto).unwrap();
-    assert_eq!(cases.len(), 17, "ristretto255: every verification row and committed signature is a case");
+    assert_eq!(cases.len(), 20, "ristretto255: every verification row and committed signature is a case");
     check("ristretto255", cases, &[SyscallCode::ED_ADD]).await;
 }
 

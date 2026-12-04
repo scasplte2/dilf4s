@@ -152,9 +152,12 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
     const fakes: unknown[] = [null, new Uint8Array(32), { bytes: new Uint8Array(32) }, Object.create(Message32.prototype), Reflect.construct(Message32, [Symbol("token"), new Uint8Array(32)])];
     for (const f of fakes) {
       expect(bip340.verify(kp.verifying, bad(f), sig), label(f)).toStrictEqual(mismatch("message32", 1));
-      expect(bip340.verifyBytes(kp.verifying.bytes, bad(f), sig.bytes), label(f)).toStrictEqual(mismatch("message32", 1));
       expect(bip340.sign(kp.signing, bad(f), aux), label(f)).toStrictEqual(mismatch("message32", 1));
       expect(bip340.signRandom(kp.signing, bad(f)), label(f)).toStrictEqual(mismatch("message32", 1));
+    }
+    // raw verification reads the message as raw bytes, as every scheme's does: a Message32 is not bytes
+    for (const f of [null, { bytes: new Uint8Array(32) }, m, Object.create(Message32.prototype)]) {
+      expect(bip340.verifyBytes(kp.verifying.bytes, bad(f), sig.bytes), label(f)).toStrictEqual(notBytes(1));
     }
     for (const x of notBytesCases()) expect(Message32.of(bad(x)), label(x)).toStrictEqual(notBytes(0));
     // the auxiliary randomness is argument 2; the key, argument 0
@@ -310,7 +313,7 @@ describe("keys, signatures and secrets are this package's, of the scheme at hand
     }
     const sigFake = Reflect.construct(Signature, [Symbol("token"), "Ed25519", sig.bytes]) as unknown;
     expect(ed25519.verify(ed.verifying, empty, bad(sigFake))).toStrictEqual(mismatch("signature", 2));
-    // verifyBytes decodes the key (argument 0), then the signature (argument 2)
+    // verifyBytes checks each argument's host type in order: the key (argument 0), then the signature (argument 2)
     expect(ed25519.verifyBytes(bad(null), empty, sig.bytes)).toStrictEqual(notBytes(0));
     expect(ed25519.verifyBytes(ed.verifying.bytes, empty, bad(null))).toStrictEqual(notBytes(2));
     expect(ed25519.signingKey(bad(null))).toStrictEqual(notBytes(0));
