@@ -52,6 +52,9 @@ const CardanoKesMaxDepth = 7
 // JlvmMaxCanonicalWeight is `jlvm-max-canonical-weight` (shared/schemas/limits.cddl).
 const JlvmMaxCanonicalWeight = 16777216
 
+// JlvmMaxDedupElements is `jlvm-max-dedup-elements` (shared/schemas/limits.cddl).
+const JlvmMaxDedupElements = 4194304
+
 // JlvmMaxExponent is `jlvm-max-exponent` (shared/schemas/limits.cddl).
 const JlvmMaxExponent = 999
 

@@ -94,9 +94,15 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
     case FieldType.SizedBytes(lo, hi) if lo == hi => Rs(s"[u8; $lo]", s"c::FixedBytes<$lo>", s"c::FixedBytes::<$lo>").asRight
     case FieldType.SizedBytes(lo, hi)             => Rs("Vec<u8>", "c::SizedBytes", s"c::SizedBytes { lo: $lo, hi: ${bound(hi)} }").asRight
     case FieldType.SizedText(lo, hi)              => Rs("String", "c::SizedText", s"c::SizedText { lo: $lo, hi: ${bound(hi)} }").asRight
-    case FieldType.Matching(p)                    => Rs("String", "c::Matching", s"c::Matching(c::TextPattern::${patternName(p)})").asRight
-    case FieldType.LitInt(v)                      => Rs("()", "c::LiteralInt", s"c::LiteralInt($v)", Storage.Literal).asRight
-    case FieldType.LitText(v)                     => Rs("()", "c::LiteralText", s"c::LiteralText(${string(v)})", Storage.Literal).asRight
+    case FieldType.Matching(p, None)              => Rs("String", "c::Matching", s"c::Matching(c::TextPattern::${patternName(p)})").asRight
+    case FieldType.Matching(p, Some((lo, hi))) =>
+      Rs(
+        "String",
+        "c::SizedMatching",
+        s"c::SizedMatching { pattern: c::TextPattern::${patternName(p)}, lo: $lo, hi: ${bound(hi)} }"
+      ).asRight
+    case FieldType.LitInt(v)  => Rs("()", "c::LiteralInt", s"c::LiteralInt($v)", Storage.Literal).asRight
+    case FieldType.LitText(v) => Rs("()", "c::LiteralText", s"c::LiteralText(${string(v)})", Storage.Literal).asRight
     // an error's field: the core's Preview, decoded only as `Preview::of` could have built it
     case FieldType.Preview => Rs("c::Preview", "c::Previewed", "c::Previewed").asRight
     case FieldType.Ref(q) =>
@@ -295,21 +301,40 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
       def keys(s: Set[String]) = s"&[${s.toList.sorted.map(string).mkString(", ")}]"
       val records = alts.map(a => s"(${keys(a.required)}, ${keys(a.allowed)})").mkString(", ")
       // the selector gives only indices of the alternatives it is given, records first: the last one is the default
-      val dec = arms(
-        recordVariants.map { case (v, t) => s"<$t as c::Model>::from_value(value).map(Self::$v)" } ++
+      val decodes = recordVariants.map { case (v, t) => s"<$t as c::Model>::from_value(value).map(Self::$v)" } ++
         textVariants.map { case (v, _) => s"Ok(Self::$v)" } ++ choiceTexts.map { case (v, c, _) => s"Ok(Self::$v($c))" }
-      )
+      val select =
+        s"c::select_alternative(value, &[$records], &[${(texts ++ choiceTexts.map(_._3)).map(string).mkString(", ")}])?"
+      // a choice of one (the kinds of a family of one kind) is that one once selected: no one-armed match
+      val decodeBody = decodes match {
+        case Vector(only) => s"        $select;\n        $only"
+        case _            => s"        match $select {\n${arms(decodes)}\n        }"
+      }
       val values = textVariants.map { case (v, _) => s"Self::$v" } ++ choiceTexts.map { case (v, c, _) => s"Self::$v($c)" }
       // a choice lists its text alternatives, so a test can ask for something of each (a vector row per kind): all of
       // them (`ALL`) when they are all it has, or `TEXTS` beside its records
       val (listName, listDoc) =
         if (recordVariants.isEmpty) ("ALL", "Every alternative") else ("TEXTS", "Every text alternative (not the records)")
+      // a choice of texts alone (an error's kinds) also gives each text's position in `ALL`: a binding finds a kind's
+      // class by it (Python's `CLASSES`), never by the text
+      val index = Option
+        .when(recordVariants.isEmpty && choiceVariants.isEmpty)(
+          s"""
+             |
+             |    /// This alternative's position in [`Self::ALL`].
+             |    pub const fn index(self) -> usize {
+             |        match self {
+             |${textVariants.zipWithIndex.map { case ((v, _), i) => s"            Self::$v => $i," }.mkString("\n")}
+             |        }
+             |    }""".stripMargin
+        )
+        .getOrElse("")
       val all = Option
         .when(values.nonEmpty)(
           s"""
              |impl $n {
              |    /// $listDoc, in schema order.
-             |    pub const $listName: [Self; ${values.size}] = [${values.mkString(", ")}];
+             |    pub const $listName: [Self; ${values.size}] = [${values.mkString(", ")}];$index
              |}
              |""".stripMargin
         )
@@ -345,22 +370,24 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
          |    }
          |
          |    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-         |        match c::select_alternative(value, &[$records], &[${(texts ++ choiceTexts.map(_._3)).map(string).mkString(", ")}])? {
-         |$dec
-         |        }
+         |$decodeBody
          |    }
          |}
          |$all$display""".stripMargin
     }
   }
 
-  /** Whether a field type renders with `Display` (text, integers, a preview) rather than `Debug` (a kind, an array). */
+  /** Whether a field type renders with `Display` (text, integers, a preview, a choice of texts, a family) rather than `Debug` (an array, a record). */
   @scala.annotation.tailrec
   private def displayed(t: FieldType): Boolean = t match {
     case FieldType.Ref(q) =>
       models.get(q) match {
         case Some(ModelRule.Alias(target)) => displayed(target)
-        case _                             => false
+        // a choice of texts shows as its wire text, a family as its own Display: never a variant's name
+        case Some(ModelRule.NamedTexts(_))             => true
+        case Some(ModelRule.Union(alternatives, _, _)) => alternatives.isEmpty
+        case Some(ModelRule.ErrorFamily(_, _))         => true
+        case _                                         => false
       }
     case FieldType.Vec(_, _, _) => false
     case _                      => true
@@ -435,20 +462,35 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
             }
             s"            Self::${c.kind}$bind => c::record([\n${entries.map(e => s"                $e,").mkString("\n")}\n            ]),"
         }
-        val decodeArms = arms(withFields.map {
-          case (c, fs) =>
-            val keys = ("kind" +: fs.map(_.key)).map(string).mkString(", ")
-            if (fs.isEmpty) s"c::Fields::of(value, &[$keys]).map(|_| Self::${c.kind})"
-            else {
-              val reads = fs.zipWithIndex.map {
-                case (f, i) =>
-                  s"                let f$i = fields.${if (f.optional) "optional" else "required"}(${string(f.key)}, &${f.rs.codec})?;"
-              }
-              val build = fs.zipWithIndex.map { case (f, i) => s"${f.name}: f$i" }.mkString(", ")
-              s"{\n                let fields = c::Fields::of(value, &[$keys])?;\n${reads.mkString("\n")}\n                Ok(Self::${c.kind} { $build })\n            }"
+        // each kind's decoding, as its statements at `indent` and its result
+        def decoding(c: ErrorCase, fs: Vector[Field], indent: String): (Vector[String], String) = {
+          val keys = ("kind" +: fs.map(_.key)).map(string).mkString(", ")
+          if (fs.isEmpty) (Vector.empty, s"c::Fields::of(value, &[$keys]).map(|_| Self::${c.kind})")
+          else {
+            val reads = fs.zipWithIndex.map {
+              case (f, i) => s"${indent}let f$i = fields.${if (f.optional) "optional" else "required"}(${string(f.key)}, &${f.rs.codec})?;"
             }
-        })
+            val build = fs.zipWithIndex.map { case (f, i) => s"${f.name}: f$i" }.mkString(", ")
+            (s"${indent}let fields = c::Fields::of(value, &[$keys])?;" +: reads, s"Ok(Self::${c.kind} { $build })")
+          }
+        }
         val kindTexts = cases.map(c => string(c.kind)).mkString(", ")
+        val kindOf = s"c::kind_of(value, &[$kindTexts])?"
+        // a family of one kind is that kind once its kind is read: no one-armed match
+        val decodeBody = withFields match {
+          case Vector((c, fs)) =>
+            val (statements, result) = decoding(c, fs, "        ")
+            (s"        $kindOf;" +: statements :+ s"        $result").mkString("\n")
+          case _ =>
+            val bodies = withFields.map {
+              case (c, fs) =>
+                decoding(c, fs, "                ") match {
+                  case (Vector(), result)   => result
+                  case (statements, result) => s"{\n${statements.mkString("\n")}\n                $result\n            }"
+                }
+            }
+            s"        match $kindOf {\n${arms(bodies)}\n        }"
+        }
         s"""${doc(rule, s" An error family: its kinds are [`$k`].")}
            |#[derive(Clone, Debug, PartialEq, Eq)]
            |pub enum $n {
@@ -483,9 +525,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
            |    }
            |
            |    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-           |        match c::kind_of(value, &[$kindTexts])? {
-           |$decodeArms
-           |        }
+           |$decodeBody
            |    }
            |}
            |${froms.mkString}""".stripMargin
@@ -507,6 +547,13 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
          |impl $n {
          |    /// Every member, in schema order.
          |    pub const ALL: [Self; ${members.size}] = [${members.map(m => s"Self::${m.name}").mkString(", ")}];
+         |
+         |    /// This member's position in [`Self::ALL`]: a binding finds an error kind's class by it, never by its text.
+         |    pub const fn index(self) -> usize {
+         |        match self {
+         |${members.zipWithIndex.map { case (m, i) => s"            Self::${m.name} => $i," }.mkString("\n")}
+         |        }
+         |    }
          |
          |    /// The text this member is written as.
          |    pub const fn wire(self) -> &'static str {
@@ -725,7 +772,7 @@ object RustEmitter {
   /** Names the generated code refers to, which a generated type or constant must not shadow. */
   private val reserved = Set("Self", "Box", "BTreeMap", "String", "Vec", "Option", "Result", "Some", "None", "Ok", "Err")
 
-  private def snakeWords(s: String): List[String] =
+  private[modelsgen] def snakeWords(s: String): List[String] =
     s.replaceAll("([a-z0-9])([A-Z])", "$1_$2").split("[-_ .]+").toList.filter(_.nonEmpty).map(_.toLowerCase)
 
   /** A wire key as a Rust field name: `contentHash` is `content_hash`, `type` is `r#type`. */

@@ -6,7 +6,7 @@ import scala.annotation.tailrec
 import scala.collection.immutable.TreeMap
 
 import xyz.kd5ujc.accumulators.ProofInput
-import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.core.canonical.{CanonicalValue, MagnitudeBits}
 import xyz.kd5ujc.core.hash.{Fr, Poseidon, PoseidonError}
 import xyz.kd5ujc.models.poseidon.{PoseidonMerkleProof => Wire}
 
@@ -25,7 +25,7 @@ object PoseidonMerkleProof {
     Either.cond(
       siblings.size <= PoseidonMerkleTree.MaxDepth && position >= 0 && position < (BigInt(1) << siblings.size),
       new PoseidonMerkleProof(position, siblings),
-      PoseidonMerkleError.Position(position.bitLength, siblings.size)
+      PoseidonMerkleError.position(position, siblings.size.toLong)
     )
 
   /** A value outside `[0, r)` as `Encoding`, naming which element it is and retaining the field's refusal. */
@@ -76,7 +76,7 @@ final class PoseidonMerkleTree private (
   private def node(level: Int, idx: BigInt): Fr = nodes.lift(level).flatMap(_.get(idx)).getOrElse(zeroHashes(level))
 
   private def checkPosition(position: BigInt): Either[PoseidonMerkleError, BigInt] =
-    Either.cond(position >= 0 && position < capacity, position, PoseidonMerkleError.Position(position.bitLength, depth))
+    Either.cond(position >= 0 && position < capacity, position, PoseidonMerkleError.position(position, depth.toLong))
 
   def leafAt(position: BigInt): Either[PoseidonMerkleError, Fr] = checkPosition(position).map(leaves.getOrElse(_, Fr.Zero))
 
@@ -118,7 +118,7 @@ final class PoseidonMerkleTree private (
 
   def absenceProof(position: BigInt): Either[PoseidonMerkleError, PoseidonMerkleProof] =
     leafAt(position)
-      .flatMap(l => Either.cond(l == Fr.Zero, (), PoseidonMerkleError.OccupiedPosition(position.bitLength)))
+      .flatMap(l => Either.cond(l == Fr.Zero, (), PoseidonMerkleError.OccupiedPosition(MagnitudeBits.of(position).toLong)))
       .flatMap(_ => proof(position))
 }
 
@@ -142,7 +142,7 @@ object PoseidonMerkleTree {
         Vector.fill(depth + 1)(TreeMap.empty[BigInt, Fr](using positions)),
         TreeMap.empty(using positions)
       ),
-      PoseidonMerkleError.Depth(depth)
+      PoseidonMerkleError.depth(BigInt(depth))
     )
 
   /** Total: the proof's position fits its depth and every value is a field element, by construction. */
@@ -159,7 +159,7 @@ object PoseidonMerkleTree {
    */
   def verifyInclusion(leaf: Fr, proof: PoseidonMerkleProof, root: Fr, depth: Int): Either[PoseidonMerkleError, Boolean] =
     for {
-      _ <- Either.cond(depth >= 1 && depth <= MaxDepth, (), PoseidonMerkleError.Depth(depth.toLong))
+      _ <- Either.cond(depth >= 1 && depth <= MaxDepth, (), PoseidonMerkleError.depth(BigInt(depth)))
       _ <- Either.cond(proof.depth == depth, (), PoseidonMerkleError.DepthMismatch(depth.toLong, proof.depth.toLong))
     } yield computeRoot(leaf, proof) == root
 

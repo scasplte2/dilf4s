@@ -17,6 +17,8 @@ import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
 import xyz.kd5ujc.crypto.zk.Bn254
+import xyz.kd5ujc.models.codec_errors.ValueKind
+import xyz.kd5ujc.models.jlvm_vectors.{JlvmSweep, JlvmSweepEmpty, JlvmSweepRepeated}
 import xyz.kd5ujc.models.sigma_vectors.{SigmaKind, SigmaType}
 import xyz.kd5ujc.test.{absent, fixture, fixtureAt, unexpected}
 
@@ -50,37 +52,20 @@ object OpCoverageCases extends IOApp {
     data:     CanonicalValue,
     gasLimit: Option[Long] = scala.None,
     built:    Map[String, BuiltValues.Built] = Map.empty,
-    env:      Map[String, String] = Map.empty
+    env:      Map[String, String] = Map.empty,
+    sweep:    Option[JlvmSweep] = scala.None
   )
 
-  /** A sweep row, read back from the name [[probe]] gives it: an operation with no arguments, or with 1 to 3 of one kind. */
-  enum Sweep {
-    case NoArguments(op: Op)
-    case Repeated(op: Op, count: Int, kind: Sample)
-  }
-
-  /** The kind of value a sweep row repeats: one of each kind, and a rational. */
-  enum Sample(val wire: String) {
-    case Null extends Sample("null")
-    case Bool extends Sample("boolean")
-    case Integer extends Sample("integer")
-    case Rational extends Sample("rational")
-    case Text extends Sample("string")
-    case Bytes extends Sample("bytes")
-    case Arr extends Sample("array")
-    case Obj extends Sample("object")
-  }
-
-  object Sweep {
-    private val NoArgs = """dilf4s (\S+): no arguments""".r
-    private val Same = """dilf4s (\S+): ([1-3]) \u00d7 (\S+)""".r
-
-    /** The sweep a row's name says it is, or none: the parse of the names [[sweep]] writes, and only those. */
-    def parse(name: String): Option[Sweep] = name match {
-      case NoArgs(op)        => Op.fromWire(op).map(NoArguments(_))
-      case Same(op, n, kind) => (Op.fromWire(op), Sample.values.find(_.wire == kind)).mapN(Repeated(_, n.toInt, _))
-      case _                 => None
-    }
+  /** The kind of value a sweep row repeats, by the word its name spells and the value kind its row records. */
+  enum Sample(val word: String, val kind: ValueKind) {
+    case Null extends Sample("null", ValueKind.Null)
+    case Bool extends Sample("boolean", ValueKind.Bool)
+    case Integer extends Sample("integer", ValueKind.Int)
+    case Rational extends Sample("rational", ValueKind.Rational)
+    case Text extends Sample("string", ValueKind.Text)
+    case Bytes extends Sample("bytes", ValueKind.Bytes)
+    case Arr extends Sample("array", ValueKind.Array)
+    case Obj extends Sample("object", ValueKind.Map)
   }
 
   /** `{"<op>": [{"var": "a0"}, ...]}` over the arguments as data, so a null argument stays null. */
@@ -110,10 +95,11 @@ object OpCoverageCases extends IOApp {
     })
   )
 
+  /** Each operation over 0 to 3 arguments of each kind, each row recording the sweep it is (`jlvm-sweep`). */
   val sweep: List[Case] =
     Op.values.toList.flatMap { op =>
-      probe("no arguments", op) :: (1 to 3).toList.flatMap(n =>
-        samples.map { case (k, v) => probe(s"$n × ${k.wire}", op, List.fill(n)(v)*) }
+      probe("no arguments", op).copy(sweep = Some(JlvmSweepEmpty(0))) :: (1 to 3).toList.flatMap(n =>
+        samples.map { case (k, v) => probe(s"$n × ${k.word}", op, List.fill(n)(v)*).copy(sweep = Some(JlvmSweepRepeated(n, k.kind))) }
       )
     }
 
@@ -179,7 +165,7 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
-   * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v1.json`'s small-order
+   * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v2.json`'s small-order
    * rows: a key and an `R` with one, and `x = 0` with the sign bit set. Each verifies; the challenge hashes the
    * encodings as given. SP1's curve25519-dalek patch refuses a non-canonical `y` unless it is reduced first. Each is
    * also run under `ed25519_verify_strict`, which refuses non-canonical and small-order points: false.
@@ -378,9 +364,11 @@ object OpCoverageCases extends IOApp {
       pmt("depth -1", root, fe(l), path, int(-1)),
       pmt("depth 257", root, fe(l), path, int(PoseidonMerkleTree.MaxDepth + 1)),
       pmt("a 2^100 depth", root, fe(l), path, int(BigInt(1) << 100)),
+      pmt("a -2^100 depth", root, fe(l), path, int(-(BigInt(1) << 100))),
       pmt("depth 0, before a sibling that is not a field element", root, fe(l), Vector(text("x")), int(0)),
       pmt("a shorter path, before a sibling that is not a field element", root, fe(l), Vector(text("x")), int(2)),
       pmt("a sibling not below r", root, fe(l), Vector(notBelowR, path(1)), int(2)),
+      pmt("a sibling of 2^254", root, fe(l), Vector(CBytes(Bn254.be32(BigInt(1) << 254)), path(1)), int(2)),
       pmt("an index of 4 at depth 2, before a sibling not below r", root, fe(l), Vector(notBelowR, path(1)), int(2), int(4)),
       pmt(
         "an index of -1 at depth 2, before a sibling that is not a field element",
@@ -389,6 +377,14 @@ object OpCoverageCases extends IOApp {
         Vector(text("x"), path(1)),
         int(2),
         int(-1)
+      ),
+      pmt(
+        "an index of -4 at depth 2, before a sibling that is not a field element",
+        root,
+        fe(l),
+        Vector(text("x"), path(1)),
+        int(2),
+        int(-4)
       ),
       pmt("a depth that is not an integer", root, fe(l), path, text("2"))
     )
@@ -483,7 +479,7 @@ object OpCoverageCases extends IOApp {
     )
   }
 
-  /** A trie lookup's result in `trie_v1.json` (`trie-lookup-result`): `{"present": ...}`, `"absent"` or `"notCovered"`. */
+  /** A trie lookup's result in `trie_v2.json` (`trie-lookup-result`): `{"present": ...}`, `"absent"` or `"notCovered"`. */
   enum LookupResult(val wire: String) {
     case Present extends LookupResult("present")
     case Absent extends LookupResult("absent")
@@ -746,6 +742,60 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
+   * The deduplication bound (jlvm.md §2): `unique`'s array, and each of `intersect`'s, holds at most 2^22 elements,
+   * here built by the host (zeros); one more is `Limit`, read from the array's length after the arguments' kinds and
+   * before any element is keyed. Every row is cheap to run: a refusal keys nothing, and `intersect` keys its first array
+   * only up to its first element missing from the second, so a first array at the bound is accepted after two keys.
+   * Keying a whole array at the bound (`unique`'s, `intersect`'s second) takes seconds and gigabytes on some backends,
+   * once per driver, so each language's metering tests accept those instead (MeteringSuite, tests/metering.rs,
+   * metering.test.ts), with the order of the kind checks and the bound. The rows' gas limit covers the size charge,
+   * which every operation takes first (§7). They come last among these rows, so no earlier row moves.
+   */
+  val dedupBound: List[Case] = {
+    val bound = BuiltValues.of(int(0)).copies(Values.MaxDedupElements)
+    val over = BuiltValues.of(int(0)).copies(Values.MaxDedupElements + 1)
+    val limit = Option(1L << 40)
+    List(
+      Case("dilf4s unique: an array of 2^22 + 1 elements is Limit", """{"unique": {"var": "$xs"}}""", CNull, limit, Map("xs" -> over)),
+      Case(
+        "dilf4s intersect: a first array of 2^22 elements, the bound, is compared: false at its first element",
+        """{"intersect": [{"var": "$xs"}, {"var": "b"}]}""",
+        m("b" -> a(int(1))),
+        limit,
+        Map("xs" -> bound)
+      ),
+      Case(
+        "dilf4s intersect: a first array of 2^22 + 1 elements is Limit",
+        """{"intersect": [{"var": "$xs"}, {"var": "b"}]}""",
+        m("b" -> a(int(0))),
+        limit,
+        Map("xs" -> over)
+      ),
+      Case(
+        "dilf4s intersect: a second array of 2^22 + 1 elements is Limit",
+        """{"intersect": [{"var": "a"}, {"var": "$ys"}]}""",
+        m("a" -> a(int(0))),
+        limit,
+        Map("ys" -> over)
+      ),
+      Case(
+        "dilf4s intersect: a first array over the bound and a null second is false: null is the empty set",
+        """{"intersect": [{"var": "$xs"}, null]}""",
+        CNull,
+        limit,
+        Map("xs" -> over)
+      ),
+      Case(
+        "dilf4s intersect: a null first and a second over the bound is true: null is the empty set",
+        """{"intersect": [null, {"var": "$ys"}]}""",
+        CNull,
+        limit,
+        Map("ys" -> over)
+      )
+    )
+  }
+
+  /**
    * Error rows the sweep does not reach (jlvm.md §3): each refusal a computed `var` path gives, whose site is `var`
    * rather than an operation; a nested refusal, whose `op` is the inner operation's; and a spread that runs out of gas
    * while its elements are sized, where `OutOfGas` is pinned by its kind and the gas used (the whole limit) alone.
@@ -939,20 +989,21 @@ object OpCoverageCases extends IOApp {
               case (k, b) => k -> CanonicalCirce.toCirce(BuiltValues.value(b)).fixture
             })) ++
             Option.when(c.env.nonEmpty)("env" -> Json.fromFields(c.env.toList.sortBy(_._1).map { case (k, v) => k -> v.asJson })) ++
-            c.gasLimit.map(l => "gasLimit" -> l.asJson)
+            c.gasLimit.map(l => "gasLimit" -> l.asJson) ++
+            c.sweep.map(w => "sweep" -> JlvmSweep.codec.encode(w).flatMap(CanonicalCirce.toCirce).fixture)
           )
         }.asJson
       )
       .spaces2 + "\n"
 
   def run(args: List[String]): IO[ExitCode] =
-    (Secp256k1.load[IO], vector("merkle_v1.json"), vector("trie_v1.json"), vector("sigma_v1.json"))
+    (Secp256k1.load[IO], vector("merkle_v2.json"), vector("trie_v2.json"), vector("sigma_v1.json"))
       .mapN((secp, mk, tr, sg) =>
         sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
           tr
         ) ++ sigmaBounds ++
         frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
-        verdicts(sg) ++ rootVerifiers(sg)
+        verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound
       )
       .flatMap(cases => IO.blocking(Files.write(path, render(cases).getBytes(UTF_8))))
       .as(ExitCode.Success)

@@ -1,10 +1,12 @@
-"""`canonical_encoding_v1.json` and `diagnostics_v1.json` through the Python API."""
+"""`canonical_encoding_v2.json` and `diagnostics_v1.json` through the Python API."""
 
+import re
 from typing import Final, get_args
 
-from dilf4s import Err, Ok, TooLarge
+from dilf4s import Err, Ok
 from dilf4s.core import (
     HASH_ALGORITHMS,
+    Value,
     cbor_decode,
     cbor_encode,
     cbor_encode_within,
@@ -20,107 +22,129 @@ from dilf4s.core import (
     preview,
     tagged_hash,
 )
-from dilf4s.errors import canonical
+from dilf4s.errors import canonical, decode_reason, encode, render, schema_reason
 from dilf4s.errors import hash as hash_errors
-from tests.support import Json, err, failures, kind_of, load, ok
+from tests.support import Json, Mismatch, differs, err, failures, kind_of, load, ok, wire
 
-V: Final = load("canonical_encoding_v1.json")
+V: Final = load("canonical_encoding_v2.json")
 TAG: Final = V["contentHashTag"]
 ALGORITHM: Final = V["contentHashAlgorithm"]
 
 
-def refused(case: str, kind: str, limit: int | None, actual: object) -> str | None:
-    """A refusal as a row records it: its kind and its normative limit (`RationalTooWide`, `IntegerTooWide`)."""
-    got_limit = (
-        getattr(actual, "limit", None)
-        if isinstance(actual, canonical.RationalTooWide | canonical.IntegerTooWide)
-        else None
-    )
-    got = (kind_of(actual), got_limit) if actual is not None else None
-    return None if got == (kind, limit) else f"{case}: expected {kind} (limit {limit}), got {actual!r}"
-
-
 def test_json_cases() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = json_parse(c["json"])
         if "error" in c:
-            return refused(c["json"], c["error"], c.get("limit"), r.error if isinstance(r, Err) else None)
+            return differs(c["json"][:60], "refusal", Err(wire(canonical.CanonicalError, c["error"])), r)
         v = ok(r, c["json"])
-        problems = [
-            ("cbor", c["cbor"], ok(cbor_encode(v), "encode").hex()),
-            ("content hash", c["contentHash"], ok(content_hash(ALGORITHM, TAG, v), "hash").hex()),
-            ("render", c["render"], ok(json_render(v, 2**64 - 1), "render")),
-            (
-                "decode then encode",
-                c["cbor"],
-                ok(cbor_encode(ok(cbor_decode(bytes.fromhex(c["cbor"])), "decode")), "e").hex(),
-            ),
-        ]
-        bad = [f"{c['json']}: {what} expected {want}, got {got}" for what, want, got in problems if want != got]
-        return "; ".join(bad) or None
+        reencoded = ok(cbor_encode(ok(cbor_decode(bytes.fromhex(c["cbor"])), "decode")), "re-encode").hex()
+        got = (
+            ok(cbor_encode(v), "encode").hex(),
+            ok(content_hash(ALGORITHM, TAG, v), "hash").hex(),
+            ok(json_render(v, 2**64 - 1), "render"),
+            reencoded,
+        )
+        want = (c["cbor"], c["contentHash"], c["render"], c["cbor"])
+        return differs(c["json"][:60], "cbor, content hash, render, decode then encode", want, got)
 
     assert failures(V["json"], check) == 138
+    assert sum("error" in c for c in V["json"]) == 67, "the refusals among them"
 
 
 def test_model_cases() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         v = ok(cbor_decode(bytes.fromhex(c["cbor"])), c["value"])
-        same = ok(cbor_encode(v), "encode").hex() == c["cbor"]
-        hashed = ok(content_hash(ALGORITHM, TAG, v), "hash").hex() == c["contentHash"]
-        return None if same and hashed else f"{c['value']}: cbor {same}, content hash {hashed}"
+        got = (ok(cbor_encode(v), "encode").hex(), ok(content_hash(ALGORITHM, TAG, v), "hash").hex())
+        return differs(c["value"], "cbor, content hash", (c["cbor"], c["contentHash"]), got)
 
     failures(V["model"], check)
 
 
 def test_render_rejections() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = json_render(ok(cbor_decode(bytes.fromhex(c["cbor"])), c["cbor"][:40]), 2**64 - 1)
-        return refused(c["cbor"][:40], c["error"], None, r.error if isinstance(r, Err) else None)
+        return differs(c["cbor"][:40], "refusal", Err(wire(render.RenderError, c["error"])), r)
 
-    failures(V["renderRejections"], check)
+    assert failures(V["renderRejections"], check) == 3
+
+
+def limited(c: Json) -> Ok[object] | Err[object]:
+    """A `limits` row's outcome: its output, or its whole refusal (`encode` for CBOR, `render` for JSON)."""
+    match c["outcome"]:
+        case "accepted":
+            return Ok(bytes.fromhex(c["output"]) if c["encoding"] == "cbor" else c["output"])
+        case {"encodeError": e}:
+            return Err(wire(encode.EncodeError, e))
+        case {"renderError": e}:
+            return Err(wire(render.RenderError, e))
+    msg = f"{c['name']}: no outcome {c['outcome']!r}"
+    raise AssertionError(msg)
 
 
 def test_limits() -> None:
     """Encoding/rendering and CBOR length measurement match each row's exact outcome and output."""
     assert sum(c["encoding"] == "cbor" for c in V["limits"]) == 9
 
-    def check(c: Json) -> str | None:
-        v = ok(cbor_decode(bytes.fromhex(c["value"])), c["name"])
+    def check(c: Json) -> Mismatch | None:
+        v: Value = ok(cbor_decode(bytes.fromhex(c["value"])), c["name"])
         if c["encoding"] == "cbor":
             r: Ok[object] | Err[object] = cbor_encode_within(v, c["maxBytes"])
-            output = r.value.hex() if isinstance(r, Ok) and isinstance(r.value, bytes) else None
             measured = cbor_encoded_length_within(v, c["maxBytes"])
-            expected = Ok(len(r.value)) if isinstance(r, Ok) and isinstance(r.value, bytes) else r
-            if measured != expected:
-                return f"{c['name']}: measured length expected {expected}, got {measured}"
+            length = Ok(len(r.value)) if isinstance(r, Ok) and isinstance(r.value, bytes) else r
+            if (unmeasured := differs(c["name"], "measured length", length, measured)) is not None:
+                return unmeasured
         else:
             r = json_render(v, c["maxBytes"])
-            output = r.value if isinstance(r, Ok) and isinstance(r.value, str) else None
-        outcome: Json = "accepted"
-        if isinstance(r, Err):
-            e = r.error
-            outcome = {"kind": "TooLarge", "limit": e.limit} if isinstance(e, TooLarge) else {"kind": kind_of(e)}
-        if outcome == c["outcome"] and output == c.get("output"):
-            return None
-        return f"{c['name']}: expected {c['outcome']} {c.get('output')}, got {outcome} {output}"
+        return differs(c["name"], "outcome", limited(c), r)
 
     assert failures(V["limits"], check) == 19
 
 
 def test_cbor_rejections() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = cbor_decode(bytes.fromhex(c["cbor"]))
-        return refused(c["cbor"], c["error"], c.get("limit"), r.error if isinstance(r, Err) else None)
+        return differs(c["cbor"][:40], "refusal", Err(wire(canonical.CanonicalError, c["error"])), r)
 
-    failures(V["cborRejections"], check)
+    assert failures(V["cborRejections"], check) == 62
+
+
+EXEMPT: Final = {"TypeMismatch"}
+"""The kinds no canonical row this harness executes reaches. TypeMismatch is a typed encoder's refusal: its rows are
+`versioned_trie_v2.json`'s state-key "schema" outcomes, whose producer is the generated STATE_KEY codec (run by
+lang/rust/core/tests/conformance.rs). Python binds no generated model codec, so it accounts for those rows as an
+exclusion (`test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome`), never as coverage."""
 
 
 def test_every_canonical_error_kind_has_a_row() -> None:
-    vt = load("versioned_trie_v1.json")
-    pinned = {c["error"] for c in V["json"] if "error" in c}
-    pinned |= {c["error"] for c in V["renderRejections"]} | {c["error"] for c in V["cborRejections"]}
-    pinned |= {"TypeMismatch" for c in vt["stateKeys"] if c["schema"] == "TypeMismatch"}
-    assert set(get_args(canonical.CanonicalErrorKind)) <= pinned
+    """Every kind is reached by a row this harness executes (the JSON, render and CBOR tests above), but the exempt."""
+    executed = {c["error"]["kind"] for c in V["json"] if "error" in c}
+    executed |= {c["error"]["cause"]["kind"] for c in V["renderRejections"] if c["error"]["kind"] == "Canonical"}
+    executed |= {c["error"]["kind"] for c in V["cborRejections"]}
+    assert executed.isdisjoint(EXEMPT), "an exempt kind a row reaches is covered by it, never exempt"
+    assert executed | EXEMPT == set(get_args(canonical.CanonicalErrorKind))
+
+
+STATE_KEY_PATTERN: Final = "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+
+
+def test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome() -> None:
+    """Harness exclusion: the 33 state-key "schema" outcomes are the generated STATE_KEY codec's (Rust's, run by
+    lang/rust/core/tests/conformance.rs), which Python does not bind. Each row's outcome is still asserted whole:
+    "accepted" for a key the pattern matches, else the TypeMismatch of that pattern and the key's preview."""
+    assert STATE_KEY_PATTERN in get_args(decode_reason.ProfilePattern)
+    rows = load("versioned_trie_v2.json")["stateKeys"]
+    assert len(rows) == 33, "excluded: every state-key row's schema outcome"
+    assert sum(c["schema"] != "accepted" for c in rows) == 21, "of which refused"
+
+    def check(c: Json) -> Mismatch | None:
+        key = c["key"]
+        reason = schema_reason.PatternMismatch(pattern=STATE_KEY_PATTERN, actual=ok(preview(key), "preview"))
+        expected = "accepted" if re.fullmatch(STATE_KEY_PATTERN, key) else canonical.TypeMismatch(reason=reason)
+        schema = c["schema"]
+        recorded = "accepted" if schema == "accepted" else wire(canonical.CanonicalError, schema["error"])
+        return differs(key[:60], "schema outcome", expected, recorded)
+
+    assert failures(rows, check) == 33
 
 
 def test_tagged_hashes_and_digests() -> None:

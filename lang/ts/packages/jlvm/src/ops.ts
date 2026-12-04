@@ -10,7 +10,7 @@
 import { cbor, IntValue, json, MapValue, models, type HashAlgorithm, type Value } from "@kd5ujc/dilf4s-core";
 import { bitLengthOf, codePointKeys, codePointValues, digestOf, toHexOf, utf8LengthOf } from "@kd5ujc/dilf4s-core/internal";
 
-import { arithmetic, arity, atLeast, between as range, domain, exactly, expectedKind, limit, typeError, type ExpectedKind, type JlvmError } from "./error.js";
+import { arithmetic, arity, atLeast, between as range, canonicalLimit, domain, exactly, expectedKind, KINDS, limit, typeError, type Expected, type JlvmError } from "./error.js";
 import type { StrictOp } from "./op.js";
 import * as ratio from "./ratio.js";
 import {
@@ -27,6 +27,7 @@ import {
   containsBytes,
   containsText,
   count,
+  dedupBounded,
   distinct,
   equal,
   FALSE,
@@ -41,6 +42,7 @@ import {
   NULL,
   num,
   numeric,
+  overWeight,
   parts,
   subset,
   text,
@@ -92,34 +94,34 @@ const numBinary = (op: StrictOp, args: readonly Value[], f: (x: Num, y: Num) => 
 
 const integerOf = (op: StrictOp, n: bigint): Out<Num> => {
   const r = IntValue.of(n);
-  return r.ok ? good(r.value) : bad(limit({ kind: "NumberValue", op, cause: r.error }));
+  return r.ok ? good(r.value) : bad(canonicalLimit(op, r.error));
 };
 
-const expected = (op: StrictOp, what: ExpectedKind, v: Value): Out<never> => bad(expectedKind(op, what, v));
+const expected = (op: StrictOp, what: Expected, v: Value): Out<never> => bad(expectedKind(op, what, v));
 
 function str(op: StrictOp, v: Value): Out<string> {
-  return v.kind === "text" ? good(v.value) : expected(op, "string", v);
+  return v.kind === "text" ? good(v.value) : expected(op, KINDS.text, v);
 }
 
 function arr(op: StrictOp, v: Value): Out<readonly Value[]> {
-  return v.kind === "array" ? good(v.items) : expected(op, "array", v);
+  return v.kind === "array" ? good(v.items) : expected(op, KINDS.array, v);
 }
 
 function obj(op: StrictOp, v: Value): Out<MapValue> {
-  return v.kind === "map" ? good(v) : expected(op, "object", v);
+  return v.kind === "map" ? good(v) : expected(op, KINDS.map, v);
 }
 
 function textKey(op: StrictOp, v: Value): Out<string> {
-  return v.kind === "text" ? good(v.value) : expected(op, "string key", v);
+  return v.kind === "text" ? good(v.value) : expected(op, KINDS.text, v);
 }
 
 function rawBytes(op: StrictOp, v: Value): Out<Uint8Array> {
-  return v.kind === "bytes" ? good(v.bytes) : expected(op, "bytes", v);
+  return v.kind === "bytes" ? good(v.bytes) : expected(op, KINDS.bytes, v);
 }
 
 /** An integer index; any integer, since every use clamps it to a collection's size. */
 function index(op: StrictOp, v: Value): Out<bigint> {
-  return v.kind === "int" ? good(v.value) : expected(op, "integer", v);
+  return v.kind === "int" ? good(v.value) : expected(op, KINDS.int, v);
 }
 
 /**
@@ -129,7 +131,7 @@ function index(op: StrictOp, v: Value): Out<bigint> {
  */
 function spreading(op: StrictOp, vs: readonly Value[]): Out {
   const weight = vs.reduce((w, v) => w + (v.kind === "array" ? v.weight - 1n : v.weight), 1n);
-  return weight > MAX_RESULT_WEIGHT ? bad(limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT })) : array(op, spreadAll(vs));
+  return weight > MAX_RESULT_WEIGHT ? bad(overWeight(op)) : array(op, spreadAll(vs));
 }
 
 /** Arrays' elements spread, and other values appended, in order. */
@@ -228,7 +230,7 @@ function power(op: StrictOp, base: Num, exponent: Num): Out<Num> {
   if (e === undefined) return bad(arithmetic(op, { kind: "ExponentRange", limit: MAX_EXPONENT }));
   const [n, d] = parts(base);
   const bits = Math.max(bitLengthOf(n), bitLengthOf(d)) * Math.abs(e);
-  if (bits > MAX_NUMBER_BITS) return bad(limit({ kind: "ResultBits", op, max: MAX_NUMBER_BITS }));
+  if (bits > MAX_NUMBER_BITS) return bad(limit({ kind: "NumberBits", op, max: MAX_NUMBER_BITS }));
   return ratio.power(op, base, e);
 }
 
@@ -254,7 +256,16 @@ function piece(op: "cat" | "join", v: Value): Out<string> {
       const s = json.decimal(v);
       return s.ok
         ? s
-        : bad(arithmetic(op, { kind: "NonTerminatingDecimal", numeratorBits: v.numeratorBitLength, denominatorBits: v.denominatorBitLength, cause: s.error }));
+        : bad(
+            arithmetic(op, {
+              kind: "NonTerminatingDecimal",
+              // by sign and magnitude's bit length (conformance.md section 8), each cached; the denominator is positive
+              negative: v.numerator < 0n,
+              numeratorBits: v.numeratorMagnitudeBits,
+              denominatorBits: v.denominatorBitLength,
+              cause: s.error,
+            }),
+          );
     }
     case "bytes":
     case "array":
@@ -268,7 +279,7 @@ const projected = (pieces: readonly string[], separators: number): bigint => pie
 
 /** A text result's weight, checked before the text is built. */
 function fitting(op: "cat" | "join", weight: bigint): JlvmError | undefined {
-  return weight <= MAX_RESULT_WEIGHT ? undefined : limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT });
+  return weight <= MAX_RESULT_WEIGHT ? undefined : overWeight(op);
 }
 
 const allOf = (args: readonly Value[], kind: Value["kind"]): boolean => args.length > 0 && args.every((v) => v.kind === kind);
@@ -287,7 +298,7 @@ export function cat(args: readonly Value[]): Out {
   if (allOf(args, "bytes")) {
     // the size charge paid for every byte; the weight is checked before the copy
     const length = args.reduce((n, v) => n + (v.kind === "bytes" ? v.length : 0), 0);
-    if (BigInt(length) + 1n > MAX_RESULT_WEIGHT) return bad(limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT }));
+    if (BigInt(length) + 1n > MAX_RESULT_WEIGHT) return bad(overWeight(op));
     const out = new Uint8Array(length);
     let at = 0;
     for (const v of args) {
@@ -398,13 +409,13 @@ function length(v: Value): Out {
   const op = "length";
   switch (v.kind) {
     case "text":
-      return count(codePoints(v.value));
+      return count(op, codePoints(v.value));
     case "array":
-      return count(v.length);
+      return count(op, v.length);
     case "bytes":
-      return count(v.length);
+      return count(op, v.length);
     case "map":
-      return count(v.size);
+      return count(op, v.size);
     case "null":
     case "bool":
     case "int":
@@ -457,6 +468,10 @@ function intersect(a: Value, b: Value): Out {
   if (!xs.ok) return xs;
   const ys = arr(op, b);
   if (!ys.ok) return ys;
+  const xn = dedupBounded(op, xs.value);
+  if (!xn.ok) return xn;
+  const yn = dedupBounded(op, ys.value);
+  if (!yn.ok) return yn;
   const r = subset(op, xs.value, ys.value);
   return r.ok ? good(bool(r.value)) : r;
 }
@@ -543,7 +558,7 @@ function hexInput(op: StrictOp, v: Value): Out<Uint8Array> {
     const b = hexBytes(v.value);
     return b === undefined ? bad(domain(op, { kind: "InvalidHex" })) : good(b);
   }
-  return expected(op, "bytes or hex text", v);
+  return expected(op, KINDS.bytesOrText, v);
 }
 
 /** Hashes bytes, or the UTF-8 encoding of a string. */
@@ -552,7 +567,7 @@ function hashed(op: StrictOp, algorithm: HashAlgorithm, args: readonly Value[]):
     // the bytes are a value's own copy, and the algorithm one of core's: hashed as they are
     if (v.kind === "bytes") return bytes(op, digestOf(algorithm, v.bytes));
     if (v.kind === "text") return bytes(op, digestOf(algorithm, v.utf8()));
-    return expected(op, "bytes or a string", v);
+    return expected(op, KINDS.bytesOrText, v);
   });
 }
 
@@ -654,6 +669,8 @@ export const STRICT: Readonly<Record<StrictOp, Handler>> = Object.freeze({
     unary("unique", args, (v) => {
       const vs = arr("unique", v);
       if (!vs.ok) return vs;
+      const n = dedupBounded("unique", vs.value);
+      if (!n.ok) return n;
       const d = distinct("unique", vs.value);
       return d.ok ? array("unique", d.value) : d;
     }),
@@ -671,7 +688,7 @@ export const STRICT: Readonly<Record<StrictOp, Handler>> = Object.freeze({
   count: (args) =>
     unary("count", args, (v) => {
       const vs = arr("count", v);
-      return vs.ok ? count(vs.value.length) : vs;
+      return vs.ok ? count("count", vs.value.length) : vs;
     }),
   keys: (args) => listing("keys", args),
   values: (args) => listing("values", args),
@@ -698,9 +715,9 @@ export const STRICT: Readonly<Record<StrictOp, Handler>> = Object.freeze({
   typeof: (args) => unary("typeof", args, (v) => text("typeof", kindName(v))),
   hex: (args) =>
     unary("hex", args, (v) => {
-      if (v.kind !== "bytes") return expected("hex", "bytes", v);
+      if (v.kind !== "bytes") return expected("hex", KINDS.bytes, v);
       // the text is twice as long as the bytes, so its weight is checked before it is built
-      if (BigInt(2 * v.length + 3) > MAX_RESULT_WEIGHT) return bad(limit({ kind: "ValueWeight", where: "hex", max: MAX_RESULT_WEIGHT }));
+      if (BigInt(2 * v.length + 3) > MAX_RESULT_WEIGHT) return bad(overWeight("hex"));
       return text("hex", `0x${toHexOf(v.bytes)}`);
     }),
   unhex: (args) =>

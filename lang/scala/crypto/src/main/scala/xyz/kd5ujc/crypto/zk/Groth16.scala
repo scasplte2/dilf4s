@@ -160,14 +160,22 @@ object Sp1Groth16 {
   def hashPublicValues(publicValues: ByteVector): BigInt =
     BigInt(1, Hasher[Sha256].digest(publicValues).bytes.toArray) & ((BigInt(1) << 253) - 1)
 
+  /**
+   * [[verify]]'s widths from the arguments' lengths alone, in its order: the program key's, then the framed proof's. A
+   * binding that copies its arguments measures them with this first, so a refusal of a width copies nothing.
+   */
+  def widths(programVKey: Long, proofBytes: Long): Either[Groth16Error, Unit] = {
+    import Groth16Error.{MalformedReason, Subject}
+    def width(actual: Long, subject: Subject, n: Long): Either[Groth16Error, Unit] =
+      Either.cond(actual == n, (), Groth16Error.Malformed(MalformedReason.Width(subject, n, actual)))
+    width(programVKey, Subject.ProgramVKey, 32L) >> width(proofBytes, Subject.Sp1ProofBytes, ProofLength)
+  }
+
   def verify(engine: Bn254Engine)(programVKey: ByteVector, publicValues: ByteVector, proofBytes: ByteVector): Either[Groth16Error, Unit] = {
-    import Groth16Error.{Framing, MalformedReason, Subject}
+    import Groth16Error.Framing
     def word(i: Int): BigInt = BigInt(1, proofBytes.slice(4L + 32L * i, 4L + 32L * (i + 1)).toArray)
-    def width(b: ByteVector, subject: Subject, n: Long): Either[Groth16Error, Unit] =
-      Either.cond(b.size == n, (), Groth16Error.Malformed(MalformedReason.Width(subject, n, b.size)))
     for {
-      _ <- width(programVKey, Subject.ProgramVKey, 32L)
-      _ <- width(proofBytes, Subject.Sp1ProofBytes, ProofLength)
+      _ <- widths(programVKey.size, proofBytes.size)
       _ <- Either.cond(proofBytes.take(4) == Selector, (), Groth16Error.Rejected(Framing.Selector))
       _ <- Either.cond(word(0) == 0, (), Groth16Error.Rejected(Framing.ExitCode))
       _ <- Either.cond(word(1) == VkRoot, (), Groth16Error.Rejected(Framing.VkRoot))

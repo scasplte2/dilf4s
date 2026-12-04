@@ -45,18 +45,20 @@ object KeyMode {
     def allowsBranchValues: Boolean = true
   }
 
-  def fixed(bytes: Int): Either[TrieError, KeyMode] =
-    Either.cond(
-      bytes >= 1 && bytes <= MaxFixedBytes,
-      new Fixed(bytes) {},
-      TrieError.InvalidKey(TrieError.KeyReason.FixedWidth(bytes, MaxFixedBytes))
-    )
+  def fixed(bytes: Int): Either[TrieError, KeyMode] = fixedWidth(bytes).leftMap(TrieError.InvalidKey(_))
 
-  def variable(maxBytes: Int): Either[TrieError, KeyMode] =
+  def variable(maxBytes: Int): Either[TrieError, KeyMode] = variableWidth(maxBytes).leftMap(TrieError.InvalidKey(_))
+
+  /** [[fixed]], refusing with the key reason alone (a JLVM program's mode is refused by it). */
+  def fixedWidth(bytes: Int): Either[TrieError.KeyReason, KeyMode] =
+    Either.cond(bytes >= 1 && bytes <= MaxFixedBytes, new Fixed(bytes) {}, TrieError.KeyReason.FixedWidth(bytes, MaxFixedBytes))
+
+  /** [[variable]], refusing with the key reason alone. */
+  def variableWidth(maxBytes: Int): Either[TrieError.KeyReason, KeyMode] =
     Either.cond(
       maxBytes >= 0 && maxBytes <= MaxVariableBytes,
       new Variable(maxBytes) {},
-      TrieError.InvalidKey(TrieError.KeyReason.VariableWidth(maxBytes, MaxVariableBytes))
+      TrieError.KeyReason.VariableWidth(maxBytes, MaxVariableBytes)
     )
 }
 

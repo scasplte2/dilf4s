@@ -20,7 +20,9 @@ its canonical form as hex, and the canonical form's weight and depth, or the ref
 ```
 
 gives `{"ok": true, "id": "…", "canonical": "a2…", "weight": 33, "depth": 4}`. Text that is not JSON gives
-`{"ok": false, "refusal": {"kind": "Malformed", "message": "…", "where": {"argument": "program", "offset": 10}}}`.
+`{"ok": false, "refusal": {"kind": "Malformed", "message": "…", "where": {"argument": "program", "offset": 10},
+"reason": {"kind": "Malformed", "reason": {"kind": "Canonical", "cause": {"kind": "JsonSyntax", …}}}}}`: a JLVM
+refusal's `reason` is the JLVM's typed error, its wire form (`shared/schemas/jlvm-errors.cddl`, `jlvm-error`).
 
 ### `jlvm_evaluate`
 
@@ -32,11 +34,17 @@ Runs a program on data, with host bindings (read as `{"var": "$name"}`) and a ga
 
 gives:
 
-- the outcome, as the conformance vectors record it: `{"value": {"cbor": "14", "json": "20", "weight": 1}}`, or
-  `{"error": {"error": "Type", "op": "abs", "message": "…"}}`, with a `Crypto` error's `cause` as `{family: kind}`.
+- the outcome: `{"value": {"cbor": "14", "json": "20", "weight": 1}}`, or
+  `{"error": {"error": "Type", "op": "abs", "reason": {"kind": "Type", "op": "abs", "reason": {…}}, "message": "…"}}`:
+  the error's kind, `op` and a `Crypto` error's `cause` as `{family: kind}`, as a statement commits them
+  (`docs/specs/zk-jlvm.md` section 2), and its `reason`, the error's whole wire form as the conformance vectors record
+  it (`shared/schemas/jlvm-errors.cddl`, `jlvm-error`): its typed reason, and a `Crypto` error's whole cause.
+  The `message` is presentation only. A reason whose wire form does not encode, or renders past the output bound, is
+  left out and said to be: `"omitted": {"reason": "NotEncodable"}` or `"TooLarge"`.
   A value with no surface JSON (it holds `0x`-hex text, or a non-terminating rational) says so in `omitted`, and so
   does one past the output bound;
-- `gasUsed`, `gasLimit` and the `warnings`;
+- `gasUsed`, `gasLimit` and the `warnings`, each its wire form as the conformance vectors record it
+  (`shared/schemas/jlvm-errors.cddl`, `jlvm-warning`): its kind, and the path as a preview, `head` and `length`;
 - the call's `statement` (`docs/specs/zk-jlvm.md` section 2) and its canonical CBOR, `statementCbor`. The statement
   holds the program's identity (`program`), the input commitment (`input`), the bindings commitment (`bindings`),
   and the outcome or its digest, so an agent can cite exactly what it ran. A proved call's public values are this
@@ -76,10 +84,10 @@ A host embedding the server calls `createServer({ gasCap })` and connects it to 
 
 ## What it guarantees
 
-- **The nodes' outcomes.** The TS JLVM gives the value, error, gas and warnings of `shared/vectors/jlvm_v1.json` on
+- **The nodes' outcomes.** The TS JLVM gives the value, error, gas and warnings of `shared/vectors/jlvm_v2.json` on
   every case, as the Scala and Rust nodes do. This package's tests run a deterministic sample of the vectors (every
   seventh case a text can carry) through `jlvm_evaluate` from an MCP client, and every call of
-  `shared/vectors/zk_jlvm_v1.json`, whose statements and public values it reproduces. The 20 cases whose bindings are
+  `shared/vectors/zk_jlvm_v2.json`, whose statements and public values it reproduces. The 27 cases whose bindings are
   built with shared parts are heavier than any text the server accepts.
 - **Bounded.** Each text (a program, data, a binding) measures at most 1 MiB, the bindings 1 MiB together (names
   included) and at most 256 of them, all refused by their measure before anything is parsed. A text's measure is its
@@ -93,7 +101,7 @@ A host embedding the server calls `createServer({ gasCap })` and connects it to 
 - **Pure.** No tool reads a file, the network, a clock or the environment (a source scan checks it); the same
   arguments give the same result.
 - **Refusals are results.** Every refusal is a structured result, `{"ok": false, "refusal": {"kind", "message",
-  "where"}}`, matching the tool's output schema. Only the caller's misuse of the protocol (`InvalidArguments`: a field
+  "where"}}`, with a JLVM refusal's typed `reason`, matching the tool's output schema. Only the caller's misuse of the protocol (`InvalidArguments`: a field
   missing, of the wrong type, or unknown; `UnknownTool`) sets MCP's `isError`. Nothing throws.
 
 ## Tests

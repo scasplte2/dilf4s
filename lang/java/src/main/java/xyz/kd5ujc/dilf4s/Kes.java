@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.Arrays;
 
@@ -110,7 +110,7 @@ public final class Kes {
    * @return its shape, or {@code Malformed}
    */
   public static Result<Shape, KesError> shape(Construction construction) {
-    return Args.of(CONSTRUCTION, construction).parts(CONSTRUCTION, () -> unhashed(construction))
+    return Args.of(0, KES_CONSTRUCTION, construction).parts(0, KES_CONSTRUCTION, () -> unhashed(construction))
       .then(KesError.TypeMismatch::new, () -> Signatures.kesShape(construction).map(s -> new Shape(s[0], s[1], s[2])));
   }
 
@@ -125,11 +125,11 @@ public final class Kes {
    * @return the verdict, or the refusal ({@code Malformed}, {@code PeriodOutOfRange})
    */
   public static Result<Boolean, KesError> verify(Construction construction, byte[] verifyingKey, long period, byte[] message, byte[] signature) {
-    return Args.of(CONSTRUCTION, construction)
-      .and(VERIFYING_KEY, verifyingKey)
-      .and(MESSAGE, message)
-      .and(SIGNATURE, signature)
-      .parts(CONSTRUCTION, () -> unhashed(construction))
+    return Args.of(0, KES_CONSTRUCTION, construction)
+      .and(1, BYTES, verifyingKey)
+      .and(3, BYTES, message)
+      .and(4, BYTES, signature)
+      .parts(0, KES_CONSTRUCTION, () -> unhashed(construction))
       .then(KesError.TypeMismatch::new, () -> Signatures.kesVerify(construction, verifyingKey, period, message, signature));
   }
 
@@ -141,7 +141,7 @@ public final class Kes {
    * @return the key, or the refusal
    */
   public static Result<Key, KesError> generate(Construction construction, byte[] seed) {
-    return Args.of(CONSTRUCTION, construction).and(SEED, seed).parts(CONSTRUCTION, () -> unhashed(construction))
+    return Args.of(0, KES_CONSTRUCTION, construction).and(1, BYTES, seed).parts(0, KES_CONSTRUCTION, () -> unhashed(construction))
       .then(KesError.TypeMismatch::new, () -> Signatures.kesGenerate(construction, seed));
   }
 
@@ -154,11 +154,11 @@ public final class Kes {
    * @return the signature, or the refusal
    */
   public static Result<byte[], KesError> sign(Construction construction, Key key, byte[] message) {
-    return Args.of(CONSTRUCTION, construction)
-      .and(KEY, key)
-      .and(MESSAGE, message)
-      .parts(CONSTRUCTION, () -> unhashed(construction))
-      .parts(KEY, () -> key.key == null)
+    return Args.of(0, KES_CONSTRUCTION, construction)
+      .and(1, KES_KEY, key)
+      .and(2, BYTES, message)
+      .parts(0, KES_CONSTRUCTION, () -> unhashed(construction))
+      .parts(1, KES_KEY, () -> key.key == null)
       .then(KesError.TypeMismatch::new, () -> Signatures.kesSign(construction, key.key, key.period, message));
   }
 
@@ -170,10 +170,10 @@ public final class Kes {
    * @return the evolved key, or the refusal
    */
   public static Result<Key, KesError> evolve(Construction construction, Key key) {
-    return Args.of(CONSTRUCTION, construction)
-      .and(KEY, key)
-      .parts(CONSTRUCTION, () -> unhashed(construction))
-      .parts(KEY, () -> key.key == null)
+    return Args.of(0, KES_CONSTRUCTION, construction)
+      .and(1, KES_KEY, key)
+      .parts(0, KES_CONSTRUCTION, () -> unhashed(construction))
+      .parts(1, KES_KEY, () -> key.key == null)
       .then(KesError.TypeMismatch::new, () -> Signatures.kesEvolve(construction, key.key, key.period));
   }
 
@@ -186,7 +186,7 @@ public final class Kes {
    * @return the key, or the refusal
    */
   public static Result<Key, KesError> load(Construction construction, byte[] key, long period) {
-    return Args.of(CONSTRUCTION, construction).and(KEY, key).parts(CONSTRUCTION, () -> unhashed(construction))
+    return Args.of(0, KES_CONSTRUCTION, construction).and(1, BYTES, key).parts(0, KES_CONSTRUCTION, () -> unhashed(construction))
       .then(KesError.TypeMismatch::new, () -> Signatures.kesLoad(construction, key, period));
   }
 }

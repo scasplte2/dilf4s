@@ -6,7 +6,6 @@
 //! cites the reference line it ports, so the order of charges (which decides the gas of an out-of-gas run) can be read
 //! off side by side. The driver keeps the continuations on a `Vec`; nothing recurses on the program or the data.
 
-use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -29,14 +28,10 @@ use crate::ops::{self, Joining};
 use crate::ratio::Ratio;
 use crate::values::{self, at, path_segments, segment_count, truthy};
 
-/// Lint findings recorded during evaluation. They never change a result or its gas.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Warning {
-    /// Inside a callback, a plain path resolved in an element, and an outer element or the data holds the same first
-    /// key: `$current` (or an explicit outer path) says which one is meant. The path is the caller's, so it is held as
-    /// a preview (docs/specs/conformance.md section 8): two long paths that share their preview count as one warning.
-    AmbiguousPath(Preview),
-}
+/// Lint findings recorded during evaluation, `jlvm-errors.cddl`'s generated `jlvm-warning`. They never change a result
+/// or its gas. A path is the caller's, so it is held as a preview (docs/specs/conformance.md section 8): two long paths
+/// that share their preview count as one warning.
+pub use dilf4s_core::generated::jlvm_errors::JlvmWarning as Warning;
 
 /// At most this many distinct warnings are kept per evaluation.
 pub const MAX_WARNINGS: usize = dilf4s_core::generated::limits::as_usize::JLVM_MAX_WARNINGS;
@@ -530,7 +525,7 @@ impl<'a> Machine<'a> {
             Then::Lookup { path, default, scope } => self.lookup(path.get(), default, &scope),
             Then::ParsePath { text, default, scope } => match VarRef::parse(&text) {
                 Ok(r) => self.read(PathRef::Owned(r), default, scope),
-                Err(e) => Step::Fail(JlvmError::domain(Site::Var, DomainReason::ComputedPath(Box::new(e)))),
+                Err(r) => Step::Fail(JlvmError::domain(Site::Var, DomainReason::ComputedPath(r))),
             },
             Then::SegmentPath { segments, default, scope } => {
                 match segments.items().iter().map(segment).collect::<Result<Vec<_>, _>>() {
@@ -791,7 +786,7 @@ impl<'a> Machine<'a> {
                 let (v, ambiguous) = resolve(self.data, scope, path);
                 let value = or_default(v);
                 if ambiguous {
-                    Step::Note(Warning::AmbiguousPath(Preview::of(&r.render())), value)
+                    Step::Note(Warning::AmbiguousPath { path: Preview::of(&r.render()) }, value)
                 } else {
                     Step::Done(value)
                 }

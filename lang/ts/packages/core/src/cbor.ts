@@ -1,7 +1,7 @@
 /** The dilf4s deterministic CBOR profile (docs/specs/canonical-encoding.md section 2). */
 import { byteLimit, checkedLimit, Meter, tooLarge } from "./budget.js";
 import { isLocalBuffer, plainBytes } from "./bytes.js";
-import type { CanonicalError, NonCanonicalReason, TooLarge, TypeMismatch, UnsupportedItem } from "./error.js";
+import { argumentType, type CanonicalError, type EncodeError, type NonCanonicalReason, type TooLarge, type TypeMismatch, type UnsupportedItem } from "./error.js";
 import { toHexOf } from "./hex.js";
 import { err, ok, type Result } from "./result.js";
 import { compareBytes, utf8Text } from "./utf8.js";
@@ -181,7 +181,7 @@ function hexBytes(write: (b: number, i: number) => void, hex: string, length: nu
  * that is not a `bigint`, or a negative one, is a `TypeMismatch` (a negative one had been read as zero).
  */
 export function magnitudeBytes(n: bigint): Result<Uint8Array, TypeMismatch> {
-  if (typeof (n as unknown) !== "bigint" || n < 0n) return err({ kind: "TypeMismatch", reason: "expected a non-negative bigint" });
+  if (typeof (n as unknown) !== "bigint" || n < 0n) return err(argumentType("natural", 0));
   if (n === 0n) return ok(new Uint8Array(0));
   const hex = n.toString(16);
   const out = new Uint8Array(Math.ceil(hex.length / 2));
@@ -299,11 +299,11 @@ function write(out: Out, value: Value): boolean {
 export const MAX_ENCODED_BYTES = 2 ** 31 - 9;
 
 /**
- * Why a value was not encoded: its encoding is longer than the limit (`TooLarge`), or an argument is not of its type
- * (`TypeMismatch`: a value that is not a canonical value, or a limit that is not a `number`), which is checked in O(1)
- * before anything is read.
+ * Why a value was not encoded (`encode-error` of `shared/schemas/codec-errors.cddl`): its encoding is longer than the
+ * limit (`TooLarge`), or an argument is not of its type (`TypeMismatch`: a value that is not a canonical value, or a
+ * limit that is not a `number`), which is checked in O(1) before anything is read.
  */
-export type EncodeError = TooLarge | TypeMismatch;
+export type { EncodeError };
 
 /**
  * The canonical encoding of `value`: {@link encodeWithin} at {@link MAX_ENCODED_BYTES}. Every {@link Value} has exactly
@@ -393,9 +393,9 @@ type Frame =
   | { readonly map: false; remaining: number; readonly items: Value[] }
   | { readonly map: true; remaining: number; readonly entries: Entry[]; lastKey: Uint8Array | undefined; pending: PendingKey | undefined };
 
-const nonCanonical = (offset: number, reason: NonCanonicalReason): CanonicalError => ({ kind: "NonCanonical", offset, reason });
-const unsupported = (offset: number, item: UnsupportedItem): CanonicalError => ({ kind: "Unsupported", offset, item });
-const unexpectedEnd = (offset: number): CanonicalError => ({ kind: "UnexpectedEnd", offset });
+const nonCanonical = (offset: number, reason: NonCanonicalReason): CanonicalError => ({ kind: "NonCanonical", offset: BigInt(offset), reason });
+const unsupported = (offset: number, item: UnsupportedItem): CanonicalError => ({ kind: "Unsupported", offset: BigInt(offset), item });
+const unexpectedEnd = (offset: number): CanonicalError => ({ kind: "UnexpectedEnd", offset: BigInt(offset) });
 
 /**
  * Strictly decodes one canonical value: any other encoding of a value, trailing bytes, or nesting deeper than
@@ -411,9 +411,9 @@ const unexpectedEnd = (offset: number): CanonicalError => ({ kind: "UnexpectedEn
  * value, which then holds no view of the input.
  */
 export function decode(bytes: Uint8Array, maxDepth: number = MAX_DEPTH): Result<Value, CanonicalError> {
-  if (typeof (maxDepth as unknown) !== "number" || Number.isNaN(maxDepth)) return err({ kind: "TypeMismatch", reason: "the depth limit is not a number" });
+  if (typeof (maxDepth as unknown) !== "number" || Number.isNaN(maxDepth)) return err(argumentType("number", 1));
   const view = plainBytes(bytes);
-  if (view === undefined) return err({ kind: "TypeMismatch", reason: "expected a Uint8Array" });
+  if (view === undefined) return err(argumentType("bytes", 0));
   // read in place unless another thread, or another realm, may hold the memory: then one copy, read alone
   const input = isLocalBuffer(view) ? view : new Uint8Array(view);
   return new Decoder(input, Math.max(0, Math.min(Math.floor(maxDepth), MAX_DEPTH))).run();
@@ -460,7 +460,7 @@ class Decoder {
     let from = start;
     for (;;) {
       const frame = this.#stack.at(-1);
-      if (frame === undefined) return end === this.input.length ? ok({ done: true, value: current }) : err({ kind: "TrailingBytes", offset: end });
+      if (frame === undefined) return end === this.input.length ? ok({ done: true, value: current }) : err({ kind: "TrailingBytes", offset: BigInt(end) });
       if (!frame.map) {
         frame.items.push(current);
         frame.remaining--;
@@ -512,7 +512,7 @@ class Decoder {
         const s = this.span(end, argument);
         if (!s.ok) return s;
         const text = utf8Text(s.value.bytes);
-        if (text === undefined) return err({ kind: "InvalidUtf8", offset: end });
+        if (text === undefined) return err({ kind: "InvalidUtf8", offset: BigInt(end) });
         const t = TextValue.of(text);
         return t.ok ? scalar(t.value, s.value.end) : t;
       }

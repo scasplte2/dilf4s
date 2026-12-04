@@ -66,9 +66,9 @@ func IntFromBig(n *big.Int) (Int, error) {
 	return Int{}, integerTooWide()
 }
 
-func integerTooWide() error { return CanonicalErrorIntegerTooWide{Limit: MaxIntegerBits} }
+func integerTooWide() CanonicalError { return CanonicalErrorIntegerTooWide{Limit: MaxIntegerBits} }
 
-func rationalTooWide() error { return CanonicalErrorRationalTooWide{Limit: MaxRationalBits} }
+func rationalTooWide() CanonicalError { return CanonicalErrorRationalTooWide{Limit: MaxRationalBits} }
 
 // Big is a copy of the integer.
 func (i Int) Big() *big.Int {

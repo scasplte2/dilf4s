@@ -12,10 +12,10 @@ pub const HEX: c::Matching = c::Matching(c::TextPattern::Hex);
 
 /// `merkle-malformed` (`shared/schemas/merkle-vectors.cddl`).
 ///
-/// A proof (canonical CBOR) the decoder refuses, and the kind of its error: an inclusion index not below the size is
+/// A proof (canonical CBOR) the decoder refuses, and its error: an inclusion index not below the size is
 /// "IndexOutOfRange", a consistency proof whose old size exceeds its new size is "InvalidSizes", and a shape the
-/// schema refuses, or a path entry that is not a digest, is "Encoding". "error" is a kind of MerkleError
-/// (proofs-errors.cddl).
+/// schema refuses, or a path entry that is not a digest, is "Encoding". "error" is the whole MerkleError
+/// (proofs-errors.cddl), every field of it normative (conformance.md section 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MerkleMalformed {
     /// The `name` entry.
@@ -25,7 +25,7 @@ pub struct MerkleMalformed {
     /// The `cbor` entry.
     pub cbor: Hex,
     /// The `error` entry.
-    pub error: super::proofs_errors::MerkleErrorKind,
+    pub error: super::proofs_errors::MerkleError,
 }
 
 impl c::Model for MerkleMalformed {
@@ -35,7 +35,7 @@ impl c::Model for MerkleMalformed {
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("kind", &c::ModelOf::<MerkleProofKind>::NEW, &self.kind, inner)?,
             c::field("cbor", &HEX, &self.cbor, inner)?,
-            c::field("error", &c::ModelOf::<super::proofs_errors::MerkleErrorKind>::NEW, &self.error, inner)?,
+            c::field("error", &c::ModelOf::<super::proofs_errors::MerkleError>::NEW, &self.error, inner)?,
         ])
     }
 
@@ -44,7 +44,7 @@ impl c::Model for MerkleMalformed {
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("kind", &c::ModelOf::<MerkleProofKind>::NEW)?;
         let f2 = fields.required("cbor", &HEX)?;
-        let f3 = fields.required("error", &c::ModelOf::<super::proofs_errors::MerkleErrorKind>::NEW)?;
+        let f3 = fields.required("error", &c::ModelOf::<super::proofs_errors::MerkleError>::NEW)?;
         Ok(Self { name: f0, kind: f1, cbor: f2, error: f3 })
     }
 }
@@ -77,6 +77,14 @@ impl c::Model for MerkleProofKind {
 impl MerkleProofKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Inclusion, Self::Consistency];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Inclusion => 0,
+            Self::Consistency => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for MerkleProofKind {
@@ -190,7 +198,7 @@ impl c::Model for MerkleVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/merkle.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
             c::field("leaves", &c::VecOf { element: HEX, min: 0, max: None }, &self.leaves, inner)?,
             c::field("leafHashes", &c::VecOf { element: HEX, min: 0, max: None }, &self.leaf_hashes, inner)?,
@@ -203,7 +211,7 @@ impl c::Model for MerkleVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "hash", "leaves", "leafHashes", "trees", "valueCommitments", "malformed"])?;
         fields.required("spec", &c::LiteralText("docs/specs/merkle.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         fields.required("hash", &c::LiteralText("SHA-256"))?;
         let f3 = fields.required("leaves", &c::VecOf { element: HEX, min: 0, max: None })?;
         let f4 = fields.required("leafHashes", &c::VecOf { element: HEX, min: 0, max: None })?;

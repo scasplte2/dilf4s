@@ -5,7 +5,7 @@ import { cbor, MAX_WEIGHT, models, Value } from "@kd5ujc/dilf4s-core";
 import { MAX_PROOF_WEIGHT, merkle, trie, versioned } from "../src/index.js";
 import { bytes, expectErr, expectOk, int, loadVectors, valueOf, snapshotBudget } from "./vectors.js";
 
-const vectors = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
+const vectors = loadVectors("versioned_trie_v2.json", models.versionedTrieVectors.VersionedTrieVectors);
 const versionKey = expectOk(versioned.VersionKey.unsignedLong(Number(vectors.width)), "version key");
 const vt = expectOk(versioned.VersionedTrie.of("SHA-256", versionKey), "profile");
 const key = (s: string): versioned.StateKey => expectOk(versioned.StateKey.parse(s), `state key ${s}`);
@@ -28,18 +28,19 @@ describe("versioned values built with shared parts", { timeout: 60_000 }, () => 
 
   it("checkValue measures without encoding: refused by weight, or at the first byte past 1 MiB", () => {
     const ms = elapsed(() => {
-      expect(expectErr(vt.checkValue(k, dag), "2^60 leaves")).toEqual({ kind: "TooLarge", what: "the value of fiber/1", limit: versioned.MAX_VALUE_BYTES });
+      const subject = { kind: "StateValue", key: k.preview() } as const;
+      expect(expectErr(vt.checkValue(k, dag), "2^60 leaves")).toEqual({ kind: "TooLarge", subject, limit: versioned.MAX_VALUE_BYTES });
       // within the weight bound but over in bytes (each 2^64 - 1 weighs 2 and takes 9 bytes)
       const ints = doubled(int(2n ** 64n - 1n), 17);
       const e = expectErr(vt.checkValue(k, ints), "over in bytes");
-      expect(e, "the limit, nothing measured").toEqual({ kind: "TooLarge", what: "the value of fiber/1", limit: versioned.MAX_VALUE_BYTES });
+      expect(e, "the limit, nothing measured").toEqual({ kind: "TooLarge", subject, limit: versioned.MAX_VALUE_BYTES });
       expect(vt.checkValue(k, doubled(int(2n ** 64n - 1n), 16)).ok, "1.2 MiB of logical size, 655 KiB of CBOR").toBe(true);
       // the weight saturates within the depth limit: refused by weight, with the limit
       const saturated = doubled(expectOk(Value.text("a"), "text"), versioned.MAX_VALUE_DEPTH);
       expect(saturated.weight).toBe(MAX_WEIGHT);
-      expect(expectErr(vt.checkValue(k, saturated), "saturated")).toEqual({ kind: "TooLarge", what: "the value of fiber/1", limit: versioned.MAX_VALUE_BYTES });
+      expect(expectErr(vt.checkValue(k, saturated), "saturated")).toEqual({ kind: "TooLarge", subject, limit: versioned.MAX_VALUE_BYTES });
       // depth is checked first
-      expect(expectErr(vt.checkValue(k, doubled(Value.null, versioned.MAX_VALUE_DEPTH + 1)), "too deep").kind).toBe("TooDeep");
+      expect(expectErr(vt.checkValue(k, doubled(Value.null, versioned.MAX_VALUE_DEPTH + 1)), "too deep")).toEqual({ kind: "TooDeep", subject, depth: versioned.MAX_VALUE_DEPTH + 1, limit: versioned.MAX_VALUE_DEPTH });
     });
     expect(ms).toBeLessThan(HANG);
   });
@@ -63,10 +64,11 @@ describe("versioned values built with shared parts", { timeout: 60_000 }, () => 
     const empty = vt.hashing.empty;
     const ms = elapsed(() => {
       const delta = { head: { version: 1n, stateRoot: empty, historyRoot: empty }, upserts: [[k, dag] as const], removes: [] };
-      expect(expectErr(expectOk(versioned.Replica.empty(vt), "empty").applyDelta(delta), "delta").kind).toBe("TooLarge");
+      const tooLarge = { kind: "TooLarge", subject: { kind: "StateValue", key: k.preview() }, limit: versioned.MAX_VALUE_BYTES };
+      expect(expectErr(expectOk(versioned.Replica.empty(vt), "empty").applyDelta(delta), "delta")).toEqual(tooLarge);
       const head = { version: 1n, stateRoot: empty, historyRoot: empty };
       const reader = expectOk(expectOk(versioned.SnapshotReader.start(vt, head, snapshotBudget), "start").feed({ kind: "head", head }), "head");
-      expect(expectErr(reader.feed({ kind: "state", entries: [[k, dag]] }), "chunk").kind).toBe("TooLarge");
+      expect(expectErr(reader.feed({ kind: "state", entries: [[k, dag]] }), "chunk")).toEqual(tooLarge);
     });
     expect(ms).toBeLessThan(HANG);
   });

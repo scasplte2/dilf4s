@@ -15,9 +15,16 @@ import xyz.kd5ujc.accumulators.trie.{TrieError, TrieErrorKind}
 import xyz.kd5ujc.accumulators.versioned.{StateKeyError, StateKeyErrorKind, VersionedTrieError, VersionedTrieErrorKind}
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Codec, DecodeFailure}
 import xyz.kd5ujc.models.merkle_vectors.MerkleVectors
+import xyz.kd5ujc.models.proofs_errors.{VersionedTrieError => WireVersionedTrieError}
 import xyz.kd5ujc.models.refusal_vectors._
 import xyz.kd5ujc.models.trie_vectors.TrieVectors
-import xyz.kd5ujc.models.versioned_trie_vectors.{VersionedTrieVectors, VtStateKeyRefusal, VtUnknownVersion, VtVersionNotIncreasing}
+import xyz.kd5ujc.models.versioned_trie_vectors.{
+  VersionedTrieVectors,
+  VtInvalidVersion,
+  VtStateKeyRefusal,
+  VtUnknownVersion,
+  VtVersionNotIncreasing
+}
 
 import weaver.SimpleIOSuite
 
@@ -72,9 +79,9 @@ object RefusalCoverageSuite extends SimpleIOSuite {
       PoseidonMerkleErrorKind.values.toList,
       kinds[PoseidonMerkleError],
       Map(
-        PoseidonMerkleErrorKind.Depth            -> "building a tree, or a verifier's depth (jlvm_v1.json's pmt_verify rows)",
+        PoseidonMerkleErrorKind.Depth            -> "building a tree, or a verifier's depth (jlvm_v2.json's pmt_verify rows)",
         PoseidonMerkleErrorKind.OccupiedPosition -> "building a tree",
-        PoseidonMerkleErrorKind.DepthMismatch    -> "verifying at the verifier's depth (jlvm_v1.json's pmt_verify rows)"
+        PoseidonMerkleErrorKind.DepthMismatch    -> "verifying at the verifier's depth (jlvm_v2.json's pmt_verify rows)"
       )
     ),
     Family(FamilyName.StateKeys, StateKeyErrorKind.values.toList, kinds[StateKeyError], Map.empty)
@@ -104,44 +111,47 @@ object RefusalCoverageSuite extends SimpleIOSuite {
 
   /** Each refusal row's family (by its key) and kind, and the check's family: the two must agree. */
   val refusals: IO[List[(FamilyName, FamilyName, Kind)]] =
-    load("refusals_v1.json", RefusalVectors.codec).map(_.cases.toList.flatMap { c =>
+    load("refusals_v2.json", RefusalVectors.codec).map(_.cases.toList.flatMap { c =>
       val f = family(c.check)
       c.outcome match {
         case RefusalOutcome.Accepted => Nil
-        case r: VtRefusal            => List((f, FamilyName.VersionedTrie, r.versionedTrie: Kind))
-        case r: MerkleRefusal        => List((f, FamilyName.Merkle, r.merkle: Kind))
-        case r: TrieRefusal          => List((f, FamilyName.Trie, r.trie: Kind))
-        case r: PoseidonRefusal      => List((f, FamilyName.Poseidon, r.poseidonMerkle: Kind))
+        case r: VtRefusal            => List((f, FamilyName.VersionedTrie, r.versionedTrie.kind: Kind))
+        case r: MerkleRefusal        => List((f, FamilyName.Merkle, r.merkle.kind: Kind))
+        case r: TrieRefusal          => List((f, FamilyName.Trie, r.trie.kind: Kind))
+        case r: PoseidonRefusal      => List((f, FamilyName.Poseidon, r.poseidonMerkle.kind: Kind))
       }
     })
 
   /**
-   * The kinds each family's rows pin: the refusal rows, a versioned trie's cause (`Key`'s state-key kind, `Trie`'s trie
-   * kind), the `malformed` rows of merkle_v1.json and trie_v1.json, and versioned_trie_v1.json's state keys, bytes,
+   * The kinds each family's rows pin: the refusal rows, a versioned trie's wrapped refusal (`Key`'s state-key kind,
+   * `Trie`'s trie kind), the `malformed` rows of merkle_v2.json and trie_v2.json, and versioned_trie_v2.json's state keys, bytes,
    * namespaces and version errors.
    */
   val pinned: IO[Map[FamilyName, Set[Kind]]] =
     (
-      load("refusals_v1.json", RefusalVectors.codec),
-      load("merkle_v1.json", MerkleVectors.codec),
-      load("trie_v1.json", TrieVectors.codec),
-      load("versioned_trie_v1.json", VersionedTrieVectors.codec),
+      load("refusals_v2.json", RefusalVectors.codec),
+      load("merkle_v2.json", MerkleVectors.codec),
+      load("trie_v2.json", TrieVectors.codec),
+      load("versioned_trie_v2.json", VersionedTrieVectors.codec),
       refusals
     ).mapN { (r, merkle, trie, vt, rows) =>
       val causes = r.cases.toList.flatMap(_.outcome match {
-        case VtRefusal(_, Some(VtTrieCause(t)), _, _, _)   => List(FamilyName.Trie -> (t: Kind))
-        case VtRefusal(_, Some(VtKeyCause(k, _)), _, _, _) => List(FamilyName.StateKeys -> (k: Kind))
-        case _                                             => Nil
+        case VtRefusal(WireVersionedTrieError.Trie(t)) => List(FamilyName.Trie -> (t.kind: Kind))
+        case VtRefusal(WireVersionedTrieError.Key(k))  => List(FamilyName.StateKeys -> (k.kind: Kind))
+        case _                                         => Nil
       })
       val keyRows = (vt.stateKeys.map(_.outcome) ++ vt.stateKeyBytes.map(_.outcome) ++ vt.namespaces.map(_.outcome)).toList.collect {
-        case k: VtStateKeyRefusal => FamilyName.StateKeys -> (k.kind: Kind)
+        case k: VtStateKeyRefusal => FamilyName.StateKeys -> (k.error.kind: Kind)
       }
       val versionRows = vt.versionErrors.toList.map(_.outcome match {
         case _: VtVersionNotIncreasing => FamilyName.VersionedTrie -> VersionedTrieErrorKind.VersionNotIncreasing
         case _: VtUnknownVersion       => FamilyName.VersionedTrie -> VersionedTrieErrorKind.UnknownVersion
+        case _: VtInvalidVersion       => FamilyName.VersionedTrie -> VersionedTrieErrorKind.InvalidVersion
       })
-      (rows.map((_, f, k) => f -> k) ++ causes ++ keyRows ++ versionRows ++ merkle.malformed.toList.map(FamilyName.Merkle -> _.error) ++
-      trie.malformed.toList.map(FamilyName.Trie -> _.error))
+      (rows.map((_, f, k) => f -> k) ++ causes ++ keyRows ++ versionRows ++ merkle.malformed.toList.map(
+        FamilyName.Merkle -> _.error.kind
+      ) ++
+      trie.malformed.toList.map(FamilyName.Trie -> _.error.kind))
         .groupMap(_._1)(_._2)
         .view
         .mapValues(_.toSet)
@@ -152,17 +162,6 @@ object RefusalCoverageSuite extends SimpleIOSuite {
     refusals.map(_.foldMap {
       case (byCheck, byKey, kind) =>
         expect(byCheck == byKey, s"a $byCheck check's row is a $byKey refusal ($kind)")
-    })
-  }
-
-  test("a state-key cause records its normative segment exactly for the kinds that name one (conformance.md §3)") {
-    load("refusals_v1.json", RefusalVectors.codec).map(_.cases.toList.foldMap { c =>
-      c.outcome match {
-        case VtRefusal(_, Some(VtKeyCause(k, segment)), _, _, _) =>
-          val names = k == StateKeyErrorKind.InvalidSegment || k == StateKeyErrorKind.SegmentTooLong
-          expect(segment.isDefined == names, s"${c.name}: $k ${if (names) "without" else "with"} a segment")
-        case _ => success
-      }
     })
   }
 

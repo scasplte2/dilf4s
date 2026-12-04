@@ -132,4 +132,7 @@ object Jlvm {
 
   /** Loads the cryptographic backends (native libraries) and returns an evaluator. */
   def load[F[_]: Sync]: F[Jlvm] = CryptoOps.load[F].map(new Jlvm(_))
+
+  /** [[load]] with the pure BN254 engine ([[CryptoOps.reference]]): the evaluator the vectors record. */
+  private[jlvm] def reference[F[_]: Sync]: F[Jlvm] = CryptoOps.reference[F].map(new Jlvm(_))
 }

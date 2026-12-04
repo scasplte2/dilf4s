@@ -108,7 +108,7 @@ class Gen {
 
 describe("streamed hashing equals the buffered path", { timeout: 60_000 }, () => {
   it("for every canonical vector", () => {
-    const vectors = loadVectors("canonical_encoding_v1.json", models.canonicalVectors.CanonicalVectors);
+    const vectors = loadVectors("canonical_encoding_v2.json", models.canonicalVectors.CanonicalVectors);
     let n = 0;
     for (const c of vectors.json) {
       if (!("cbor" in c)) continue;
@@ -252,7 +252,7 @@ describe("the streaming internals stay internal", () => {
       const receiver = { algorithm: "SHA-256", start: () => evil };
       // eslint-disable-next-line @typescript-eslint/unbound-method -- the point is a method borrowed onto another receiver
       const borrowed = TaggedHash.prototype.contentWithin;
-      expect(Reflect.apply(borrowed, receiver, [v, cbor.MAX_ENCODED_BYTES]), "refused at the brand check").toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a TaggedHash" } });
+      expect(Reflect.apply(borrowed, receiver, [v, cbor.MAX_ENCODED_BYTES]), "refused at the brand check").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ReceiverType", expected: "taggedHash" } } });
       expect(writes.length, "nothing reached the caller's hash").toBe(0);
     }
     expect(hexOf(bytes.bytes), "the value is unchanged").toBe("07".repeat(2048));

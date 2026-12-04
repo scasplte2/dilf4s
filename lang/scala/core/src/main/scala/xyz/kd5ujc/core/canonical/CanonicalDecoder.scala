@@ -3,18 +3,40 @@ package xyz.kd5ujc.core.canonical
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.models.codec_errors.CodecMisuse
+import xyz.kd5ujc.models.codec_errors.{CodecMisuse, PathSegment}
 
 import scodec.bits.ByteVector
 
 /**
- * Why a canonical value is not an `A`, and where: `path` runs from the root (map keys and `[i]` array indices). A key
- * may be the caller's, so each segment is a [[Preview]]: the path holds at most `MaxDepth` of them, however long the
- * keys. `reason` quotes caller input only through a [[Preview]] (docs/specs/conformance.md §8).
+ * Why a canonical value is not an `A`, and where: `path` runs from the root, each step a map key (previewed: it may be
+ * the caller's) or an array index ([[PathSegment]]), so a key `"[3]"` and the index 3 are told apart; the path holds at
+ * most `MaxDepth` steps, however long the keys. `reason` quotes caller input only through a [[Preview]]
+ * (docs/specs/conformance.md §8).
  */
-final case class DecodeFailure(path: List[Preview], reason: DecodeReason) {
-  def at(segment: String): DecodeFailure = copy(path = Preview.of(segment) :: path)
-  def message: String = s"${if (path.isEmpty) "<root>" else path.map(_.short).mkString(".")}: ${reason.message}"
+final case class DecodeFailure(path: List[PathSegment], reason: DecodeReason) {
+
+  /** This failure one level further down, under `segment`. */
+  def at(segment: PathSegment): DecodeFailure = copy(path = segment :: path)
+
+  /** This failure under the map key `key`, previewed. */
+  def atKey(key: String): DecodeFailure = at(PathSegment.Key(Preview.of(key)))
+
+  /** This failure under the array index `index`. */
+  def atIndex(index: Int): DecodeFailure = at(PathSegment.Index(index.toLong))
+
+  def message: String = s"${if (path.isEmpty) "<root>" else path.map(DecodeFailure.short).mkString(".")}: ${reason.message}"
+}
+
+object DecodeFailure {
+
+  /** The most path segments a decode refusal's wire form keeps (`decode-refusal` in `codec-errors.cddl`). */
+  val MaxWirePath: Int = 16
+
+  /** A segment as a message shows it: a key's short preview, an index as `[i]`. */
+  def short(segment: PathSegment): String = segment match {
+    case PathSegment.Key(key)     => key.short
+    case PathSegment.Index(index) => s"[$index]"
+  }
 }
 
 /**
@@ -64,7 +86,7 @@ object CanonicalDecoder {
       Either.cond(
         lo.forall(i >= _) && hi.forall(i <= _),
         i,
-        DecodeReason.IntegerRange(i.bitLength, lo.map(IntegerBound.of), hi.map(IntegerBound.of))
+        DecodeReason.IntegerRange(i.signum < 0, MagnitudeBits.of(i), lo.map(IntegerBound.of), hi.map(IntegerBound.of))
       )
     )
 
@@ -73,31 +95,47 @@ object CanonicalDecoder {
   def intIn(lo:  Int, hi:  Int): CanonicalDecoder[Int] = intRange(Some(BigInt(lo)), Some(BigInt(hi))).map(_.toInt)
   def longIn(lo: Long, hi: Long): CanonicalDecoder[Long] = intRange(Some(BigInt(lo)), Some(BigInt(hi))).map(_.toLong)
 
+  /**
+   * Whether `lo` and `hi` are sizes a refusal holds (`uint`): a negative bound is the codec's own misuse,
+   * `schemaSizeBounds`, refused before any value is read (conformance.md section 6).
+   */
+  private[canonical] def sizeBounds(lo: Long, hi: Option[Long]): Boolean = lo >= 0 && hi.forall(_ >= 0)
+
+  /** The refusal of a codec's own size bounds ([[sizeBounds]]), whatever value it is given. */
+  private def boundsMisuse[A]: CanonicalDecoder[A] = _ => fail(DecodeReason.Misuse(CodecMisuse.SchemaSizeBounds))
+
   def sizedBytes(lo: Long, hi: Option[Long]): CanonicalDecoder[ByteVector] =
-    bytes.emap(b => Either.cond(b.size >= lo && hi.forall(b.size <= _), b, DecodeReason.ByteLength(b.size, lo, hi)))
+    if (!sizeBounds(lo, hi)) boundsMisuse
+    else bytes.emap(b => Either.cond(b.size >= lo && hi.forall(b.size <= _), b, DecodeReason.ByteLength(b.size, lo, hi)))
 
   /** Text whose UTF-8 encoding is `lo` to `hi` bytes long (RFC 8610 `.size` on a text string counts bytes). */
   def sizedText(lo: Int, hi: Option[Int]): CanonicalDecoder[String] =
-    text.emap { s =>
-      val n = Utf16.utf8Length(s)
-      Either.cond(n >= lo && hi.forall(n <= _), s, DecodeReason.TextLength(n, lo, hi))
-    }
+    if (!sizeBounds(lo.toLong, hi.map(_.toLong))) boundsMisuse
+    else
+      text.emap { s =>
+        val n = Utf16.utf8Length(s)
+        Either.cond(n >= lo && hi.forall(n <= _), s, DecodeReason.TextLength(n, lo, hi))
+      }
 
   /** A homogeneous array with at least `min` and at most `max` elements; failures name the index. */
-  def vector[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] = {
+  def vector[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] =
+    if (!sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse else elements(min, max)
+
+  /** [[vector]] once its bounds are sizes. */
+  private def elements[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] = {
     case CArray(values) =>
       if (values.size < min || max.exists(values.size > _))
         fail(DecodeReason.ArrayLength(values.size, min, max))
-      else values.zipWithIndex.traverse { case (v, i) => D.decode(v).leftMap(_.at(s"[$i]")) }
+      else values.zipWithIndex.traverse { case (v, i) => D.decode(v).leftMap(_.atIndex(i)) }
     case other => expected(ValueKind.Array, other)
   }
 
   /** The fields of a map with exactly the given keys allowed; unknown keys are rejected. */
   final class Fields private[CanonicalDecoder] (entries: CanonicalEntries[CanonicalValue]) {
     def required[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, A] =
-      entries.get(key).toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key)))).flatMap(v => D.decode(v).leftMap(_.at(key)))
+      entries.get(key).toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key)))).flatMap(v => D.decode(v).leftMap(_.atKey(key)))
     def optional[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, Option[A]] =
-      entries.get(key).traverse(v => D.decode(v).leftMap(_.at(key)))
+      entries.get(key).traverse(v => D.decode(v).leftMap(_.atKey(key)))
   }
 
   /**
@@ -111,7 +149,7 @@ object CanonicalDecoder {
       val known = CanonicalKeys.like(entries, allowed)
       val unknown = entries.keysIterator.count(k => !known.contains(k))
       if (unknown > 0) {
-        val first = entries.keysIterator.filterNot(k => known.contains(k)).minOption(using CanonicalKeyOrder).getOrElse("")
+        val first = entries.keysIterator.filterNot(k => known.contains(k)).minOption(using CanonicalEntries.EncodedKeyOrder).getOrElse("")
         fail(DecodeReason.UnknownKeys(unknown, Preview.of(first)))
       } else f(new Fields(entries))
     case other => expected(ValueKind.Map, other)
@@ -130,16 +168,16 @@ object CanonicalDecoder {
         case None => fail(DecodeReason.MissingKey(Preview.of("kind")))
         case Some(CText(k)) =>
           kinds.collectFirst { case (`k`, d) => d }
-            .toRight(DecodeFailure(List(Preview.of("kind")), DecodeReason.UnknownTextAlternative(Preview.of(k))))
+            .toRight(DecodeFailure(List(PathSegment.Key(Preview.of("kind"))), DecodeReason.UnknownTextAlternative(Preview.of(k))))
             .flatMap(_.decode(v))
         case Some(other) =>
-          DecodeFailure(List(Preview.of("kind")), DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.of(other))).asLeft
+          DecodeFailure(
+            List(PathSegment.Key(Preview.of("kind"))),
+            DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.of(other))
+          ).asLeft
       }
     case other => expected(ValueKind.Map, other)
   }
-
-  // the canonical order of encoded keys; each comparison measures both keys, so finding the least is linear in them
-  private val CanonicalKeyOrder: Ordering[String] = Ordering.by[String, Long](Utf16.utf8Length).orElse(CodePointOrder)
 
   /** The keys present in a map value, for choosing between record alternatives. */
   def keysOf(value: CanonicalValue): Option[CanonicalKeys] = value match {

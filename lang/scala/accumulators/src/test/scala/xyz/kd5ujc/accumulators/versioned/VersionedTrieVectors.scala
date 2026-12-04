@@ -6,11 +6,13 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
+import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalErrorKind, CanonicalValue, Cbor, Preview}
+import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.hash.{Digest, HashError}
 import xyz.kd5ujc.storage.Batch
+import xyz.kd5ujc.test.unexpected
 
 import io.circe.Json
 import io.circe.syntax._
@@ -23,7 +25,7 @@ import weaver.SimpleIOSuite
  */
 object VersionedTrieVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "versioned_trie_v1.json")
+  val path: Path = Paths.get("shared", "vectors", "versioned_trie_v2.json")
 
   enum Error {
     case Json(cause: io.circe.DecodingFailure)
@@ -78,8 +80,9 @@ object VersionedTrieVectors {
 
   /**
    * The default version key at its edges: `key` is `int_to_bytes [version, 8]` (a JLVM program builds those bytes for
-   * any version below 2^64), and `outcome` is the version key's, encoding and decoding alike: `"accepted"`, or the
-   * refusal's kind. It stops at 2^63 - 1 (section 2).
+   * any version below 2^64), and `outcome` is the key's decoding: `"accepted"` (and the version encodes to the key), or
+   * the whole refusal. It stops at 2^63 - 1 (section 2); a version past it is no `Long`, so the reference never encodes
+   * one.
    */
   val versionKeyCases: List[BigInt] =
     List(
@@ -100,7 +103,7 @@ object VersionedTrieVectors {
     val encoded = Option.when(v.isValidLong)(VersionKey.long.encode(v.toLong))
     require(encoded.forall(_.isRight == decoded.isRight), s"version $v: decoding and encoding disagree")
     require(decoded.forall(d => BigInt(d) == v) && encoded.forall(_.forall(_ == key)), s"version $v: the key does not round-trip")
-    val outcome = decoded.fold(e => Json.obj("kind" -> e.kind.wire.asJson), _ => "accepted".asJson)
+    val outcome = decoded.fold(ProofFixture.wireJson(_), _ => "accepted".asJson)
     encoded match {
       case Some(result) => require(result.swap.toOption.map(_.kind) == decoded.swap.toOption.map(_.kind), s"version $v: the kinds differ")
       case None =>
@@ -197,21 +200,35 @@ object VersionedTrieVectors {
   def schemaOutcome(k: String): Either[CanonicalError, Unit] =
     xyz.kd5ujc.models.versioned_trie.StateKey.codec.encode(k).void
 
-  /** A state-key outcome: "accepted", or the refusal's kind and its normative `segment` (conformance.md \u00a73). */
+  /** A codec refusal as a row holds it: its wire view's canonical encoding, the whole error (conformance.md section 2). */
+  private def typedError(e: CanonicalError): Json =
+    xyz.kd5ujc.models.codec_errors.CanonicalError.codec
+      .encode(CanonicalWire.canonicalError.wire(e))
+      .fold(
+        refused => unexpected(refused, s"the encoding of $e"),
+        errorJson
+      )
+
+  /** A canonical value of an error family as JSON: a map's members in code-point order of their names. */
+  private def errorJson(v: CanonicalValue): Json = v match {
+    case CanonicalValue.CNull      => Json.Null
+    case CanonicalValue.CBool(b)   => b.asJson
+    case CanonicalValue.CInt(i)    => i.asJson
+    case t: CanonicalValue.CText   => t.value.asJson
+    case CanonicalValue.CArray(xs) => Json.fromValues(xs.map(errorJson))
+    case CanonicalValue.CMap(fields) =>
+      Json.fromFields(fields.toVector.sortBy(_._1)(using CodePointOrder).map { case (k, x) => k -> errorJson(x) })
+    case other => unexpected(other, "a value an error family holds")
+  }
+
+  /** A state-key outcome: "accepted", or the whole refusal (conformance.md \u00a72). */
   def keyOutcome(r: Either[StateKeyError, ?]): Json =
-    r.fold(
-      {
-        case e @ StateKeyError.InvalidSegment(_, at)    => Json.obj("kind" -> e.kind.wire.asJson, "segment" -> at.asJson)
-        case e @ StateKeyError.SegmentTooLong(_, at, _) => Json.obj("kind" -> e.kind.wire.asJson, "segment" -> at.asJson)
-        case e                                          => Json.obj("kind" -> e.kind.wire.asJson)
-      },
-      _ => "accepted".asJson
-    )
+    r.fold(e => Json.obj("error" -> ProofFixture.canonicalJson(e)), _ => "accepted".asJson)
 
   private def stateKeyCase(k: String): Json =
     Json.obj(
       "key"     -> k.asJson,
-      "schema"  -> schemaOutcome(k).fold(_.kind.wire, _ => "accepted").asJson,
+      "schema"  -> schemaOutcome(k).fold(e => Json.obj("error" -> typedError(e)), _ => "accepted".asJson),
       "outcome" -> keyOutcome(StateKey.parse(k))
     )
 
@@ -236,7 +253,11 @@ object VersionedTrieVectors {
     (ByteVector(0x01) ++ tail, ByteVector(0x02) ++ tail, ByteVector(0x03) ++ tail)
   }
 
-  /** The two cases of one width, from a store of that width with versions a and c committed. */
+  /**
+   * The cases of one width, from a store of that width with versions a and c committed. Under the bytes key a third
+   * case asks for a version one byte short against the root of the first commit: the version, a caller's argument, is
+   * refused before the proof is bound (conformance.md section 5, stage 1), where binding would refuse the root.
+   */
   private def versionErrorCases[V](width: Int, of: ByteVector => Either[VersionedTrieError, V])(implicit V: VersionKey[V]): IO[List[Json]] =
     attempt { implicit h =>
       val (ka, kb, kc) = versionKeys(width)
@@ -253,8 +274,10 @@ object VersionedTrieVectors {
           }
           .map(_._2)
         root <- orDie(VersionedTrie.root(heads.last))
-        da   <- store.delta(a).flatMap(d => orDie(VersionedTrieWire.encodeDelta(d)))
-        dc   <- store.delta(c).flatMap(d => orDie(VersionedTrieWire.encodeDelta(d)))
+        // the first commit's root: a well-formed proof of the last head does not bind to it
+        firstRoot <- orDie(VersionedTrie.root(heads.head))
+        da        <- store.delta(a).flatMap(d => orDie(VersionedTrieWire.encodeDelta(d)))
+        dc        <- store.delta(c).flatMap(d => orDie(VersionedTrieWire.encodeDelta(d)))
         // version a again, chaining from c: below the replica's head
         back <- orDie(VersionedTrieWire.encodeDelta(Delta[V, H](Some(heads.last), heads.head, Nil, Nil)))
         pb   <- store.proveVersion(b).flatMap(p => orDie(VersionedTrieWire.encodeProof(p)))
@@ -274,18 +297,34 @@ object VersionedTrieVectors {
             "proof" -> cbor(pb),
             "at"    -> hex(kb)
           )
-        )
+        ) ++ Option
+          .when(width != VersionKey.long.width)(
+            Json.obj(
+              "name"  -> s"historical precedence: a version one byte short, against another root: the version first, width $width".asJson,
+              "width" -> width.asJson,
+              "check" -> "historical".asJson,
+              "root"  -> hex(firstRoot.bytes),
+              "proof" -> cbor(pb),
+              "at"    -> hex(kb.dropRight(1))
+            )
+          )
+          .toList
     }.flatMap(_.leftMap(e => Failure(Error.Versioned(e))).liftTo[IO])
 
-  /** A version error's outcome as the schema's `vt-version-error`: the refusal and the keys it names, in full. */
+  /** A version error's outcome as the schema's `vt-version-error`: the whole refusal, the keys it names in full. */
   def versionErrorJson(e: VersionedTrieError): Either[Error, Json] = e match {
-    case VersionedTrieError.VersionNotIncreasing(head, next) =>
-      Json.obj("kind" -> "VersionNotIncreasing".asJson, "head" -> head.asJson, "next" -> next.asJson).asRight
-    case VersionedTrieError.UnknownVersion(version) => Json.obj("kind" -> "UnknownVersion".asJson, "version" -> version.asJson).asRight
-    case other                                      => Error.UnexpectedRefusal(other).asLeft
+    case VersionedTrieError.VersionNotIncreasing(_, _) | VersionedTrieError.UnknownVersion(_) | VersionedTrieError.InvalidVersion(_) =>
+      ProofFixture.wireJson(e).asRight
+    case other => Error.UnexpectedRefusal(other).asLeft
   }
 
-  private def runVersionError[V](c: io.circe.ACursor)(implicit V: VersionKey[V]): Either[Error, VersionedTrieError] = {
+  /**
+   * A case's refusal under key `V`: `asked` reads "at" as the version asked (the default key decodes it; the bytes key's
+   * version is "at" itself, so one of another width reaches the verifier).
+   */
+  private def runVersionError[V](c: io.circe.ACursor, asked: ByteVector => Either[VersionedTrieError, V])(
+    implicit V: VersionKey[V]
+  ): Either[Error, VersionedTrieError] = {
     def hex(text:   String): Either[Error, ByteVector] = ByteVector.fromHex(text).toRight(Error.InvalidHex(Preview.of(text)))
     def bytes(name: String): Either[Error, ByteVector] = c.get[String](name).leftMap(Error.Json(_)).flatMap(hex)
     def value(b:    ByteVector): Either[Error, CanonicalValue] = Cbor.decode(b).leftMap(Error.Canonical(_))
@@ -303,7 +342,7 @@ object VersionedTrieVectors {
       case "historical" =>
         (bytes("root").flatMap(Digest.fromBytes[H](_).leftMap(Error.Hash(_))), bytes("proof").flatMap(value), bytes("at")).tupled.flatMap {
           case (root, proof, at) =>
-            (VersionedTrieWire.decodeProof[V, H](proof), V.decode(at)).tupled.flatMap {
+            (VersionedTrieWire.decodeProof[V, H](proof), asked(at)).tupled.flatMap {
               case (pr, u) => VersionedTrieVerifier.verifyHistoricalKey(root, pr, u)
             }.swap.leftMap(_ => Error.UnexpectedAcceptance)
         }
@@ -316,7 +355,11 @@ object VersionedTrieVectors {
     c.get[Int]("width")
       .leftMap(Error.Json(_))
       .flatMap(w =>
-        withKey(w)(implicit k => runVersionError[Long](c), implicit k => runVersionError[ByteVector](c)).leftMap(Error.Versioned(_)).flatten
+        withKey(w)(implicit k => runVersionError[Long](c, k.decode), implicit k => runVersionError[ByteVector](c, _.asRight))
+          .leftMap(
+            Error.Versioned(_)
+          )
+          .flatten
       )
       .flatMap(versionErrorJson)
 
@@ -439,7 +482,7 @@ object VersionedTrieVectors {
         } yield
           Json.obj(
             "spec"           -> "docs/specs/versioned-trie.md".asJson,
-            "version"        -> 1.asJson,
+            "version"        -> 2.asJson,
             "hash"           -> "SHA-256".asJson,
             "width"          -> VersionKey.long.width.asJson,
             "emptyStateRoot" -> hex(T.empty.bytes),
@@ -495,10 +538,14 @@ object VersionedTrieVectorsSuite extends SimpleIOSuite {
       )
   }
 
-  pureTest("the generated state-key codec encodes exactly the texts the schema pattern matches, and refuses the rest as TypeMismatch") {
-    VersionedTrieVectors.stateKeyCases.foldMap { k =>
-      val expected = if (k.matches(VersionedTrieVectors.StateKeyPattern)) Right(()) else Left(CanonicalErrorKind.TypeMismatch)
-      expect.same(expected, VersionedTrieVectors.schemaOutcome(k).leftMap(_.kind))
+  pureTest("the generated state-key codec encodes exactly the texts the schema pattern matches, and refuses the rest whole") {
+    val cases = VersionedTrieVectors.stateKeyCases
+    val refused = cases.count(k => !k.matches(VersionedTrieVectors.StateKeyPattern))
+    cases.foldLeft(expect.same((33, 21), (cases.size, refused))) { (acc, k) =>
+      val expected =
+        if (k.matches(VersionedTrieVectors.StateKeyPattern)) Right(())
+        else Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(TextPattern.StateKey, Preview.of(k))))
+      acc.and(expect.same(k -> expected, k -> VersionedTrieVectors.schemaOutcome(k)))
     }
   }
 
@@ -530,16 +577,30 @@ object VersionedTrieVectorsSuite extends SimpleIOSuite {
         val c = r.hcursor
         val w = get(c.get[Int]("width"))
         val keys = List("head", "next", "version").flatMap(k => c.downField("outcome").get[String](k).toOption)
+        val named = c.downField("outcome").get[String]("kind").toOption.contains("InvalidVersion") || keys.nonEmpty
         expect
           .same(Right(get(c.downField("outcome").as[Json])), VersionedTrieVectors.versionErrorOutcome(c))
-          .and(
-            expect(keys.nonEmpty && keys.forall(k => k.length == 2 * w && k.matches("([0-9a-f]{2})*")), s"keys of $w bytes in full: $keys")
-          )
+          .and(expect(named && keys.forall(k => k.length == 2 * w && k.matches("([0-9a-f]{2})*")), s"keys of $w bytes in full: $keys"))
       }.and(expect.same(Set(8, 32, 1024), widths))
+        .and(expect.same(8, rows.size))
         .and(
           expect.same(
-            List("UnknownVersion", "VersionNotIncreasing"),
+            List("InvalidVersion", "UnknownVersion", "VersionNotIncreasing"),
             rows.flatMap(_.hcursor.downField("outcome").get[String]("kind").toOption).distinct.sorted
+          )
+        )
+        .and(
+          // the version asked is refused before the proof is bound: a version one byte short, never the root's mismatch
+          expect.same(
+            List(32, 1024).map(w =>
+              Json.obj(
+                "kind"   -> "InvalidVersion".asJson,
+                "reason" -> Json.obj("kind" -> "EncodedWidth".asJson, "expected" -> w.asJson, "actual" -> (w - 1).asJson)
+              )
+            ),
+            rows
+              .filter(_.hcursor.downField("outcome").get[String]("kind").toOption.contains("InvalidVersion"))
+              .map(r => get(r.hcursor.downField("outcome").as[Json]))
           )
         )
     }

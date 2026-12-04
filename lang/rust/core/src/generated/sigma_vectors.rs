@@ -103,6 +103,18 @@ impl c::Model for SigmaKind {
 impl SigmaKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::Valid, Self::OtherMessage, Self::FlippedResponse, Self::FlippedChallenge, Self::TrailingByte, Self::Truncated];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Valid => 0,
+            Self::OtherMessage => 1,
+            Self::FlippedResponse => 2,
+            Self::FlippedChallenge => 3,
+            Self::TrailingByte => 4,
+            Self::Truncated => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for SigmaKind {
@@ -211,6 +223,17 @@ impl c::Model for SigmaType {
 impl SigmaType {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 5] = [Self::Dlog, Self::Dhtuple, Self::And, Self::Or, Self::Threshold];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Dlog => 0,
+            Self::Dhtuple => 1,
+            Self::And => 2,
+            Self::Or => 3,
+            Self::Threshold => 4,
+        }
+    }
 }
 
 impl core::fmt::Display for SigmaType {

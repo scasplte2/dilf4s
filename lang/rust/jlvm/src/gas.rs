@@ -409,9 +409,9 @@ const fn v1(op: Op) -> OpCost {
         Op::Merge => c(210, 8, Weight).merging_maps(12, 2),
         Op::In => c(70, 1, Weight).plus(1, Elements),
         // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
-        // keys' bytes); both arrays for intersect. Provisional: the cost per element grows with the array's size
-        Op::Intersect => c(50, 450, Elements).plus(2, Weight),
-        Op::Unique => c(60, 540, Elements).plus(2, Weight),
+        // keys' bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold
+        Op::Intersect => c(50, 462, Elements).plus(2, Weight),
+        Op::Unique => c(60, 711, Elements).plus(2, Weight),
         Op::Slice => c(120, 7, Elements),
         Op::Reverse => c(55, 12, Elements),
         Op::Flatten => c(70, 7, Weight),
@@ -484,11 +484,28 @@ impl GasLimit {
     /// 2^53 - 1, the largest limit: exact in every language.
     pub const MAX: Self = Self(Gas::new(dilf4s_core::generated::limits::JLVM_MAX_GAS_LIMIT));
 
+    /// The limit a caller asked for as a `u64` (a vector's `gasLimit`, a binding's integer): `GasRange`, naming the
+    /// request by its own bit length (conformance.md section 8), when it is over [`GasLimit::MAX`], before a [`Gas`]
+    /// saturates it at `i64::MAX`, so 2^63 is named by 64 bits, not 63.
+    pub fn requested(amount: u64) -> Result<Self, LimitReason> {
+        let max = Self::MAX.0.value();
+        if amount > max {
+            Err(LimitReason::GasRange { bits: bits_of(amount), max })
+        } else {
+            Ok(Self(Gas::new(amount)))
+        }
+    }
+
     /// The refusal of a limit over [`GasLimit::MAX`], which names the limit by its bit length.
     pub(crate) fn refusal(self) -> Option<JlvmError> {
-        (self.0 > Self::MAX.0)
-            .then(|| JlvmError::limit(LimitReason::GasRange { requested: self.0.value(), max: Self::MAX.0.value() }))
+        let bits = bits_of(self.0.value());
+        (self.0 > Self::MAX.0).then(|| JlvmError::limit(LimitReason::GasRange { bits, max: Self::MAX.0.value() }))
     }
+}
+
+/// The bit length of a gas amount, which is never negative.
+fn bits_of(amount: u64) -> u64 {
+    u64::from(u64::BITS.saturating_sub(amount.leading_zeros()))
 }
 
 impl Default for GasLimit {

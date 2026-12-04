@@ -12,8 +12,10 @@
 )]
 
 use dilf4s_core::hex;
-use dilf4s_signing::CryptoError;
 use dilf4s_signing::ecrecover::{address_of_key, recover};
+use dilf4s_signing::{
+    CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, EcrecoverError, EcrecoverKeyFault,
+};
 
 fn b(s: &str) -> Vec<u8> {
     hex::decode(s).unwrap()
@@ -84,12 +86,38 @@ fn out_of_range_values_recover_nothing() {
     }
 }
 
+/// The refusal of an ecrecover input: `InvalidEncoding` of `subject`, its reason the `EcrecoverError`.
+fn malformed(subject: CryptoSubject, error: EcrecoverError) -> CryptoError {
+    CryptoError::InvalidEncoding { subject, reason: CryptoEncodingReason::Recovery { error } }
+}
+
 #[test]
 fn wrong_sizes_and_another_v_are_malformed() {
-    assert!(recover(&b(DIGEST)[1..], &sig(R, LOW_S, 27)).is_err(), "a 31-byte digest");
-    assert!(recover(&b(DIGEST), &sig(R, LOW_S, 27)[1..]).is_err(), "a 64-byte signature");
+    assert_eq!(
+        recover(&b(DIGEST)[1..], &sig(R, LOW_S, 27)),
+        Err(malformed(CryptoSubject::EcrecoverDigest, EcrecoverError::DigestLength { actual: 31 })),
+        "a 31-byte digest"
+    );
+    assert_eq!(
+        recover(&b(DIGEST), &sig(R, LOW_S, 27)[1..]),
+        Err(malformed(CryptoSubject::EcrecoverSignature, EcrecoverError::SignatureLength { actual: 64 })),
+        "a 64-byte signature"
+    );
+    // the digest is checked before the signature
+    assert_eq!(
+        recover(&b(DIGEST)[1..], &sig(R, LOW_S, 27)[1..]),
+        Err(malformed(CryptoSubject::EcrecoverDigest, EcrecoverError::DigestLength { actual: 31 })),
+        "both wrong"
+    );
     for v in [2u8, 26, 29, 35, 255] {
-        assert!(recover(&b(DIGEST), &sig(R, LOW_S, v)).is_err(), "v = {v}");
+        assert_eq!(
+            recover(&b(DIGEST), &sig(R, LOW_S, v)),
+            Err(malformed(
+                CryptoSubject::EcrecoverSignature,
+                EcrecoverError::InvalidRecoveryId { actual: u32::from(v) }
+            )),
+            "v = {v}"
+        );
     }
 }
 
@@ -161,42 +189,46 @@ fn an_address_is_of_a_compressed_or_uncompressed_key() {
     for accepted in [format!("02{GX}"), format!("04{GX}{GY}")] {
         assert_eq!(hex::encode(&address_of_key(&b(&accepted)).unwrap()), generator, "{accepted}");
     }
-    let refused = CryptoError::InvalidKey { reason: "not a secp256k1 public key".into() };
+    let refused = |fault| CryptoError::InvalidKey {
+        reason: CryptoKeyReason::Recovery { error: EcrecoverError::InvalidPublicKey { fault } },
+    };
+    let length = |actual| EcrecoverKeyFault::Length { actual };
+    let prefix = |actual, length| EcrecoverKeyFault::Prefix { actual, length };
     let zeros = |n: usize| "00".repeat(n);
-    for key in [
-        String::new(),
+    for (key, fault) in [
+        (String::new(), length(0)),
         // the identity, and its tag before a compressed or an uncompressed key's width
-        "00".into(),
-        zeros(33),
-        zeros(65),
-        format!("00{GX}"),
-        format!("00{GX}{GY}"),
+        ("00".into(), length(1)),
+        (zeros(33), prefix(0, 33)),
+        (zeros(65), prefix(0, 65)),
+        (format!("00{GX}"), prefix(0, 33)),
+        (format!("00{GX}{GY}"), prefix(0, 65)),
         // the `sec1` crate's compact form (`05 || x`, not a SEC 1 encoding), and its tag at the uncompressed width
-        format!("05{GX}"),
-        format!("05{GX}{GY}"),
+        (format!("05{GX}"), prefix(5, 33)),
+        (format!("05{GX}{GY}"), prefix(5, 65)),
         // hybrid (X9.62), each tag with the y of its parity and with the other
-        format!("06{GX}{GY}"),
-        format!("07{GX}{NEG_GY}"),
-        format!("06{GX}{NEG_GY}"),
-        format!("07{GX}{GY}"),
+        (format!("06{GX}{GY}"), prefix(6, 65)),
+        (format!("07{GX}{NEG_GY}"), prefix(7, 65)),
+        (format!("06{GX}{NEG_GY}"), prefix(6, 65)),
+        (format!("07{GX}{GY}"), prefix(7, 65)),
         // a tag at the other form's width
-        format!("04{GX}"),
-        format!("02{GX}{GY}"),
-        format!("03{GX}{GY}"),
+        (format!("04{GX}"), prefix(4, 33)),
+        (format!("02{GX}{GY}"), prefix(2, 65)),
+        (format!("03{GX}{GY}"), prefix(3, 65)),
         // a width one off
-        format!("02{}", &GX[2..]),
-        format!("02{GX}00"),
-        format!("04{GX}{}", &GY[2..]),
-        format!("04{GX}{GY}00"),
+        (format!("02{}", &GX[2..]), length(32)),
+        (format!("02{GX}00"), length(34)),
+        (format!("04{GX}{}", &GY[2..]), length(64)),
+        (format!("04{GX}{GY}00"), length(66)),
         // x not below p; x = 5, no point's x-coordinate; a y that is not the point's
-        format!("02{P}"),
-        format!("04{P}{GY}"),
-        format!("02{}", word(5)),
-        format!("04{GX}{}", word(1)),
+        (format!("02{P}"), EcrecoverKeyFault::NotOnCurve),
+        (format!("04{P}{GY}"), EcrecoverKeyFault::NotOnCurve),
+        (format!("02{}", word(5)), EcrecoverKeyFault::NotOnCurve),
+        (format!("04{GX}{}", word(1)), EcrecoverKeyFault::NotOnCurve),
         // the identity as coordinates
-        format!("04{}", zeros(64)),
+        (format!("04{}", zeros(64)), EcrecoverKeyFault::NotOnCurve),
     ] {
-        assert_eq!(address_of_key(&b(&key)), Err(refused.clone()), "{key}");
+        assert_eq!(address_of_key(&b(&key)), Err(refused(fault)), "{key}");
     }
     // the generator's odd-y twin is another key
     let odd_twin = "80c0dbf239224071c59dd8970ab9d542e3414ab2";

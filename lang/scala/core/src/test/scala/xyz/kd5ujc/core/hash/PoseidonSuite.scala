@@ -63,8 +63,11 @@ object PoseidonSuite extends SimpleIOSuite with Checkers {
 
   pureTest("field elements are checked once, at construction") {
     expect
-      .same(Left(PoseidonError.NonCanonical(0)), Fr.from(-1))
-      .and(expect.same(Left(PoseidonError.NonCanonical(254)), Fr.from(Fr.Modulus)))
+      .same(Left(PoseidonError.NonCanonical(true, 1)), Fr.from(-1))
+      .and(expect.same(Left(PoseidonError.NonCanonical(true, 2)), Fr.from(-2)))
+      .and(expect.same(Left(PoseidonError.NonCanonical(true, 255)), Fr.from(-(BigInt(1) << 254))))
+      .and(expect.same(Left(PoseidonError.NonCanonical(false, 254)), Fr.from(Fr.Modulus)))
+      .and(expect.same(Left(PoseidonError.NonCanonical(false, 255)), Fr.from(BigInt(1) << 254)))
       .and(expect.same(BigInt(1), Fr.reduce(Fr.Modulus + 1).value))
   }
 

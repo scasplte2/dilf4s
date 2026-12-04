@@ -5,17 +5,17 @@
  * its cached weight, in O(1), before decoding it, as its malformed-input error.
  */
 import { codec, models, type DecodeFailure, type Result, type Value } from "@kd5ujc/dilf4s-core";
-import { bitLengthOf } from "@kd5ujc/dilf4s-core/internal";
+import { magnitudeBitsOf } from "@kd5ujc/dilf4s-core/internal";
 
 /** The heaviest input a verifier decodes: 2^24, four times the largest snapshot chunk, so range proofs fit. */
 export const MAX_PROOF_WEIGHT = BigInt(models.limits.MAX_PROOF_WEIGHT);
 
 /**
- * `n`'s bit length, for a refusal's numeric field or message: core's `bitLength`, unchecked. Every `bigint` that reaches
- * it was checked to be one where it entered (a public entry point refuses anything else as a `TypeMismatch`), or was
- * decoded by a codec, so there is nothing for it to refuse.
+ * The bit length of `n`'s magnitude, beside its sign the way a refusal names a caller's integer (conformance.md section
+ * 8), unchecked. Every `bigint` that reaches it was checked to be one where it entered (a public entry point refuses
+ * anything else as a `TypeMismatch`), or was decoded by a codec, so there is nothing for it to refuse.
  */
-export const bitsOf = (n: bigint): number => bitLengthOf(n);
+export const bitsOf = (n: bigint): number => magnitudeBitsOf(n);
 
 /** `model.decode(value)` within {@link MAX_PROOF_WEIGHT}. */
 export const decodeInput = <T>(model: codec.Codec<T>, value: Value): Result<T, DecodeFailure> => codec.decodeWithin(model, value, MAX_PROOF_WEIGHT);

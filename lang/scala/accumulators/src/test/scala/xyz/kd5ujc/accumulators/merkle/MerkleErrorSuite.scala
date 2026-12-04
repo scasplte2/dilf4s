@@ -157,11 +157,13 @@ object MerkleErrorSuite extends FunSuite {
   test("diagnostics render the typed reasons at the boundary") {
     expect
       .same(
-        "path element 3: InvalidLength(Sha256,32,31)",
+        "path element 3: InvalidLength(SHA-256,32,31)",
         MerkleError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Path(3), short)).message
       )
       .and(expect.same("path is too long for the sizes", MerkleError.InvalidProof(ProofReason.PathTooLong(ProofForm.Consistency)).message))
       .and(expect.same("the proof's root is 02, not 01", MerkleError.RootMismatch(ByteVector(1), ByteVector(2)).message))
-      .and(expect.same("head.size -1 is not a tree size", MerkleError.Encoding(EncodingReason.HeadSize(-1L)).message))
+      .and(
+        expect.same("head.size of 1 bits is not a tree size", MerkleError.Encoding(EncodingReason.HeadSize(MerkleHead.Head, -1L)).message)
+      )
   }
 }

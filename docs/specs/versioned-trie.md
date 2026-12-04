@@ -1,6 +1,6 @@
 # dilf4s versioned trie (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/versioned_trie_v1.json`. Code:
+Status: normative. Conformance vectors: `shared/vectors/versioned_trie_v2.json`. Code:
 `xyz.kd5ujc.accumulators.versioned`.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
@@ -48,7 +48,7 @@ and 15 segments. Namespaces carry no meaning to the trie: none is reserved.
 
 A key read from its trie-key bytes is refused first as `TooLong` (more than 256 bytes, before they are read), then
 `NotUtf8` (not well-formed UTF-8), then as text. `InvalidSegment` and `SegmentTooLong` name the segment's position,
-which is normative (`conformance.md` §3); each refusal names the key only by its preview. `versioned_trie_v1.json`'s
+which is normative (`conformance.md` §3); each refusal names the key only by its preview. `versioned_trie_v2.json`'s
 `stateKeys`, `stateKeyBytes` and `namespaces` pin every kind and each order above.
 
 Keys are not hashed (`trie.md` §1), which is what makes namespace and range proofs possible. An application chooses
@@ -72,7 +72,7 @@ reference store's `CommitRewrite`, `NotRetained` and `VersionConflict`) is its v
 with no `0x`, never truncated and never the bytes (`proofs-errors.cddl`, `version-key-hex`). It is bounded: every
 implementation checks each key it encodes is exactly `w` bytes, `w` at most 1024 (the history trie is `fixed(w)`,
 `trie.md` §1), a version key of the caller's own included, before a refusal names it, so the text is at most 2048
-characters and no caller can lengthen it. The fields of `VersionNotIncreasing` and `UnknownVersion` are normative
+characters and no caller can lengthen it; the schema states the bound, so a decoded refusal holds no longer one. The fields of `VersionNotIncreasing` and `UnknownVersion` are normative
 (`conformance.md` §3); the `versionErrors` vectors pin them at widths 8, 32 and 1024. Besides the default key, every
 implementation has the **bytes key** of a width `w` from 1 to 1024, whose version is its own key (Scala
 `VersionKey.bytes`, Rust `BytesKey`, TypeScript `VersionKey.bytes`), which those vectors use at the wide widths.
@@ -124,7 +124,7 @@ batch:
    store serves is one every replica decodes. The delta is weighed as it would be served: the parent head (none for
    the first commit), the head, every upsert with its value and every removed key. That is at most about sixteen
    values of 1 MiB, or many more smaller ones; a larger change is several commits. The `vt-commit` vectors
-   (`shared/vectors/refusals_v1.json`) pin the bound at exactly 2^24 and one over.
+   (`shared/vectors/refusals_v2.json`) pin the bound at exactly 2^24 and one over.
 2. **Recommit.** If the next version is the head's and the expected version is the head's parent, the commit is a
    retry: it succeeds without writing if the batch, applied to the parent's state, gives the head's state root, and is
    refused as a rewrite otherwise. Only the head can be recommitted.

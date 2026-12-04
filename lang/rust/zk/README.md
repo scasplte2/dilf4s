@@ -23,7 +23,7 @@ There are three cargo roots, each with its own `[workspace]` and `Cargo.lock`:
 | `host/` | Builds the guest with `sp1-build`, `--locked`, from `build.rs`. Executes it with `sp1-sdk`'s light prover, and proves a JLVM call (`src/bin/dilf4s-zk-jlvm.rs`). Has no patches, so its native side builds the same crates.io releases that `lang/rust` uses. |
 
 **The guest's ELF is reproducible.** The JLVM call's verifying key is a hash of its ELF, and
-`shared/vectors/zk_jlvm_v1.json` pins it, so CI, a developer and the prover must build the same bytes wherever they
+`shared/vectors/zk_jlvm_v2.json` pins it, so CI, a developer and the prover must build the same bytes wherever they
 check out the repository and whatever their `CARGO_HOME`:
 
 - `host/build.rs` remaps the checkout to `/dilf4s` and `CARGO_HOME` to `/cargo` in the paths the ELF embeds (panic
@@ -82,8 +82,8 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | Sigma | Both vector files |
 | BN254 and SP1 Groth16 | Every add, mul, pairing and `sp1Groth16` case |
 | Poseidon | Hashes and Merkle roots |
-| VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v1.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 736 of the 3435 rows of `jlvm_v1.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
+| VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v2.json`, one family per suite; also prints the guest's cycles and gas per verification |
+| JLVM | 757 of the 3490 rows of `jlvm_v2.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 
@@ -91,13 +91,20 @@ For each family the test asserts four things:
    - It reports `cfg!(target_os = "zkvm")`, and its exit code is 0.
    - Every precompile its patches use was called. For example, `ED_DECOMPRESS` for Ed25519 and `BN254_FP_MUL` for BN254.
    - The execution report's syscall counts prove the patched paths ran, not only that they compiled.
-2. **Guest and native outcomes are identical.** They are compared byte for byte, with errors compared through `Debug`, on every case: there are no exceptions.
+2. **Guest and native outcomes are identical.** They are compared as typed values on every case, with no exceptions:
+   outputs byte for byte, and a refusal as the whole error of the family that refused it (`Failure`). The guest commits
+   a refusal as its canonical CBOR (`Wire`), made and read back only through the family's own codec, so serde carries
+   bytes and never an error message. A native refusal its codec does not encode is a typed `Unencodable`. The guest
+   commits it as an `Unwired`: the family and the codec's refusal whole, as that refusal's own canonical CBOR. Only a
+   codec makes an `Unencodable`, and the integer rule (`conformance.md` §6) keeps a codec's refusal within its schema,
+   so it crosses whole. A refusal its own codec refused too (`Unwirable`, both refusals whole) would halt the guest with
+   exit code 1 and no response, never a part of it. A JLVM error is compared as its schema view.
 3. **The native outcome is the one the vector records.** So the comparison cannot pass on a bug that guest and native share.
 4. **ecrecover recovers the signer exactly once.** For each committed secp256k1 signature, exactly one parity recovers the signer.
 
 ### The JLVM rows
 
-`vectors::jlvm` (in `cases/`) picks the `jlvm_v1.json` rows the guest runs. It picks them by operation, from the
+`vectors::jlvm` (in `cases/`) picks the `jlvm_v2.json` rows the guest runs. It picks them by operation, from the
 closed list `JlvmOp` (generated from `jlvm-op`), and never by matching names in a program's text.
 
 Each row shows something of at most one operation, and the pick reads it from typed data:
@@ -112,7 +119,8 @@ An operation called deeper in a program shows nothing, since it may not run (a b
 The guest runs:
 
 - for each operation and each outcome a row shows of it, the first two rows: those with real inputs, then those with
-  host-built values (tests of the JLVM's bounds, the heaviest rows: one builds 508,399 digests), then the sweeps;
+  host-built values (tests of the JLVM's bounds, the heaviest rows: one builds 508,399 digests), then the sweeps (the
+  rows the vectors mark with the typed `sweep` field);
 - for an operation that reaches an SP1 patch, also up to eight rows with real inputs of each outcome, since each gives
   the guest-only code other inputs;
 - every 50th row;
@@ -155,8 +163,8 @@ of it one bounds test that builds 508,399 digests.
 
 `host/tests/jlvm_call.rs` checks the JLVM call guest (`docs/specs/zk-jlvm.md`), in execute mode:
 
-- **Guest against native.** For each call of `shared/vectors/zk_jlvm_v1.json`, the guest exits 0 and commits exactly
-  the canonical CBOR of the statement native code computes, and that statement agrees with the call's `jlvm_v1.json`
+- **Guest against native.** For each call of `shared/vectors/zk_jlvm_v2.json`, the guest exits 0 and commits exactly
+  the canonical CBOR of the statement native code computes, and that statement agrees with the call's `jlvm_v2.json`
   row (outcome and gas). The calls are a success that calls `ecrecover` twice (the one proved), a `Crypto` error from
   `ecrecover`, `OutOfGas` with a host binding, a sigma threshold, a binding read, a `Type` and an `Arithmetic` error,
   and a `Crypto` error with a cause. The proved call must reach the secp256k1 and Keccak precompiles.
@@ -166,7 +174,7 @@ of it one bounds test that builds 508,399 digests.
 - **Injectivity.** A binding to null and an unbound name, two names, the bytes `0x6161` and the text `"a"`, and two
   gas limits all give different statements; a program written with other whitespace gives the same one.
 - **The vector file is current, strictly** (the policy, user decision 2026-11-08):
-  - the guest's verifying key (SP1 `setup` on the light prover, about 20 s) must be the key `zk_jlvm_v1.json` pins.
+  - the guest's verifying key (SP1 `setup` on the light prover, about 20 s) must be the key `zk_jlvm_v2.json` pins.
     Any change to the code the guest links (`lang/rust/{core,proofs,signing,jlvm}`, `cases/`, `guest/`,
     `lang/rust/Cargo.lock`) changes it, and the gate fails with both keys and the command that proves the call again. Give
     each checkout its own `CARGO_TARGET_DIR`: the host's build script watches the guest's sources by absolute path,
@@ -187,7 +195,7 @@ the `rust` and `scala` CI jobs check the proof too.
 **Proving is not CI's job.** euler proves on its GPU, or cavendish on its CPU (both below). GitHub's free hosted
 runner cannot: a core proof of `{"+": [1, 2]}` was OOM-killed there at a 15 GB cap, with every SP1 worker pool at 1
 (measured 2026-11-08); on cavendish it peaks at 24 GB (core) and 30 GB (compressed). A change that moves the key is
-therefore proved again on one of the two, and its PR carries the new `zk_jlvm_v1.json`. When two such PRs are open, the one that merges second proves
+therefore proved again on one of the two, and its PR carries the new `zk_jlvm_v2.json`. When two such PRs are open, the one that merges second proves
 again after its rebase.
 
 ## Proving a JLVM call
@@ -201,7 +209,7 @@ cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- prov
 cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vector [--proof "<name>=<dir>/proof-groth16.bin"]
 ```
 
-- **A call** is a `zk_jlvm_v1.json` call by name, or a JSON file `{"program": text, "data": text, "env": {name: text},
+- **A call** is a `zk_jlvm_v2.json` call by name, or a JSON file `{"program": text, "data": text, "env": {name: text},
   "gasLimit": n}` of JLVM surface texts. The host parses the texts and writes the guest's stdin in canonical form
   (`Call::of_surface`, `docs/specs/zk-jlvm.md` §1): the guest reads no surface text.
 - **`prove`** writes `proof-<mode>.bin` (`SP1ProofWithPublicValues::save`), `public-values.hex`, `vkey.txt`,
@@ -222,9 +230,11 @@ cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vect
     provides in `/usr/lib/wsl/lib`. The runbook checks for it first.
 - **The CPU prover** runs gnark in Docker, or, with `--features native-gnark`, built from Go with cgo and bindgen
   (which needs libclang) (`sp1-recursion-gnark-ffi` `build.rs`, `src/ffi/`).
-- **`vector`** rewrites `shared/vectors/zk_jlvm_v1.json`: each call's native statement and public values, the
+- **`vector`** rewrites `shared/vectors/zk_jlvm_v2.json`: each call's native statement and public values, the
   guest's key, and each `--proof` (checked to verify under that key and to state its call) or the committed proof.
-  It refuses to write the file without a proof of the proved call that verifies.
+  It refuses to write the file without a proof of the proved call that verifies. A `--proof` with an empty name or
+  file, for a call the file does not hold, or for a call already given one is refused before anything runs, and so is
+  a flag where a value belongs (`--out --cpu`).
 
 The circuit artifacts (about 8 GB, `sp1-prover` `build.rs`, `try_install_circuit_artifacts`) download on first use
 to `$SP1_GROTH16_CIRCUIT_PATH`, by default `$HOME/.sp1/circuits/groth16/v6.1.0`, unless that directory has its
@@ -284,7 +294,7 @@ cd lang/rust/zk && ./check-toolchain.sh || { echo "the toolchain is not SP1 v6.1
 
 # 4. euler must build the guest CI builds, or the proof is of another program. EXPECT is that key without 0x: after a
 #    change to the guest, the one the failing gate names as "the guest built here"; otherwise the pinned programVKey
-EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v1.json)}
+EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v2.json)}
 V=$(timeout 7200 cargo run --release --features cuda --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vkey \
   | sed -n 's/^vkey 0x//p')
 echo "vkey $V, expected $EXPECT"
@@ -301,7 +311,7 @@ DILF4S_ZK_PROOF=/tmp/dilf4s-out/proof-groth16.bin timeout 3600 cargo test --rele
 # 6. the vector; copy it back, and commit it on cavendish
 timeout 3600 cargo run --release --features cuda --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- \
   vector --proof "$C=/tmp/dilf4s-out/proof-groth16.bin" || { echo "the vector was not written: stop (and run step 7)"; exit 1; }
-#    on cavendish: scp "euler:repos/dilf4s/shared/vectors/zk_jlvm_v1.json" shared/vectors/
+#    on cavendish: scp "euler:repos/dilf4s/shared/vectors/zk_jlvm_v2.json" shared/vectors/
 
 # 7. clean up: nothing may keep running. sp1-cuda starts its server as a child that is killed when the prover exits
 #    (kill_on_drop, server.rs); stop a leftover only if it is this run's binary. The toolchains, the checkout and its
@@ -334,8 +344,8 @@ OUT=${OUT:-/tmp/dilf4s-out}
 C="contract multisig_wallet: 2 of 3 owners sign"
 # the guest must be the one CI builds: EXPECT and EXPECT_ELF are the key (without 0x) and ELF digest the failing gate
 # names as the guest built there, or else the pinned ones
-EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v1.json)}
-EXPECT_ELF=${EXPECT_ELF:-$(sed -n 's/.*"elfSha256": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v1.json)}
+EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v2.json)}
+EXPECT_ELF=${EXPECT_ELF:-$(sed -n 's/.*"elfSha256": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v2.json)}
 K=$(cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vkey) || { echo "no key: stop"; exit 1; }
 V=$(printf '%s\n' "$K" | sed -n 's/^vkey 0x//p')
 E=$(printf '%s\n' "$K" | sed -n 's/^elf sha256 //p')
@@ -514,7 +524,7 @@ invalid hint). The exceptions are:
 
 The patched curve25519-dalek refuses a non-canonical Edwards `y` in the guest; upstream reduces it, as ZIP-215 requires.
 
-Until `dilf4s-signing` reduced `y` itself in `decode_zip215`, 152 of the 415 Ed25519 rows of `signing_v1.json`
+Until `dilf4s-signing` reduced `y` itself in `decode_zip215`, 152 of the 415 Ed25519 rows of `signing_v2.json`
 diverged:
 
 - the small-order keys a10 to a13 gave `InvalidKey` in the guest;
@@ -523,7 +533,7 @@ diverged:
 
 The guest now equals native code on every row. The challenge still hashes `R` and `A` as given.
 
-`jlvm_v1.json` pins the same encodings through `ed25519_verify` ("non-canonical" cases), which the `jlvm ed25519_verify` family runs, every one.
+`jlvm_v2.json` pins the same encodings through `ed25519_verify` ("non-canonical" cases), which the `jlvm ed25519_verify` family runs, every one.
 
 ## Issue #33: one linear combination or two multiplications per sigma leaf
 

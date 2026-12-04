@@ -12,18 +12,17 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use dilf4s_core::Value;
-use dilf4s_core::codec::Model as _;
-use dilf4s_core::generated::versioned_trie as w;
-use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher};
+use dilf4s_core::error::HostType;
+use dilf4s_core::hash::{Digest, HashAlgorithm, HashError, Hasher};
 use dilf4s_proofs::versioned::{
     BytesKey, Delta, Head, Replica, SnapshotBudget, SnapshotChunk, SnapshotError, SnapshotReader, SnapshotResource,
-    StateKey, StateKeyError, StateNamespace, U64Key, VersionKey, VersionedTrie, VersionedTrieError, VersionedTrieProof,
-    check_value,
+    StateKey, StateKeyError, StateNamespace, U64Key, VersionKey, VersionRefusal, VersionedTrie, VersionedTrieError,
+    VersionedTrieProof, VtDigestSubject, VtMalformedReason, check_value,
 };
 use pyo3::prelude::*;
 
 use crate::boundary::{
-    Fail, Module, Reads, bytes, bytes_len, call, instance, items, items_lazily, mismatch, name, py_bool, py_bytes,
+    At, Fail, Fault, Module, Reads, at, bytes, bytes_len, call, instance, items, items_lazily, name, py_bool, py_bytes,
     py_none, py_str, py_tuple, py_u64, tuple_of, u64_arg, value,
 };
 use crate::core_api::as_algorithm;
@@ -31,20 +30,28 @@ use crate::errors::Refusal;
 use crate::proofs::with_hasher;
 use crate::value::py_value;
 
-/// What reading claimed versions keeps: whether one of the wrong width was met, the versions met so far (by identity),
-/// and the one zero version every claim after the wrong one shares.
-#[derive(Default)]
-struct Claims {
-    past_bad: bool,
-    seen: alloc::collections::BTreeMap<usize, Ver>,
-    zero: Option<Ver>,
-}
-
 /// A version, as Python holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Ver {
     Int(u64),
     Bytes(Arc<[u8]>),
+}
+
+/// A version a caller asks about, read at the boundary by its type alone: the version, or what the version key refuses
+/// it by, measured without converting or copying it, so the refusal comes in its turn (conformance.md section 5, stage
+/// 1: after the arguments before it).
+#[derive(Clone, Debug)]
+enum Asked {
+    Ver(Ver),
+    /// An `int` no `u64` holds: its sign and its magnitude's bit length.
+    Wide {
+        negative: bool,
+        bits: u64,
+    },
+    /// Bytes of another width than the key's: their length.
+    Width {
+        actual: u64,
+    },
 }
 
 /// A head with its parts as bytes.
@@ -55,28 +62,30 @@ struct HeadN {
     history_root: Vec<u8>,
 }
 
-/// A failure at the type-erased boundary: the family's refusal, or an argument of the wrong type.
+/// A failure at the type-erased boundary: the family's refusal, or a version of the other key's type, which no call
+/// gives (each reads its versions as its trie's key's: [`PyVersionedTrie::ver`]). The family's refusal is boxed: it
+/// is large, and every step of a call returns this.
 enum VtFail {
-    Vt(VersionedTrieError),
-    Mismatch(&'static str),
+    Vt(Box<VersionedTrieError>),
+    ForeignVersion,
 }
 
 impl From<VersionedTrieError> for VtFail {
     fn from(e: VersionedTrieError) -> Self {
-        Self::Vt(e)
+        Self::Vt(Box::new(e))
     }
 }
 
 /// Over the reader's budget is the family's `TooLarge` with the budget's limit.
 impl From<SnapshotError> for VtFail {
     fn from(e: SnapshotError) -> Self {
-        Self::Vt(e.into_wire())
+        Self::from(e.into_wire())
     }
 }
 
 impl From<StateKeyError> for VtFail {
     fn from(e: StateKeyError) -> Self {
-        Self::Vt(VersionedTrieError::from(e))
+        Self::from(VersionedTrieError::from(e))
     }
 }
 
@@ -85,7 +94,7 @@ type R<T> = Result<T, VtFail>;
 fn fail<'py>(py: Python<'py>) -> impl Fn(VtFail) -> Fail<'py> {
     move |e| match e {
         VtFail::Vt(v) => v.refuse(py),
-        VtFail::Mismatch(reason) => mismatch(py, reason),
+        VtFail::ForeignVersion => Fail::Internal(Fault::ForeignVersion),
     }
 }
 
@@ -98,9 +107,22 @@ where
     fn from_ver(v: &Ver) -> R<Self::Version>;
     /// Whether `v` is of this key's kind, refused as [`Versions::from_ver`] refuses it, without making it.
     fn kind_of(v: &Ver) -> R<()>;
+    /// The refusal of an `int` version no `u64` holds, by its sign and its magnitude's bit length.
+    fn wide(&self, negative: bool, bits: u64) -> VtFail;
+    /// The refusal of bytes of another width than the key's, by their length.
+    fn other_width(&self, actual: u64) -> VtFail;
 }
 
 impl Versions for U64Key {
+    fn wide(&self, negative: bool, bits: u64) -> VtFail {
+        VtFail::from(VersionedTrieError::from(VersionRefusal::ValueRange { negative, bits, maximum: self.max() }))
+    }
+
+    // no call gives the unsigned-long key bytes: each reads its versions as its key's
+    fn other_width(&self, _: u64) -> VtFail {
+        VtFail::ForeignVersion
+    }
+
     fn to_ver(v: &u64) -> Ver {
         Ver::Int(*v)
     }
@@ -108,7 +130,7 @@ impl Versions for U64Key {
     fn from_ver(v: &Ver) -> R<u64> {
         match v {
             Ver::Int(n) => Ok(*n),
-            Ver::Bytes(_) => Err(VtFail::Mismatch("expected an int version: the version key is unsignedLong")),
+            Ver::Bytes(_) => Err(VtFail::ForeignVersion),
         }
     }
 
@@ -118,6 +140,18 @@ impl Versions for U64Key {
 }
 
 impl Versions for BytesKey {
+    // no call gives the bytes key an int: each reads its versions as its key's
+    fn wide(&self, _: bool, _: u64) -> VtFail {
+        VtFail::ForeignVersion
+    }
+
+    fn other_width(&self, actual: u64) -> VtFail {
+        VtFail::from(VersionedTrieError::from(VersionRefusal::EncodedWidth {
+            expected: u64::from(self.width()),
+            actual,
+        }))
+    }
+
     fn to_ver(v: &Vec<u8>) -> Ver {
         Ver::Bytes(Arc::from(v.as_slice()))
     }
@@ -125,32 +159,26 @@ impl Versions for BytesKey {
     fn from_ver(v: &Ver) -> R<Vec<u8>> {
         match v {
             Ver::Bytes(b) => Ok(b.to_vec()),
-            Ver::Int(_) => Err(VtFail::Mismatch("expected a bytes version: the version key is bytes")),
+            Ver::Int(_) => Err(VtFail::ForeignVersion),
         }
     }
     fn kind_of(v: &Ver) -> R<()> {
         match v {
             Ver::Bytes(_) => Ok(()),
-            Ver::Int(_) => Err(VtFail::Mismatch("expected a bytes version: the version key is bytes")),
+            Ver::Int(_) => Err(VtFail::ForeignVersion),
         }
     }
 }
 
-fn digest<H: Hasher>(b: &[u8]) -> R<Digest<H>> {
-    Digest::<H>::from_slice(b).map_err(|_| {
-        VtFail::Vt(VersionedTrieError::Malformed {
-            reason: alloc::format!("a digest is {} bytes, got {}", H::OUTPUT_SIZE, b.len()),
-        })
-    })
+/// A caller's digest of `H`, or `Malformed` naming it (`subject`), with the hash's refusal of its width.
+fn digest<H: Hasher>(b: &[u8], subject: VtDigestSubject) -> R<Digest<H>> {
+    Digest::<H>::from_slice(b)
+        .map_err(|error| VtFail::from(VersionedTrieError::from(VtMalformedReason::InvalidDigest { subject, error })))
 }
 
 /// A caller's trusted root: a digest of `H`, or `Malformed` naming the root, parsed before the proof is decoded.
 fn root_digest<H: Hasher>(b: &[u8]) -> R<Digest<H>> {
-    Digest::<H>::from_slice(b).map_err(|_| {
-        VtFail::Vt(VersionedTrieError::Malformed {
-            reason: alloc::format!("root: a digest is {} bytes, got {}", H::OUTPUT_SIZE, b.len()),
-        })
-    })
+    digest::<H>(b, VtDigestSubject::Root)
 }
 
 fn state_key(text: &str) -> R<StateKey> {
@@ -194,7 +222,16 @@ enum ChunkN {
 trait Vt: Send + Sync {
     fn algorithm(&self) -> HashAlgorithm;
     fn empty_state_root(&self) -> Vec<u8>;
-    fn vkey(&self, v: &Ver) -> R<Vec<u8>>;
+    fn vkey(&self, v: &Asked) -> R<Vec<u8>>;
+    /// A caller's trusted root of the hash's width (`Malformed` naming the root otherwise).
+    fn check_root(&self, root: &[u8]) -> R<()>;
+    /// A caller's version: its kind, then its key (`InvalidVersion` at the key's width or range).
+    fn check_version(&self, v: &Asked) -> R<()>;
+    /// A caller's version as Python holds it, unless the key refuses it without encoding it (an `int` no `u64`
+    /// holds, bytes of another width).
+    fn version(&self, v: &Asked) -> R<Ver>;
+    /// A claimed state root's width, `actual` bytes, before the root is read.
+    fn check_state_root(&self, actual: usize) -> R<()>;
     fn value_hash(&self, v: &Value) -> Vec<u8>;
     fn bytes_hash(&self, b: &[u8]) -> Vec<u8>;
     fn decode_head(&self, v: &Value) -> R<HeadN>;
@@ -204,17 +241,17 @@ trait Vt: Send + Sync {
     fn decode_chunk(&self, b: &[u8]) -> R<ChunkN>;
     fn decode_proof(&self, v: &Value) -> R<HeadN>;
     fn verify_head(&self, root: &[u8], proof: &Value) -> R<HeadN>;
-    fn verify_state(&self, root: &[u8], proof: &Value, at: Option<&Ver>) -> R<Box<dyn State>>;
-    fn verify_version(&self, root: &[u8], proof: &Value, u: &Ver) -> R<Option<Vec<u8>>>;
+    fn verify_state(&self, root: &[u8], proof: &Value, at: Option<&Asked>) -> R<Box<dyn State>>;
+    fn verify_version(&self, root: &[u8], proof: &Value, u: &Asked) -> R<Option<Vec<u8>>>;
     fn verify_versions(
         &self,
         root: &[u8],
         proof: &Value,
-        from: &Ver,
-        until: Option<&Ver>,
+        from: &Asked,
+        until: Option<&Asked>,
         claimed: &[(Ver, &[u8])],
     ) -> R<bool>;
-    fn verify_as_of(&self, root: &[u8], proof: &Value, t: &Ver) -> R<Option<(Ver, Vec<u8>)>>;
+    fn verify_as_of(&self, root: &[u8], proof: &Value, t: &Asked) -> R<Option<(Ver, Vec<u8>)>>;
     fn empty_replica(&self) -> Box<dyn Copy_>;
     fn restore(&self, trusted: &HeadN, budget: SnapshotBudget) -> R<Box<dyn Restoring + '_>>;
 }
@@ -258,6 +295,28 @@ struct Typed<K: Versions, H: Hasher>(VersionedTrie<K, H>)
 where
     K::Version: Send + Sync;
 
+impl<K: Versions, H: Hasher> Typed<K, H>
+where
+    K::Version: Send + Sync,
+{
+    /// A caller's version: its kind, then its key, refused as the key refuses it (an `int` no `u64` holds by its
+    /// sign and bit length, bytes of another width by their length).
+    fn asked(&self, a: &Asked) -> R<K::Version> {
+        let v = K::from_ver(&self.held(a)?)?;
+        self.0.vkey(&v)?;
+        Ok(v)
+    }
+
+    /// A caller's version as Python holds it, unless the key refuses it without encoding it.
+    fn held(&self, a: &Asked) -> R<Ver> {
+        match a {
+            Asked::Ver(v) => Ok(v.clone()),
+            Asked::Wide { negative, bits } => Err(self.0.version_key().wide(*negative, *bits)),
+            Asked::Width { actual } => Err(self.0.version_key().other_width(*actual)),
+        }
+    }
+}
+
 fn head_n<K: Versions, H: Hasher>(h: &Head<K::Version, H>) -> HeadN
 where
     K::Version: Send + Sync,
@@ -275,8 +334,8 @@ where
 {
     Ok(Head {
         version: K::from_ver(&h.version)?,
-        state_root: digest(&h.state_root)?,
-        history_root: digest(&h.history_root)?,
+        state_root: digest(&h.state_root, VtDigestSubject::StateRoot)?,
+        history_root: digest(&h.history_root, VtDigestSubject::HistoryRoot)?,
     })
 }
 
@@ -387,8 +446,33 @@ where
         self.0.hashing().empty().as_bytes().to_vec()
     }
 
-    fn vkey(&self, v: &Ver) -> R<Vec<u8>> {
-        Ok(self.0.vkey(&K::from_ver(v)?)?)
+    fn vkey(&self, v: &Asked) -> R<Vec<u8>> {
+        Ok(self.0.vkey(&self.asked(v)?)?)
+    }
+
+    fn check_root(&self, root: &[u8]) -> R<()> {
+        root_digest::<H>(root).map(drop)
+    }
+
+    fn check_version(&self, v: &Asked) -> R<()> {
+        self.asked(v).map(drop)
+    }
+
+    fn version(&self, v: &Asked) -> R<Ver> {
+        self.held(v)
+    }
+
+    fn check_state_root(&self, actual: usize) -> R<()> {
+        if actual == H::OUTPUT_SIZE {
+            return Ok(());
+        }
+        let error = HashError::InvalidLength {
+            algorithm: H::ALGORITHM,
+            expected: u64::try_from(H::OUTPUT_SIZE).unwrap_or(u64::MAX),
+            actual: u64::try_from(actual).unwrap_or(u64::MAX),
+        };
+        let reason = VtMalformedReason::InvalidDigest { subject: VtDigestSubject::StateRoot, error };
+        Err(VtFail::from(VersionedTrieError::from(reason)))
     }
 
     fn value_hash(&self, v: &Value) -> Vec<u8> {
@@ -400,14 +484,11 @@ where
     }
 
     fn decode_head(&self, v: &Value) -> R<HeadN> {
-        let wire = w::VersionedTrieHead::from_value(v)
-            .map_err(|e| VersionedTrieError::Malformed { reason: alloc::format!("{e}") })?;
-        Ok(head_n::<K, H>(&self.0.head_from_wire(&wire)?))
+        Ok(head_n::<K, H>(&self.0.decode_head(v)?))
     }
 
     fn encode_head(&self, h: &HeadN) -> R<Value> {
-        let wire = self.0.head_to_wire(&head_t::<K, H>(h)?)?;
-        Ok(wire.to_value().map_err(|e| VersionedTrieError::Malformed { reason: alloc::format!("{e}") })?)
+        Ok(self.0.encode_head(&head_t::<K, H>(h)?)?)
     }
 
     fn root(&self, h: &HeadN) -> R<Vec<u8>> {
@@ -447,10 +528,10 @@ where
         Ok(head_n::<K, H>(&self.0.verify_head(&r, &p)?))
     }
 
-    fn verify_state(&self, root: &[u8], proof: &Value, at: Option<&Ver>) -> R<Box<dyn State>> {
-        // cheap checks first: the caller's root and version, then the proof
+    fn verify_state(&self, root: &[u8], proof: &Value, at: Option<&Asked>) -> R<Box<dyn State>> {
+        // cheap checks first: the caller's root and version (its kind, then its key), then the proof
         let r = root_digest::<H>(root)?;
-        let u = at.map(K::from_ver).transpose()?;
+        let u = at.map(|u| self.asked(u)).transpose()?;
         let p = self.0.decode_proof(proof)?;
         // checked now, so a refusal is the call's; the answers re-check it
         match &u {
@@ -460,9 +541,9 @@ where
         Ok(Box::new(CheckedState { vt: self.0.clone(), root: r, proof: p, at: u }))
     }
 
-    fn verify_version(&self, root: &[u8], proof: &Value, u: &Ver) -> R<Option<Vec<u8>>> {
-        // cheap checks first: the caller's root and version, then the proof
-        let (r, u) = (root_digest::<H>(root)?, K::from_ver(u)?);
+    fn verify_version(&self, root: &[u8], proof: &Value, u: &Asked) -> R<Option<Vec<u8>>> {
+        // cheap checks first: the caller's root and version (its kind, then its key), then the proof
+        let (r, u) = (root_digest::<H>(root)?, self.asked(u)?);
         let p = self.0.decode_proof(proof)?;
         let found = self.0.verify_version(&r, &p, &u)?;
         Ok(found.map(|d| d.as_bytes().to_vec()))
@@ -472,39 +553,40 @@ where
         &self,
         root: &[u8],
         proof: &Value,
-        from: &Ver,
-        until: Option<&Ver>,
+        from: &Asked,
+        until: Option<&Asked>,
         claimed: &[(Ver, &[u8])],
     ) -> R<bool> {
-        // cheap checks first: the caller's root and bounds, then the proof
+        // cheap checks first (conformance.md section 5, stage 1): the caller's root, the bounds (each its kind, then
+        // its key), then each claim in order, before the proof is decoded or bound
         let r = root_digest::<H>(root)?;
-        let (f, u) = (K::from_ver(from)?, until.map(K::from_ver).transpose()?);
-        let p = self.0.decode_proof(proof)?;
-        // the claims checked in order (each version's kind, each state root's width) without owning a version; Rust then
-        // binds the proof and reads its history and range before it reads a claim, so those checks are
-        // made first with no claims (refusing as Rust would), and the claims' versions are owned only past them
-        let roots = claimed.iter().map(|(v, s)| K::kind_of(v).and_then(|()| digest::<H>(s))).collect::<R<Vec<_>>>()?;
-        self.0.verify_versions(&r, &p, &f, u.as_ref(), &[])?;
-        // Rust next reads each claim's version key, in order, refusing the first that has none: each distinct version
-        // (a shared one met again is the same version) is checked so first, owned one at a time, so a claim refused
-        // there costs no copy of the others; only claims that all pass are owned together
+        let (f, u) = (self.asked(from)?, until.map(|u| self.asked(u)).transpose()?);
+        // each claim: its version's kind, then its key, then its state root's width. Each distinct version (a shared
+        // one met again is the same version) has its key checked once, owned only while it is checked, so a claim
+        // refused there costs no copy of the others; only claims that all pass are owned together
         let (mut ints, mut shared) = (alloc::collections::BTreeSet::new(), alloc::collections::BTreeSet::new());
-        for (v, _) in claimed {
-            let fresh = match v {
-                Ver::Int(n) => ints.insert(*n),
-                Ver::Bytes(b) => shared.insert(Arc::as_ptr(b).cast::<u8>().addr()),
-            };
-            if fresh {
-                self.0.vkey(&K::from_ver(v)?)?;
-            }
-        }
+        let roots = claimed
+            .iter()
+            .map(|(v, s)| {
+                K::kind_of(v)?;
+                let fresh = match v {
+                    Ver::Int(n) => ints.insert(*n),
+                    Ver::Bytes(b) => shared.insert(Arc::as_ptr(b).cast::<u8>().addr()),
+                };
+                if fresh {
+                    self.0.vkey(&K::from_ver(v)?)?;
+                }
+                digest::<H>(s, VtDigestSubject::StateRoot)
+            })
+            .collect::<R<Vec<_>>>()?;
+        let p = self.0.decode_proof(proof)?;
         let cs = claimed.iter().zip(roots).map(|((v, _), s)| Ok((K::from_ver(v)?, s))).collect::<R<Vec<_>>>()?;
         Ok(self.0.verify_versions(&r, &p, &f, u.as_ref(), &cs)?)
     }
 
-    fn verify_as_of(&self, root: &[u8], proof: &Value, t: &Ver) -> R<Option<(Ver, Vec<u8>)>> {
-        // cheap checks first: the caller's root and version, then the proof
-        let (r, t) = (root_digest::<H>(root)?, K::from_ver(t)?);
+    fn verify_as_of(&self, root: &[u8], proof: &Value, t: &Asked) -> R<Option<(Ver, Vec<u8>)>> {
+        // cheap checks first: the caller's root and version (its kind, then its key), then the proof
+        let (r, t) = (root_digest::<H>(root)?, self.asked(t)?);
         let p = self.0.decode_proof(proof)?;
         let found = self.0.verify_as_of(&r, &p, &t)?;
         Ok(found.map(|(v, s)| (K::to_ver(&v), s.as_bytes().to_vec())))
@@ -540,7 +622,7 @@ impl PyVersionKey {
     #[pyo3(signature = (width = None))]
     fn unsigned_long(py: Python<'_>, width: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         call(py, || {
-            let w = width.filter(|w| !w.is_none()).map_or(Ok(8), |w| u64_arg(w, "the width"))?;
+            let w = width.filter(|w| !w.is_none()).map_or(Ok(8), |w| u64_arg(w, at(0)))?;
             let w = u8::try_from(w).unwrap_or(u8::MAX);
             let key = U64Key::new(w).map_err(|e| e.refuse(py))?;
             Ok(Bound::new(py, Self(KeyKind::UnsignedLong(key)))?.into_any())
@@ -552,7 +634,7 @@ impl PyVersionKey {
     fn bytes(width: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = width.py();
         call(py, || {
-            let w = u16::try_from(u64_arg(width, "the width")?).unwrap_or(u16::MAX);
+            let w = u16::try_from(u64_arg(width, at(0))?).unwrap_or(u16::MAX);
             let key = BytesKey::new(w).map_err(|e| e.refuse(py))?;
             Ok(Bound::new(py, Self(KeyKind::Bytes(key)))?.into_any())
         })
@@ -593,57 +675,61 @@ pub(crate) struct PyVerifiedState(Box<dyn State>);
 #[pyclass(frozen, module = "dilf4s._native", name = "Replica")]
 pub(crate) struct PyReplica(Box<dyn Copy_>);
 
-fn vt_of<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<&'a PyVersionedTrie, Fail<'py>> {
-    obj.cast::<PyVersionedTrie>()
-        .map(Bound::get)
-        .map_err(|_| mismatch(obj.py(), "expected a dilf4s.proofs.VersionedTrie"))
+fn vt_of<'a, 'py>(obj: &'a Bound<'py, PyAny>, place: At) -> Result<&'a PyVersionedTrie, Fail<'py>> {
+    obj.cast::<PyVersionedTrie>().map(Bound::get).map_err(|_| place.refused(HostType::VersionedTrie))
 }
 
 impl PyVersionedTrie {
-    /// A version argument of this trie's key type.
-    fn ver<'py>(&self, obj: &Bound<'py, PyAny>) -> Result<Ver, Fail<'py>> {
+    /// A version argument (at `place`) of this trie's key type, read by its type alone (else a `TypeMismatch`: an `int`
+    /// for the unsigned-long key, bytes for the bytes key): an `int` no `u64` holds is kept as its sign and bit length,
+    /// and bytes are measured before they are copied, those of another width never copied, so the key refuses either
+    /// in its turn.
+    fn ver_arg<'py>(&self, obj: &Bound<'py, PyAny>, place: At) -> Result<Asked, Fail<'py>> {
         match self.kind {
-            KeyKind::UnsignedLong(_) => Ok(Ver::Int(u64_arg(obj, "an int version")?)),
-            KeyKind::Bytes(_) => Ok(Ver::Bytes(Arc::from(bytes(obj)?.as_ref()))),
+            KeyKind::UnsignedLong(_) => Ok(match crate::proofs::u64_or_extent(obj, place)? {
+                Ok(n) => Asked::Ver(Ver::Int(n)),
+                Err((negative, bits)) => Asked::Wide { negative, bits },
+            }),
+            KeyKind::Bytes(k) => {
+                let actual = bytes_len(obj, place)?;
+                if actual == usize::from(k.width()) {
+                    Ok(Asked::Ver(Ver::Bytes(Arc::from(bytes(obj, place)?.as_ref()))))
+                } else {
+                    Ok(Asked::Width { actual: u64::try_from(actual).unwrap_or(u64::MAX) })
+                }
+            }
         }
     }
 
-    /// A claimed version, as [`Self::ver`] reads it, except after a bytes version of the wrong width. Rust checks the
-    /// claims in order and refuses at the first such, by its length: that one is copied, once, and the ones after it,
-    /// which no check reaches, stand in as zero versions of the width. Many references to one large version then cost
-    /// it once, never its size times the count.
-    fn claimed_ver<'py>(&self, obj: &Bound<'py, PyAny>, claims: &mut Claims) -> Result<Ver, Fail<'py>> {
-        let KeyKind::Bytes(k) = &self.kind else {
-            return self.ver(obj);
-        };
-        let width = usize::from(k.width());
-        let n = bytes_len(obj)?;
-        if claims.past_bad {
-            return Ok(claims.zero.get_or_insert_with(|| Ver::Bytes(Arc::from(alloc::vec![0; width]))).clone());
+    /// Whether a version argument (at `place`) is of this trie's key type (else a `TypeMismatch`), without reading it.
+    fn ver_kind<'py>(&self, obj: &Bound<'py, PyAny>, place: At) -> Result<(), Fail<'py>> {
+        match self.kind {
+            KeyKind::UnsignedLong(_) if crate::boundary::is_int(obj) => Ok(()),
+            KeyKind::UnsignedLong(_) => Err(place.refused(HostType::Integer)),
+            KeyKind::Bytes(_) => bytes_len(obj, place).map(drop),
         }
-        claims.past_bad = n != width;
-        // a version met again is shared: its bytes are copied once, however many claims name it, and none is owned
-        // apart until the proof has decoded (the trie converts the claims after it)
-        let at = obj.as_ptr().addr();
-        if let Some(v) = claims.seen.get(&at) {
-            return Ok(v.clone());
-        }
-        let v = self.ver(obj)?;
-        claims.seen.insert(at, v.clone());
-        Ok(v)
     }
 
-    /// A `VersionedHead` argument, exactly that class (its fields are read by their slots).
-    fn head_arg<'py>(&self, obj: &Bound<'py, PyAny>) -> Result<HeadN, Fail<'py>> {
+    /// A version argument (at `place`) that is the first thing its call checks (a head's version): an `int` no `u64`
+    /// holds, or bytes of another width, are refused here; the key checks the rest when it encodes the version.
+    fn ver<'py>(&self, obj: &Bound<'py, PyAny>, place: At) -> Result<Ver, Fail<'py>> {
+        let py = obj.py();
+        self.vt.version(&self.ver_arg(obj, place)?).map_err(fail(py))
+    }
+
+    /// A `VersionedHead` argument, exactly that class (its fields are read by their slots): one whose version is not
+    /// of this trie's key type, or whose roots are not bytes, is not one (`versionedHead`, the whole argument).
+    fn head_arg<'py>(&self, obj: &Bound<'py, PyAny>, place: At) -> Result<HeadN, Fail<'py>> {
         let py = obj.py();
         let class = crate::boundary::class(py, Module::ProofTypes, "VersionedHead")?;
         if !obj.get_type().is(&class) {
-            return Err(mismatch(py, "expected a dilf4s.proofs.VersionedHead"));
+            return Err(place.refused(HostType::VersionedHead));
         }
+        let head = |f: Fail<'py>| f.refused_as(place, HostType::VersionedHead);
         Ok(HeadN {
-            version: self.ver(&obj.getattr("version")?)?,
-            state_root: bytes(&obj.getattr("state_root")?)?.into_owned(),
-            history_root: bytes(&obj.getattr("history_root")?)?.into_owned(),
+            version: self.ver(&obj.getattr("version")?, place).map_err(head)?,
+            state_root: bytes(&obj.getattr("state_root")?, place).map_err(head)?.into_owned(),
+            history_root: bytes(&obj.getattr("history_root")?, place).map_err(head)?.into_owned(),
         })
     }
 }
@@ -682,7 +768,7 @@ fn py_listing<'py>(py: Python<'py>, es: &[(String, Vec<u8>)]) -> PyResult<Bound<
     py_tuple(py, pairs)
 }
 
-fn make(kind: KeyKind, alg: HashAlgorithm) -> Result<Arc<dyn Vt>, VersionedTrieError> {
+fn make(kind: KeyKind, alg: HashAlgorithm) -> R<Arc<dyn Vt>> {
     Ok(match kind {
         KeyKind::UnsignedLong(k) => {
             with_hasher!(alg, H => { let vt: Arc<dyn Vt> = Arc::new(Typed(VersionedTrie::<U64Key, H>::new(k)?)); vt })
@@ -704,9 +790,10 @@ impl PyVersionedTrie {
             let kind = version_key
                 .cast::<PyVersionKey>()
                 .map(|k| k.get().0)
-                .map_err(|_| mismatch(py, "expected a dilf4s.proofs.VersionKey"))?;
-            let alg = algorithm.filter(|a| !a.is_none()).map_or(Ok(HashAlgorithm::Sha256), as_algorithm)?;
-            let vt = make(kind, alg).map_err(|e| e.refuse(py))?;
+                .map_err(|_| at(0).refused(HostType::VersionKey))?;
+            let alg =
+                algorithm.filter(|a| !a.is_none()).map_or(Ok(HashAlgorithm::Sha256), |a| as_algorithm(a, at(1)))?;
+            let vt = make(kind, alg).map_err(fail(py))?;
             Ok(Bound::new(py, Self { vt, kind })?.into_any())
         })
     }
@@ -732,14 +819,14 @@ impl PyVersionedTrie {
     /// `vkey(v)`: a version's history-trie key.
     fn vkey(&self, version: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = version.py();
-        call(py, || Ok(py_bytes(py, &self.vt.vkey(&self.ver(version)?).map_err(fail(py))?)))
+        call(py, || Ok(py_bytes(py, &self.vt.vkey(&self.ver_arg(version, at(0))?).map_err(fail(py))?)))
     }
 
     /// The hash a trie commits for a value: `valueHash(commit(v))`.
     fn value_hash(&self, value: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = value.py();
         call(py, || {
-            let v = crate::boundary::value(value)?;
+            let v = crate::boundary::value(value, at(0))?;
             Ok(py_bytes(py, &py.detach(|| self.vt.value_hash(&v))))
         })
     }
@@ -747,7 +834,7 @@ impl PyVersionedTrie {
     /// The hash a trie commits for a byte string (top slots and history entries).
     fn bytes_hash(&self, b: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = b.py();
-        call(py, || Ok(py_bytes(py, &self.vt.bytes_hash(&bytes(b)?))))
+        call(py, || Ok(py_bytes(py, &self.vt.bytes_hash(&bytes(b, at(0))?))))
     }
 
     /// A value every wire format can carry under `key`: at most `MAX_VALUE_DEPTH` deep and `MAX_VALUE_BYTES` long.
@@ -755,9 +842,9 @@ impl PyVersionedTrie {
     fn check_value(&self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = key.py();
         call(py, || {
-            let k = state_key(&name(key)?).map_err(fail(py))?;
-            let v = crate::boundary::value(value)?;
-            py.detach(|| check_value(&k, &v)).map_err(|e| e.refuse(py))?;
+            let k = state_key(&name(key, HostType::StateKey, at(0))?).map_err(fail(py))?;
+            let v = crate::boundary::value(value, at(1))?;
+            py.detach(|| check_value(&k, &v).map_err(VtFail::from)).map_err(fail(py))?;
             Ok(py_none(py))
         })
     }
@@ -765,19 +852,19 @@ impl PyVersionedTrie {
     /// A head from its wire record (a value).
     fn decode_head(&self, form: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = form.py();
-        call(py, || Ok(py_head(py, &self.vt.decode_head(&value(form)?).map_err(fail(py))?)?))
+        call(py, || Ok(py_head(py, &self.vt.decode_head(&value(form, at(0))?).map_err(fail(py))?)?))
     }
 
     /// A head's wire record.
     fn encode_head(&self, head: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = head.py();
-        call(py, || Ok(py_value(py, self.vt.encode_head(&self.head_arg(head)?).map_err(fail(py))?)?))
+        call(py, || Ok(py_value(py, self.vt.encode_head(&self.head_arg(head, at(0))?).map_err(fail(py))?)?))
     }
 
     /// The commitment root of a head: its top trie's root.
     fn root(&self, head: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = head.py();
-        call(py, || Ok(py_bytes(py, &self.vt.root(&self.head_arg(head)?).map_err(fail(py))?)))
+        call(py, || Ok(py_bytes(py, &self.vt.root(&self.head_arg(head, at(0))?).map_err(fail(py))?)))
     }
 
     /// A delta from its canonical form: the parent head (none for the first commit), the new head, the upserts and the
@@ -785,7 +872,7 @@ impl PyVersionedTrie {
     fn decode_delta(&self, form: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = form.py();
         call(py, || {
-            let d = self.vt.decode_delta(&value(form)?).map_err(fail(py))?;
+            let d = self.vt.decode_delta(&value(form, at(0))?).map_err(fail(py))?;
             let parent = d.parent.as_ref().map_or_else(|| Ok(py_none(py)), |h| py_head(py, h))?;
             let removes = py_tuple(py, d.removes.iter().map(|k| py_str(py, k)).collect())?;
             Ok(instance(
@@ -806,7 +893,7 @@ impl PyVersionedTrie {
     fn decode_chunk(&self, data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = data.py();
         call(py, || {
-            let c = self.vt.decode_chunk(&bytes(data)?).map_err(fail(py))?;
+            let c = self.vt.decode_chunk(&bytes(data, at(0))?).map_err(fail(py))?;
             Ok(match c {
                 ChunkN::Head(h) => instance(py, Module::ProofTypes, "HeadChunk", &[("head", py_head(py, &h)?)])?,
                 ChunkN::State(es) => {
@@ -828,7 +915,7 @@ impl PyVersionedTrie {
     fn decode_proof(&self, form: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = form.py();
         call(py, || {
-            let v = value(form)?;
+            let v = value(form, at(0))?;
             Ok(py_head(py, &py.detach(|| self.vt.decode_proof(&v)).map_err(fail(py))?)?)
         })
     }
@@ -837,7 +924,7 @@ impl PyVersionedTrie {
     fn verify_head(&self, root: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = root.py();
         call(py, || {
-            let (r, p) = (bytes(root)?, value(proof)?);
+            let (r, p) = (bytes(root, at(0))?, value(proof, at(1))?);
             Ok(py_head(py, &py.detach(|| self.vt.verify_head(&r, &p)).map_err(fail(py))?)?)
         })
     }
@@ -846,7 +933,7 @@ impl PyVersionedTrie {
     fn verify_state(&self, root: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = root.py();
         call(py, || {
-            let (r, p) = (bytes(root)?, value(proof)?);
+            let (r, p) = (bytes(root, at(0))?, value(proof, at(1))?);
             let s = py.detach(|| self.vt.verify_state(&r, &p, None)).map_err(fail(py))?;
             Ok(Bound::new(py, PyVerifiedState(s))?.into_any())
         })
@@ -861,7 +948,9 @@ impl PyVersionedTrie {
     ) -> PyResult<Py<PyAny>> {
         let py = root.py();
         call(py, || {
-            let (r, p, u) = (bytes(root)?, value(proof)?, self.ver(at)?);
+            // the version argument is named `at`, as the spec names it
+            let arg = crate::boundary::at;
+            let (r, p, u) = (bytes(root, arg(0))?, value(proof, arg(1))?, self.ver_arg(at, arg(2))?);
             let s = py.detach(|| self.vt.verify_state(&r, &p, Some(&u))).map_err(fail(py))?;
             Ok(Bound::new(py, PyVerifiedState(s))?.into_any())
         })
@@ -876,7 +965,9 @@ impl PyVersionedTrie {
     ) -> PyResult<Py<PyAny>> {
         let py = root.py();
         call(py, || {
-            let (r, p, u) = (bytes(root)?, value(proof)?, self.ver(at)?);
+            // the version argument is named `at`, as the spec names it
+            let arg = crate::boundary::at;
+            let (r, p, u) = (bytes(root, arg(0))?, value(proof, arg(1))?, self.ver_arg(at, arg(2))?);
             let found = py.detach(|| self.vt.verify_version(&r, &p, &u)).map_err(fail(py))?;
             Ok(found.map_or_else(|| py_none(py), |s| py_bytes(py, &s)))
         })
@@ -894,24 +985,50 @@ impl PyVersionedTrie {
     ) -> PyResult<Py<PyAny>> {
         let py = root.py();
         call(py, || {
-            let (r, p, f) = (bytes(root)?, value(proof)?, self.ver(start)?);
-            let u = if until.is_none() { None } else { Some(self.ver(until)?) };
-            let mut claims = Claims::default();
-            let checked = items(claimed, "the claimed versions")?
+            // every argument's type first, the claims' included, none of their bytes read
+            let (r, p, f) = (bytes(root, at(0))?, value(proof, at(1))?, self.ver_arg(start, at(2))?);
+            let u = if until.is_none() { None } else { Some(self.ver_arg(until, at(3))?) };
+            // a claim that is not a (version, state root) pair of this trie's version type and bytes is refused by its
+            // place among them (`versionRoot`)
+            let pairs = items(claimed, at(4))?
                 .iter()
-                .map(|c| {
-                    let [v, s] =
-                        tuple_of::<2>(c, "a (version, state root) pair", "expected (version, state root) pairs")?;
-                    let ver = self.claimed_ver(&v, &mut claims)?;
-                    bytes_len(&s)?;
-                    Ok((ver, s))
+                .enumerate()
+                .map(|(i, c)| {
+                    let claim = at(4).element(i);
+                    let [v, s] = tuple_of::<2>(c, HostType::VersionRoot, claim)?;
+                    let not_claim = |f| Fail::refused_as(f, claim, HostType::VersionRoot);
+                    self.ver_kind(&v, claim).map_err(not_claim)?;
+                    bytes_len(&s, claim).map_err(not_claim)?;
+                    Ok((v, s))
                 })
                 .collect::<Result<Vec<_>, Fail<'_>>>()?;
-            // the state roots read once each (a shared buffer once in all)
-            let (vers, roots): (Vec<Ver>, Vec<Bound<'_, PyAny>>) = checked.into_iter().unzip();
+            // then in order (conformance.md section 5, stage 1): the root's width, the bounds' keys, and each claim's
+            // version key then its state root's width, a root read only once its claim has passed. A version met again
+            // (the same object) is checked and copied once, however many claims name it
+            let refused = fail(py);
+            self.vt.check_root(&r).map_err(&refused)?;
+            self.vt.check_version(&f).map_err(&refused)?;
+            u.as_ref().map(|u| self.vt.check_version(u)).transpose().map_err(&refused)?;
+            let mut seen: alloc::collections::BTreeMap<usize, Ver> = alloc::collections::BTreeMap::new();
             let mut reads = Reads::default();
-            let held = roots.iter().map(|s| reads.read(s)).collect::<Result<Vec<_>, _>>()?;
-            let cs: Vec<(Ver, &[u8])> = vers.into_iter().zip(&held).map(|(v, s)| (v, reads.get(s))).collect();
+            let mut held = Vec::with_capacity(pairs.len());
+            for (i, (v, s)) in pairs.iter().enumerate() {
+                let claim = at(4).element(i);
+                let not_claim = |f| Fail::refused_as(f, claim, HostType::VersionRoot);
+                let addr = v.as_ptr().addr();
+                let ver = if let Some(ver) = seen.get(&addr) {
+                    ver.clone()
+                } else {
+                    let asked = self.ver_arg(v, claim).map_err(not_claim)?;
+                    self.vt.check_version(&asked).map_err(&refused)?;
+                    let ver = self.vt.version(&asked).map_err(&refused)?;
+                    seen.insert(addr, ver.clone());
+                    ver
+                };
+                self.vt.check_state_root(bytes_len(s, claim).map_err(not_claim)?).map_err(&refused)?;
+                held.push((ver, reads.read(s, claim).map_err(not_claim)?));
+            }
+            let cs: Vec<(Ver, &[u8])> = held.iter().map(|(v, s)| (v.clone(), reads.get(s))).collect();
             let verdict = py.detach(|| self.vt.verify_versions(&r, &p, &f, u.as_ref(), &cs)).map_err(fail(py))?;
             Ok(py_bool(py, verdict))
         })
@@ -926,7 +1043,9 @@ impl PyVersionedTrie {
     ) -> PyResult<Py<PyAny>> {
         let py = root.py();
         call(py, || {
-            let (r, p, t) = (bytes(root)?, value(proof)?, self.ver(at)?);
+            // the version argument is named `at`, as the spec names it
+            let arg = crate::boundary::at;
+            let (r, p, t) = (bytes(root, arg(0))?, value(proof, arg(1))?, self.ver_arg(at, arg(2))?);
             match py.detach(|| self.vt.verify_as_of(&r, &p, &t)).map_err(fail(py))? {
                 None => Ok(py_none(py)),
                 Some((v, s)) => Ok(py_tuple(py, vec![py_ver(py, &v)?, py_bytes(py, &s)])?),
@@ -935,8 +1054,8 @@ impl PyVersionedTrie {
     }
 }
 
-fn key_text<'py>(obj: &Bound<'py, PyAny>) -> Result<String, Fail<'py>> {
-    Ok(name(obj)?.into_owned())
+fn key_text<'py>(obj: &Bound<'py, PyAny>, expected: HostType, place: At) -> Result<String, Fail<'py>> {
+    Ok(name(obj, expected, place)?.into_owned())
 }
 
 #[pymethods]
@@ -945,7 +1064,7 @@ impl PyVerifiedState {
     fn lookup(&self, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = key.py();
         call(py, || {
-            let k = key_text(key)?;
+            let k = key_text(key, HostType::StateKey, at(0))?;
             let found = py.detach(|| self.0.lookup(&k)).map_err(fail(py))?;
             Ok(found.map_or_else(|| py_none(py), |h| py_bytes(py, &h)))
         })
@@ -956,8 +1075,8 @@ impl PyVerifiedState {
     fn holds(&self, key: &Bound<'_, PyAny>, claimed: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = key.py();
         call(py, || {
-            let k = key_text(key)?;
-            let v = claimed.filter(|c| !c.is_none()).map(value).transpose()?;
+            let k = key_text(key, HostType::StateKey, at(0))?;
+            let v = claimed.filter(|c| !c.is_none()).map(|c| value(c, at(1))).transpose()?;
             Ok(py_bool(py, py.detach(|| self.0.holds(&k, v.as_ref())).map_err(fail(py))?))
         })
     }
@@ -966,7 +1085,7 @@ impl PyVerifiedState {
     fn namespace(&self, ns: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = ns.py();
         call(py, || {
-            let n = key_text(ns)?;
+            let n = key_text(ns, HostType::StateNamespace, at(0))?;
             Ok(py_listing(py, &py.detach(|| self.0.namespace(&n)).map_err(fail(py))?)?)
         })
     }
@@ -976,22 +1095,27 @@ impl PyVerifiedState {
     fn range(&self, start: &Bound<'_, PyAny>, until: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = start.py();
         call(py, || {
-            let f = key_text(start)?;
-            let u = until.filter(|u| !u.is_none()).map(key_text).transpose()?;
+            let f = key_text(start, HostType::StateKey, at(0))?;
+            let u = until.filter(|u| !u.is_none()).map(|u| key_text(u, HostType::StateKey, at(1))).transpose()?;
             Ok(py_listing(py, &py.detach(|| self.0.range(&f, u.as_deref())).map_err(fail(py))?)?)
         })
     }
 }
 
-/// A reader budget from two ints, each from 0 to 2**53 - 1 (versioned-trie.md section 7).
-fn budget_arg<'py>(max_items: &Bound<'py, PyAny>, max_bytes: &Bound<'py, PyAny>) -> Result<SnapshotBudget, Fail<'py>> {
-    let py = max_items.py();
+/// A reader budget from two ints (the arguments at `items_at` and `bytes_at`), each from 0 to 2**53 - 1
+/// (versioned-trie.md section 7): anything else is a `TypeMismatch` (`safeSize`).
+fn budget_arg<'py>(
+    max_items: &Bound<'py, PyAny>,
+    items_at: At,
+    max_bytes: &Bound<'py, PyAny>,
+    bytes_at: At,
+) -> Result<SnapshotBudget, Fail<'py>> {
     let out_of_range = |r: SnapshotResource| match r {
-        SnapshotResource::Items => mismatch(py, "expected max_items: an int from 0 to 2**53 - 1"),
-        SnapshotResource::Bytes => mismatch(py, "expected max_bytes: an int from 0 to 2**53 - 1"),
+        SnapshotResource::Items => items_at.refused(HostType::SafeSize),
+        SnapshotResource::Bytes => bytes_at.refused(HostType::SafeSize),
     };
-    let items = u64_arg(max_items, "max_items").map_err(|_| out_of_range(SnapshotResource::Items))?;
-    let bytes = u64_arg(max_bytes, "max_bytes").map_err(|_| out_of_range(SnapshotResource::Bytes))?;
+    let items = u64_arg(max_items, items_at).map_err(|f| f.refused_as(items_at, HostType::SafeSize))?;
+    let bytes = u64_arg(max_bytes, bytes_at).map_err(|f| f.refused_as(bytes_at, HostType::SafeSize))?;
     SnapshotBudget::new(items, bytes).map_err(|e| out_of_range(e.resource))
 }
 
@@ -1001,7 +1125,7 @@ impl PyReplica {
     #[staticmethod]
     fn empty(vt: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = vt.py();
-        call(py, || Ok(Bound::new(py, Self(vt_of(vt)?.vt.empty_replica()))?.into_any()))
+        call(py, || Ok(Bound::new(py, Self(vt_of(vt, at(0))?.vt.empty_replica()))?.into_any()))
     }
 
     /// A replica restored from snapshot chunks (their CBOR, in order: a list, a tuple, or an iterator such as a
@@ -1020,18 +1144,18 @@ impl PyReplica {
     ) -> PyResult<Py<PyAny>> {
         let py = vt.py();
         call(py, || {
-            let t = vt_of(vt)?;
-            let budget = budget_arg(max_items, max_bytes)?;
-            let head = t.head_arg(trusted)?;
-            let objs = items_lazily(chunks, "the chunks")?;
+            let t = vt_of(vt, at(0))?;
+            let budget = budget_arg(max_items, at(3), max_bytes, at(4))?;
+            let head = t.head_arg(trusted, at(1))?;
+            let objs = items_lazily(chunks, at(2))?;
             let mut reader = t.vt.restore(&head, budget).map_err(fail(py))?;
-            for c in objs {
+            for (i, c) in objs.enumerate() {
                 let c = c?;
                 // measured before it is copied, and a fresh read each: a chunk's copy, if it needs one, is dropped
                 // once it is fed; no item after a refused one is reached
-                reader.admit(bytes_len(&c)?).map_err(fail(py))?;
+                reader.admit(bytes_len(&c, at(2).element(i))?).map_err(fail(py))?;
                 let mut reads = Reads::default();
-                let chunk = reads.read(&c)?;
+                let chunk = reads.read(&c, at(2).element(i))?;
                 let b = reads.get(&chunk);
                 py.detach(|| reader.feed(b)).map_err(fail(py))?;
             }
@@ -1055,7 +1179,7 @@ impl PyReplica {
     fn get(&self, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = key.py();
         call(py, || {
-            let found = self.0.get(&key_text(key)?).map_err(fail(py))?;
+            let found = self.0.get(&key_text(key, HostType::StateKey, at(0))?).map_err(fail(py))?;
             Ok(found.map_or_else(|| Ok(py_none(py)), |v| py_value(py, v))?)
         })
     }
@@ -1074,7 +1198,7 @@ impl PyReplica {
     fn apply_delta(&self, delta: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = delta.py();
         call(py, || {
-            let d = value(delta)?;
+            let d = value(delta, at(0))?;
             let next = py.detach(|| self.0.apply(&d)).map_err(fail(py))?;
             Ok(Bound::new(py, Self(next))?.into_any())
         })
@@ -1086,7 +1210,7 @@ impl PyReplica {
 fn state_key_parse(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = text.py();
     call(py, || {
-        let k = StateKey::parse(&name(text)?).map_err(|e| e.refuse(py))?;
+        let k = StateKey::parse(&name(text, HostType::Text, at(0))?).map_err(|e| e.refuse(py))?;
         Ok(py_str(py, k.as_str()))
     })
 }
@@ -1096,7 +1220,7 @@ fn state_key_parse(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn state_key_from_bytes(data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = data.py();
     call(py, || {
-        let k = StateKey::from_bytes(&bytes(data)?).map_err(|e| e.refuse(py))?;
+        let k = StateKey::from_bytes(&bytes(data, at(0))?).map_err(|e| e.refuse(py))?;
         Ok(py_str(py, k.as_str()))
     })
 }
@@ -1106,7 +1230,7 @@ fn state_key_from_bytes(data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn state_namespace_parse(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = text.py();
     call(py, || {
-        let n = StateNamespace::parse(&name(text)?).map_err(|e| e.refuse(py))?;
+        let n = StateNamespace::parse(&name(text, HostType::Text, at(0))?).map_err(|e| e.refuse(py))?;
         Ok(py_str(py, n.as_str()))
     })
 }

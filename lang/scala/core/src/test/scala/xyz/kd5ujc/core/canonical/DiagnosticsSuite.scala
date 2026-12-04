@@ -7,6 +7,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.hash.{Digest, DomainTag, HashError, Hasher, Sha256}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.diagnostic_vectors.DiagnosticVectors
 import xyz.kd5ujc.test.{fixture, fixtureAt}
 
@@ -30,6 +31,12 @@ object DiagnosticsSuite extends SimpleIOSuite {
 
   private def kept(p: Preview) =
     expect(p.head.codePointCount(0, p.head.length) <= Preview.MaxCodePoints, s"a preview keeps ${p.head.length} code units")
+
+  /** A path step's preview, kept as [[kept]] says; an index holds no caller text. */
+  private def keptStep(s: PathSegment) = s match {
+    case PathSegment.Key(key) => kept(key)
+    case PathSegment.Index(_) => success
+  }
 
   /**
    * shared/vectors/diagnostics_v1.json (conformance.md §8), the same in every SDK: each object repeats one member name,
@@ -65,7 +72,10 @@ object DiagnosticsSuite extends SimpleIOSuite {
       .and(
         expect.same(
           s"a.${"b" * 32}…: no alternative fits a map of 0 keys",
-          DecodeFailure(List(Preview.of("a"), Preview.of("b" * 33)), DecodeReason.NoMapAlternative(0)).message
+          DecodeFailure(
+            List(PathSegment.Key(Preview.of("a")), PathSegment.Key(Preview.of("b" * 33))),
+            DecodeReason.NoMapAlternative(0)
+          ).message
         )
       )
   }
@@ -94,11 +104,11 @@ object DiagnosticsSuite extends SimpleIOSuite {
   pureTest("literal, pattern and text-alternative refusals preview a 1 MiB text") {
     val huge = txt("x" * Huge)
     val literal = Codec.literalText("a").decoder.decode(huge)
-    val pattern = Codec.matching("[a-z]".r).decoder.decode(txt("X" * Huge))
+    val pattern = Codec.matching(TextPattern.Hex).decoder.decode(txt("X" * Huge))
     val alternative = Codec.selectAlternative[Int](huge, Nil, List("a" -> 1))
     expect
       .same(Left(DecodeFailure(Nil, DecodeReason.TextLiteral(Preview.of("a"), Preview.of("x" * Huge)))), literal)
-      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(Preview.of("[a-z]"), Preview.of("X" * Huge)))), pattern))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(TextPattern.Hex, Preview.of("X" * Huge)))), pattern))
       .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of("x" * Huge)))), alternative))
       .and(List("literal" -> literal, "pattern" -> pattern, "alternative" -> alternative).map {
         case (what, r) =>
@@ -135,8 +145,11 @@ object DiagnosticsSuite extends SimpleIOSuite {
     Codec.textMap(Codec.int).decoder.decode(CanonicalValue.map(List("k" * Huge -> txt("not an int"))).fixture) match {
       case Left(f) =>
         expect
-          .same(DecodeFailure(List(Preview.of("k" * Huge)), DecodeReason.ExpectedType(Vector(ValueKind.Int), ValueKind.Text)), f)
-          .and(f.path.foldMap(kept))
+          .same(
+            DecodeFailure(List(PathSegment.Key(Preview.of("k" * Huge))), DecodeReason.ExpectedType(Vector(ValueKind.Int), ValueKind.Text)),
+            f
+          )
+          .and(f.path.foldMap(keptStep))
           .and(bounded("path", f.message))
           .and(bounded("failure", f.toString))
       case Right(_) => failure("text accepted as an int")

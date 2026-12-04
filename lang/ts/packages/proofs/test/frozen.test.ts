@@ -12,7 +12,7 @@ import { merkle, poseidon, trie, versioned, zk } from "../src/index.js";
 import { WIDTH3 } from "../src/poseidon-constants.js";
 import { Oversized } from "../src/check.js";
 import { TRIE } from "../src/trie-internal.js";
-import { bytes, expectOk, loadVectors, snapshotBudget } from "./vectors.js";
+import { bytes, expectOk, loadVectors, refusedArg, snapshotBudget } from "./vectors.js";
 
 /** `x` as a `T`, past the types, as a JavaScript caller passes it. */
 const bad = (x: unknown): never => x as never;
@@ -73,8 +73,8 @@ const poseidonRoot = expectOk(poseidon.computeRoot(leaf, poseidonProof), "its ro
 const vt = expectOk(versioned.VersionedTrie.of("SHA-256", versioned.VersionKey.long), "a versioned trie");
 
 const sp1Key = expectOk(zk.groth16.sp1.verifyingKey(), "SP1's verifying key");
-const [sp1Row] = loadVectors("zk_v1.json", models.zkVectors.ZkVectors).sp1Groth16;
-if (sp1Row === undefined) throw new Error("zk_v1.json has sp1Groth16 rows");
+const [sp1Row] = loadVectors("zk_v2.json", models.zkVectors.ZkVectors).sp1Groth16;
+if (sp1Row === undefined) throw new Error("zk_v2.json has sp1Groth16 rows");
 const [programVKey, publicValues, proofBytes] = [bytes(sp1Row.programVKey), bytes(sp1Row.publicValues), bytes(sp1Row.proofBytes)];
 
 /** One instance of each class a caller is given, as the walk's further roots. */
@@ -224,12 +224,12 @@ describe("no shipped module gives a caller what builds a genuine instance", () =
     const node = { kind: "leaf", segment: { bytes: Uint8Array.of(1), length: 8 }, value: valueHash };
     for (const token of [...symbols, Symbol("dilf4s-proofs")]) {
       const forged = Reflect.construct(trie.TrieProof, [token, node]) as trie.TrieProof;
-      expect(trie.check(hashing, mode, trieRoot, forged), `a TrieProof built with ${String(token)}`).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+      expect(trie.check(hashing, mode, trieRoot, forged), `a TrieProof built with ${String(token)}`).toStrictEqual(refusedArg("trieProof", 3));
       const path = [leafB];
       const inclusionForged = Reflect.construct(merkle.InclusionProof, [token, 0n, 2n, path]) as merkle.InclusionProof;
-      expect(merkle.verifyInclusion(sha256, merkleRoot, leafA, inclusionForged), `an InclusionProof built with ${String(token)}`).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+      expect(merkle.verifyInclusion(sha256, merkleRoot, leafA, inclusionForged), `an InclusionProof built with ${String(token)}`).toStrictEqual(refusedArg("inclusionProof", 3));
       const keyForged = Reflect.construct(zk.groth16.VerifyingKey, [token, {}]) as zk.groth16.VerifyingKey;
-      expect(zk.groth16.sp1.verifyWith(keyForged, programVKey, publicValues, proofBytes), `a VerifyingKey built with ${String(token)}`).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+      expect(zk.groth16.sp1.verifyWith(keyForged, programVKey, publicValues, proofBytes), `a VerifyingKey built with ${String(token)}`).toStrictEqual(refusedArg("groth16VerifyingKey", 0));
     }
   });
 
@@ -253,7 +253,7 @@ describe("no shipped module gives a caller what builds a genuine instance", () =
       const forged = fromOutside(length);
       expect(Oversized.is(forged), "no Oversized").toBe(false);
       expect(Reflect.get(forged as object, "length"), "no length of the caller's").toBe(0);
-      expect(bytesKey.encode(bad(forged)), "the key refuses it").toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a Uint8Array" } });
+      expect(bytesKey.encode(bad(forged)), "the key refuses it").toStrictEqual(refusedArg("bytes", 0));
     }
   });
 });
@@ -390,7 +390,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
     const delta = expectOk(versioned.Replica.empty(byBytes), "empty").applyDelta({ head, upserts: [], removes: [] });
     expect(process.memoryUsage().arrayBuffers - before, "no copy of the 16 MiB version").toBeLessThan(1 << 20);
     expect(reader.ok, "the reader starts: the version is encoded when the history is read").toBe(true);
-    expect(delta, "the delta").toMatchObject({ ok: false, error: { kind: "InvalidVersion" } });
+    expect(delta, "the delta").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 4, actual: BigInt(16 << 20) } } });
   });
 
   it("a byte version in a resizable buffer, resized while its head is read or afterwards, is judged and kept as first measured", () => {
@@ -411,7 +411,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
       return { head, version };
     };
     const delta = expectOk(versioned.Replica.empty(byBytes), "empty").applyDelta({ head: bad(shrinking().head), upserts: [], removes: [] });
-    expect(delta, "refused by the length first measured").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: "a version key is 4 bytes, got 1025" } });
+    expect(delta, "refused by the length first measured").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 4, actual: 1025n } } });
     const { head, version } = shrinking();
     const reader = expectOk(versioned.SnapshotReader.start(byBytes, bad(head), snapshotBudget), "a reader");
     const kept = reader.trusted.version;

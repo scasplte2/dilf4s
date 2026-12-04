@@ -149,7 +149,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
   pureTest("streamed equals buffered for every canonical vector") {
     val json = CanonicalVectors.jsonInputs.flatMap(in => CanonicalJson.parse(in).toOption.map(in.take(40) -> _))
     val all = json ++ CanonicalVectors.modelInputs
-    // the inputs JSON reads: the 71 accepted rows of canonical_encoding_v1.json's 138, and its 11 model values
+    // the inputs JSON reads: the 71 accepted rows of canonical_encoding_v2.json's 138, and its 11 model values
     all.foldLeft(expect.same((71, 11), (json.size, CanonicalVectors.modelInputs.size)))((acc, c) => acc.and(same(c._1, c._2)))
   }
 

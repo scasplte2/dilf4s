@@ -31,21 +31,30 @@ def maxWarnings : Nat := 64
 def gasAdd (a b : Nat) : Nat := min (a + b) satMax
 def gasMul (g n : Nat) : Nat := min (g * n) satMax
 
-/-- An operation's base charge. -/
-def base : String → Nat
-  | "if" => 20
-  | "and" | "or" | "default" => 15
-  | "!" | "!!" => 25
-  | "==" | "!=" | "===" | "!==" => 50
-  | "<" | "<=" | ">" | ">=" => 65
-  | "+" | "-" | "*" => 40
-  | "cat" => 65
-  | "merge" => 210
-  | "map" | "all" => 40
-  | _ => 1
+/-- `if`'s base charge. -/
+def ifBase : Nat := 20
+
+/-- A logic operation's base charge. -/
+def LogicOp.base : LogicOp → Nat
+  | .and | .or | .«default» => 15
+
+/-- A callback's base charge. -/
+def EachOp.base : EachOp → Nat
+  | .map | .all => 40
+
+/-- A strict operation's base charge. -/
+def StrictOp.base : StrictOp → Nat
+  | .not | .truthy => 25
+  | .eq | .ne | .strictEq | .strictNe => 50
+  | .lt | .le | .gt | .ge => 65
+  | .add | .sub | .mul => 40
+  | .cat => 65
+  | .merge => 210
 
 /-- Every slice operation's base is at least the smallest node charge, 10. -/
-def baseAtLeast (op : String) : Nat := max (base op) 10
+theorem LogicOp.base_ge (op : LogicOp) : 10 ≤ op.base := by cases op <;> decide
+theorem EachOp.base_ge (op : EachOp) : 10 ≤ op.base := by cases op <;> decide
+theorem StrictOp.base_ge (op : StrictOp) : 10 ≤ op.base := by cases op <;> decide
 
 inductive SizeUnit where
   | elements | weight | rationalLimbs2 | rationalWeight | arguments
@@ -62,21 +71,20 @@ def units : SizeUnit → Value → Nat
   | .arguments, _ => 1
 
 /-- The rates charged on every argument of a strict operation. -/
-def rates : String → List (Nat × SizeUnit)
-  | "==" | "!=" | "===" | "!==" => [(1, .weight)]
-  | "<" | "<=" | ">" | ">=" => [(1, .weight), (14, .rationalWeight)]
-  | "+" => [(4, .weight), (7, .rationalLimbs2), (40, .elements)]
-  | "-" => [(3, .weight), (7, .rationalLimbs2), (60, .elements)]
-  | "*" => [(10, .weight), (7, .rationalLimbs2), (40, .elements)]
-  | "cat" => [(1, .weight), (4, .elements), (14, .arguments)]
-  | "merge" => [(8, .weight)]
-  | _ => []
+def rates : StrictOp → List (Nat × SizeUnit)
+  | .not | .truthy => []
+  | .eq | .ne | .strictEq | .strictNe => [(1, .weight)]
+  | .lt | .le | .gt | .ge => [(1, .weight), (14, .rationalWeight)]
+  | .add => [(4, .weight), (7, .rationalLimbs2), (40, .elements)]
+  | .sub => [(3, .weight), (7, .rationalLimbs2), (60, .elements)]
+  | .mul => [(10, .weight), (7, .rationalLimbs2), (40, .elements)]
+  | .cat => [(1, .weight), (4, .elements), (14, .arguments)]
+  | .merge => [(8, .weight)]
 
 /-- A callback's per-element charge on its collection. -/
-def perElement : String → Nat
-  | "map" => 18
-  | "all" => 8
-  | _ => 0
+def perElement : EachOp → Nat
+  | .map => 18
+  | .all => 8
 
 /-- `⌈log2(n + 1)⌉ + 1`: a map search's levels. -/
 def levels (n : Nat) : Nat := natBits n + 1
@@ -92,9 +100,11 @@ def merging (vs : List Value) : Nat :=
     gasMul (gasAdd (gasMul 12 entries) (gasMul 2 (weight / 128))) (levels total)
 
 /-- The size charge of `op` on its evaluated arguments. -/
-def sized (op : String) (vs : List Value) : Nat :=
+def sized (op : StrictOp) (vs : List Value) : Nat :=
   let each := vs.foldl (fun t v => (rates op).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) t) 0
-  if op = "merge" then gasAdd each (merging vs) else each
+  match op with
+  | .merge => gasAdd each (merging vs)
+  | .not | .truthy | .eq | .ne | .strictEq | .strictNe | .lt | .le | .gt | .ge | .add | .sub | .mul | .cat => each
 
 /-- The bits of a number's decimal expansion, bounded from its size (`Values.renderedBits`). -/
 def renderedBits : Value → Nat
@@ -228,9 +238,9 @@ def liftE {α : Type} : Except Err α → Ev α
 /-! ### Values (`Values.scala`) -/
 
 /-- A number operand within the number bound: not a number is `Type`, too wide `Limit`. -/
-def numeric (op : String) : Value → Except Err Rat
+def numeric (op : Op) : Value → Except Err Rat
   | .num q => if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok q else .error .limit
-  | _ => .error (.type op)
+  | _ => .error (.type (.op op))
 
 /-- A number result within the number bound. -/
 def numResult (q : Rat) : Except Err Value :=
@@ -345,9 +355,9 @@ def segment : Value → Except Err String
   | .text t => .ok t
   | .num q =>
     if q.den = 1 then
-      if -(2 ^ 63 : Int) ≤ q.num ∧ q.num < 2 ^ 63 then .ok (toString q.num) else .error (.domain "var")
-    else .error (.type "var")
-  | _ => .error (.type "var")
+      if -(2 ^ 63 : Int) ≤ q.num ∧ q.num < 2 ^ 63 then .ok (toString q.num) else .error (.domain .var)
+    else .error (.type .var)
+  | _ => .error (.type .var)
 
 def segCountOf : Value → Nat
   | .text t => segmentCount t
@@ -355,27 +365,27 @@ def segCountOf : Value → Nat
 
 /-! ### Strict operations (`PureOps.scala`) -/
 
-def unary (op : String) (vs : List Value) (f : Value → Except Err Value) : Except Err Value :=
+def unary (op : Op) (vs : List Value) (f : Value → Except Err Value) : Except Err Value :=
   match vs with
   | [a] => f a
-  | _ => .error (.arity op)
+  | _ => .error (.arity (.op op))
 
-def binary (op : String) (vs : List Value) (f : Value → Value → Except Err Value) : Except Err Value :=
+def binary (op : Op) (vs : List Value) (f : Value → Value → Except Err Value) : Except Err Value :=
   match vs with
   | [a, b] => f a b
-  | _ => .error (.arity op)
+  | _ => .error (.arity (.op op))
 
 /-- Text by code point (the order of UTF-8 bytes), numbers exactly; anything else cannot be ordered. -/
-def compareValues (op : String) (a b : Value) : Except Err Ordering :=
+def compareValues (op : Op) (a b : Value) : Except Err Ordering :=
   match a, b with
   | .text x, .text y => .ok (compare x y)
   | .num _, .num _ => do
     let x ← numeric op a
     let y ← numeric op b
     pure (if x < y then .lt else if x = y then .eq else .gt)
-  | _, _ => .error (.type op)
+  | _, _ => .error (.type (.op op))
 
-def ordering (op : String) (vs : List Value) (holds : Ordering → Bool) (between : Bool) : Except Err Value :=
+def ordering (op : Op) (vs : List Value) (holds : Ordering → Bool) (between : Bool) : Except Err Value :=
   match vs with
   | [a, b] => do pure (.bool (holds (← compareValues op a b)))
   | [a, b, c] =>
@@ -383,8 +393,8 @@ def ordering (op : String) (vs : List Value) (holds : Ordering → Bool) (betwee
       let x ← compareValues op a b
       let y ← compareValues op b c
       pure (.bool (holds x && holds y))
-    else .error (.arity op)
-  | _ => .error (.arity op)
+    else .error (.arity (.op op))
+  | _ => .error (.arity (.op op))
 
 /-- An exact decimal, when the rational terminates (`Ratio.toDecimalString`). -/
 def decimal (q : Rat) : Option String :=
@@ -409,7 +419,7 @@ def decimal (q : Rat) : Option String :=
       some ((if q.num < 0 then "-" else "") ++ String.ofList intPart ++ "." ++ String.ofList frac)
 
 /-- A piece of `cat`, with its UTF-8 length: text, a number (exact decimal) or a boolean; null is empty. -/
-def piece (op : String) : Value → Except Err String
+def piece (op : Op) : Value → Except Err String
   | .text s => .ok s
   | .null => .ok ""
   | .bool b => .ok (if b then "true" else "false")
@@ -420,8 +430,8 @@ def piece (op : String) : Value → Except Err String
       let r ← numeric op (.num q)
       match decimal r with
       | some s => pure s
-      | none => throw (.arithmetic op)
-  | _ => .error (.type op)
+      | none => throw (.arithmetic (.op op))
+  | _ => .error (.type (.op op))
 
 def isArr : Value → Bool
   | .arr _ => true
@@ -451,7 +461,7 @@ def cat (vs : List Value) : Except Err Value :=
     let bs := vs.flatMap (fun | .bytes b => b | _ => [])
     if 1 + bs.length > maxWeight then .error .limit else bounded (.bytes bs)
   else do
-    let ps ← vs.mapM (piece "cat")
+    let ps ← vs.mapM (piece .cat)
     let s := String.join ps
     if 1 + s.utf8ByteSize > maxWeight then throw .limit
     bounded (.text s)
@@ -466,52 +476,53 @@ def merge (vs : List Value) : Except Err Value :=
   else bounded (.arr (vs.flatMap spreadOne))
 
 def subtract (vs : List Value) : Except Err Value := do
-  let qs ← vs.mapM (numeric "-")
+  let qs ← vs.mapM (numeric .sub)
   match qs with
   | [a] => numResult (-a)
   | [a, b] => numResult (a - b)
-  | _ => throw (.arity "-")
+  | _ => throw (.arity (.op .sub))
 
-/-- `+` or `*`, left to right: every intermediate within the number bound, and each step after the first paying the
-size charge of its accumulator. -/
-def accumulate (op : String) : List Rat → Nat → Rat → Ev Value
+/-- `+` or `*` (`op`, whose step is `step`), left to right: every intermediate within the number bound, and each step
+after the first paying the size charge of its accumulator. -/
+def accumulate (op : StrictOp) (step : Rat → Rat → Rat) : List Rat → Nat → Rat → Ev Value
   | [], _, acc => liftE (numResult acc)
   | x :: xs, i, acc => do
     if i ≠ 0 then
       let a ← liftE (numResult acc)
       charge (sized op [a])
-    let r := if op = "*" then acc * x else acc + x
+    let r := step acc x
     let _ ← liftE (numResult r)
-    accumulate op xs (i + 1) r
+    accumulate op step xs (i + 1) r
+
+/-- `+` or `*` over its arguments: `unit` for none. -/
+def fold (op : StrictOp) (step : Rat → Rat → Rat) (unit : Rat) (vs : List Value) : Ev Value := do
+  let qs ← liftE (vs.mapM (numeric op.op))
+  match qs with
+  | first :: rest => accumulate op step rest 0 first
+  | [] => Ev.pure (.num unit)
 
 /-- An operation after its size charge. -/
-def operate (op : String) (vs : List Value) : Ev Value :=
-  if op = "+" ∨ op = "*" then do
-    let qs ← liftE (vs.mapM (numeric op))
-    match qs with
-    | first :: rest => accumulate op rest 0 first
-    | [] => Ev.pure (.num (if op = "*" then 1 else 0))
-  else if op = "cat" then do
+def operate (op : StrictOp) (vs : List Value) : Ev Value :=
+  match op with
+  | .add => fold op (· + ·) 0 vs
+  | .mul => fold op (· * ·) 1 vs
+  | .cat => do
     charge (renderCharge (catRendered vs))
     liftE (cat vs)
-  else liftE <| match op with
-    | "!" => unary op vs (fun v => .ok (.bool !v.truthy))
-    | "!!" => unary op vs (fun v => .ok (.bool v.truthy))
-    | "==" | "===" => binary op vs (fun a b => .ok (.bool (a == b)))
-    | "!=" | "!==" => binary op vs (fun a b => .ok (.bool (a != b)))
-    | "<" => ordering op vs (· == .lt) true
-    | "<=" => ordering op vs (· != .gt) true
-    | ">" => ordering op vs (· == .gt) false
-    | ">=" => ordering op vs (· != .lt) false
-    | "-" => subtract vs
-    | "merge" => merge vs
-    | _ => .error .malformed
+  | .not => liftE (unary op.op vs (fun v => .ok (.bool !v.truthy)))
+  | .truthy => liftE (unary op.op vs (fun v => .ok (.bool v.truthy)))
+  | .eq | .strictEq => liftE (binary op.op vs (fun a b => .ok (.bool (a == b))))
+  | .ne | .strictNe => liftE (binary op.op vs (fun a b => .ok (.bool (a != b))))
+  | .lt => liftE (ordering op.op vs (· == .lt) true)
+  | .le => liftE (ordering op.op vs (· != .gt) true)
+  | .gt => liftE (ordering op.op vs (· == .gt) false)
+  | .ge => liftE (ordering op.op vs (· != .lt) false)
+  | .sub => liftE (subtract vs)
+  | .merge => liftE (merge vs)
 
 /-! ### Evaluation -/
 
 theorem le_gasAdd (a b : Nat) (h : 10 ≤ a) : 10 ≤ gasAdd a b := by unfold gasAdd satMax; omega
-
-theorem baseAtLeast_ge (op : String) : 10 ≤ baseAtLeast op := Nat.le_max_right _ _
 
 mutual
 /-- Evaluates a node: every node charges first (a computed path once its path is evaluated), then its parts left to
@@ -529,13 +540,13 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
       charge (gasMul splitPerUnit (Value.text t).weight)
       match VarRef.parse t with
       | some r => read r d sc
-      | none => fail (.domain "var")
+      | none => fail (.domain .var)
     | .arr ss => do
       let first := (ss.head?.map segCountOf).getD 0
       chargeStep (gasAdd (readCost ((ss.map segCountOf).sum)) (frameCost sc first)) (readCost_ge _ _)
       let p ← liftE (ss.mapM segment)
       lookupRef (.data p) d sc
-    | _ => fail (.type "var")
+    | _ => fail (.type .var)
   | .arrayOf items => do
     chargeStep (gasAdd literalGas (gasMul elementGas items.length)) (le_gasAdd _ _ (by decide))
     let vs ← evalAll items sc
@@ -545,34 +556,34 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
     let vs ← evalFields fields sc
     liftE (bounded (Value.mapOf vs))
   | .strict op args => do
-    chargeStep (baseAtLeast op) (baseAtLeast_ge op)
+    chargeStep op.base op.base_ge
     let vs ← evalAll args sc
     charge (sized op vs)
     operate op vs
   | .spread op a => do
-    chargeStep (baseAtLeast op) (baseAtLeast_ge op)
+    chargeStep op.base op.base_ge
     let v ← eval a sc
     match v with
     | .arr vs => do
       charge (gasMul elementGas vs.length)
       charge (sized op vs)
       operate op vs
-    | _ => fail (.type op)
+    | _ => fail (.type (.op op.op))
   | .cond branches otherwise => do
-    chargeStep (base "if") (by decide)
+    chargeStep ifBase (by decide)
     cond branches otherwise sc
   | .logic op args => do
-    chargeStep (baseAtLeast op) (baseAtLeast_ge op)
+    chargeStep op.base op.base_ge
     logic op args sc
   | .each op over body => do
-    chargeStep (baseAtLeast op) (baseAtLeast_ge op)
+    chargeStep op.base op.base_ge
     let c ← eval over sc
     match c with
     | .arr vs => do
       charge (gasMul (perElement op) vs.length)
       iterate op body sc vs 0 (vs.length > 0) []
     | .null => iterate op body sc [] 0 false []
-    | _ => fail (.type op)
+    | _ => fail (.type (.op op.op))
   | .other _ => fail .malformed
 termination_by (sizeOf n, 0)
 /-- Arguments left to right. -/
@@ -602,30 +613,40 @@ def cond (bs : List (Node × Node)) (otherwise : Node) (sc : Scope) : Ev Value :
   | [] => eval otherwise sc
 termination_by (sizeOf bs + sizeOf otherwise, 0)
 /-- `and` stops at the first falsy value, `or` and `default` at the first truthy one. -/
-def logic (op : String) (args : List Node) (sc : Scope) : Ev Value :=
+def logic (op : LogicOp) (args : List Node) (sc : Scope) : Ev Value :=
   match args with
-  | [] => Ev.pure (if op = "and" then .bool true else if op = "or" then .bool false else .null)
+  | [] => Ev.pure (match op with
+    | .and => .bool true
+    | .or => .bool false
+    | .«default» => .null)
   | x :: rest => do
     let v ← eval x sc
-    let decisive := if op = "and" then !v.truthy else v.truthy
-    if decisive ∨ (rest.isEmpty ∧ op ≠ "default") then Ev.pure v else logic op rest sc
+    -- `and` and `or` give their last value; `default` gives null when no value is truthy
+    let (decisive, last) := match op with
+      | .and => (!v.truthy, rest.isEmpty)
+      | .or => (v.truthy, rest.isEmpty)
+      | .«default» => (v.truthy, false)
+    if decisive || last then Ev.pure v else logic op rest sc
 termination_by (sizeOf args, 0)
 /-- A callback's body, once per element, with `$current`, `$index` and the element's frame. -/
-def iterate (op : String) (body : Node) (sc : Scope) (vs : List Value) (i : Nat) (nonEmpty : Bool)
+def iterate (op : EachOp) (body : Node) (sc : Scope) (vs : List Value) (i : Nat) (nonEmpty : Bool)
     (acc : List Value) : Ev Value :=
   match vs with
-  | [] => if op = "map" then liftE (bounded (.arr acc.reverse)) else Ev.pure (.bool nonEmpty)
+  | [] =>
+    match op with
+    | .map => liftE (bounded (.arr acc.reverse))
+    | .all => Ev.pure (.bool nonEmpty)
   | x :: rest => do
     charge callbackRun
     let inner : Scope := { sc with bindings := ("current", x) :: ("index", .num (i : Int)) :: sc.bindings,
                                    frames := x :: sc.frames }
     let r ← eval body inner
-    if op = "map" then
+    match op with
+    | .map =>
       -- the result weighs 1 plus its elements' weights, refused at the first value past the bound
       if maxWeight < 1 + (r :: acc).foldl (fun n v => n + v.weight) 0 then fail .limit
       else iterate op body sc rest (i + 1) nonEmpty (r :: acc)
-    else if r.truthy then iterate op body sc rest (i + 1) nonEmpty acc
-    else Ev.pure (.bool false)
+    | .all => if r.truthy then iterate op body sc rest (i + 1) nonEmpty acc else Ev.pure (.bool false)
 termination_by (sizeOf body, vs.length + 1)
 end
 

@@ -2,21 +2,22 @@
  * Rendering is exact (jlvm.md section 1): parsing a program's rendered text gives the same program, for every program
  * of the conformance vectors; and what has no surface form is refused.
  */
-import { models, Value } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, json, models, Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { fromCanonical, parse, render } from "../src/index.js";
 import { expectErr, expectOk, hex, loadVectors, readRepoFile } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v2.json", models.jlvmVectors.JlvmVectors);
 
 describe("rendering", { timeout: 120_000 }, () => {
   it("reads back as the same program, for every program of the vectors that parses", () => {
-    expect(vectors.cases).toHaveLength(3435);
+    const cases = vectors.cases;
+    expect(cases).toHaveLength(3490);
     expect(vectors.aliases).toHaveLength(4);
-    const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v1.tsv").trimEnd().split("\n").map(line => line.split("\t"));
-    expect(expected).toHaveLength(67);
-    const parsed = vectors.cases.map(c => ({ name: c.name, result: parse(c.program) }));
+    const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v2.tsv").trimEnd().split("\n").map(line => line.split("\t"));
+    expect(expected).toHaveLength(74);
+    const parsed = cases.map(c => ({ name: c.name, result: parse(c.program) }));
     expect(parsed.flatMap(c => c.result.ok ? [] : [[c.name, c.result.error.kind]])).toEqual(expected);
     const accepted = parsed.flatMap(c => c.result.ok ? [{ name: c.name, program: c.result.value }] : []);
     accepted.push(...vectors.aliases.flatMap(a => [a.program, a.own].map(text => ({ name: a.alias, program: expectOk(parse(text), a.alias) }))));
@@ -29,7 +30,7 @@ describe("rendering", { timeout: 120_000 }, () => {
       expect(expectOk(render(back), "renders again")).toBe(surface);
       rendered++;
     }
-    expect(rendered).toBe(3376);
+    expect(rendered).toBe(3424);
   });
 
   it("writes single-key maps as object, quotes data headed by a call's name, and bytes as 0x text", () => {
@@ -52,12 +53,18 @@ describe("rendering", { timeout: 120_000 }, () => {
     for (const [text, surface] of cases) expect(expectOk(render(expectOk(parse(text), text)), text), text).toBe(surface);
   });
 
-  it("refuses a literal of 0x-hex text, or a non-terminating rational, which have no surface form", () => {
+  it("refuses a literal of 0x-hex text, or a non-terminating rational, which have no surface form, the rendering first", () => {
     const form = (lit: Value): Value => expectOk(models.jlvm.JlvmProgram.encode({ jlvm: 1n, expr: { lit } }), "a form");
-    const hexText = expectOk(fromCanonical(form(expectOk(Value.text("0xab"), "text"))), "a program of 0x text");
-    expect(expectErr(render(hexText), "0x text")).toMatchObject({ kind: "Malformed" });
-    const third = expectOk(fromCanonical(form(expectOk(Value.number(1n, 3n), "1/3"))), "a program of 1/3");
-    expect(expectErr(render(third), "1/3")).toMatchObject({ kind: "Malformed" });
-    expect(expectErr(render({} as never), "not a program")).toMatchObject({ kind: "TypeMismatch" });
+    const hexText = expectOk(Value.text("0xab"), "text");
+    const oneThird = expectOk(Value.number(1n, 3n), "1/3");
+    expect(expectErr(render(expectOk(fromCanonical(form(hexText)), "a program of 0x text")), "0x text")).toStrictEqual({ kind: "Malformed", reason: { kind: "HexTextSurface" } });
+    // core's own refusal of the rational's rendering
+    const unrendered = expectErr(json.renderWithin(oneThird, json.MAX_RENDER_BYTES), "1/3 has no JSON");
+    const third = expectOk(fromCanonical(form(oneThird)), "a program of 1/3");
+    expect(expectErr(render(third), "1/3")).toStrictEqual({ kind: "Malformed", reason: { kind: "Render", cause: unrendered } });
+    // both: the rendering is refused before the hex text is looked for, as the reference orders them
+    const both = expectOk(fromCanonical(form(expectOk(ArrayValue.of([hexText, oneThird]), "both"))), "a program of both");
+    expect(expectErr(render(both), "both")).toStrictEqual({ kind: "Malformed", reason: { kind: "Render", cause: unrendered } });
+    expect(expectErr(render({} as never), "not a program")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "program", position: 0 } });
   });
 });

@@ -16,6 +16,7 @@ import {
   type EcdsaSchemeName,
 } from "../src/index.js";
 import { bigToBE, bigToLE, beToBig, leToBig } from "../src/internal/bytes.js";
+import { bip340Nonce, signRefusal } from "../src/schnorr.js";
 import { L } from "../src/internal/edwards.js";
 import { literalTaggedHash, TAGS } from "../src/internal/tags.js";
 import { expectOk, h, utf8, hexOf } from "./vectors.js";
@@ -105,7 +106,20 @@ describe("BIP-340 and tagged Schnorr", { timeout: 60_000 }, () => {
       const m = expectOk(Message32.of(msg), "msg");
       expect(hexOf(expectOk(bip340.publicKey(sk), "publicKey").bytes)).toBe(vkHex);
       expect(hexOf(expectOk(bip340.sign(sk, m, aux), "sign").bytes)).toBe(sigHex);
-      expect(bip340.verifyBytes(h(vkHex), m, h(sigHex))).toEqual({ ok: true, value: true });
+      expect(bip340.verifyBytes(h(vkHex), msg, h(sigHex))).toEqual({ ok: true, value: true });
+    }
+  });
+
+  test("a signer's refusal is the zero nonce only when BIP-340's k' is zero, else the backend's failure", () => {
+    for (const [skb, aux, msg, , sigHex] of vectors) {
+      // k' is the nonce whose point the signature's R is: x(k'G) = sig[0:32]
+      const k = bip340Nonce(skb, msg, aux);
+      expect(k > 0n, "k' is a nonzero scalar").toBe(true);
+      expect(hexOf(secp256k1.Point.BASE.multiply(k).toBytes(true).subarray(1))).toBe(sigHex.slice(0, 64));
+      const thrown = new Error("the signer's own failure");
+      const refusal = signRefusal(skb, msg, aux, thrown);
+      expect(refusal).toEqual({ ok: false, error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown } });
+      expect(refusal.error.kind === "BackendFailure" && "cause" in refusal.error && refusal.error.cause).toBe(thrown);
     }
   });
 
@@ -120,7 +134,7 @@ describe("BIP-340 and tagged Schnorr", { timeout: 60_000 }, () => {
     const stdSig = expectOk(bip340.sign(std.signing, m, new Uint8Array(32)), "std").bytes;
     const taggedSig = expectOk(taggedSchnorr.sign(tagged.signing, msg, new Uint8Array(32)), "tagged").bytes;
     expect(taggedSchnorr.verifyBytes(tagged.verifying.bytes, msg, stdSig)).toEqual({ ok: true, value: false });
-    expect(bip340.verifyBytes(std.verifying.bytes, m, taggedSig)).toEqual({ ok: true, value: false });
+    expect(bip340.verifyBytes(std.verifying.bytes, msg, taggedSig)).toEqual({ ok: true, value: false });
     expect(taggedSchnorr.verifyBytes(tagged.verifying.bytes, msg, taggedSig)).toEqual({ ok: true, value: true });
     expect(kind(bip340.sign(std.signing, m, new Uint8Array(31)))).toBe("InvalidEncoding");
     expect(kind(taggedSchnorr.sign(tagged.signing, msg, new Uint8Array(33)))).toBe("InvalidEncoding");

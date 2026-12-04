@@ -14,8 +14,8 @@ use k256::elliptic_curve::ops::Reduce;
 use k256::elliptic_curve::point::{AffineCoordinates as _, DecompactPoint as _};
 use k256::{AffinePoint, FieldBytes, ProjectivePoint, Scalar, U256};
 
-use crate::error::CryptoError;
-use crate::util::{SECP256K1_P, be_less_than, exact, halves, tagged_sha256};
+use crate::error::{CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
+use crate::util::{SECP256K1_P, be_less_than, exact, halves, invalid_key, tagged_sha256};
 
 /// The dilf4s tag for [`tagged`] signatures.
 pub const TAG: &str = "dilf4s/sig/bip340/v1";
@@ -28,12 +28,11 @@ struct XOnly {
 }
 
 impl XOnly {
-    fn decode(what: &'static str, bytes: &[u8]) -> Result<Self, CryptoError> {
-        let x: [u8; 32] = exact(what, bytes)?;
+    /// A `scheme`'s verifying key: 32 bytes (`InvalidEncoding`), whose `x` lifts to a curve point (`NotAPoint`).
+    fn decode(scheme: SigningScheme, bytes: &[u8]) -> Result<Self, CryptoError> {
+        let x: [u8; 32] = exact(CryptoSubject::VerifyingKey { scheme }, bytes)?;
         let point: Option<AffinePoint> = AffinePoint::decompact(&FieldBytes::from(x)).into();
-        point
-            .map(|point| Self { x, point })
-            .ok_or_else(|| CryptoError::InvalidKey { reason: "x-only key does not lift to a curve point".into() })
+        point.map(|point| Self { x, point }).ok_or_else(|| invalid_key(CryptoKeyReason::NotAPoint { scheme }))
     }
 }
 
@@ -61,9 +60,12 @@ fn verify_raw(key: &XOnly, message: &[u8], signature: &[u8; 64]) -> bool {
 }
 
 macro_rules! schnorr_scheme {
-    ($label:literal, $message:ty, $prepare:path) => {
-        use crate::error::CryptoError;
+    ($label:literal, $scheme:ident, $message:ty, $prepare:path) => {
+        use crate::error::{CryptoError, CryptoSubject, SigningScheme};
         use crate::util::exact;
+
+        /// The scheme, as an error names it.
+        const SCHEME: SigningScheme = SigningScheme::$scheme;
 
         /// Verifying key length (x-only).
         pub const VERIFYING_KEY_LENGTH: usize = 32;
@@ -79,7 +81,7 @@ macro_rules! schnorr_scheme {
         impl VerifyingKey {
             /// Decodes 32 bytes: a wrong length is `InvalidEncoding`, an `x` with no curve point `InvalidKey`.
             pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-                super::XOnly::decode(concat!($label, " verifying key"), bytes).map(Self)
+                super::XOnly::decode(SCHEME, bytes).map(Self)
             }
 
             /// The x-only encoding.
@@ -95,7 +97,7 @@ macro_rules! schnorr_scheme {
         impl Signature {
             /// Decodes 64 bytes.
             pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-                exact(concat!($label, " signature"), bytes).map(Self)
+                exact(CryptoSubject::Signature { scheme: SCHEME }, bytes).map(Self)
             }
 
             /// The encoding.
@@ -115,8 +117,8 @@ macro_rules! schnorr_scheme {
 
             use zeroize::{Zeroize, ZeroizeOnDrop};
 
-            use super::{Signature, VerifyingKey};
-            use crate::error::CryptoError;
+            use super::{SCHEME, Signature, VerifyingKey};
+            use crate::error::{CryptoError, CryptoSubject};
             use crate::util::exact;
 
             /// A secret scalar in `[1, n)`.
@@ -129,9 +131,9 @@ macro_rules! schnorr_scheme {
                 /// Decodes 32 big-endian bytes: a wrong length is `InvalidEncoding`, a scalar outside `[1, n)`
                 /// `InvalidKey`.
                 pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-                    let bytes: [u8; 32] = exact(concat!($label, " signing key"), bytes)?;
+                    let bytes: [u8; 32] = exact(CryptoSubject::SigningKey { scheme: SCHEME }, bytes)?;
                     let key = Self { bytes };
-                    super::super::secret_scalar(&key.bytes).map(|_| key)
+                    super::super::secret_scalar(SCHEME, &key.bytes).map(|_| key)
                 }
 
                 /// The big-endian scalar, exactly as given (not negated for an odd `y`).
@@ -141,12 +143,12 @@ macro_rules! schnorr_scheme {
 
                 /// The x-only public key.
                 pub fn verifying_key(&self) -> Result<VerifyingKey, CryptoError> {
-                    super::super::x_only(&self.bytes).map(VerifyingKey)
+                    super::super::x_only(SCHEME, &self.bytes).map(VerifyingKey)
                 }
 
                 /// BIP-340 signing with explicit 32-byte auxiliary randomness (fresh per signature in production).
                 pub fn sign(&self, message: &$message, aux: &[u8; 32]) -> Result<Signature, CryptoError> {
-                    super::super::sign_raw(&self.bytes, &$prepare(message), aux).map(Signature)
+                    super::super::sign_raw(SCHEME, &self.bytes, &$prepare(message), aux).map(Signature)
                 }
 
                 /// Signing with auxiliary randomness drawn from `rng`.
@@ -200,51 +202,49 @@ pub fn tagged_digest(message: &[u8]) -> [u8; 32] {
 
 /// Standard BIP-340 over exactly 32 bytes.
 pub mod bip340 {
-    schnorr_scheme!("BIP-340", [u8; 32], crate::schnorr::exact_message);
+    schnorr_scheme!("BIP-340", Bip340, [u8; 32], crate::schnorr::exact_message);
 
-    /// Verification over raw encodings: the key, then the signature, then the 32-byte message are decoded.
+    /// Verification over raw encodings: the key's, the 32-byte message's and the signature's widths, then the key,
+    /// then the signature ([`crate::scheme::Scheme::verify_bytes`]).
     pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-        let key = VerifyingKey::from_bytes(key)?;
-        let signature = Signature::from_bytes(signature)?;
-        let message: [u8; 32] = exact("BIP-340 message", message)?;
-        Ok(verify(&key, &message, &signature))
+        <crate::scheme::Bip340 as crate::scheme::Scheme>::verify_bytes(key, message, signature)
     }
 }
 
 /// dilf4s tagged Schnorr: BIP-340 over [`tagged_digest`] of a message of any length.
 pub mod tagged {
-    schnorr_scheme!("secp256k1-tagged-Schnorr", [u8], crate::schnorr::tagged_digest);
+    schnorr_scheme!("secp256k1-tagged-Schnorr", Secp256k1TaggedSchnorr, [u8], crate::schnorr::tagged_digest);
 
-    /// Verification over raw encodings: the key is decoded first, then the signature.
+    /// Verification over raw encodings: the key's and the signature's widths, then the key, then the signature
+    /// ([`crate::scheme::Scheme::verify_bytes`]).
     pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-        let key = VerifyingKey::from_bytes(key)?;
-        let signature = Signature::from_bytes(signature)?;
-        Ok(verify(&key, message, &signature))
+        <crate::scheme::TaggedSchnorr as crate::scheme::Scheme>::verify_bytes(key, message, signature)
     }
 }
 
+/// A `scheme`'s secret scalar, which must lie in `[1, n)`.
 #[cfg(feature = "sign")]
-fn secret_scalar(bytes: &[u8; 32]) -> Result<k256::NonZeroScalar, CryptoError> {
+fn secret_scalar(scheme: SigningScheme, bytes: &[u8; 32]) -> Result<k256::NonZeroScalar, CryptoError> {
     Option::from(k256::NonZeroScalar::from_repr(FieldBytes::from(*bytes)))
-        .ok_or_else(|| CryptoError::InvalidKey { reason: "secp256k1 secret key must be a scalar in [1, n)".into() })
+        .ok_or_else(|| invalid_key(CryptoKeyReason::ScalarRange { scheme }))
 }
 
 #[cfg(feature = "sign")]
-fn x_only(secret: &[u8; 32]) -> Result<XOnly, CryptoError> {
-    let d = secret_scalar(secret)?;
+fn x_only(scheme: SigningScheme, secret: &[u8; 32]) -> Result<XOnly, CryptoError> {
+    let d = secret_scalar(scheme, secret)?;
     let point = (<ProjectivePoint as Group>::generator() * *d).to_affine();
     let x: [u8; 32] = point.x().into();
     // the even-y lift of x
-    XOnly::decode("x-only key", &x)
+    XOnly::decode(scheme, &x)
 }
 
 /// BIP-340 `Sign(sk, m, a)`.
 #[cfg(feature = "sign")]
-fn sign_raw(secret: &[u8; 32], message: &[u8], aux: &[u8; 32]) -> Result<[u8; 64], CryptoError> {
+fn sign_raw(scheme: SigningScheme, secret: &[u8; 32], message: &[u8], aux: &[u8; 32]) -> Result<[u8; 64], CryptoError> {
     use k256::elliptic_curve::subtle::ConditionallySelectable as _;
     use zeroize::Zeroizing;
 
-    let d0 = secret_scalar(secret)?;
+    let d0 = secret_scalar(scheme, secret)?;
     let p = (<ProjectivePoint as Group>::generator() * *d0).to_affine();
     let d = Zeroizing::new(Scalar::conditional_select(&d0, &-*d0, p.y_is_odd()));
     let px: [u8; 32] = p.x().into();
@@ -256,7 +256,7 @@ fn sign_raw(secret: &[u8; 32], message: &[u8], aux: &[u8; 32]) -> Result<[u8; 64
     let rand = Zeroizing::new(tagged_sha256(b"BIP0340/nonce", &[&*t, &px, message]));
     let k0 = Zeroizing::new(<Scalar as Reduce<U256>>::reduce_bytes(&FieldBytes::from(*rand)));
     if bool::from(k0.is_zero()) {
-        return Err(CryptoError::InvalidKey { reason: "the derived nonce is zero; use other randomness".into() });
+        return Err(invalid_key(CryptoKeyReason::ZeroNonce));
     }
     let big_r = (<ProjectivePoint as Group>::generator() * *k0).to_affine();
     let k = Zeroizing::new(Scalar::conditional_select(&k0, &-*k0, big_r.y_is_odd()));

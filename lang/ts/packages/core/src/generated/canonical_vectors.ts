@@ -18,17 +18,19 @@ export const CanonicalAlgorithm: c.Codec<CanonicalAlgorithm> = c.record<Canonica
   outcome: c.required("outcome", c.defer(() => HashOutcome)),
 });
 
-/** `canonical-cbor-rejection` (`shared/schemas/canonical-vectors.cddl`). */
+/**
+ * `canonical-cbor-rejection` (`shared/schemas/canonical-vectors.cddl`).
+ *
+ * A refusal: the whole error (conformance.md section 2).
+ */
 export interface CanonicalCborRejection {
   readonly cbor: Hex;
-  readonly error: CanonicalErrorKind;
-  readonly limit?: bigint;
+  readonly error: codecErrors.CanonicalError;
 }
 
 export const CanonicalCborRejection: c.Codec<CanonicalCborRejection> = c.record<CanonicalCborRejection>({
   cbor: c.required("cbor", c.defer(() => Hex)),
-  error: c.required("error", c.defer(() => CanonicalErrorKind)),
-  limit: c.optional("limit", c.uint),
+  error: c.required("error", c.defer(() => codecErrors.CanonicalError)),
 });
 
 /**
@@ -84,16 +86,6 @@ export const CanonicalDomainTag: c.Codec<CanonicalDomainTag> = c.record<Canonica
 });
 
 /**
- * `canonical-error-kind` (`shared/schemas/canonical-vectors.cddl`).
- *
- * A kind of CanonicalError (codec-errors.cddl; conformance.md section 1). TypeMismatch, a typed encoder's refusal, is
- * pinned by the "schema" outcome of versioned_trie_v1.json's state keys.
- */
-export type CanonicalErrorKind = codecErrors.CanonicalErrorKind;
-
-export const CanonicalErrorKind: c.Codec<CanonicalErrorKind> = c.defer(() => codecErrors.CanonicalErrorKind);
-
-/**
  * `canonical-expansion` (`shared/schemas/canonical-vectors.cddl`).
  *
  * `expand_message_xmd` (RFC 9380 section 5.3.1) of `message` under `dst` to `length` bytes with `algorithm`: accepted
@@ -143,25 +135,23 @@ export type CanonicalJsonCase = CanonicalJsonAccepted | CanonicalJsonRejected;
 
 export const CanonicalJsonCase: c.Codec<CanonicalJsonCase> = c.union<CanonicalJsonCase>("CanonicalJsonCase", [
   c.alternative(c.defer(() => CanonicalJsonAccepted), [["cbor", "contentHash", "json", "render"], ["cbor", "contentHash", "json", "render"]], [["cbor", "contentHash", "json", "render"], ["cbor", "contentHash", "json", "render"]]),
-  c.alternative(c.defer(() => CanonicalJsonRejected), [["error", "json"], ["error", "json", "limit"]], [["error", "json"], ["error", "json", "limit"]]),
+  c.alternative(c.defer(() => CanonicalJsonRejected), [["error", "json"], ["error", "json"]], [["error", "json"], ["error", "json"]]),
 ], []);
 
 /**
  * `canonical-json-rejected` (`shared/schemas/canonical-vectors.cddl`).
  *
- * A refusal: its kind, and "limit" exactly when the kind has one (RationalTooWide, IntegerTooWide: conformance.md
- * section 3). A DuplicateKey's normative preview is pinned by diagnostics_v1.json.
+ * A refusal: the whole error (conformance.md section 2). Every character before a refused offset is ASCII, where the
+ * SDKs' units for a JSON offset agree (conformance.md section 3).
  */
 export interface CanonicalJsonRejected {
   readonly json: string;
-  readonly error: CanonicalErrorKind;
-  readonly limit?: bigint;
+  readonly error: codecErrors.CanonicalError;
 }
 
 export const CanonicalJsonRejected: c.Codec<CanonicalJsonRejected> = c.record<CanonicalJsonRejected>({
   json: c.required("json", c.text),
-  error: c.required("error", c.defer(() => CanonicalErrorKind)),
-  limit: c.optional("limit", c.uint),
+  error: c.required("error", c.defer(() => codecErrors.CanonicalError)),
 });
 
 /**
@@ -189,36 +179,39 @@ export const CanonicalLimitCase: c.Codec<CanonicalLimitCase> = c.record<Canonica
   output: c.optional("output", c.text),
 });
 
+/** `canonical-limit-encode-refusal` (`shared/schemas/canonical-vectors.cddl`). */
+export interface CanonicalLimitEncodeRefusal {
+  readonly encodeError: codecErrors.EncodeError;
+}
+
+export const CanonicalLimitEncodeRefusal: c.Codec<CanonicalLimitEncodeRefusal> = c.record<CanonicalLimitEncodeRefusal>({
+  encodeError: c.required("encodeError", c.defer(() => codecErrors.EncodeError)),
+});
+
 /** `canonical-limit-encoding` (`shared/schemas/canonical-vectors.cddl`). */
 export type CanonicalLimitEncoding = "cbor" | "json";
 
 export const CanonicalLimitEncoding: c.Codec<CanonicalLimitEncoding> = c.union<CanonicalLimitEncoding>("CanonicalLimitEncoding", [], ["cbor", "json"]);
 
-/** `canonical-limit-kind` (`shared/schemas/canonical-vectors.cddl`). */
-export type CanonicalLimitKind = "TooLarge" | codecErrors.CanonicalErrorKind;
-
-export const CanonicalLimitKind: c.Codec<CanonicalLimitKind> = c.union<CanonicalLimitKind>("CanonicalLimitKind", [], ["TooLarge", "UnpairedSurrogate", "DuplicateKey", "RationalTooWide", "IntegerTooWide", "JsonSyntax", "InvalidNumber", "NotJsonRepresentable", "TypeMismatch", "UnexpectedEnd", "TrailingBytes", "DepthExceeded", "NonCanonical", "Unsupported", "InvalidUtf8"]);
-
 /**
  * `canonical-limit-outcome` (`shared/schemas/canonical-vectors.cddl`).
  *
- * "accepted", or a refusal: its kind, and "limit" exactly when the kind is TooLarge (conformance.md section 3).
+ * "accepted", or the whole refusal: cbor.encodeWithin's error for "cbor", json.renderWithin's for "json".
  */
-export type CanonicalLimitOutcome = CanonicalLimitRefusal | "accepted";
+export type CanonicalLimitOutcome = CanonicalLimitEncodeRefusal | CanonicalLimitRenderRefusal | "accepted";
 
 export const CanonicalLimitOutcome: c.Codec<CanonicalLimitOutcome> = c.union<CanonicalLimitOutcome>("CanonicalLimitOutcome", [
-  c.alternative(c.defer(() => CanonicalLimitRefusal), [["kind"], ["kind", "limit"]], [["kind"], ["kind", "limit"]]),
+  c.alternative(c.defer(() => CanonicalLimitEncodeRefusal), [["encodeError"], ["encodeError"]], [["encodeError"], ["encodeError"]]),
+  c.alternative(c.defer(() => CanonicalLimitRenderRefusal), [["renderError"], ["renderError"]], [["renderError"], ["renderError"]]),
 ], ["accepted"]);
 
-/** `canonical-limit-refusal` (`shared/schemas/canonical-vectors.cddl`). */
-export interface CanonicalLimitRefusal {
-  readonly kind: CanonicalLimitKind;
-  readonly limit?: bigint;
+/** `canonical-limit-render-refusal` (`shared/schemas/canonical-vectors.cddl`). */
+export interface CanonicalLimitRenderRefusal {
+  readonly renderError: codecErrors.RenderError;
 }
 
-export const CanonicalLimitRefusal: c.Codec<CanonicalLimitRefusal> = c.record<CanonicalLimitRefusal>({
-  kind: c.required("kind", c.defer(() => CanonicalLimitKind)),
-  limit: c.optional("limit", c.uint),
+export const CanonicalLimitRenderRefusal: c.Codec<CanonicalLimitRenderRefusal> = c.record<CanonicalLimitRenderRefusal>({
+  renderError: c.required("renderError", c.defer(() => codecErrors.RenderError)),
 });
 
 /** `canonical-model-case` (`shared/schemas/canonical-vectors.cddl`). */
@@ -237,16 +230,16 @@ export const CanonicalModelCase: c.Codec<CanonicalModelCase> = c.record<Canonica
 /**
  * `canonical-render-rejection` (`shared/schemas/canonical-vectors.cddl`).
  *
- * A value with a CBOR form whose JSON form would exceed the bounds of section 3, so rendering it fails.
+ * A value with a CBOR form whose JSON form would exceed the bounds of section 3, so rendering it fails: the whole error.
  */
 export interface CanonicalRenderRejection {
   readonly cbor: Hex;
-  readonly error: CanonicalErrorKind;
+  readonly error: codecErrors.RenderError;
 }
 
 export const CanonicalRenderRejection: c.Codec<CanonicalRenderRejection> = c.record<CanonicalRenderRejection>({
   cbor: c.required("cbor", c.defer(() => Hex)),
-  error: c.required("error", c.defer(() => CanonicalErrorKind)),
+  error: c.required("error", c.defer(() => codecErrors.RenderError)),
 });
 
 /** `canonical-tagged-hash` (`shared/schemas/canonical-vectors.cddl`). */
@@ -267,7 +260,7 @@ export const CanonicalTaggedHash: c.Codec<CanonicalTaggedHash> = c.record<Canoni
 /** `canonical-vectors` (`shared/schemas/canonical-vectors.cddl`). */
 export interface CanonicalVectors {
   readonly spec: "docs/specs/canonical-encoding.md";
-  readonly version: 1n;
+  readonly version: 2n;
   readonly contentHashTag: string;
   readonly contentHashAlgorithm: string;
   readonly json: readonly CanonicalJsonCase[];
@@ -285,7 +278,7 @@ export interface CanonicalVectors {
 
 export const CanonicalVectors: c.Codec<CanonicalVectors> = c.record<CanonicalVectors>({
   spec: c.required("spec", c.literalText("docs/specs/canonical-encoding.md")),
-  version: c.required("version", c.literalInt(1n)),
+  version: c.required("version", c.literalInt(2n)),
   contentHashTag: c.required("contentHashTag", c.text),
   contentHashAlgorithm: c.required("contentHashAlgorithm", c.text),
   json: c.required("json", c.vector(c.defer(() => CanonicalJsonCase), 0, null)),

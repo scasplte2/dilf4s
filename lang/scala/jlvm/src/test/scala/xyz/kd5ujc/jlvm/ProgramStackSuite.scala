@@ -4,6 +4,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, DecodeFailure, DecodeReason, Preview, ValueKind}
 import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.test.fixtureAt
 import xyz.kd5ujc.test.stack.StackProbe
 
@@ -64,7 +65,9 @@ object ProgramStackSuite extends SimpleIOSuite {
     val refusal = JlvmError.Malformed(
       JlvmError.MalformedReason.Decode(
         DecodeFailure(
-          Preview.of("expr") :: List.fill(254)(Preview.of("path")) ::: List(Preview.of("var")),
+          PathSegment.Key(Preview.of("expr")) :: List.fill(254)(PathSegment.Key(Preview.of("path"))) ::: List(
+            PathSegment.Key(Preview.of("var"))
+          ),
           DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.Int)
         )
       )

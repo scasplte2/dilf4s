@@ -1,9 +1,9 @@
-; Schema of shared/vectors/kes_v1.json (conformance vectors for docs/specs/kes.md).
+; Schema of shared/vectors/kes_v2.json (conformance vectors for docs/specs/kes.md).
 ;# import crypto-errors as errors
 
 kes-vectors = {
   "spec": "docs/specs/kes.md",
-  "version": 1,
+  "version": 2,
   "vectors": [* kes-vector],
   "refusals": [* kes-refusal],
 }
@@ -12,7 +12,7 @@ kes-vectors = {
 ; "generate" (the period-0 key of "seed"), "load" (the encoded "key" at "period"), "evolve" (load, then evolve once),
 ; "verify" ("signature" on "message" by "verifyingKey" at "period"; its checks run in that order: the key's length,
 ; the signature's, then the period). Every check but "parameters" uses valid parameters. The outcome is "accepted"
-; (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError kind.
+; (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError.
 kes-refusal = {
   "name": text,
   "check": kes-check,
@@ -23,13 +23,20 @@ kes-refusal = {
   ? "verifyingKey": hex,
   ? "message": hex,
   ? "signature": hex,
-  ? "period": uint,
+  ? "period": kes-period-number,
   "outcome": kes-outcome,
 }
 
+; A period as load, evolve and verify take it: the caller's signed 64-bit integer, refused by its value when it is
+; outside the construction's periods (kes.md).
+kes-period-number = -9223372036854775808..9223372036854775807
+
 kes-check = "parameters" / "generate" / "load" / "evolve" / "verify"
 
-kes-outcome = "accepted" / "rejected" / errors.kes-error-kind
+kes-outcome = "accepted" / "rejected" / kes-failure
+
+; A KES refusal: its kind and every field of it, normative (conformance.md section 2).
+kes-failure = { "error": errors.kes-error }
 
 kes-vector = {
   "construction": kes-construction,
@@ -50,6 +57,6 @@ kes-product-parameters = { "hash": text, "superHeight": uint, "subHeight": uint 
 
 kes-cardano-parameters = { "depth": uint }
 
-kes-period = { "period": uint, "key": hex, "signature": hex }
+kes-period = { "period": kes-period-number, "key": hex, "signature": hex }
 
 hex = text .regexp "([0-9a-f]{2})*"

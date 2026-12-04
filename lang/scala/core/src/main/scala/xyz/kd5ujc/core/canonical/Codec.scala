@@ -21,6 +21,9 @@ object Codec {
 
   private def mismatch(reason: SchemaReason): CanonicalError = CanonicalError.TypeMismatch(reason)
 
+  /** An encoder's refusal of its own size bounds, a negative one ([[CanonicalDecoder.sizeBounds]]). */
+  private val boundsMisuse: CanonicalError = mismatch(SchemaReason.Misuse(CodecMisuse.SchemaSizeBounds))
+
   /** Any canonical value, unchanged (CDDL `any`). */
   val any: Codec[CanonicalValue] = Codec(_.asRight, (v: CanonicalValue) => v.asRight)
 
@@ -44,7 +47,7 @@ object Codec {
           .cond(
             lo.forall(i >= _) && hi.forall(i <= _),
             i,
-            mismatch(SchemaReason.IntegerRange(i.bitLength, lo.map(IntegerBound.of), hi.map(IntegerBound.of)))
+            mismatch(SchemaReason.IntegerRange(i.signum < 0, MagnitudeBits.of(i), lo.map(IntegerBound.of), hi.map(IntegerBound.of)))
           )
           .flatMap(CanonicalValue.int),
       CanonicalDecoder.intRange(lo, hi)
@@ -68,7 +71,7 @@ object Codec {
           .cond(
             i >= lo && i <= hi,
             CInt(i),
-            mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
+            mismatch(SchemaReason.IntegerRange(i < 0, MagnitudeBits.of(i.toLong), Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
           ),
       CanonicalDecoder.intIn(lo, hi)
     )
@@ -80,14 +83,16 @@ object Codec {
           .cond(
             i >= lo && i <= hi,
             CInt(i),
-            mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
+            mismatch(SchemaReason.IntegerRange(i < 0, MagnitudeBits.of(i), Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
           ),
       CanonicalDecoder.longIn(lo, hi)
     )
 
   def sizedBytes(lo: Long, hi: Option[Long]): Codec[ByteVector] =
     Codec(
-      b => Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteSize(b.size, lo, hi))),
+      b =>
+        if (!CanonicalDecoder.sizeBounds(lo, hi)) boundsMisuse.asLeft
+        else Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteLength(b.size, lo, hi))),
       CanonicalDecoder.sizedBytes(lo, hi)
     )
 
@@ -95,10 +100,12 @@ object Codec {
   def sizedText(lo: Int, hi: Option[Int]): Codec[String] =
     Codec(
       s =>
-        CanonicalValue.text(s).flatMap { t =>
-          val n = Utf16.utf8Length(s)
-          Either.cond(n >= lo && hi.forall(n <= _), t, mismatch(SchemaReason.TextSize(n, lo.toLong, hi.map(_.toLong))))
-        },
+        if (!CanonicalDecoder.sizeBounds(lo.toLong, hi.map(_.toLong))) boundsMisuse.asLeft
+        else
+          CanonicalValue.text(s).flatMap { t =>
+            val n = Utf16.utf8Length(s)
+            Either.cond(n >= lo && hi.forall(n <= _), t, mismatch(SchemaReason.TextLength(n, lo.toLong, hi.map(_.toLong))))
+          },
       CanonicalDecoder.sizedText(lo, hi)
     )
 
@@ -106,7 +113,7 @@ object Codec {
   def literalInt[A <: Int & Singleton](a: A): Codec[A] =
     Codec(
       _ => CInt(a).asRight,
-      CanonicalDecoder.int.emap(i => Either.cond(i == BigInt(a), a, DecodeReason.IntegerLiteral(a, i.bitLength)))
+      CanonicalDecoder.int.emap(i => Either.cond(i == BigInt(a), a, DecodeReason.IntegerLiteral(a, i.signum < 0, MagnitudeBits.of(i))))
     )
 
   /** Exactly the text `a`, as its singleton type. */
@@ -116,18 +123,25 @@ object Codec {
       CanonicalDecoder.text.emap(t => Either.cond(t == a, a, DecodeReason.TextLiteral(Preview.of(a), Preview.of(t))))
     )
 
-  /**
-   * Text matching the whole of `pattern` (CDDL `.regexp`). The generator compiles every pattern before emitting it, so
-   * the patterns reaching this point are valid.
-   */
-  def matching(pattern: scala.util.matching.Regex): Codec[String] =
+  /** Text matching the whole of `pattern` (CDDL `.regexp`), one of the profile's patterns. */
+  def matching(pattern: TextPattern): Codec[String] =
     Codec(
-      t =>
-        Either.cond(pattern.matches(t), t, mismatch(SchemaReason.PatternMismatch(Preview.of(pattern.regex)))).flatMap(CanonicalValue.text),
-      CanonicalDecoder.text.emap(t =>
-        Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(Preview.of(pattern.regex), Preview.of(t)))
-      )
+      t => Either.cond(pattern.matches(t), t, mismatch(SchemaReason.PatternMismatch(pattern, Preview.of(t)))).flatMap(CanonicalValue.text),
+      CanonicalDecoder.text.emap(t => Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(pattern, Preview.of(t))))
     )
+
+  /**
+   * Text of `lo` to `hi` UTF-8 bytes matching `pattern` (`(text .size (lo..hi)) .regexp "pattern"`): the size first, so
+   * a text past it is refused by its length before the pattern reads it.
+   */
+  def sizedMatching(pattern: TextPattern, lo: Int, hi: Option[Int]): Codec[String] = {
+    val sized = sizedText(lo, hi)
+    val matched = matching(pattern)
+    Codec(
+      s => sized.encode(s).flatMap(_ => matched.encode(s)),
+      (v: CanonicalValue) => sized.decoder.decode(v).flatMap(_ => matched.decoder.decode(v))
+    )
+  }
 
   /**
    * A preview by its normative fields, `{"head": text, "length": uint}` (conformance.md section 8): decoded only as
@@ -154,7 +168,7 @@ object Codec {
       m => m.toList.traverse { case (k, v) => value.encode(v).map(k -> _) }.flatMap(CanonicalValue.map),
       {
         case CMap(entries) =>
-          entries.toList.traverse { case (k, v) => value.decoder.decode(v).leftMap(_.at(k)).map(k -> _) }
+          entries.toList.traverse { case (k, v) => value.decoder.decode(v).leftMap(_.atKey(k)).map(k -> _) }
             .map(CanonicalEntries.insertedLike(entries, _))
         case other => DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.of(other))).asLeft
       }
@@ -163,7 +177,9 @@ object Codec {
   def vector[A](element: Codec[A], min: Int, max: Option[Int]): Codec[Vector[A]] =
     Codec(
       xs =>
-        if (xs.size < min || max.exists(xs.size > _)) mismatch(SchemaReason.ArraySize(xs.size, min, max)).asLeft
+        if (!CanonicalDecoder.sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse.asLeft
+        else if (xs.size < min || max.exists(xs.size > _))
+          mismatch(SchemaReason.ArrayLength(xs.size.toLong, min.toLong, max.map(_.toLong))).asLeft
         else xs.traverse(element.encode).flatMap(CanonicalValue.array),
       CanonicalDecoder.vector(min, max)(using element.decoder)
     )

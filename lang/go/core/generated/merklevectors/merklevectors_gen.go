@@ -23,10 +23,10 @@ func DecodeHex(v core.Value) (Hex, error) {
 
 // MerkleMalformed is `merkle-malformed` (shared/schemas/merkle-vectors.cddl).
 //
-// A proof (canonical CBOR) the decoder refuses, and the kind of its error: an inclusion index not below the size is
+// A proof (canonical CBOR) the decoder refuses, and its error: an inclusion index not below the size is
 // "IndexOutOfRange", a consistency proof whose old size exceeds its new size is "InvalidSizes", and a shape the
-// schema refuses, or a path entry that is not a digest, is "Encoding". "error" is a kind of MerkleError
-// (proofs-errors.cddl).
+// schema refuses, or a path entry that is not a digest, is "Encoding". "error" is the whole MerkleError
+// (proofs-errors.cddl), every field of it normative (conformance.md section 2).
 type MerkleMalformed struct {
 	// Name is the `name` entry.
 	Name string
@@ -38,7 +38,7 @@ type MerkleMalformed struct {
 	Cbor Hex
 
 	// Error is the `error` entry.
-	Error proofserrors.MerkleErrorKind
+	Error proofserrors.MerkleError
 }
 
 // EncodeMerkleMalformed is the canonical value of x, encoded at at.
@@ -59,7 +59,7 @@ func EncodeMerkleMalformed(x MerkleMalformed, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := proofserrors.EncodeMerkleErrorKind(x.Error, inner)
+	f3, err := proofserrors.EncodeMerkleError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -84,7 +84,7 @@ func DecodeMerkleMalformed(v core.Value) (MerkleMalformed, error) {
 	if err != nil {
 		return MerkleMalformed{}, err
 	}
-	f3, err := core.Required(f, "error", proofserrors.DecodeMerkleErrorKind)
+	f3, err := core.Required(f, "error", proofserrors.DecodeMerkleError)
 	if err != nil {
 		return MerkleMalformed{}, err
 	}
@@ -310,7 +310,7 @@ func EncodeMerkleVectors(x MerkleVectors, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -350,7 +350,7 @@ func DecodeMerkleVectors(v core.Value) (MerkleVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/merkle.md")); err != nil {
 		return MerkleVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return MerkleVectors{}, err
 	}
 	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {

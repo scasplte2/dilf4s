@@ -38,9 +38,9 @@ describe("JSON number bounds", () => {
     // 1/5^14400 (33436 bits) is no value at all (MAX_RATIONAL_BITS); 1/5^14306 (33218 bits) is, at a scale past the bound
     expect(Value.number(1n, 5n ** 14400n)).toEqual({ ok: false, error: { kind: "RationalTooWide", limit: 33219 } });
     const wide = expectOk(Value.number(1n, 5n ** 14306n), "1/5^14306");
-    expect(json.renderWithin(wide, json.MAX_RENDER_BYTES)).toEqual({ ok: false, error: { kind: "NotJsonRepresentable", what: "over-long number" } });
+    expect(json.renderWithin(wide, json.MAX_RENDER_BYTES)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "over-long number" } } });
     const third = expectOk(Value.number(1n, 3n), "1/3");
-    expect(json.renderWithin(third, json.MAX_RENDER_BYTES)).toEqual({ ok: false, error: { kind: "NotJsonRepresentable", what: "non-terminating rational" } });
+    expect(json.renderWithin(third, json.MAX_RENDER_BYTES)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "non-terminating rational" } } });
   });
 
   it("a malformed number is described by its length and offset, never its text", () => {

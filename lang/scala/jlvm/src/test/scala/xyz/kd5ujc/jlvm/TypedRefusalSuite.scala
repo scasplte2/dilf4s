@@ -14,8 +14,16 @@ object TypedRefusalSuite extends FunSuite {
   // Native sums are checked individually below, avoiding cycles through computed-path errors and nested roles.
   // Domain causes retain their owners' types; migrating those families is separate from this JLVM boundary.
   private inline def typedField[T]: Boolean = inline erasedValue[T] match {
-    case _: String                                                                                                               => false
-    case _: Int | _: Long | _: Boolean | _: BigInt | _: Preview                                                                  => true
+    case _: String                                              => false
+    case _: Int | _: Long | _: Boolean | _: BigInt | _: Preview => true
+    // A foreign cause (BouncyCastle's refusal of a point) is a field of type Throwable itself, as in TypedCryptoErrorSuite;
+    // an exception type of our own is a product and is traversed.
+    case _: Throwable =>
+      summonFrom {
+        case _: (T =:= Throwable)   => true
+        case m: Mirror.ProductOf[T] => typedFields[m.MirroredElemTypes]
+        case _                      => false
+      }
     case _: ValueKind | _: Op | _: Site | _: OperationForm | _: RemovedOp                                                        => true
     case _: SigmaError | _: SigmaError.PropositionReason | _: SigmaError.PointRole | _: SigmaError.PropositionKind               => true
     case _: Secp256k1Group.DecodeError | _: ChildPoint.Error                                                                     => true
@@ -26,6 +34,7 @@ object TypedRefusalSuite extends FunSuite {
     case _: xyz.kd5ujc.crypto.zk.ZkError | _: xyz.kd5ujc.crypto.zk.Groth16Error | _: xyz.kd5ujc.crypto.vrf.VrfError              => true
     case _: xyz.kd5ujc.core.hash.HashError | _: xyz.kd5ujc.core.hash.PoseidonError                                               => true
     case _: xyz.kd5ujc.accumulators.merkle.MerkleError | _: xyz.kd5ujc.accumulators.trie.TrieError                               => true
+    case _: xyz.kd5ujc.accumulators.trie.TrieError.KeyReason                                                                     => true
     case _: xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError                                                                 => true
     case _: Option[t] => typedField[t]
     case _: Vector[t] => typedField[t]
@@ -66,6 +75,8 @@ object TypedRefusalSuite extends FunSuite {
       .and(expect.same(false, typedFields[(Int, String) *: EmptyTuple]))
       .and(expect.same(false, typedFields[Any *: EmptyTuple]))
       .and(expect.same(true, typedFields[Long *: Preview *: EmptyTuple]))
+      .and(expect.same(true, typedFields[Throwable *: EmptyTuple]))
+      .and(expect.same(false, typedFields[IllegalStateException *: EmptyTuple]))
   }
 
   test("JLVM and Sigma owned payloads are typed; external causes retain their owners types") {
@@ -81,6 +92,8 @@ object TypedRefusalSuite extends FunSuite {
       .and(expect(typedPayloads[Construct], "construct contexts must be typed"))
       .and(expect(typedPayloads[OperationForm], "operation forms must be typed"))
       .and(expect(typedPayloads[CallName], "surface call names must be typed"))
+      .and(expect(typedPayloads[PathRefusal], "path refusals must be typed"))
+      .and(expect(typedPayloads[TreeHead], "tree heads must be typed"))
       .and(expect(typedPayloads[SigmaError], "sigma errors must retain typed causes"))
       .and(expect(typedPayloads[SigmaError.PropositionReason], "sigma proposition reasons must be typed"))
       .and(expect(typedPayloads[Secp256k1Group.DecodeError], "point decoding reasons must be typed"))
@@ -124,12 +137,19 @@ object TypedRefusalSuite extends FunSuite {
     }
   }
 
-  test("legacy generated error families cannot bypass native refusal types") {
-    val errors = List(
-      typeCheckErrors("xyz.kd5ujc.models.jlvm_errors.JlvmError.Malformed(\"bad\")"),
-      typeCheckErrors("xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause")
+  test("the generated JLVM views take no text, and the native error and cause project onto them") {
+    val rejected = typeCheckErrors("xyz.kd5ujc.models.jlvm_errors.JlvmError.Malformed(\"bad\")")
+    val projections = List(
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.CryptoCause, xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.JlvmError, xyz.kd5ujc.models.jlvm_errors.JlvmError]]"
+      )
     )
-    errors.foldLeft(expect.same(2, errors.size))((acc, e) => acc.and(expect.same(List(ErrorKind.Typer), e.map(_.kind))))
+    expect
+      .same(List(ErrorKind.Typer), rejected.map(_.kind))
+      .and(expect.same(List(Nil, Nil), projections))
   }
 
   test("type refusals preserve expected and actual kinds, and arity preserves exact counts") {
@@ -142,8 +162,14 @@ object TypedRefusalSuite extends FunSuite {
 
   test("path parsing returns an exact structured refusal") {
     expect
-      .same(Left(JlvmError.Malformed(MalformedReason.EmptyPathSegment(Preview.of("a..b")))), VarRef.parse("a..b"))
-      .and(expect.same(Left(JlvmError.Malformed(MalformedReason.EmptyBindingName(Preview.of("$")))), VarRef.parse("$")))
+      .same(Left(PathRefusal.EmptyPathSegment(Preview.of("a..b"))), VarRef.parse("a..b"))
+      .and(expect.same(Left(PathRefusal.EmptyBindingName(Preview.of("$"))), VarRef.parse("$")))
+      .and(
+        expect.same(
+          Left(JlvmError.Malformed(MalformedReason.VarPath(PathRefusal.EmptyBindingName(Preview.of("$"))))),
+          VarRef.parsed("$")
+        )
+      )
   }
 
   test("canonical input failures retain their cause") {
@@ -152,7 +178,7 @@ object TypedRefusalSuite extends FunSuite {
   }
 
   test("crypto cause presence is derived from its refusal, not supplied independently") {
-    val cause = CryptoCause.Poseidon(xyz.kd5ujc.core.hash.PoseidonError.NonCanonical(255))
+    val cause = CryptoCause.Poseidon(xyz.kd5ujc.core.hash.PoseidonError.NonCanonical(false, 255))
     val e = JlvmError.Crypto(Op.Poseidon, CryptoReason.Refused(cause, Role.Input(2)))
     expect
       .same(Some(cause), e.cause)

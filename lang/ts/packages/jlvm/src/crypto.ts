@@ -19,9 +19,9 @@
 import { BytesValue, MapValue, digestFromBytes, models, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { bytesView } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, zk } from "@kd5ujc/dilf4s-proofs";
-import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, Message32, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
+import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
 
-import { arity, between, cryptoError, domain, exactly, expectedKind, typeError, type CryptoReason, type HeadRole, type JlvmError, type Role } from "./error.js";
+import { ARGUMENT, arity, between, canonicalLimit, cryptoError, domain, exactly, expectedKind, KINDS, refusedError, typeError, type CryptoFault, type CryptoReason, type JlvmError, type Refusal, type Role, type TreeHead } from "./error.js";
 import type { CryptoOp } from "./op.js";
 import { bad, bool, bounded, bytes as bytesResult, FALSE, good, TRUE, type Out } from "./values.js";
 
@@ -46,27 +46,30 @@ const VRF_PROOF_BYTES = 80;
 // ------------------------------------------------------------------ refusals
 
 /** A `Crypto` error the operation's own checks make: no normative cause. */
-const crypto = (op: CryptoOp, reason: CryptoReason): JlvmError => cryptoError(op, reason);
+const crypto = (op: CryptoOp, reason: Exclude<CryptoReason, Refusal>): JlvmError => cryptoError(op, reason);
+
+/** An evaluator's own fault: `Crypto` with no normative cause (`Unavailable`), the fault kept typed. */
+const fault = (op: CryptoOp, f: CryptoFault): JlvmError => crypto(op, { kind: "Unavailable", fault: f });
 
 /**
  * A family's refusal as the `Crypto` error that holds it, its cause the family and the refusal, about `role`. A
  * `TypeMismatch` (a package refusing an argument's JavaScript type) cannot happen, since every argument passed here is
- * of its type; it would be a `Crypto` error with no normative cause, its own retained as the reason's, never a verdict.
+ * of its type; it would be an evaluator's fault, `Unavailable` with the refusal kept, never a verdict.
  */
-function refused<F extends Family>(op: CryptoOp, family: F, e: ErrorOf<F> | TypeMismatch, role: Role = "argument"): JlvmError {
+function refused<F extends Family>(op: CryptoOp, family: F, e: ErrorOf<F> | TypeMismatch, role: Role = ARGUMENT): JlvmError {
   if (e.kind === "TypeMismatch") return invalid(op, family, e);
   return refusal(op, { kind: family, error: e } as Cause, role);
 }
 
 /** A family's refusal, its cause built and checked by the caller. */
-const refusal = (op: CryptoOp, cause: Cause, role: Role = "argument"): JlvmError => crypto(op, { kind: "Refused", cause, role });
+const refusal = (op: CryptoOp, cause: Cause, role: Role = ARGUMENT): JlvmError => refusedError(op, cause, role);
 
-/** A package refusing an argument's JavaScript type: no normative cause, the refusal retained as the reason's. */
-const invalid = (op: CryptoOp, family: Family, cause: TypeMismatch): JlvmError => crypto(op, { kind: "InvalidInput", family, cause });
+/** A package refusing an argument's JavaScript type: an evaluator's fault, the refusal kept. */
+const invalid = (op: CryptoOp, family: Family, cause: TypeMismatch): JlvmError => fault(op, { kind: "ArgumentType", family, cause });
 
-/** A package's result, its refusal as {@link refused}. */
-function from<T, F extends Family>(op: CryptoOp, family: F, r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ErrorOf<F> | TypeMismatch }): Out<T> {
-  return r.ok ? good(r.value) : bad(refused(op, family, r.error));
+/** A package's result, its refusal as {@link refused}, about `role`. */
+function from<T, F extends Family>(op: CryptoOp, family: F, r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ErrorOf<F> | TypeMismatch }, role: Role = ARGUMENT): Out<T> {
+  return r.ok ? good(r.value) : bad(refused(op, family, r.error, role));
 }
 
 const arityError = (op: CryptoOp, expected: number, args: readonly Value[]): Out<never> => bad(arity(op, exactly(expected), args.length));
@@ -74,16 +77,16 @@ const arityError = (op: CryptoOp, expected: number, args: readonly Value[]): Out
 // ------------------------------------------------------------------ argument decoding
 
 /** Bytes, read in place; another kind is `Type`, about `role`. */
-function raw(op: CryptoOp, v: Value, role: Role = "argument"): Out<Uint8Array> {
+function raw(op: CryptoOp, v: Value, role: Role = ARGUMENT): Out<Uint8Array> {
   if (v.kind === "bytes") return good(bytesView(v));
-  return bad(expectedKind(op, "bytes", v, role));
+  return bad(expectedKind(op, KINDS.bytes, v, role));
 }
 
 /** Bytes of exactly `width`, measured before they are read: the wrong kind is `Type`, the wrong width `Crypto`. */
 function sized(op: CryptoOp, role: Role, v: Value, width: number): Out<Uint8Array> {
   const b = raw(op, v, role);
   if (!b.ok || b.value.length === width) return b;
-  return bad(crypto(op, { kind: "ByteWidth", role, expected: width, actual: b.value.length }));
+  return bad(crypto(op, { kind: "ByteWidth", role, expected: width, actual: BigInt(b.value.length) }));
 }
 
 /** 32 bytes, big-endian, below the BN254 scalar field modulus `r`: else `Crypto`, caused by Poseidon's `NonCanonical`. */
@@ -102,17 +105,13 @@ function beToBig(b: Uint8Array): bigint {
   return n;
 }
 
-function integer(op: CryptoOp, role: Role, v: Value): Out<bigint> {
-  return v.kind === "int" ? good(v.value) : bad(expectedKind(op, "integer", v, role));
-}
-
-/** {@link integer}, kept as the value, whose bit length is cached. */
+/** An integer argument, kept as the value, whose bit length is cached. */
 function intValue(op: CryptoOp, role: Role, v: Value): Out<IntValue> {
-  return v.kind === "int" ? good(v) : bad(expectedKind(op, "integer", v, role));
+  return v.kind === "int" ? good(v) : bad(expectedKind(op, KINDS.int, v, role));
 }
 
 function array(op: CryptoOp, role: Role, v: Value): Out<readonly Value[]> {
-  return v.kind === "array" ? good(v.items) : bad(expectedKind(op, "array", v, role));
+  return v.kind === "array" ? good(v.items) : bad(expectedKind(op, KINDS.array, v, role));
 }
 
 /** `[key, message, signature]`, all bytes. */
@@ -131,7 +130,10 @@ function triple(op: CryptoOp, args: readonly Value[]): Out<readonly [Uint8Array,
 
 type BytesVerify = (key: Uint8Array, message: Uint8Array, signature: Uint8Array) => { readonly ok: true; readonly value: boolean } | { readonly ok: false; readonly error: ErrorOf<"Signing"> | TypeMismatch };
 
-/** `[key, message, signature]`: the scheme decodes the key, then the signature, then verifies. */
+/**
+ * `[key, message, signature]` over raw encodings: every width in argument order, then the key's rules, then the
+ * signature's (`conformance.md` section 5), then the verdict.
+ */
 const signature =
   (op: CryptoOp, verify: BytesVerify): CryptoHandler =>
   (args) => {
@@ -141,21 +143,6 @@ const signature =
     return r.ok ? good(bool(r.value)) : r;
   };
 
-/** Standard BIP-340: the key, then the message (exactly 32 bytes), then the signature are decoded, then verified. */
-const bip340Verify: CryptoHandler = (args) => {
-  const op = "bip340_verify";
-  const t = triple(op, args);
-  if (!t.ok) return t;
-  const [k, m, s] = t.value;
-  const key = from(op, "Signing", bip340.verifyingKey(k));
-  if (!key.ok) return key;
-  const message = from(op, "Signing", Message32.of(m));
-  if (!message.ok) return message;
-  const sig = from(op, "Signing", bip340.signature(s));
-  if (!sig.ok) return sig;
-  const r = from(op, "Signing", bip340.verify(key.value, message.value, sig.value));
-  return r.ok ? good(bool(r.value)) : r;
-};
 
 /**
  * `[digest32, signature65]`: the signer's 20-byte Ethereum address. A signature that recovers no key is an error with no
@@ -178,14 +165,15 @@ const ecrecoverOp: CryptoHandler = (args) => {
 
 /**
  * `[[key, ...], message, signature]`: one message signed by every key (fast aggregate verification). The keys must carry
- * proofs of possession, checked by whoever admitted them. Every argument's kind first, then each key decoded in
- * order, then the signature.
+ * proofs of possession, checked by whoever admitted them. Every argument's kind first; then, in `conformance.md` section
+ * 5's order, every key's width in order and the signature's, measured by the scheme's encodings, then each key's point
+ * in order, then the signature's rules.
  */
 const blsAggregate: CryptoHandler = (args) => {
   const op = "bls_aggregate_verify";
   const [ks, m, s] = args;
   if (args.length !== 3 || ks === undefined || m === undefined || s === undefined) return arityError(op, 3, args);
-  if (ks.kind !== "array") return bad(expectedKind(op, "array", ks, "keys"));
+  if (ks.kind !== "array") return bad(expectedKind(op, KINDS.array, ks, { kind: "Keys" }));
   const keyBytes: Uint8Array[] = [];
   for (const k of ks.items) {
     const b = raw(op, k);
@@ -196,6 +184,12 @@ const blsAggregate: CryptoHandler = (args) => {
   if (!message.ok) return message;
   const sigBytes = raw(op, s);
   if (!sigBytes.ok) return sigBytes;
+  for (const k of keyBytes) {
+    const width = from(op, "Signing", blsPop.encodings.verifyingKey.measure(k));
+    if (!width.ok) return width;
+  }
+  const width = from(op, "Signing", blsPop.encodings.signature.measure(sigBytes.value));
+  if (!width.ok) return width;
   const keys: VerifyingKey<"BLS12-381-PoP">[] = [];
   for (const k of keyBytes) {
     const key = from(op, "Signing", blsPop.verifyingKey(k));
@@ -267,14 +261,10 @@ function be32(n: bigint): Uint8Array {
   return out;
 }
 
-/** A signed 64-bit integer's bounds: a `Depth` refusal holds the depth asked for, saturated to them (proofs-errors.cddl). */
-const I64_MIN = -(1n << 63n);
-const I64_MAX = (1n << 63n) - 1n;
-
 /**
  * `pmt_verify [root, leaf, index, [siblings, root-first], depth]`, `depth` the tree's, which the program trusts, never
- * the proof's (zk.md section 4). The arguments' kinds in order, then the depth's range (`PoseidonMerkle`'s `Depth`, a
- * depth outside 64 bits saturated), then the number of siblings against it (`DepthMismatch`), then the index against it
+ * the proof's (zk.md section 4). The arguments' kinds in order, then the depth's range (`PoseidonMerkle`'s `Depth`,
+ * naming the depth by its sign and bit length), then the number of siblings against it (`DepthMismatch`), then the index against it
  * (`Position`), all before any sibling is decoded (conformance.md's decoding order).
  */
 const pmtVerify: CryptoHandler = (args) => {
@@ -283,27 +273,30 @@ const pmtVerify: CryptoHandler = (args) => {
   if (args.length !== 5 || rootV === undefined || leafV === undefined || indexV === undefined || siblingsV === undefined || depthV === undefined) {
     return arityError(op, 5, args);
   }
-  const root = fr(op, "root", rootV);
+  const root = fr(op, { kind: "Root" }, rootV);
   if (!root.ok) return root;
-  const leaf = fr(op, "leaf", leafV);
+  const leaf = fr(op, { kind: "Leaf" }, leafV);
   if (!leaf.ok) return leaf;
-  const index = intValue(op, "index", indexV);
+  const index = intValue(op, { kind: "Index" }, indexV);
   if (!index.ok) return index;
-  const given = array(op, "siblings", siblingsV);
+  const given = array(op, { kind: "Siblings" }, siblingsV);
   if (!given.ok) return given;
-  const asked = integer(op, "depth", depthV);
+  const asked = intValue(op, { kind: "Depth" }, depthV);
   if (!asked.ok) return asked;
-  if (asked.value < 1n || asked.value > BigInt(MAX_DEPTH)) {
-    const depth = Number(asked.value < I64_MIN ? I64_MIN : asked.value > I64_MAX ? I64_MAX : asked.value);
-    return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "Depth", depth } }, "depth"));
+  // decided by comparison and named by the integer's cached sign and magnitude's bit length (conformance.md section 8),
+  // never measured again: the depth is charged as one element
+  if (asked.value.value < 1n || asked.value.value > BigInt(MAX_DEPTH)) {
+    const error = { kind: "Depth", negative: asked.value.value < 0n, depthBits: asked.value.magnitudeBits } as const;
+    return bad(refusal(op, { kind: "PoseidonMerkle", error }, { kind: "Depth" }));
   }
-  const depth = Number(asked.value);
-  if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: given.value.length } }, "siblings"));
-  // the index is charged as one element, whatever its size: decided and refused by its cached bit length, never its
-  // digits (a non-negative integer is below 2^depth exactly when its bit length is at most depth)
-  const positionBits = index.value.bitLength;
-  if (index.value.value < 0n || positionBits > depth) {
-    return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth } }, "index"));
+  const depth = Number(asked.value.value);
+  if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: BigInt(given.value.length) } }, { kind: "Siblings" }));
+  // the index is charged as one element, whatever its size: decided by its cached bit length (a non-negative integer is
+  // below 2^depth exactly when its bit length is at most depth), refused by its sign and cached magnitude's bit length,
+  // never its digits
+  if (index.value.value < 0n || index.value.bitLength > depth) {
+    const error = { kind: "Position", negative: index.value.value < 0n, positionBits: index.value.magnitudeBits, depth } as const;
+    return bad(refusal(op, { kind: "PoseidonMerkle", error }, { kind: "Index" }));
   }
   const siblings: poseidon.Fr[] = [];
   for (const [i, v] of given.value.entries()) {
@@ -314,7 +307,7 @@ const pmtVerify: CryptoHandler = (args) => {
   const proof = poseidon.PoseidonMerkleProof.of(index.value.value, siblings);
   if (!proof.ok) {
     const error = proof.error;
-    return bad(error.kind === "TypeMismatch" ? invalid(op, "PoseidonMerkle", error) : refusal(op, { kind: "PoseidonMerkle", error }, "index"));
+    return bad(error.kind === "TypeMismatch" ? invalid(op, "PoseidonMerkle", error) : refusal(op, { kind: "PoseidonMerkle", error }, { kind: "Index" }));
   }
   const r = from(op, "PoseidonMerkle", poseidon.verifyInclusion(leaf.value, proof.value, root.value, depth));
   return r.ok ? good(bool(r.value)) : r;
@@ -331,13 +324,13 @@ const groth16Verify: CryptoHandler = (args) => {
   const op = "groth16_verify";
   const [k, pv, pf] = args;
   if (args.length !== 3 || k === undefined || pv === undefined || pf === undefined) return arityError(op, 3, args);
-  const vkey = sized(op, "vkey", k, FIELD_BYTES);
+  const vkey = sized(op, { kind: "Vkey" }, k, FIELD_BYTES);
   if (!vkey.ok) return vkey;
-  const publicValues = raw(op, pv, "publicValues");
+  const publicValues = raw(op, pv, { kind: "PublicValues" });
   if (!publicValues.ok) return publicValues;
-  const proof = raw(op, pf, "proof");
+  const proof = raw(op, pf, { kind: "Proof" });
   if (!proof.ok) return proof;
-  if (!SP1_KEY.ok) return bad(crypto(op, { kind: "Unavailable", facility: "Sp1Groth16Key", cause: SP1_KEY.error }));
+  if (!SP1_KEY.ok) return bad(fault(op, { kind: "Sp1Groth16Key", cause: SP1_KEY.error }));
   const r = zk.groth16.sp1.verifyWith(SP1_KEY.value, vkey.value, publicValues.value, proof.value);
   if (r.ok) return good(TRUE);
   return r.error.kind === "Malformed" || r.error.kind === "TypeMismatch" ? bad(refused(op, "Groth16", r.error)) : good(FALSE);
@@ -348,11 +341,11 @@ const ecvrfVerify: CryptoHandler = (args) => {
   const op = "ecvrf_verify";
   const [pkV, alphaV, proofV] = args;
   if (args.length !== 3 || pkV === undefined || alphaV === undefined || proofV === undefined) return arityError(op, 3, args);
-  const pk = sized(op, "pk", pkV, VRF_KEY_BYTES);
+  const pk = sized(op, { kind: "PublicKey" }, pkV, VRF_KEY_BYTES);
   if (!pk.ok) return pk;
-  const alpha = raw(op, alphaV, "alpha");
+  const alpha = raw(op, alphaV, { kind: "Alpha" });
   if (!alpha.ok) return alpha;
-  const proof = sized(op, "proof", proofV, VRF_PROOF_BYTES);
+  const proof = sized(op, { kind: "Proof" }, proofV, VRF_PROOF_BYTES);
   if (!proof.ok) return proof;
   const r = ecvrfTai.verifyBytes(pk.value, alpha.value, proof.value);
   // a malformed proof or key is an error; every other refusal is a well-formed proof that does not verify
@@ -360,7 +353,7 @@ const ecvrfVerify: CryptoHandler = (args) => {
   const beta = r.ok ? BytesValue.of(r.value.bytes) : undefined;
   const entries: (readonly [string, Value])[] = beta?.ok === true ? [["valid", TRUE], ["beta", beta.value]] : [["valid", FALSE]];
   const m = MapValue.of(entries);
-  return m.ok ? bounded(op, m.value) : bad(crypto(op, { kind: "ResultEncoding", cause: m.error }));
+  return m.ok ? bounded(op, m.value) : bad(canonicalLimit(op, m.error));
 };
 
 /** `bn254_add [a64, b64]` (EIP-196): 64 bytes. */
@@ -368,11 +361,11 @@ const bn254Add: CryptoHandler = (args) => {
   const op = "bn254_add";
   const [aV, bV] = args;
   if (args.length !== 2 || aV === undefined || bV === undefined) return arityError(op, 2, args);
-  const a = sized(op, "a", aV, G1_BYTES);
+  const a = sized(op, { kind: "A" }, aV, G1_BYTES);
   if (!a.ok) return a;
-  const b = sized(op, "b", bV, G1_BYTES);
+  const b = sized(op, { kind: "B" }, bV, G1_BYTES);
   if (!b.ok) return b;
-  const sum = from(op, "Zk", zk.add(a.value, b.value));
+  const sum = from(op, "Zk", zk.add(a.value, b.value), { kind: "Sum" });
   return sum.ok ? bytesResult(op, sum.value) : sum;
 };
 
@@ -381,11 +374,11 @@ const bn254Mul: CryptoHandler = (args) => {
   const op = "bn254_mul";
   const [pV, sV] = args;
   if (args.length !== 2 || pV === undefined || sV === undefined) return arityError(op, 2, args);
-  const p = sized(op, "point", pV, G1_BYTES);
+  const p = sized(op, { kind: "Point" }, pV, G1_BYTES);
   if (!p.ok) return p;
-  const s = sized(op, "scalar", sV, FIELD_BYTES);
+  const s = sized(op, { kind: "Scalar" }, sV, FIELD_BYTES);
   if (!s.ok) return s;
-  const q = from(op, "Zk", zk.mul(p.value, s.value));
+  const q = from(op, "Zk", zk.mul(p.value, s.value), { kind: "Point" });
   return q.ok ? bytesResult(op, q.value) : q;
 };
 
@@ -400,7 +393,7 @@ const bn254Pairing: CryptoHandler = (args) => {
   if (pairs.length > MAX_PAIRS) return bad(crypto(op, { kind: "PairCount", max: MAX_PAIRS, actual: pairs.length }));
   const points: (readonly [Uint8Array, Uint8Array])[] = [];
   for (const [i, v] of pairs.entries()) {
-    if (v.kind !== "array") return bad(expectedKind(op, "array", v, { kind: "Pair", index: i }));
+    if (v.kind !== "array") return bad(expectedKind(op, KINDS.array, v, { kind: "Pair", index: i }));
     const [a, b] = v.items;
     if (v.items.length !== 2 || a === undefined || b === undefined) return bad(crypto(op, { kind: "PairWidth", index: i, actual: v.items.length }));
     const g1 = sized(op, { kind: "PairG1", index: i }, a, G1_BYTES);
@@ -409,7 +402,7 @@ const bn254Pairing: CryptoHandler = (args) => {
     if (!g2.ok) return g2;
     points.push([g1.value, g2.value]);
   }
-  const r = from(op, "Zk", zk.pairing(points));
+  const r = from(op, "Zk", zk.pairing(points), { kind: "Pairing" });
   return r.ok ? good(bool(r.value)) : r;
 };
 
@@ -433,7 +426,7 @@ const trieTooLarge = (op: CryptoOp): JlvmError => refusal(op, { kind: "Trie", er
 
 /** A SHA-256 digest: bytes (`Type`) of 32 bytes (`Crypto`, caused by the hash family's `InvalidLength`). */
 function digest(op: CryptoOp, role: Role, v: Value): Out<Uint8Array> {
-  if (v.kind !== "bytes") return bad(expectedKind(op, "bytes", v, role));
+  if (v.kind !== "bytes") return bad(expectedKind(op, KINDS.bytes, v, role));
   const b = bytesView(v);
   const d = digestFromBytes(SHA256, b);
   if (d.ok) return good(b);
@@ -445,13 +438,13 @@ function digest(op: CryptoOp, role: Role, v: Value): Out<Uint8Array> {
 const entry = (m: MapValue, key: string): Value | undefined => m.get(key);
 
 /** A trusted tree head `{root, size}`: anything else, or a size that is no tree size, is `Crypto` with no cause. */
-function head(op: CryptoOp, role: HeadRole, v: Value): Out<merkle.MerkleHead> {
-  if (v.kind !== "map" || v.size !== 2) return bad(crypto(op, { kind: "TreeHead", role }));
+function head(op: CryptoOp, which: TreeHead, v: Value): Out<merkle.MerkleHead> {
+  if (v.kind !== "map" || v.size !== 2) return bad(crypto(op, { kind: "TreeHead", head: which }));
   const [rootV, sizeV] = [entry(v, "root"), entry(v, "size")];
-  if (rootV === undefined || sizeV === undefined) return bad(crypto(op, { kind: "TreeHead", role }));
-  const root = digest(op, { kind: "HeadRoot", head: role }, rootV);
+  if (rootV === undefined || sizeV === undefined) return bad(crypto(op, { kind: "TreeHead", head: which }));
+  const root = digest(op, { kind: "HeadRoot", head: which }, rootV);
   if (!root.ok) return root;
-  return sizeV.kind === "int" && sizeV.value >= 0n && sizeV.value < 1n << 63n ? good({ root: root.value, size: sizeV.value }) : bad(crypto(op, { kind: "TreeSize", role }));
+  return sizeV.kind === "int" && sizeV.value >= 0n && sizeV.value < 1n << 63n ? good({ root: root.value, size: sizeV.value }) : bad(crypto(op, { kind: "TreeSize", head: which }));
 }
 
 type Profile = "tagged" | "rfc6962";
@@ -480,10 +473,10 @@ const merkleVerify: CryptoHandler = (args) => {
   if (!hd.ok) return hd;
   const p = profile(op, args.slice(3));
   if (!p.ok) return p;
-  if (p.value === "rfc6962" && leaf.kind !== "bytes") return bad(expectedKind(op, "bytes", leaf, "rfc6962Leaf"));
+  if (p.value === "rfc6962" && leaf.kind !== "bytes") return bad(expectedKind(op, KINDS.bytes, leaf, { kind: "Rfc6962Leaf" }));
   if (!claims([leaf])) return bad(merkleTooLarge(op));
-  if (!TAGGED.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: TAGGED.error }));
-  if (!RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: RFC6962.error }));
+  if (!TAGGED.ok) return bad(fault(op, { kind: "MerkleHashing", cause: TAGGED.error }));
+  if (!RFC6962.ok) return bad(fault(op, { kind: "MerkleHashing", cause: RFC6962.error }));
   const hashing = p.value === "tagged" ? TAGGED.value : RFC6962.value;
   const proof = from(op, "Merkle", merkle.InclusionProof.decode(hashing, proofV));
   if (!proof.ok) return proof;
@@ -496,9 +489,9 @@ const merkleVerify: CryptoHandler = (args) => {
 
 /** A leaf's hash: the tagged profile commits the value (`commit(v)`), RFC 6962 hashes its raw bytes. */
 function leafHashOf(op: CryptoOp, p: Profile, leaf: Value): Out<Uint8Array> {
-  if (!TAGGED.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: TAGGED.error }));
-  if (!RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: RFC6962.error }));
-  if (p === "rfc6962") return leaf.kind === "bytes" ? from(op, "Merkle", RFC6962.value.leaf(bytesView(leaf))) : bad(expectedKind(op, "bytes", leaf, "rfc6962Leaf"));
+  if (!TAGGED.ok) return bad(fault(op, { kind: "MerkleHashing", cause: TAGGED.error }));
+  if (!RFC6962.ok) return bad(fault(op, { kind: "MerkleHashing", cause: RFC6962.error }));
+  if (p === "rfc6962") return leaf.kind === "bytes" ? from(op, "Merkle", RFC6962.value.leaf(bytesView(leaf))) : bad(expectedKind(op, KINDS.bytes, leaf, { kind: "Rfc6962Leaf" }));
   return from(op, "Merkle", TAGGED.value.leaf(leaf));
 }
 
@@ -513,8 +506,8 @@ const merkleConsistencyVerify: CryptoHandler = (args) => {
   if (!newHead.ok) return newHead;
   const p = profile(op, args.slice(3));
   if (!p.ok) return p;
-  if (!TAGGED.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: TAGGED.error }));
-  if (!RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: RFC6962.error }));
+  if (!TAGGED.ok) return bad(fault(op, { kind: "MerkleHashing", cause: TAGGED.error }));
+  if (!RFC6962.ok) return bad(fault(op, { kind: "MerkleHashing", cause: RFC6962.error }));
   const hashing = p.value === "tagged" ? TAGGED.value : RFC6962.value;
   const proof = from(op, "Merkle", merkle.ConsistencyProof.decode(hashing, proofV));
   if (!proof.ok) return proof;
@@ -527,18 +520,21 @@ const INT32_MAX = 2n ** 31n - 1n;
 
 /** `{"fixed": n}` or `{"variable": max}`: anything else, or a bound out of range, is `Domain`; not a map is `Type`. */
 function mode(op: CryptoOp, v: Value): Out<trie.KeyMode> {
-  if (v.kind !== "map") return bad(expectedKind(op, "object", v, "mode"));
+  if (v.kind !== "map") return bad(expectedKind(op, KINDS.map, v, { kind: "Mode" }));
   const [only] = v.size === 1 ? v.entries() : [];
   const n = only?.[1];
   if (only === undefined || n?.kind !== "int" || n.value < INT32_MIN || n.value > INT32_MAX) return bad(domain(op, { kind: "TrieModeShape" }));
   const made = only[0] === "fixed" ? trie.KeyMode.fixed(Number(n.value)) : only[0] === "variable" ? trie.KeyMode.variable(Number(n.value)) : undefined;
   if (made === undefined) return bad(domain(op, { kind: "TrieModeShape" }));
-  return made.ok ? made : bad(domain(op, { kind: "TrieMode", cause: made.error }));
+  if (made.ok) return made;
+  // the trie refuses a width outside its range (InvalidKey's FixedWidth or VariableWidth); a number argument's
+  // JavaScript type it never refuses, and would be an evaluator's fault
+  return bad(made.error.kind === "InvalidKey" ? domain(op, { kind: "TrieMode", reason: made.error.reason }) : fault(op, { kind: "KeyMode", cause: made.error }));
 }
 
 /** A key: bytes (`Type`) of a length the mode admits (`Crypto`, caused by the trie's `InvalidKey`). */
 function key(op: CryptoOp, m: trie.KeyMode, v: Value): Out<Uint8Array> {
-  if (v.kind !== "bytes") return bad(expectedKind(op, "bytes", v, "key"));
+  if (v.kind !== "bytes") return bad(expectedKind(op, KINDS.bytes, v, { kind: "Key" }));
   const b = bytesView(v);
   const checked = from(op, "Trie", m.checkKey(b));
   return checked.ok ? good(b) : checked;
@@ -558,20 +554,20 @@ const trieVerify: CryptoHandler = (args) => {
   }
   const m = mode(op, md);
   if (!m.ok) return m;
-  const root = digest(op, "root", rootV);
+  const root = digest(op, { kind: "Root" }, rootV);
   if (!root.ok) return root;
   const k = key(op, m.value, keyV);
   if (!k.ok) return k;
   const absent = claimed.kind === "null";
   if (!claims(absent ? [] : [claimed])) return bad(trieTooLarge(op));
-  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
+  if (!TRIE_HASHING.ok) return bad(fault(op, { kind: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.trieVerify(TRIE_HASHING.value, m.value, root.value, k.value, absent ? null : claimed, proofV));
 };
 
 
 /** Claimed entries: `[key, value]` pairs with a value, in order, each key valid for the mode; then their weight. */
 function entries(op: CryptoOp, m: trie.KeyMode, v: Value): Out<readonly trie.ClaimedEntry[]> {
-  if (v.kind !== "array") return bad(expectedKind(op, "array", v, "entries"));
+  if (v.kind !== "array") return bad(expectedKind(op, KINDS.array, v, { kind: "Entries" }));
   const read: (readonly [Uint8Array, Value])[] = [];
   for (const e of v.items) {
     const [k, x] = e.kind === "array" && e.items.length === 2 ? e.items : [];
@@ -584,7 +580,7 @@ function entries(op: CryptoOp, m: trie.KeyMode, v: Value): Out<readonly trie.Cla
 }
 
 /** Bytes named `what` for a query bound: another kind is `Type`. */
-const query = (op: CryptoOp, role: Role, v: Value): Out<Uint8Array> => (v.kind === "bytes" ? good(bytesView(v)) : bad(expectedKind(op, "bytes", v, role)));
+const query = (op: CryptoOp, role: Role, v: Value): Out<Uint8Array> => (v.kind === "bytes" ? good(bytesView(v)) : bad(expectedKind(op, KINDS.bytes, v, role)));
 
 /** `trie_prefix_verify [mode, root, prefix, entries, proof]`: the mode, the root, the prefix, the entries, then the proof (cheap checks first). */
 const triePrefixVerify: CryptoHandler = (args) => {
@@ -595,13 +591,13 @@ const triePrefixVerify: CryptoHandler = (args) => {
   }
   const m = mode(op, md);
   if (!m.ok) return m;
-  const root = digest(op, "root", rootV);
+  const root = digest(op, { kind: "Root" }, rootV);
   if (!root.ok) return root;
-  const prefix = query(op, "prefix", prefixV);
+  const prefix = query(op, { kind: "Prefix" }, prefixV);
   if (!prefix.ok) return prefix;
   const claimed = entries(op, m.value, es);
   if (!claimed.ok) return claimed;
-  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
+  if (!TRIE_HASHING.ok) return bad(fault(op, { kind: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.triePrefixVerify(TRIE_HASHING.value, m.value, root.value, prefix.value, claimed.value, proofV));
 };
 
@@ -614,15 +610,17 @@ const trieRangeVerify: CryptoHandler = (args) => {
   }
   const m = mode(op, md);
   if (!m.ok) return m;
-  const root = digest(op, "root", rootV);
+  const root = digest(op, { kind: "Root" }, rootV);
   if (!root.ok) return root;
-  const lo = query(op, "from", fromV);
+  const lo = query(op, { kind: "From" }, fromV);
   if (!lo.ok) return lo;
-  const hi = untilV.kind === "null" ? good(null) : query(op, "until", untilV);
+  // until takes null too (unbounded), so a refusal names both
+  const hi: Out<Uint8Array | null> =
+    untilV.kind === "null" ? good(null) : untilV.kind === "bytes" ? good(bytesView(untilV)) : bad(expectedKind(op, KINDS.bytesOrNull, untilV, { kind: "Until" }));
   if (!hi.ok) return hi;
   const claimed = entries(op, m.value, es);
   if (!claimed.ok) return claimed;
-  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
+  if (!TRIE_HASHING.ok) return bad(fault(op, { kind: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.trieRangeVerify(TRIE_HASHING.value, m.value, root.value, lo.value, hi.value, claimed.value, proofV));
 };
 
@@ -633,7 +631,7 @@ export const CRYPTO: Readonly<Record<CryptoOp, CryptoHandler>> = Object.freeze({
   ed25519_verify: signature("ed25519_verify", ed25519.verifyBytes),
   ed25519_verify_strict: signature("ed25519_verify_strict", ed25519.verifyStrictBytes),
   secp256k1_verify: signature("secp256k1_verify", secp256k1Ecdsa.verifyBytes),
-  bip340_verify: bip340Verify,
+  bip340_verify: signature("bip340_verify", bip340.verifyBytes),
   ecrecover: ecrecoverOp,
   bls_verify: signature("bls_verify", blsPop.verifyBytes),
   bls_aggregate_verify: blsAggregate,

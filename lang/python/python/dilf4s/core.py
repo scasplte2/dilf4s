@@ -34,9 +34,14 @@ from dilf4s._native import (
 )
 from dilf4s._native_types import Buffer, Data, HashAlgorithmName, PythonData
 from dilf4s._preview import Preview
-from dilf4s._refusals import DivisionByZero, TooLarge, TooManyCopies
+from dilf4s.errors.build import BuildError, BuildErrorKind
 from dilf4s.errors.canonical import CanonicalError, CanonicalErrorKind, TypeMismatch
+from dilf4s.errors.decode_refusal import DecodeRefusal, DecodeRefusalKind
+from dilf4s.errors.encode import EncodeError, EncodeErrorKind
 from dilf4s.errors.hash import HashError, HashErrorKind
+from dilf4s.errors.number import NumberError, NumberErrorKind
+from dilf4s.errors.render import RenderError, RenderErrorKind
+from dilf4s.errors.schema_reason import HostType, SchemaReason, SchemaReasonKind
 
 MAX_DEPTH: Final[int] = _native.MAX_DEPTH
 """The nesting limit of arrays and maps."""
@@ -56,17 +61,27 @@ __all__ = [
     "MAX_RATIONAL_BITS",
     "MAX_WEIGHT",
     "Buffer",
+    "BuildError",
+    "BuildErrorKind",
     "CanonicalError",
     "CanonicalErrorKind",
     "Data",
-    "DivisionByZero",
+    "DecodeRefusal",
+    "DecodeRefusalKind",
+    "EncodeError",
+    "EncodeErrorKind",
     "HashAlgorithmName",
     "HashError",
     "HashErrorKind",
+    "HostType",
+    "NumberError",
+    "NumberErrorKind",
     "Preview",
     "PythonData",
-    "TooLarge",
-    "TooManyCopies",
+    "RenderError",
+    "RenderErrorKind",
+    "SchemaReason",
+    "SchemaReasonKind",
     "TypeMismatch",
     "Value",
     "build_value",

@@ -1,6 +1,6 @@
 # dilf4s conformance: refusals (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/refusals_v1.json` (schema
+Status: normative. Conformance vectors: `shared/vectors/refusals_v2.json` (schema
 `shared/schemas/refusal-vectors.cddl`) and, for previews (§8), `shared/vectors/diagnostics_v1.json` (schema
 `shared/schemas/diagnostic-vectors.cddl`). Every other spec's refusals follow this one.
 
@@ -12,11 +12,11 @@ a refusal is compared across implementations, and how much work may come before 
 
 - Every refusal has a **kind**: the name of its case in the reference's error type (`VersionedTrieError.TooLarge` is
   `TooLarge`). A refusal that wraps another names both, outer first: `Trie.Encoding` is a versioned-trie refusal
-  carrying a trie `Encoding`. A vector records the inner one as the outer one's `cause`, by its family and kind
-  (`{"versionedTrie": "Trie", "cause": {"trie": "Encoding"}}`), never as text.
-  The store family's kinds are those of its schema (`shared/schemas/store-errors.cddl`). A reference case the schema
-  does not name reports the kind it is filed under: Scala's `StoreError.InvalidConfig`, a backend setting refused at
-  open, is a `Backend`.
+  carrying a trie `Encoding`. A vector records the inner one whole, under the outer one's `error`
+  (`{"versionedTrie": {"kind": "Trie", "error": {"kind": "Encoding", "reason": {"kind": "TrailingRecords"}}}}`), never
+  as text.
+  The store family's kinds are those of its schema (`shared/schemas/store-errors.cddl`), every reference case among
+  them: a backend setting refused at open is `InvalidConfig`, its own kind.
 - Implementations must use the same kinds. A language may spell them its own way (Rust enum variants, TS `kind`
   strings), but each must map one-to-one onto the reference's names.
 - A spec that defines a refusal names its kind. A malformed input is a refusal; a well-formed input that proves
@@ -25,11 +25,10 @@ a refusal is compared across implementations, and how much work may come before 
 
 ## 2. Free text and typed reasons
 
-Messages, and every free-text field a schema still holds (`reason`, `what` and the like), are **not normative**. They
-are never compared across languages, and vectors never record them: the generator refuses a vector schema holding an
-error family with a `text` field at any depth (§6). An implementation may word them as it likes, but it must not render
-unbounded caller input or decimal digits of caller numbers into them (bit lengths are fine): caller text appears only
-as a preview (§8).
+Messages are **not normative**. They are never compared across languages, and vectors never record them; no error
+family holds free text, at any depth: the generator refuses a `text` field in any family, its arrays or a family it
+holds (§6). An implementation may word its messages as it likes, but it must not render unbounded caller input or
+decimal digits of caller numbers into them (bit lengths are fine): caller text appears only as a preview (§8).
 
 A **typed reason** is normative wherever a vector records it. A vector row records a refusal as the whole error, its
 family's canonical encoding (§6): the kind and every field, nested families included. Every implementation must give
@@ -43,44 +42,54 @@ fields until its rows record the whole error.
 
 Reasons are normative in vectors and conformance, never in consensus commitments. The SP1 statement (`zk-jlvm.md` §2)
 commits a refusal's kind, `op` and `cause` only, so refining a reason is a conformance or vector version change, never
-a change to what a proof commits. Only a vector schema (`*-vectors.cddl`) may hold an error family, and the generator
-refuses any other schema that reaches one through another's rules, so no statement or proof format can hold a reason.
+a change to what a proof commits: version 2 of the vectors is the one that records reasons whole
+(`docs/guides/vectors-v2.md`), and no statement changed with it. Only a vector schema (`*-vectors.cddl`) may hold an
+error family, and the generator refuses any other schema that reaches one through another's rules, so no statement or
+proof format can hold a reason.
 
 ## 3. Normative fields
 
 A kind's normative fields are part of the outcome: every implementation must report them exactly, and vectors pin
-them. Every other field is informative. The normative fields are:
+them. Where a family's rows record the whole error (§2), every field of it is normative, and the table says what some
+of them hold; where its rows record the kind alone, the table names its only normative fields, and every other field
+is informative. The normative fields are:
 
 | Family | Kind | Normative fields |
 |---|---|---|
 | any byte budget | `TooLarge` | `limit`: the limit that was passed: a spec constant, or the caller's own limit as the implementation applies it (a limit past an implementation ceiling is that ceiling) |
 | versioned trie | `TooLarge` | `limit`: `MaxValueBytes` (2^20) or `MaxChunkBytes` (2^22) in bytes, or `MaxProofWeight` (2^24) in weight, for a delta or proof the store would produce (§5) |
 | versioned trie | `TooDeep` | `depth` (the value's depth) and `limit`: `MaxValueDepth` (253) |
-| versioned trie | `RootMismatch` | `component`: `root`, `state`, `history` or `parent` (a closed choice, `vt-root-component`) |
+| versioned trie | `RootMismatch` | `component`: `root`, `state`, `history` or `parent` (a closed choice, `vt-root-component`); `expected`: the trusted or claimed root (`trusted-root`: its hex, or its width alone when it is not a digest), and `computed`: the recomputed root's hex, each absent where there is none |
 | versioned trie | `VersionNotIncreasing` | `head` and `next`: the head's and the refused version's keys, each its full lowercase hex (`version-key-hex`, `versioned-trie.md` §2) |
 | versioned trie | `UnknownVersion` | `version`: the version's key, its full lowercase hex |
 | Merkle tree, trie | `TooLarge` | `limit`: `MaxProofWeight` (2^24), for claims (§5) or a trie proof a producer would emit |
-| Poseidon tree | `Position` | `depth`: the number of siblings (or the tree's depth); the position, held as its bit length (§8), is informative |
+| Poseidon tree | `Position` | `depth`: the number of siblings (or the tree's depth); `negative` and `positionBits`: the position's sign and bit length, never the position (§8) |
 | Poseidon tree | `DepthMismatch` | `expected`: the verifier's depth; `actual`: the proof's number of siblings |
 | canonical value | `RationalTooWide` | `limit`: `MaxRationalBits` (33219), for a rational part wider than it, from any producer (`canonical-encoding.md` §1); the part's width is not reported |
 | canonical value | `IntegerTooWide` | `limit`: `MaxIntegerBits` (33219), for an integer wider than it, from any producer (`canonical-encoding.md` §1); the integer's width is not reported |
 | canonical encoding | `DuplicateKey` | `key`: the repeated key's preview, its `head` and `length` (§8) |
-| state key | `InvalidSegment`, `SegmentTooLong` | `segment`: the first refused segment's position, from 0 (`versioned-trie.md` §2) |
-| JLVM | `Type`, `Arity`, `Arithmetic`, `Domain`, `Crypto` | `op`: the operation's wire name, or `var` (`jlvm.md` §3). `OutOfGas` has none: its `required` may be summed only as far as the limit, and the gas used (the limit) is pinned |
-| JLVM | `Crypto` | `cause`, when it has one: the cryptographic family whose refusal it wraps and that family's kind (`Sigma.InvalidPoint`, §1), never the inner error's fields (`jlvm.md` §3) |
+| state key | `InvalidSegment`, `SegmentTooLong` | `segment`: the first refused segment's position, from 0 (`versioned-trie.md` §2); `key`: the key's preview (§8), as in `TooManySegments` |
+| JLVM | `Type`, `Arity`, `Arithmetic`, `Domain`, `Crypto` | `op`: the operation's wire name, or `var` (`jlvm.md` §3), and the kind's typed reason; the rows record each error whole |
+| JLVM | `Crypto` | `cause`, present exactly when the reason is `Refused`: the cryptographic family's whole refusal (`jlvm.md` §3). An SP1 statement commits only its family and kind (§2) |
+| JLVM | `OutOfGas` | `available`: the limit, which the gas used equals. The gas required may be summed only as far as the limit, so it is no field of the schema |
 | hash | `InvalidHex` | `offset`: the position of the first character that is not an ASCII hex digit, or the text's length when its digits are odd in number (`canonical-encoding.md` §4); every character before it is ASCII, so it is the same in UTF-8 bytes, UTF-16 units and code points |
 | hash | `InvalidExpansion` | `refusal`: `emptyDst` or `outputLength`, checked in that order (`canonical-encoding.md` §4) |
-| every other kind | | none: the kind alone |
+| signatures and their keys | every `CryptoError` kind | the whole error (`subject` and `reason`, `crypto-errors.cddl`): `signing_v2.json` records it (§2) |
+| key derivation | every `KeyError` kind | the whole error (its typed reason; `InvalidPath`'s `refusal`, `segment` and `digits`): `signing_v2.json` records it (§2) |
+| VRF, KES, sigma, zk, Groth16 | every `VrfError`, `KesError`, `SigmaError`, `ZkError` and `Groth16Error` kind | the whole error: `vrf_v2.json`, `kes_v2.json`, `sigma_refusals_v2.json` and `zk_v2.json` record it (§2) |
+| every other kind of a family whose rows record the kind alone | | none: the kind alone |
 
 A field is normative only when every implementation can produce it exactly at no more cost than the refusal itself:
 a spec constant, a cached property of the input, or an enumerated name. A measured size never is (§4), but for a
 preview's length (§8), measured over text the refusal has already read whole.
 
-A position in JSON text is informative because the SDKs measure text in different units. `JsonSyntax`'s and
-`InvalidNumber`'s `offset` count UTF-16 code units in Scala (and the Java binding) and TypeScript, and UTF-8 bytes in
-Rust (and the Python binding) and Go. They agree while every character before the position is ASCII. Past a
-character outside the BMP (two UTF-16 units, four UTF-8 bytes) they differ: for a string holding U+10FFFF followed by
-`1.0`, the trailing content is at 4 in the first group and 6 in the second. No vector pins such an offset.
+A position in JSON text is normative only after ASCII text, because the SDKs measure text in different units.
+`JsonSyntax`'s and `InvalidNumber`'s `offset` count UTF-16 code units in Scala (and the Java binding) and TypeScript,
+and UTF-8 bytes in Rust (and the Python binding) and Go. They agree while every character before the position is
+ASCII. Past a character outside the BMP (two UTF-16 units, four UTF-8 bytes) they differ: for a string holding U+10FFFF
+followed by `1.0`, the trailing content is at 4 in the first group and 6 in the second. The vectors pin the whole
+refusal of each JSON row (§2), so every refused position in them follows ASCII text alone: the reference's generator
+refuses to write a row whose offset follows any other character.
 
 ## 4. Bounded work before a refusal
 
@@ -95,6 +104,8 @@ A refusal costs no more than the spec says, whatever the input:
   and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
 
+- **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
+  (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.
 - **Byte budgets.** A value over a byte limit (an encoding, a commitment, a JSON rendering, a versioned value or
   snapshot chunk) is refused with kind `TooLarge` and its `limit`: never a measured size or a lower bound on one. A
   value whose weight (`jlvm.md` §2) is over the limit is refused in O(1), since its encoding is never shorter than its
@@ -126,8 +137,17 @@ A refusal costs no more than the spec says, whatever the input:
     ceiling. The Rust SDK renders only within a limit the caller names, and has no ceiling.
 
   Values that large are far past every limit these specs set (§5 caps every claim at 2^24), so no vector depends on a
-  ceiling; `canonical_encoding_v1.json`'s `limits` pin the budgets below them (`canonical-encoding.md` §2, §3).
+  ceiling; `canonical_encoding_v2.json`'s `limits` pin the budgets below them (`canonical-encoding.md` §2, §3).
 - **Verifier inputs** are bounded by weight before they are decoded (§5).
+- **Deduplication.** `unique`'s array and each of `intersect`'s hold at most 2^22 elements (`jlvm.md` §2). One more is
+  `Limit`, read from the array's length after the operation's size charge and kind checks and before any element is
+  keyed, so the refusal costs the size charge and nothing more. `jlvm_v2.json` pins the bound with host-built arrays of
+  zeros: 2^22 + 1 is `Limit` in `unique` and in either array of `intersect`; a first array of 2^22 is accepted
+  (`intersect` keys its first array only up to its first element missing from the second); and `intersect`'s null
+  operands answer before the bound. Keying a whole array at the bound takes seconds and gigabytes on some backends,
+  once for every driver that runs the file, so no row does: each implementation's metering tests accept `unique` of
+  2^22 elements and `intersect` with a second array of 2^22, and pin the kind checks before the bound and the exact
+  refusal.
 - **Listing checks.** `trie_prefix_verify` and `trie_range_verify` do work linear in the proof's weight plus the
   lengths of the prefix or bounds and of the claimed keys (`trie.md` §4). They never rebuild each key from the top, never
   compare it with a bound from bit 0, and never build the listing to compare it. So their answer and their refusal
@@ -190,9 +210,18 @@ a fixed order, the same in every implementation, in three stages:
    family's `InvalidLength`, naming the argument's role. Claimed values (a leaf, a value, a listing's entries) are then
    checked in their own order (an entry's null value, then its key), and last their weight together against
    `MaxProofWeight` (`TooLarge`, before any is hashed). So `trie_verify` checks the root, the key, then the claim;
-   `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds, then the entries; `merkle_verify`
+   `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds (a JLVM argument that is not bytes; an
+   SDK's prefix and bounds are bytes, and nothing refuses them), then the entries; `merkle_verify`
    the head, then the leaf; `pmt_verify` the depth, the path's length and the index against the depth (`Position`)
-   before any sibling is read as a field element (`jlvm.md` §6).
+   before any sibling is read as a field element (`jlvm.md` §6); a versioned-trie query the trusted root, then every
+   version it names (the version asked, a range's ends, each claimed version) by its version key (`InvalidVersion`),
+   before the proof is bound to the root (`versioned_trie_v2.json`'s `versionErrors` pin a version one byte short
+   against a root the proof does not bind to). A signature verification over raw encodings measures the key's, the
+   message's (BIP-340's 32 bytes) and the signature's widths in argument order before it decodes the key's point,
+   then the signature's rules (`signing.md` §1; `signing_v2.json`'s `verification` rows with two faults). BN254's operations check every argument's width (addition's two
+   points, multiplication's point then scalar, each pair's G1 then G2 point) before any point is decoded, and Groth16
+   makes the proof's own checks (its width, an identity among `A`, `B` and `C`, `A`'s coordinates) before the inputs'
+   number, each input's width and its field membership (`zk.md` §1 and §2 Order).
 2. **The untrusted input's shape.** The record (a proof, head, delta or chunk) is checked whole, as its schema in
    `shared/schemas` states it: any shape fault, the weight cap on a proof included, is the family's malformed kind,
    `Encoding` or `Malformed`, before any field's meaning is read. A Poseidon proof's siblings not below `r` are such a
@@ -213,7 +242,7 @@ Within canonical CBOR, a bignum's faults come in the order `canonical-encoding.m
 gives (the wrapped item's head, that it is a byte string, present in full, in canonical form, then its width), and a rational's faults in the order it
 gives: its pair, its numerator then the numerator's width, its denominator then the denominator's width, the
 denominator's range, and lowest terms last (so a part too wide is `RationalTooWide` even when the denominator is below 2
-or the rational is not in lowest terms; `canonical_encoding_v1.json`'s `cborRejections` pin each pair). The refusal
+or the rational is not in lowest terms; `canonical_encoding_v2.json`'s `cborRejections` pin each pair). The refusal
 vectors pin each pair of faults that would otherwise answer differently: an argument against the input (a root of the
 wrong width against a proof that does not decode, is malformed, or is over the cap, and against a claim over the cap),
 argument against argument, shape against meaning, and meaning against meaning.
@@ -221,11 +250,10 @@ argument against argument, shape against meaning, and meaning against meaning.
 **Codec order.** Canonical CBOR and canonical JSON are refused in the orders `canonical-encoding.md` §2 and §3 state:
 one pass in reading order, the first fault met is the refusal, a container that would pass the depth limit is refused
 at its head or bracket (an empty one too), and the one deferred check is a JSON member name's unpaired surrogate, at
-its object's close. A state key is refused in the order `versioned-trie.md` §2 gives. `canonical_encoding_v1.json` and
-`versioned_trie_v1.json` pin each kind and each pair of faults an order could otherwise answer differently. A nested
-refusal in `refusals_v1.json` (`Key.SegmentTooLong`, `Trie.Encoding`) records both kinds, the inner one as its
-`cause` with the inner kind's normative fields (a state key's `segment`), exactly as that family's own rows record
-them.
+its object's close. A state key is refused in the order `versioned-trie.md` §2 gives. `canonical_encoding_v2.json` and
+`versioned_trie_v2.json` pin each kind and each pair of faults an order could otherwise answer differently. A nested
+refusal in `refusals_v2.json` (`Key.SegmentTooLong`, `Trie.Encoding`) holds the inner error whole, under its `error`,
+exactly as that family's own rows record it.
 
 What a verifier refuses, no producer emits. A trie proof heavier than `MaxProofWeight` is `TooLarge` where it would be
 emitted: `Trie.prove` and `TrieProofs.encode` in Scala, `TrieProof::to_value` in Rust and `TrieProof.encode` in
@@ -233,22 +261,22 @@ TypeScript. The versioned trie's store does the same for its proofs and deltas (
 
 ## 6. Vectors
 
-`shared/vectors/refusals_v1.json` holds calls and their outcomes: `"accepted"`, or `{kind, …normative fields}`. Every
-refusal kind a spec defines must have a row. The gated families, and where their rows are:
+`shared/vectors/refusals_v2.json` holds calls and their outcomes: `"accepted"`, or the whole refusal under its family's
+key (`{"merkle": merkle-error}`). Every refusal kind a spec defines must have a row. The gated families, and where their rows are:
 
 | Family | Error type | Rows |
 |---|---|---|
-| Merkle tree, trie, Poseidon tree, versioned trie | `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` (`proofs-errors.cddl`) | `refusals_v1.json`; the `malformed` sections of `merkle_v1.json` and `trie_v1.json`; the `outcome` of `versioned_trie_v1.json`'s `versionKeys` (`InvalidVersion`, encoding the version and decoding the key alike) and its `versionErrors` (`VersionNotIncreasing` and `UnknownVersion`, with their keys' hex) |
-| signatures and their keys | `CryptoError` | `signing_v1.json`: `keyDecoding` (the kind of each key decoding) and `verification` (the part refused, `verifyingKey` or `signature`, and its kind) |
-| key derivation | `KeyError`, `PathRefusal` | `signing_v1.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation) and `paths` (`InvalidPath`, by refusal) |
-| VRF | `VrfError` | `vrf_v1.json`: `rejections` (verification) and `keyDecoding` (signing keys) |
-| KES | `KesError` | `kes_v1.json`: `refusals` (parameters, generation, loading, evolution, verification) |
-| sigma | `SigmaError` | `sigma_refusals_v1.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v1.json` (whose own verdicts are Ergo's) |
-| zk | `ZkError`, `Groth16Error` | `zk_v1.json` |
-| canonical codecs | `CanonicalError` | `canonical_encoding_v1.json`: `json`, `renderRejections` and `cborRejections` (each kind with its normative `limit`), and `limits` (the byte budgets of encoding and rendering: `TooLarge` with its `limit`, or the kind JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v1.json`'s `stateKeys` |
-| state keys | `StateKeyError` | `versioned_trie_v1.json`: `stateKeys`, `stateKeyBytes` and `namespaces` (each kind with its normative `segment`); the `cause` of `refusals_v1.json`'s `Key` rows |
-| JLVM | `JlvmError` and its `Site` (`jlvm-errors.cddl`) | `jlvm_v1.json`: each failing case's `outcome` (`error`, and `op` where the kind has one) |
-| hashing | `HashError` | `canonical_encoding_v1.json`: `domainTags`, `algorithms` (names), `digestHex` (digest lengths and hex, `InvalidHex` with its normative `offset`) and `expansions` (`expand_message_xmd`, `InvalidExpansion` with its normative `refusal`) |
+| Merkle tree, trie, Poseidon tree, versioned trie | `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` (`proofs-errors.cddl`) | `refusals_v2.json`; the `malformed` sections of `merkle_v2.json` and `trie_v2.json`; the `outcome` of `versioned_trie_v2.json`'s `versionKeys` (`InvalidVersion`, decoding a key past the cap) and its `versionErrors` (`VersionNotIncreasing` and `UnknownVersion`, with their keys' hex, and `InvalidVersion`); each refusal whole |
+| signatures and their keys | `CryptoError` | `signing_v2.json`: `keyDecoding` (each key decoding's whole error) and `verification` (the part refused, `verifyingKey`, `message` (a BIP-340 message of the wrong width) or `signature`, and its whole error) |
+| key derivation | `KeyError`, `PathRefusal` | `signing_v2.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation, each whole error) and `paths` (the whole `InvalidPath`: its refusal, and the segment and its digits where the refusal names them) |
+| VRF | `VrfError` | `vrf_v2.json`: `rejections` (verification) and `keyDecoding` (signing keys), each refusal whole (§2) |
+| KES | `KesError` | `kes_v2.json`: `refusals` (parameters, generation, loading, evolution, verification), each refusal whole |
+| sigma | `SigmaError` | `sigma_refusals_v2.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v1.json` (whose own verdicts are Ergo's), each refusal whole |
+| zk | `ZkError`, `Groth16Error` | `zk_v2.json`, each refusal whole |
+| canonical codecs | `CanonicalError`, `EncodeError`, `RenderError` | `canonical_encoding_v2.json`: `json` and `cborRejections` (the whole `canonical-error`), `renderRejections` (the whole `render-error`), and `limits` (the byte budgets of encoding and rendering: the whole `encode-error` or `render-error`, `TooLarge` with its `limit`, or what JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v2.json`'s `stateKeys` (the whole error, its `PatternMismatch` reason) |
+| state keys | `StateKeyError` | `versioned_trie_v2.json`: `stateKeys`, `stateKeyBytes` and `namespaces`; the `error` of `refusals_v2.json`'s `Key` rows; each refusal whole |
+| JLVM | `JlvmError` (`jlvm-errors.cddl`) | `jlvm_v2.json`: each failing case's `outcome` and each refused `decodings` row, the error whole under `error`; the cases whose program does not parse, by `jlvm_parse_refusals_v2.tsv` (the parse refusal is the case's outcome) |
+| hashing | `HashError` | `canonical_encoding_v2.json`: `domainTags`, `algorithms` (names), `digestHex` (digest lengths and hex, `InvalidHex` with its normative `offset`) and `expansions` (`expand_message_xmd`, `InvalidExpansion` with its normative `refusal`) |
 
 Each kind of these families has a row, except the kinds below, which no input reaches through an SDK's verifier.
 
@@ -257,16 +285,24 @@ Each kind of these families has a row, except the kinds below, which no input re
 | versioned trie | `Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store` | the store's own refusals: committing and serving, not verifying |
 | trie | `MissingNode`, `InvalidNode` | a store read that finds no node, or an invalid one |
 | Poseidon tree | `OccupiedPosition` | building a tree, not decoding or verifying a proof |
-| Poseidon tree | `Depth`, `DepthMismatch` | building a tree, or verifying at the verifier's depth (`zk.md` §4), not decoding a proof: `jlvm_v1.json`'s `pmt_verify` rows pin both (`{"poseidonMerkle": "Depth"}`, `{"poseidonMerkle": "DepthMismatch"}`) |
-| signatures | `BackendFailure` | a JVM provider's own failure; no SDK has one |
+| Poseidon tree | `Depth`, `DepthMismatch` | building a tree, or verifying at the verifier's depth (`zk.md` §4), not decoding a proof: `jlvm_v2.json`'s `pmt_verify` rows pin both, each whole as a `Crypto` refusal's `PoseidonMerkle` cause |
+| signatures | `BackendFailure` | a library's own failure on input it should accept (the reference's JVM providers, Rust's HKDF and ECDSA signing); no input is known to reach it |
 | VRF | `HashToCurveFailed` | no input is known that reaches it (TAI: all 256 counters fail, probability about 2^-256) |
+
+Within the families whose rows record the whole error, some reasons have no row by design: zk's `Backend` and
+`BackendFailure` (the reference's gnark engine only; the vectors are the pure engines'), the KES inconsistency
+`Truncated` (the Rust SDK's decoder reports it rather than assume the key's layout; no input reaches it, the key's
+width being checked first), the VRF hash-to-curve reason `pointDecode` (the reference's prover only), every
+`sigma-prover-error` (only the reference has a prover), and the JLVM reasons no program's text or canonical form
+reaches (`jlvm.md` §3: the evaluator's own faults, rendering, programs built through an API, a malformed text result
+and a negative gas limit).
 
 **The gate, in every language.** The reference's `RefusalCoverageSuite` (the verifier families) and
 `CryptoRefusalCoverageSuite` (the others) list each error type's cases through the compiler (`Mirror.SumOf`; the path
 refusals, a choice of texts, through their generated `values`) and fail if a kind has neither a row nor an entry here.
 Every family of these tables has generated kinds in every language (below), so the SDK's kinds are the schema's, and
 `RefusalCoverageSuite` checks each verifier family's generated `values` are its cases, reads the rows through their
-generated models and checks every row of `refusals_v1.json` is of its check's family. The Rust tests check that every kind of the generated kind enum (`ALL`) has a row, but the exempt ones, which have none;
+generated models and checks every row of `refusals_v2.json` is of its check's family. The Rust tests check that every kind of the generated kind enum (`ALL`) has a row, but the exempt ones, which have none;
 the TypeScript tests list each error's kinds in a `Record` keyed by its `kind` union, so a kind added to the schema does
 not compile until it is listed, and check its row. The SP1 guest harness runs every verification call of these files in
 the guest and checks each refusal by its exact kind: signatures, VRF verification, KES verification and parameters,
@@ -284,20 +320,38 @@ are native:
 - Scala: the kind enums are generated (`xyz.kd5ujc.models.crypto_errors.KesErrorKind`); each family is a native ADT
   in its package (`xyz.kd5ujc.crypto.kes.KesError`) whose `kind` is the generated one. Its cases hold structured
   reasons in place of the schema's text fields: closed enums for what was refused, sizes, positions and bounds, the
-  BN254 refusal a Groth16 check met, and a foreign failure (gnark's, a point decoder's) as its cause.
-  The Java binding renders these reasons to its records' text fields;
+  BN254 refusal a Groth16 check met, and a foreign failure (gnark's, a point decoder's) as its cause. Every family
+  holds no text (`crypto-error`, `key-error`, ecrecover's `ecrecover-error` and `ecrecover-key-fault`, `vrf-error`,
+  `kes-error`, `sigma-error`, `sigma-prover-error`, `zk-error`, `groth16-error`), so each has its generated wire view
+  (`xyz.kd5ujc.models.crypto_errors.KesError`), onto which the native type projects through its `given
+  WireProjection`; the vectors are written from that view. The Java binding gives their reasons as typed records;
 - Rust: an enum with a variant per kind, `kind()` returning the kind enum, `Display` and `core::error::Error`
   (`dilf4s_core::generated::crypto_errors`, re-exported by `dilf4s-signing` and `dilf4s-proofs`);
 - TypeScript: a union of readonly object types on `kind` (`models.cryptoErrors`, re-exported by the signing package).
 
 Every SDK names a family as the reference does (`CryptoError`, not `SigningError`), and a kind added to the schema is a
 new case in every language. **Fields** are informative (§2, §3) unless §3 names them or a vector records the whole
-error (§2): a field holds text (`what`, `reason`, which the implementation writes, naming caller input only by size or
-position, or by a preview, §8), an integer (a size, offset or period, `uint .le 2^63 - 1`: Scala `Long`, Rust `u64`,
-Go `uint64`, TypeScript `number`, the type of the SDK's own sizes and periods), a boolean, a kind, another family, a
-**preview**, or an array of these with a finite maximum (`[0*16 path-segment]`: Scala `Vector`, Rust `Vec`, Go a
-slice, TypeScript a readonly array); the generator refuses bytes, maps, records and unbounded arrays in an error. A
-field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
+error (§2): a field holds an integer (below), a boolean, a kind, a pattern, another family, a **preview**, or an
+array of these with a finite maximum (`[0*16 path-segment]`: Scala `Vector`, Rust `Vec`, Go a slice, TypeScript a
+readonly array); the generator refuses free text, bytes, maps, records and unbounded arrays in an error.
+
+**The integer rule.** An error's size, count, offset, index, depth, bit length or limit is
+`uint .le hash.max-safe-integer`, 0 to 2^53 - 1 (`hash-errors.cddl`, which every error schema may import): every
+implementation's sizes stay far below it, whether bounded by a spec cap or by what an implementation holds, so
+TypeScript holds it as a `number` (Scala `Long`, Rust `u64`, Go `uint64`). A field a caller's own 64-bit value can
+reach unclamped keeps its 64-bit range and is a TypeScript `bigint`: a **protocol value** (a store version or
+sequence, a KES period or height, a sigma threshold, a Merkle position or a perfect node's index); a size bound, byte
+limit or width a public builder takes as a 64-bit argument (parity GAP-28); a length or offset in bytes the
+reference measures on a host's `ByteVector`, which may be a lazy view as long as `Long.MaxValue` that it never holds;
+and the length of an array a caller encodes (`schema-reason`'s `ArrayLength`), whose elements may take no memory.
+Codec tests pin a value past 2^53 for these families. A generated encoder or decoder given a value outside a field's
+range refuses it with its typed error (`IntegerRange`), never wrapping or saturating it; a TypeScript `number` that
+is not a safe integer names no one whole number, so its encoder refuses it as `ValueType` (`wholeNumber`) first.
+A size bound whose refusal could not hold it is the codec's own misuse (`schemaSizeBounds`), refused before any value
+is read: TypeScript's that is no safe integer from 0, Rust's past 2^63 - 1 and Scala's below 0 (parity GAP-28 lists
+the bounds each SDK takes).
+
+A field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
 SDK's own `Preview` (Scala `xyz.kd5ujc.core.canonical.Preview`, Rust `dilf4s_core::Preview`, Go `core.Preview`,
 TypeScript `Preview`): caller text in an error is typed as a preview, never as text. The rule itself is not generated,
 and no wire type holds a preview but through an error.
@@ -314,15 +368,16 @@ is `ExpectedType{[text], bool}` in every SDK. A choice of no alternatives is the
 value is read, in every SDK whose API can be given one (Scala's enumerations are generated, so never empty). Scala's emitter writes a native family's body too, as its **wire view** (the view of
 `xyz.kd5ujc.crypto.kes.KesError` is `xyz.kd5ujc.models.crypto_errors.KesError`), and each native type projects onto its
 view through a `given xyz.kd5ujc.core.canonical.WireProjection[Native, View]`, one exhaustive match, so a native case
-added without its projection does not compile. Scala writes a family's body (a view or a family of its own) only once
-the family holds no free text at any depth: before, no vector can hold it, and it would be a text-holding error type
-beside the reference's typed one; its kinds are always written. TypeScript decodes an error's `number` only up to 2^53 - 1 (beyond,
-`IntegerRange`): its SDK builds no larger size, and a larger one from another SDK is refused. Only a vector schema holds
+added without its projection does not compile. The proof and store families (`MerkleError`, `TrieError`,
+`PoseidonMerkleError`, `VersionedTrieError`, `StoreError`) project onto their views too, with no import, so the proof
+families' rows hold each refusal whole; no vector pins the store's family (a versioned trie's `Store` refusal is
+exempt, above). Only a vector schema holds
 a family in a wire type (§2), as a record field, an array element or a map value, never as a choice alternative (a
-choice is told apart by its keys: `{ "merkle": errors.merkle-error }`), and only a family with no free text at any
-depth. No crypto kind has a normative field, and no crypto `what` or `reason` holds caller text: the one caller
-text a crypto family names, a BIP-39 phrase separator parsing does not split on, is `InvalidWordList`'s `separator`, a
-preview.
+choice is told apart by its keys: `{ "merkle": errors.merkle-error }`). No family holds free text (§2). A family a vector records whole (§3's table: `crypto-error`, `key-error`,
+`vrf-error`, `kes-error`, `sigma-error`, `zk-error`, `groth16-error`) has every field normative, its nested families'
+included (subjects and reasons; positions, sizes and bounds); a family no vector records (`sigma-prover-error`, the
+reference's prover only) has none but its kind. The one caller text a crypto family names, a BIP-39 phrase separator
+parsing does not split on, is `InvalidWordList`'s `separator`, a preview.
 
 **The hash family.** `shared/schemas/hash-errors.cddl` defines `hash-error` the same way, in every language the hash
 API's one error type (Scala `xyz.kd5ujc.core.hash.HashError`, Rust `dilf4s_core::hash::HashError`, TypeScript
@@ -352,7 +407,7 @@ the kind enum). So each SDK's model of a vector is the error's own kind type, an
 not list does not load. A section that only one check fills may name any kind of the family; the gate asks for each
 kind's row in whichever section reaches it.
 
-**The hash gate.** The hash rows of `canonical_encoding_v1.json` record `"accepted"` or a kind of
+**The hash gate.** The hash rows of `canonical_encoding_v2.json` record `"accepted"` or a kind of
 `hash-error-kind` (`hash-outcome`), with `offset` exactly for `InvalidHex` and `refusal` exactly for
 `InvalidExpansion`. The reference's `HashRefusalCoverageSuite` lists `HashError`'s cases through the compiler and the
 expansion refusals through their generated `values`, and fails if one has no row; the Rust (`core/tests/conformance.rs`)
@@ -363,30 +418,52 @@ which decodes the hex, a domain tag, a hash function by name, and `expand_messag
 also expose hex decoding itself (`hex::decode`, `fromHex`), refusing with the same `InvalidHex`; the reference keeps its
 hex reader private to the digest.
 
-**The codec families.** `shared/schemas/codec-errors.cddl` defines `canonical-error` (`CanonicalError`) and
-`state-key-error` (`StateKeyError`) as `crypto-errors.cddl` defines the crypto families, so each has the same kinds
-and fields in every language, generated except where noted (Scala `xyz.kd5ujc.core.canonical.CanonicalError` and
-`xyz.kd5ujc.accumulators.versioned.StateKeyError`, Rust `dilf4s_core::CanonicalError` and
-`dilf4s_proofs::versioned::StateKeyError`, TypeScript `CanonicalError` and `StateKeyError`); the vector schemas name
-their kinds (`canonical-error-kind`, `state-key-error-kind`). Scala's `CanonicalError` is a native ADT with the
-generated kind enum: its `TypeMismatch` holds a typed `SchemaReason` (sizes and bounds, a range's ends exact within
-128 bits and a wider end by its sign and bit length, a previewed pattern, or a circe decoder's refusal projected to
-bounded typed details, `JsonDecoderRefusal`, §8) where the generated type and the other SDKs hold text; the Java
-binding mirrors it as a typed `SchemaReason`, and compiler-negative tests and payload guards check its constructors. A canonical refusal's reasons are closed types too:
-`JsonSyntax`'s `reason` (`json-syntax-reason`), `NonCanonical`'s (`non-canonical-reason`), `NotJsonRepresentable`'s
-`what` (`not-json`), and two families nested in it, `InvalidNumber`'s `bound` (`number-bound`: the `Digits` counted, or
-the `Scale` saturated at the 32-bit range, each with its `limit`) and `Unsupported`'s `item` (`unsupported-item`: a
-float or simple value by its additional information, a simple value, an indefinite length, reserved additional
-information, a tag by its number, a non-text key). Of a number past both digit bounds, `Digits` counts the
-significand's. `InvalidNumber`'s `length` and `offset` are absent only where the reference's circe bridge converts a
-number circe holds without its text. A rendering past a byte limit is no `not-json` reason: every SDK refuses it as
-`TooLarge` with the limit (§4), which is not a `CanonicalError` in any SDK, the reference's `render` past
-`MaxRenderBytes` included. The state keys' `schema` records `TypeMismatch`
-(`vt-schema-outcome`). The reference's `CodecRefusalCoverageSuite` gates `CanonicalError` as above, reading the rows
-through their generated models; the Rust (`core/tests/conformance.rs`) and TypeScript (`core/test/conformance.test.ts`)
-tests check each row's kind and `limit`, and that every kind has a row. `state-key-error-kind` lists every kind of
-`StateKeyError`: the reference's `RefusalCoverageSuite` gates it with the verifier families, and the Rust
-(`proofs/tests/versioned.rs`) and TypeScript (`proofs/test/versioned.test.ts`) tests do the same with its `segment`.
+**The codec families.** `shared/schemas/codec-errors.cddl` defines `canonical-error` (`CanonicalError`),
+`state-key-error` (`StateKeyError`), the refusals of the codec's budgeted and building calls, `encode-error`
+(`EncodeError`: `TooLarge` with its `limit`, or `TypeMismatch` where an argument can be of the wrong type),
+`render-error` (`RenderError`: `Canonical` with its cause, or `TooLarge`), `number-error` (`NumberError`: a zero
+denominator is `DivisionByZero`; a part past the data model's bounds `RationalTooWide` or `IntegerTooWide` with the
+bound) and `build-error` (`BuildError`, a `built-value` recipe's: `Canonical`, or `TooManyCopies` with the copies asked
+for and the SDK's bound, refused before any copy is made), and `decode-refusal`, the wire form of a model's decoding
+refusal (each SDK's `ModelError`: `Canonical`, or `Decode` with the reason, the path's first 16 steps and its depth).
+Each has the same kinds and fields in every language, generated (Rust `dilf4s_core::CanonicalError`, TypeScript
+`CanonicalError`, Go `core.CanonicalError`, and so on); where a language's static types rule a kind out it may keep a
+narrower native type with a projection onto the family (Rust's and Go's `TooLarge`, the reference's `Cbor.TooLarge`).
+`TypeMismatch`'s `reason` is a `schema-reason`: an encoder's refusal of a value outside its schema, spelled as
+`decode-reason` spells the same fault (`IntegerRange`, the integer by its sign and bit length, with its ends exact from
+-2^128 to 2^128 - 1 and one past that by its sign and bit length, §8, `ByteLength`, `TextLength`, `ArrayLength`,
+`PatternMismatch` naming the profile's pattern, a literal, a choice's text or an enumeration's case, `NoAlternative`,
+`InvalidPreview`, a scale bound, a circe decoder's refusal
+projected to bounded typed details, `JsonDecoderRefusal`, §8), the encoder's side of a misused codec (`Misuse`), or a
+host case: an argument (`ArgumentType`, by its position in the call, from 0, and an array argument's element), a
+method's receiver (`ReceiverType`) or a part of a typed value (`ValueType`) not of the `host-type` the SDK takes there.
+Host types are each SDK's own, and only an SDK whose host types do not rule a wrong one out can be given one
+(TypeScript, Python, a Go zero value or nil, a Java null), so no vector records a host case. The Java binding's only
+host fault is a null, which it refuses as `ArgumentType` too: the parameter's host type (by its Java type) and its
+position in the method's parameter list, and for a null list element the element's host type and index. Scala's
+`CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` are native ADTs that project onto the generated
+views (`CanonicalWire`, one exhaustive `WireProjection` each), and its vector generator writes rows through them. A
+canonical refusal's reasons are closed types too: `JsonSyntax`'s `reason` (`json-syntax-reason`),
+`NonCanonical`'s (`non-canonical-reason`), `NotJsonRepresentable`'s `what` (`not-json`), and two families nested in it,
+`InvalidNumber`'s `bound` (`number-bound`: the `Digits` counted, or the `Scale` saturated at the 32-bit range, each with
+its `limit`) and `Unsupported`'s `item` (`unsupported-item`: a float or simple value by its additional information, a
+simple value, an indefinite length, reserved additional information, a tag by its number, a non-text key). Of a number
+past both digit bounds, `Digits` counts the significand's. `InvalidNumber`'s `length` and `offset` are absent only
+where the reference's circe bridge converts a number circe holds without its text. A rendering past a byte limit is no
+`not-json` reason: every SDK refuses it as `render-error`'s `TooLarge` with the limit (§4), never a `CanonicalError`,
+the reference's `render` past `MaxRenderBytes` included. The state keys' `schema` records the whole `TypeMismatch`
+(`vt-schema-outcome`). Every vector row of these families holds the whole error, so every field of it is normative
+(§2): the reference's `CodecRefusalCoverageSuite`, `SharedVectorsSuite` and `CanonicalWireSuite`, the Rust
+(`core/tests/conformance.rs`), Go (`core/conformance_test.go`), TypeScript (`core/test/conformance.test.ts`), Java
+(`CanonicalVectorsTest`) and Python (`tests/test_core_vectors.py`) tests decode each row's error and compare it whole
+to the SDK's own refusal, with each section's exact row count, and check that every kind has a row. The 33 state-key
+`schema` rows run a generated model's encoder, which the reference, Rust, Go and TypeScript expose: the Java binding,
+which exposes none, runs the reference's encoder through its own error adapter (`StateKeySchemaSuite`); the Python
+binding, which binds no generated model, excludes the 33 rows explicitly, asserting each row's whole outcome, and
+exempts `TypeMismatch` from its kind coverage, as no other row it runs reaches it. The `stateKeys`, `stateKeyBytes` and `namespaces`
+outcomes hold each `StateKeyError` whole (`state-key-error`): the reference's `RefusalCoverageSuite` gates its kinds with
+the verifier families, and the Rust (`proofs/tests/versioned.rs`) and TypeScript (`proofs/test/versioned.test.ts`)
+tests compare each outcome whole and check every kind has a row.
 
 **The proof families.** `shared/schemas/proofs-errors.cddl` defines `merkle-error` (`MerkleError`), `trie-error`
 (`TrieError`), `versioned-trie-error` (`VersionedTrieError`), `poseidon-error` (`PoseidonError`) and
@@ -398,44 +475,76 @@ represented in every language with the same normative kinds and fields (Scala un
 refusal (`store-errors.cddl`'s `store-error`, the reference store's `StoreError`, which no SDK raises); Rust converts
 each into its kind with `From`. A versioned-trie refusal names a version by its key's full lowercase hex
 (`version-key-hex`, at most 2048 characters) and a recomputed root by a closed `component` (`vt-root-component`).
-Scala's native `VersionedTrieError`, `StoreError`, `MerkleError`, `TrieError` and `PoseidonMerkleError` retain typed
-reasons and causes while using the generated kind enums: roots and node hashes are bytes, a trie's `NotCovered` names a
-closed query, and an `Encoding` refusal keeps its decoder, canonical, hash or field-element cause. Absent roots are
-`None` internally; the Java boundary renders the documented `none` representation, and the other roots as hex. Diagnostic messages
-are presentation output and do not select failures or control flow.
+Every reason these families give is typed in the schema, and every SDK gives the same one for the same input: a
+Merkle proof's broken rule (`merkle-proof-reason`), a malformed proof, digest or head (`merkle-encoding-reason`: the
+decoder's refusal as `decode-refusal`, a digest of the wrong width by its subject and the hash family's
+`InvalidLength`, a tree head's JLVM form that is not `{root, size}` (Rust's `TreeHead::from_value`), or a head's size by
+its sign and bit length); a trie key's or mode's limit (`trie-key-reason`), a mode
+rule a partial trie breaks (`trie-proof-reason`: per node in pre-order, a leaf's end, then for a branch its children,
+its value, then its depth, each end saturated at 2^63 - 1, `trie.md` §4), a malformed proof (`trie-encoding-reason`:
+a record's digest by its pre-order index and field, a segment's length before its padding) and the query a proof does
+not cover (`trie-query`); a Poseidon element by its subject; a version key's refusal (`version-refusal`, a version by
+its sign and bit length, never its digits), the query a versioned-trie proof does not cover (`vt-proof-query`), how a
+proof, delta or snapshot is malformed (`vt-malformed-reason`, with each snapshot rule, `vt-snapshot-refusal`) and what
+a `TooLarge` or `TooDeep` measured (`vt-limit-subject`); and the store's contexts, reasons, operations and corruptions.
+A root a refusal names is its hex (`hash-errors.cddl` `digest-hex`, at most 128 characters), and a versioned trie's
+claimed root of another width is named by its width alone (`trusted-root`). Scala's native `VersionedTrieError`,
+`StoreError`, `MerkleError`, `TrieError` and `PoseidonMerkleError` retain typed reasons and causes while using the
+generated kind enums: roots and node hashes are bytes, an `Encoding` refusal keeps its decoder, canonical, hash or
+field-element cause, an open keeps its path and a backend failure its `Throwable`; each reason projects onto its
+generated view through a `WireProjection`. A family whose `Encoding`, `Malformed` or `Corrupt` holds `decode-refusal`
+is text-free as well (the decoder's path is typed `path-segment`s, and a canonical cause's `TypeMismatch` holds a
+`schema-reason`), and Scala writes its whole view, onto which the native family projects; its vector rows record the
+whole error. An absent root is absent on the wire, `None` in Scala and
+an empty `Optional` in the Java binding, whose roots are hex. Diagnostic messages are presentation output and do not select failures or
+control flow.
 Merkle indexes and sizes are `merkle-position` (`int`), so a caller's index is held exactly in every SDK. The kinds no
 SDK verifier reaches are the exemptions above; besides them, the Rust and TypeScript SDKs have no store or tree
 builder, so `Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store`, `MissingNode`, `InvalidNode` and
-`OccupiedPosition` never arise there (TypeScript's `zeroHashes` does raise `Depth`). The vector schemas name the
-generated kinds: `merkle_v1.json`'s and `trie_v1.json`'s `malformed` rows by `merkle-error-kind` and
-`trie-error-kind`, and `refusals_v1.json`'s outcomes by family: `{"versionedTrie": kind}`, `{"merkle": kind}`,
-`{"trie": kind}` or `{"poseidonMerkle": kind}`, with its normative fields and, for `Trie` and `Key`, the `cause`
-(`{"trie": kind}`, or `{"stateKey": kind}` with its `segment` exactly for `InvalidSegment` and `SegmentTooLong`). A
+`OccupiedPosition` never arise there (TypeScript's `zeroHashes` does raise `Depth`). The vector schemas hold the
+generated families whole: `merkle_v2.json`'s and `trie_v2.json`'s `malformed` rows a `merkle-error` and a
+`trie-error`, `refusals_v2.json`'s outcomes one under its family's key (`{"versionedTrie": versioned-trie-error}`,
+`{"merkle": merkle-error}`, `{"trie": trie-error}` or `{"poseidonMerkle": poseidon-merkle-error}`, a `Trie` or `Key`
+refusal holding the inner error whole), and `versioned_trie_v2.json`'s state-key outcomes a `state-key-error`. A
 JLVM `Crypto` error from a proof operation carries these families as its `cause` too (`jlvm.md` §3). The Rust (`proofs/tests/refusals.rs`) and TypeScript
 (`proofs/test/refusals.test.ts`) tests compare every case's outcome whole, and check every kind of each family (Rust
 `ALL`, TypeScript a `Record` keyed by the kind union) has a row exactly when it is not exempt, and every row is of its
-check's family. `versioned_trie_v1.json`'s `versionErrors` pin the keys `VersionNotIncreasing` and `UnknownVersion` name,
+check's family. `versioned_trie_v2.json`'s `versionErrors` pin the keys `VersionNotIncreasing` and `UnknownVersion` name,
 at the default width (8), at 32 and at 1024 bytes; the reference's `VersionedTrieVectorsSuite`, Rust's
 `proofs/tests/versioned.rs` and TypeScript's `proofs/test/versioned.test.ts` run each case and compare the refusal and
 its keys, each `2w` hex characters.
 
-**The JLVM's gate.** `shared/schemas/jlvm-errors.cddl` defines the error kinds and its `op`, `jlvm-site`. Scala
-uses native `JlvmError` and `CryptoCause` ADTs with generated kinds and sites; Rust and TypeScript use generated
-error models. A site is an operation of the
-closed list `jlvm-op` of `jlvm.cddl`, or `var`. Each operation is a rule of its own text (`op-not = "!"`), so every
-language types the `op` (Scala an enum, Rust an enum with `wire()` and `from_wire`, TypeScript a union of the names)
-though most names (`+`, `==`) are not identifiers, and a vector naming another `op` does not load. The reference's
-`JlvmErrorCoverageSuite` checks every kind of the generated `JlvmErrorKind` and both kinds of site (an operation, `var`)
-have a row. The Rust tests check every kind of the generated `ALL` has a row and compare every case's kind and `op`;
-an `op` is present exactly for the kinds that carry one. The TypeScript test checks the schema's side only: every
-kind, listed in a `Record` keyed by the generated union, has a row, and `op` is present exactly where it should be.
-A `Crypto` error's `cause` (`jlvm.md` §3) is recorded as `{family: kind}`, present exactly when the error has one;
-the reference's vector generator writes it and its `JlvmErrorCoverageSuite` checks it appears on `Crypto` rows only,
-the Rust tests compare it on every case, and the TypeScript test checks it is on `Crypto` rows only. The SP1 guest
-runs, besides its sample, the first case of each kind, of the `var` site and of each recorded cause, and compares kind,
-`op` and `cause`. The `aliases` rows pin the surface's aliases: the reference and Rust parse each row's program and its
-own-name form to one program and check its canonical form and identity; the TypeScript test checks the form decodes to
-the own name and the identity is its tagged hash.
+**The Bloom family.** `shared/schemas/bloom-errors.cddl` defines `bloom-error` (`BloomError`): filter parameters out of
+range (`InvalidBits`, `InvalidHashes`, each with the value given and its bounds), filters of different parameters
+combined (`Mismatch`, by each side's bits and hash count), and an encoding whose bytes are not `m / 8` (`ByteLength`),
+whose fields are not of their types (`InvalidFields`) or that is not the map `bloom.cddl` gives (`InvalidShape`). Only
+the reference has a filter (`bloom.md`): its native `BloomError` projects onto the generated view, and the other SDKs
+get the type and its codec. No vector holds it: `bloom.cddl` has no vector file.
+
+**The JLVM's gate.** `shared/schemas/jlvm-errors.cddl` defines `jlvm-error` (`JlvmError`): eight kinds, each but
+`OutOfGas` with its typed reason (`jlvm.md` §3), and its `op`, `jlvm-site`: an operation of the closed list `jlvm-op` of
+`jlvm.cddl`, or `var`. Each operation is a rule of its own text (`op-not = "!"`), so every language types the `op`
+(Scala an enum, Rust an enum with `wire()` and `from_wire`, TypeScript a union of the names) though most names (`+`,
+`==`) are not identifiers, and a vector naming another `op` does not load. The reasons hold no text: a name or path the
+caller wrote is a preview (§8), a caller's gas limit its bit length, a kind a `value-kind`, and a canonical, decode,
+render or trie-key refusal its own family's error. A `Crypto` error's `cause` is present exactly when its reason is
+`Refused`, and holds the family's refusal whole (`jlvm-crypto-cause`). Scala's native `JlvmError` and `CryptoCause`
+project onto their views (`WireProjection`); Rust's `JlvmError::view()`, TypeScript's `toWire`, the Java binding's
+records and the Python binding's refusals give the same value. The rows of `jlvm_v2.json` record each error whole:
+the reference, Rust, TypeScript, the Java binding and the Python binding compare every case's outcome, each refused
+`decodings` row and each parse refusal whole. Every harness reads a case's texts in one order: the program, then the
+data, then each binding in code-point order of its name, none after the first refusal, which is the outcome, with no
+gas (`jlvm-vectors.cddl`); a row with two bindings that do not parse pins it. The rows are the reference's with the pure BN254 engine, as
+`zk_v2.json`'s are: the reference's production engine, gnark, gives every row but one, a pairing's off-curve G1 point,
+which it refuses as zk `Backend` (status 4, 192 input bytes); the reference's suite and the Java binding's, which runs
+gnark, name that row and check gnark's refusal whole. The reference's `JlvmErrorCoverageSuite` checks every kind of
+the generated `JlvmErrorKind`, both kinds of site and every recorded cause family have a row, that a cause appears on
+`Refused` rows only, and that the reasons, roles, constructs, path refusals, call names and argument counts no row
+pins are exactly the fourteen reasons `jlvm.md` §3 lists, each generated kind enum read whole. The SP1 guest runs,
+besides its sample, the first case of each kind, of the `var` site and of each recorded cause, and compares what a
+statement commits: kind, `op` and the cause's family and kind (`zk-jlvm.md` §2). The `aliases` rows pin the surface's aliases: the reference, Rust, TypeScript, the Java binding and
+the Python binding parse each row's program and its own-name form to one program and check its canonical form and
+identity.
 
 **Limits.** Every limit the specs state (`MaxValueBytes`, `MaxChunkBytes`, `MaxProofWeight`, the depth, digit, rational,
 key, chunk, sigma, KES and JLVM limits) is defined once, in `shared/schemas/limits.cddl`, and generated into each SDK
@@ -454,7 +563,7 @@ outcome, and `"accepted"` means every step succeeded.
 | Check | Arguments | Steps |
 |---|---|---|
 | `vt-value` | `stateKey`, `input` | `checkValue` (versioned-trie.md §4) |
-| `vt-chunk` | `zeros` | decode a snapshot chunk of that many zero bytes |
+| `vt-chunk` | `zeros` or `chunk` | decode a snapshot chunk: `zeros` zero bytes, or the bytes `chunk` |
 | `vt-delta` | `input` | decode a delta |
 | `vt-proof` | `input` | decode a proof |
 | `vt-state` | `root`, `input`, `stateKey` | the root's length (`Malformed`), decode the proof, verify the current state against `root`, look up the key |
@@ -464,10 +573,10 @@ outcome, and `"accepted"` means every step succeeded.
 | `merkle-consistency` | `oldRoot`, `root`, `input` | the old root's length, the root's length, decode the proof, check it |
 | `trie-lookup` | `mode`, `root`, `key`, `input` | the root's length, decode the proof, check it against `root` under `mode`, the key's path, look the key up |
 | `poseidon-proof` | `input` | decode the proof |
-| `merkle-verify` | `root`, `size`, `claim`, `input` | `merkle_verify`: the head (the root's length), the leaf claim's weight, decode the proof, the size, check it (tagged profile) |
+| `merkle-verify` | `root`, `size`, `claim`, `input` | `merkle_verify`: the head (the root's length, then a negative size, `Encoding` `HeadSize`), the leaf claim's weight, decode the proof, the proof's size against the head's (another is `false`), check it (tagged profile) |
 | `trie-verify` | `mode`, `root`, `key`, `claim` (absent: absence), `input` | `trie_verify`: the root's length, the key's path, the claim's weight, decode the proof, check it against `root`, look the key up |
 | `vt-commit` | `batch` | commit the batch at version 1 to an empty store: what each value's depth and weight alone refuse, the weight of the delta it would serve (no parent; the head's version key and both roots at their widths) against `MaxProofWeight`, then each value's `checkValue`. An SDK without a store checks the same, building that delta |
-| `trie-prefix-verify` | `mode`, `root`, `prefix`, `entries`, `input` | `trie_prefix_verify`: the root's length, each entry's key and value, the values' weight together, decode the proof, check it, list the prefix |
+| `trie-prefix-verify` | `mode`, `root`, `prefix`, `entries`, `input` | `trie_prefix_verify`: the root's length, each entry (its null value, then its key), the values' weight together, decode the proof, check it, list the prefix |
 
 Versioned-trie checks use the default version key (8 bytes) and SHA-256.
 
@@ -488,6 +597,24 @@ An error built from caller input holds that input as **sizes** (lengths, counts,
 **preview**, never the input itself. What an error holds, and what its message, `toString`, `Display` or `Debug`
 renders, is then bounded by constants, however long the input was.
 
+**A caller's number.** A field that reports a bit length names an integer the caller chose by its sign and the bit
+length of its magnitude, `|v|`'s, never by its digits: 0 has 0 bits, 1 and -1 have 1, `2^k` and `-2^k` have `k + 1`, and
+`2^k - 1` and `-(2^k - 1)` have `k`. Where a negative value can be refused, a `negative` field holds the sign beside the
+bit length; a field naming a number that is never negative where it is refused holds the bit length alone. A caller's
+integer that its argument's fixed width bounds is held exactly instead, as the table below states (Merkle
+`IndexOutOfRange` and `InvalidSizes`). This is not Java's `BigInteger.bitLength` (-1 has 0 bits, `-2^k` has `k`), which
+the data model keeps for its width limits and weights (`canonical-encoding.md` §1). A range's end is a schema constant,
+not the caller's, held exactly from -2^128 to 2^128 - 1 and one past that by the same rule (`integer-bound`'s `Wide`).
+The fields that follow it are `decode-reason`'s and `schema-reason`'s `IntegerRange` (`negative`, `bits`) and
+`IntegerLiteral` (`negative`, `actualBits`), and `decode-reason`'s `UnknownEnumInteger` (`negative`, `actualBits`);
+Merkle `HeadSize` (`negative`, `bits`); Poseidon `NonCanonical` (`negative`, `bits`) and Poseidon Merkle `Position`
+(`negative`, `positionBits`), `Depth` (`negative`, `depthBits`) and `OccupiedPosition` (`positionBits`, a position in
+range); versioned-trie `ValueRange` (`negative`, `bits`) and `EncodedRange` (`bits`, an unsigned version); and JLVM
+`NonTerminatingDecimal` (`negative`, `numeratorBits`, and `denominatorBits`, a positive denominator) and `GasRange`
+(`bits`; a negative limit is `NegativeGas`). Each schema field refers here. Vector rows pin the rule at -1, 0, 1, `2^k`
+and `-2^k` for each of these fields wherever an input can produce the value; `docs/guides/vectors-v2.md` lists the rows,
+and the fields no vector input reaches, which each SDK's own tests pin.
+
 **The preview.** The preview of a text has two normative fields:
 
 - `head`: its first **32 code points**, cut on a code-point boundary, each unpaired surrogate replaced by U+FFFD;
@@ -500,7 +627,7 @@ also be given a raw one, which a repeated member name previews in the same way, 
 circe decoder's own reason, can hold one too. The rendering is informative; every SDK writes the head quoted, with
 JSON's escapes for `"`, `\` and the control characters U+0000 to U+001F and U+007F, then `…` when truncated, then the
 length: `"abc" (UTF-8 length 3)`. A path segment renders as the escaped head and `…`, unquoted, without its length;
-Scala renders a pattern, an enumeration's name and a circe decoder's expected type name the same way.
+Scala renders an enumeration's name and a circe decoder's expected type name the same way.
 
 The preview type admits one other construction, its codec's checked decoder (§6), which builds exactly the previews
 `Preview.of` can produce: Scala's `Preview` is a sealed abstract case class built only by `Preview.of` and
@@ -521,24 +648,25 @@ string) has none, and its encoder refuses it as every preview encoder refuses wh
 | canonical `DuplicateKey` | `key` | the repeated key, previewed |
 | canonical `InvalidNumber` | `length`, `offset`, and its `bound`'s `digits` or `scale` (saturated at the 32-bit range) | the number's size and place, never its digits |
 | canonical `UnpairedSurrogate` | none | the kind alone |
-| `DecodeFailure` | `path` | each segment (a map key, possibly the caller's, or `[i]`), previewed |
+| `DecodeFailure` | `path` | each step a `path-segment`: a map key (possibly the caller's), previewed, or an array index as a number, so a key `"[3]"` and the index 3 differ; a decode refusal's wire form keeps the first 16 steps and the path's depth (`decode-refusal`) |
 | `DecodeFailure` | `reason` | unknown keys as their count and the first in canonical order (shorter UTF-8 first, then by code point), previewed; a map no alternative fits as its key count; a text that is not the literal, pattern or alternative expected, previewed |
 | Scala canonical `TypeMismatch` from circe (`JsonDecoderRefusal`) | `reason`, `path` | the decoder's expected type name and custom reason, previewed; the refused value by its JSON kind alone; the path's first 16 segments (member names previewed, indices as numbers) and its depth |
 | hash `InvalidDomainTag`, `UnknownAlgorithm` | `tag`, `name` | previewed: the generated field is the SDK's `Preview` (§6) |
 | hash `InvalidHex`, `InvalidLength` | `offset`, `actual` | a position and a size, never the text |
-| key `InvalidWordList` | `separator` | a phrase separator parsing does not split on, previewed; a separator of more than one character by its length alone, in `reason` |
+| key `InvalidWordList` | `separator` | a separator of one Unicode scalar value that parsing does not split on, previewed. Other text (none, several code points, a lone surrogate) is refused in O(1) with no preview: TypeScript reads its stored length and at most its first two UTF-16 units (a pair or not), Python its stored code-point count and then its one code point |
 | versioned trie `StateKeyError` | `key`, `namespace` | the key or namespace, previewed; none for `Empty`, for `TooLong` (refused by its length before it is read) or for `NotUtf8` |
-| JLVM `Malformed` | message | operation names, var paths and binding names, previewed |
+| JLVM `Malformed` | `name`, `path` (and a path refusal's `path`) | operation names, var paths and binding names, previewed |
 | JLVM warning `AmbiguousPath` | `path` | the path, previewed: long paths sharing a preview are one warning |
-| JLVM `Arithmetic` (`cat`, `join`) | message | a rational with no decimal form by its numerator and denominator bit lengths |
-| Poseidon `NonCanonical`, `Position`, `OccupiedPosition` | `bits`, `positionBits` (Rust: `position_bits`) | the value's or position's bit length, never the number |
+| JLVM `Arithmetic` (`cat`, `join`) | `negative`, `numeratorBits`, `denominatorBits` | a rational with no decimal form by its sign and its numerator's and denominator's bit lengths |
+| JLVM `Limit` `GasRange` | `bits` | a caller's gas limit over the maximum, by its bit length |
+| Poseidon `NonCanonical`, `Position`, `OccupiedPosition`, `Depth` | `negative`, `bits`, `positionBits`, `depthBits` (Rust: `position_bits`, `depth_bits`) | the value's, position's or asked depth's sign and bit length (an occupied position, in range, by its bit length alone), never the number |
 | versioned-trie messages (`NotCovered`, `TooLarge`, `TooDeep`, `Malformed`) | `what`, `reason` | a state key or namespace previewed, in its path-segment form |
-| Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | within the signed 64-bit range, as the reference's `Long`: TypeScript saturates a wider caller value |
+| Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | the caller's value exactly, bounded by its 64-bit argument type (the reference's `Long`, Rust's and Python's `u64`): TypeScript refuses a bigint outside the signed 64-bit range at its argument (`TypeMismatch`, `int64`), never saturating it |
 | versioned trie `VersionNotIncreasing`, `UnknownVersion`, `CommitRewrite`, `NotRetained`, `VersionConflict` | `head`, `next`, `version`, `expected`, `actual` | a version key's full lowercase hex: at most 2048 characters, the width being the verifier's configuration (below) |
 | trie and versioned-trie `RootMismatch` (wire and text-based SDKs) | `expected` | the trusted root's hex, at the digest's width: a root of any other width is refused first, as the family's malformed kind (trie `Encoding`, versioned-trie `Malformed`; §5, "Decoding order") |
 | Scala Merkle and trie `RootMismatch`, trie `MissingNode` (Scala's versioned-trie `RootMismatch` holds optional bytes, absent as `None`) | `expected`, `computed`, `hash` | bytes, not text: detached digest-width copies (a root a caller passes is checked at its width before it is held), rendered as hex by Scala's diagnostics and the Java adapter. Java's `Trie.check` takes the root as bytes of any width: one of another width is `Encoding`, naming the root, before the proof is decoded |
 | storage `NotFound` (Scala) | `keyBytes`, `prefix` | the key's length, and the hex of at most its first 16 bytes, previewed |
-| signing paths (`signing.md` §3) | message | a segment by its position and, past the digit bound, its length |
+| key `InvalidPath` (`signing.md` §3) | `segment`, `digits` | a segment by its position and, past the digit bound, its number of digits; never its text |
 
 **Foreign decoder refusals.** Scala's native canonical errors retain no foreign value. Where a foreign library's
 refusal would otherwise be kept as a typed cause, circe's `DecodingFailure` is the one exception, projected rather than
@@ -555,13 +683,16 @@ circe's is reachable from the error.
 
 **Refused before converting.** An input over a length limit is refused by its length before it is split, decoded as
 text or hex-encoded: a state key over 256 characters before it is split into segments, trie-key bytes over 256 before
-they are read as UTF-8 or ASCII, a storage namespace over 255 characters and a word-list separator of more than one
-before they are encoded, a digest's hex with more digits than its width (after an optional `0x`) before it is decoded,
-reading at most one digit past the width (a character that is not a hex digit within that reach is `InvalidHex` at its
-offset, so the outcome does not depend on how a language measures the rest of the text), a
-word list of other than 2048 words before any word is normalised, and an integer wider than a field element before
-its bytes are taken. Such a refusal holds the length alone, never a preview, since measuring a preview's
-length reads the whole text. A state-key refusal names a segment by its position, never its text.
+they are read as UTF-8 or ASCII, a storage namespace over 255 characters before it is encoded, a digest's hex with more
+digits than its width (after an optional `0x`) before it is decoded, reading at most one digit past the width (a
+character that is not a hex digit within that reach is `InvalidHex` at its offset, so the outcome does not depend on how
+a language measures the rest of the text), a word list of other than 2048 words before any word is normalised, and an
+integer wider than a field element before its bytes are taken. Such a refusal holds the length alone, never a preview,
+since measuring a preview's length reads the whole text. A state-key refusal names a segment by its position, never its
+text. A word-list separator that is not one Unicode scalar value is refused in O(1) too, but by a rule of its own, not
+its length: TypeScript reads its stored length and at most two UTF-16 units, Python its stored code-point count and
+then its one code point, so a lone surrogate of the right length is refused alike. Its refusal (`Separator`) holds
+neither a length nor a preview (§8).
 
 **Fixed-width keys.** Version keys and top-trie slots have the width the verifier trusts (at most 1024 bytes,
 `versioned-trie.md` §3), checked before they are read, so a message may name one in hex: its size is the verifier's
@@ -573,25 +704,23 @@ checked wrapper of a caller's key) before a refusal names it.
 **Exemptions.** Three things are outside the guarantee, each for a stated reason.
 
 - *Free text and raw-string fields.* Messages are not normative (§2). `DecodeFailure.reason` is typed in every SDK
-  (`codec-errors.cddl`'s `decode-reason`; Scala's `DecodeReason`), and its message is rendered from it. `TypeMismatch.reason`
-  (in every SDK but Scala, whose reason is typed: `SchemaReason`; Java's `TypeMismatch` is typed too, its `SchemaReason`
-  and its null argument's `Argument`) and the other free-text fields, and raw-string fields such as
+  (`codec-errors.cddl`'s `decode-reason`; Scala's `DecodeReason`), and so is `TypeMismatch.reason` (`schema-reason`;
+  Java's `SchemaReason`, its null argument the schema's `ArgumentType`); their messages are rendered from them. The
+  other free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (the trusted root's hex; Scala's Merkle and trie families hold roots as bytes, in the
   table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
   codec's expected literal is a schema constant, quoted as it is (Scala previews an expected text literal and writes an
-  expected integer literal, an `Int`, as its digits); a refused integer is named by its bit length. Scala
-  holds an integer range's ends exactly within 128 bits and a wider end by its sign and bit length (`IntegerBound`),
-  and previews a pattern and an enumeration's name. The crypto and hash families' error types are
-  generated from `crypto-errors.cddl` and `hash-errors.cddl` (§6), which admit text, integers, booleans, kinds and
-  previews as fields and never bytes or collections; caller text is a `preview` field, and `what` and `reason` stay
-  informative text, written by the implementation from sizes, positions and previews.
-  The codec families' free text closes when their error types are generated too (conformance step 2, part B).
-- *Bit lengths in TypeScript.* A refused integer is named by its bit length, never its digits. JavaScript has no
-  constant-time bit length of a `bigint`, so the TypeScript SDK measures one in a single linear pass over the integer
-  (a transient hexadecimal rendering) that the caller already supplied and holds; nothing of it is retained, and the
-  cost is linear, never superlinear. Every SDK reports the same exact bit length: a TypeScript-only saturated value
-  would make the three disagree.
+  expected integer literal, an `Int`, as its digits); a refused integer is named by its sign and bit length (above).
+  Scala holds an integer range's ends exactly from -2^128 to 2^128 - 1 and one past that by its sign and bit length
+  (`IntegerBound`), names a pattern by its profile case and previews an enumeration's name. Every family's error type
+  is generated from its schema (§6), whose fields are integers, booleans, kinds, patterns, previews, other families
+  and bounded arrays of these, never free text, bytes or maps: caller text is a `preview` field.
+- *Bit lengths in TypeScript.* A refused integer is named by its sign and bit length, never its digits. JavaScript
+  has no constant-time bit length of a `bigint`, so the TypeScript SDK measures one in a single linear pass over the
+  integer (a transient hexadecimal rendering) that the caller already supplied and holds; nothing of it is retained,
+  and the cost is linear, never superlinear. Every SDK reports the same exact bit length: a TypeScript-only saturated
+  value would make the three disagree.
 - *Operator configuration and library text.* A storage backend's path and the messages its native library raises
   (RocksDB's) come from the operator and the library, not from a caller, and are kept as they are, so an operator
   can diagnose them.

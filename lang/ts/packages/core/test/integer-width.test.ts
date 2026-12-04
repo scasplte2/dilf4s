@@ -43,7 +43,11 @@ describe("integer width", () => {
       expect(Value.number(n * 3n, 3n)).toEqual(tooWide);
     }
     expect(codec.intRange(null, null).encode(edge)).toEqual(tooWide);
-    expect(codec.intRange(0n, 1n).encode(edge)).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+    // outside the schema's range, named by its bit length and the range's exact ends
+    expect(codec.intRange(0n, 1n).encode(edge)).toStrictEqual({
+      ok: false,
+      error: { kind: "TypeMismatch", reason: { kind: "IntegerRange", negative: false, bits: max + 1, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 1n } } },
+    });
   });
 
   it("refuses a bignum one bit too wide, for either tag, before building its magnitude", () => {

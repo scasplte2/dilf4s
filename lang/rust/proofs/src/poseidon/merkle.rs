@@ -1,11 +1,11 @@
 //! The sparse Poseidon Merkle tree (docs/specs/zk.md §4): fixed depth `d`, positions in `[0, 2^d)`, empty leaves 0,
 //! `node = poseidon([left, right])`, siblings root-first. Compatible with metakit and the SP1 shielded-transfer circuit.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use ark_ff::AdditiveGroup;
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ModelError};
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::poseidon::PoseidonMerkleProof as Wire;
 use dilf4s_core::value::Value;
 use num_bigint::{BigInt, BigUint};
@@ -17,8 +17,16 @@ pub const MAX_DEPTH: usize = dilf4s_core::generated::limits::as_usize::POSEIDON_
 
 /// Why a Poseidon Merkle proof is malformed: generated from `shared/schemas/proofs-errors.cddl`, with the reference's
 /// and the TypeScript SDK's kinds and fields. `OccupiedPosition` is a tree's, which this SDK does not build; `Depth`
-/// and `DepthMismatch` are the verifiers' refusals of the depth they are given.
-pub use dilf4s_core::generated::proofs_errors::{PoseidonMerkleError, PoseidonMerkleErrorKind};
+/// and `DepthMismatch` are the verifiers' refusals of the depth they are given. `Encoding`'s reason is typed: a proof
+/// that does not decode, or a field element by its subject.
+pub use dilf4s_core::generated::proofs_errors::{
+    PoseidonElementSubject, PoseidonEncodingReason, PoseidonMerkleError, PoseidonMerkleErrorKind,
+};
+
+/// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
+fn undecodable(e: ModelError) -> PoseidonMerkleError {
+    PoseidonEncodingReason::from(DecodeRefusal::from(e)).into()
+}
 
 /// A path of siblings, root-first, with `position < 2^depth` and at most 256 siblings.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +44,7 @@ impl PoseidonMerkleProof {
             Ok(Self { position, siblings })
         } else {
             Err(PoseidonMerkleError::Position {
+                negative: false,
                 position_bits: position.bits(),
                 depth: u64::try_from(depth).unwrap_or(u64::MAX),
             })
@@ -45,19 +54,22 @@ impl PoseidonMerkleProof {
     /// Decodes a `poseidon-merkle-proof` value: the schema's shape and ranges, then `position < 2^depth`. A value
     /// heavier than [`crate::MAX_PROOF_WEIGHT`] is `Encoding`, refused before it is decoded.
     pub fn from_value(value: &Value) -> Result<Self, PoseidonMerkleError> {
-        let encoding = |reason: String| PoseidonMerkleError::Encoding { reason };
-        let w = Wire::from_value_within(value, crate::MAX_PROOF_WEIGHT).map_err(|e| encoding(alloc::format!("{e}")))?;
+        let w =
+            Wire::from_value_within(value, crate::MAX_PROOF_WEIGHT).map_err(|f| undecodable(ModelError::Decode(f)))?;
         let siblings = w
             .siblings
             .iter()
             .enumerate()
             // a caller's number by its position and bit length, never its digits (conformance.md section 2)
             .map(|(i, s)| {
-                fr_from_int(s).map_err(|_| encoding(alloc::format!("sibling {i} is not below r ({} bits)", s.bits())))
+                fr_from_int(s).map_err(|error| {
+                    let subject = PoseidonElementSubject::Sibling { index: crate::index64(i) };
+                    PoseidonEncodingReason::Element { subject, error }.into()
+                })
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        let position = w.position.to_biguint().ok_or_else(|| encoding(String::from("a negative position")))?;
-        Self::new(position, siblings)
+            .collect::<Result<Vec<_>, PoseidonMerkleError>>()?;
+        // the schema's `tree-position` is at least 0, so the decoded position is its magnitude
+        Self::new(w.position.magnitude().clone(), siblings)
     }
 
     /// The canonical `poseidon-merkle-proof` value.
@@ -67,7 +79,7 @@ impl PoseidonMerkleProof {
             siblings: self.siblings.iter().map(|s| fr_to_int(*s)).collect(),
         }
         .to_value()
-        .map_err(|e| PoseidonMerkleError::Encoding { reason: alloc::format!("{e}") })
+        .map_err(|e| undecodable(ModelError::Canonical(e)))
     }
 
     /// The leaf position.
@@ -121,7 +133,10 @@ pub fn verify_absence(proof: &PoseidonMerkleProof, root: Fr, depth: usize) -> Re
 /// [`verify_inclusion`] makes before hashing, for a caller that holds the siblings before building the proof.
 pub fn check_depth(actual: usize, depth: usize) -> Result<(), PoseidonMerkleError> {
     if depth == 0 || depth > MAX_DEPTH {
-        return Err(PoseidonMerkleError::Depth { depth: i64::try_from(depth).unwrap_or(i64::MAX) });
+        return Err(PoseidonMerkleError::Depth {
+            negative: false,
+            depth_bits: u64::from(usize::BITS.saturating_sub(depth.leading_zeros())),
+        });
     }
     if actual == depth {
         Ok(())

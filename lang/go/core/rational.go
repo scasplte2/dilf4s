@@ -23,11 +23,6 @@ func (r Rational) NumeratorBitLength() uint64 { return r.num.bits }
 // DenominatorBitLength is the denominator's Java bitLength. O(1).
 func (r Rational) DenominatorBitLength() uint64 { return r.den.bits }
 
-// DivisionByZero is the refusal of Number with a zero denominator: no canonical value is that number.
-type DivisionByZero struct{}
-
-func (DivisionByZero) Error() string { return "division by zero" }
-
 // rationalValue is the rational n/d, which the caller has checked is reduced and not an integer; it checks the width
 // itself, so no wider rational exists.
 func rationalValue(n, d *big.Int) (Value, bool) {
@@ -40,10 +35,11 @@ func rationalValue(n, d *big.Int) (Value, bool) {
 }
 
 // Number is the number numerator / denominator in the single numeric domain: an integer when it is one (refused as
-// CanonicalErrorIntegerTooWide past MaxIntegerBits), otherwise a reduced rational (refused as
-// CanonicalErrorRationalTooWide when its numerator or denominator is wider than MaxRationalBits), checked after it is
-// reduced. A zero denominator is DivisionByZero. Neither argument is kept.
-func Number(numerator, denominator *big.Int) (Value, error) {
+// NumberErrorIntegerTooWide past MaxIntegerBits), otherwise a reduced rational (refused as NumberErrorRationalTooWide
+// when its numerator or denominator is wider than MaxRationalBits), checked after it is reduced. A zero denominator
+// is NumberErrorDivisionByZero; a nil argument is 0. Go's types rule out NumberError's TypeMismatch. Neither argument
+// is kept.
+func Number(numerator, denominator *big.Int) (Value, NumberError) {
 	n, d := new(big.Int), new(big.Int)
 	if numerator != nil {
 		n.Set(numerator)
@@ -52,7 +48,7 @@ func Number(numerator, denominator *big.Int) (Value, error) {
 		d.Set(denominator)
 	}
 	if d.Sign() == 0 {
-		return Value{}, DivisionByZero{}
+		return Value{}, NumberErrorDivisionByZero{}
 	}
 	g := new(big.Int).GCD(nil, nil, new(big.Int).Abs(n), new(big.Int).Abs(d))
 	n.Quo(n, g)
@@ -64,14 +60,14 @@ func Number(numerator, denominator *big.Int) (Value, error) {
 	if d.Cmp(big.NewInt(1)) == 0 {
 		i, ok := newInt(n)
 		if !ok {
-			return Value{}, integerTooWide()
+			return Value{}, NumberErrorIntegerTooWide{Limit: MaxIntegerBits}
 		}
 		return IntValue(i), nil
 	}
 	if v, ok := rationalValue(n, d); ok {
 		return v, nil
 	}
-	return Value{}, rationalTooWide()
+	return Value{}, NumberErrorRationalTooWide{Limit: MaxRationalBits}
 }
 
 // RationalOf is the rational numerator / denominator exactly as given, if it already satisfies the invariants (as a

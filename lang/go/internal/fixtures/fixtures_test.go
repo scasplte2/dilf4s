@@ -227,7 +227,7 @@ func TestErrorFamiliesRoundTrip(t *testing.T) {
 		json string
 	}{
 		{fixtureb.OuterErrorWrap{Err: fixturea.InnerErrorGone{Name: core.PreviewOf("x")}}, `{"error":{"kind":"Gone","name":{"head":"x","length":1}},"kind":"Wrap"}`},
-		{fixtureb.OuterErrorWrap{Err: fixturea.InnerErrorBroken{What: "pipe"}}, `{"error":{"kind":"Broken","what":"pipe"},"kind":"Wrap"}`},
+		{fixtureb.OuterErrorWrap{Err: fixturea.InnerErrorBroken{What: "0f"}}, `{"error":{"kind":"Broken","what":"0f"},"kind":"Wrap"}`},
 		{fixtureb.OuterErrorBare{Limit: core.Some(uint32(7)), Mode: fixturea.ModeOff}, `{"kind":"Bare","limit":7,"mode":"off"}`},
 		{fixtureb.OuterErrorBare{Mode: fixturea.ModeOn}, `{"kind":"Bare","mode":"on"}`},
 	}
@@ -244,9 +244,20 @@ func TestErrorFamiliesRoundTrip(t *testing.T) {
 			t.Errorf("%s decodes as %#v, %v", c.json, back, err)
 		}
 	}
-	for _, x := range []fixtureb.OuterError{nil, &fixtureb.OuterErrorBare{Mode: fixturea.ModeOn}, fixtureb.OuterErrorWrap{}} {
-		if _, err := fixtureb.EncodeOuterError(x, core.Encoding{}); !errors.As(err, new(core.CanonicalErrorTypeMismatch)) {
-			t.Errorf("%#v encodes: %v", x, err)
+	noAlternative := func(name string) error {
+		return core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonNoAlternative{ChoiceName: core.PreviewOf(name)}}
+	}
+	refused := []struct {
+		x    fixtureb.OuterError
+		want error
+	}{
+		{nil, noAlternative("OuterError")},
+		{&fixtureb.OuterErrorBare{Mode: fixturea.ModeOn}, noAlternative("OuterError")},
+		{fixtureb.OuterErrorWrap{}, noAlternative("InnerError")},
+	}
+	for _, c := range refused {
+		if _, err := fixtureb.EncodeOuterError(c.x, core.Encoding{}); err != c.want {
+			t.Errorf("%#v encodes: %#v, want %#v", c.x, err, c.want)
 		}
 	}
 	_, err := core.FromJSON(`{"kind":"Wrap","error":{"kind":"Lost"}}`, fixtureb.DecodeOuterError)
@@ -256,6 +267,33 @@ func TestErrorFamiliesRoundTrip(t *testing.T) {
 	}
 	if r, ok := failure.Reason().(core.DecodeReasonUnknownTextAlternative); !ok || r.Actual != core.PreviewOf("Lost") {
 		t.Errorf("an unknown inner kind: %#v", failure.Reason())
+	}
+}
+
+// A family of one kind is a sealed interface of its one kind, its kinds a closed type of one: it round trips as its
+// kind and fields, and a kind it does not have is refused under "kind".
+func TestAFamilyOfOneKind(t *testing.T) {
+	var n fixturea.Notice = fixturea.NoticeOnly{N: 2}
+	if n.Kind() != fixturea.NoticeKindOnly || len(fixturea.AllNoticeKind()) != 1 {
+		t.Fatalf("one kind: %v of %v", n.Kind(), fixturea.AllNoticeKind())
+	}
+	v, err := fixturea.EncodeNotice(n, core.Encoding{})
+	if err != nil {
+		t.Fatalf("%v: %v", n, err)
+	}
+	if text, err := core.RenderJSONWithin(v, core.MaxEncodedBytes); err != nil || text != `{"kind":"Only","n":2}` {
+		t.Errorf("renders as %s, %v", text, err)
+	}
+	if back, err := core.FromJSON(`{"kind":"Only","n":2}`, fixturea.DecodeNotice); err != nil || back != n {
+		t.Errorf("decodes as %#v, %v", back, err)
+	}
+	_, err = core.FromJSON(`{"kind":"Other","n":2}`, fixturea.DecodeNotice)
+	var failure core.DecodeFailure
+	if !errors.As(err, &failure) {
+		t.Fatalf("another kind: %v", err)
+	}
+	if r, ok := failure.Reason().(core.DecodeReasonUnknownTextAlternative); !ok || r.Actual != core.PreviewOf("Other") {
+		t.Errorf("another kind: %#v", failure.Reason())
 	}
 }
 

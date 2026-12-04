@@ -190,12 +190,18 @@ mod tests {
     fn a_ratio_wider_than_the_data_model_is_refused_not_replaced() {
         let wide = BigInt::one() << MAX_RATIONAL_BITS;
         let three = BigInt::from(3u8);
-        assert_eq!(Ratio::of(&wide, &three).map(|r| r.to_value()), Some(Err(NumberError::RationalTooWide)));
+        assert_eq!(
+            Ratio::of(&wide, &three).map(|r| r.to_value()),
+            Some(Err(NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS }))
+        );
         assert_eq!(
             Ratio::of(&BigInt::one(), &three).map(|r| r.to_value()),
             Some(Value::number(&BigInt::one(), &three))
         );
-        assert_eq!(Ratio::integer(wide.clone()).to_value(), Err(NumberError::IntegerTooWide));
+        assert_eq!(
+            Ratio::integer(wide.clone()).to_value(),
+            Err(NumberError::IntegerTooWide { limit: dilf4s_core::MAX_INTEGER_BITS })
+        );
         let widest = &wide - BigInt::one();
         assert_eq!(Ratio::integer(widest.clone()).to_value(), Value::integer(widest).map_err(NumberError::from));
     }
@@ -213,7 +219,7 @@ mod tests {
         if d.is_one() {
             Value::integer(n).map_err(NumberError::from)
         } else {
-            Rational::new(n, d).map(Value::Rational).ok_or(NumberError::RationalTooWide)
+            Rational::new(n, d).map(Value::Rational).ok_or(NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS })
         }
     }
 

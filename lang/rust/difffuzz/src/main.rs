@@ -2,7 +2,7 @@
 //! lines, from a file named as its one argument or from standard input, and writes one record line per case to
 //! standard output, flushed per record, so a driver can stream to it.
 //!
-//! A case is a `jlvm_v1.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
+//! A case is a `jlvm_v2.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
 //! the JLVM's own parser does): `name`; `program` (surface text) or `form` (a canonical form's CBOR, read by
 //! [`decode`]); `data`; `env`, `[name, text]` pairs; `built`, `[name, built-value]` pairs; `gasLimit`. It is run as
 //! the reference's `JlvmVectors.run` runs a vector case: the program, then the data, then each binding in order; the
@@ -10,9 +10,9 @@
 //! is evaluated with the case's limit (2^24 when absent), the latest schedule and the native backend.
 //!
 //! A record holds what the vectors pin, and what is as normative: `program`, the canonical CBOR of the program read
-//! (its identity, jlvm.md section 1); `outcome`, the vectors' `jlvm-outcome` (a value's CBOR, or an error's kind, `op`
-//! and `cause`); `available`, an `OutOfGas` error's limit; `gasUsed`; and `warnings`, each path preview as
-//! `[head, length]`. A line that cannot be read is a fault: the runner says why on standard error and exits non-zero.
+//! (its identity, jlvm.md section 1); `outcome`, the vectors' `jlvm-outcome` (a value's CBOR, or the whole typed
+//! error, jlvm-errors.cddl); `gasUsed`; and `warnings`, each path preview as `[head, length]`. A line that cannot be
+//! read is a [`Fault`]: the runner says why on standard error, the only place a fault is rendered, and exits non-zero.
 
 extern crate alloc;
 
@@ -20,18 +20,122 @@ use alloc::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 
-use dilf4s_core::built::{self, Step};
+use dilf4s_core::built::{self, BuildError, Step};
 use dilf4s_core::codec::Model;
-use dilf4s_core::generated::jlvm_vectors::{
-    BuiltStep, BuiltValue, JlvmCause, JlvmError as VectorError, JlvmGroth16Cause, JlvmHashCause, JlvmMerkleCause,
-    JlvmOutcome, JlvmPoseidonCause, JlvmPoseidonMerkleCause, JlvmSigmaCause, JlvmSigningCause, JlvmTrieCause,
-    JlvmValue, JlvmVrfCause, JlvmZkCause,
-};
-use dilf4s_core::{cbor, hex, json};
+use dilf4s_core::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmError as VectorError, JlvmOutcome, JlvmValue};
+use dilf4s_core::hash::HashError;
+use dilf4s_core::json::RenderError;
+use dilf4s_core::{CanonicalError, DecodeFailure, cbor, hex, json};
 use dilf4s_jlvm::{
-    Config, CryptoCause, ErrorSite, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, Program, Value,
-    Warning, decode, parse, parse_value,
+    Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, Program, Value, Warning, decode, parse,
+    parse_value,
 };
+
+/// A field of a case line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Field {
+    Name,
+    Program,
+    Form,
+    Data,
+    Env,
+    Built,
+}
+
+impl core::fmt::Display for Field {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Name => "name",
+            Self::Program => "program",
+            Self::Form => "form",
+            Self::Data => "data",
+            Self::Env => "env",
+            Self::Built => "built",
+        })
+    }
+}
+
+/// Why a line is no case, or a case's record cannot be made: the runner's own faults, never a case's outcome. Each
+/// keeps the refusal that caused it.
+#[derive(Debug)]
+enum Fault {
+    /// The line is not canonical JSON.
+    Json(CanonicalError),
+    /// The line is not a map.
+    NotAMap,
+    /// A required field is absent.
+    Missing(Field),
+    /// A field that must be text is not.
+    NotText(Field),
+    /// A field that must be hex is not.
+    Hex(Field, HashError),
+    /// A field's bytes are not well-formed UTF-8.
+    Utf8(Field, alloc::string::FromUtf8Error),
+    /// `env` or `built` is not an array of `[name, x]` pairs.
+    NotPairs(Field),
+    /// Not exactly one of `program` and `form`.
+    SourceChoice { program: bool, form: bool },
+    /// `gasLimit` is not a `u64`.
+    GasLimit,
+    /// A `built` binding that is not a `built-value`.
+    BuiltShape { binding: String, cause: Box<DecodeFailure> },
+    /// A recipe's leaf or template that is not hex.
+    RecipeHex { binding: String, cause: HashError },
+    /// A recipe that does not build.
+    Recipe { binding: String, cause: BuildError },
+    /// The record's value could not be built.
+    Record(CanonicalError),
+    /// The record could not be rendered.
+    Render(RenderError),
+    /// The input could not be read.
+    Read(std::io::Error),
+}
+
+/// The fault as the runner says it on standard error: the one place a fault is rendered.
+impl core::fmt::Display for Fault {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Json(e) => write!(f, "not canonical JSON: {e}"),
+            Self::NotAMap => f.write_str("a case is a map"),
+            Self::Missing(field) => write!(f, "no {field}"),
+            Self::NotText(field) => write!(f, "{field} is not text"),
+            Self::Hex(field, e) => write!(f, "{field}: {e}"),
+            Self::Utf8(field, e) => write!(f, "{field}: ill-formed UTF-8: {e}"),
+            Self::NotPairs(field) => write!(f, "{field} is not an array of [name, x] pairs"),
+            Self::SourceChoice { program, form } => {
+                write!(f, "exactly one of program and form (program: {program}, form: {form})")
+            }
+            Self::GasLimit => f.write_str("gasLimit is not a u64"),
+            Self::BuiltShape { binding, cause } => write!(f, "built {binding}: {cause}"),
+            Self::RecipeHex { binding, cause } => write!(f, "built {binding}: {cause}"),
+            Self::Recipe { binding, cause } => write!(f, "built {binding}: recipe: {cause}"),
+            Self::Record(e) => write!(f, "the record: {e}"),
+            Self::Render(e) => write!(f, "rendering the record: {e}"),
+            Self::Read(e) => write!(f, "reading: {e}"),
+        }
+    }
+}
+
+/// A fault's cause: the refusal it keeps, where it has one.
+impl core::error::Error for Fault {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Json(e) | Self::Record(e) => Some(e),
+            Self::Hex(_, e) | Self::RecipeHex { cause: e, .. } => Some(e),
+            Self::Utf8(_, e) => Some(e),
+            Self::BuiltShape { cause, .. } => Some(cause.as_ref()),
+            Self::Recipe { cause, .. } => Some(cause),
+            Self::Render(e) => Some(e),
+            Self::Read(e) => Some(e),
+            Self::NotAMap
+            | Self::Missing(_)
+            | Self::NotText(_)
+            | Self::NotPairs(_)
+            | Self::SourceChoice { .. }
+            | Self::GasLimit => None,
+        }
+    }
+}
 
 /// What the program is read from.
 enum Source {
@@ -55,66 +159,70 @@ fn field<'a>(m: &'a dilf4s_core::value::Map, key: &str) -> Option<&'a Value> {
     m.get(key)
 }
 
-fn text<'a>(v: &'a Value, what: &str) -> Result<&'a str, String> {
-    v.as_str().ok_or_else(|| format!("{what} is not text"))
+fn text(v: &Value, what: Field) -> Result<&str, Fault> {
+    v.as_str().ok_or(Fault::NotText(what))
 }
 
 /// Hex of UTF-8 back to text: ill-formed UTF-8 is refused, never replaced.
-fn utf8(v: &Value, what: &str) -> Result<String, String> {
-    let bytes = hex::decode(text(v, what)?).map_err(|e| format!("{what}: {e}"))?;
-    String::from_utf8(bytes).map_err(|_| format!("{what}: ill-formed UTF-8"))
+fn utf8(v: &Value, what: Field) -> Result<String, Fault> {
+    let bytes = hex::decode(text(v, what)?).map_err(|e| Fault::Hex(what, e))?;
+    String::from_utf8(bytes).map_err(|e| Fault::Utf8(what, e))
 }
 
 /// `[name, x]` pairs, in order.
-fn pairs<'a>(v: Option<&'a Value>, what: &str) -> Result<Vec<(String, &'a Value)>, String> {
+fn pairs(v: Option<&Value>, what: Field) -> Result<Vec<(String, &Value)>, Fault> {
     let Some(v) = v else { return Ok(Vec::new()) };
-    let Value::Array(items) = v else { return Err(format!("{what} is not an array")) };
+    let Value::Array(items) = v else { return Err(Fault::NotPairs(what)) };
     items
         .items()
         .iter()
         .map(|p| match p {
             Value::Array(kv) => match kv.items() {
                 [k, x] => Ok((utf8(k, what)?, x)),
-                _ => Err(format!("{what}: a pair has two items")),
+                _ => Err(Fault::NotPairs(what)),
             },
-            _ => Err(format!("{what}: a pair is an array")),
+            _ => Err(Fault::NotPairs(what)),
         })
         .collect()
 }
 
-fn read(line: &str) -> Result<Case, String> {
-    let value = json::parse(line).map_err(|e| format!("not canonical JSON: {e}"))?;
-    let Value::Map(m) = &value else { return Err("a case is a map".into()) };
-    let name = text(field(m, "name").ok_or("no name")?, "name")?.to_owned();
+fn read(line: &str) -> Result<Case, Fault> {
+    let value = json::parse(line).map_err(Fault::Json)?;
+    let Value::Map(m) = &value else { return Err(Fault::NotAMap) };
+    let name = text(field(m, "name").ok_or(Fault::Missing(Field::Name))?, Field::Name)?.to_owned();
     let source = match (field(m, "program"), field(m, "form")) {
-        (Some(p), None) => Source::Surface(utf8(p, "program")?),
-        (None, Some(f)) => Source::Form(hex::decode(text(f, "form")?).map_err(|e| format!("form: {e}"))?),
-        _ => return Err(format!("{name}: exactly one of program and form")),
+        (Some(p), None) => Source::Surface(utf8(p, Field::Program)?),
+        (None, Some(f)) => Source::Form(hex::decode(text(f, Field::Form)?).map_err(|e| Fault::Hex(Field::Form, e))?),
+        (p, f) => return Err(Fault::SourceChoice { program: p.is_some(), form: f.is_some() }),
     };
-    let data = utf8(field(m, "data").ok_or("no data")?, "data")?;
-    let env = pairs(field(m, "env"), "env")?
+    let data = utf8(field(m, "data").ok_or(Fault::Missing(Field::Data))?, Field::Data)?;
+    let env = pairs(field(m, "env"), Field::Env)?
         .into_iter()
-        .map(|(k, v)| utf8(v, "env").map(|t| (k, t)))
+        .map(|(k, v)| utf8(v, Field::Env).map(|t| (k, t)))
         .collect::<Result<Vec<_>, _>>()?;
-    let built = pairs(field(m, "built"), "built")?
+    let built = pairs(field(m, "built"), Field::Built)?
         .into_iter()
-        .map(|(k, v)| BuiltValue::from_value(v).map(|b| (k, b)).map_err(|e| format!("built: {e}")))
+        .map(|(k, v)| match BuiltValue::from_value(v) {
+            Ok(b) => Ok((k, b)),
+            Err(cause) => Err(Fault::BuiltShape { binding: k, cause: Box::new(cause) }),
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let gas_limit = field(m, "gasLimit")
-        .map(|g| g.as_int().and_then(|n| u64::try_from(n).ok()).ok_or("gasLimit is not a u64"))
+        .map(|g| g.as_int().and_then(|n| u64::try_from(n).ok()).ok_or(Fault::GasLimit))
         .transpose()?;
     Ok(Case { name, source, data, env, built, gas_limit })
 }
 
 /// A recipe that does not build is a broken case file, never an outcome.
-fn build(b: &BuiltValue) -> Result<Value, String> {
-    let leaf = hex::decode(&b.leaf).map_err(|e| format!("leaf: {e}"))?;
+fn build(binding: &str, b: &BuiltValue) -> Result<Value, Fault> {
+    let hex_of = |t: &str| hex::decode(t).map_err(|cause| Fault::RecipeHex { binding: binding.to_owned(), cause });
+    let leaf = hex_of(&b.leaf)?;
     let templates = b
         .steps
         .iter()
         .flatten()
         .map(|s| match s {
-            BuiltStep::BuiltWrap(w) => hex::decode(&w.template).map_err(|e| format!("template: {e}")),
+            BuiltStep::BuiltWrap(w) => hex_of(&w.template),
             BuiltStep::BuiltCopies(_) => Ok(Vec::new()),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -128,34 +236,11 @@ fn build(b: &BuiltValue) -> Result<Value, String> {
             BuiltStep::BuiltCopies(c) => Step::Copies(c.copies),
         })
         .collect();
-    built::build(&leaf, &steps).map_err(|e| format!("recipe: {e}"))
-}
-
-/// A Crypto error's cause as the vectors record it: its family and that family's kind.
-fn cause(e: &JlvmError) -> Option<JlvmCause> {
-    let c = e.cause()?;
-    Some(match c {
-        CryptoCause::Signing { error } => JlvmCause::JlvmSigningCause(JlvmSigningCause { signing: error.kind() }),
-        CryptoCause::Sigma { error } => JlvmCause::JlvmSigmaCause(JlvmSigmaCause { sigma: error.kind() }),
-        CryptoCause::Zk { error } => JlvmCause::JlvmZkCause(JlvmZkCause { zk: error.kind() }),
-        CryptoCause::Groth16 { error } => JlvmCause::JlvmGroth16Cause(JlvmGroth16Cause { groth16: error.kind() }),
-        CryptoCause::Vrf { error } => JlvmCause::JlvmVrfCause(JlvmVrfCause { vrf: error.kind() }),
-        CryptoCause::Hash { error } => JlvmCause::JlvmHashCause(JlvmHashCause { hash: error.kind() }),
-        CryptoCause::Merkle { error } => JlvmCause::JlvmMerkleCause(JlvmMerkleCause { merkle: error.kind() }),
-        CryptoCause::Trie { error } => JlvmCause::JlvmTrieCause(JlvmTrieCause { trie: error.kind() }),
-        CryptoCause::Poseidon { error } => JlvmCause::JlvmPoseidonCause(JlvmPoseidonCause { poseidon: error.kind() }),
-        CryptoCause::PoseidonMerkle { error } => {
-            JlvmCause::JlvmPoseidonMerkleCause(JlvmPoseidonMerkleCause { poseidon_merkle: error.kind() })
-        }
-    })
-}
-
-fn error(e: &JlvmError) -> JlvmOutcome {
-    JlvmOutcome::JlvmError(VectorError { error: e.kind(), op: e.site(), cause: cause(e) })
+    built::build(&leaf, &steps).map_err(|cause| Fault::Recipe { binding: binding.to_owned(), cause })
 }
 
 /// The record of one case: `Err` only for a broken recipe.
-fn run(jlvm: &Jlvm<Native>, case: &Case) -> Result<(Option<String>, Outcome), String> {
+fn run(jlvm: &Jlvm<Native>, case: &Case) -> Result<(Option<String>, Outcome), Fault> {
     let failed = |e: JlvmError| Outcome { gas_used: Gas::ZERO, result: Err(e), warnings: Vec::new() };
     let program: Result<Program, JlvmError> = match &case.source {
         Source::Surface(t) => parse(t),
@@ -180,45 +265,42 @@ fn run(jlvm: &Jlvm<Native>, case: &Case) -> Result<(Option<String>, Outcome), St
         }
     }
     for (k, b) in &case.built {
-        env.insert(k.clone(), build(b).map_err(|e| format!("{}: binding {k}: {e}", case.name))?);
+        env.insert(k.clone(), build(k, b)?);
     }
-    let limit = GasLimit(Gas::new(case.gas_limit.unwrap_or(GasLimit::DEFAULT.0.value())));
-    let config = Config { limit, schedule: GasSchedule::LATEST };
-    Ok((form, jlvm.evaluate(&program, &data, &env, &config)))
+    // a limit past the largest is named by its own bit length, before a Gas would saturate it
+    match GasLimit::requested(case.gas_limit.unwrap_or(GasLimit::DEFAULT.0.value())) {
+        Ok(limit) => Ok((form, jlvm.evaluate(&program, &data, &env, &Config { limit, schedule: GasSchedule::LATEST }))),
+        Err(reason) => Ok((form, failed(JlvmError::Limit(reason)))),
+    }
 }
 
-fn record(name: &str, form: Option<String>, o: &Outcome) -> Result<String, String> {
+fn record(name: &str, form: Option<String>, o: &Outcome) -> Result<String, Fault> {
     let outcome = match &o.result {
         Ok(v) => JlvmOutcome::JlvmValue(JlvmValue { cbor: hex::encode(&cbor::encode(v)), json: None }),
-        Err(e) => error(e),
+        Err(e) => JlvmOutcome::JlvmError(VectorError { error: e.view() }),
     };
     let warnings = o
         .warnings
         .iter()
         .map(|w| match w {
-            Warning::AmbiguousPath(p) => {
-                let length = p.length();
-                Value::array(vec![Value::text(p.head()), Value::int(length)]).map_err(|e| e.to_string())
-            }
+            Warning::AmbiguousPath { path } => Value::array(vec![Value::text(path.head()), Value::int(path.length())]),
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Fault::Record)?;
     let mut fields = vec![
         ("name".to_owned(), Value::text(name)),
-        ("outcome".to_owned(), outcome.to_value().map_err(|e| e.to_string())?),
+        ("outcome".to_owned(), outcome.to_value().map_err(Fault::Record)?),
         ("gasUsed".to_owned(), Value::int(o.gas_used.value())),
-        ("warnings".to_owned(), Value::array(warnings).map_err(|e| e.to_string())?),
+        ("warnings".to_owned(), Value::array(warnings).map_err(Fault::Record)?),
     ];
     if let Some(f) = form {
         fields.push(("program".to_owned(), Value::text(f)));
     }
-    if let Err(JlvmError::OutOfGas { available, .. }) = &o.result {
-        fields.push(("available".to_owned(), Value::int(*available)));
-    }
-    let value = Value::map(fields).map_err(|e| e.to_string())?;
-    json::render_within(&value, usize::MAX).map_err(|e| e.to_string())
+    let value = Value::map(fields).map_err(Fault::Record)?;
+    json::render_within(&value, usize::MAX).map_err(Fault::Render)
 }
 
-fn line(jlvm: &Jlvm<Native>, text: &str) -> Result<String, String> {
+fn line(jlvm: &Jlvm<Native>, text: &str) -> Result<String, Fault> {
     let case = read(text)?;
     let (form, outcome) = run(jlvm, &case)?;
     record(&case.name, form, &outcome)
@@ -246,7 +328,7 @@ fn main() -> ExitCode {
     let mut out = std::io::stdout().lock();
     for l in input.lines() {
         let reply =
-            l.map_err(|e| e.to_string()).and_then(|t| if t.is_empty() { Ok(None) } else { line(&jlvm, &t).map(Some) });
+            l.map_err(Fault::Read).and_then(|t| if t.is_empty() { Ok(None) } else { line(&jlvm, &t).map(Some) });
         match reply {
             Ok(None) => {}
             Ok(Some(r)) => {
@@ -278,9 +360,24 @@ mod tests {
 
     const SUM: &str = r#"{"+": [1, {"var": "x"}]}"#;
     const SUM_FORM: &str = "a26465787072a2626f70612b646172677382a1636c697401a1637661726178646a6c766d01";
+    /// The form cut by its last byte: the canonical decoder's refusal, whole.
+    const CUT_FORM_RECORD: &str = concat!(
+        r#"{"gasUsed":0,"name":"d","outcome":{"error":{"kind":"Malformed","reason":"#,
+        r#"{"cause":{"kind":"UnexpectedEnd","offset":36},"kind":"Canonical"}}},"warnings":[]}"#
+    );
+    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v2.json` holds it for the row
+    /// `dilf4s ed25519_verify: 3 × bytes`.
+    const ED25519_RECORD: &str = concat!(
+        r#"{"gasUsed":20036,"name":"f","outcome":{"error":{"cause":{"error":{"kind":"InvalidEncoding","reason":"#,
+        r#"{"actual":1,"expected":32,"kind":"Width"},"subject":{"kind":"VerifyingKey","scheme":"Ed25519"}},"#,
+        r#""kind":"Signing"},"kind":"Crypto","op":"ed25519_verify","reason":{"kind":"Refused","role":"#,
+        r#"{"kind":"Argument"}}}},"#,
+        r#""program":"a26465787072a2626f706e656432353531395f766572696679646172677383a1636c69744100a1636c69744101a1636c69744102646a6c766d01","#,
+        r#""warnings":[]}"#
+    );
 
     #[test]
-    fn a_case_gives_its_record_and_out_of_gas_its_limit() {
+    fn a_case_gives_its_record_and_out_of_gas_its_whole_error() {
         let jlvm = Jlvm::new(Native::new().unwrap());
         let done = line(&jlvm, &case("a", SUM, r#"{"x": 2}"#, "")).unwrap();
         let want =
@@ -288,41 +385,60 @@ mod tests {
         assert_eq!(done, want);
         let starved = line(&jlvm, &case("b", SUM, r#"{"x": 2}"#, r#","gasLimit":5"#)).unwrap();
         let want = format!(
-            r#"{{"available":5,"gasUsed":5,"name":"b","outcome":{{"error":"OutOfGas"}},"program":"{SUM_FORM}","warnings":[]}}"#
+            r#"{{"gasUsed":5,"name":"b","outcome":{{"error":{{"available":5,"kind":"OutOfGas"}}}},"program":"{SUM_FORM}","warnings":[]}}"#
         );
         assert_eq!(starved, want);
     }
 
     #[test]
-    fn a_form_is_decoded_and_a_refusal_is_its_kind() {
+    fn a_form_is_decoded_and_a_refusal_is_its_whole_error() {
         let jlvm = Jlvm::new(Native::new().unwrap());
         let data = hex::encode(br#"{"x": 2}"#);
         let decoded = line(&jlvm, &format!(r#"{{"name":"c","form":"{SUM_FORM}","data":"{data}"}}"#)).unwrap();
-        assert!(decoded.contains(r#""outcome":{"cbor":"03"}"#), "{decoded}");
+        let want =
+            format!(r#"{{"gasUsed":212,"name":"c","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}","warnings":[]}}"#);
+        assert_eq!(decoded, want);
         let cut = SUM_FORM.get(..SUM_FORM.len() - 2).unwrap();
         let refused = line(&jlvm, &format!(r#"{{"name":"d","form":"{cut}","data":"{data}"}}"#)).unwrap();
-        assert_eq!(refused, r#"{"gasUsed":0,"name":"d","outcome":{"error":"Malformed"},"warnings":[]}"#);
+        assert_eq!(refused, CUT_FORM_RECORD);
     }
 
     #[test]
-    fn a_warning_is_its_preview_and_a_cause_its_family() {
+    fn a_warning_is_its_preview_and_a_crypto_refusal_holds_its_whole_cause() {
         let jlvm = Jlvm::new(Native::new().unwrap());
         let warned =
             line(&jlvm, &case("e", r#"{"map": [{"literal": [{"x": 1}]}, {"var": "x"}]}"#, r#"{"x": 2}"#, "")).unwrap();
         assert!(warned.ends_with(r#""warnings":[["x",1]]}"#), "{warned}");
         let refused = line(&jlvm, &case("f", r#"{"ed25519_verify": ["0x00", "0x01", "0x02"]}"#, "null", "")).unwrap();
-        let cause = r#""outcome":{"cause":{"signing":"InvalidEncoding"},"error":"Crypto","op":"ed25519_verify"}"#;
-        assert!(refused.contains(cause), "{refused}");
+        assert_eq!(refused, ED25519_RECORD);
     }
 
     #[test]
-    fn a_line_that_is_not_a_case_is_a_fault() {
+    fn a_line_that_is_not_a_case_is_a_typed_fault_with_its_cause() {
         let jlvm = Jlvm::new(Native::new().unwrap());
-        assert!(line(&jlvm, "not json").is_err());
-        assert!(line(&jlvm, r#"{"name":"g","data":"6e756c6c"}"#).is_err(), "no program");
-        assert!(line(&jlvm, r#"{"name":"g","program":"31","form":"01","data":"6e756c6c"}"#).is_err(), "both");
-        assert!(line(&jlvm, r#"{"name":"g","program":"ff","data":"6e756c6c"}"#).is_err(), "not UTF-8");
+        match line(&jlvm, "not json") {
+            Err(Fault::Json(e)) => assert_eq!(Some(e), json::parse("not json").err()),
+            other => panic!("not JSON: {other:?}"),
+        }
+        match line(&jlvm, r#"{"name":"g","data":"6e756c6c"}"#) {
+            Err(Fault::SourceChoice { program: false, form: false }) => {}
+            other => panic!("no program: {other:?}"),
+        }
+        match line(&jlvm, r#"{"name":"g","program":"31","form":"01","data":"6e756c6c"}"#) {
+            Err(Fault::SourceChoice { program: true, form: true }) => {}
+            other => panic!("both: {other:?}"),
+        }
+        match line(&jlvm, r#"{"name":"g","program":"ff","data":"6e756c6c"}"#) {
+            Err(Fault::Utf8(Field::Program, e)) => assert_eq!(e.as_bytes(), [0xff]),
+            other => panic!("not UTF-8: {other:?}"),
+        }
         let broken = r#","built":[["61",{"leaf":"ff"}]]"#;
-        assert!(line(&jlvm, &case("h", SUM, "null", broken)).is_err(), "a recipe that does not build");
+        match line(&jlvm, &case("h", SUM, "null", broken)) {
+            Err(Fault::Recipe { binding, cause }) => {
+                assert_eq!(binding, "a");
+                assert_eq!(Some(cause), built::build(&[0xff], &[]).err());
+            }
+            other => panic!("a recipe that does not build: {other:?}"),
+        }
     }
 }

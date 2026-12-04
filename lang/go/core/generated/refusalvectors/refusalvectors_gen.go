@@ -191,10 +191,7 @@ func DecodeHex(v core.Value) (Hex, error) {
 // MerkleRefusal is `merkle-refusal` (shared/schemas/refusal-vectors.cddl).
 type MerkleRefusal struct {
 	// Merkle is the `merkle` entry.
-	Merkle proofserrors.MerkleErrorKind
-
-	// Limit is the `limit` entry.
-	Limit core.Optional[uint64]
+	Merkle proofserrors.MerkleError
 }
 
 // EncodeMerkleRefusal is the canonical value of x, encoded at at.
@@ -203,41 +200,30 @@ func EncodeMerkleRefusal(x MerkleRefusal, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := proofserrors.EncodeMerkleErrorKind(x.Merkle, inner)
+	f0, err := proofserrors.EncodeMerkleError(x.Merkle, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Limit, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("merkle", f0), core.Opt("limit", f1))
+	return inner.Record(core.Req("merkle", f0))
 }
 
 // DecodeMerkleRefusal is the MerkleRefusal of v.
 func DecodeMerkleRefusal(v core.Value) (MerkleRefusal, error) {
-	f, err := core.RecordFields(v, "merkle", "limit")
+	f, err := core.RecordFields(v, "merkle")
 	if err != nil {
 		return MerkleRefusal{}, err
 	}
-	f0, err := core.Required(f, "merkle", proofserrors.DecodeMerkleErrorKind)
+	f0, err := core.Required(f, "merkle", proofserrors.DecodeMerkleError)
 	if err != nil {
 		return MerkleRefusal{}, err
 	}
-	f1, err := core.OptionalField(f, "limit", core.DecodeUint)
-	if err != nil {
-		return MerkleRefusal{}, err
-	}
-	return MerkleRefusal{Merkle: f0, Limit: f1}, nil
+	return MerkleRefusal{Merkle: f0}, nil
 }
 
 // PoseidonRefusal is `poseidon-refusal` (shared/schemas/refusal-vectors.cddl).
 type PoseidonRefusal struct {
 	// PoseidonMerkle is the `poseidonMerkle` entry.
-	PoseidonMerkle proofserrors.PoseidonMerkleErrorKind
-
-	// Depth is the `depth` entry.
-	Depth core.Optional[uint64]
+	PoseidonMerkle proofserrors.PoseidonMerkleError
 }
 
 // EncodePoseidonRefusal is the canonical value of x, encoded at at.
@@ -246,32 +232,24 @@ func EncodePoseidonRefusal(x PoseidonRefusal, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := proofserrors.EncodePoseidonMerkleErrorKind(x.PoseidonMerkle, inner)
+	f0, err := proofserrors.EncodePoseidonMerkleError(x.PoseidonMerkle, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Depth, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("poseidonMerkle", f0), core.Opt("depth", f1))
+	return inner.Record(core.Req("poseidonMerkle", f0))
 }
 
 // DecodePoseidonRefusal is the PoseidonRefusal of v.
 func DecodePoseidonRefusal(v core.Value) (PoseidonRefusal, error) {
-	f, err := core.RecordFields(v, "poseidonMerkle", "depth")
+	f, err := core.RecordFields(v, "poseidonMerkle")
 	if err != nil {
 		return PoseidonRefusal{}, err
 	}
-	f0, err := core.Required(f, "poseidonMerkle", proofserrors.DecodePoseidonMerkleErrorKind)
+	f0, err := core.Required(f, "poseidonMerkle", proofserrors.DecodePoseidonMerkleError)
 	if err != nil {
 		return PoseidonRefusal{}, err
 	}
-	f1, err := core.OptionalField(f, "depth", core.DecodeUint)
-	if err != nil {
-		return PoseidonRefusal{}, err
-	}
-	return PoseidonRefusal{PoseidonMerkle: f0, Depth: f1}, nil
+	return PoseidonRefusal{PoseidonMerkle: f0}, nil
 }
 
 // RefusalCase is `refusal-case` (shared/schemas/refusal-vectors.cddl).
@@ -702,13 +680,12 @@ func DecodeRefusalMode(v core.Value) (RefusalMode, error) {
 
 // RefusalOutcome is `refusal-outcome` (shared/schemas/refusal-vectors.cddl): a choice of VtRefusal, MerkleRefusal, TrieRefusal, PoseidonRefusal and RefusalOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
-// "accepted", or a refusal: its family as the one key naming a kind, that family's kind (proofs-errors.cddl), and the
-// fields conformance.md section 3 names normative for it, each present exactly when the kind has it. A check's family
-// is fixed: "vt-" checks refuse as the versioned trie, "merkle-" checks as the Merkle tree, "trie-" checks as the
-// trie, and "poseidon-proof" as the Poseidon tree. A refusal that wraps another (a versioned trie's Trie and Key) names
-// the inner one as its "cause", by its family and kind, as conformance.md section 1 describes. The versions a
-// VersionNotIncreasing or UnknownVersion refusal names are pinned by versioned_trie_v1.json's "versionErrors", not
-// here.
+// "accepted", or a refusal: its family as the one key, holding that family's whole error (proofs-errors.cddl), every
+// field of it normative (conformance.md section 2). A check's family is fixed: "vt-" checks refuse as the versioned
+// trie, "merkle-" checks as the Merkle tree, "trie-" checks as the trie, and "poseidon-proof" as the Poseidon tree. A
+// refusal that wraps another (a versioned trie's Trie and Key) holds the inner one whole (conformance.md section 5).
+// versioned_trie_v2.json's "versionErrors" pin the keys a VersionNotIncreasing or UnknownVersion refusal names at more
+// widths.
 type RefusalOutcome interface {
 	isRefusalOutcome()
 }
@@ -746,7 +723,7 @@ func EncodeRefusalOutcome(x RefusalOutcome, at core.Encoding) (core.Value, error
 
 // DecodeRefusalOutcome is the alternative of RefusalOutcome that v is: a record by its keys, a text by itself.
 func DecodeRefusalOutcome(v core.Value) (RefusalOutcome, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"versionedTrie"}, Allowed: []string{"cause", "component", "depth", "limit", "versionedTrie"}}, {Required: []string{"merkle"}, Allowed: []string{"limit", "merkle"}}, {Required: []string{"trie"}, Allowed: []string{"limit", "trie"}}, {Required: []string{"poseidonMerkle"}, Allowed: []string{"depth", "poseidonMerkle"}}}, []string{"accepted"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"versionedTrie"}, Allowed: []string{"versionedTrie"}}, {Required: []string{"merkle"}, Allowed: []string{"merkle"}}, {Required: []string{"trie"}, Allowed: []string{"trie"}}, {Required: []string{"poseidonMerkle"}, Allowed: []string{"poseidonMerkle"}}}, []string{"accepted"})
 	if err != nil {
 		return nil, err
 	}
@@ -873,7 +850,7 @@ func EncodeRefusalVectors(x RefusalVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -897,7 +874,7 @@ func DecodeRefusalVectors(v core.Value) (RefusalVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/conformance.md")); err != nil {
 		return RefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return RefusalVectors{}, err
 	}
 	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {
@@ -913,10 +890,7 @@ func DecodeRefusalVectors(v core.Value) (RefusalVectors, error) {
 // TrieRefusal is `trie-refusal` (shared/schemas/refusal-vectors.cddl).
 type TrieRefusal struct {
 	// Trie is the `trie` entry.
-	Trie proofserrors.TrieErrorKind
-
-	// Limit is the `limit` entry.
-	Limit core.Optional[uint64]
+	Trie proofserrors.TrieError
 }
 
 // EncodeTrieRefusal is the canonical value of x, encoded at at.
@@ -925,140 +899,30 @@ func EncodeTrieRefusal(x TrieRefusal, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := proofserrors.EncodeTrieErrorKind(x.Trie, inner)
+	f0, err := proofserrors.EncodeTrieError(x.Trie, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Limit, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("trie", f0), core.Opt("limit", f1))
+	return inner.Record(core.Req("trie", f0))
 }
 
 // DecodeTrieRefusal is the TrieRefusal of v.
 func DecodeTrieRefusal(v core.Value) (TrieRefusal, error) {
-	f, err := core.RecordFields(v, "trie", "limit")
+	f, err := core.RecordFields(v, "trie")
 	if err != nil {
 		return TrieRefusal{}, err
 	}
-	f0, err := core.Required(f, "trie", proofserrors.DecodeTrieErrorKind)
+	f0, err := core.Required(f, "trie", proofserrors.DecodeTrieError)
 	if err != nil {
 		return TrieRefusal{}, err
 	}
-	f1, err := core.OptionalField(f, "limit", core.DecodeUint)
-	if err != nil {
-		return TrieRefusal{}, err
-	}
-	return TrieRefusal{Trie: f0, Limit: f1}, nil
-}
-
-// VtCause is `vt-cause` (shared/schemas/refusal-vectors.cddl): a choice of VtTrieCause and VtKeyCause, each held by value (a pointer to one is no alternative).
-//
-// The refusal a versioned trie's Trie or Key refusal wraps: the trie's kind, or the state key's, each with the fields
-// conformance.md section 3 names normative for that kind: a state key's "segment" exactly for InvalidSegment and
-// SegmentTooLong. (A trie refusal the versioned trie wraps has none: its TooLarge is the versioned trie's own.)
-type VtCause interface {
-	isVtCause()
-}
-
-func (VtTrieCause) isVtCause() {}
-
-func (VtKeyCause) isVtCause() {}
-
-// EncodeVtCause is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
-// a TypeMismatch.
-func EncodeVtCause(x VtCause, at core.Encoding) (core.Value, error) {
-	switch alt := x.(type) {
-	case VtTrieCause:
-		return EncodeVtTrieCause(alt, at)
-	case VtKeyCause:
-		return EncodeVtKeyCause(alt, at)
-	}
-	return core.Value{}, core.NoAlternative("VtCause")
-}
-
-// DecodeVtCause is the alternative of VtCause that v is: a record by its keys, a text by itself.
-func DecodeVtCause(v core.Value) (VtCause, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"trie"}, Allowed: []string{"trie"}}, {Required: []string{"stateKey"}, Allowed: []string{"segment", "stateKey"}}}, []string{})
-	if err != nil {
-		return nil, err
-	}
-	switch i {
-	case 0:
-		rec, err := DecodeVtTrieCause(v)
-		if err != nil {
-			return nil, err
-		}
-		return rec, nil
-	default:
-		rec, err := DecodeVtKeyCause(v)
-		if err != nil {
-			return nil, err
-		}
-		return rec, nil
-	}
-}
-
-// VtKeyCause is `vt-key-cause` (shared/schemas/refusal-vectors.cddl).
-type VtKeyCause struct {
-	// StateKey is the `stateKey` entry.
-	StateKey core.StateKeyErrorKind
-
-	// Segment is the `segment` entry.
-	Segment core.Optional[uint64]
-}
-
-// EncodeVtKeyCause is the canonical value of x, encoded at at.
-func EncodeVtKeyCause(x VtKeyCause, at core.Encoding) (core.Value, error) {
-	inner, err := at.Nested()
-	if err != nil {
-		return core.Value{}, err
-	}
-	f0, err := core.EncodeStateKeyErrorKind(x.StateKey, inner)
-	if err != nil {
-		return core.Value{}, err
-	}
-	f1, err := core.EncodeOptional(x.Segment, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("stateKey", f0), core.Opt("segment", f1))
-}
-
-// DecodeVtKeyCause is the VtKeyCause of v.
-func DecodeVtKeyCause(v core.Value) (VtKeyCause, error) {
-	f, err := core.RecordFields(v, "stateKey", "segment")
-	if err != nil {
-		return VtKeyCause{}, err
-	}
-	f0, err := core.Required(f, "stateKey", core.DecodeStateKeyErrorKind)
-	if err != nil {
-		return VtKeyCause{}, err
-	}
-	f1, err := core.OptionalField(f, "segment", core.DecodeUint)
-	if err != nil {
-		return VtKeyCause{}, err
-	}
-	return VtKeyCause{StateKey: f0, Segment: f1}, nil
+	return TrieRefusal{Trie: f0}, nil
 }
 
 // VtRefusal is `vt-refusal` (shared/schemas/refusal-vectors.cddl).
 type VtRefusal struct {
 	// VersionedTrie is the `versionedTrie` entry.
-	VersionedTrie proofserrors.VersionedTrieErrorKind
-
-	// Cause is the `cause` entry.
-	Cause core.Optional[VtCause]
-
-	// Limit is the `limit` entry.
-	Limit core.Optional[uint64]
-
-	// Depth is the `depth` entry.
-	Depth core.Optional[uint64]
-
-	// Component is the `component` entry.
-	Component core.Optional[proofserrors.VtRootComponent]
+	VersionedTrie proofserrors.VersionedTrieError
 }
 
 // EncodeVtRefusal is the canonical value of x, encoded at at.
@@ -1067,86 +931,22 @@ func EncodeVtRefusal(x VtRefusal, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := proofserrors.EncodeVersionedTrieErrorKind(x.VersionedTrie, inner)
+	f0, err := proofserrors.EncodeVersionedTrieError(x.VersionedTrie, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Cause, inner, EncodeVtCause)
-	if err != nil {
-		return core.Value{}, err
-	}
-	f2, err := core.EncodeOptional(x.Limit, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	f3, err := core.EncodeOptional(x.Depth, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	f4, err := core.EncodeOptional(x.Component, inner, proofserrors.EncodeVtRootComponent)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("versionedTrie", f0), core.Opt("cause", f1), core.Opt("limit", f2), core.Opt("depth", f3), core.Opt("component", f4))
+	return inner.Record(core.Req("versionedTrie", f0))
 }
 
 // DecodeVtRefusal is the VtRefusal of v.
 func DecodeVtRefusal(v core.Value) (VtRefusal, error) {
-	f, err := core.RecordFields(v, "versionedTrie", "cause", "limit", "depth", "component")
+	f, err := core.RecordFields(v, "versionedTrie")
 	if err != nil {
 		return VtRefusal{}, err
 	}
-	f0, err := core.Required(f, "versionedTrie", proofserrors.DecodeVersionedTrieErrorKind)
+	f0, err := core.Required(f, "versionedTrie", proofserrors.DecodeVersionedTrieError)
 	if err != nil {
 		return VtRefusal{}, err
 	}
-	f1, err := core.OptionalField(f, "cause", DecodeVtCause)
-	if err != nil {
-		return VtRefusal{}, err
-	}
-	f2, err := core.OptionalField(f, "limit", core.DecodeUint)
-	if err != nil {
-		return VtRefusal{}, err
-	}
-	f3, err := core.OptionalField(f, "depth", core.DecodeUint)
-	if err != nil {
-		return VtRefusal{}, err
-	}
-	f4, err := core.OptionalField(f, "component", proofserrors.DecodeVtRootComponent)
-	if err != nil {
-		return VtRefusal{}, err
-	}
-	return VtRefusal{VersionedTrie: f0, Cause: f1, Limit: f2, Depth: f3, Component: f4}, nil
-}
-
-// VtTrieCause is `vt-trie-cause` (shared/schemas/refusal-vectors.cddl).
-type VtTrieCause struct {
-	// Trie is the `trie` entry.
-	Trie proofserrors.TrieErrorKind
-}
-
-// EncodeVtTrieCause is the canonical value of x, encoded at at.
-func EncodeVtTrieCause(x VtTrieCause, at core.Encoding) (core.Value, error) {
-	inner, err := at.Nested()
-	if err != nil {
-		return core.Value{}, err
-	}
-	f0, err := proofserrors.EncodeTrieErrorKind(x.Trie, inner)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("trie", f0))
-}
-
-// DecodeVtTrieCause is the VtTrieCause of v.
-func DecodeVtTrieCause(v core.Value) (VtTrieCause, error) {
-	f, err := core.RecordFields(v, "trie")
-	if err != nil {
-		return VtTrieCause{}, err
-	}
-	f0, err := core.Required(f, "trie", proofserrors.DecodeTrieErrorKind)
-	if err != nil {
-		return VtTrieCause{}, err
-	}
-	return VtTrieCause{Trie: f0}, nil
+	return VtRefusal{VersionedTrie: f0}, nil
 }

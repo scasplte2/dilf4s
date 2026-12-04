@@ -10,12 +10,13 @@ use dilf4s_proofs::merkle::{self, ConsistencyProof, InclusionProof, Rfc6962, Tag
 use dilf4s_proofs::poseidon::{self, merkle as pmt};
 use dilf4s_proofs::trie::{self, TrieHashing};
 use dilf4s_proofs::zk::{self, groth16};
+use dilf4s_signing::scheme::{BlsPop, Scheme};
 use dilf4s_signing::vrf::SuiteId;
 use dilf4s_signing::{bls, ecdsa, ecrecover, ed25519, schnorr, sigma};
 use num_bigint::Sign;
 
-use crate::crypto::{CryptoBackend, CryptoFailure, KeyMode, MerkleProfile, TrieEntry};
-use crate::error::{CryptoCause, ValueKind};
+use crate::crypto::{CryptoBackend, CryptoFailure, KeyMode, MerkleLeaf, MerkleProfile, TrieEntry};
+use crate::error::CryptoCause;
 
 type R<T> = Result<T, CryptoFailure>;
 
@@ -85,14 +86,8 @@ impl Failure for pmt::PoseidonMerkleError {
     }
 }
 
-/// An index's bit length as the reference's `BigInt.bitLength` gives it: a negative index's is that of `-n - 1`.
-fn bit_length(n: &BigInt) -> u64 {
-    let m = n.magnitude();
-    if n.sign() == Sign::Minus && m.count_ones() == 1 { m.bits().saturating_sub(1) } else { m.bits() }
-}
-
 fn fail(e: impl Failure) -> CryptoFailure {
-    CryptoFailure::Refused(e.cause())
+    CryptoFailure::of(e.cause())
 }
 
 /// The native backend. It holds what is decoded once: SP1's Groth16 verifying key, and the Merkle and trie hashings.
@@ -159,6 +154,12 @@ impl CryptoBackend for Native {
     }
 
     fn bls_aggregate_verify(&self, keys: &[&[u8]], message: &[u8], signature: &[u8]) -> R<bool> {
+        // conformance.md section 5: every key's width and the signature's, in argument order, before any point is read
+        let (key_width, signature_width) = (<BlsPop as Scheme>::VERIFYING_KEY, <BlsPop as Scheme>::SIGNATURE);
+        keys.iter()
+            .try_for_each(|k| key_width.measure(k.len()))
+            .and_then(|()| signature_width.measure(signature.len()))
+            .map_err(fail)?;
         let vks = keys.iter().map(|k| bls::VerifyingKey::from_bytes(k)).collect::<Result<Vec<_>, _>>().map_err(fail)?;
         let sig = bls::Signature::from_bytes(signature).map_err(fail)?;
         Ok(bls::fast_aggregate_verify(&vks, message, &sig))
@@ -190,11 +191,16 @@ impl CryptoBackend for Native {
         // depth, before any element is read (conformance.md's decoding order)
         pmt::check_depth(siblings.len(), depth).map_err(fail)?;
         // decided on the borrowed index, before any copy, and never rendered: it may be millions of bits; the cause is
-        // the Poseidon tree's Position, by the index's bit length, as the reference's PoseidonMerkleProof.from gives it
+        // the Poseidon tree's Position, by the index's sign and bit length, as the reference's PoseidonMerkleProof.from
+        // gives it
         let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
         if index.sign() == Sign::Minus || index.bits() > depth_bits {
-            return Err(CryptoFailure::Refused(CryptoCause::PoseidonMerkle {
-                error: pmt::PoseidonMerkleError::Position { position_bits: bit_length(index), depth: depth_bits },
+            return Err(CryptoFailure::of(CryptoCause::PoseidonMerkle {
+                error: pmt::PoseidonMerkleError::Position {
+                    negative: index.sign() == Sign::Minus,
+                    position_bits: index.bits(),
+                    depth: depth_bits,
+                },
             }));
         }
         let fr = |b: &[u8]| poseidon::fr_from_be_bytes(b).map_err(fail);
@@ -241,20 +247,18 @@ impl CryptoBackend for Native {
         InclusionProof::<Sha256>::from_value(proof).map(|p| p.size()).map_err(fail)
     }
 
-    fn merkle_inclusion_verify(&self, profile: MerkleProfile, root: &[u8], leaf: &Value, proof: &Value) -> R<bool> {
+    fn merkle_inclusion_verify(&self, root: &[u8], leaf: MerkleLeaf<'_>, proof: &Value) -> R<bool> {
+        use dilf4s_proofs::merkle::MerkleHashing;
         let root = digest(root)?;
         let p = InclusionProof::<Sha256>::from_value(proof).map_err(fail)?;
-        match (profile, leaf) {
-            (MerkleProfile::Tagged, v) => {
-                use dilf4s_proofs::merkle::MerkleHashing;
+        match leaf {
+            MerkleLeaf::Tagged(v) => {
                 merkle_verdict(merkle::verify_inclusion(&self.tagged, &root, &self.tagged.leaf_hash(v), &p))
             }
-            (MerkleProfile::Rfc6962, Value::Bytes(b)) => {
-                use dilf4s_proofs::merkle::MerkleHashing;
+            MerkleLeaf::Rfc6962(b) => {
                 let profile = Rfc6962::<Sha256>::new();
                 merkle_verdict(merkle::verify_inclusion(&profile, &root, &profile.leaf_hash(b), &p))
             }
-            (MerkleProfile::Rfc6962, other) => Err(CryptoFailure::Rfc6962Leaf(ValueKind::of(other))),
         }
     }
 

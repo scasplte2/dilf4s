@@ -1,10 +1,10 @@
 """The package against its sources: the error families against the Rust SDK's, the name sets against the native module,
-the generated modules against the generator, and the bindings' lockfile against the Rust SDK's."""
+and the bindings' lockfile against the Rust SDK's. models-gen generates the error modules, and the Scala job checks
+them against the schemas (`SdkSourcesSuite`)."""
 
 import dataclasses
-import importlib.util
+import keyword
 import re
-import sys
 import tomllib
 from pathlib import Path
 from types import ModuleType
@@ -53,12 +53,18 @@ def test_each_family_is_the_rust_sdks_kind_for_kind_and_field_for_field(schema: 
     assert rust is not None, f"no Rust family {family}"
     kinds = get_args(getattr(module, f"{family}Kind"))
     assert list(kinds) == list(rust), f"{family}: the kinds, in the family's order"
-    union = set(get_args(getattr(module, family)))
+    # a family of one kind is its one class; a family of several, the union of theirs
+    union = set(get_args(getattr(module, family))) or {getattr(module, family)}
+    classes = module.CLASSES
+    assert [c.__dataclass_fields__["kind"].default for c in classes] == list(kinds), f"{family}: CLASSES, by kind"
+    assert set(classes) == union, f"{family}: CLASSES is the family's classes"
     for kind, fields in rust.items():
         cls = getattr(module, kind)
         assert cls in union, f"{family}.{kind} is in the family"
         names = [f.name for f in dataclasses.fields(cls) if f.name != "kind"]
-        assert names == fields, f"{family}.{kind}: the Rust fields, by name and order"
+        # a Python keyword (`from`) is the attribute with a trailing underscore, as the generator escapes it
+        escaped = [f"{n}_" if keyword.iskeyword(n) else n for n in fields]
+        assert names == escaped, f"{family}.{kind}: the Rust fields, by name and order"
         params = getattr(cls, "__dataclass_params__", None)
         assert params is not None
         assert params.frozen, f"{family}.{kind} is frozen"
@@ -72,191 +78,6 @@ def test_the_name_sets_are_the_native_modules() -> None:
     made = [signing.Kes.sum("SHA-256", 1), signing.Kes.product("SHA-256", 1, 1), signing.Kes.cardano(1)]
     constructions = {k.value.construction for k in made if isinstance(k, dilf4s.Ok)}
     assert constructions == set(get_args(_native_types.KesConstruction.__value__))
-
-
-def test_the_generated_modules_are_current() -> None:
-    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
-    assert spec is not None
-    assert spec.loader is not None
-    gen = importlib.util.module_from_spec(spec)
-    sys.modules["gen_errors"] = gen
-    spec.loader.exec_module(gen)
-    for path, text in gen.outputs().items():
-        assert path.read_text(encoding="utf-8") == text, f"{path.name} is stale: run tools/gen_errors.py"
-    written = {p.name for p in (SDK / "python" / "python" / "dilf4s" / "errors").glob("*.py")}
-    assert written == {p.name for p in gen.outputs()}, "no module the generator does not write"
-
-
-def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded_one() -> None:
-    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
-    assert spec is not None
-    assert spec.loader is not None
-    gen = importlib.util.module_from_spec(spec)
-    sys.modules["gen_errors"] = gen
-    spec.loader.exec_module(gen)
-    assert gen.element("[0*16 path-segment]") == "path-segment", "an array's element"
-    assert gen.element("[1*8 value-kind]") == "value-kind", "a least size"
-    assert gen.element("[0*2 uint .le 7]") == "uint .le 7", "an element written with a control"
-    assert gen.element("[0*2 [0*3 uint]]") == "[0*3 uint]", "one layer at a time"
-    assert gen.element("value-kind") is None, "no array"
-    assert gen.element("[0*1 uint]") == "uint", "at most one, written as a repeat"
-    assert gen.element("[1*1 uint]") == "uint", "exactly one, written as a repeat"
-    assert gen.element("[? uint]") == "uint", "at most one"
-    assert gen.element("[uint]") == "uint", "exactly one"
-    assert gen.innermost("[0*2 [0*3 value-kind]]") == "value-kind", "through every layer"
-    schemas = gen.Schemas()
-    assert schemas.python_type("codec-errors", "[0*16 path-segment]", "decode_refusal") == (
-        "tuple[path_segment.PathSegment, ...]",
-        {"path_segment"},
-    ), "a family's array, from another module"
-    assert schemas.python_type("codec-errors", "[1*8 value-kind]", "decode_reason") == (
-        "tuple[ValueKind, ...]",
-        set(),
-    ), "a kind's array, in its home module"
-    assert schemas.python_type("codec-errors", "[0*2 uint .le 7]", "decode_reason") == ("tuple[int, ...]", set())
-    assert schemas.python_type("codec-errors", "[0*2 [0*3 uint]]", "decode_reason") == (
-        "tuple[tuple[int, ...], ...]",
-        set(),
-    )
-    for unbounded, refused_layer in (
-        ("[* value-kind]", "[* value-kind]"),
-        ("[1* value-kind]", "[1* value-kind]"),
-        ("[+ value-kind]", "[+ value-kind]"),
-        ("[0*2 [* uint]]", "[* uint]"),
-        ("[0*2 [+ uint]]", "[+ uint]"),
-        ("[1*\tuint]", "[1*\tuint]"),
-        ("[0*2 [1*\tuint]]", "[1*\tuint]"),
-    ):
-        with pytest.raises(gen.UnboundedErrorArray) as refused:
-            gen.innermost(unbounded)
-        assert refused.value == gen.UnboundedErrorArray(refused_layer), unbounded
-
-
-def test_the_generator_refuses_two_declarations_of_one_name_in_a_module(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
-    assert spec is not None
-    assert spec.loader is not None
-    gen = importlib.util.module_from_spec(spec)
-    sys.modules["gen_errors"] = gen
-    spec.loader.exec_module(gen)
-    (tmp_path / "x-errors.cddl").write_text(
-        'x-error = {\n  "kind": "Misuse", "misuse": misuse //\n  "kind": "Other"\n}\n\n'
-        'x-error-kind = "Misuse" / "Other"\n\nmisuse = "a" / "b"\n',
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
-    monkeypatch.setattr(gen, "FILES", ("x-errors",))
-    with pytest.raises(gen.NameClash) as refused:
-        gen.outputs()
-    assert refused.value == gen.NameClash("x-error", "Misuse"), "a kind's class and a text alias of one name"
-
-
-def test_the_generator_follows_aliases_and_arrays_to_a_choice_of_texts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
-    assert spec is not None
-    assert spec.loader is not None
-    gen = importlib.util.module_from_spec(spec)
-    sys.modules["gen_errors"] = gen
-    spec.loader.exec_module(gen)
-    (tmp_path / "x-errors.cddl").write_text(
-        'x-error = {\n  "kind": "A", "flags": flag-list //\n  "kind": "B"\n}\n\n'
-        'x-error-kind = "A" / "B"\n\nflag-list = [0*2 flag]\n\nflag = "on" / "off"\n',
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
-    monkeypatch.setattr(gen, "FILES", ("x-errors",))
-    module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
-    assert 'Flag: TypeAlias = Literal["on", "off"]' in module, "the choice behind the alias and the array"
-    assert "    flags: tuple[Flag, ...]\n" in module, "the field, a tuple of the choice"
-
-
-def test_the_generator_reads_a_field_over_lines_and_an_enumeration_behind_an_array(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
-    assert spec is not None
-    assert spec.loader is not None
-    gen = importlib.util.module_from_spec(spec)
-    sys.modules["gen_errors"] = gen
-    spec.loader.exec_module(gen)
-    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
-    monkeypatch.setattr(gen, "FILES", ("x-errors",))
-    schema = 'x-error = {\n  "kind": "A", "modes": [\n    0*2 mode\n  ] //\n  "kind": "B"\n}\n\n'
-    tail = 'x-error-kind = "A" / "B"\n\nmode = &(left: 1, right: 2)\n'
-    (tmp_path / "x-errors.cddl").write_text(schema + tail, encoding="utf-8")
-    module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
-    assert 'Mode: TypeAlias = Literal["left", "right"]' in module, "an enumeration by its labels"
-    assert "    modes: tuple[Mode, ...]\n" in module, "a field read over three lines"
-    (tmp_path / "x-errors.cddl").write_text(schema.replace("0*2", "1*") + tail, encoding="utf-8")
-    with pytest.raises(gen.UnboundedErrorArray) as refused:
-        gen.outputs()
-    assert refused.value == gen.UnboundedErrorArray("[ 1* mode ]"), "an unbounded array over lines"
-    (tmp_path / "x-errors.cddl").write_text(schema.replace('"modes": [', '"modes" [') + tail, encoding="utf-8")
-    with pytest.raises(gen.UnreadFamily) as unread:
-        gen.outputs()
-    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a family it cannot read is refused, never dropped"
-    spaced = schema.replace('"kind": ', '"kind" : ').replace('"modes": [', '"modes" [')
-    (tmp_path / "x-errors.cddl").write_text(spaced + tail, encoding="utf-8")
-    with pytest.raises(gen.UnreadFamily) as unread:
-        gen.outputs()
-    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "whatever the space before the kind's colon"
-    last = 'x-error = {\n  "kind": "B" //\n  "kind": "A", "modes": [\n    0*2 mode\n}\n\nx-error-kind = "B" / "A"\n\n'
-    (tmp_path / "x-errors.cddl").write_text(last + "mode = &(left: 1, right: 2)\n", encoding="utf-8")
-    with pytest.raises(gen.UnreadFamily) as unread:
-        gen.outputs()
-    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a last field left unfinished, never dropped"
-    run_on = 'x-error = {\n  "kind": "A", "n":\n  "m": uint //\n  "kind": "B"\n}\n\n'
-    (tmp_path / "x-errors.cddl").write_text(run_on + tail, encoding="utf-8")
-    with pytest.raises(gen.UnreadFamily) as unread:
-        gen.outputs()
-    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a field without its type, never typed as the next"
-    open_text = 'x-error = {\n  "kind": "A", "n": uint, "unterminated\n  //\n  "kind": "B"\n}\n\n'
-    (tmp_path / "x-errors.cddl").write_text(open_text + tail, encoding="utf-8")
-    with pytest.raises(gen.UnreadFamily) as unread:
-        gen.outputs()
-    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a text left open, never cut off"
-    doubled = 'x-error-kind = "A" / "B"\n\nmode = &(left: 1,, right: 2)\n'
-    (tmp_path / "x-errors.cddl").write_text(schema + doubled, encoding="utf-8")
-    with pytest.raises(gen.UnknownRule) as unknown:
-        gen.outputs()
-    assert unknown.value == gen.UnknownRule("x-errors", "&(left: 1,, right: 2)"), "an empty case is no enumeration"
-    after_colon = schema.replace('"modes": [', '"modes": ; the modes, on the next line\n    [')
-    hexed = 'x-error-kind = "A" / "B"\n\nmode = &(left: -1, right: 0x2, up: 0b10, down: -0x3, back: -0b1,)\n'
-    (tmp_path / "x-errors.cddl").write_text(after_colon + hexed, encoding="utf-8")
-    module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
-    assert 'Mode: TypeAlias = Literal["left", "right", "up", "down", "back"]' in module, "the profile's integer syntax"
-    assert "    modes: tuple[Mode, ...]\n" in module, "a type on the line after its colon"
-
-
-def test_the_generator_refuses_what_it_cannot_type_with_typed_refusals(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
-    assert spec is not None
-    assert spec.loader is not None
-    gen = importlib.util.module_from_spec(spec)
-    sys.modules["gen_errors"] = gen
-    spec.loader.exec_module(gen)
-    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
-    monkeypatch.setattr(gen, "FILES", ("x-errors",))
-
-    def refused(field: str, rest: str) -> Exception:
-        family = f'x-error = {{\n  "kind": "A", "n": {field} //\n  "kind": "B"\n}}\n\n'
-        (tmp_path / "x-errors.cddl").write_text(family + rest, encoding="utf-8")
-        with pytest.raises(Exception) as caught:  # noqa: PT011 - each case's exact type and fields are asserted below
-            gen.outputs()
-        return caught.value
-
-    kinds = 'x-error-kind = "A" / "B"\n'
-    assert refused("nothing", kinds) == gen.UnknownRule("x-errors", "nothing"), "a field naming no rule"
-    assert refused("pair", kinds + "pair = uint / bool\n") == gen.UntypedField("x-errors", "pair"), "a choice of types"
-    swapped = 'x-error-kind = "B" / "A"\n'
-    assert refused("uint", swapped) == gen.KindsOutOfOrder("x-errors", "x-error"), "kinds listed out of order"
-    assert refused("uint", "") == gen.KindsOutOfOrder("x-errors", "x-error"), "no kind rule"
 
 
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:

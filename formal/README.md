@@ -17,7 +17,7 @@ lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any m
 | `Jlvm/Value.lean` | The canonical value model (canonical-encoding.md section 1): null, booleans, one exact number kind (`Rat`), text, bytes, arrays, maps in canonical key order. Weight (saturating), depth, elements, truthiness, kinds, and the data model's invariants (`WF`). |
 | `Jlvm/Cbor.lean` | The canonical CBOR encoder (section 2), and the strict decoder with the normative refusal order. The decoder recurses on the depth it still allows, so it needs no fuel. |
 | `Jlvm/Json.lean` | The strict JSON parser (section 3), refusal order included: digit, exponent and scale bounds counted on the text, a repeated member name refused as it is read, unpaired surrogates refused (a member name's when its object closes), depth 256. Then the JLVM's surface values (`0x`-hex strings are bytes). `Lean.Json` is not used: it keeps the last of repeated names, bounds neither depth nor digits, and loses member order. |
-| `Jlvm/Program.lean` | The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the size, nesting and canonical-depth bounds; compilation, with the shapes of `if` and the callbacks. |
+| `Jlvm/Program.lean` | The operations as a closed type (`Op`, the rules of `jlvm-op` in `shared/schemas/jlvm.cddl`, in its order), read from text only at the surface: a name or an alias becomes an `Op` there, and `Op.ofWire_wire` proves each wire name reads back as its own operation. The slice is defined once, by an exhaustive match (`Op.form`), with its own closed types for the strict, logic and callback operations; an error names its site as the schema does (`Site`: an operation, or `var`). The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the size, nesting and canonical-depth bounds; compilation, with the shapes of `if` and the callbacks. |
 | `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), `if`, `and`, `or`, `default`, `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` (exact rationals, with their gas), `cat` (text, numbers rendered as exact decimals, arrays, bytes), `merge`, `map` and `all`. Gas schedule v1 for these. |
 | `Jlvm/Theorems.lean` | The theorems. |
 | `VectorCheck.lean` | The vector run. |
@@ -59,14 +59,15 @@ accepted limit lies below the saturation point. So both theorems hold for every 
 
 `vectorcheck` reads the vector files with the model's own strict JSON parser, then checks two files.
 
-**`canonical_encoding_v1.json`:**
-- every `json` row: parse, then encode to canonical CBOR, or refuse with the row's kind;
+**`canonical_encoding_v2.json`:**
+- every `json` row: parse, then encode to canonical CBOR, or refuse with the kind of the error the row holds whole;
 - every accepted row's encoding, decoded back to the value;
-- every `cborRejections` row, refused with its kind.
+- every `cborRejections` row, refused with its error's kind.
 
-**`jlvm_v1.json`**, every case in scope:
-- the outcome: the result's canonical CBOR, or the error's kind and `op`;
-- the gas used and every warning’s kind, preview text, full UTF-8 length and truncation flag, in order.
+**`jlvm_v2.json`**, every case in scope:
+- the outcome: the result's canonical CBOR, or the error's kind and `op` (its typed reason is not modelled), the
+  row's kind and `op` read into the model's closed types, so an unknown kind or site is a failure;
+- the gas used and every warning’s kind, preview text and full UTF-8 length, in order.
 
 A case is in scope when it has no `built` binding and its program text names only the slice's operations. Every key
 of a single-key object outside a `{"literal": ...}` is checked, aliases included. The test reads the program's text,
@@ -74,5 +75,5 @@ never its expected outcome. A program whose text is not JSON is in scope, since 
 
 Current shared-corpus checks:
 - encoding: 271 of 271 checks pass;
-- `jlvm_v1.json`: 3435 cases, 865 in scope, 2570 excluded by the operation/binding scope filter. Of those, 468 expect a value and 397 an error, 10 of them `OutOfGas`.
-  All 865 pass.
+- `jlvm_v2.json`: 3490 cases, 876 in scope, 2614 excluded by the operation/binding scope filter. Of those, 468 expect a value and 408 an error, 10 of them `OutOfGas`.
+  All 876 pass.

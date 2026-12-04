@@ -1,4 +1,4 @@
-//! `shared/vectors/kes_v1.json` (every period of each construction: key encodings, signatures, loading, evolution
+//! `shared/vectors/kes_v2.json` (every period of each construction: key encodings, signatures, loading, evolution
 //! and verification) and the Cardano Sum6 KES reference data in `docs/test-vectors/kes/cardano`.
 
 #![allow(
@@ -25,12 +25,13 @@ use std::path::PathBuf;
 
 use common::{bytes, load};
 use dilf4s_core::generated::kes_vectors::{
-    KesCheck, KesConstruction, KesOutcome, KesParameters, KesRefusal, KesVector, KesVectors,
+    KesCheck, KesConstruction, KesFailure, KesOutcome, KesParameters, KesRefusal, KesVector, KesVectors,
 };
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::hex;
-use dilf4s_signing::KesError;
+use dilf4s_signing::error::{KesMalformedReason, KesSubject};
 use dilf4s_signing::kes::{CardanoSumKes, KesProduct, KesSum};
+use dilf4s_signing::{KesError, KesErrorKind};
 
 enum Kes {
     Sum(KesSum),
@@ -60,9 +61,9 @@ fn scheme(v: &KesVector) -> Kes {
     scheme_of(v.construction, &v.parameters).unwrap()
 }
 
-/// The schema's outcome of a refusal: its kind, the type the schema's outcomes name.
-const fn kes_outcome(e: &KesError) -> KesOutcome {
-    KesOutcome::KesErrorKind(e.kind())
+/// The schema's outcome of a refusal: the whole error, as the vectors pin it.
+fn kes_outcome(e: &KesError) -> KesOutcome {
+    KesOutcome::KesFailure(KesFailure { error: e.clone() })
 }
 
 #[cfg(feature = "sign")]
@@ -92,7 +93,7 @@ fn refusal_outcome(c: &KesRefusal) -> Option<KesOutcome> {
 
 /// Generating, loading or evolving a key, which needs the `sign` feature.
 #[cfg(feature = "sign")]
-fn keyed(kes: &Kes, check: KesCheck, seed: &[u8], key: &[u8], period: u64) -> Option<KesOutcome> {
+fn keyed(kes: &Kes, check: KesCheck, seed: &[u8], key: &[u8], period: i64) -> Option<KesOutcome> {
     Some(match (kes, check) {
         (Kes::Sum(k), KesCheck::Generate) => outcome(k.generate(seed)),
         (Kes::Sum(k), KesCheck::Load) => outcome(k.load(key, period)),
@@ -107,7 +108,7 @@ fn keyed(kes: &Kes, check: KesCheck, seed: &[u8], key: &[u8], period: u64) -> Op
 }
 
 #[cfg(not(feature = "sign"))]
-const fn keyed(_: &Kes, _: KesCheck, _: &[u8], _: &[u8], _: u64) -> Option<KesOutcome> {
+const fn keyed(_: &Kes, _: KesCheck, _: &[u8], _: &[u8], _: i64) -> Option<KesOutcome> {
     None
 }
 
@@ -115,8 +116,8 @@ const fn keyed(_: &Kes, _: KesCheck, _: &[u8], _: &[u8], _: u64) -> Option<KesOu
 /// evolution with the `sign` feature. Issue #92's parameters are among them: heights that wrap when added as 32-bit
 /// integers.
 #[test]
-fn refusals_by_kind() {
-    let v: KesVectors = load("kes_v1.json");
+fn refusals_whole() {
+    let v: KesVectors = load("kes_v2.json");
     let mut checked = 0;
     let failures: Vec<String> = v
         .refusals
@@ -130,7 +131,8 @@ fn refusals_by_kind() {
         })
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(checked, if cfg!(feature = "sign") { 66 } else { 36 }, "refusal rows");
+    assert_eq!(checked, if cfg!(feature = "sign") { 70 } else { 39 }, "refusal rows");
+    assert_eq!(v.refusals.len(), 70, "refusal rows in the file");
 }
 
 /// The coverage gate (conformance.md section 6) for `KesError`: every outcome of the schema has a row. The outcomes are
@@ -138,13 +140,25 @@ fn refusals_by_kind() {
 /// the schema is a variant here, and needs a row.
 #[test]
 fn every_kes_error_kind_has_a_row() {
-    let v: KesVectors = load("kes_v1.json");
-    for kind in KesOutcome::ALL {
-        assert!(v.refusals.iter().any(|c| c.outcome == kind), "no refusals row has outcome {kind:?}");
+    let v: KesVectors = load("kes_v2.json");
+    let kind = |o: &KesOutcome| match o {
+        KesOutcome::KesFailure(KesFailure { error }) => Some(error.kind()),
+        KesOutcome::Accepted | KesOutcome::Rejected => None,
+    };
+    for k in KesErrorKind::ALL {
+        assert!(v.refusals.iter().any(|c| kind(&c.outcome) == Some(k)), "no refusals row has a {k:?} outcome");
+    }
+    for result in [KesOutcome::Accepted, KesOutcome::Rejected] {
+        assert!(v.refusals.iter().any(|c| c.outcome == result), "no refusals row has outcome {result:?}");
     }
 }
 
-fn verify(kes: &Kes, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
+/// A key's period (or a count of periods) as the API takes a period: the caller's signed integer.
+fn signed(period: u64) -> i64 {
+    i64::try_from(period).unwrap()
+}
+
+fn verify(kes: &Kes, vk: &[u8], period: i64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
     match kes {
         Kes::Sum(k) => k.verify(vk, period, message, signature),
         Kes::Product(k) => k.verify(vk, period, message, signature),
@@ -152,22 +166,22 @@ fn verify(kes: &Kes, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -
     }
 }
 
-fn total(kes: &Kes) -> u64 {
-    match kes {
+fn total(kes: &Kes) -> i64 {
+    signed(match kes {
         Kes::Sum(k) => k.total_periods(),
         Kes::Product(k) => k.total_periods(),
         Kes::Cardano(k) => k.total_periods(),
-    }
+    })
 }
 
 #[test]
 fn every_period_verifies_and_nowhere_else() {
-    let v: KesVectors = load("kes_v1.json");
+    let v: KesVectors = load("kes_v2.json");
     let mut count = 0;
     for vector in &v.vectors {
         let kes = scheme(vector);
         let (vk, message) = (bytes(&vector.verifying_key), bytes(&vector.message));
-        assert_eq!(vector.periods.len() as u64, total(&kes));
+        assert_eq!(signed(vector.periods.len() as u64), total(&kes));
         for p in &vector.periods {
             let sig = bytes(&p.signature);
             assert_eq!(
@@ -195,7 +209,7 @@ fn every_period_verifies_and_nowhere_else() {
 #[cfg(feature = "sign")]
 #[test]
 fn keys_signatures_loading_and_evolution_byte_for_byte() {
-    let v: KesVectors = load("kes_v1.json");
+    let v: KesVectors = load("kes_v2.json");
     for vector in &v.vectors {
         let (seed, message) = (bytes(&vector.seed), bytes(&vector.message));
         let last = vector.periods.last().unwrap().period;
@@ -204,7 +218,7 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                 let mut key = k.generate(&seed).unwrap();
                 assert_eq!(hex::encode(&k.verifying_key(&key)), vector.verifying_key);
                 for p in &vector.periods {
-                    assert_eq!(key.period(), p.period);
+                    assert_eq!(signed(key.period()), p.period);
                     assert_eq!(hex::encode(&k.key_bytes(&key)), p.key, "sum key at {}", p.period);
                     assert_eq!(hex::encode(&k.sign(&key, &message).unwrap()), p.signature, "sum sig at {}", p.period);
                     let loaded = k.load(&bytes(&p.key), p.period).unwrap();
@@ -215,13 +229,13 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                         key = k.evolve(&key).unwrap();
                     }
                 }
-                assert_eq!(k.evolve(&key).unwrap_err(), KesError::Exhausted { period: last });
+                assert_eq!(k.evolve(&key).unwrap_err(), KesError::Exhausted { period: u64::try_from(last).unwrap() });
             }
             Kes::Product(k) => {
                 let mut key = k.generate(&seed).unwrap();
                 assert_eq!(hex::encode(&k.verifying_key(&key)), vector.verifying_key);
                 for p in &vector.periods {
-                    assert_eq!(key.period(), p.period);
+                    assert_eq!(signed(key.period()), p.period);
                     assert_eq!(hex::encode(&k.key_bytes(&key)), p.key, "product key at {}", p.period);
                     assert_eq!(
                         hex::encode(&k.sign(&key, &message).unwrap()),
@@ -236,13 +250,13 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                         key = k.evolve(&key).unwrap();
                     }
                 }
-                assert_eq!(k.evolve(&key).unwrap_err(), KesError::Exhausted { period: last });
+                assert_eq!(k.evolve(&key).unwrap_err(), KesError::Exhausted { period: u64::try_from(last).unwrap() });
             }
             Kes::Cardano(k) => {
                 let mut key = k.generate(&seed).unwrap();
                 assert_eq!(hex::encode(&k.verifying_key(&key)), vector.verifying_key);
                 for p in &vector.periods {
-                    assert_eq!(key.period(), p.period);
+                    assert_eq!(signed(key.period()), p.period);
                     assert_eq!(hex::encode(&key.to_bytes()), p.key, "cardano key at {}", p.period);
                     assert_eq!(hex::encode(&k.sign(&key, &message)), p.signature, "cardano sig at {}", p.period);
                     let loaded = k.load(&bytes(&p.key), p.period).unwrap();
@@ -252,7 +266,7 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                         key = k.evolve(&key).unwrap();
                     }
                 }
-                assert_eq!(k.evolve(&key).unwrap_err(), KesError::Exhausted { period: last });
+                assert_eq!(k.evolve(&key).unwrap_err(), KesError::Exhausted { period: u64::try_from(last).unwrap() });
             }
         }
     }
@@ -333,8 +347,11 @@ fn cardano_sum6_observations() {
         .iter()
         .filter_map(|o| {
             let (root, period, msg, sig) = mutate(&originals[&o[0]], &o[1]);
-            let verdict =
-                if CardanoSumKes::SUM6.verify(&root, period, &msg, &sig) == Ok(true) { "VERIFIED" } else { "REJECTED" };
+            let verdict = if CardanoSumKes::SUM6.verify(&root, signed(period), &msg, &sig) == Ok(true) {
+                "VERIFIED"
+            } else {
+                "REJECTED"
+            };
             (verdict != o[2]).then(|| format!("{} {}: expected {}, got {verdict}", o[0], o[1], o[2]))
         })
         .collect();
@@ -366,7 +383,22 @@ fn cardano_keys_load_at_their_period_and_layouts_match() {
     assert!(sum6.load(&k0.to_bytes(), 1).is_err(), "period-0 key as period 1");
     assert!(sum6.load(&sum6.evolve(&k31).unwrap().to_bytes(), 31).is_err(), "period-32 key as period 31");
     assert!(matches!(sum6.load(&bad_r1, 31).and_then(|k| sum6.evolve(&k)), Err(KesError::InconsistentKey { .. })));
-    assert_eq!(sum6.load(&k0.to_bytes(), 64).unwrap_err(), KesError::PeriodOutOfRange { period: 64, total: 64 });
+    assert_eq!(
+        sum6.load(&k0.to_bytes(), 64).unwrap_err(),
+        KesError::PeriodOutOfRange { period: 64, first: 0, total: 64 }
+    );
+    // a negative period is the caller's integer as given, as the reference's Long is
+    assert_eq!(
+        sum6.load(&k0.to_bytes(), -1).unwrap_err(),
+        KesError::PeriodOutOfRange { period: -1, first: 0, total: 64 }
+    );
+    assert_eq!(
+        sum6.verify(&[0; 32], i64::MIN, &[], &[0; 448]),
+        Err(KesError::PeriodOutOfRange { period: i64::MIN, first: 0, total: 64 })
+    );
+    // evolving forward, the first period allowed is the key's own
+    assert_eq!(sum6.evolve_to(&k40, 39).unwrap_err(), KesError::PeriodOutOfRange { period: 39, first: 40, total: 64 });
+    assert_eq!(sum6.evolve_to(&k40, 64).unwrap_err(), KesError::PeriodOutOfRange { period: 64, first: 40, total: 64 });
     assert!(sum6.generate(&[0; 31]).is_err());
     assert!(CardanoSumKes::new(8).is_err());
 }
@@ -384,7 +416,20 @@ fn a_zero_seed_leaf_loads_because_active_leaves_are_checked_against_their_key() 
 
 #[test]
 fn parameters_are_checked() {
-    assert!(KesSum::new(HashAlgorithm::Blake2b256, 31).is_err());
-    assert!(KesProduct::new(HashAlgorithm::Sha256, 20, 11).is_err());
+    let malformed = |reason| Err(KesError::Malformed { reason });
+    assert_eq!(
+        KesSum::new(HashAlgorithm::Blake2b256, 31).map(|_| ()),
+        malformed(KesMalformedReason::Height { actual: 31, max: 30 })
+    );
+    assert_eq!(
+        KesProduct::new(HashAlgorithm::Sha256, 20, 11).map(|_| ()),
+        malformed(KesMalformedReason::Heights { super_height: 20, sub_height: 11, max: 30 })
+    );
+    assert_eq!(CardanoSumKes::new(8).map(|_| ()), malformed(KesMalformedReason::Depth { actual: 8, max: 7 }));
     assert!(KesSum::new(HashAlgorithm::Sha3_512, 30).is_ok());
+    let sum = KesSum::new(HashAlgorithm::Blake2b256, 1).unwrap();
+    assert_eq!(
+        sum.verify(&[0; 31], 0, b"", &[]).map(|_| ()),
+        malformed(KesMalformedReason::Width { subject: KesSubject::VerifyingKey, expected: 32, actual: 31 })
+    );
 }

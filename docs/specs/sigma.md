@@ -3,7 +3,7 @@
 Status: normative. Conformance vectors:
 - `shared/vectors/sigma_v1.json`: proofs made by Ergo's prover.
 - `shared/vectors/sigma_dilf4s_v1.json`: proofs made by ours, each accepted by Ergo's verifier.
-- `shared/vectors/sigma_refusals_v1.json`: malformed calls, each with its refusal kind (§6), and our outcome on every case
+- `shared/vectors/sigma_refusals_v2.json`: malformed calls, each with its refusal kind (§6), and our outcome on every case
   of the two files above.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
@@ -27,7 +27,10 @@ own and has had no external audit; the construction has been in production on Er
 
 **Decoding is canonical.** A group element decodes only from its own encoding: 33 bytes, prefix `02` or `03` with `x`
 a valid coordinate below the field modulus, or the 33-zero identity. Programs compare points as bytes (ZeroJoin
-compares `c1` and `c2`), so a second encoding of one point is never accepted.
+compares `c1` and `c2`), so a second encoding of one point is never accepted. The checks run in this order, each with
+its reason (`group-decode-reason`): the width (`Width`); then, unless the bytes are the identity's, the prefix
+(`InvalidPrefix`), `x` below the field modulus (`CoordinateRange`, checked before `x` is decompressed), and `x` a
+point's coordinate (`NotOnCurve`).
 
 **A challenge has two readings of the same 24 bytes.**
 - **As a scalar** at the leaves: big-endian unsigned. It is below 2^192, so below `q`.

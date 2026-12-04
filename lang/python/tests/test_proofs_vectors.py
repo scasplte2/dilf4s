@@ -1,14 +1,30 @@
-"""`merkle_v1.json`, `trie_v1.json`, `poseidon_v1.json`, `zk_v1.json` and `zk_jlvm_v1.json` through the Python API."""
+"""`merkle_v2.json`, `trie_v2.json`, `poseidon_v1.json`, `zk_v2.json` and `zk_jlvm_v2.json` through the Python API."""
 
-from typing import Final, get_args
+from enum import Enum
+from typing import Final, Literal, assert_never, get_args
 
 from dilf4s import Err, Ok, Result, Value
-from dilf4s.core import Data, TypeMismatch, cbor_decode, cbor_encode, tagged_hash, value_commitment
+from dilf4s.core import Data, Preview, TypeMismatch, cbor_decode, cbor_encode, tagged_hash, value_commitment
+from dilf4s.errors import (
+    decode_reason,
+    decode_refusal,
+    groth16_malformed_reason,
+    integer_bound,
+    path_segment,
+    trie_key_reason,
+)
 from dilf4s.errors import groth16 as groth16_errors
+from dilf4s.errors import hash as hash_errors
 from dilf4s.errors import merkle as merkle_errors
+from dilf4s.errors import merkle_digest_subject as merkle_subject
+from dilf4s.errors import merkle_encoding_reason as merkle_encoding
+from dilf4s.errors import merkle_proof_reason as merkle_proof
 from dilf4s.errors import poseidon as poseidon_errors
+from dilf4s.errors import poseidon_encoding_reason as pmt_encoding
 from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import trie as trie_errors
+from dilf4s.errors import trie_digest_subject as trie_subject
+from dilf4s.errors import trie_encoding_reason as trie_encoding
 from dilf4s.errors import zk as zk_errors
 from dilf4s.jlvm import Outcome, evaluate, parse, parse_value
 from dilf4s.proofs import (
@@ -51,15 +67,58 @@ from dilf4s.proofs import (
     trie_verify,
     trie_verify_proof,
 )
-from tests.support import Json, err, failures, kind_of, load, ok, untyped
+from tests.support import (
+    Json,
+    Mismatch,
+    argument,
+    differs,
+    err,
+    failures,
+    load,
+    mismatch,
+    ok,
+    refusal,
+    untyped,
+    wire,
+)
 
-MERKLE: Final = load("merkle_v1.json")
+MERKLE: Final = load("merkle_v2.json")
 TAGGED: Final = ok(MerkleHashing.tagged("SHA-256"), "tagged")
 RFC: Final = ok(MerkleHashing.rfc6962(), "rfc6962")
 
 
 def value_of(hex_cbor: str) -> Value:
     return ok(cbor_decode(bytes.fromhex(hex_cbor)), hex_cbor[:40])
+
+
+def preview(text: str) -> Preview:
+    """Short ASCII caller text, as a refusal holds it."""
+    return Preview(head=text, length=len(text), truncated=False)
+
+
+def width(actual: int) -> hash_errors.InvalidLength:
+    """A SHA-256 digest of `actual` bytes, where 32 are expected: the hash family's refusal."""
+    return hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=actual)
+
+
+def merkle_digest(subject: merkle_subject.MerkleDigestSubject, actual: int) -> merkle_errors.Encoding:
+    """A Merkle digest of `actual` bytes, named by its subject."""
+    return merkle_errors.Encoding(reason=merkle_encoding.InvalidDigest(subject=subject, error=width(actual)))
+
+
+def key(name: str) -> path_segment.Key:
+    """A decode path's step into a map, by its key."""
+    return path_segment.Key(key=preview(name))
+
+
+def index(i: int) -> path_segment.Index:
+    """A decode path's step into an array, by its index."""
+    return path_segment.Index(index=i)
+
+
+def decode(reason: decode_reason.DecodeReason, *path: path_segment.PathSegment) -> decode_refusal.Decode:
+    """A decoder's refusal at `path` from the root (every step: none is past the first 16)."""
+    return decode_refusal.Decode(reason=reason, path=path, depth=len(path))
 
 
 # ------------------------------------------------------------------------------------------------ Merkle
@@ -108,34 +167,36 @@ def test_merkle_trees_under_both_profiles() -> None:
 def test_merkle_digest_lists_keep_exact_refusals_after_an_invalid_width() -> None:
     valid = bytes(32)
     bad = b"x"
-    for path in ([bad], [valid, bad], [valid, bad, *([valid] * 64)], [bad, b"yy"]):
-        expected = Err(merkle_errors.Encoding(reason="a digest is 32 bytes, got 1"))
-        assert merkle_root(TAGGED, path) == expected
-        assert InclusionProof.of(TAGGED, 0, 1, path) == expected
-        assert ConsistencyProof.of(TAGGED, 0, 1, path) == expected
-    # Boundary type errors still take precedence, including after an invalid-width digest.
-    for result in (
-        merkle_root(TAGGED, untyped([bad, object()])),
-        InclusionProof.of(TAGGED, 0, 1, untyped([bad, object()])),
-        ConsistencyProof.of(TAGGED, 0, 1, untyped([bad, object()])),
+    for path, index in (([bad], 0), ([valid, bad], 1), ([valid, bad, *([valid] * 64)], 1), ([bad, b"yy"], 0)):
+        leaf = Err(merkle_digest(merkle_subject.LeafHashes(index=index), 1))
+        element = Err(merkle_digest(merkle_subject.Path(index=index), 1))
+        assert merkle_root(TAGGED, path) == leaf, "a leaf hash, by its index"
+        assert InclusionProof.of(TAGGED, 0, 1, path) == element, "a path element, by its index"
+        assert ConsistencyProof.of(TAGGED, 0, 1, path) == element
+    # Boundary type errors still take precedence, including after an invalid-width digest: the path's element 1 (the
+    # path is merkle_root's argument 1 and the constructors' 3)
+    for result, position in (
+        (merkle_root(TAGGED, untyped([bad, object()])), 1),
+        (InclusionProof.of(TAGGED, 0, 1, untyped([bad, object()])), 3),
+        (ConsistencyProof.of(TAGGED, 0, 1, untyped([bad, object()])), 3),
     ):
-        assert result == Err(TypeMismatch(reason="expected bytes, a bytearray or a memoryview"))
+        assert result == mismatch(argument("bytes", position, 1))
 
     for tail in (bytearray(valid), memoryview(valid)):
         path = untyped([bad, tail])
-        expected = Err(merkle_errors.Encoding(reason="a digest is 32 bytes, got 1"))
-        assert merkle_root(TAGGED, path) == expected
-        assert InclusionProof.of(TAGGED, 0, 1, path) == expected
-        assert ConsistencyProof.of(TAGGED, 0, 1, path) == expected
+        element = Err(merkle_digest(merkle_subject.Path(index=0), 1))
+        assert merkle_root(TAGGED, path) == Err(merkle_digest(merkle_subject.LeafHashes(index=0), 1))
+        assert InclusionProof.of(TAGGED, 0, 1, path) == element
+        assert ConsistencyProof.of(TAGGED, 0, 1, path) == element
     released = memoryview(valid)
     released.release()
     path = untyped([bad, released])
-    for result in (
-        merkle_root(TAGGED, path),
-        InclusionProof.of(TAGGED, 0, 1, path),
-        ConsistencyProof.of(TAGGED, 0, 1, path),
+    for result, position in (
+        (merkle_root(TAGGED, path), 1),
+        (InclusionProof.of(TAGGED, 0, 1, path), 3),
+        (ConsistencyProof.of(TAGGED, 0, 1, path), 3),
     ):
-        assert result == Err(TypeMismatch(reason="expected bytes, a bytearray or a memoryview that is not released"))
+        assert result == mismatch(argument("bytes", position, 1)), "a released memoryview is no bytes"
 
 
 def test_value_commitments_hash_as_the_leaf_of_a_value() -> None:
@@ -155,31 +216,144 @@ def test_merkle_verify_through_a_value_leaf() -> None:
     as_bytes = ok(Value.bytes(b"\x61\x61"), "bytes")
     assert merkle_verify(TAGGED, root, 5, as_bytes, proof) == Ok(False), "bytes with the text's CBOR do not"
     assert merkle_verify(TAGGED, root, 6, text, proof) == Ok(False), "a head of another size"
-    head = ok(Value.of({"root": root, "size": 5}), "head")
-    assert merkle_head(TAGGED, head) == Ok((root, 5)), "a head from its JLVM form"
-    assert isinstance(err(merkle_verify(TAGGED, root[:31], 5, text, proof), "short root"), merkle_errors.Encoding)
+    assert merkle_verify(TAGGED, root[:31], 5, text, proof) == Err(merkle_digest(merkle_subject.Root(), 31))
+    wide = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head="head", negative=False, bits=64))
+    assert merkle_verify(TAGGED, root, 2**63, text, proof) == Err(wide), "a head size past 2**63 - 1"
+    heads: tuple[tuple[int, int, merkle_encoding.MerkleHead], ...] = ((2**63, 5, "oldHead"), (5, 2**64 - 1, "newHead"))
+    for old, new, head in heads:
+        refused = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head=head, negative=False, bits=64))
+        assert merkle_consistency_verify(TAGGED, root, old, root, new, proof) == Err(refused), head
+    # a size no u64 holds is the family's refusal too, by its sign and its magnitude's bit length, after the root
+    for size, negative, bits in ((-1, True, 1), (2**64, False, 65), (-(2**70), True, 71)):
+        refused = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head="head", negative=negative, bits=bits))
+        assert merkle_verify(TAGGED, root, size, text, proof) == Err(refused), size
+        assert merkle_verify(TAGGED, root[:31], size, text, proof) == Err(merkle_digest(merkle_subject.Root(), 31))
+        old_head = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head="oldHead", negative=negative, bits=bits))
+        assert merkle_consistency_verify(TAGGED, root, size, root, size, proof) == Err(old_head), f"{size}: old head"
+        new_head = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head="newHead", negative=negative, bits=bits))
+        assert merkle_consistency_verify(TAGGED, root, 5, root, size, proof) == Err(new_head), f"{size}: new head"
+    assert merkle_verify(TAGGED, root, untyped("5"), text, proof) == mismatch(argument("integer", 2)), (
+        "the size: an int"
+    )
+
+
+def test_merkle_head_reads_a_heads_jlvm_form_by_its_shape_root_and_size() -> None:
+    """A head's JLVM form, refused in order: its shape, its root's width (named as the head's root), then its size."""
+    root = bytes(range(32))
+    assert merkle_head(TAGGED, ok(Value.of({"root": root, "size": 5}), "head")) == Ok((root, 5))
+    subjects: dict[merkle_encoding.MerkleHead, merkle_subject.MerkleDigestSubject] = {
+        "head": merkle_subject.Root(),
+        "oldHead": merkle_subject.OldRoot(),
+        "newHead": merkle_subject.NewRoot(),
+    }
+    heads: tuple[merkle_encoding.MerkleHead, ...] = ("head", "oldHead", "newHead")
+    for head in heads:
+        shape = Err(merkle_errors.Encoding(reason=merkle_encoding.HeadShape(head=head)))
+        forms: list[Data] = [
+            1,
+            {"root": root},
+            {"root": root[:31], "size": -1, "x": 1},
+            {"root": "r", "size": 5},
+            {"root": root, "size": "5"},
+        ]
+        for form in forms:
+            assert merkle_head(TAGGED, ok(Value.of(form), "form"), head) == shape, (head, form)
+        short = ok(Value.of({"root": root[:31], "size": -1}), "short")
+        assert merkle_head(TAGGED, short, head) == Err(merkle_digest(subjects[head], 31)), f"{head}: the root first"
+        for size, negative, bits in ((-1, True, 1), (2**63, False, 64), (2**64, False, 65)):
+            refused = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head=head, negative=negative, bits=bits))
+            assert merkle_head(TAGGED, ok(Value.of({"root": root, "size": size}), "size"), head) == Err(refused), size
+        top = ok(Value.of({"root": root, "size": 2**63 - 1}), "top")
+        assert merkle_head(TAGGED, top, head) == Ok((root, 2**63 - 1)), head
+    other = merkle_head(TAGGED, ok(Value.of({"root": root, "size": 5}), "head"), untyped("tail"))
+    assert other == mismatch(argument("merkleHead", 2)), "no head's name"
+    assert merkle_head(TAGGED, ok(Value.of({"root": root, "size": 5}), "head"), untyped(1)) == mismatch(
+        argument("merkleHead", 2)
+    ), "no str"
+
+
+MERKLE_MALFORMED: Final = (
+    "index-equals-size",
+    "index-above-size",
+    "empty-tree",
+    "short-digest",
+    "negative-index",
+    "index-2-63",
+    "index-minus-2-64",
+    "missing-size",
+    "old-above-new",
+    "old-above-empty",
+    "long-digest",
+    "negative-old",
+    "extra-field",
+)
+"""The `malformed` rows of `merkle_v2.json`, by name, in order."""
+
+
+class MerkleProofKind(Enum):
+    """The proof a `malformed` row of `merkle_v2.json` decodes, read from its label once: an unknown label fails."""
+
+    INCLUSION = "inclusion"
+    CONSISTENCY = "consistency"
 
 
 def test_merkle_malformed_rows() -> None:
-    assert len(MERKLE["malformed"]) == 12
-    for c in MERKLE["malformed"]:
+    """Every row is refused exactly as the row records it whole, the reference's refusal (`MerkleVectors.scala`)."""
+    assert tuple(c["name"] for c in MERKLE["malformed"]) == MERKLE_MALFORMED, "the malformed rows, and no other"
+
+    def check(c: Json) -> Mismatch | None:
         form = value_of(c["cbor"])
-        got = InclusionProof.decode(TAGGED, form) if c["kind"] == "inclusion" else ConsistencyProof.decode(TAGGED, form)
-        assert kind_of(err(got, c["name"])) == c["error"], c["name"]
+        kind = MerkleProofKind(c["kind"])
+        got: Ok[object] | Err[object]
+        match kind:
+            case MerkleProofKind.INCLUSION:
+                got = InclusionProof.decode(TAGGED, form)
+            case MerkleProofKind.CONSISTENCY:
+                got = ConsistencyProof.decode(TAGGED, form)
+            case _:
+                assert_never(kind)
+        return differs(c["name"], "refusal", Err(wire(merkle_errors.MerkleError, c["error"])), got)
+
+    assert failures(MERKLE["malformed"], check) == 13
 
 
 def test_merkle_constructors_take_sizes_up_to_2_63_minus_1() -> None:
     top = 2**63 - 1
     assert isinstance(InclusionProof.of(TAGGED, top - 1, top, []), Ok)
-    assert kind_of(err(InclusionProof.of(TAGGED, top, 2**63, []), "past")) == "IndexOutOfRange"
+    assert InclusionProof.of(TAGGED, top, 2**63, []) == Err(merkle_errors.IndexOutOfRange(index=top, size=2**63))
     assert isinstance(ConsistencyProof.of(TAGGED, top, top, []), Ok)
-    assert kind_of(err(ConsistencyProof.of(TAGGED, 0, 2**63, []), "past")) == "InvalidSizes"
-    assert kind_of(err(InclusionProof.of(TAGGED, 2**64, 1, []), "past u64")) == "TypeMismatch"
+    assert ConsistencyProof.of(TAGGED, 0, 2**63, []) == Err(merkle_errors.InvalidSizes(old_size=0, new_size=2**63))
+    assert InclusionProof.of(TAGGED, 2**64, 1, []) == mismatch(argument("uint64", 1)), "past u64"
+
+
+def test_merkle_paths_break_rfc_9162_by_their_reasons() -> None:
+    """A well-formed path of the wrong length, and the empty-tree rules, each by its reason."""
+    tree = next(t for t in MERKLE["trees"] if t["size"] == 7)
+    root, leaf = bytes.fromhex(tree["root"]), bytes.fromhex(MERKLE["leafHashes"][3])
+    good = ok(InclusionProof.decode(TAGGED, value_of(tree["inclusion"][3])), "inclusion")
+    short = ok(InclusionProof.of(TAGGED, 3, 7, list(good.path[1:])), "short")
+    long = ok(InclusionProof.of(TAGGED, 3, 7, [*good.path, leaf]), "long")
+    invalid = merkle_errors.InvalidProof
+    assert merkle_check_inclusion(TAGGED, root, leaf, short) == Err(
+        invalid(reason=merkle_proof.PathTooShort(proof="inclusion"))
+    )
+    assert merkle_check_inclusion(TAGGED, root, leaf, long) == Err(
+        invalid(reason=merkle_proof.PathTooLong(proof="inclusion"))
+    )
+    zero = ok(ConsistencyProof.of(TAGGED, 0, 7, []), "from zero")
+    assert merkle_check_consistency(TAGGED, root, root, zero) == Err(invalid(reason=merkle_proof.EmptyOldTree()))
+    equal = ok(ConsistencyProof.of(TAGGED, 7, 7, [root]), "equal sizes")
+    assert merkle_check_consistency(TAGGED, root, root, equal) == Err(invalid(reason=merkle_proof.EqualSizes()))
+    old = bytes.fromhex(next(t for t in MERKLE["trees"] if t["size"] == 3)["root"])
+    empty = ok(ConsistencyProof.of(TAGGED, 3, 7, []), "no path")
+    assert merkle_check_consistency(TAGGED, old, root, empty) == Err(invalid(reason=merkle_proof.EmptyPath()))
 
 
 # ------------------------------------------------------------------------------------------------ tries
 
-TRIE: Final = load("trie_v1.json")
+TRIE: Final = load("trie_v2.json")
+# the fixtures whose proofs hold a stub that a range row reaches
+STUBBED_FIXTURES: Final = ["fixed-2-range", "variable-3-range"]
 T: Final = ok(TrieHashing.of("SHA-256"), "trie hashing")
 
 
@@ -247,7 +421,7 @@ def test_trie_fixtures() -> None:
                 T, mode, root, bytes.fromhex(row["from"]), until, [(first, ok(Value.int(0), "0"))], proof
             )
             if row["result"] == "notCovered":
-                assert kind_of(err(verdict, "not covered")) == "NotCovered"
+                assert verdict == Err(trie_errors.NotCovered(query="range"))
             else:
                 assert verdict == Ok(False), "a covered range with a wrong claim"
         for row in f["proof"]["ranges"]:
@@ -255,7 +429,25 @@ def test_trie_fixtures() -> None:
             assert not isinstance(ok(checked.range(bytes.fromhex(row["from"]), until), "range"), NotCovered)
         other = bytes([root[0] ^ 1]) + root[1:]
         assert trie_verify_proof(T, mode, other, proof) == Ok(None), "another root is no proof of it"
-        assert kind_of(err(trie_check(T, mode, other, proof), "mismatch")) == "RootMismatch"
+        assert trie_check(T, mode, other, proof) == Err(
+            trie_errors.RootMismatch(expected=other.hex(), computed=f["root"])
+        )
+
+
+def test_a_prefix_that_reaches_a_stub_is_not_covered() -> None:
+    """No prefix row reaches a stub, so this pins `NotCovered(prefix)` as Scala's, Rust's and TypeScript's tests do: the
+    empty prefix spans every key, so it reaches the stub each not-covered range row reaches."""
+    stubbed = [f for f in TRIE["fixtures"] if any(r["result"] == "notCovered" for r in f["proof"]["rangeListings"])]
+    assert [f["name"] for f in stubbed] == STUBBED_FIXTURES
+    for f in stubbed:
+        mode, root = mode_of(f["mode"]), bytes.fromhex(f["root"])
+        proof = value_of(f["proof"]["cbor"])
+        checked = ok(trie_check(T, mode, root, proof), f["name"])
+        assert isinstance(checked, VerifiedTrieProof)
+        assert ok(checked.prefix(b""), "prefix") == NotCovered(), f["name"]
+        claim = [(bytes.fromhex(e["key"]), ok(Value.int(0), "0")) for e in f["entries"][:1]]
+        verdict = trie_prefix_verify(T, mode, root, b"", claim, proof)
+        assert verdict == Err(trie_errors.NotCovered(query="prefix")), f["name"]
 
 
 def listed_range(row: Json) -> NotCovered | tuple[tuple[bytes, bytes], ...]:
@@ -308,12 +500,40 @@ def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
     assert queries == {"lookups": 24, "prefixListings": 2, "rangeListings": 15}
 
 
-def test_trie_malformed_rows() -> None:
-    def check(c: Json) -> str | None:
-        got = trie_verify_proof(T, mode_of(c["mode"]), bytes.fromhex(c["root"]), value_of(c["cbor"]))
-        return None if isinstance(got, Err) and kind_of(got.error) == c["error"] else f"{c['name']}: {got}"
+TRIE_MALFORMED: Final = (
+    "branch-one-child-no-value",
+    "branch-one-child-no-value-fixed",
+    "branch-no-children",
+    "branch-children-minus-1",
+    "branch-children-4",
+    "branch-children-minus-4",
+    "non-zero-padding",
+    "segment-length-mismatch",
+    "short-digest",
+    "trailing-record",
+    "unfinished-branch",
+    "fixed-leaf-too-short",
+    "fixed-leaf-too-long",
+    "fixed-branch-value",
+    "fixed-branch-too-deep",
+    "variable-leaf-unaligned",
+    "variable-leaf-too-long",
+    "variable-branch-value-unaligned",
+)
+"""The `malformed` rows of `trie_v2.json`, by name, in order."""
 
-    assert failures(TRIE["malformed"], check) == 15
+
+def test_trie_malformed_rows() -> None:
+    """Every row is refused exactly as the row records it whole, the reference's refusal (`TrieVectors.scala`):
+    decoding refuses the mode-free rules as Encoding, verification against the root the records hash to the mode's
+    rules as InvalidProof."""
+    assert tuple(c["name"] for c in TRIE["malformed"]) == TRIE_MALFORMED, "the malformed rows, and no other"
+
+    def check(c: Json) -> Mismatch | None:
+        got = trie_verify_proof(T, mode_of(c["mode"]), bytes.fromhex(c["root"]), value_of(c["cbor"]))
+        return differs(c["name"], "refusal", Err(wire(trie_errors.TrieError, c["error"])), got)
+
+    assert failures(TRIE["malformed"], check) == 18
 
 
 # ------------------------------------------------------------------------------------------------ Poseidon
@@ -331,9 +551,27 @@ def test_poseidon_hash_vectors() -> None:
     assert err(poseidon_hash([]), "none") == poseidon_errors.InputCount(count=0, max=4)
     assert err(poseidon_hash([1] * 5), "five") == poseidon_errors.InputCount(count=5, max=4)
     assert poseidon_compress(1, 2) == poseidon_hash([1, 2])
-    assert kind_of(err(poseidon_hash([FR_MODULUS]), "r")) == "NonCanonical"
-    assert kind_of(err(poseidon_hash([-1]), "negative")) == "NonCanonical"
-    assert kind_of(err(poseidon_hash([2**100_000]), "huge")) == "NonCanonical"
+    assert err(poseidon_hash([FR_MODULUS]), "r") == poseidon_errors.NonCanonical(negative=False, bits=254)
+    assert err(poseidon_hash([2**100_000]), "huge") == poseidon_errors.NonCanonical(negative=False, bits=100_001)
+
+
+def test_a_refused_field_element_is_named_by_its_sign_and_magnitudes_bit_length() -> None:
+    """-1, 0, 1, 2**k and -2**k by conformance.md section 8's rule: -1 has 1 bit and -2**k has k + 1 (Java's
+    `bitLength` would give 0 and k)."""
+    refused = {
+        -1: (True, 1),
+        -2: (True, 2),
+        -255: (True, 8),
+        -256: (True, 9),
+        -(2**300): (True, 301),
+        2**254: (False, 255),
+        2**300: (False, 301),
+        FR_MODULUS: (False, 254),
+    }
+    for n, (negative, bits) in refused.items():
+        assert err(poseidon_hash([n]), str(n)) == poseidon_errors.NonCanonical(negative=negative, bits=bits), n
+    for n in (0, 1):
+        assert isinstance(poseidon_hash([n]), Ok), n
 
 
 def sparse_root(depth: int, leaves: dict[int, int]) -> int:
@@ -401,63 +639,92 @@ def test_poseidon_verifier_depth_binds_the_proof() -> None:
     assert as_leaf == pmt_errors.DepthMismatch(expected=1, actual=0)
     assert err(poseidon_verify_absence(full, root, 1), "longer") == pmt_errors.DepthMismatch(expected=1, actual=2)
     # the depth's range first, whatever the path
-    assert err(poseidon_verify_absence(full, root, 0), "zero") == pmt_errors.Depth(depth=0)
-    assert err(poseidon_verify_absence(full, root, 257), "257") == pmt_errors.Depth(depth=257)
-    assert err(poseidon_verify_absence(full, root, -1), "negative") == pmt_errors.Depth(depth=-1)
-    assert err(poseidon_verify_absence(full, root, 2**100), "wide") == pmt_errors.Depth(depth=2**63 - 1)
-    assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(depth=-(2**63))
-    assert isinstance(err(poseidon_verify_absence(full, root, untyped("2")), "text"), TypeMismatch)
+    assert err(poseidon_verify_absence(full, root, 0), "zero") == pmt_errors.Depth(negative=False, depth_bits=0)
+    assert err(poseidon_verify_absence(full, root, 257), "257") == pmt_errors.Depth(negative=False, depth_bits=9)
+    assert err(poseidon_verify_absence(full, root, -1), "negative") == pmt_errors.Depth(negative=True, depth_bits=1)
+    assert err(poseidon_verify_absence(full, root, -256), "-2**8") == pmt_errors.Depth(negative=True, depth_bits=9)
+    assert err(poseidon_verify_absence(full, root, 2**100), "wide") == pmt_errors.Depth(negative=False, depth_bits=101)
+    # the zero hashes' depth, a uint64, by its bit length too, never saturated at 2**63 - 1
+    assert err(poseidon_zero_hashes(257), "zeros 257") == pmt_errors.Depth(negative=False, depth_bits=9)
+    assert err(poseidon_zero_hashes(2**63), "zeros 2**63") == pmt_errors.Depth(negative=False, depth_bits=64)
+    assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(
+        negative=True, depth_bits=101
+    )
+    assert poseidon_verify_absence(full, root, untyped("2")) == mismatch(argument("integer", 2)), "the depth: an int"
+    assert poseidon_verify_inclusion(0, full, root, untyped(2.0)) == mismatch(argument("integer", 3)), "nor a float"
     # the depth is checked before the leaf, the proof or the root is read
     not_a_proof = untyped("a proof")
-    assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(depth=0)
-    assert err(poseidon_verify_absence(not_a_proof, FR_MODULUS, 257), "first") == pmt_errors.Depth(depth=257)
+    assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(
+        negative=False, depth_bits=0
+    )
+    assert err(poseidon_verify_absence(not_a_proof, FR_MODULUS, 257), "first") == pmt_errors.Depth(
+        negative=False, depth_bits=9
+    )
     # the path's length comes before the leaf and the root are read
     length_first = err(poseidon_verify_inclusion(FR_MODULUS, short, FR_MODULUS, 2), "length first")
     assert length_first == pmt_errors.DepthMismatch(expected=2, actual=1)
     assert err(poseidon_verify_absence(short, FR_MODULUS, 2), "length first") == pmt_errors.DepthMismatch(
         expected=2, actual=1
     )
-    assert isinstance(err(poseidon_verify_absence(not_a_proof, root, 2), "proof"), TypeMismatch)
+    assert poseidon_verify_absence(not_a_proof, root, 2) == mismatch(argument("poseidonMerkleProof", 0))
 
 
 def test_poseidon_malformed_proofs() -> None:
-    assert kind_of(err(PoseidonMerkleProof.of(4, [7, 7]), "position")) == "Position"
+    assert PoseidonMerkleProof.of(4, [7, 7]) == Err(pmt_errors.Position(negative=False, position_bits=3, depth=2))
     assert isinstance(PoseidonMerkleProof.of(3, [7, 7]), Ok)
-    assert kind_of(err(PoseidonMerkleProof.of(1, []), "position")) == "Position"
+    assert PoseidonMerkleProof.of(1, []) == Err(pmt_errors.Position(negative=False, position_bits=1, depth=0))
 
     def wire(pos: int, sib: list[int]) -> Value:
         return ok(Value.of({"position": pos, "siblings": list[Data](sib)}), "wire")
 
-    assert kind_of(err(PoseidonMerkleProof.decode(wire(2, [1])), "position")) == "Position"
-    assert kind_of(err(PoseidonMerkleProof.decode(wire(-1, [])), "negative")) == "Encoding"
-    assert kind_of(err(PoseidonMerkleProof.decode(wire(0, [FR_MODULUS])), "r")) == "Encoding"
-    assert kind_of(err(PoseidonMerkleProof.decode(wire(0, [0] * 257)), "deep")) == "Encoding"
-    assert kind_of(err(PoseidonMerkleProof.of(0, [7] * 257), "deep")) == "Position"
+    def undecodable(reason: decode_reason.DecodeReason, *path: path_segment.PathSegment) -> pmt_errors.Encoding:
+        return pmt_errors.Encoding(reason=pmt_encoding.Value(cause=decode(reason, *path)))
+
+    zero = integer_bound.Exact(value=0)
+    assert PoseidonMerkleProof.decode(wire(2, [1])) == Err(
+        pmt_errors.Position(negative=False, position_bits=2, depth=1)
+    )
+    # the schema's refusals, at the position and at a sibling, each by its typed path
+    negative = err(PoseidonMerkleProof.decode(wire(-1, [])), "negative")
+    upper = integer_bound.Wide(negative=False, bits=256)
+    assert negative == undecodable(
+        decode_reason.IntegerRange(negative=True, bits=1, lower=zero, upper=upper), key("position")
+    )
+    wide_negative = err(PoseidonMerkleProof.decode(wire(-(2**64), [])), "-2**64")
+    assert wide_negative == undecodable(
+        decode_reason.IntegerRange(negative=True, bits=65, lower=zero, upper=upper), key("position")
+    )
+    not_below_r = err(PoseidonMerkleProof.decode(wire(0, [FR_MODULUS])), "r")
+    field = integer_bound.Wide(negative=False, bits=254)
+    sibling = (key("siblings"), index(0))
+    assert not_below_r == undecodable(
+        decode_reason.IntegerRange(negative=False, bits=254, lower=zero, upper=field), *sibling
+    )
+    deep = err(PoseidonMerkleProof.decode(wire(0, [0] * 257)), "deep")
+    assert deep == undecodable(decode_reason.ArrayLength(actual=257, lower=0, upper=256), key("siblings"))
+    assert PoseidonMerkleProof.of(0, [7] * 257) == Err(pmt_errors.Position(negative=False, position_bits=0, depth=257))
 
 
 # ------------------------------------------------------------------------------------------------ BN254, Groth16, SP1
 
-ZK: Final = load("zk_v1.json")
+ZK: Final = load("zk_v2.json")
 
 
 def point_result(r: Ok[bytes] | Err[object]) -> Json:
-    return {"point": r.value.hex()} if isinstance(r, Ok) else {"error": kind_of(r.error)}
+    return {"point": r.value.hex()} if isinstance(r, Ok) else refusal(r.error)
 
 
 def test_bn254_add_mul_and_pairing() -> None:
-    assert len(ZK["add"]) == 20
+    assert len(ZK["add"]) == 21
     for c in ZK["add"]:
         assert point_result(bn254_add(bytes.fromhex(c["a"]), bytes.fromhex(c["b"]))) == c["result"], c["name"]
-    assert len(ZK["mul"]) == 23
+    assert len(ZK["mul"]) == 24
     for c in ZK["mul"]:
         assert point_result(bn254_mul(bytes.fromhex(c["point"]), bytes.fromhex(c["scalar"]))) == c["result"], c["name"]
-    assert len(ZK["pairing"]) == 21
+    assert len(ZK["pairing"]) == 22
     for c in ZK["pairing"]:
         got = bn254_pairing([(bytes.fromhex(p["g1"]), bytes.fromhex(p["g2"])) for p in c["pairs"]])
-        expected = c["result"]
-        assert (
-            (got == Ok(expected["value"])) if "value" in expected else kind_of(err(got, "pairing")) == expected["error"]
-        )
+        assert ({"value": got.value} if isinstance(got, Ok) else refusal(got.error)) == c["result"], c["name"]
 
 
 def test_sp1_groth16() -> None:
@@ -466,16 +733,16 @@ def test_sp1_groth16() -> None:
     assert vk.public_inputs == 5
     for c in ZK["sp1Groth16"]:
         got = sp1_verify(*(bytes.fromhex(c[f]) for f in ("programVKey", "publicValues", "proofBytes")))
-        outcome = "verified" if got == Ok(None) else kind_of(err(got, c["name"]))
+        outcome = "verified" if got == Ok(None) else refusal(err(got, c["name"]))
         assert outcome == c["result"], c["name"]
     assert ok(sp1_hash_public_values(b"any public values"), "hash")[0] & 0xE0 == 0, "below 2**253"
 
 
 def test_every_zk_error_kind_has_a_row() -> None:
     results = [c["result"] for c in ZK["add"] + ZK["mul"] + ZK["pairing"]]
-    pinned = {r["error"] for r in results if "error" in r}
+    pinned = {r["error"]["kind"] for r in results if "error" in r}
     assert set(get_args(zk_errors.ZkErrorKind)) <= pinned
-    sp1 = {c["result"] for c in ZK["sp1Groth16"]}
+    sp1 = {r if isinstance(r, str) else r["error"]["kind"] for r in (c["result"] for c in ZK["sp1Groth16"])}
     assert set(get_args(groth16_errors.Groth16ErrorKind)) | {"verified"} <= sp1
 
 
@@ -486,13 +753,31 @@ def test_a_groth16_key_with_an_identity_point_is_refused() -> None:
     )
     o1, o2 = bytes(64), bytes(128)
     assert isinstance(Groth16VerifyingKey.from_bytes(g1, g2, g2, g2, [g1, g1]), Ok), "finite points make a key"
-    for args in ((o1, g2, g2, g2, [g1, g1]), (g1, o2, g2, g2, [g1, g1]), (g1, g2, g2, g2, [o1, g1])):
-        assert kind_of(err(Groth16VerifyingKey.from_bytes(*args), "identity")) == "Malformed"
+    cases: list[tuple[tuple[bytes, bytes, bytes, bytes, list[bytes]], Literal["alpha", "beta", "ic"], int | None]] = [
+        ((o1, g2, g2, g2, [g1, g1]), "alpha", None),
+        ((g1, o2, g2, g2, [g1, g1]), "beta", None),
+        ((g1, g2, g2, g2, [o1, g1]), "ic", 0),
+        ((g1, g2, g2, g2, [g1, g1, o1]), "ic", 2),
+    ]
+    for args, point, index in cases:
+        assert err(Groth16VerifyingKey.from_bytes(*args), "identity") == groth16_errors.Malformed(
+            reason=groth16_malformed_reason.KeyIdentity(point=point, index=index)
+        ), (point, index)
+    # each distinct point is checked once: a refusal names its first position in the caller's list
+    assert err(Groth16VerifyingKey.from_bytes(g1, g2, g2, g2, [g1, o1, g1, o1]), "repeat") == groth16_errors.Malformed(
+        reason=groth16_malformed_reason.KeyIdentity(point="ic", index=1)
+    )
+    assert err(Groth16VerifyingKey.from_bytes(g1[1:], g2, g2, g2, [g1]), "short alpha") == groth16_errors.Malformed(
+        reason=groth16_malformed_reason.Width(subject="alpha", index=None, expected=64, actual=63)
+    )
+    assert err(Groth16VerifyingKey.from_bytes(g1, g2, g2, g2, [g1, g1[1:]]), "short IC") == groth16_errors.Malformed(
+        reason=groth16_malformed_reason.Width(subject="ic", index=1, expected=64, actual=63)
+    )
 
 
-# ------------------------------------------------------------------------------------------------ zk_jlvm_v1.json
+# ------------------------------------------------------------------------------------------------ zk_jlvm_v2.json
 
-ZK_JLVM: Final = load("zk_jlvm_v1.json")
+ZK_JLVM: Final = load("zk_jlvm_v2.json")
 
 
 def commitment_digest(tag: str, v: Value) -> str:
@@ -528,7 +813,7 @@ def statement_of(call: Json) -> Json:
 
 
 def test_each_statement_is_its_call_and_the_public_values_its_encoding() -> None:
-    assert len(ZK_JLVM["calls"]) == 8, "zk_jlvm_v1.json call coverage"
+    assert len(ZK_JLVM["calls"]) == 8, "zk_jlvm_v2.json call coverage"
     for c in ZK_JLVM["calls"]:
         expected = dict(c["statement"])
         if "error" in expected["outcome"]:
@@ -573,30 +858,30 @@ def test_caller_arguments_are_checked_before_the_proof() -> None:
     root = ok(merkle_root(TAGGED, hashes), "root")
     proof = value_of(tree["inclusion"][0])
     heavy = ok(Value.bytes(bytes(MAX_PROOF_WEIGHT)), "a leaf over the cap")
-    merkle_root_refusal = Err(merkle_errors.Encoding(reason="root: a digest is 32 bytes, got 31"))
+    merkle_root_refusal = Err(merkle_digest(merkle_subject.Root(), 31))
     assert merkle_verify(TAGGED, root[:31], 5, heavy, proof) == merkle_root_refusal, "the head before the leaf"
     decoded = ok(InclusionProof.decode(TAGGED, proof), "proof")
     assert merkle_check_inclusion(TAGGED, root[:31], hashes[0][:31], decoded) == merkle_root_refusal, "root first"
     assert merkle_check_inclusion(TAGGED, root, hashes[0][:31], decoded) == Err(
-        merkle_errors.Encoding(reason="leaf hash: a digest is 32 bytes, got 31")
+        merkle_digest(merkle_subject.LeafHash(), 31)
     ), "then the leaf hash"
     q = ok(ConsistencyProof.of(TAGGED, 1, 5, []), "consistency")
     assert merkle_check_consistency(TAGGED, root[:31], root[:30], q) == Err(
-        merkle_errors.Encoding(reason="old root: a digest is 32 bytes, got 31")
+        merkle_digest(merkle_subject.OldRoot(), 31)
     ), "the old root first"
-    assert merkle_check_consistency(TAGGED, root, root[:30], q) == Err(
-        merkle_errors.Encoding(reason="new root: a digest is 32 bytes, got 30")
-    ), "then the new root"
+    assert merkle_check_consistency(TAGGED, root, root[:30], q) == Err(merkle_digest(merkle_subject.NewRoot(), 30)), (
+        "then the new root"
+    )
 
     trie_root_refusal = Err(
-        trie_errors.Encoding(reason="root: InvalidLength (algorithm: Sha256, expected: 32, actual: 31)")
+        trie_errors.Encoding(reason=trie_encoding.InvalidDigest(subject=trie_subject.Root(), error=width(31)))
     )
     mode = ok(KeyMode.fixed(1), "mode")
     not_a_proof = ok(Value.int(1), "not a proof")
     assert trie_check(T, mode, root[:31], not_a_proof) == trie_root_refusal, "trie check: the root before the proof"
     assert trie_verify(T, mode, root[:31], b"\x01\x02", heavy, not_a_proof) == trie_root_refusal, "verify: root first"
     assert trie_verify(T, mode, root, b"\x01\x02", heavy, not_a_proof) == Err(
-        trie_errors.InvalidKey(reason="fixed(1) mode needs 1-byte keys, got 2")
+        trie_errors.InvalidKey(reason=trie_key_reason.FixedLength(bytes=1, actual=2))
     ), "then the key"
     assert trie_verify(T, mode, root, b"\x01", heavy, not_a_proof) == Err(
         trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)

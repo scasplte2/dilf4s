@@ -9,8 +9,10 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Fr, Poseidon => PoseidonHash}
 import xyz.kd5ujc.crypto.zk.{Bn254, Groth16Error, ZkError}
 import xyz.kd5ujc.jlvm.JlvmError._
+import xyz.kd5ujc.test.unexpected
 
 import io.circe.Json
+import org.hyperledger.besu.nativelib.gnark.LibGnarkEIP196
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
 import weaver.scalacheck.{CheckConfig, Checkers}
@@ -42,7 +44,7 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
     Set(Op.Poseidon, Op.PmtVerify, Op.Groth16Verify, Op.EcvrfVerify, Op.Bn254Add, Op.Bn254Mul, Op.Bn254Pairing)
 
   private def run(op: Op, args: CanonicalValue*)(using zk: ZkOps): Either[JlvmError, CanonicalValue] =
-    zk(op, args.toVector).getOrElse(Left(JlvmError.Malformed(MalformedReason.UnsupportedOperation(op, OperationForm.ZeroKnowledge))))
+    zk(op, args.toVector).getOrElse(unexpected(op, "a zero-knowledge operation"))
 
   private def a(vs: CanonicalValue*): CanonicalValue = JlvmFixtureFailure.value(CanonicalValue.array(vs.toVector))
   private def b(h:  ByteVector): CanonicalValue = CBytes(h)
@@ -254,19 +256,20 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(1L, 0L)), run(Op.PmtVerify, rootV, rootV, zero, a(), CInt(1))))
       .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(1L, 2L)), run(Op.PmtVerify, rootV, one, zero, a(two, two), CInt(1))))
       // the depth's range comes before the path's length, which comes before any sibling is read
-      .and(List(0L, -1L, ZkOps.MaxSiblings + 1L).foldMap { d =>
-        expect.same(pmtRefusal(Role.Depth, Depth(d)), run(Op.PmtVerify, rootV, one, zero, a(notASibling), CInt(d)))
+      .and(List((0L, false, 0L), (-1L, true, 1L), (-256L, true, 9L), (ZkOps.MaxSiblings + 1L, false, 9L)).foldMap {
+        case (d, negative, bits) =>
+          expect.same(pmtRefusal(Role.Depth, Depth(negative, bits)), run(Op.PmtVerify, rootV, one, zero, a(notASibling), CInt(d)))
       })
       .and(
         expect.same(
-          pmtRefusal(Role.Depth, Depth(Long.MaxValue)),
-          // a depth beyond 64 bits is named by the nearest 64-bit value
+          pmtRefusal(Role.Depth, Depth(false, 101L)),
+          // a depth beyond 64 bits is named by its bit length, never by its value
           run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(BigInt(1) << 100))
         )
       )
       .and(
         expect.same(
-          pmtRefusal(Role.Depth, Depth(Long.MinValue)),
+          pmtRefusal(Role.Depth, Depth(true, 101L)),
           run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(-(BigInt(1) << 100)))
         )
       )
@@ -291,14 +294,15 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
     val notBelowR = b(Bn254.be32(Fr.Modulus))
     val notBelowRCause = JlvmError.Crypto(
       Op.PmtVerify,
-      CryptoReason.Refused(CryptoCause.Poseidon(NonCanonical(Fr.Modulus.bitLength.toLong)), Role.Sibling(0))
+      CryptoReason.Refused(CryptoCause.Poseidon(NonCanonical(false, Fr.Modulus.bitLength.toLong)), Role.Sibling(0))
     )
     val notBytes = JlvmError.Type(Op.PmtVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, Role.Sibling(0)))
     expect
-      .same(pmtRefusal(Role.Index, Position(3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notBelowR, two), CInt(2)))
-      .and(expect.same(pmtRefusal(Role.Index, Position(3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notASibling, two), CInt(2))))
-      .and(expect.same(pmtRefusal(Role.Index, Position(0L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notBelowR, two), CInt(2))))
-      .and(expect.same(pmtRefusal(Role.Index, Position(0L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notASibling, two), CInt(2))))
+      .same(pmtRefusal(Role.Index, Position(false, 3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notBelowR, two), CInt(2)))
+      .and(expect.same(pmtRefusal(Role.Index, Position(false, 3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notASibling, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(true, 1L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notBelowR, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(true, 1L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notASibling, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(true, 3L, 2L)), run(Op.PmtVerify, one, one, CInt(-4), a(notASibling, two), CInt(2))))
       // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
       .and(expect.same(Left(notBelowRCause), run(Op.PmtVerify, one, one, CInt(3), a(notBelowR, two), CInt(2))))
       .and(expect.same(Left(notBytes), run(Op.PmtVerify, one, one, CInt(0), a(notASibling, two), CInt(2))))
@@ -308,7 +312,10 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
     val huge = xyz.kd5ujc.core.canonical.CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     expect.same(
       // the cause names the index by its bit length, never its digits
-      pmtRefusal(Role.Index, xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(CanonicalValue.MaxIntegerBits.toLong, 1L)),
+      pmtRefusal(
+        Role.Index,
+        xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(false, CanonicalValue.MaxIntegerBits.toLong, 1L)
+      ),
       run(Op.PmtVerify, one, one, huge, a(one), CInt(1))
     )
   }
@@ -409,6 +416,10 @@ object ZkOpsSuite extends ZkOpsChecks {
 
 object ZkOpsGnarkSuite extends ZkOpsChecks {
   def sharedResource: Resource[IO, ZkOps] = Resource.eval(xyz.kd5ujc.crypto.zk.Bn254Engine.gnark[IO].map(new ZkOps(_)))
-  def nonCanonicalG1X: ZkError.MalformedReason = ZkError.MalformedReason.GnarkNonCanonical
-  def offCurveInPairing: ZkError.PointReason = ZkError.PointReason.GnarkNotOnCurve
+  // gnark's statuses, which name neither the coordinate nor the pair's point: an addition reads 128 bytes, the pairing
+  // here one 192-byte pair
+  def nonCanonicalG1X: ZkError.MalformedReason =
+    ZkError.MalformedReason.Backend(ZkError.Operation.Add, LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD, 128)
+  def offCurveInPairing: ZkError.PointReason =
+    ZkError.PointReason.Backend(ZkError.Operation.Pairing, LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED, 192)
 }

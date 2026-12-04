@@ -10,14 +10,6 @@ pub type Hex = String;
 /// The codec of [`Hex`].
 pub const HEX: c::Matching = c::Matching(c::TextPattern::Hex);
 
-/// `state-key-error-kind` (`shared/schemas/versioned-trie-vectors.cddl`).
-///
-/// A kind of StateKeyError (codec-errors.cddl; versioned-trie.md section 2).
-pub type StateKeyErrorKind = super::codec_errors::StateKeyErrorKind;
-
-/// The codec of [`StateKeyErrorKind`].
-pub const STATE_KEY_ERROR_KIND: c::ModelOf<super::codec_errors::StateKeyErrorKind> = c::ModelOf::<super::codec_errors::StateKeyErrorKind>::NEW;
-
 /// `versioned-trie-vectors` (`shared/schemas/versioned-trie-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VersionedTrieVectors {
@@ -52,7 +44,7 @@ impl c::Model for VersionedTrieVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/versioned-trie.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
             c::field("width", &c::UINT, &self.width, inner)?,
             c::field("emptyStateRoot", &HEX, &self.empty_state_root, inner)?,
@@ -72,7 +64,7 @@ impl c::Model for VersionedTrieVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "hash", "width", "emptyStateRoot", "head", "commits", "root", "proofs", "snapshot", "stateKeys", "stateKeyBytes", "namespaces", "versionKeys", "versionErrors"])?;
         fields.required("spec", &c::LiteralText("docs/specs/versioned-trie.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         fields.required("hash", &c::LiteralText("SHA-256"))?;
         let f3 = fields.required("width", &c::UINT)?;
         let f4 = fields.required("emptyStateRoot", &HEX)?;
@@ -234,6 +226,32 @@ impl c::Model for VtHeadKat {
     }
 }
 
+/// `vt-invalid-version` (`shared/schemas/versioned-trie-vectors.cddl`).
+///
+/// A version asked that the version key refuses, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VtInvalidVersion {
+    /// The `reason` entry.
+    pub reason: super::proofs_errors::VersionRefusal,
+}
+
+impl c::Model for VtInvalidVersion {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("kind", &c::LiteralText("InvalidVersion"), &(), inner)?,
+            c::field("reason", &c::ModelOf::<super::proofs_errors::VersionRefusal>::NEW, &self.reason, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["kind", "reason"])?;
+        fields.required("kind", &c::LiteralText("InvalidVersion"))?;
+        let f1 = fields.required("reason", &c::ModelOf::<super::proofs_errors::VersionRefusal>::NEW)?;
+        Ok(Self { reason: f1 })
+    }
+}
+
 /// `vt-kind` (`shared/schemas/versioned-trie-vectors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VtKind {
@@ -278,6 +296,18 @@ impl c::Model for VtKind {
 impl VtKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::State, Self::Historical, Self::Version, Self::AsOf, Self::Head, Self::Versions];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::State => 0,
+            Self::Historical => 1,
+            Self::Version => 2,
+            Self::AsOf => 3,
+            Self::Head => 4,
+            Self::Versions => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for VtKind {
@@ -405,41 +435,54 @@ impl c::Model for VtProof {
 }
 
 /// `vt-schema-outcome` (`shared/schemas/versioned-trie-vectors.cddl`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VtSchemaOutcome {
+    /// A [`VtSchemaRefusal`].
+    VtSchemaRefusal(VtSchemaRefusal),
     /// The text `accepted`.
     Accepted,
-    /// The text `TypeMismatch`.
-    TypeMismatch,
 }
 
 impl c::Model for VtSchemaOutcome {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
+            Self::VtSchemaRefusal(a) => c::Model::to_value_at(a, depth),
             Self::Accepted => Ok(c::Value::text("accepted")),
-            Self::TypeMismatch => Ok(c::Value::text("TypeMismatch")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["accepted", "TypeMismatch"])? {
-            0 => Ok(Self::Accepted),
-            _ => Ok(Self::TypeMismatch),
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["accepted"])? {
+            0 => <VtSchemaRefusal as c::Model>::from_value(value).map(Self::VtSchemaRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }
 
 impl VtSchemaOutcome {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 2] = [Self::Accepted, Self::TypeMismatch];
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 1] = [Self::Accepted];
 }
 
-impl core::fmt::Display for VtSchemaOutcome {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Accepted => f.write_str("accepted"),
-            Self::TypeMismatch => f.write_str("TypeMismatch"),
-        }
+/// `vt-schema-refusal` (`shared/schemas/versioned-trie-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VtSchemaRefusal {
+    /// The `error` entry.
+    pub error: super::codec_errors::CanonicalError,
+}
+
+impl c::Model for VtSchemaRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW)?;
+        Ok(Self { error: f0 })
     }
 }
 
@@ -475,8 +518,8 @@ impl c::Model for VtSnapshot {
 /// `vt-state-key` (`shared/schemas/versioned-trie-vectors.cddl`).
 ///
 /// A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
-/// "accepted", or TypeMismatch, the typed encoder's CanonicalError; its decoder refuses the same texts), and the
-/// outcome of the full grammar of section 2, with its length and segment limits ("outcome").
+/// "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the same texts), and
+/// the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VtStateKey {
     /// The `key` entry.
@@ -536,8 +579,7 @@ impl c::Model for VtStateKeyBytes {
 
 /// `vt-state-key-outcome` (`shared/schemas/versioned-trie-vectors.cddl`).
 ///
-/// "accepted", or a refusal: its kind, and the segment (from 0) exactly when the kind names one (InvalidSegment,
-/// SegmentTooLong).
+/// "accepted", or the whole refusal (codec-errors.cddl `state-key-error`; versioned-trie.md section 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VtStateKeyOutcome {
     /// A [`VtStateKeyRefusal`].
@@ -555,7 +597,7 @@ impl c::Model for VtStateKeyOutcome {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["kind"], &["kind", "segment"])], &["accepted"])? {
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["accepted"])? {
             0 => <VtStateKeyRefusal as c::Model>::from_value(value).map(Self::VtStateKeyRefusal),
             _ => Ok(Self::Accepted),
         }
@@ -570,26 +612,22 @@ impl VtStateKeyOutcome {
 /// `vt-state-key-refusal` (`shared/schemas/versioned-trie-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VtStateKeyRefusal {
-    /// The `kind` entry.
-    pub kind: StateKeyErrorKind,
-    /// The `segment` entry.
-    pub segment: Option<u64>,
+    /// The `error` entry.
+    pub error: super::codec_errors::StateKeyError,
 }
 
 impl c::Model for VtStateKeyRefusal {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         let inner = c::nested(depth)?;
         c::record([
-            c::field("kind", &STATE_KEY_ERROR_KIND, &self.kind, inner)?,
-            c::optional_field("segment", &c::UINT, self.segment.as_ref(), inner)?,
+            c::field("error", &c::ModelOf::<super::codec_errors::StateKeyError>::NEW, &self.error, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["kind", "segment"])?;
-        let f0 = fields.required("kind", &STATE_KEY_ERROR_KIND)?;
-        let f1 = fields.optional("segment", &c::UINT)?;
-        Ok(Self { kind: f0, segment: f1 })
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::codec_errors::StateKeyError>::NEW)?;
+        Ok(Self { error: f0 })
     }
 }
 
@@ -675,6 +713,14 @@ impl c::Model for VtVersionCheck {
 impl VtVersionCheck {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Replica, Self::Historical];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Replica => 0,
+            Self::Historical => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for VtVersionCheck {
@@ -693,6 +739,8 @@ pub enum VtVersionError {
     VtVersionNotIncreasing(VtVersionNotIncreasing),
     /// A [`VtUnknownVersion`].
     VtUnknownVersion(VtUnknownVersion),
+    /// A [`VtInvalidVersion`].
+    VtInvalidVersion(VtInvalidVersion),
 }
 
 impl c::Model for VtVersionError {
@@ -700,13 +748,15 @@ impl c::Model for VtVersionError {
         match self {
             Self::VtVersionNotIncreasing(a) => c::Model::to_value_at(a, depth),
             Self::VtUnknownVersion(a) => c::Model::to_value_at(a, depth),
+            Self::VtInvalidVersion(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["head", "kind", "next"], &["head", "kind", "next"]), (&["kind", "version"], &["kind", "version"])], &[])? {
+        match c::select_alternative(value, &[(&["head", "kind", "next"], &["head", "kind", "next"]), (&["kind", "version"], &["kind", "version"]), (&["kind", "reason"], &["kind", "reason"])], &[])? {
             0 => <VtVersionNotIncreasing as c::Model>::from_value(value).map(Self::VtVersionNotIncreasing),
-            _ => <VtUnknownVersion as c::Model>::from_value(value).map(Self::VtUnknownVersion),
+            1 => <VtUnknownVersion as c::Model>::from_value(value).map(Self::VtUnknownVersion),
+            _ => <VtInvalidVersion as c::Model>::from_value(value).map(Self::VtInvalidVersion),
         }
     }
 }
@@ -718,7 +768,9 @@ impl c::Model for VtVersionError {
 /// are the default key's (below 2^63); at any other width they are the bytes version key's, whose version is its key.
 /// "replica" applies "deltas" (each the hex of a canonical versioned-trie-delta) in order to an empty replica;
 /// "historical" decodes "proof" (a versioned-trie-proof) and verifies the state at the version keyed "at" against
-/// "root". Every proof and delta is SHA-256.
+/// "root": under the bytes key the version is "at" itself, given to the verifier as it is, so a version of another width
+/// reaches the verifier, which refuses it (InvalidVersion) before it binds the proof to the root (conformance.md section
+/// 5, stage 1). Every proof and delta is SHA-256.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VtVersionErrorCase {
     /// The `name` entry.
@@ -771,8 +823,10 @@ impl c::Model for VtVersionErrorCase {
 /// `vt-version-key` (`shared/schemas/versioned-trie-vectors.cddl`).
 ///
 /// The default version key (section 2) at its edges. "key" is "version" as 8 unsigned big-endian bytes, the JLVM's
-/// int_to_bytes \[version, 8\]; "outcome" is the version key's, encoding the version and decoding the key alike:
-/// "accepted" (versions 0..2^63-1), or refused by its kind.
+/// int_to_bytes \[version, 8\]; "outcome" is the decoding of "key": "accepted" (versions 0..2^63-1, each of which
+/// encodes to "key"), or the whole refusal of a key past the cap, by the bit length it spells. No row encodes a version
+/// past the cap: the reference's versions are signed 64-bit, so it cannot be given one, and an SDK that can be given
+/// one refuses it as ValueRange (its sign and bit length), which that SDK's own tests pin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VtVersionKey {
     /// The `version` entry.
@@ -803,12 +857,10 @@ impl c::Model for VtVersionKey {
 }
 
 /// `vt-version-key-outcome` (`shared/schemas/versioned-trie-vectors.cddl`).
-///
-/// "accepted", or the refusal of a version past the cap: InvalidVersion, a versioned-trie refusal with no normative field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VtVersionKeyOutcome {
-    /// A [`VtVersionKeyRefusal`].
-    VtVersionKeyRefusal(VtVersionKeyRefusal),
+    /// A [`VtInvalidVersion`].
+    VtInvalidVersion(VtInvalidVersion),
     /// The text `accepted`.
     Accepted,
 }
@@ -816,14 +868,14 @@ pub enum VtVersionKeyOutcome {
 impl c::Model for VtVersionKeyOutcome {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
-            Self::VtVersionKeyRefusal(a) => c::Model::to_value_at(a, depth),
+            Self::VtInvalidVersion(a) => c::Model::to_value_at(a, depth),
             Self::Accepted => Ok(c::Value::text("accepted")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["kind"], &["kind"])], &["accepted"])? {
-            0 => <VtVersionKeyRefusal as c::Model>::from_value(value).map(Self::VtVersionKeyRefusal),
+        match c::select_alternative(value, &[(&["kind", "reason"], &["kind", "reason"])], &["accepted"])? {
+            0 => <VtInvalidVersion as c::Model>::from_value(value).map(Self::VtInvalidVersion),
             _ => Ok(Self::Accepted),
         }
     }
@@ -832,25 +884,6 @@ impl c::Model for VtVersionKeyOutcome {
 impl VtVersionKeyOutcome {
     /// Every text alternative (not the records), in schema order.
     pub const TEXTS: [Self; 1] = [Self::Accepted];
-}
-
-/// `vt-version-key-refusal` (`shared/schemas/versioned-trie-vectors.cddl`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VtVersionKeyRefusal;
-
-impl c::Model for VtVersionKeyRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
-            c::field("kind", &c::LiteralText("InvalidVersion"), &(), inner)?,
-        ])
-    }
-
-    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["kind"])?;
-        fields.required("kind", &c::LiteralText("InvalidVersion"))?;
-        Ok(Self)
-    }
 }
 
 /// `vt-version-not-increasing` (`shared/schemas/versioned-trie-vectors.cddl`).

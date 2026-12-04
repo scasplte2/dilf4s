@@ -26,11 +26,14 @@ import scodec.bits.ByteVector
 /**
  * Signatures, key derivation, VRFs, KES and sigma verification for the Java API. secp256k1 and BLS12-381 take the
  * backend the caller loaded (`Secp256k1.load[F]`, `Bls12381.load[F]`): given it, each call is pure. Byte arrays in are
- * copied; arrays out are fresh.
+ * copied (a signature verification measures them first, uncopied); arrays out are fresh.
  */
 object Signatures {
 
   private def bv(a: Array[Byte]): ByteVector = ByteVector(a)
+
+  /** The caller's array uncopied, for measuring alone: a Java array's length never changes. */
+  private def size(a: Array[Byte]): ByteVector = ByteVector.view(a)
 
   private def crypto[A](e: Either[CryptoError, A]): Result[A, JCryptoError] = Values.result(e.left.map(Errors.cryptoError))
   private def keys[A](e:   Either[KeyError, A]): Result[A, JKeyError] = Values.result(e.left.map(Errors.keyError))
@@ -43,9 +46,9 @@ object Signatures {
     signature: Array[Byte]
   ): Result[java.lang.Boolean, JCryptoError] =
     crypto(
-      (codec.verifyingKey(bv(key)), codec.signature(bv(signature))).mapN((k, s) =>
-        java.lang.Boolean.valueOf(verifier.verify(k, bv(message), s))
-      )
+      // every width first, measured uncopied, so a malformed call copies nothing
+      SchemeCodec.measureAny(codec)(size(key), size(message), size(signature)) >>
+      SchemeCodec.verifyAnyBytes(codec, verifier)(bv(key), bv(message), bv(signature)).map(java.lang.Boolean.valueOf)
     )
 
   private def signWith[S](codec: SchemeCodec[S], signer: Signer[S])(
@@ -189,9 +192,8 @@ object Signatures {
   /** Standard BIP-340: the message is exactly 32 bytes, as `bip340_verify` reads it. */
   def bip340Verify(b: Secp256k1, k: Array[Byte], m: Array[Byte], s: Array[Byte]): Result[java.lang.Boolean, JCryptoError] =
     crypto(
-      (b.bip340Codec.verifyingKey(bv(k)), Message32.from(bv(m)), b.bip340Codec.signature(bv(s))).mapN((key, msg, sig) =>
-        java.lang.Boolean.valueOf(b.bip340Verify(key, msg, sig))
-      )
+      SchemeCodec.measure(b.bip340Codec, Message32.from)(size(k), size(m), size(s)) >>
+      b.bip340VerifyBytes(bv(k), bv(m), bv(s)).map(java.lang.Boolean.valueOf)
     )
   def bip340Sign(b: Secp256k1, k: Array[Byte], m: Array[Byte], aux: Array[Byte]): Result[Array[Byte], JCryptoError] =
     crypto(
@@ -222,14 +224,32 @@ object Signatures {
     key:       Array[Byte],
     chainCode: Array[Byte],
     i:         Signing.ChildIndex
-  ): Result[Signing.PublicChild, JKeyError] =
+  ): Result[Signing.PublicChild, JKeyError] = {
+    val crypto = (e: CryptoError) => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)): KeyError
+    val subject = CryptoError.Subject.VerifyingKey(CryptoError.Scheme.Secp256k1Ecdsa)
+    // in argument order (conformance.md section 5): the key's width, the chain code's (both from the arrays' lengths,
+    // which never change), the index's range and hardening; then one copy of each array, and only then the key's point
     keys(
-      b.ecdsaCodec
-        .verifyingKey(bv(key))
-        .leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)): KeyError)
-        .flatMap(vk => index(i).flatMap(new Bip32Secp256k1(b).publicChild(vk, bv(chainCode), _)))
-        .map { case (vk, cc) => new Signing.PublicChild(vk.bytes.toArray, cc.toArray) }
+      for {
+        _ <- Either.cond(
+          key.length == 33,
+          (),
+          crypto(CryptoError.InvalidEncoding(subject, CryptoError.EncodingReason.Length(33, key.length.toLong)))
+        )
+        _ <- Either.cond(
+          chainCode.length == 32,
+          (),
+          KeyError.InvalidDerivation(KeyError.DerivationReason.ChainCodeLength(chainCode.length.toLong)): KeyError
+        )
+        idx <- index(i)
+        _   <- Either.cond(!idx.hardened, (), KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired): KeyError)
+        k = bv(key)
+        cc = bv(chainCode)
+        vk  <- b.ecdsaCodec.verifyingKey(k).leftMap(crypto)
+        out <- new Bip32Secp256k1(b).publicChild(vk, cc, idx)
+      } yield new Signing.PublicChild(out._1.bytes.toArray, out._2.toArray)
     )
+  }
 
   // ---- BLS12-381, Ethereum's proof-of-possession profile (blst, loaded by the caller)
 
@@ -248,36 +268,52 @@ object Signatures {
   private def blsSignatures(b: Bls12381, ss: java.util.List[Array[Byte]]): Either[CryptoError, List[Signature[BlsPop]]] =
     ss.asScala.toList.traverse(s => b.codec.signature(bv(s)))
 
-  private def blsKeys(b: Bls12381, ks: java.util.List[Array[Byte]]): Either[CryptoError, List[VerifyingKey[BlsPop]]] =
-    ks.asScala.toList.traverse(k => b.codec.verifyingKey(bv(k)))
+  /** BLS's order (`signing.md` section 1): every key's width, then the signature's, measured uncopied; then each key. */
+  private def blsKeys(b: Bls12381, ks: List[Array[Byte]], s: Array[Byte]): Either[CryptoError, List[VerifyingKey[BlsPop]]] =
+    ks.traverse_(k => b.codec.verifyingKeyWidth(size(k))) >> b.codec.signatureWidth(size(s)) >>
+    ks.traverse(k => b.codec.verifyingKey(bv(k)))
 
   def blsAggregate(b: Bls12381, signatures: java.util.List[Array[Byte]]): Result[Array[Byte], JCryptoError] =
     crypto(blsSignatures(b, signatures).flatMap(b.aggregate).map(_.bytes.toArray))
 
-  /** One message signed by every key: the keys must carry proofs of possession, checked by whoever admitted them. */
+  /**
+   * One message signed by every key: the keys must carry proofs of possession, checked by whoever admitted them. Every
+   * key's width and the signature's, then each key's point, then the signature's rules.
+   */
   def blsFastAggregateVerify(
     b:    Bls12381,
     keys: java.util.List[Array[Byte]],
     m:    Array[Byte],
     s:    Array[Byte]
   ): Result[java.lang.Boolean, JCryptoError] =
-    crypto((blsKeys(b, keys), b.codec.signature(bv(s))).mapN((ks, sig) => java.lang.Boolean.valueOf(b.fastAggregateVerify(ks, bv(m), sig))))
+    crypto(for {
+      ks  <- blsKeys(b, keys.asScala.toList, s)
+      sig <- b.codec.signature(bv(s))
+    } yield java.lang.Boolean.valueOf(b.fastAggregateVerify(ks, bv(m), sig)))
 
+  /** Each `(key, message)` pair signed, the signatures aggregated: every key's width and the signature's, then each key's point, then the signature's rules. */
   def blsAggregateVerify(
     b:     Bls12381,
     pairs: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]],
     s:     Array[Byte]
-  ): Result[java.lang.Boolean, JCryptoError] =
-    crypto(
-      (pairs.asScala.toList.traverse(e => b.codec.verifyingKey(bv(e.getKey)).map(_ -> bv(e.getValue))), b.codec.signature(bv(s)))
-        .mapN((ps, sig) => java.lang.Boolean.valueOf(b.aggregateVerify(ps, sig)))
-    )
+  ): Result[java.lang.Boolean, JCryptoError] = {
+    val ps = pairs.asScala.toList
+    crypto(for {
+      ks  <- blsKeys(b, ps.map(_.getKey), s)
+      sig <- b.codec.signature(bv(s))
+    } yield java.lang.Boolean.valueOf(b.aggregateVerify(ks.zip(ps.map(e => bv(e.getValue))), sig)))
+  }
 
   def blsPopProve(b: Bls12381, k: Array[Byte]): Result[Array[Byte], JCryptoError] =
     crypto(b.codec.signingKey(bv(k)).flatMap(b.popProve).map(_.bytes.toArray))
 
+  /** The key's width and the proof's, then the key's point, then the proof's rules. */
   def blsPopVerify(b: Bls12381, k: Array[Byte], proof: Array[Byte]): Result[java.lang.Boolean, JCryptoError] =
-    crypto((b.codec.verifyingKey(bv(k)), b.codec.signature(bv(proof))).mapN((key, p) => java.lang.Boolean.valueOf(b.popVerify(key, p))))
+    crypto(for {
+      _   <- b.codec.verifyingKeyWidth(size(k)) >> b.codec.signatureWidth(size(proof))
+      key <- b.codec.verifyingKey(bv(k))
+      p   <- b.codec.signature(bv(proof))
+    } yield java.lang.Boolean.valueOf(b.popVerify(key, p)))
 
   def blsEip2333Master(b: Bls12381, seed: Array[Byte]): Result[Array[Byte], JCryptoError] = crypto(
     b.eip2333Master(bv(seed)).map(_.bytes.toArray)

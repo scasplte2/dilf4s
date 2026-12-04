@@ -3,6 +3,7 @@ package xyz.kd5ujc.accumulators.poseidon
 import xyz.kd5ujc.accumulators.{ProofFixture, ProofInput}
 import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, IntegerBound, Preview}
 import xyz.kd5ujc.core.hash.{Fr, PoseidonError}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 
 import weaver.FunSuite
 
@@ -11,7 +12,7 @@ object PoseidonMerkleErrorSuite extends FunSuite {
   import PoseidonMerkleError.{ElementSubject, EncodingReason}
 
   test("a sibling outside the field is the element's refusal, named by its index, retaining the field's bit length") {
-    val r = PoseidonError.NonCanonical(Fr.Modulus.bitLength.toLong)
+    val r = PoseidonError.NonCanonical(false, Fr.Modulus.bitLength.toLong)
     val refused = PoseidonMerkleProof.element(ElementSubject.Sibling(1))(r)
     expect
       .same(Left(r), Fr.from(Fr.Modulus))
@@ -26,9 +27,13 @@ object PoseidonMerkleErrorSuite extends FunSuite {
         .flatMap(r => CanonicalValue.array(Vector(CanonicalValue.CInt(0), r)))
         .flatMap(siblings => CanonicalValue.map(List("position" -> CanonicalValue.CInt(1), "siblings" -> siblings)))
     )
-    val bound = DecodeReason.IntegerRange(254, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Fr.Modulus - 1)))
+    val bound = DecodeReason.IntegerRange(false, 254, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Fr.Modulus - 1)))
     expect.same(
-      Left(PoseidonMerkleError.Encoding(EncodingReason.Decode(DecodeFailure(List(Preview.of("siblings"), Preview.of("[1]")), bound)))),
+      Left(
+        PoseidonMerkleError.Encoding(
+          EncodingReason.Decode(DecodeFailure(List(PathSegment.Key(Preview.of("siblings")), PathSegment.Index(1)), bound))
+        )
+      ),
       PoseidonMerkleProof.fromCanonical(wire)
     )
   }
@@ -36,7 +41,7 @@ object PoseidonMerkleErrorSuite extends FunSuite {
   test("more siblings than the depth limit is a Position refusal that names the sibling count") {
     val deep = PoseidonMerkleProof.from(BigInt(0), Vector.fill(PoseidonMerkleTree.MaxDepth + 1)(Fr.Zero))
     expect
-      .same(Left(PoseidonMerkleError.Position(0L, 257L)), deep)
+      .same(Left(PoseidonMerkleError.Position(false, 0L, 257L)), deep)
       .and(expect.same(Left("257 siblings, more than 256"), deep.left.map(_.message)))
   }
 

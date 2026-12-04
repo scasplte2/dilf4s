@@ -38,6 +38,8 @@ object Ed25519Bip32 {
           Either
             .cond(validKL(b.take(32)), new SigningKey[Ed25519Bip32](b), CryptoError.InvalidKey(KeyReason.Ed25519Bip32Scalar))
         )
+    def verifyingKeyWidth(bytes: ByteVector): Either[CryptoError, Unit] = Ed25519.codec.verifyingKeyWidth(bytes)
+    def signatureWidth(bytes:    ByteVector): Either[CryptoError, Unit] = Ed25519.codec.signatureWidth(bytes)
     def verifyingKey(bytes: ByteVector): Either[CryptoError, VerifyingKey[Ed25519Bip32]] =
       Ed25519.codec.verifyingKey(bytes).map(k => VerifyingKey[Ed25519Bip32](k.bytes))
     def signature(bytes: ByteVector): Either[CryptoError, Signature[Ed25519Bip32]] =
@@ -79,9 +81,19 @@ object Ed25519Bip32 {
           .bimap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)), ExtendedKey(_, clamped.drop(64)))
       }
 
-  /** Icarus (CIP-0003) master key: PBKDF2-HMAC-SHA512(passphrase, entropy, 4096, 96), clamped. */
+  /**
+   * Icarus (CIP-0003) master key: PBKDF2-HMAC-SHA512(passphrase, entropy, 4096, 96), clamped. The passphrase is its
+   * UTF-8 bytes: one holding a lone surrogate, which has none (the JVM's encoder would substitute `?`), is
+   * `InvalidPassphrase` (signing.md section 2.4).
+   */
   def icarus(entropy: Secret, passphrase: String = ""): Either[KeyError, ExtendedKey[Ed25519Bip32]] =
-    root(Secret(Hmac.pbkdf2Sha512(ByteVector(passphrase.getBytes(UTF_8)), entropy.bytes, 4096, 96)))
+    Either
+      .cond(
+        passphrase.codePoints.noneMatch(cp => cp >= Character.MIN_SURROGATE.toInt && cp <= Character.MAX_SURROGATE.toInt),
+        passphrase,
+        KeyError.InvalidPassphrase(KeyError.PassphraseReason.LoneSurrogate)
+      )
+      .flatMap(p => root(Secret(Hmac.pbkdf2Sha512(ByteVector(p.getBytes(UTF_8)), entropy.bytes, 4096, 96))))
 
   // ------------------------------------------------------------------ fixed-width little-endian arithmetic
 
@@ -134,27 +146,27 @@ object Ed25519Bip32 {
     chainCode: ByteVector,
     index:     ChildIndex
   ): Either[KeyError, (VerifyingKey[Ed25519Bip32], ByteVector)] =
-    if (index.hardened) KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired).asLeft
-    else {
-      val idx = ChildIndex.le32(index)
-      val z = Hmac.sha512(chainCode, ByteVector(0x02) ++ key.bytes ++ idx)
-      ExtendedKey
-        .chainCode(chainCode)
-        .flatMap(_ =>
-          Either
-            .catchNonFatal(new CompressedEdwardsY(key.bytes.toArray).decompress())
-            .leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.PointDecode(e)))
-            .filterOrElse(
-              p => ByteVector.view(p.compress().toByteArray) == key.bytes,
-              KeyError.InvalidDerivation(KeyError.DerivationReason.NonCanonicalPoint)
-            )
-        )
-        .map { point =>
-          val child = Constants.ED25519_BASEPOINT_TABLE.multiply(Scalar.fromBytesModOrder(times8(z).toArray)).add(point)
-          (
-            VerifyingKey[Ed25519Bip32](ByteVector.view(child.compress().toByteArray)),
-            Hmac.sha512(chainCode, ByteVector(0x03) ++ key.bytes ++ idx).drop(32)
+    // in argument order (conformance.md section 5): the chain code's length, the index's hardening, then the key's
+    // point; nothing is hashed before all three pass
+    ExtendedKey
+      .chainCode(chainCode)
+      .flatMap(cc => Either.cond(!index.hardened, cc, KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired)))
+      .flatMap(cc =>
+        Either
+          .catchNonFatal(new CompressedEdwardsY(key.bytes.toArray).decompress())
+          .leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.PointDecode(e)))
+          .filterOrElse(
+            p => ByteVector.view(p.compress().toByteArray) == key.bytes,
+            KeyError.InvalidDerivation(KeyError.DerivationReason.NonCanonicalPoint)
           )
-        }
-    }
+          .map { point =>
+            val idx = ChildIndex.le32(index)
+            val z = Hmac.sha512(cc, ByteVector(0x02) ++ key.bytes ++ idx)
+            val child = Constants.ED25519_BASEPOINT_TABLE.multiply(Scalar.fromBytesModOrder(times8(z).toArray)).add(point)
+            (
+              VerifyingKey[Ed25519Bip32](ByteVector.view(child.compress().toByteArray)),
+              Hmac.sha512(cc, ByteVector(0x03) ++ key.bytes ++ idx).drop(32)
+            )
+          }
+      )
 }

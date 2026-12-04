@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 
 use bn::{Fr, G1, G2, Group, Gt};
 
-use super::{G1_BYTES, G2_BYTES, WORD_BYTES, ZkError, decode_g1, decode_g2};
+use super::{G1_BYTES, G2_BYTES, WORD_BYTES, ZkError, decode_g1, decode_g2, width};
 
 /// A proof's width.
 pub const PROOF_BYTES: usize = 256;
@@ -25,22 +25,30 @@ const R: [u8; WORD_BYTES] = [
 /// subgroup or the identity, or an input not below `r`); the pairing equation failing (`PairingCheckFailed`); or a
 /// wrapper's framing check (`Rejected`: SP1's selector, exit code or VK root). Generated from
 /// `shared/schemas/crypto-errors.cddl`.
-pub use dilf4s_core::generated::crypto_errors::{Groth16Error, Groth16ErrorKind};
+pub use dilf4s_core::generated::crypto_errors::{
+    Groth16Coordinate, Groth16Error, Groth16ErrorKind, Groth16Framing, Groth16InvalidReason, Groth16KeyPoint,
+    Groth16MalformedReason, Groth16ProofPoint, Groth16Subject,
+};
 
 /// A BN254 refusal inside a Groth16 check: a malformed encoding is malformed, an invalid point an invalid proof.
 fn groth16_of(e: ZkError) -> Groth16Error {
     match e {
-        ZkError::Malformed { reason } => Groth16Error::Malformed { reason },
-        ZkError::InvalidPoint { reason } => Groth16Error::InvalidProof { reason },
+        ZkError::Malformed { reason } => malformed(Groth16MalformedReason::Curve { reason }),
+        ZkError::InvalidPoint { reason } => invalid(Groth16InvalidReason::Curve { reason }),
     }
 }
 
-fn malformed(reason: &str) -> Groth16Error {
-    Groth16Error::Malformed { reason: reason.into() }
+const fn malformed(reason: Groth16MalformedReason) -> Groth16Error {
+    Groth16Error::Malformed { reason }
 }
 
-fn invalid(reason: &str) -> Groth16Error {
-    Groth16Error::InvalidProof { reason: reason.into() }
+const fn invalid(reason: Groth16InvalidReason) -> Groth16Error {
+    Groth16Error::InvalidProof { reason }
+}
+
+/// `Malformed`: `subject` is `actual` bytes where it is `expected`.
+pub fn wrong_width(subject: Groth16Subject, expected: usize, actual: usize) -> Groth16Error {
+    malformed(Groth16MalformedReason::Width { subject, index: None, expected: width(expected), actual: width(actual) })
 }
 
 /// A verifying key `(alpha, beta, gamma, delta, IC)`, its points checked when it is built.
@@ -65,14 +73,17 @@ impl VerifyingKey {
         delta: &[u8; G2_BYTES],
         ic: &[[u8; G1_BYTES]],
     ) -> Result<Self, Groth16Error> {
-        let (first, rest) = ic.split_first().ok_or_else(|| malformed("IC needs IC_0"))?;
+        let (first, rest) = ic.split_first().ok_or(malformed(Groth16MalformedReason::EmptyIc))?;
         Ok(Self {
-            alpha: finite_g1(alpha, "alpha")?,
-            beta: finite_g2(beta, "beta")?,
-            gamma: finite_g2(gamma, "gamma")?,
-            delta: finite_g2(delta, "delta")?,
-            ic0: finite_g1(first, "IC_0")?,
-            ic: rest.iter().map(|p| finite_g1(p, "an IC point")).collect::<Result<_, _>>()?,
+            alpha: finite_g1(alpha, Groth16KeyPoint::Alpha, None)?,
+            beta: finite_g2(beta, Groth16KeyPoint::Beta)?,
+            gamma: finite_g2(gamma, Groth16KeyPoint::Gamma)?,
+            delta: finite_g2(delta, Groth16KeyPoint::Delta)?,
+            ic0: finite_g1(first, Groth16KeyPoint::Ic, Some(0))?,
+            ic: (1u64..)
+                .zip(rest)
+                .map(|(i, p)| finite_g1(p, Groth16KeyPoint::Ic, Some(i)))
+                .collect::<Result<_, _>>()?,
         })
     }
 
@@ -82,14 +93,16 @@ impl VerifyingKey {
     }
 }
 
-fn finite_g1(bytes: &[u8; G1_BYTES], role: &str) -> Result<G1, Groth16Error> {
+/// A key's G1 point `point` (an IC point at `index`), valid and not the identity.
+fn finite_g1(bytes: &[u8; G1_BYTES], point: Groth16KeyPoint, index: Option<u64>) -> Result<G1, Groth16Error> {
     let p = decode_g1(bytes).map_err(groth16_of)?;
-    if p.is_zero() { Err(malformed(&alloc::format!("the key's {role} is the identity"))) } else { Ok(p) }
+    if p.is_zero() { Err(malformed(Groth16MalformedReason::KeyIdentity { point, index })) } else { Ok(p) }
 }
 
-fn finite_g2(bytes: &[u8; G2_BYTES], role: &str) -> Result<G2, Groth16Error> {
+/// A key's G2 point `point`, valid and not the identity.
+fn finite_g2(bytes: &[u8; G2_BYTES], point: Groth16KeyPoint) -> Result<G2, Groth16Error> {
     let p = decode_g2(bytes).map_err(groth16_of)?;
-    if p.is_zero() { Err(malformed(&alloc::format!("the key's {role} is the identity"))) } else { Ok(p) }
+    if p.is_zero() { Err(malformed(Groth16MalformedReason::KeyIdentity { point, index: None })) } else { Ok(p) }
 }
 
 /// Whether `x`, 32 bytes big-endian, is below `r`.
@@ -97,29 +110,52 @@ fn in_fr(x: &[u8; WORD_BYTES]) -> bool {
     x < &R
 }
 
-/// Verifies `proof` for `inputs` (each 32 bytes big-endian, below `r`) under `vk`.
-pub fn verify(vk: &VerifyingKey, proof: &[u8], inputs: &[[u8; WORD_BYTES]]) -> Result<(), Groth16Error> {
-    let proof: &[u8; PROOF_BYTES] = proof
-        .try_into()
-        .map_err(|_| malformed(&alloc::format!("a proof is {PROOF_BYTES} bytes, got {}", proof.len())))?;
+/// A proof that passed its own checks: `-A`'s encoding, and `B`'s and `C`'s bytes, not yet decoded.
+struct Parsed<'a> {
+    neg_a: [u8; G1_BYTES],
+    b: &'a [u8],
+    c: &'a [u8],
+}
+
+/// A proof's own checks, in zk.md section 2's order: its width, an identity among `A`, `B` and `C`, then `A`'s
+/// coordinates canonical (negating `A` needs them).
+fn parse(proof: &[u8]) -> Result<Parsed<'_>, Groth16Error> {
+    let proof: &[u8; PROOF_BYTES] =
+        proof.try_into().map_err(|_| wrong_width(Groth16Subject::Proof, PROOF_BYTES, proof.len()))?;
     let (a, rest) = proof.split_at(G1_BYTES);
     let (b, c) = rest.split_at(G2_BYTES);
-    for (p, role) in [(a, "A"), (b, "B"), (c, "C")] {
+    for (p, point) in [(a, Groth16ProofPoint::A), (b, Groth16ProofPoint::B), (c, Groth16ProofPoint::C)] {
         if p.iter().all(|x| *x == 0) {
-            return Err(invalid(&alloc::format!("{role} is the identity")));
+            return Err(invalid(Groth16InvalidReason::Identity { point }));
         }
     }
-    // A's coordinates are read before the inputs are checked, as negating A needs them
-    let a = decode_coordinates(a)?;
+    Ok(Parsed { neg_a: decode_coordinates(a)?, b, c })
+}
+
+/// A proof's own checks (zk.md section 2, steps 1 to 3), which come before any input is read: its width, an identity
+/// among `A`, `B` and `C`, and `A`'s coordinates canonical. A binding that reads the inputs itself (their number, then
+/// each one's width) makes these first, as [`verify`] does.
+pub fn check_proof(proof: &[u8]) -> Result<(), Groth16Error> {
+    parse(proof).map(|_| ())
+}
+
+/// Verifies `proof` for `inputs` (each 32 bytes big-endian, below `r`) under `vk`.
+pub fn verify(vk: &VerifyingKey, proof: &[u8], inputs: &[[u8; WORD_BYTES]]) -> Result<(), Groth16Error> {
+    // the proof's own checks before the inputs': negating A needs A's coordinates
+    let Parsed { neg_a: a, b, c } = parse(proof)?;
     if inputs.len() != vk.public_inputs() {
-        return Err(malformed(&alloc::format!("expected {} public inputs, got {}", vk.public_inputs(), inputs.len())));
+        return Err(malformed(Groth16MalformedReason::InputCount {
+            expected: width(vk.public_inputs()),
+            actual: width(inputs.len()),
+        }));
     }
-    if !inputs.iter().all(in_fr) {
-        return Err(invalid("a public input is not in Fr"));
+    let not_in_fr = |index: u64| invalid(Groth16InvalidReason::InputNotInField { index });
+    if let Some(index) = (0u64..).zip(inputs).find_map(|(i, x)| (!in_fr(x)).then_some(i)) {
+        return Err(not_in_fr(index));
     }
-    let l = inputs.iter().zip(&vk.ic).try_fold(vk.ic0, |acc, (x, p)| {
-        Fr::from_slice(x).map(|s| acc + *p * s).map_err(|_| invalid("a public input is not in Fr"))
-    })?;
+    let l = (0u64..)
+        .zip(inputs.iter().zip(&vk.ic))
+        .try_fold(vk.ic0, |acc, (i, (x, p))| Fr::from_slice(x).map(|s| acc + *p * s).map_err(|_| not_in_fr(i)))?;
     let neg_a = decode_g1(&a).map_err(groth16_of)?;
     let (b, c) = (decode_g2(b).map_err(groth16_of)?, decode_g1(c).map_err(groth16_of)?);
     let pairs: Vec<(G1, G2)> = [(neg_a, b), (vk.alpha, vk.beta), (l, vk.gamma), (c, vk.delta)]
@@ -137,8 +173,9 @@ pub fn verify(vk: &VerifyingKey, proof: &[u8], inputs: &[[u8; WORD_BYTES]]) -> R
 /// curve is checked when it is decoded for the pairing, as the reference does.
 fn decode_coordinates(a: &[u8]) -> Result<[u8; G1_BYTES], Groth16Error> {
     let (x, y) = a.split_at(WORD_BYTES);
-    let ax = bn::Fq::from_slice(x).map_err(|_| malformed("A.x is not a canonical field element"))?;
-    let ay = bn::Fq::from_slice(y).map_err(|_| malformed("A.y is not a canonical field element"))?;
+    let non_canonical = |coordinate| malformed(Groth16MalformedReason::NonCanonical { coordinate });
+    let ax = bn::Fq::from_slice(x).map_err(|_| non_canonical(Groth16Coordinate::AX))?;
+    let ay = bn::Fq::from_slice(y).map_err(|_| non_canonical(Groth16Coordinate::AY))?;
     Ok(encode_coordinates(ax, -ay))
 }
 
@@ -157,7 +194,10 @@ fn encode_coordinates(x: bn::Fq, y: bn::Fq) -> [u8; G1_BYTES] {
 pub mod sp1 {
     use dilf4s_core::hash::{Hasher, Sha256};
 
-    use super::{G1_BYTES, G2_BYTES, Groth16Error, VerifyingKey, WORD_BYTES, malformed, verify as groth16};
+    use super::{
+        G1_BYTES, G2_BYTES, Groth16Error, Groth16Framing, Groth16Subject, VerifyingKey, WORD_BYTES, verify as groth16,
+        wrong_width,
+    };
 
     /// The verifier selector, `bytes4(verifierHash)`.
     pub const SELECTOR: [u8; 4] = [0x43, 0x88, 0xa2, 0x1c];
@@ -209,6 +249,18 @@ pub mod sp1 {
         verify_with(&verifying_key()?, program_vkey, public_values, proof_bytes)
     }
 
+    /// [`verify_with`]'s widths from the arguments' lengths alone, in its order: the program key's, then the framed
+    /// proof's. A binding that copies its arguments measures them with this first, so a refusal copies nothing.
+    pub fn widths(program_vkey: usize, proof_bytes: usize) -> Result<(), Groth16Error> {
+        if program_vkey != WORD_BYTES {
+            return Err(wrong_width(Groth16Subject::ProgramVKey, WORD_BYTES, program_vkey));
+        }
+        if proof_bytes != PROOF_BYTES {
+            return Err(wrong_width(Groth16Subject::ProofBytes, PROOF_BYTES, proof_bytes));
+        }
+        Ok(())
+    }
+
     /// [`verify`] under a key already built by [`verifying_key`].
     pub fn verify_with(
         vk: &VerifyingKey,
@@ -216,25 +268,26 @@ pub mod sp1 {
         public_values: &[u8],
         proof_bytes: &[u8],
     ) -> Result<(), Groth16Error> {
+        widths(program_vkey.len(), proof_bytes.len())?;
         let program: &[u8; WORD_BYTES] = program_vkey
             .try_into()
-            .map_err(|_| malformed(&alloc::format!("programVKey must be 32 bytes, got {}", program_vkey.len())))?;
-        let framed: &[u8; PROOF_BYTES] = proof_bytes.try_into().map_err(|_| {
-            malformed(&alloc::format!("proofBytes must be {PROOF_BYTES} bytes, got {}", proof_bytes.len()))
-        })?;
+            .map_err(|_| wrong_width(Groth16Subject::ProgramVKey, WORD_BYTES, program_vkey.len()))?;
+        let framed_width = || wrong_width(Groth16Subject::ProofBytes, PROOF_BYTES, proof_bytes.len());
+        let framed: &[u8; PROOF_BYTES] = proof_bytes.try_into().map_err(|_| framed_width())?;
         let (selector, rest) = framed.split_at(SELECTOR.len());
         let (header, proof) = rest.split_at(WORD_BYTES * 3);
-        let [exit_code, vk_root, nonce] = super::super::words::<{ WORD_BYTES * 3 }, 3>(
-            header.try_into().map_err(|_| malformed("the proof header is 96 bytes"))?,
-        );
+        // the header is 96 bytes of the checked width: the refusal names that width, which no input reaches here
+        let [exit_code, vk_root, nonce] =
+            super::super::words::<{ WORD_BYTES * 3 }, 3>(header.try_into().map_err(|_| framed_width())?);
+        let rejected = |framing| Err(Groth16Error::Rejected { framing });
         if selector != SELECTOR {
-            return Err(Groth16Error::Rejected { reason: "wrong verifier selector".into() });
+            return rejected(Groth16Framing::Selector);
         }
         if exit_code.iter().any(|b| *b != 0) {
-            return Err(Groth16Error::Rejected { reason: "non-zero exit code".into() });
+            return rejected(Groth16Framing::ExitCode);
         }
         if *vk_root != VK_ROOT {
-            return Err(Groth16Error::Rejected { reason: "wrong VK root".into() });
+            return rejected(Groth16Framing::VkRoot);
         }
         groth16(vk, proof, &[*program, hash_public_values(public_values), *exit_code, *vk_root, *nonce])
     }

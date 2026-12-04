@@ -24,7 +24,7 @@ class Ok[T]:
 @final
 @dataclass(frozen=True, slots=True)
 class Err[E]:
-    """A call's refusal: one of the error families of `dilf4s.errors`, or one of the SDK's own (`dilf4s.TooLarge`)."""
+    """A call's refusal: one of the error families of `dilf4s.errors`."""
 
     error: E
 

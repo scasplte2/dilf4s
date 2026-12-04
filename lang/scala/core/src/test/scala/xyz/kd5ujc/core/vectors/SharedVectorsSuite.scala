@@ -6,14 +6,15 @@ import java.nio.file.Files
 import cats.effect.IO
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Cbor, DecodeFailure}
+import xyz.kd5ujc.core.canonical.CanonicalWire.given
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Cbor, DecodeFailure, WireProjection}
 import xyz.kd5ujc.models.canonical_vectors.{
+  CanonicalLimitEncodeRefusal,
   CanonicalLimitEncoding,
-  CanonicalLimitKind,
   CanonicalLimitOutcome,
-  CanonicalLimitRefusal,
   CanonicalVectors => WireVectors
 }
+import xyz.kd5ujc.models.codec_errors.EncodeError
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -40,7 +41,7 @@ object SharedVectorsSuite extends SimpleIOSuite {
           Cbor.decode(ByteVector.fromValidHex(row.value)).leftMap(ReadFailure(_)).liftTo[IO].map { value =>
             val measured = Cbor.encodedLengthWithin(value, row.maxBytes.bigInteger.longValueExact)
             val outcome: CanonicalLimitOutcome = measured.fold(
-              e => CanonicalLimitRefusal(CanonicalLimitKind.TooLarge, Some(BigInt(e.limit))),
+              e => CanonicalLimitEncodeRefusal(WireProjection[Cbor.TooLarge, EncodeError].wire(e)),
               _ => CanonicalLimitOutcome.Accepted
             )
             expect

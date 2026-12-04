@@ -3,7 +3,10 @@ package xyz.kd5ujc.models
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Codec, DecodeFailure, DecodeReason, Preview}
+import cats.syntax.all._
+
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, CanonicalValue, Codec, DecodeFailure, DecodeReason, Preview, TextPattern}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 
 import weaver.SimpleIOSuite
 
@@ -17,22 +20,22 @@ object VectorSchemasSuite extends SimpleIOSuite {
   private def read(path: String): String = new String(Files.readAllBytes(Paths.get(path)), UTF_8)
 
   private val files: List[(String, Codec[?])] = List(
-    "canonical_encoding_v1.json" -> canonical_vectors.CanonicalVectors.codec,
+    "canonical_encoding_v2.json" -> canonical_vectors.CanonicalVectors.codec,
     "diagnostics_v1.json"        -> diagnostic_vectors.DiagnosticVectors.codec,
-    "merkle_v1.json"             -> merkle_vectors.MerkleVectors.codec,
-    "trie_v1.json"               -> trie_vectors.TrieVectors.codec,
+    "merkle_v2.json"             -> merkle_vectors.MerkleVectors.codec,
+    "trie_v2.json"               -> trie_vectors.TrieVectors.codec,
     "poseidon_v1.json"           -> poseidon_vectors.PoseidonVectors.codec,
-    "refusals_v1.json"           -> refusal_vectors.RefusalVectors.codec,
-    "jlvm_v1.json"               -> jlvm_vectors.JlvmVectors.codec,
-    "signing_v1.json"            -> signing_vectors.SigningVectors.codec,
-    "vrf_v1.json"                -> vrf_vectors.VrfVectors.codec,
-    "kes_v1.json"                -> kes_vectors.KesVectors.codec,
+    "refusals_v2.json"           -> refusal_vectors.RefusalVectors.codec,
+    "jlvm_v2.json"               -> jlvm_vectors.JlvmVectors.codec,
+    "signing_v2.json"            -> signing_vectors.SigningVectors.codec,
+    "vrf_v2.json"                -> vrf_vectors.VrfVectors.codec,
+    "kes_v2.json"                -> kes_vectors.KesVectors.codec,
     "sigma_v1.json"              -> sigma_vectors.SigmaVectors.codec,
     "sigma_dilf4s_v1.json"       -> sigma_vectors.SigmaVectors.codec,
-    "sigma_refusals_v1.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
-    "versioned_trie_v1.json"     -> versioned_trie_vectors.VersionedTrieVectors.codec,
-    "zk_jlvm_v1.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
-    "zk_v1.json"                 -> zk_vectors.ZkVectors.codec
+    "sigma_refusals_v2.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
+    "versioned_trie_v2.json"     -> versioned_trie_vectors.VersionedTrieVectors.codec,
+    "zk_jlvm_v2.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
+    "zk_v2.json"                 -> zk_vectors.ZkVectors.codec
   )
 
   private def lossless[A](codec: Codec[A], json: String): Either[CanonicalError | DecodeFailure | CanonicalJson.RenderError, Boolean] =
@@ -49,6 +52,26 @@ object VectorSchemasSuite extends SimpleIOSuite {
     expect.same(present.sorted, files.map(_._1).sorted)
   }
 
+  private val Versioned = "[a-z0-9_]+_v([0-9]+)\\.json".r
+
+  pureTest("every vector file's version is the number in its name, which its schema's literal holds") {
+    files.foldMap {
+      case (file, _) =>
+        val named = file match {
+          case Versioned(n) => Some(BigInt(n))
+          case _            => None
+        }
+        // a file that does not parse keeps its typed cause in the comparison
+        val recorded = CanonicalJson.parse(read(s"shared/vectors/$file")).map {
+          case m: CanonicalValue.CMap => m.entries.get("version").collect { case CanonicalValue.CInt(n) => n }
+          case _                      => None
+        }
+        expect
+          .same(file -> named.asRight[CanonicalError], file -> recorded)
+          .and(expect(named.isDefined, s"$file names no version"))
+    }
+  }
+
   files.foreach {
     case (file, codec) =>
       pureTest(s"$file conforms to its schema and round-trips losslessly") {
@@ -57,15 +80,15 @@ object VectorSchemasSuite extends SimpleIOSuite {
   }
 
   pureTest("schema violations are reported with the failing path") {
-    val bad = read("shared/vectors/merkle_v1.json").replaceFirst("\"leaves\"\\s*:\\s*\\[\\s*\"", "\"leaves\": [\"zz")
+    val bad = read("shared/vectors/merkle_v2.json").replaceFirst("\"leaves\"\\s*:\\s*\\[\\s*\"", "\"leaves\": [\"zz")
     val result =
       CanonicalJson.parse(bad).flatMap(merkle_vectors.MerkleVectors.codec.decoder.decode(_))
     result match {
       case Left(f: DecodeFailure) =>
         expect
-          .same(List(Preview.of("leaves"), Preview.of("[0]")), f.path)
+          .same(List(PathSegment.Key(Preview.of("leaves")), PathSegment.Index(0)), f.path)
           .and(
-            expect.same(DecodeReason.PatternMismatch(Preview.of("([0-9a-f]{2})*"), Preview.of("zz")), f.reason)
+            expect.same(DecodeReason.PatternMismatch(TextPattern.Hex, Preview.of("zz")), f.reason)
           )
       case other => failure(s"expected a schema failure at leaves.[0], got $other")
     }

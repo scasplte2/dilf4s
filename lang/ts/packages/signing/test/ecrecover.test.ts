@@ -58,15 +58,20 @@ describe("ecrecover", () => {
 
   test("malformed: the digest's size, then the signature's, then v", () => {
     const sig = sign(sk, digest);
+    const refused = (subject: "EcrecoverDigest" | "EcrecoverSignature", error: unknown): unknown => ({
+      kind: "InvalidEncoding",
+      subject: { kind: subject },
+      reason: { kind: "Recovery", error },
+    });
     const short = ecrecover(digest.subarray(1), sig.subarray(1));
-    expect(short.ok ? "ok" : short.error).toMatchObject({ kind: "InvalidEncoding", what: "ecrecover digest" });
+    expect(short.ok ? "ok" : short.error).toStrictEqual(refused("EcrecoverDigest", { kind: "DigestLength", actual: 31n }));
     const longSig = ecrecover(digest, concat(sig, Uint8Array.of(0)));
-    expect(longSig.ok ? "ok" : longSig.error).toMatchObject({ kind: "InvalidEncoding", what: "ecrecover signature" });
+    expect(longSig.ok ? "ok" : longSig.error).toStrictEqual(refused("EcrecoverSignature", { kind: "SignatureLength", actual: 66n }));
     for (const v of [2, 26, 29, 30, 255]) {
       const bad = Uint8Array.from(sig);
       bad[64] = v;
       const r = ecrecover(digest, bad);
-      expect(r.ok ? "ok" : r.error, `v = ${v.toString()}`).toMatchObject({ kind: "InvalidEncoding", what: "ecrecover signature" });
+      expect(r.ok ? "ok" : r.error, `v = ${v.toString()}`).toStrictEqual(refused("EcrecoverSignature", { kind: "InvalidRecoveryId", actual: v }));
     }
   });
 
@@ -99,14 +104,16 @@ describe("ecrecover", () => {
     expect(notX.ok ? (notX.value === undefined ? "none" : "some") : kind(notX), `r = ${x.toString()} is no x-coordinate`).toBe("none");
   });
 
-  test("arguments that are not bytes are a TypeMismatch", () => {
+  test("arguments that are not bytes are a TypeMismatch of the argument, the digest's first", () => {
     const sig = sign(sk, digest);
-    expect(kind(ecrecover("00" as never, sig))).toBe("TypeMismatch");
-    expect(kind(ecrecover(digest, [1, 2] as never))).toBe("TypeMismatch");
+    const notBytes = (position: number): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position } } });
+    expect(ecrecover("00" as never, sig)).toStrictEqual(notBytes(0));
+    expect(ecrecover(digest, [1, 2] as never)).toStrictEqual(notBytes(1));
+    expect(ecrecover("00" as never, [1, 2] as never), "both: the digest's").toStrictEqual(notBytes(0));
     const { proxy, revoke } = Proxy.revocable(new Uint8Array(32), {});
     revoke();
-    expect(kind(ecrecover(proxy, sig)), "a revoked Proxy").toBe("TypeMismatch");
-    expect(kind(ecrecover(new Proxy(digest, {}), sig)), "a Proxy of bytes").toBe("TypeMismatch");
+    expect(ecrecover(proxy, sig), "a revoked Proxy").toStrictEqual(notBytes(0));
+    expect(ecrecover(new Proxy(digest, {}), sig), "a Proxy of bytes").toStrictEqual(notBytes(0));
   });
 
   test("bytes are measured by their internal length; another realm's and shared bytes are bytes", () => {
@@ -117,7 +124,11 @@ describe("ecrecover", () => {
       }
     }
     const lying = ecrecover(new Liar(digest.subarray(1)), sig);
-    expect(lying.ok ? "ok" : lying.error, "31 bytes claiming 32").toMatchObject({ kind: "InvalidEncoding", what: "ecrecover digest" });
+    expect(lying.ok ? "ok" : lying.error, "31 bytes claiming 32").toStrictEqual({
+      kind: "InvalidEncoding",
+      subject: { kind: "EcrecoverDigest" },
+      reason: { kind: "Recovery", error: { kind: "DigestLength", actual: 31n } },
+    });
     const recovered = ecrecover(new Liar(digest), new Liar(sig));
     expect(recovered.ok && recovered.value !== undefined ? hexOf(recovered.value) : kind(recovered), "a lying length is ignored").toBe(addressOf(sk));
     const foreign = runInNewContext(`Uint8Array.of(${[...sig].join(",")})`) as Uint8Array;

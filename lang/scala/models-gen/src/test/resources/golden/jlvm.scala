@@ -322,6 +322,9 @@ enum JlvmOp(val wire: String) {
   case TriePrefixVerify extends JlvmOp("trie_prefix_verify")
   /** A trie range listing proof. */
   case TrieRangeVerify extends JlvmOp("trie_range_verify")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object JlvmOp {

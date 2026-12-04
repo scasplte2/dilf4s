@@ -10,7 +10,7 @@ import { err, ok, type Result } from "@kd5ujc/dilf4s-core";
 import { digestOf } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
-import { invalidEncoding } from "./errors.js";
+import { invalidEncoding, type CryptoSubject, type EcrecoverError } from "./errors.js";
 import { attempt } from "./internal/attempt.js";
 import { beToBig } from "./internal/bytes.js";
 import { sized, type CryptoRefusal } from "./scheme.js";
@@ -36,15 +36,26 @@ const HALF_N = N >> 1n;
  * `s`, an `r` that is no point's x-coordinate, or a recovered identity. What is not a `Uint8Array` is a `TypeMismatch`.
  */
 export function ecrecover(digest: Uint8Array, signature: Uint8Array): Result<Uint8Array | undefined, CryptoRefusal> {
-  const d = sized("ecrecover digest", ECRECOVER_DIGEST_BYTES, digest);
-  if (!d.ok) return d;
-  const s = sized("ecrecover signature", ECRECOVER_SIGNATURE_BYTES, signature);
-  if (!s.ok) return s;
+  const d = sized({ kind: "EcrecoverDigest" }, ECRECOVER_DIGEST_BYTES, digest);
+  if (!d.ok) return err(widthRefusal(d.error, { kind: "EcrecoverDigest" }, (actual) => ({ kind: "DigestLength", actual })));
+  const s = sized({ kind: "EcrecoverSignature" }, ECRECOVER_SIGNATURE_BYTES, signature, 1);
+  if (!s.ok) return err(widthRefusal(s.error, { kind: "EcrecoverSignature" }, (actual) => ({ kind: "SignatureLength", actual })));
   const v = s.value[ECRECOVER_SIGNATURE_BYTES - 1] ?? 0xff;
   const parity = v === 0 || v === 27 ? 0 : v === 1 || v === 28 ? 1 : undefined;
-  if (parity === undefined) return err(invalidEncoding("ecrecover signature", `v is 27 or 28 (or 0 or 1), got ${v.toString()}`));
+  if (parity === undefined) return err(recovery({ kind: "EcrecoverSignature" }, { kind: "InvalidRecoveryId", actual: v }));
   const q = recovered(d.value, s.value.subarray(0, 32), s.value.subarray(32, 64), parity);
   return ok(q === undefined ? undefined : address(q));
+}
+
+/** An ecrecover input refused: `InvalidEncoding` of `subject`, its reason the `EcrecoverError`. */
+const recovery = (subject: CryptoSubject, error: EcrecoverError): CryptoRefusal => invalidEncoding(subject, { kind: "Recovery", error });
+
+/**
+ * A length refusal as ecrecover reports it: `sized`'s `Width` becomes the input's own length error; a `TypeMismatch`
+ * (what is not bytes) is kept.
+ */
+function widthRefusal(e: CryptoRefusal, subject: CryptoSubject, length: (actual: bigint) => EcrecoverError): CryptoRefusal {
+  return e.kind === "InvalidEncoding" && e.reason.kind === "Width" ? recovery(subject, length(e.reason.actual)) : e;
 }
 
 /** `Q = r^-1 (s R - e G)`, where `R` has x-coordinate `r` and the given y parity; `undefined` where no key is recovered. */

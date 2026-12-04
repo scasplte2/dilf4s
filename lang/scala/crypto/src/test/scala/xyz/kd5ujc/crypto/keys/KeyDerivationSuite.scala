@@ -105,7 +105,7 @@ object KeyDerivationSuite extends SimpleIOSuite {
         )
         .and(
           expect.same(
-            Left(KeyError.InvalidMnemonic(KeyError.MnemonicReason.UnknownWord)),
+            Left(KeyError.InvalidMnemonic(KeyError.MnemonicReason.UnknownWord(11))),
             Bip39.toEntropy(List.fill(11)("abandon").mkString(" ") + " abou", words)
           )
         )
@@ -319,6 +319,88 @@ object KeyDerivationSuite extends SimpleIOSuite {
         )
         .and(expect(bip32.childOf(parent, (ByteVector.low(31) :+ 1.toByte) ++ chain).isRight, "I_L = 1 adds one"))
     }
+  }
+
+  test(
+    "BIP32 secp256k1: a zero sum or an identity child is ZeroKey, keeping libsecp256k1's refusal; a hardened public child first needs its chain code"
+  ) {
+    Secp256k1.load[IO].map { backend =>
+      val bip32 = new Bip32Secp256k1(backend)
+      val seed = Secret(hex"000102030405060708090a0b0c0d0e0f")
+      val parent = ChildIndex.path("m/0'").flatMap(bip32.derive(seed, _)).toOption.get
+      val parentVk = backend.ecdsaPublicKeyOf.verifyingKey(parent.key)
+      val chain = ByteVector.fill(32)(0x5a)
+      // I_L = n - k: the private sum is zero, and the public sum P + [n - k]G the identity
+      val negated =
+        ByteVector((Secp256k1.Order - BigInt(1, parent.key.bytes.toArray)).mod(Secp256k1.Order).toByteArray).takeRight(32).padLeft(32)
+      val zeroKey = (r: Either[KeyError, ?], operation: CryptoError.Operation) =>
+        r match {
+          case Left(KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(CryptoError.BackendFailure(op, cause)))) =>
+            expect.same(operation, op).and(expect.same(classOf[fr.acinq.secp256k1.Secp256k1Exception], cause.getClass))
+          case other => failure(s"expected ZeroKey caused by $operation, got $other")
+        }
+      val hardened = ChildIndex.hardened(0).toOption.get
+      // a parent that is no point (x = 5 is on no secp256k1 point): libsecp256k1 refuses the addition, and the sum is
+      // no identity, so the refusal is the backend's failure itself
+      val notAPoint = VerifyingKey[Secp256k1Ecdsa](hex"02" ++ ByteVector.low(31) :+ 5.toByte)
+      val notZero = bip32.publicChildOf(notAPoint, (ByteVector.low(31) :+ 1.toByte) ++ chain) match {
+        case Left(KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(CryptoError.BackendFailure(op, cause)))) =>
+          expect
+            .same(CryptoError.Operation.PubKeyTweakAdd, op)
+            .and(expect.same(classOf[fr.acinq.secp256k1.Secp256k1Exception], cause.getClass))
+        case other => failure(s"expected Crypto(BackendFailure(PubKeyTweakAdd, _)), got $other")
+      }
+      zeroKey(bip32.childOf(parent, negated ++ chain), CryptoError.Operation.PrivKeyTweakAdd)
+        .and(zeroKey(bip32.publicChildOf(parentVk, negated ++ chain), CryptoError.Operation.PubKeyTweakAdd))
+        .and(notZero)
+        .and(
+          expect.same(
+            Left(KeyError.InvalidDerivation(KeyError.DerivationReason.ChainCodeLength(31))),
+            bip32.publicChild(parentVk, chain.take(31), hardened)
+          )
+        )
+        .and(
+          expect.same(
+            Left(KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired)),
+            bip32.publicChild(parentVk, chain, hardened)
+          )
+        )
+    }
+  }
+
+  test("Icarus: a passphrase is its UTF-8, so one holding a lone surrogate is refused; public derivation checks its arguments in order") {
+    val entropy = Secret(hex"000102030405060708090a0b0c0d0e0f")
+    val root = Ed25519Bip32.icarus(entropy).toOption.get
+    val vk = Ed25519Bip32.publicKeyOf.verifyingKey(root.key)
+    val hardened = ChildIndex.hardened(0).toOption.get
+    val nonCanonical = VerifyingKey[Ed25519Bip32](hex"eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+    IO.pure(
+      expect
+        .same(
+          Left(KeyError.InvalidPassphrase(KeyError.PassphraseReason.LoneSurrogate)),
+          Ed25519Bip32.icarus(entropy, "x\ud800").map(_.chainCode)
+        )
+        .and(expect(Ed25519Bip32.icarus(entropy, "x\ud83d\ude00").isRight, "a surrogate pair is one code point"))
+        .and(
+          expect.same(
+            Left(KeyError.InvalidDerivation(KeyError.DerivationReason.ChainCodeLength(0))),
+            Ed25519Bip32.publicChild(nonCanonical, ByteVector.empty, hardened)
+          )
+        )
+        .and(
+          expect.same(
+            Left(KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired)),
+            Ed25519Bip32.publicChild(nonCanonical, root.chainCode, hardened)
+          )
+        )
+        .and(
+          expect.same(
+            Left(KeyError.InvalidDerivation(KeyError.DerivationReason.NonCanonicalPoint)),
+            Ed25519Bip32.publicChild(nonCanonical, root.chainCode, ChildIndex.soft(0).toOption.get)
+          )
+        )
+        .and(expect(Ed25519Bip32.publicChild(vk, root.chainCode, ChildIndex.soft(0).toOption.get).isRight, "a canonical key derives"))
+    )
   }
 
   test("public derivation and extended keys need a 32-byte chain code") {

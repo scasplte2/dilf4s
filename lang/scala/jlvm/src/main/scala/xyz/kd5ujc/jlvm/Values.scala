@@ -36,6 +36,12 @@ object Values {
   /** The largest [[CanonicalValue.weight]] an operation may produce: bounds memory and the cost of later traversals. */
   val MaxWeight: Long = xyz.kd5ujc.models.limits.JlvmMaxValueWeight
 
+  /**
+   * The most elements `unique` reads, and `intersect` reads in each of its arrays: the bound their per-element rates are
+   * priced to cover (jlvm.md section 2).
+   */
+  val MaxDedupElements: Int = xyz.kd5ujc.models.limits.JlvmMaxDedupElements
+
   def number(v: CanonicalValue): Option[Ratio] = v match {
     case CInt(i)      => Some(Ratio.integer(i))
     case CRational(r) => Some(r)

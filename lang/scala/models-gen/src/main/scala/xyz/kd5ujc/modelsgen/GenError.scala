@@ -82,7 +82,7 @@ object GenError {
 
 /** A language the generator emits. */
 enum Language:
-  case Scala, Rust, TypeScript, Go
+  case Scala, Rust, TypeScript, Go, Python
 
 enum ConfigProblem:
   case QualifiedName(value: String)
@@ -161,7 +161,9 @@ enum ProfileRefusal {
   case ConstantInField(rule: QName)
   case ErrorFamilyInField(rule: QName)
   case ErrorFamilyReached(family: QName)
-  case FreeTextInVector(family: QName, kind: String, field: String)
+
+  /** Free text (text or sized text) in kind `kind`'s field `field` of an error family, at any depth of its type. */
+  case FreeTextInError(kind: String, field: String)
   case UnboundedErrorArray
   case UnsupportedPattern(pattern: String)
   case FieldTypeInPosition(value: RT)
@@ -192,14 +194,17 @@ enum ProfileRefusal {
   case InvalidAlternativeName(source: String)
   case CoreReferences(modules: Vector[String])
   case ImportCycle(modules: Vector[String])
+
+  /** A declaration (a field by its wire key, or a kind) whose line takes `columns` columns, beyond the `width` its formatter keeps. */
+  case LineWidth(name: String, columns: Int, width: Int)
   case ForLanguage(language: Language, reason: ProfileRefusal)
 
   def message: String = this match {
     case ConstantInField(q)    => s"constant ${q.name} in field position (a constant is a value: name it in a range or size bound)"
     case ErrorFamilyInField(q) => s"error family ${q.name} in field position (only a vector schema, *-vectors, holds an error)"
     case ErrorFamilyReached(q) => s"a wire type reaching error family ${q.name} (only a vector schema, *-vectors, holds an error)"
-    case FreeTextInVector(q, kind, field) =>
-      s"error family ${q.name} in a vector holds free text (kind $kind, field ${CanonicalEmitter.literal(field)}): vectors record no free text"
+    case FreeTextInError(kind, field) =>
+      s"free text in an error (kind $kind, field ${CanonicalEmitter.literal(field)}): an error holds a typed reason, and caller text as a preview"
     case UnboundedErrorArray => "an unbounded array in an error (an error's array has a finite maximum, [m*n T])"
     case UnsupportedPattern(pattern) =>
       s".regexp ${CanonicalEmitter.literal(pattern)} (supported: ${Profile.Patterns.map(CanonicalEmitter.literal).mkString(", ")})"
@@ -218,11 +223,12 @@ enum ProfileRefusal {
     case RepeatedTexts(values)            => s"choice with repeated texts: ${values.map(CanonicalEmitter.literal).mkString(", ")}"
     case AliasCycle(q)                    => s"alias cycle through ${q.name}"
     case NestedError(from, to)            => s"error family ${from.name} nests ${to.name} (an error cannot hold itself)"
-    case ErrorField(FieldType.Ref(q)) => s"error field of type ${q.name} (text, an integer, a boolean, a kind, an error or a bounded array)"
-    case ErrorField(t)                => s"error field of type $t (text, an integer, a boolean, a kind, an error or a bounded array)"
-    case InvalidErrorKind(kind)       => s"error kind ${CanonicalEmitter.literal(kind)} (a kind is a PascalCase identifier)"
-    case ErrorKindField(_)            => "error family alternative without exactly one \"kind\", a required text literal"
-    case RepeatedErrorKinds(kinds)    => s"error family with repeated kinds: ${kinds.mkString(", ")}"
+    case ErrorField(FieldType.Ref(q)) =>
+      s"error field of type ${q.name} (an integer, a boolean, a kind, a pattern, a preview, an error or a bounded array)"
+    case ErrorField(t) => s"error field of type $t (an integer, a boolean, a kind, a pattern, a preview, an error or a bounded array)"
+    case InvalidErrorKind(kind)    => s"error kind ${CanonicalEmitter.literal(kind)} (a kind is a PascalCase identifier)"
+    case ErrorKindField(_)         => "error family alternative without exactly one \"kind\", a required text literal"
+    case RepeatedErrorKinds(kinds) => s"error family with repeated kinds: ${kinds.mkString(", ")}"
     case ErrorKindOrder(rule, kinds, _) =>
       s"error family whose kinds are not listed, in order, by ${rule.name} = ${kinds.map(CanonicalEmitter.literal).mkString(" / ")}"
     case PreviewShape(_)           => "preview that is not { \"head\": text, \"length\": uint .le 9007199254740991 }"
@@ -237,6 +243,7 @@ enum ProfileRefusal {
     case InvalidAlternativeName(source)  => s"choice alternative $source has no identifier form"
     case CoreReferences(modules)         => s"a core module naming ${modules.mkString(", ")} (core cannot import a generated package)"
     case ImportCycle(modules)            => s"an import cycle ${modules.mkString(" -> ")}"
+    case LineWidth(name, columns, width) => s"$name takes a line of $columns columns, beyond the formatter's $width (name it shorter)"
     case ForLanguage(language, reason)   => s"${reason.message} ($language)"
   }
 

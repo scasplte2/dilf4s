@@ -156,10 +156,12 @@ final class GoEmitter(
             codec(n.goType, s"${c(n.goCodec)}{Lo: $lo, Hi: $hi}")
           }
           .asRight
-      case FieldType.SizedBytes(lo, hi) if lo == hi   => Go(s"[$lo]byte", s"encodeBytes$lo", s"decodeBytes$lo").asRight
-      case FieldType.SizedBytes(lo, hi)               => codec("[]byte", s"${c("SizedBytes")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
-      case FieldType.SizedText(lo, hi)                => codec("string", s"${c("SizedText")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
-      case FieldType.Matching(p)                      => codec("string", s"${c("Matching")}{Pattern: ${c(patternName(p))}}").asRight
+      case FieldType.SizedBytes(lo, hi) if lo == hi => Go(s"[$lo]byte", s"encodeBytes$lo", s"decodeBytes$lo").asRight
+      case FieldType.SizedBytes(lo, hi)             => codec("[]byte", s"${c("SizedBytes")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
+      case FieldType.SizedText(lo, hi)              => codec("string", s"${c("SizedText")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
+      case FieldType.Matching(p, None)              => codec("string", s"${c("Matching")}{Pattern: ${c(patternName(p))}}").asRight
+      case FieldType.Matching(p, Some((lo, hi))) =>
+        codec("string", s"${c("SizedMatching")}{Pattern: ${c(patternName(p))}, Lo: $lo, Hi: ${bound(hi)}}").asRight
       case FieldType.LitInt(_) | FieldType.LitText(_) => Go("", "", "", Storage.Literal).asRight
       // an error's field: the core's Preview, decoded only as PreviewOf could have built it
       case FieldType.Preview => Go(c("Preview"), c("EncodePreview"), c("DecodePreview")).asRight
@@ -593,6 +595,13 @@ final class GoEmitter(
               s"\t\tf, err := ${rt(from, "RecordFields")}(v, $keys)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n${reads.mkString("\n")}\n\t\treturn $n${c.kind}{$build}, nil"
             }
         }
+        val kindOf = s"${rt(from, "KindOf")}(v, ${cases.map(c => string(c.kind)).mkString("[]string{", ", ", "}")})"
+        // a family of one kind is that kind once its kind is read: no switch of one case
+        val decodeBody = decodeCases match {
+          case Vector(only) =>
+            s"\tif _, err := $kindOf; err != nil {\n\t\treturn nil, err\n\t}\n" + only.linesIterator.map(_.stripPrefix("\t")).mkString("\n")
+          case _ => s"\ti, err := $kindOf\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tswitch i {\n${switchCases(decodeCases)}\n\t}"
+        }
         val codec =
           s"""
              |
@@ -611,13 +620,7 @@ final class GoEmitter(
              |
              |// Decode$n is the $n that v is, by its "kind" first.
              |func Decode$n(v $value) ($n, error) {
-             |\ti, err := ${rt(from, "KindOf")}(v, ${cases.map(c => string(c.kind)).mkString("[]string{", ", ", "}")})
-             |\tif err != nil {
-             |\t\treturn nil, err
-             |\t}
-             |\tswitch i {
-             |${switchCases(decodeCases)}
-             |\t}
+             |$decodeBody
              |}""".stripMargin
         s"""${doc(rule, n, s": an error family, by kind ($k)")}
            |type $n interface {
@@ -1005,6 +1008,7 @@ object GoEmitter {
     "RationalOf",
     "Req",
     "Required",
+    "SizedMatching",
     "Some",
     "StagedBytes",
     "StartHash",

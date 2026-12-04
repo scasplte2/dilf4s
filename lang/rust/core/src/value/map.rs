@@ -435,12 +435,17 @@ impl MapShape {
     }
 
     /// The map of these keys to `values` (in the keys' given order): null values are dropped, which keeps the rest in
-    /// order; [`CanonicalError::DepthExceeded`] if a value nests too deep; [`CanonicalError::TypeMismatch`] if the
-    /// number of values is not the number of keys. O(n), and no key is compared or copied.
+    /// order; [`CanonicalError::DepthExceeded`] if a value nests too deep; [`CanonicalError::TypeMismatch`] (`ArrayLength`,
+    /// exactly the number of keys) if the number of values is not the number of keys. O(n), and no key is compared or copied.
     pub fn map(&self, values: &[Value]) -> Result<Map, CanonicalError> {
         if values.len() != self.keys.len() {
+            let keys = crate::error::size(self.keys.len());
             return Err(CanonicalError::TypeMismatch {
-                reason: alloc::format!("{} values for {} keys", values.len(), self.keys.len()),
+                reason: crate::error::SchemaReason::ArrayLength {
+                    actual: crate::error::size(values.len()),
+                    lower: keys,
+                    upper: Some(keys),
+                },
             });
         }
         let entries: Vec<(Text, Value)> = self

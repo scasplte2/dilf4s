@@ -4,16 +4,17 @@ use alloc::vec::Vec;
 
 use dilf4s_core::built::{BuildError, Step, build};
 use dilf4s_core::commitment::value_commitment;
+use dilf4s_core::error::{EncodeError, HostType};
 use dilf4s_core::hash::{DomainTag, HashAlgorithm, HashError};
 use dilf4s_core::json::RenderError;
-use dilf4s_core::{Preview, Value, cbor, json};
+use dilf4s_core::{CanonicalError, Preview, Value, cbor, json};
 use pyo3::prelude::*;
 
 use crate::boundary::{
-    Answer, Fail, Module, Reads, bytes, bytes_len, call, instance, items, items_within, json_text, mismatch, name,
-    py_bytes, py_str, py_tuple, py_u64, u32_arg, u64_arg, usize_arg, value as as_value,
+    Answer, At, Fail, Reads, at, bytes, bytes_len, call, items, items_within, json_text, name, py_bytes, py_str,
+    py_tuple, py_u64, text, u32_arg, u64_arg, usize_arg, value as as_value,
 };
-use crate::errors::{Refusal, preview, too_large};
+use crate::errors::{Refusal, preview};
 use crate::value::py_value;
 
 /// A value heavier than this is encoded with the GIL released.
@@ -27,16 +28,25 @@ const WRAP_BOUND: u64 = dilf4s_core::generated::limits::CANONICAL_MAX_DEPTH.satu
 fn cbor_encode(value: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
-        let v = as_value(value)?;
+        let v = as_value(value, at(0))?;
         let encoded = if v.weight() > DETACH_WEIGHT { py.detach(|| cbor::encode(&v)) } else { cbor::encode(&v) };
         Ok(py_bytes(py, &encoded))
     })
 }
 
-/// A limit in bytes: what fits `usize` is the limit itself, and a larger one is past every encoding.
-fn limit<'py>(obj: &Bound<'py, PyAny>) -> Result<(usize, u64), Fail<'py>> {
-    let max = u64_arg(obj, "the byte limit")?;
-    Ok((usize::try_from(max).unwrap_or(usize::MAX), max))
+/// A limit in bytes: what fits `usize` is the limit itself, and a larger one is past every encoding. Rust applies it
+/// at most `2^63 - 1`, the largest a refusal holds, and its refusal names the limit as applied.
+fn limit<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<usize, Fail<'py>> {
+    let max = u64_arg(obj, place)?;
+    Ok(usize::try_from(max).unwrap_or(usize::MAX))
+}
+
+/// The arguments of an encoding within a limit: the value, and the limit as Rust takes it. One not of its type is the
+/// `encode` family's `TypeMismatch`, as an encoding past the limit is its `TooLarge`.
+fn within<'py>(value: &Bound<'py, PyAny>, max_bytes: &Bound<'py, PyAny>) -> Result<(Value, usize), Fail<'py>> {
+    let py = value.py();
+    let read = || Ok((as_value(value, at(0))?, limit(max_bytes, at(1))?));
+    read().map_err(|f: Fail<'py>| f.mismatch_as(py, |reason| EncodeError::TypeMismatch { reason }))
 }
 
 /// The canonical CBOR of a value if it is at most `max_bytes` long, else `TooLarge`: O(min(weight, `max_bytes`)).
@@ -44,10 +54,9 @@ fn limit<'py>(obj: &Bound<'py, PyAny>) -> Result<(usize, u64), Fail<'py>> {
 fn cbor_encode_within(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
-        let v = as_value(value)?;
-        let (max, given) = limit(max_bytes)?;
-        let encoded = py.detach(|| cbor::encode_within(&v, max)).map_err(|_| too_large(py, given))?;
-        Ok(py_bytes(py, &encoded))
+        let (v, max) = within(value, max_bytes)?;
+        let encoded = py.detach(|| cbor::encode_within(&v, max));
+        Ok(py_bytes(py, &encoded.map_err(|e| EncodeError::from(e).refuse(py))?))
     })
 }
 
@@ -56,9 +65,9 @@ fn cbor_encode_within(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) ->
 fn cbor_encoded_length_within(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
-        let v = as_value(value)?;
-        let (max, given) = limit(max_bytes)?;
-        let n = py.detach(|| cbor::encoded_len_within(&v, max)).map_err(|_| too_large(py, given))?;
+        let (v, max) = within(value, max_bytes)?;
+        let n = py.detach(|| cbor::encoded_len_within(&v, max));
+        let n = n.map_err(|e| EncodeError::from(e).refuse(py))?;
         Ok(py_u64(py, u64::try_from(n).unwrap_or(u64::MAX))?)
     })
 }
@@ -68,7 +77,7 @@ fn cbor_encoded_length_within(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, Py
 fn cbor_decode(data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = data.py();
     call(py, || {
-        let b = bytes(data)?;
+        let b = bytes(data, at(0))?;
         Ok(py_value(py, cbor::decode(&b).map_err(|e| e.refuse(py))?)?)
     })
 }
@@ -78,8 +87,8 @@ fn cbor_decode(data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn cbor_decode_with_limit(data: &Bound<'_, PyAny>, max_depth: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = data.py();
     call(py, || {
-        let b = bytes(data)?;
-        let depth = usize_arg(max_depth, "the depth limit")?;
+        let b = bytes(data, at(0))?;
+        let depth = usize_arg(max_depth, at(1))?;
         Ok(py_value(py, cbor::decode_with_limit(&b, depth).map_err(|e| e.refuse(py))?)?)
     })
 }
@@ -89,7 +98,7 @@ fn cbor_decode_with_limit(data: &Bound<'_, PyAny>, max_depth: &Bound<'_, PyAny>)
 fn json_parse(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = text.py();
     call(py, || {
-        let t = json_text(text)?;
+        let t = json_text(text, at(0))?;
         Ok(py_value(py, json::parse(&t).map_err(|e| e.refuse(py))?)?)
     })
 }
@@ -99,24 +108,26 @@ fn json_parse(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn json_parse_with_max_scale(text: &Bound<'_, PyAny>, max_scale: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = text.py();
     call(py, || {
-        let t = json_text(text)?;
-        let scale = u32_arg(max_scale, "the scale bound")?;
+        let t = json_text(text, at(0))?;
+        let scale = u32_arg(max_scale, at(1))?;
         Ok(py_value(py, json::parse_with_max_scale(&t, scale).map_err(|e| e.refuse(py))?)?)
     })
 }
 
-/// A value's compact JSON, members in code-point order, if it is at most `max_bytes` long: `TooLarge` past it, and
-/// `NotJsonRepresentable` for bytes, a non-terminating rational or an over-long number.
+/// A value's compact JSON, members in code-point order, if it is at most `max_bytes` long, refused as the `render`
+/// family: `TooLarge` past it (the limit as applied), and `Canonical` of `NotJsonRepresentable` for bytes, a
+/// non-terminating rational or an over-long number, or of the `TypeMismatch` of an argument not of its type.
 #[pyfunction]
 fn json_render(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
-        let v = as_value(value)?;
-        let (max, given) = limit(max_bytes)?;
+        let read = || Ok((as_value(value, at(0))?, limit(max_bytes, at(1))?));
+        let (v, max) = read().map_err(|f: Fail<'_>| {
+            f.mismatch_as(py, |reason| RenderError::Canonical { cause: CanonicalError::TypeMismatch { reason } })
+        })?;
         match py.detach(|| json::render_within(&v, max)) {
             Ok(s) => Ok(py_str(py, &s)),
-            Err(RenderError::TooLarge(_)) => Err(too_large(py, given)),
-            Err(RenderError::Canonical(e)) => Err(e.refuse(py)),
+            Err(e) => Err(e.refuse(py)),
         }
     })
 }
@@ -127,23 +138,30 @@ fn json_render(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) -> PyResu
 fn value_commitment_of(value: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
-        let v = as_value(value)?;
+        let v = as_value(value, at(0))?;
         let c = if v.weight() > DETACH_WEIGHT { py.detach(|| value_commitment(&v)) } else { value_commitment(&v) };
         Ok(py_bytes(py, &c))
     })
 }
 
-/// A hash algorithm by name (`SHA-256`, `SHA-512`, `SHA3-256`, `SHA3-512`, `Keccak-256`, `BLAKE2b-256`,
-/// `BLAKE2b-512`): `UnknownAlgorithm` for any other text.
-pub(crate) fn as_algorithm<'py>(obj: &Bound<'py, PyAny>) -> Result<HashAlgorithm, Fail<'py>> {
+/// A hash algorithm by its name (`SHA-256`, `SHA-512`, `SHA3-256`, `SHA3-512`, `Keccak-256`, `BLAKE2b-256`,
+/// `BLAKE2b-512`), read as `expected` (a call that parses a name reads text; one that hashes, an algorithm's name):
+/// `UnknownAlgorithm` for any other text.
+fn algorithm_as<'py>(obj: &Bound<'py, PyAny>, expected: HostType, place: At) -> Result<HashAlgorithm, Fail<'py>> {
     let py = obj.py();
-    let n = name(obj)?;
+    let n = name(obj, expected, place)?;
     HashAlgorithm::from_name(&n).map_err(|e| e.refuse(py))
 }
 
-fn as_tag<'py>(obj: &Bound<'py, PyAny>) -> Result<DomainTag, Fail<'py>> {
+/// A hash algorithm argument at `place`, as [`algorithm_as`] reads one.
+pub(crate) fn as_algorithm<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<HashAlgorithm, Fail<'py>> {
+    algorithm_as(obj, HostType::HashAlgorithm, place)
+}
+
+/// A domain tag read as `expected`, as [`algorithm_as`] reads an algorithm.
+fn tag_as<'py>(obj: &Bound<'py, PyAny>, expected: HostType, place: At) -> Result<DomainTag, Fail<'py>> {
     let py = obj.py();
-    let n = name(obj)?;
+    let n = name(obj, expected, place)?;
     DomainTag::new(&n).map_err(|e| e.refuse(py))
 }
 
@@ -151,14 +169,14 @@ fn as_tag<'py>(obj: &Bound<'py, PyAny>) -> Result<DomainTag, Fail<'py>> {
 #[pyfunction]
 fn hash_algorithm(name: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = name.py();
-    call(py, || Ok(py_str(py, as_algorithm(name)?.name())))
+    call(py, || Ok(py_str(py, algorithm_as(name, HostType::Text, at(0))?.name())))
 }
 
 /// The tag, if it is a domain tag (`^[a-z0-9]+(/[a-z0-9][a-z0-9._-]*)*/v[0-9]+$`).
 #[pyfunction]
 fn domain_tag(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = text.py();
-    call(py, || Ok(py_str(py, as_tag(text)?.as_str())))
+    call(py, || Ok(py_str(py, tag_as(text, HostType::Text, at(0))?.as_str())))
 }
 
 /// An algorithm's output size, block size and expansion limit, in bytes.
@@ -166,7 +184,7 @@ fn domain_tag(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn hash_sizes(name: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = name.py();
     call(py, || {
-        let a = as_algorithm(name)?;
+        let a = as_algorithm(name, at(0))?;
         let sizes = [a.output_size(), a.block_size(), a.expansion_limit()];
         let parts =
             sizes.iter().map(|n| py_u64(py, u64::try_from(*n).unwrap_or(u64::MAX))).collect::<PyResult<Vec<_>>>()?;
@@ -179,8 +197,8 @@ fn hash_sizes(name: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn digest(algorithm: &Bound<'_, PyAny>, data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = data.py();
     call(py, || {
-        let d = bytes(data)?;
-        let a = as_algorithm(algorithm)?;
+        let d = bytes(data, at(1))?;
+        let a = as_algorithm(algorithm, at(0))?;
         Ok(py_bytes(py, &a.digest(&d)))
     })
 }
@@ -190,11 +208,12 @@ fn digest(algorithm: &Bound<'_, PyAny>, data: &Bound<'_, PyAny>) -> PyResult<Py<
 fn hash_parts(algorithm: &Bound<'_, PyAny>, parts: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = parts.py();
     call(py, || {
-        let objs = items(parts, "the parts")?;
+        let objs = items(parts, at(1))?;
         // read once each: a shared buffer once in all
         let mut reads = Reads::default();
-        let held = objs.iter().map(|o| reads.read(o)).collect::<Result<Vec<_>, _>>()?;
-        let a = as_algorithm(algorithm)?;
+        let held =
+            objs.iter().enumerate().map(|(i, o)| reads.read(o, at(1).element(i))).collect::<Result<Vec<_>, _>>()?;
+        let a = as_algorithm(algorithm, at(0))?;
         let slices: Vec<&[u8]> = held.iter().map(|h| reads.get(h)).collect();
         Ok(py_bytes(py, &a.hash_parts(&slices)))
     })
@@ -209,9 +228,9 @@ fn tagged_hash(
 ) -> PyResult<Py<PyAny>> {
     let py = message.py();
     call(py, || {
-        let m = bytes(message)?;
-        let a = as_algorithm(algorithm)?;
-        let t = as_tag(tag)?;
+        let m = bytes(message, at(2))?;
+        let a = as_algorithm(algorithm, at(0))?;
+        let t = tag_as(tag, HostType::DomainTag, at(1))?;
         Ok(py_bytes(py, &a.tagged_hash(&t, &m)))
     })
 }
@@ -221,9 +240,9 @@ fn tagged_hash(
 fn content_hash(algorithm: &Bound<'_, PyAny>, tag: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
-        let v = as_value(value)?;
-        let a = as_algorithm(algorithm)?;
-        let t = as_tag(tag)?;
+        let v = as_value(value, at(2))?;
+        let a = as_algorithm(algorithm, at(0))?;
+        let t = tag_as(tag, HostType::DomainTag, at(1))?;
         let h = if v.weight() > DETACH_WEIGHT { py.detach(|| a.content_hash(&t, &v)) } else { a.content_hash(&t, &v) };
         Ok(py_bytes(py, &h))
     })
@@ -239,13 +258,14 @@ fn expand_message_xmd(
 ) -> PyResult<Py<PyAny>> {
     let py = dst.py();
     call(py, || {
-        let objs = items(message, "the message parts")?;
+        let objs = items(message, at(1))?;
         let mut reads = Reads::default();
-        let held = objs.iter().map(|o| reads.read(o)).collect::<Result<Vec<_>, _>>()?;
-        let d = bytes(dst)?;
+        let held =
+            objs.iter().enumerate().map(|(i, o)| reads.read(o, at(1).element(i))).collect::<Result<Vec<_>, _>>()?;
+        let d = bytes(dst, at(2))?;
         // a length past usize is past every limit, so it is refused as such
-        let n = usize::try_from(u64_arg(length, "the output length")?).unwrap_or(usize::MAX);
-        let a = as_algorithm(algorithm)?;
+        let n = usize::try_from(u64_arg(length, at(3))?).unwrap_or(usize::MAX);
+        let a = as_algorithm(algorithm, at(0))?;
         let slices: Vec<&[u8]> = held.iter().map(|h| reads.get(h)).collect();
         Ok(py_bytes(py, &a.expand_message_xmd(&slices, &d, n).map_err(|e: HashError| e.refuse(py))?))
     })
@@ -256,8 +276,8 @@ fn expand_message_xmd(
 fn digest_from_hex(algorithm: &Bound<'_, PyAny>, text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = text.py();
     call(py, || {
-        let t = name(text)?;
-        let a = as_algorithm(algorithm)?;
+        let t = name(text, HostType::Text, at(1))?;
+        let a = as_algorithm(algorithm, at(0))?;
         Ok(py_bytes(py, &a.digest_from_hex(&t).map_err(|e| e.refuse(py))?))
     })
 }
@@ -267,68 +287,84 @@ fn digest_from_hex(algorithm: &Bound<'_, PyAny>, text: &Bound<'_, PyAny>) -> PyR
 #[pyo3(name = "preview")]
 fn preview_of(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = text.py();
-    call(py, || Ok(preview(py, &Preview::of(&name(text)?))?))
+    call(py, || Ok(preview(py, &Preview::of(&name(text, HostType::Text, at(0))?))?))
 }
 
-fn build_error<'py>(py: Python<'py>, e: &BuildError) -> Fail<'py> {
-    match e {
-        BuildError::Canonical(c) => c.refuse(py),
-        BuildError::TooManyCopies(n) => {
-            match py_u64(py, *n).and_then(|n| instance(py, Module::Refusals, "TooManyCopies", &[("copies", n)])) {
-                Ok(e) => Fail::Refused(e),
-                Err(e) => Fail::Internal(e),
-            }
+/// The kind of a `built-value` recipe step, by its label (the first item of its tuple).
+#[derive(Clone, Copy)]
+enum StepKind {
+    /// `("wrap", template, times)`.
+    Wrap,
+    /// `("copies", n)`.
+    Copies,
+}
+
+impl StepKind {
+    /// The kind a label names, if it names one.
+    fn of(label: &str) -> Option<Self> {
+        match label {
+            "wrap" => Some(Self::Wrap),
+            "copies" => Some(Self::Copies),
+            _ => None,
         }
     }
 }
 
 /// A `built-value` recipe of the vector schemas: the leaf (canonical CBOR), then each step, a tuple `("wrap",
 /// template, times)` (every text `"$"` in the template's value replaced by the value so far, `times` times over) or
-/// `("copies", n)` (an array of `n` of it). Every occurrence is the one shared value.
+/// `("copies", n)` (an array of `n` of it). Every occurrence is the one shared value. Refused as the `build` family: a
+/// leaf or template that is not canonical, a value past a canonical limit, or an argument not of its type (each its
+/// `Canonical`), or more copies than `MAX_COPIES` (2^24, `TooManyCopies`), refused before any is made.
 #[pyfunction]
 fn build_value(leaf: &Bound<'_, PyAny>, steps: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = leaf.py();
-    call(py, || -> Answer<'_> {
-        let leaf = bytes(leaf)?;
-        let parts = items(steps, "the steps")?;
-        let mut templates: Vec<(Option<&Bound<'_, PyAny>>, u64)> = Vec::new();
-        // the first copies step the platform cannot allocate: refused where Rust would reach it (below)
-        let mut unfit: Option<(usize, u64)> = None;
+    let body = || -> Answer<'_> {
+        let leaf = bytes(leaf, at(0))?;
+        let parts = items(steps, at(1))?;
+        // each step: its template (a wrap's) and count, by its place among the steps
+        let mut templates: Vec<(At, Option<&Bound<'_, PyAny>>, u64)> = Vec::new();
         // a step is two or three items: one holding more is refused by its count, unread
-        let read: Vec<Vec<Bound<'_, PyAny>>> = parts
+        let read: Vec<(At, Vec<Bound<'_, PyAny>>)> = parts
             .iter()
-            .map(|s| Ok(items_within(s, "a step", 3)?.unwrap_or_default()))
+            .enumerate()
+            .map(|(i, s)| {
+                let place = at(1).element(i);
+                let held = items_within(s, place, 3).map_err(|f| f.refused_as(place, HostType::BuildStep))?;
+                Ok((place, held.unwrap_or_default()))
+            })
             .collect::<Result<_, Fail<'_>>>()?;
-        for step in &read {
-            match step.as_slice() {
-                [k, t, n] if name(k).is_ok_and(|k| k == "wrap") => {
+        for (place, recipe) in &read {
+            let place = *place;
+            let not_step = |f| Fail::refused_as(f, place, HostType::BuildStep);
+            // the label, as text no surrogate's repair can make it (a str holding one is no label), read only once
+            // the step's count (O(1)) says which label it must be: a step of another count is refused unread
+            let named = |label| Ok::<_, Fail<'_>>(text(label, HostType::BuildStep, place)?.and_then(StepKind::of));
+            match recipe.as_slice() {
+                [label, t, n] if matches!(named(label)?, Some(StepKind::Wrap)) => {
                     // a template holding "$" in an array or map nests the value one level deeper each time, so
                     // past MAX_DEPTH + 1 times it is refused as too deep; any other template gives the same value
                     // from its first time on: the same result as the count asked for, in bounded work
-                    let times = u64_arg(n, "the times")?.min(WRAP_BOUND);
-                    bytes_len(t)?;
-                    templates.push((Some(t), times));
+                    let times = u64_arg(n, place).map_err(not_step)?.min(WRAP_BOUND);
+                    bytes_len(t, place).map_err(not_step)?;
+                    templates.push((place, Some(t), times));
                 }
-                [k, n] if name(k).is_ok_and(|k| k == "copies") => {
-                    let copies = u64_arg(n, "the copies")?;
-                    // the builder allocates the copies' array whole: one it cannot allocate is refused here, as a
-                    // count past the platform's, rather than aborting the process in the allocator
-                    let fits = usize::try_from(copies).is_ok_and(|c| Vec::<Value>::new().try_reserve_exact(c).is_ok());
-                    if !fits && unfit.is_none() {
-                        unfit = Some((templates.len(), copies));
-                    }
-                    templates.push((None, copies));
+                [label, n] if matches!(named(label)?, Some(StepKind::Copies)) => {
+                    // Rust refuses more copies than MAX_COPIES before it allocates their array
+                    let copies = u64_arg(n, place).map_err(not_step)?;
+                    templates.push((place, None, copies));
                 }
-                _ => {
-                    return Err(mismatch(py, "expected (\"wrap\", template, times) or (\"copies\", n)"));
-                }
+                _ => return Err(place.refused(HostType::BuildStep)),
             }
         }
-        // every step checked, the templates are read once each (a shared buffer once in all)
+        // every step checked, the templates are read once each (a shared buffer once in all), each one measured as
+        // bytes above, so none is refused here
         let mut reads = Reads::default();
         let held = templates
             .iter()
-            .map(|(t, n)| Ok((t.map(|t| reads.read(t)).transpose()?, *n)))
+            .map(|(place, t, n)| {
+                let template = t.map(|t| reads.read(t, *place)).transpose();
+                Ok((template.map_err(|f| f.refused_as(*place, HostType::BuildStep))?, *n))
+            })
             .collect::<Result<Vec<_>, Fail<'_>>>()?;
         let steps: Vec<Step<'_>> = held
             .iter()
@@ -337,15 +373,13 @@ fn build_value(leaf: &Bound<'_, PyAny>, steps: &Bound<'_, PyAny>) -> PyResult<Py
                 None => Step::Copies(*n),
             })
             .collect();
-        // a step Rust cannot reach is never refused: the steps before an unallocatable one are built first, so an
-        // earlier refusal (a leaf or template that does not decode) comes first, as Rust gives it
-        if let Some((at, copies)) = unfit {
-            let before = steps.get(..at).unwrap_or(&[]);
-            py.detach(|| build(&leaf, before)).map_err(|e| build_error(py, &e))?;
-            return Err(build_error(py, &BuildError::TooManyCopies(copies)));
-        }
-        let v = py.detach(|| build(&leaf, &steps)).map_err(|e| build_error(py, &e))?;
+        let v = py.detach(|| build(&leaf, &steps)).map_err(|e| e.refuse(py))?;
         Ok(py_value(py, v)?)
+    };
+    call(py, || {
+        body().map_err(|f| {
+            f.mismatch_as(py, |reason| BuildError::Canonical { cause: CanonicalError::TypeMismatch { reason } })
+        })
     })
 }
 

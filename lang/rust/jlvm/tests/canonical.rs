@@ -1,6 +1,6 @@
 //! Reading a program from its canonical form (`from_canonical`, `decode`; jlvm.md section 1, "Reading a canonical
 //! form"): the refusals and their kinds, as the reference's `Parser.fromCanonical` and `Parser.decode` give them, and
-//! programs that read back as themselves. `jlvm_v1.json`'s `decodings` (tests/vectors.rs) pin the order.
+//! programs that read back as themselves. `jlvm_v2.json`'s `decodings` (tests/vectors.rs) pin the order.
 
 #![allow(clippy::panic, clippy::unwrap_used, reason = "tests fail by panicking")]
 

@@ -72,6 +72,7 @@ object StoreErrorSuite extends SimpleIOSuite {
                 DecodeFailure(
                   Nil,
                   DecodeReason.IntegerRange(
+                    false,
                     4,
                     Some(xyz.kd5ujc.core.canonical.IntegerBound.of(BigInt(0))),
                     Some(xyz.kd5ujc.core.canonical.IntegerBound.of(BigInt(12)))

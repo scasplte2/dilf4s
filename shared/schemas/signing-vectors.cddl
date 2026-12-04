@@ -1,9 +1,9 @@
-; Schema of shared/vectors/signing_v1.json (conformance vectors for docs/specs/signing.md).
+; Schema of shared/vectors/signing_v2.json (conformance vectors for docs/specs/signing.md).
 ;# import crypto-errors as errors
 
 signing-vectors = {
   "spec": "docs/specs/signing.md",
-  "version": 1,
+  "version": 2,
   "randomness": hex,
   "signing": [* signing-scheme],
   "bip39": [* bip39-vector],
@@ -17,9 +17,9 @@ signing-vectors = {
   "keyRefusals": [* key-refusal],
 }
 
-; How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or the kind of its typed
-; error (CryptoError, crypto-errors.cddl). A wrong length is "InvalidEncoding"; bytes of the right length that are not
-; a key are "InvalidKey".
+; How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or its typed error (CryptoError,
+; crypto-errors.cddl), whole. A wrong length is "InvalidEncoding"; bytes of the right length that are not a key are
+; "InvalidKey".
 ; "Ed25519-BIP32" has signing keys only (its verifying keys are Ed25519's).
 key-decoding-case = {
   "scheme": text,
@@ -31,23 +31,32 @@ key-decoding-case = {
 
 key-part = "signingKey" / "verifyingKey"
 
-key-decoding-result = "accepted" / errors.crypto-error-kind
+key-decoding-result = "accepted" / crypto-refusal
+
+; A refusal, as the whole typed error: every field is normative (conformance.md section 2).
+crypto-refusal = { "error": errors.crypto-error }
 
 ; A derivation path (section 3) and its serialised indices (bit 31 set when hardened), or why it is refused.
 path-case = { "path": text, "result": path-result }
 
-; A refusal names the first rule the path breaks (PathRefusal, crypto-errors.cddl).
-path-result = path-indices / errors.path-refusal
+; A refusal is the whole InvalidPath error (KeyError, crypto-errors.cddl): the first rule the path breaks, and the
+; segment and its digits where the rule names them.
+path-result = path-indices / key-refusal-error
+
+; A key-derivation refusal, as the whole typed error.
+key-refusal-error = { "error": errors.key-error }
 
 path-indices = { "indices": [* uint] }
 
 ; PopProve of each seed's BLS key (DST BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_).
 bls-pop-vector = { "signingKey": hex, "verifyingKey": hex, "proof": hex }
 
-; A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
-; recorded as the part refused and its CryptoError kind; a decoded pair verifies ("valid") or not ("invalid").
-; "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
-; verification and "Ed25519-libsodium" under libsodium's rule.
+; A verdict to reproduce. A call with several faults is refused for the first in conformance.md section 5's order:
+; the key's, the message's (BIP-340's 32 bytes; the other schemes take any) and the signature's widths, in argument
+; order, then the key's rules (its point), then the signature's (signing.md section 1). A refusal is recorded as the
+; part it names and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid"). Rows with two faults
+; pin the order for every scheme. "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215,
+; "Ed25519-strict" under strict verification and "Ed25519-libsodium" under libsodium's rule.
 verification-case = {
   "scheme": text,
   "name": text,
@@ -59,11 +68,12 @@ verification-case = {
 
 verification-result = "valid" / "invalid" / verification-refusal
 
-verification-refusal = { "part": verification-part, "kind": errors.crypto-error-kind }
+verification-refusal = { "part": verification-part, "error": errors.crypto-error }
 
-verification-part = "verifyingKey" / "signature"
+; The part a refusal names: an InvalidKey is the key's, an InvalidEncoding its subject's.
+verification-part = "verifyingKey" / "message" / "signature"
 
-; A key-derivation call the reference refuses, with its KeyError kind (signing.md sections 2 and 3). "check" names it:
+; A key-derivation call the reference refuses, with its whole KeyError (signing.md sections 2 and 3). "check" names it:
 ; "bip39-entropy" (BIP-39 entropy to a mnemonic: "entropy"), "bip39-phrase" (a phrase to its entropy, English list:
 ; "phrase"), "bip39-seed" (a valid "phrase", English list, and "passphrase" to the seed), "word-list" (an English
 ; word list from "words"), "slip10" and "bip32" (derivation from "seed" along "path"),
@@ -80,7 +90,7 @@ key-refusal = {
   ? "verifyingKey": hex,
   ? "chainCode": hex,
   ? "path": text,
-  "kind": errors.key-error-kind,
+  "error": errors.key-error,
 }
 
 key-check =

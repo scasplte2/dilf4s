@@ -9,6 +9,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.core.canonical.{CanonicalValue, DecodeFailure, DecodeReason, Preview}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 
 import io.circe.Json
 import io.circe.syntax._
@@ -18,7 +19,7 @@ import weaver.SimpleIOSuite
 /** Conformance vectors for docs/specs/trie.md: roots, encoded proofs, and the answers each proof must give. */
 object TrieVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "trie_v1.json")
+  val path: Path = Paths.get("shared", "vectors", "trie_v2.json")
 
   private val T = TrieHashing[Sha256]
 
@@ -136,7 +137,7 @@ object TrieVectors {
       "mode"  -> modeJson(mode),
       "root"  -> root.hex.asJson,
       "cbor"  -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(proof).toHex.asJson,
-      "error" -> expected.kind.wire.asJson
+      "error" -> ProofFixture.wireJson(expected)
     )
   }
 
@@ -151,6 +152,19 @@ object TrieVectors {
     val fixed1 = orDie(KeyMode.fixed(1))
     val fixed2 = orDie(KeyMode.fixed(2))
     val variable1 = orDie(KeyMode.variable(1))
+    // a branch whose children code `c` is no member of `trie-children`: the schema refuses it, by its sign and bit length
+    def unknownChildren(name: String, c: Long, negative: Boolean, bits: Int): Json =
+      refusedByDecoder(
+        name,
+        variable1,
+        arrayOf(Vector(record("s" -> seg(0, ByteVector.empty), "c" -> CanonicalValue.CInt(c)))),
+        EncodingReason.Decode(
+          DecodeFailure(
+            List(PathSegment.Index(0), PathSegment.Key(Preview.of("c"))),
+            DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), negative, bits)
+          )
+        )
+      )
     val oneChild = wire(PBranch(BitVector.empty, None, Some(leaf7), None))
     val both = wire(PBranch(BitVector.empty, None, Some(leaf7), Some(leaf7)))
     List(
@@ -163,9 +177,17 @@ object TrieVectors {
         arrayOf(Vector(record("s" -> seg(0, ByteVector.empty), "c" -> CanonicalValue.CInt(0)))),
         // no children is no children code at all: the schema refuses it before the branch invariant is read
         EncodingReason.Decode(
-          DecodeFailure(List(Preview.of("[0]"), Preview.of("c")), DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 0))
+          DecodeFailure(
+            List(PathSegment.Index(0), PathSegment.Key(Preview.of("c"))),
+            DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), false, 0)
+          )
         )
       ),
+      // a children code no member has, by its sign and bit length (conformance.md section 8): -1, 2^2 and -2^2 (1 and 2
+      // are members, 0 is the row above)
+      unknownChildren("branch-children-minus-1", -1, true, 1),
+      unknownChildren("branch-children-4", 4, false, 3),
+      unknownChildren("branch-children-minus-4", -4, true, 3),
       refusedByDecoder(
         "non-zero-padding",
         variable1,
@@ -191,7 +213,7 @@ object TrieVectors {
       refusedByDecoder("unfinished-branch", variable1, arrayOf(records(both).dropRight(1)), EncodingReason.UnfinishedBranches),
       // what the mode decides is refused at verification, against the root the records hash to
       refusedByMode("fixed-leaf-too-short", fixed2, PLeaf(BitVector.low(8), v0), ProofReason.LeafEnd(8L, fixed2)),
-      refusedByMode("fixed-leaf-too-long", fixed1, PLeaf(BitVector.low(16), v0), ProofReason.LeafSegment(16L, fixed1)),
+      refusedByMode("fixed-leaf-too-long", fixed1, PLeaf(BitVector.low(16), v0), ProofReason.LeafEnd(16L, fixed1)),
       refusedByMode(
         "fixed-branch-value",
         fixed1,
@@ -202,10 +224,10 @@ object TrieVectors {
         "fixed-branch-too-deep",
         fixed1,
         PBranch(BitVector.low(8), None, Some(leaf7), Some(leaf7)),
-        ProofReason.BranchSegment(8L, fixed1)
+        ProofReason.BranchDepth(8L, fixed1)
       ),
       refusedByMode("variable-leaf-unaligned", variable1, PLeaf(BitVector.low(4), v0), ProofReason.LeafEnd(4L, variable1)),
-      refusedByMode("variable-leaf-too-long", variable1, PLeaf(BitVector.low(16), v0), ProofReason.LeafSegment(16L, variable1)),
+      refusedByMode("variable-leaf-too-long", variable1, PLeaf(BitVector.low(16), v0), ProofReason.LeafEnd(16L, variable1)),
       refusedByMode(
         "variable-branch-value-unaligned",
         variable1,
@@ -225,7 +247,7 @@ object TrieVectors {
     val variable3 = orDie(KeyMode.variable(3))
     Json.obj(
       "spec"      -> "docs/specs/trie.md".asJson,
-      "version"   -> 1.asJson,
+      "version"   -> 2.asJson,
       "hash"      -> "SHA-256".asJson,
       "emptyRoot" -> T.empty.hex.asJson,
       "nodeHashes" -> Json.obj(
