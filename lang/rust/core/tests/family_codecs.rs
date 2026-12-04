@@ -562,6 +562,9 @@ fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to
     assert_eq!(unbounded.encode(&vec![(); MAX_VALUES + 1]).unwrap_err(), array, "one past the layout's limit");
     assert_eq!(unbounded.encode(&vec![(); usize::try_from(i64::MAX).unwrap()]).unwrap_err(), array, "2^63 - 1");
     assert_eq!(unbounded.encode(&vec![(); 2]).unwrap_err(), Unencodable::REFUSAL, "a length it holds encodes each");
+    // within the layout's limit, the values grow as they are built: the first element's refusal comes before any
+    // allocation the whole array would need
+    assert_eq!(unbounded.encode(&vec![(); MAX_VALUES]).unwrap_err(), Unencodable::REFUSAL, "the layout's limit");
     let max = usize::try_from(i64::MAX).unwrap();
     let encoding =
         CanonicalError::TypeMismatch { reason: SchemaReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds } };

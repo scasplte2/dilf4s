@@ -645,6 +645,9 @@ impl Codec for LiteralInt {
 /// The most values an array can hold: its layout, `size_of::<Value>()` bytes each, never passes `isize::MAX` bytes.
 pub const MAX_VALUES: usize = isize::MAX.unsigned_abs() / core::mem::size_of::<Value>();
 
+/// The most values an encoded array reserves before its first element is encoded; past it, it grows as they are built.
+const RESERVED_VALUES: usize = 1 << 10;
+
 /// A homogeneous array of `min` to `max` elements.
 /// A bound past 2^63 - 1, which no refusal of a length holds, makes a codec that refuses every value as its misuse
 /// (`SchemaSizeBounds`), before reading it. An array of a zero-sized type may be any length in no memory: encoding
@@ -689,13 +692,14 @@ impl<C: Codec> Codec for VecOf<C> {
             }));
         }
         // a zero-sized type's array may be any length in no memory: one longer than any array of values can be is
-        // refused before an element is encoded, never a capacity overflow. Memory the allocator cannot give for a
-        // shorter one is Rust's out-of-memory handling, as for every allocation; the bound that would keep a caller's
-        // array from it is an encoding ceiling, which Rust lacks (parity GAP-1)
+        // refused before an element is encoded, never a capacity overflow. The values grow as they are built, from
+        // at most RESERVED_VALUES, so an element's refusal comes before any large allocation; memory the allocator
+        // cannot give is Rust's out-of-memory handling, as for every allocation, and the bound that would keep a
+        // caller's array from it is an encoding ceiling, which Rust lacks (parity GAP-1)
         if value.len() > MAX_VALUES {
             return Err(mismatch(SchemaReason::ValueType { expected: HostType::Array }));
         }
-        let mut items = Vec::with_capacity(value.len());
+        let mut items = Vec::with_capacity(value.len().min(RESERVED_VALUES));
         for x in value {
             items.push(self.element.encode_at(x, inner)?);
         }

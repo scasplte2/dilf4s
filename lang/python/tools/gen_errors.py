@@ -58,8 +58,8 @@ LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
 ESCAPE = re.compile(r"\\(.)", re.DOTALL)
 ESCAPES: Final = {"n": "\n", "t": "\t", "r": "\r"}
 PASCAL = re.compile(r"[A-Z][A-Za-z0-9]*")
-# a text's `.regexp` control, its pattern a text literal, ending the type
-REGEXP = re.compile(r'\.regexp\s+("(?:[^"\\]|\\.)*")\s*$')
+# a text's `.regexp` control and its operand, ending the type (the operand a text literal, possibly grouped)
+REGEXP = re.compile(r"\.regexp\s+(.+?)\s*$")
 # the profile's `.regexp` patterns (models-gen `Profile.Patterns`; codec-errors.cddl's `profile-pattern`)
 PATTERNS: Final = (
     "([0-9a-f]{2})*",
@@ -558,18 +558,21 @@ class Schemas:
         Raises:
             AliasCycle: An alias leads back to itself.
             UnsupportedPattern: A pattern outside the profile's.
-            UntypedField: A `.regexp` whose pattern is not a text literal.
+            UntypedField: An empty group, or a `.regexp` whose pattern is not a text literal.
         """
         inner = ungrouped(innermost(expr))
+        if not inner:
+            raise UntypedField(file, innermost(expr))
         head = inner.lstrip("( ").split(maxsplit=1)[0]
         if head in {"text", "tstr"}:
             if ".regexp" not in inner:
                 return True
             written = REGEXP.search(inner)
-            if written is None:
+            operand = ungrouped(written.group(1)) if written else ""
+            if not LITERAL.fullmatch(operand):
                 raise UntypedField(file, inner)
-            if unquote(written.group(1)) not in PATTERNS:
-                raise UnsupportedPattern(file, unquote(written.group(1)))
+            if unquote(operand) not in PATTERNS:
+                raise UnsupportedPattern(file, unquote(operand))
             return False
         target = self.resolve(file, head)
         if target is None or target in self.families or target[1] == "preview":
