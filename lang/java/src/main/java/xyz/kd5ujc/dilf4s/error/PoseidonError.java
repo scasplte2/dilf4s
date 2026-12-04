@@ -22,8 +22,14 @@ public sealed interface PoseidonError
     }
   }
 
-  /** {@code NonCanonical}. */
-  record NonCanonical(long bits) implements PoseidonError {
+  /**
+   * {@code NonCanonical}: a value outside {@code [0, r)}, by its sign and bit length ({@code docs/specs/conformance.md}
+   * section 8), never its digits.
+   *
+   * @param negative whether the value is negative
+   * @param bits its magnitude's bit length
+   */
+  record NonCanonical(boolean negative, long bits) implements PoseidonError {
     @Override
     public Kind kind() {
       return Kind.NON_CANONICAL;
@@ -31,11 +37,13 @@ public sealed interface PoseidonError
   }
 
   /**
-   * {@code TypeMismatch}: a null argument.
+   * {@code TypeMismatch}: a null argument, or a null element or component of one: the schema's {@code ArgumentType}
+   * (its wire form is {@code canonical-error}'s {@code TypeMismatch} holding it, as each SDK refuses an argument not
+   * of its host type).
    *
-   * @param argument the argument that was null
+   * @param reason the argument's host type and position, and the null element's index
    */
-  record TypeMismatch(Argument argument) implements PoseidonError {
+  record TypeMismatch(SchemaReason.ArgumentType reason) implements PoseidonError {
     @Override
     public Kind kind() {
       return Kind.TYPE_MISMATCH;
@@ -48,7 +56,7 @@ public sealed interface PoseidonError
     INPUT_COUNT("InputCount"),
     /** {@code NonCanonical}. */
     NON_CANONICAL("NonCanonical"),
-    /** {@code TypeMismatch}: a null argument. */
+    /** {@code TypeMismatch}: a null argument ({@link SchemaReason.ArgumentType}). */
     TYPE_MISMATCH("TypeMismatch");
 
     private final String wire;

@@ -47,7 +47,7 @@ object Codec {
           .cond(
             lo.forall(i >= _) && hi.forall(i <= _),
             i,
-            mismatch(SchemaReason.IntegerRange(i.bitLength, lo.map(IntegerBound.of), hi.map(IntegerBound.of)))
+            mismatch(SchemaReason.IntegerRange(i.signum < 0, MagnitudeBits.of(i), lo.map(IntegerBound.of), hi.map(IntegerBound.of)))
           )
           .flatMap(CanonicalValue.int),
       CanonicalDecoder.intRange(lo, hi)
@@ -71,7 +71,7 @@ object Codec {
           .cond(
             i >= lo && i <= hi,
             CInt(i),
-            mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
+            mismatch(SchemaReason.IntegerRange(i < 0, MagnitudeBits.of(i.toLong), Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
           ),
       CanonicalDecoder.intIn(lo, hi)
     )
@@ -83,7 +83,7 @@ object Codec {
           .cond(
             i >= lo && i <= hi,
             CInt(i),
-            mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
+            mismatch(SchemaReason.IntegerRange(i < 0, MagnitudeBits.of(i), Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
           ),
       CanonicalDecoder.longIn(lo, hi)
     )
@@ -113,7 +113,7 @@ object Codec {
   def literalInt[A <: Int & Singleton](a: A): Codec[A] =
     Codec(
       _ => CInt(a).asRight,
-      CanonicalDecoder.int.emap(i => Either.cond(i == BigInt(a), a, DecodeReason.IntegerLiteral(a, i.bitLength)))
+      CanonicalDecoder.int.emap(i => Either.cond(i == BigInt(a), a, DecodeReason.IntegerLiteral(a, i.signum < 0, MagnitudeBits.of(i))))
     )
 
   /** Exactly the text `a`, as its singleton type. */

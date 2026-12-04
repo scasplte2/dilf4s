@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.List;
 
@@ -24,7 +24,7 @@ public final class Icarus {
    * @return whether it verifies, or the refusal
    */
   public static Result<Boolean, CryptoError> verify(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+    return Args.of(0, BYTES, verifyingKey).and(1, BYTES, message).and(2, BYTES, signature)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.icarusVerify(verifyingKey, message, signature));
   }
 
@@ -36,7 +36,7 @@ public final class Icarus {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> sign(byte[] signingKey, byte[] message) {
-    return Args.of(SIGNING_KEY, signingKey).and(MESSAGE, message)
+    return Args.of(0, BYTES, signingKey).and(1, BYTES, message)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.icarusSign(signingKey, message));
   }
 
@@ -47,7 +47,7 @@ public final class Icarus {
    * @return the verifying key, or the refusal
    */
   public static Result<byte[], CryptoError> publicKey(byte[] signingKey) {
-    return Args.of(SIGNING_KEY, signingKey)
+    return Args.of(0, BYTES, signingKey)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.icarusPublicKey(signingKey));
   }
 
@@ -61,7 +61,7 @@ public final class Icarus {
    * @return the root key, or {@code InvalidDerivation}
    */
   public static Result<Signing.ExtendedKey, KeyError> root(byte[] secret) {
-    return Args.of(SECRET, secret)
+    return Args.of(0, BYTES, secret)
       .then(KeyError.TypeMismatch::new, () -> Signatures.icarusRoot(secret));
   }
 
@@ -73,10 +73,10 @@ public final class Icarus {
    * @return the key, or the refusal
    */
   public static Result<Signing.ExtendedKey, KeyError> derive(Signing.ExtendedKey root, List<Signing.ChildIndex> path) {
-    return Args.of(ROOT, root)
-      .and(PATH, path)
-      .parts(ROOT, () -> root.key() == null || root.chainCode() == null)
-      .each(PATH, path)
+    return Args.of(0, EXTENDED_KEY, root)
+      .and(1, ARRAY, path)
+      .parts(0, EXTENDED_KEY, () -> root.key() == null || root.chainCode() == null)
+      .each(1, CHILD_INDEX, path)
       .then(KeyError.TypeMismatch::new, () -> Signatures.icarusDerive(root, List.copyOf(path)));
   }
 }

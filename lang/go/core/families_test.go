@@ -174,9 +174,10 @@ func TestKindOfChecksTheKindFirst(t *testing.T) {
 	expectRefusal(t, "a kind's missing field", err, keys(), core.DecodeReasonMissingKey{Key: core.PreviewOf("negative")})
 	_, err = core.DecodeIntegerBound(mustJSON(t, `{"kind":"Wide","negative":false,"bits":-1}`))
 	expectRefusal(t, "a kind's field out of range", err, keys("bits"), core.DecodeReasonIntegerRange{
-		Bits:  0,
-		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(129)}),
-		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<53 - 1)}),
+		Negative: true,
+		Bits:     1,
+		Lower:    core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(129)}),
+		Upper:    core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<53 - 1)}),
 	})
 }
 
@@ -336,7 +337,9 @@ func TestAFamilyEncodesOnlyItsKindsByValue(t *testing.T) {
 // An enumeration's unknown integer names the enumeration and the integer's bit length.
 func TestAnEnumerationsUnknownIntegerIsTyped(t *testing.T) {
 	_, err := core.DecodeEnum(core.Int64(-9), []int{1, 2}, func(c int) core.Int { return core.IntOf(int64(c)) }, "Small")
-	expectRefusal(t, "an unknown case", err, keys(), core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("Small"), ActualBits: 4})
+	expectRefusal(t, "an unknown case", err, keys(), core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("Small"), Negative: true, ActualBits: 4})
+	_, err = core.DecodeEnum(core.Int64(-8), []int{1, 2}, func(c int) core.Int { return core.IntOf(int64(c)) }, "Small")
+	expectRefusal(t, "-2^3", err, keys(), core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("Small"), Negative: true, ActualBits: 4})
 }
 
 // Every reason renders the message the runtime has always written: presentation only, rendered from the type.
@@ -349,8 +352,8 @@ func TestAReasonRendersItsMessage(t *testing.T) {
 		want   string
 	}{
 		{core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindMap, core.ValueKindText}, Actual: core.ValueKindInt}, "<root>: expected map or text, got int"},
-		{core.DecodeReasonIntegerRange{Bits: 9, Lower: exact(0), Upper: exact(255)}, "<root>: integer of 9 bits outside 0..255"},
-		{core.DecodeReasonIntegerRange{Bits: 300, Upper: core.Some[core.IntegerBound](core.IntegerBoundWide{Negative: true, Bits: 200})}, "<root>: integer of 300 bits outside ..-<200-bit integer>"},
+		{core.DecodeReasonIntegerRange{Bits: 9, Lower: exact(0), Upper: exact(255)}, "<root>: an integer of 9 bits outside 0..255"},
+		{core.DecodeReasonIntegerRange{Negative: true, Bits: 300, Upper: core.Some[core.IntegerBound](core.IntegerBoundWide{Negative: true, Bits: 200})}, "<root>: a negative integer of 300 bits outside ..-<200-bit integer>"},
 		{core.DecodeReasonByteLength{Actual: 3, Lower: 4, Upper: core.Some(uint64(4))}, "<root>: byte string of 3 bytes, expected 4"},
 		{core.DecodeReasonTextLength{Actual: 3, Lower: 4}, "<root>: text of 3 UTF-8 bytes, expected 4.."},
 		{core.DecodeReasonArrayLength{Actual: 3, Lower: 0, Upper: core.Some(uint64(2))}, "<root>: array of 3 elements, expected 0..2"},
@@ -610,13 +613,13 @@ func TestAnEncoderRefusesWithTheDecodersPayload(t *testing.T) {
 			core.SchemaReasonIntegerRange{Bits: 1, Lower: exact(2), Upper: exact(5)}, core.DecodeReasonIntegerRange{Bits: 1, Lower: exact(2), Upper: exact(5)}},
 		{"an int64 below its range",
 			encode(core.Int64In{Lo: -3, Hi: 3}.Encode(-9, core.Encoding{})), func() error { _, err := core.Int64In{Lo: -3, Hi: 3}.Decode(core.Int64(-9)); return err }(),
-			core.SchemaReasonIntegerRange{Bits: 4, Lower: exact(-3), Upper: exact(3)}, core.DecodeReasonIntegerRange{Bits: 4, Lower: exact(-3), Upper: exact(3)}},
+			core.SchemaReasonIntegerRange{Negative: true, Bits: 4, Lower: exact(-3), Upper: exact(3)}, core.DecodeReasonIntegerRange{Negative: true, Bits: 4, Lower: exact(-3), Upper: exact(3)}},
 		{"an int32 past its range",
 			encode(core.Int32In{Lo: -3, Hi: 3}.Encode(4, core.Encoding{})), func() error { _, err := core.Int32In{Lo: -3, Hi: 3}.Decode(core.Int64(4)); return err }(),
 			core.SchemaReasonIntegerRange{Bits: 3, Lower: exact(-3), Upper: exact(3)}, core.DecodeReasonIntegerRange{Bits: 3, Lower: exact(-3), Upper: exact(3)}},
 		{"a wide integer past its wide range",
 			encode(wideBounds.Encode(big201, core.Encoding{})), func() error { _, err := wideBounds.Decode(core.IntValue(big201)); return err }(),
-			core.SchemaReasonIntegerRange{Bits: 202, Lower: wide(true, 200), Upper: wide(false, 201)}, core.DecodeReasonIntegerRange{Bits: 202, Lower: wide(true, 200), Upper: wide(false, 201)}},
+			core.SchemaReasonIntegerRange{Bits: 202, Lower: wide(true, 201), Upper: wide(false, 201)}, core.DecodeReasonIntegerRange{Bits: 202, Lower: wide(true, 201), Upper: wide(false, 201)}},
 		{"a CDDL nint that is 0",
 			encode(core.EncodeNint(core.IntOf(0), core.Encoding{})), func() error { _, err := core.DecodeNint(core.Int64(0)); return err }(),
 			core.SchemaReasonIntegerRange{Bits: 0, Lower: nintLower, Upper: exact(-1)}, core.DecodeReasonIntegerRange{Bits: 0, Lower: nintLower, Upper: exact(-1)}},
@@ -707,5 +710,48 @@ func TestASizedPatternChecksItsSizeFirst(t *testing.T) {
 	}
 	if _, err := codec.Encode("abc", core.Encoding{}); !errors.As(err, &mismatch) {
 		t.Errorf("a short text that does not match is refused on encoding: %v", err)
+	}
+}
+
+// A refused integer is named by its sign and its magnitude's bit length (docs/specs/conformance.md section 8): -1 has 1
+// bit and -2^k has k + 1, where Java's bitLength gives 0 and k. Encoding, decoding and a literal agree.
+func TestARefusedIntegerIsNamedByItsSignAndMagnitudesBitLength(t *testing.T) {
+	five := core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(5)})
+	only5 := core.IntIn{Lo: core.BigBound{Magnitude: "\x05"}, Hi: core.BigBound{Magnitude: "\x05"}}
+	pow := func(k uint) *big.Int { return new(big.Int).Lsh(big.NewInt(1), k) }
+	cases := []struct {
+		n        *big.Int
+		negative bool
+		bits     uint64
+	}{
+		{big.NewInt(-1), true, 1},
+		{big.NewInt(0), false, 0},
+		{big.NewInt(1), false, 1},
+		{pow(64), false, 65},
+		{new(big.Int).Neg(pow(64)), true, 65},
+		{new(big.Int).Add(new(big.Int).Neg(pow(64)), big.NewInt(1)), true, 64},
+		{new(big.Int).Neg(pow(200)), true, 201},
+	}
+	for _, c := range cases {
+		n, err := core.IntFromBig(c.n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := core.DecodeReasonIntegerRange{Negative: c.negative, Bits: c.bits, Lower: five, Upper: five}
+		_, err = only5.Decode(core.IntValue(n))
+		expectRefusal(t, c.n.String()+" decoded", err, keys(), want)
+		_, err = only5.Encode(n, core.Encoding{})
+		var mismatch core.CanonicalErrorTypeMismatch
+		wantSchema := core.SchemaReasonIntegerRange{Negative: c.negative, Bits: c.bits, Lower: five, Upper: five}
+		if !errors.As(err, &mismatch) || !reflect.DeepEqual(mismatch.Reason, core.SchemaReason(wantSchema)) {
+			t.Errorf("%s encoded: %#v, want %#v", c.n, err, wantSchema)
+		}
+		err = core.DecodeLiteralInt(core.IntValue(n), 5)
+		literal := core.DecodeReasonIntegerLiteral{Expected: core.IntegerBoundExact{Value: core.IntOf(5)}, Negative: c.negative, ActualBits: c.bits}
+		expectRefusal(t, c.n.String()+" for the literal 5", err, keys(), literal)
+	}
+	_, err := only5.Decode(core.Int64(-1 << 62))
+	if got := err.Error(); got != "<root>: a negative integer of 63 bits outside 5..5" {
+		t.Errorf("message %q", got)
 	}
 }

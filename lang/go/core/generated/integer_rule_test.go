@@ -91,7 +91,7 @@ func TestTheIntegerRuleA64BitFieldHolds2To53(t *testing.T) {
 	}
 }
 
-// ruleRefusal checks err is a decode failure at the key field for an integer of bits bits outside 0..upper.
+// ruleRefusal checks err is a decode failure at the key field for a non-negative integer of bits bits outside 0..upper.
 func ruleRefusal(t *testing.T, what string, err error, field string, bits uint64, upper uint64) {
 	t.Helper()
 	var f core.DecodeFailure
@@ -99,22 +99,24 @@ func ruleRefusal(t *testing.T, what string, err error, field string, bits uint64
 		t.Fatalf("%s: not a DecodeFailure: %#v", what, err)
 	}
 	want := core.DecodeReasonIntegerRange{
-		Bits:  bits,
-		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
-		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.UintOf(upper)}),
+		Negative: false,
+		Bits:     bits,
+		Lower:    core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
+		Upper:    core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.UintOf(upper)}),
 	}
 	if path := f.Path(); len(path) != 1 || path[0] != core.PathSegment(core.PathSegmentKey{Key: core.PreviewOf(field)}) || !reflect.DeepEqual(f.Reason(), core.DecodeReason(want)) {
 		t.Errorf("%s: %#v at %#v, want %#v at %q", what, f.Reason(), f.Path(), want, field)
 	}
 }
 
-// encodeRefusal checks err is the encoder's TypeMismatch for an integer of bits bits outside 0..upper.
+// encodeRefusal checks err is the encoder's TypeMismatch for a non-negative integer of bits bits outside 0..upper.
 func encodeRefusal(t *testing.T, what string, err error, bits uint64, upper uint64) {
 	t.Helper()
 	want := core.SchemaReasonIntegerRange{
-		Bits:  bits,
-		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
-		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.UintOf(upper)}),
+		Negative: false,
+		Bits:     bits,
+		Lower:    core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
+		Upper:    core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.UintOf(upper)}),
 	}
 	var m core.CanonicalErrorTypeMismatch
 	if !errors.As(err, &m) || !reflect.DeepEqual(m.Reason, core.SchemaReason(want)) {

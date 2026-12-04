@@ -18,7 +18,7 @@ pub use crate::error::{
 use crate::error::{DecodeRefusal, HostType, ProfilePattern, bound, size};
 pub use crate::preview::Preview;
 pub use crate::value::Value;
-use crate::value::{MAX_DEPTH, Map, bit_length};
+use crate::value::{MAX_DEPTH, Map, magnitude_bits};
 use crate::{cbor, json};
 
 /// Encodes `Target` to a canonical value and decodes it back.
@@ -191,9 +191,14 @@ pub fn expected(what: ValueKind, value: &Value) -> DecodeFailure {
     DecodeFailure::new(DecodeReason::ExpectedType { expected: alloc::vec![what], actual: kind_of_value(value) })
 }
 
-/// The refusal of an integer outside `lo..=hi`, by its bit length.
+/// The refusal of an integer outside `lo..=hi`, by its sign and bit length.
 fn outside(n: &BigInt, lo: Option<BigInt>, hi: Option<BigInt>) -> DecodeFailure {
-    DecodeFailure::new(DecodeReason::IntegerRange { bits: bit_length(n), lower: lo.map(bound), upper: hi.map(bound) })
+    DecodeFailure::new(DecodeReason::IntegerRange {
+        negative: n.sign() == Sign::Minus,
+        bits: magnitude_bits(n),
+        lower: lo.map(bound),
+        upper: hi.map(bound),
+    })
 }
 
 /// The refusal of a length outside `lo..=hi`, as `reason` builds it.
@@ -279,7 +284,8 @@ impl Codec for BigIntIn {
             Ok(Value::integer(value.clone())?)
         } else {
             Err(mismatch(SchemaReason::IntegerRange {
-                bits: bit_length(value),
+                negative: value.sign() == Sign::Minus,
+                bits: magnitude_bits(value),
                 lower: self.lo.map(|b| bound(b.value())),
                 upper: self.hi.map(|b| bound(b.value())),
             }))
@@ -311,8 +317,10 @@ macro_rules! native_range {
                 if (self.lo..=self.hi).contains(value) {
                     Ok(Value::int(*value))
                 } else {
+                    let value = BigInt::from(*value);
                     Err(mismatch(SchemaReason::IntegerRange {
-                        bits: bit_length(&BigInt::from(*value)),
+                        negative: value.sign() == Sign::Minus,
+                        bits: magnitude_bits(&value),
                         lower: Some(bound(BigInt::from(self.lo))),
                         upper: Some(bound(BigInt::from(self.hi))),
                     }))
@@ -635,7 +643,8 @@ impl Codec for LiteralInt {
             Value::Int(n) if **n == BigInt::from(self.0) => Ok(()),
             Value::Int(n) => Err(DecodeFailure::new(DecodeReason::IntegerLiteral {
                 expected: bound(BigInt::from(self.0)),
-                actual_bits: bit_length(n.as_bigint()),
+                negative: n.as_bigint().sign() == Sign::Minus,
+                actual_bits: magnitude_bits(n.as_bigint()),
             })),
             other => Err(expected(ValueKind::Int, other)),
         }
@@ -995,7 +1004,8 @@ pub fn enum_case(value: &Value, wires: &[i128], name: &str) -> Result<usize, Dec
     wires.iter().position(|w| held == Some(*w)).ok_or_else(|| {
         DecodeFailure::new(DecodeReason::UnknownEnumInteger {
             enum_name: Preview::of(name),
-            actual_bits: n.bit_length(),
+            negative: n.as_bigint().sign() == Sign::Minus,
+            actual_bits: magnitude_bits(n.as_bigint()),
         })
     })
 }

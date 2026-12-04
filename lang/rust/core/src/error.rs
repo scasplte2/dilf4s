@@ -25,13 +25,23 @@ pub(crate) fn size(n: usize) -> u64 {
 /// The widest end of a range a refusal holds exactly (conformance.md section 8).
 const MAX_EXACT_BITS: u64 = 128;
 
-/// An end of a range as a refusal holds it: exactly within [`MAX_EXACT_BITS`], a wider one by its sign and bit length.
+/// An end of a range as a refusal holds it: exactly within [`MAX_EXACT_BITS`] of two's complement (`-2^128..2^128 - 1`),
+/// one past that by its sign and magnitude's bit length ([`crate::value::magnitude_bits`]).
 pub(crate) fn bound(end: BigInt) -> IntegerBound {
-    let bits = crate::value::bit_length(&end);
-    if bits <= MAX_EXACT_BITS {
+    if crate::value::bit_length(&end) <= MAX_EXACT_BITS {
         IntegerBound::Exact { value: end }
     } else {
-        IntegerBound::Wide { negative: end.sign() == num_bigint::Sign::Minus, bits }
+        IntegerBound::Wide { negative: end.sign() == num_bigint::Sign::Minus, bits: crate::value::magnitude_bits(&end) }
+    }
+}
+
+/// A refused integer as a message names it: by its sign and magnitude's bit length, never its digits.
+struct Integer(bool, u64);
+
+impl fmt::Display for Integer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(negative, bits) = *self;
+        write!(f, "{} integer of {bits} bits", if negative { "a negative" } else { "an" })
     }
 }
 
@@ -163,8 +173,8 @@ fn message(reason: &DecodeReason, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             })?;
             write!(f, ", got {}", kind_name(*actual))
         }
-        DecodeReason::IntegerRange { bits, lower, upper } => {
-            write!(f, "integer of {bits} bits outside {}..{}", End(lower.as_ref()), End(upper.as_ref()))
+        DecodeReason::IntegerRange { negative, bits, lower, upper } => {
+            write!(f, "{} outside {}..{}", Integer(*negative, *bits), End(lower.as_ref()), End(upper.as_ref()))
         }
         DecodeReason::ByteLength { actual, lower, upper } if *upper == Some(*lower) => {
             write!(f, "byte string of {actual} bytes, expected {lower}")
@@ -182,15 +192,15 @@ fn message(reason: &DecodeReason, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         DecodeReason::UnknownKeys { count, first } => {
             write!(f, "{count} unknown {}, the first {first}", if *count == 1 { "key" } else { "keys" })
         }
-        DecodeReason::IntegerLiteral { expected, actual_bits } => {
-            write!(f, "expected {}, got an integer of {actual_bits} bits", End(Some(expected)))
+        DecodeReason::IntegerLiteral { expected, negative, actual_bits } => {
+            write!(f, "expected {}, got {}", End(Some(expected)), Integer(*negative, *actual_bits))
         }
         DecodeReason::TextLiteral { expected, actual } => write!(f, "expected {:?}, got {actual}", expected.head()),
         DecodeReason::PatternMismatch { pattern, actual } => write!(f, "{actual} does not match {}", pattern.wire()),
         DecodeReason::UnknownTextAlternative { actual } => write!(f, "{actual} is not an alternative"),
         DecodeReason::NoMapAlternative { keys } => write!(f, "no alternative fits a map of {keys} keys"),
-        DecodeReason::UnknownEnumInteger { enum_name, actual_bits } => {
-            write!(f, "an integer of {actual_bits} bits is not a {}", enum_name.short())
+        DecodeReason::UnknownEnumInteger { enum_name, negative, actual_bits } => {
+            write!(f, "{} is not a {}", Integer(*negative, *actual_bits), enum_name.short())
         }
         DecodeReason::InvalidPreview { refusal } => write!(f, "not a preview: {refusal}"),
         DecodeReason::OverWeight { limit } => write!(f, "the value weighs over {limit}"),

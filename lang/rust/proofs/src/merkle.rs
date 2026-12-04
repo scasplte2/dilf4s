@@ -4,6 +4,11 @@
 //! The tagged profile takes leaves as canonical values, committed by `commit(v)`, or as leaf hashes already computed.
 //! It never takes raw leaf bytes: only the RFC 6962 profile, for external logs, reads a leaf as its bytes.
 
+// The refusals are the generated wire family by value (`proofs-errors.cddl`), as `versioned`'s are: a decoder's typed
+// refusal (`decode-refusal`, a range refusal's sign included) makes `MerkleError` 128 bytes, built only when an input
+// is refused; boxing it would change every caller's match for no gain on the accepting path.
+#![allow(clippy::result_large_err, reason = "the generated MerkleError is returned by value")]
+
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 

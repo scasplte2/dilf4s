@@ -75,9 +75,11 @@ fn run(jlvm: &Jlvm<Native>, case: &JlvmCase, default_limit: u64) -> Outcome {
     for (k, b) in case.built.iter().flatten() {
         env.insert(k.clone(), built(b));
     }
-    let config =
-        Config { limit: GasLimit(Gas::new(case.gas_limit.unwrap_or(default_limit))), schedule: GasSchedule::LATEST };
-    jlvm.evaluate(&program, &data, &env, &config)
+    // a limit past the largest is named by its own bit length, before a Gas would saturate it
+    match GasLimit::requested(case.gas_limit.unwrap_or(default_limit)) {
+        Ok(limit) => jlvm.evaluate(&program, &data, &env, &Config { limit, schedule: GasSchedule::LATEST }),
+        Err(reason) => failed(JlvmError::Limit(reason)),
+    }
 }
 
 /// An outcome as the vectors record it: a value's canonical CBOR (hex), or the whole typed error.

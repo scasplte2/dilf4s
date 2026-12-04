@@ -40,8 +40,8 @@ object JlvmErrorAdapterSuite extends FunSuite {
       ),
       JlvmError.Arity(Op.Sub, ArgumentCount.Between(1, 2), 0) ->
       new JError.Arity(JError.Op.SUB, new JError.ArgumentCount.Between(1, 2), 0),
-      JlvmError.Arithmetic(Op.Div, ArithmeticReason.NonTerminatingDecimal(3, 5)) ->
-      new JError.Arithmetic(JError.Op.DIV, new JError.ArithmeticReason.NonTerminatingDecimal(3, 5)),
+      JlvmError.Arithmetic(Op.Div, ArithmeticReason.NonTerminatingDecimal(true, 3, 5)) ->
+      new JError.Arithmetic(JError.Op.DIV, new JError.ArithmeticReason.NonTerminatingDecimal(true, 3, 5)),
       JlvmError.Domain(Site.Var, DomainReason.ComputedPath(PathRefusal.EmptyPathSegment(ab))) ->
       new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(new JError.PathRefusal.EmptyPathSegment(jab))),
       JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeSize(TreeHead.OldHead)) ->

@@ -10,8 +10,9 @@ import xyz.kd5ujc.dilf4s.error.KeyError;
  * The binding's signing and key errors as a vector row holds them (conformance.md sections 2 and 6): the schema's wire
  * view, the reference's projection ({@code CryptoError.view}, {@code KeyError.view}) written once more over the Java
  * records, so a row's whole error can be compared with the binding's. Each switch is exhaustive over a sealed type, so a
- * record added to the binding does not compile until it projects. A null argument ({@code TypeMismatch}) is the
- * binding's own kind, in no schema: it projects to its kind alone, which no row holds.
+ * record added to the binding does not compile until it projects. A null argument ({@code TypeMismatch}, no kind of
+ * these families' schema) projects as each SDK's refusal of an argument not of its host type is written
+ * ({@link ErrorWire#argumentMismatch}), which no row holds.
  */
 final class WireViews {
   private WireViews() {}
@@ -142,13 +143,13 @@ final class WireViews {
     };
   }
 
-  /** A crypto error's wire view; a null argument is its kind alone. */
+  /** A crypto error's wire view. */
   static Value.Map of(CryptoError e) {
     return switch (e) {
       case CryptoError.InvalidEncoding x -> family("InvalidEncoding", "subject", subject(x.subject()), "reason", encodingReason(x.reason()));
       case CryptoError.InvalidKey x -> family("InvalidKey", "reason", keyReason(x.reason()));
       case CryptoError.BackendFailure x -> family("BackendFailure", "operation", text(operation(x.operation())));
-      case CryptoError.TypeMismatch x -> family("TypeMismatch");
+      case CryptoError.TypeMismatch x -> ErrorWire.argumentMismatch(x.reason());
     };
   }
 
@@ -186,7 +187,7 @@ final class WireViews {
     };
   }
 
-  /** A key error's wire view; a null argument is its kind alone. */
+  /** A key error's wire view. */
   static Value.Map of(KeyError e) {
     return switch (e) {
       case KeyError.InvalidEntropy x -> family("InvalidEntropy", "actual", integer(x.actual()));
@@ -205,7 +206,7 @@ final class WireViews {
         x.digits().ifPresent(n -> m.put("digits", integer(n)));
         yield V.ok(Value.map(m), "InvalidPath");
       }
-      case KeyError.TypeMismatch x -> family("TypeMismatch");
+      case KeyError.TypeMismatch x -> ErrorWire.argumentMismatch(x.reason());
     };
   }
 

@@ -7,7 +7,7 @@ import cats.syntax.all._
 import scala.annotation.tailrec
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalEntries, CanonicalValue, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalEntries, CanonicalValue, MagnitudeBits, ValueKind}
 import xyz.kd5ujc.core.hash.{Blake2b256 => B2b, Hasher, Keccak256 => K256, Sha256 => S256, Sha3_256 => S3}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.numerics.Ratio
@@ -266,7 +266,10 @@ object PureOps {
   /** Exact decimal text of a number; a non-terminating rational has none, and is named by its size, never its digits. */
   private def render(op: Op, r: Ratio): Either[JlvmError, String] =
     r.toDecimalString.toRight(
-      JlvmError.Arithmetic(op, ArithmeticReason.NonTerminatingDecimal(r.numerator.bitLength, r.denominator.bitLength))
+      JlvmError.Arithmetic(
+        op,
+        ArithmeticReason.NonTerminatingDecimal(r.numerator.signum < 0, MagnitudeBits.of(r.numerator), r.denominator.bitLength)
+      )
     )
 
   /**

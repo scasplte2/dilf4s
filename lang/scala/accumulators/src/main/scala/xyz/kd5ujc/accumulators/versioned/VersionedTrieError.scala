@@ -1,7 +1,7 @@
 package xyz.kd5ujc.accumulators.versioned
 
 import xyz.kd5ujc.accumulators.trie.TrieError
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, Preview, WireProjection}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, MagnitudeBits, Preview, WireProjection}
 import xyz.kd5ujc.core.hash.HashError
 import xyz.kd5ujc.models.codec_errors.StateKeyError
 import xyz.kd5ujc.models.{proofs_errors => wire}
@@ -270,7 +270,7 @@ object VersionedTrieErrorWire {
       wire.VersionRefusal.Width(WireProjection[VersionKeyFormat, wire.VersionKeyFormat].wire(format), maximum.toLong)
     case VersionRefusal.EncodedWidth(expected, actual) => wire.VersionRefusal.EncodedWidth(expected.toLong, actual)
     case VersionRefusal.ValueRange(value, maximum) =>
-      wire.VersionRefusal.ValueRange(value < 0, BigInt(value).abs.bitLength.toLong, BigInt(maximum))
+      wire.VersionRefusal.ValueRange(value < 0, MagnitudeBits.of(value).toLong, BigInt(maximum))
     case VersionRefusal.EncodedRange(bytes, maximum) =>
       wire.VersionRefusal.EncodedRange(BigInt(1, bytes.toArray).bitLength.toLong, BigInt(maximum))
   }

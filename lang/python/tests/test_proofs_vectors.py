@@ -74,7 +74,6 @@ from tests.support import (
     differs,
     err,
     failures,
-    kind_of,
     load,
     mismatch,
     ok,
@@ -352,6 +351,8 @@ def test_merkle_paths_break_rfc_9162_by_their_reasons() -> None:
 # ------------------------------------------------------------------------------------------------ tries
 
 TRIE: Final = load("trie_v1.json")
+# the fixtures whose proofs hold a stub that a range row reaches
+STUBBED_FIXTURES: Final = ["fixed-2-range", "variable-3-range"]
 T: Final = ok(TrieHashing.of("SHA-256"), "trie hashing")
 
 
@@ -430,6 +431,22 @@ def test_trie_fixtures() -> None:
         assert trie_check(T, mode, other, proof) == Err(
             trie_errors.RootMismatch(expected=other.hex(), computed=f["root"])
         )
+
+
+def test_a_prefix_that_reaches_a_stub_is_not_covered() -> None:
+    """No prefix row reaches a stub, so this pins `NotCovered(prefix)` as Scala's, Rust's and TypeScript's tests do: the
+    empty prefix spans every key, so it reaches the stub each not-covered range row reaches."""
+    stubbed = [f for f in TRIE["fixtures"] if any(r["result"] == "notCovered" for r in f["proof"]["rangeListings"])]
+    assert [f["name"] for f in stubbed] == STUBBED_FIXTURES
+    for f in stubbed:
+        mode, root = mode_of(f["mode"]), bytes.fromhex(f["root"])
+        proof = value_of(f["proof"]["cbor"])
+        checked = ok(trie_check(T, mode, root, proof), f["name"])
+        assert isinstance(checked, VerifiedTrieProof)
+        assert ok(checked.prefix(b""), "prefix") == NotCovered(), f["name"]
+        claim = [(bytes.fromhex(e["key"]), ok(Value.int(0), "0")) for e in f["entries"][:1]]
+        verdict = trie_prefix_verify(T, mode, root, b"", claim, proof)
+        assert verdict == Err(trie_errors.NotCovered(query="prefix")), f["name"]
 
 
 def listed_range(row: Json) -> NotCovered | tuple[tuple[bytes, bytes], ...]:
@@ -530,9 +547,27 @@ def test_poseidon_hash_vectors() -> None:
     assert err(poseidon_hash([]), "none") == poseidon_errors.InputCount(count=0, max=4)
     assert err(poseidon_hash([1] * 5), "five") == poseidon_errors.InputCount(count=5, max=4)
     assert poseidon_compress(1, 2) == poseidon_hash([1, 2])
-    assert kind_of(err(poseidon_hash([FR_MODULUS]), "r")) == "NonCanonical"
-    assert kind_of(err(poseidon_hash([-1]), "negative")) == "NonCanonical"
-    assert kind_of(err(poseidon_hash([2**100_000]), "huge")) == "NonCanonical"
+    assert err(poseidon_hash([FR_MODULUS]), "r") == poseidon_errors.NonCanonical(negative=False, bits=254)
+    assert err(poseidon_hash([2**100_000]), "huge") == poseidon_errors.NonCanonical(negative=False, bits=100_001)
+
+
+def test_a_refused_field_element_is_named_by_its_sign_and_magnitudes_bit_length() -> None:
+    """-1, 0, 1, 2**k and -2**k by conformance.md section 8's rule: -1 has 1 bit and -2**k has k + 1 (Java's
+    `bitLength` would give 0 and k)."""
+    refused = {
+        -1: (True, 1),
+        -2: (True, 2),
+        -255: (True, 8),
+        -256: (True, 9),
+        -(2**300): (True, 301),
+        2**254: (False, 255),
+        2**300: (False, 301),
+        FR_MODULUS: (False, 254),
+    }
+    for n, (negative, bits) in refused.items():
+        assert err(poseidon_hash([n]), str(n)) == poseidon_errors.NonCanonical(negative=negative, bits=bits), n
+    for n in (0, 1):
+        assert isinstance(poseidon_hash([n]), Ok), n
 
 
 def sparse_root(depth: int, leaves: dict[int, int]) -> int:
@@ -602,13 +637,14 @@ def test_poseidon_verifier_depth_binds_the_proof() -> None:
     # the depth's range first, whatever the path
     assert err(poseidon_verify_absence(full, root, 0), "zero") == pmt_errors.Depth(negative=False, depth_bits=0)
     assert err(poseidon_verify_absence(full, root, 257), "257") == pmt_errors.Depth(negative=False, depth_bits=9)
-    assert err(poseidon_verify_absence(full, root, -1), "negative") == pmt_errors.Depth(negative=True, depth_bits=0)
+    assert err(poseidon_verify_absence(full, root, -1), "negative") == pmt_errors.Depth(negative=True, depth_bits=1)
+    assert err(poseidon_verify_absence(full, root, -256), "-2**8") == pmt_errors.Depth(negative=True, depth_bits=9)
     assert err(poseidon_verify_absence(full, root, 2**100), "wide") == pmt_errors.Depth(negative=False, depth_bits=101)
     # the zero hashes' depth, a uint64, by its bit length too, never saturated at 2**63 - 1
     assert err(poseidon_zero_hashes(257), "zeros 257") == pmt_errors.Depth(negative=False, depth_bits=9)
     assert err(poseidon_zero_hashes(2**63), "zeros 2**63") == pmt_errors.Depth(negative=False, depth_bits=64)
     assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(
-        negative=True, depth_bits=100
+        negative=True, depth_bits=101
     )
     assert poseidon_verify_absence(full, root, untyped("2")) == mismatch(argument("integer", 2)), "the depth: an int"
     assert poseidon_verify_inclusion(0, full, root, untyped(2.0)) == mismatch(argument("integer", 3)), "nor a float"
@@ -630,9 +666,9 @@ def test_poseidon_verifier_depth_binds_the_proof() -> None:
 
 
 def test_poseidon_malformed_proofs() -> None:
-    assert PoseidonMerkleProof.of(4, [7, 7]) == Err(pmt_errors.Position(position_bits=3, depth=2))
+    assert PoseidonMerkleProof.of(4, [7, 7]) == Err(pmt_errors.Position(negative=False, position_bits=3, depth=2))
     assert isinstance(PoseidonMerkleProof.of(3, [7, 7]), Ok)
-    assert PoseidonMerkleProof.of(1, []) == Err(pmt_errors.Position(position_bits=1, depth=0))
+    assert PoseidonMerkleProof.of(1, []) == Err(pmt_errors.Position(negative=False, position_bits=1, depth=0))
 
     def wire(pos: int, sib: list[int]) -> Value:
         return ok(Value.of({"position": pos, "siblings": list[Data](sib)}), "wire")
@@ -641,18 +677,28 @@ def test_poseidon_malformed_proofs() -> None:
         return pmt_errors.Encoding(reason=pmt_encoding.Value(cause=decode(reason, *path)))
 
     zero = integer_bound.Exact(value=0)
-    assert PoseidonMerkleProof.decode(wire(2, [1])) == Err(pmt_errors.Position(position_bits=2, depth=1))
+    assert PoseidonMerkleProof.decode(wire(2, [1])) == Err(
+        pmt_errors.Position(negative=False, position_bits=2, depth=1)
+    )
     # the schema's refusals, at the position and at a sibling, each by its typed path
     negative = err(PoseidonMerkleProof.decode(wire(-1, [])), "negative")
     upper = integer_bound.Wide(negative=False, bits=256)
-    assert negative == undecodable(decode_reason.IntegerRange(bits=0, lower=zero, upper=upper), key("position"))
+    assert negative == undecodable(
+        decode_reason.IntegerRange(negative=True, bits=1, lower=zero, upper=upper), key("position")
+    )
+    wide_negative = err(PoseidonMerkleProof.decode(wire(-(2**64), [])), "-2**64")
+    assert wide_negative == undecodable(
+        decode_reason.IntegerRange(negative=True, bits=65, lower=zero, upper=upper), key("position")
+    )
     not_below_r = err(PoseidonMerkleProof.decode(wire(0, [FR_MODULUS])), "r")
     field = integer_bound.Wide(negative=False, bits=254)
     sibling = (key("siblings"), index(0))
-    assert not_below_r == undecodable(decode_reason.IntegerRange(bits=254, lower=zero, upper=field), *sibling)
+    assert not_below_r == undecodable(
+        decode_reason.IntegerRange(negative=False, bits=254, lower=zero, upper=field), *sibling
+    )
     deep = err(PoseidonMerkleProof.decode(wire(0, [0] * 257)), "deep")
     assert deep == undecodable(decode_reason.ArrayLength(actual=257, lower=0, upper=256), key("siblings"))
-    assert PoseidonMerkleProof.of(0, [7] * 257) == Err(pmt_errors.Position(position_bits=0, depth=257))
+    assert PoseidonMerkleProof.of(0, [7] * 257) == Err(pmt_errors.Position(negative=False, position_bits=0, depth=257))
 
 
 # ------------------------------------------------------------------------------------------------ BN254, Groth16, SP1

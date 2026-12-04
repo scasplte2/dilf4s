@@ -51,7 +51,7 @@ public sealed interface NumberError
   /**
    * {@code TypeMismatch}: a null argument.
    *
-   * @param reason which argument was null ({@link SchemaReason.NullArgument})
+   * @param reason which argument was null ({@link SchemaReason.ArgumentType})
    */
   record TypeMismatch(SchemaReason reason) implements NumberError {
     @Override

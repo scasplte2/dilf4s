@@ -1,7 +1,5 @@
 package xyz.kd5ujc.dilf4s;
 
-import static org.junit.jupiter.api.Assertions.fail;
-
 import java.math.BigInteger;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,8 +26,8 @@ import xyz.kd5ujc.dilf4s.error.VersionedTrieError;
  * conformance.md section 2): a map of the kind and each field under its schema key, every integer a {@code Long} (or a
  * {@code BigInteger} past 64 bits), as {@link ErrorWire#plain} reads a row. A decoder's refusal is the schema's
  * {@code decode-refusal}, its path the first 16 steps and its depth the whole; a refusal from the weight cap is
- * {@code OverWeight} at the root. A {@code TypeMismatch} names a null Java argument and has no wire form, so a test that
- * meets one fails.
+ * {@code OverWeight} at the root. A {@code TypeMismatch} (a null Java argument, no kind of its family's schema) is written
+ * as each SDK's refusal of an argument not of its host type ({@link ErrorWire#argumentMismatch}).
  */
 final class ProofErrorWire {
   private ProofErrorWire() {}
@@ -68,8 +66,8 @@ final class ProofErrorWire {
     return out;
   }
 
-  private static Map<String, Object> noWire(Object e) {
-    return fail("a null argument's refusal has no wire form: " + e);
+  private static Map<String, Object> argumentMismatch(SchemaReason.ArgumentType reason) {
+    return ErrorWire.plainMap(ErrorWire.argumentMismatch(reason));
   }
 
   // ---------------------------------------------------------------------------------------------- shared reasons
@@ -82,7 +80,7 @@ final class ProofErrorWire {
       case HashError.InvalidExpansion x ->
         kind("InvalidExpansion", "refusal", x.refusal().wire(), "algorithm", x.algorithm().wire(), "limit", x.limit());
       case HashError.UnknownAlgorithm x -> kind("UnknownAlgorithm", "name", preview(x.name()));
-      case HashError.TypeMismatch x -> noWire(x);
+      case HashError.TypeMismatch x -> argumentMismatch(x.reason());
     };
   }
 
@@ -95,15 +93,15 @@ final class ProofErrorWire {
       case StateKeyError.InvalidSegment x -> kind("InvalidSegment", "key", preview(x.key()), "segment", x.segment());
       case StateKeyError.SegmentTooLong x -> kind("SegmentTooLong", "key", preview(x.key()), "segment", x.segment(), "limit", x.limit());
       case StateKeyError.NamespaceFull x -> kind("NamespaceFull", "namespace", preview(x.namespace()));
-      case StateKeyError.TypeMismatch x -> noWire(x);
+      case StateKeyError.TypeMismatch x -> argumentMismatch(x.reason());
     };
   }
 
   static Map<String, Object> poseidon(PoseidonError e) {
     return switch (e) {
       case PoseidonError.InputCount x -> kind("InputCount", "count", x.count(), "max", x.max());
-      case PoseidonError.NonCanonical x -> kind("NonCanonical", "bits", x.bits());
-      case PoseidonError.TypeMismatch x -> noWire(x);
+      case PoseidonError.NonCanonical x -> kind("NonCanonical", "negative", x.negative(), "bits", x.bits());
+      case PoseidonError.TypeMismatch x -> argumentMismatch(x.reason());
     };
   }
 
@@ -136,7 +134,7 @@ final class ProofErrorWire {
       case DecodeReason.ExpectedType x ->
         kind("ExpectedType", "expected", x.expected().stream().map(ProofErrorWire::valueKind).toList(), "actual", valueKind(x.actual()));
       case DecodeReason.IntegerRange x ->
-        with(with(kind("IntegerRange", "bits", (long) x.bits()), "lower", x.lower().map(ProofErrorWire::integerBound)), "upper",
+        with(with(kind("IntegerRange", "negative", x.negative(), "bits", (long) x.bits()), "lower", x.lower().map(ProofErrorWire::integerBound)), "upper",
           x.upper().map(ProofErrorWire::integerBound));
       case DecodeReason.ByteLength x -> with(kind("ByteLength", "actual", x.actual(), "lower", x.lower()), "upper", boxed(x.upper()));
       case DecodeReason.TextLength x -> with(kind("TextLength", "actual", x.actual(), "lower", (long) x.lower()), "upper", boxed(x.upper()));
@@ -145,13 +143,13 @@ final class ProofErrorWire {
       case DecodeReason.MissingKey x -> kind("MissingKey", "key", preview(x.key()));
       case DecodeReason.UnknownKeys x -> kind("UnknownKeys", "count", (long) x.count(), "first", preview(x.first()));
       case DecodeReason.IntegerLiteral x ->
-        kind("IntegerLiteral", "expected", kind("Exact", "value", (long) x.expected()), "actualBits", (long) x.actualBits());
+        kind("IntegerLiteral", "expected", kind("Exact", "value", (long) x.expected()), "negative", x.negative(), "actualBits", (long) x.actualBits());
       case DecodeReason.TextLiteral x -> kind("TextLiteral", "expected", preview(x.expected()), "actual", preview(x.actual()));
       case DecodeReason.PatternMismatch x -> kind("PatternMismatch", "pattern", x.pattern().wire(), "actual", preview(x.actual()));
       case DecodeReason.UnknownTextAlternative x -> kind("UnknownTextAlternative", "actual", preview(x.actual()));
       case DecodeReason.NoMapAlternative x -> kind("NoMapAlternative", "keys", (long) x.keys());
       case DecodeReason.UnknownEnumInteger x ->
-        kind("UnknownEnumInteger", "enumName", preview(x.enumName()), "actualBits", (long) x.actualBits());
+        kind("UnknownEnumInteger", "enumName", preview(x.enumName()), "negative", x.negative(), "actualBits", (long) x.actualBits());
       case DecodeReason.InvalidPreview x -> kind("InvalidPreview", "refusal", x.refusal().wire());
       case DecodeReason.Canonical x -> kind("Canonical", "cause", canonical(x.cause()));
       case DecodeReason.Misuse x -> kind("Misuse", "misuse", x.misuse().wire());
@@ -234,7 +232,7 @@ final class ProofErrorWire {
           kind("HeadSize", "head", r.head().wire(), "negative", r.size() < 0, "bits", (long) BigInteger.valueOf(r.size()).abs().bitLength());
       });
       case MerkleError.TooLarge x -> kind("TooLarge", "limit", x.limit());
-      case MerkleError.TypeMismatch x -> noWire(x);
+      case MerkleError.TypeMismatch x -> argumentMismatch(x.reason());
     };
   }
 
@@ -310,7 +308,7 @@ final class ProofErrorWire {
       });
       case TrieError.NotCovered x -> kind("NotCovered", "query", query(x.query()));
       case TrieError.TooLarge x -> kind("TooLarge", "limit", x.limit());
-      case TrieError.TypeMismatch x -> noWire(x);
+      case TrieError.TypeMismatch x -> argumentMismatch(x.reason());
     };
   }
 
@@ -327,7 +325,7 @@ final class ProofErrorWire {
 
   static Map<String, Object> poseidonMerkle(PoseidonMerkleError e) {
     return switch (e) {
-      case PoseidonMerkleError.Position x -> kind("Position", "positionBits", x.positionBits(), "depth", x.depth());
+      case PoseidonMerkleError.Position x -> kind("Position", "negative", x.negative(), "positionBits", x.positionBits(), "depth", x.depth());
       case PoseidonMerkleError.Depth x -> kind("Depth", "negative", x.negative(), "depthBits", x.depthBits());
       case PoseidonMerkleError.OccupiedPosition x -> kind("OccupiedPosition", "positionBits", x.positionBits());
       case PoseidonMerkleError.Encoding x -> kind("Encoding", "reason", switch (x.reason()) {
@@ -337,7 +335,7 @@ final class ProofErrorWire {
         case PoseidonMerkleError.EncodingReason.Element r -> kind("Element", "subject", elementSubject(r.subject()), "error", poseidon(r.cause()));
       });
       case PoseidonMerkleError.DepthMismatch x -> kind("DepthMismatch", "expected", x.expected(), "actual", x.actual());
-      case PoseidonMerkleError.TypeMismatch x -> noWire(x);
+      case PoseidonMerkleError.TypeMismatch x -> argumentMismatch(x.reason());
     };
   }
 
@@ -486,7 +484,7 @@ final class ProofErrorWire {
       case VersionedTrieError.TooDeep x -> kind("TooDeep", "subject", limitSubject(x.subject()), "depth", x.depth(), "limit", x.limit());
       case VersionedTrieError.Store x -> kind("Store", "error", store(x.error()));
       case VersionedTrieError.Trie x -> kind("Trie", "error", trie(x.error()));
-      case VersionedTrieError.TypeMismatch x -> noWire(x);
+      case VersionedTrieError.TypeMismatch x -> argumentMismatch(x.reason());
     };
   }
 

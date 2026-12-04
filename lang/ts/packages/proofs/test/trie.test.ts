@@ -264,8 +264,8 @@ describe("JLVM trie operations", () => {
     expect(decode([{ s: segment(9n, [0xff]), v: v1 }])).toEqual(encoding({ kind: "SegmentLength", bits: 9n, bytes: 1n }));
     // a count outside the wire form's range (0 to 2^63 - 1) is no segment's: bigint division truncates toward zero, so
     // (-8 + 7) / 8 = 0 bytes, and a negative count is refused outright, by its type
-    const countRange = (bits: number) => ({ kind: "TypeMismatch", reason: { kind: "IntegerRange", bits, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 63n) - 1n } } });
-    expect(expectErr(trie.Segment.of(-8n, new Uint8Array(0)), "negative segment")).toStrictEqual(countRange(3));
+    const countRange = (bits: number, negative = false) => ({ kind: "TypeMismatch", reason: { kind: "IntegerRange", negative, bits, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 63n) - 1n } } });
+    expect(expectErr(trie.Segment.of(-8n, new Uint8Array(0)), "negative segment")).toStrictEqual(countRange(4, true));
     expect(expectErr(trie.Segment.of(1n << 63n, new Uint8Array(0)), "a count past 2^63 - 1")).toStrictEqual(countRange(64));
     // a record's count outside the range is no record's: the records argument (1), at the record's index
     expect(expectErr(trie.TrieProof.fromRecords(T, [{ s: segment(-8n, []), v: v1 }]), "negative record")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "trieRecord", position: 1, element: 0 } });
@@ -346,7 +346,7 @@ describe("refusals name a number by its size", () => {
     // a wider count is no segment's at all
     expect(expectErr(trie.Segment.of(1n << 1_000_000n, new Uint8Array()), "refused")).toStrictEqual({
       kind: "TypeMismatch",
-      reason: { kind: "IntegerRange", bits: 1_000_001, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 63n) - 1n } },
+      reason: { kind: "IntegerRange", negative: false, bits: 1_000_001, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 63n) - 1n } },
     });
   });
 });

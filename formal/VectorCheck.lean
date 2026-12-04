@@ -45,15 +45,15 @@ def fromHex (s : String) : Option (List UInt8) :=
 
 mutual
 /-- The operations a program's text names: keys of single-key objects, outside `literal`. -/
-def opsIn : Json → List String
+def opsIn : Json → List Op
   | .obj [(k, a)] => if k = "literal" then [] else ((opNamed k).toList ++ opsIn a)
   | .obj fs => opsInFields fs
   | .arr xs => opsInList xs
   | _ => []
-def opsInList : List Json → List String
+def opsInList : List Json → List Op
   | [] => []
   | x :: xs => opsIn x ++ opsInList xs
-def opsInFields : List (String × Json) → List String
+def opsInFields : List (String × Json) → List Op
   | [] => []
   | (_, x) :: fs => opsIn x ++ opsInFields fs
 end
@@ -61,7 +61,7 @@ end
 def inScope (program : String) (case : Json) : Bool :=
   (field case "built").isNone &&
   match Json.parse program with
-  | .ok j => (opsIn j).all (sliceOps.contains ·)
+  | .ok j => (opsIn j).all Op.inSlice
   | .error _ => true
 
 /-- `jlvm-error-kind` (jlvm-errors.cddl). -/
@@ -92,46 +92,6 @@ def ErrorKind.wire : ErrorKind → String
   | .limit => "Limit"
   | .outOfGas => "OutOfGas"
 
-/-- The operations of the model's slice (`sliceOps`), the only ones an error in scope can name. -/
-inductive SliceOp where
-  | «if» | and | or | «default» | map | all | not | notNot | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub
-  | mul | cat | merge
-  deriving DecidableEq, Repr
-
-/-- Every slice operation, in `sliceOps`'s order. -/
-def SliceOp.every : List SliceOp :=
-  [.«if», .and, .or, .«default», .map, .all, .not, .notNot, .eq, .ne, .strictEq, .strictNe, .lt, .le, .gt, .ge, .add, .sub,
-   .mul, .cat, .merge]
-
-/-- An operation's wire name (`jlvm-op`). -/
-def SliceOp.wire : SliceOp → String
-  | .«if» => "if" | .and => "and" | .or => "or" | .«default» => "default" | .map => "map" | .all => "all"
-  | .not => "!" | .notNot => "!!" | .eq => "==" | .ne => "!=" | .strictEq => "===" | .strictNe => "!=="
-  | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">=" | .add => "+" | .sub => "-" | .mul => "*" | .cat => "cat"
-  | .merge => "merge"
-
-/-- The type names exactly the model's slice. -/
-example : SliceOp.every.map SliceOp.wire = sliceOps := by decide
-
-/-- A slice operation, read from its wire name: `none` for any other name. -/
-def SliceOp.ofWire (s : String) : Option SliceOp := SliceOp.every.find? (·.wire == s)
-
-/-- Where an operation-level error arose (`jlvm-site`): an operation of the slice, or `var`, a computed path's read. -/
-inductive Site where
-  | op (o : SliceOp)
-  | var
-  deriving DecidableEq, Repr
-
-/-- A site, read from its wire text: `none` for text that names neither. -/
-def Site.ofWire : String → Option Site
-  | "var" => some .var
-  | s => (SliceOp.ofWire s).map .op
-
-/-- The site's text, for the report alone. -/
-def Site.wire : Site → String
-  | .op o => o.wire
-  | .var => "var"
-
 /-- An outcome as this check compares it: a value's canonical CBOR, or an error's kind and its site where it has one.
 The error's typed reason is not modelled here (`docs/guides/parity.md`). -/
 inductive RowOutcome where
@@ -145,19 +105,18 @@ def RowOutcome.render : RowOutcome → String
   | .error k (some s) => s!"error:{k.wire}:{s.wire}"
   | .error k none => s!"error:{k.wire}"
 
-/-- The model's error as compared. The model names an operation by its wire name, so its site is read as a row's is:
-`none` for a name outside the slice, which the check reports as a failure. -/
-def errOutcome : Err → Option RowOutcome
-  | .malformed => some (.error .malformed none)
-  | .type op => (Site.ofWire op).map (.error .type ∘ some)
-  | .arity op => (Site.ofWire op).map (.error .arity ∘ some)
-  | .arithmetic op => (Site.ofWire op).map (.error .arithmetic ∘ some)
-  | .domain op => (Site.ofWire op).map (.error .domain ∘ some)
-  | .limit => some (.error .limit none)
+/-- The model's error as compared: its kind, and the typed site the model gives it. -/
+def errOutcome : Err → RowOutcome
+  | .malformed => .error .malformed none
+  | .type site => .error .type (some site)
+  | .arity site => .error .arity (some site)
+  | .arithmetic site => .error .arithmetic (some site)
+  | .domain site => .error .domain (some site)
+  | .limit => .error .limit none
 
-def outcomeOf : Except Fault Value → Option RowOutcome
-  | .ok v => some (.value (Cbor.encode v))
-  | .error (.outOfGas _ _) => some (.error .outOfGas none)
+def outcomeOf : Except Fault Value → RowOutcome
+  | .ok v => .value (Cbor.encode v)
+  | .error (.outOfGas _ _) => .error .outOfGas none
   | .error (.err e) => errOutcome e
 
 /-- A row's outcome, read: a `cbor` of hex text, or an `error` of a kind the schema names whose `op`, where present,
@@ -224,14 +183,14 @@ def runCase (case : Json) (fileLimit : Nat) : Option (RowOutcome × Nat × List 
   -- as the reference does: the program, data and bindings are read, then the limit is checked, then the program is
   -- compiled (JlvmVectors.run, Jlvm.evaluate)
   match parsed with
-  | .error e => pure ((← errOutcome e), 0, [])
+  | .error e => pure (errOutcome e, 0, [])
   | .ok (e, d, bs) =>
-    if maxGasLimit < limit then pure ((← errOutcome .limit), 0, [])
+    if maxGasLimit < limit then pure (errOutcome .limit, 0, [])
     else match compile e with
-      | .error err => pure ((← errOutcome err), 0, [])
+      | .error err => pure (errOutcome err, 0, [])
       | .ok root =>
         let o := evaluate root d bs limit
-        pure ((← outcomeOf o.result), o.gasUsed, o.warnings.map warningView)
+        pure (outcomeOf o.result, o.gasUsed, o.warnings.map warningView)
 
 /-- A run as text, for the report alone. -/
 def showRun (r : RowOutcome × Nat × List WarningView) : String :=
@@ -412,8 +371,8 @@ def checkUnpaidChain : IO Bool := do
   | .ok root =>
     let o := evaluate root .null [] (2 ^ 24)
     let got := outcomeOf o.result
-    let ok := got == some (.error .type (some .var)) && o.gasUsed == 10 && o.steps == 1
-    IO.println s!"unpaid computed-path chain: {(got.map RowOutcome.render).getD "an error outside the slice"}, gas {o.gasUsed}, steps {o.steps}: {if ok then "as stated" else "FAIL"}"
+    let ok := got == .error .type (some .var) && o.gasUsed == 10 && o.steps == 1
+    IO.println s!"unpaid computed-path chain: {got.render}, gas {o.gasUsed}, steps {o.steps}: {if ok then "as stated" else "FAIL"}"
     pure ok
   | .error _ =>
     IO.println "unpaid computed-path chain: FAIL (does not parse)"

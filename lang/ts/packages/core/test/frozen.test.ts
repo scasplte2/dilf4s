@@ -588,7 +588,7 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
     expect(codec.givenRefusal(twice.ok ? expect.unreachable("refused") : twice.error), "the first refusal as given").toBe(depth);
     // the snapshot is frozen throughout: a nested field cannot be changed, so a snapshot passed on through another
     // encoder carries the payload read, still linked to the refusal as given
-    const ranged = { kind: "TypeMismatch", reason: { kind: "IntegerRange", bits: 9, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 255n } } };
+    const ranged = { kind: "TypeMismatch", reason: { kind: "IntegerRange", negative: false, bits: 9, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 255n } } };
     const pathed = {
       kind: "TypeMismatch",
       reason: { kind: "JsonDecoderRefusal", reason: { kind: "MissingField" }, path: { kind: "Path", segments: [{ kind: "Key", key: Preview.of("a") }, { kind: "Index", index: 1 }], depth: 2 } },
@@ -630,14 +630,14 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
     cyclic["self"] = cyclic;
     expect(codec.typeMismatch(cyclic as never), "an extra cycle, not followed").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "text" } } });
     const lower = { kind: "Exact", value: 0n };
-    const bounded = codec.typeMismatch({ kind: "IntegerRange", bits: 9, lower, upper: undefined } as never);
-    expect(bounded, "an explicit undefined end, absent from the copy").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "IntegerRange", bits: 9, lower: { kind: "Exact", value: 0n } } } });
+    const bounded = codec.typeMismatch({ kind: "IntegerRange", negative: false, bits: 9, lower, upper: undefined } as never);
+    expect(bounded, "an explicit undefined end, absent from the copy").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "IntegerRange", negative: false, bits: 9, lower: { kind: "Exact", value: 0n } } } });
     const copied = bounded.error.kind !== "TypeMismatch" || bounded.error.reason.kind !== "IntegerRange" ? expect.unreachable("a range") : bounded.error.reason;
     expect([Object.isFrozen(copied), Object.isFrozen(copied.lower), copied.lower === lower, Object.isFrozen(lower)], "the copy's lower end frozen, the caller's not").toStrictEqual([true, true, false, false]);
     expect(codec.typeMismatch({ kind: "ValueType", expected: "nothing" } as never), "no schema reason: the misused codec").toStrictEqual(encodeRefusal);
     expect(codec.typeMismatch("expected a string" as never), "text: the misused codec").toStrictEqual(encodeRefusal);
     // the walk over a tree this package built runs until its worklist is empty: an undefined part ends nothing
-    const internal = mismatchOf({ kind: "IntegerRange", bits: 9, lower: { kind: "Exact", value: 0n }, upper: undefined } as never);
+    const internal = mismatchOf({ kind: "IntegerRange", negative: false, bits: 9, lower: { kind: "Exact", value: 0n }, upper: undefined } as never);
     const tree = internal.reason.kind === "IntegerRange" ? internal.reason : expect.unreachable("a range");
     expect([Object.isFrozen(internal), Object.isFrozen(tree), Object.isFrozen(tree.lower)], "every part frozen, past the undefined end").toStrictEqual([true, true, true]);
     // a refusal this package made itself, not through a hand-made codec, has none

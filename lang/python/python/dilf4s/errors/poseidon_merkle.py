@@ -16,13 +16,16 @@ PoseidonMerkleErrorKind: TypeAlias = Literal["Position", "Depth", "OccupiedPosit
 @final
 @dataclass(frozen=True, slots=True)
 class Position:
-    """A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
+    """A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth. The position by its sign and bit
+    length (conformance.md section 8), never by its value, whose size the caller chose.
 
     Attributes:
-        position_bits: The position's bit length, never the position, whose size the caller chose.
+        negative: Whether the position is negative.
+        position_bits: The position's magnitude's bit length.
         depth: The depth: the number of siblings, or the tree's depth.
     """
 
+    negative: bool
     position_bits: int
     depth: int
     kind: Literal["Position"] = field(default="Position", init=False)
@@ -36,9 +39,8 @@ class Depth:
 
     Attributes:
         negative: Whether the depth asked for is negative.
-        depth_bits: The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d
-            - 1 (Java's BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100
-            has 101.
+        depth_bits: The depth's magnitude's bit length, from the caller's integer before any bound: 0 has 0 bits, -1 and
+            1 have 1, 257 has 9, and 2^100 and -2^100 have 101.
     """
 
     negative: bool
@@ -49,10 +51,11 @@ class Depth:
 @final
 @dataclass(frozen=True, slots=True)
 class OccupiedPosition:
-    """A position that already holds a leaf, where an insertion needs an empty one.
+    """A position that already holds a leaf, where an insertion needs an empty one: a position in range, so never
+    negative.
 
     Attributes:
-        position_bits: The position's bit length.
+        position_bits: The position's bit length (conformance.md section 8).
     """
 
     position_bits: int

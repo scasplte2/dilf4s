@@ -35,13 +35,16 @@ class ExponentRange:
 @final
 @dataclass(frozen=True, slots=True)
 class NonTerminatingDecimal:
-    """A rational with no finite decimal form, by its numerator's and denominator's bit lengths.
+    """A rational with no finite decimal form, by its sign and its numerator's and denominator's bit lengths
+    (conformance.md section 8).
 
     Attributes:
-        numerator_bits: The numerator's bit length.
-        denominator_bits: The denominator's bit length.
+        negative: Whether it is negative.
+        numerator_bits: The numerator's magnitude's bit length.
+        denominator_bits: The denominator's bit length (a denominator is positive).
     """
 
+    negative: bool
     numerator_bits: int
     denominator_bits: int
     kind: Literal["NonTerminatingDecimal"] = field(default="NonTerminatingDecimal", init=False)

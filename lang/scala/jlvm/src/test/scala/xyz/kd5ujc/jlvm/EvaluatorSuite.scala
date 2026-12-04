@@ -257,10 +257,21 @@ object EvaluatorSuite extends IOSuite with Checkers {
       case (op, p) =>
         result(p).left.toOption.fold(failure(s"$p renders")) { e =>
           expect
-            .same(JlvmError.Arithmetic(op, JlvmError.ArithmeticReason.NonTerminatingDecimal(3322, 2)), e)
+            .same(JlvmError.Arithmetic(op, JlvmError.ArithmeticReason.NonTerminatingDecimal(false, 3322, 2)), e)
             .and(expect(!e.message.contains("0000000000"), s"no digits: ${e.message}"))
             .and(expect(e.message.contains("a rational of 3322/2 bits"), e.message))
         }
+    }.reduce(_ and _)
+  }
+
+  check("a negative rational with no decimal form is named by its sign and its numerator's magnitude (conformance.md §8)") {
+    // -1 and -4 have 1 and 3 bits of magnitude (Java's bitLength gives them 0 and 2)
+    List("-1" -> 1, "-4" -> 3, "-5" -> 3).map {
+      case (numerator, bits) =>
+        expect.same(
+          Left(JlvmError.Arithmetic(Op.Cat, JlvmError.ArithmeticReason.NonTerminatingDecimal(true, bits, 2))),
+          result(s"""{"cat": [{"/": [$numerator, 3]}]}""")
+        )
     }.reduce(_ and _)
   }
 

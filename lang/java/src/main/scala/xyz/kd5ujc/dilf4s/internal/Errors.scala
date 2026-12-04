@@ -121,8 +121,8 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.SchemaReason.ScaleBound(actual, maximum)
       case xyz.kd5ujc.core.canonical.SchemaReason.JsonDecoderRefusal(reason, path) =>
         new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderRefusal(jsonDecoderReason(reason), jsonDecoderPath(path))
-      case xyz.kd5ujc.core.canonical.SchemaReason.IntegerRange(bits, lower, upper) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerRange(bits.toLong, integerBound(lower), integerBound(upper))
+      case xyz.kd5ujc.core.canonical.SchemaReason.IntegerRange(negative, bits, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerRange(negative, bits.toLong, integerBound(lower), integerBound(upper))
       case xyz.kd5ujc.core.canonical.SchemaReason.ByteLength(actual, lower, upper) =>
         new xyz.kd5ujc.dilf4s.error.SchemaReason.ByteLength(actual, lower, optionalLong(upper))
       case xyz.kd5ujc.core.canonical.SchemaReason.TextLength(actual, lower, upper) =>
@@ -734,8 +734,8 @@ object Errors {
     r match {
       case xyz.kd5ujc.core.canonical.DecodeReason.ExpectedType(expected, actual) =>
         new xyz.kd5ujc.dilf4s.error.DecodeReason.ExpectedType(java.util.List.of(expected.map(valueKind)*), valueKind(actual))
-      case xyz.kd5ujc.core.canonical.DecodeReason.IntegerRange(bits, lower, upper) =>
-        new xyz.kd5ujc.dilf4s.error.DecodeReason.IntegerRange(bits, integerBound(lower), integerBound(upper))
+      case xyz.kd5ujc.core.canonical.DecodeReason.IntegerRange(negative, bits, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.IntegerRange(negative, bits, integerBound(lower), integerBound(upper))
       case xyz.kd5ujc.core.canonical.DecodeReason.ByteLength(actual, lower, upper) =>
         new xyz.kd5ujc.dilf4s.error.DecodeReason.ByteLength(
           actual,
@@ -757,8 +757,8 @@ object Errors {
       case xyz.kd5ujc.core.canonical.DecodeReason.MissingKey(key) => new xyz.kd5ujc.dilf4s.error.DecodeReason.MissingKey(preview(key))
       case xyz.kd5ujc.core.canonical.DecodeReason.UnknownKeys(count, first) =>
         new xyz.kd5ujc.dilf4s.error.DecodeReason.UnknownKeys(count, preview(first))
-      case xyz.kd5ujc.core.canonical.DecodeReason.IntegerLiteral(expected, actualBits) =>
-        new xyz.kd5ujc.dilf4s.error.DecodeReason.IntegerLiteral(expected, actualBits)
+      case xyz.kd5ujc.core.canonical.DecodeReason.IntegerLiteral(expected, negative, actualBits) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.IntegerLiteral(expected, negative, actualBits)
       case xyz.kd5ujc.core.canonical.DecodeReason.TextLiteral(expected, actual) =>
         new xyz.kd5ujc.dilf4s.error.DecodeReason.TextLiteral(preview(expected), preview(actual))
       case xyz.kd5ujc.core.canonical.DecodeReason.PatternMismatch(pattern, actual) =>
@@ -766,8 +766,8 @@ object Errors {
       case xyz.kd5ujc.core.canonical.DecodeReason.UnknownTextAlternative(actual) =>
         new xyz.kd5ujc.dilf4s.error.DecodeReason.UnknownTextAlternative(preview(actual))
       case xyz.kd5ujc.core.canonical.DecodeReason.NoMapAlternative(keys) => new xyz.kd5ujc.dilf4s.error.DecodeReason.NoMapAlternative(keys)
-      case xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(enumName, actualBits) =>
-        new xyz.kd5ujc.dilf4s.error.DecodeReason.UnknownEnumInteger(preview(enumName), actualBits)
+      case xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(enumName, negative, actualBits) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.UnknownEnumInteger(preview(enumName), negative, actualBits)
       case xyz.kd5ujc.core.canonical.DecodeReason.InvalidPreview(refusal) =>
         new xyz.kd5ujc.dilf4s.error.DecodeReason.InvalidPreview(previewRefusal(refusal))
       case xyz.kd5ujc.core.canonical.DecodeReason.Canonical(cause) =>
@@ -827,13 +827,14 @@ object Errors {
     e match {
       case xyz.kd5ujc.models.proofs_errors.PoseidonError.InputCount(count, max) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonError.InputCount(count, max)
-      case xyz.kd5ujc.models.proofs_errors.PoseidonError.NonCanonical(bits) => new xyz.kd5ujc.dilf4s.error.PoseidonError.NonCanonical(bits)
+      case xyz.kd5ujc.models.proofs_errors.PoseidonError.NonCanonical(negative, bits) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonError.NonCanonical(negative, bits)
     }
 
   def poseidonMerkleError(e: xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError): xyz.kd5ujc.dilf4s.error.PoseidonMerkleError =
     e match {
-      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(positionBits, depth) =>
-        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Position(positionBits, depth)
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(negative, positionBits, depth) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Position(negative, positionBits, depth)
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Depth(negative, depthBits) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Depth(negative, depthBits)
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.OccupiedPosition(positionBits) =>
@@ -1622,9 +1623,9 @@ object Errors {
     import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason => S}
     import xyz.kd5ujc.dilf4s.error.JlvmError.{ArithmeticReason => J}
     r match {
-      case S.DivisionByZero              => new J.DivisionByZero()
-      case S.ExponentRange(limit)        => new J.ExponentRange(limit.toLong)
-      case S.NonTerminatingDecimal(n, d) => new J.NonTerminatingDecimal(n.toLong, d.toLong)
+      case S.DivisionByZero                   => new J.DivisionByZero()
+      case S.ExponentRange(limit)             => new J.ExponentRange(limit.toLong)
+      case S.NonTerminatingDecimal(neg, n, d) => new J.NonTerminatingDecimal(neg, n.toLong, d.toLong)
     }
   }
 

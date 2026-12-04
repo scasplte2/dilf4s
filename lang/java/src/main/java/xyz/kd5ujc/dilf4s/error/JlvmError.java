@@ -137,11 +137,13 @@ public sealed interface JlvmError
   }
 
   /**
-   * {@code TypeMismatch}: a null argument.
+   * {@code TypeMismatch}: a null argument, or a null element or component of one: the schema's {@code ArgumentType}
+   * (its wire form is {@code canonical-error}'s {@code TypeMismatch} holding it, as each SDK refuses an argument not
+   * of its host type).
    *
-   * @param argument the argument that was null
+   * @param reason the argument's host type and position, and the null element's index
    */
-  record TypeMismatch(Argument argument) implements JlvmError {
+  record TypeMismatch(SchemaReason.ArgumentType reason) implements JlvmError {
     @Override
     public Kind kind() {
       return Kind.TYPE_MISMATCH;
@@ -166,7 +168,7 @@ public sealed interface JlvmError
     LIMIT("Limit"),
     /** {@code OutOfGas}. */
     OUT_OF_GAS("OutOfGas"),
-    /** {@code TypeMismatch}: a null argument. */
+    /** {@code TypeMismatch}: a null argument ({@link SchemaReason.ArgumentType}). */
     TYPE_MISMATCH("TypeMismatch");
 
     private final String wire;
@@ -912,12 +914,14 @@ public sealed interface JlvmError
     record ExponentRange(long limit) implements ArithmeticReason {}
 
     /**
-     * A quotient with no terminating decimal, by its operands' widths.
+     * A quotient with no terminating decimal, by its sign and its operands' widths ({@code docs/specs/conformance.md}
+     * section 8).
      *
-     * @param numeratorBits the numerator's bit length
+     * @param negative whether it is negative
+     * @param numeratorBits the numerator's magnitude's bit length
      * @param denominatorBits the denominator's bit length
      */
-    record NonTerminatingDecimal(long numeratorBits, long denominatorBits) implements ArithmeticReason {}
+    record NonTerminatingDecimal(boolean negative, long numeratorBits, long denominatorBits) implements ArithmeticReason {}
   }
 
   /** Why a value is outside an operation's domain (the schema's {@code jlvm-domain-reason}). */

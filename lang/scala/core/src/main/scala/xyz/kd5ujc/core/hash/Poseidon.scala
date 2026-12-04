@@ -4,6 +4,8 @@ import cats.{Eq, Show}
 
 import scala.annotation.tailrec
 
+import xyz.kd5ujc.core.canonical.MagnitudeBits
+
 /**
  * Why Poseidon hashing or a field element was refused: generated from `shared/schemas/proofs-errors.cddl`, with the
  * Rust and TypeScript SDKs' kinds and fields. A caller's value can be any size: it is held by its bit length, never
@@ -26,7 +28,7 @@ object Fr {
   val Zero: Fr = BigInt(0)
 
   def from(value: BigInt): Either[PoseidonError, Fr] =
-    Either.cond(value >= 0 && value < Modulus, value, PoseidonError.NonCanonical(value.bitLength))
+    Either.cond(value >= 0 && value < Modulus, value, PoseidonError.NonCanonical(value.signum < 0, MagnitudeBits.of(value).toLong))
 
   def reduce(value: BigInt): Fr = value.mod(Modulus)
 

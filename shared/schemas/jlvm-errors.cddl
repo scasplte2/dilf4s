@@ -14,7 +14,7 @@
 ; indexes and limits are `uint .le hash.max-safe-integer` (2^53 - 1; Scala `Long`, Rust `u64`, TypeScript `number`), by
 ; the integer rule (conformance.md section 6); a byte string's width keeps `uint .le 9223372036854775807` (TypeScript
 ; `bigint`): the reference measures a host's bytes, possibly a lazy view. Caller input is described by its kind, size,
-; position or bit length, or held as a preview, never as itself (conformance.md section 8).
+; position or sign and bit length, or held as a preview, never as itself (conformance.md section 8).
 ; A few reasons are an evaluator's own faults, never an input's: no conforming evaluator gives one for any program, and
 ; no vector records one (each says so).
 
@@ -401,11 +401,14 @@ jlvm-arithmetic-reason = {
   "kind": "ExponentRange",
   ; The bound.
   "limit": uint .le hash.max-safe-integer //
-  ; A rational with no finite decimal form, by its numerator's and denominator's bit lengths.
+  ; A rational with no finite decimal form, by its sign and its numerator's and denominator's bit lengths
+  ; (conformance.md section 8).
   "kind": "NonTerminatingDecimal",
-  ; The numerator's bit length.
+  ; Whether it is negative.
+  "negative": bool,
+  ; The numerator's magnitude's bit length.
   "numeratorBits": uint .le hash.max-safe-integer,
-  ; The denominator's bit length.
+  ; The denominator's bit length (a denominator is positive).
   "denominatorBits": uint .le hash.max-safe-integer
 }
 
@@ -539,7 +542,7 @@ jlvm-limit-reason = {
   "max": uint .le hash.max-safe-integer //
   ; A negative gas limit (a binding's caller can write one).
   "kind": "NegativeGas" //
-  ; A gas limit past the largest, by its bit length.
+  ; A gas limit past the largest, by its bit length (conformance.md section 8): a negative one is NegativeGas.
   "kind": "GasRange",
   ; The limit's bit length.
   "bits": uint .le hash.max-safe-integer,

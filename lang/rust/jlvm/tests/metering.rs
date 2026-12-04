@@ -592,7 +592,7 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
             op: Site::JlvmOp(Op::PmtVerify),
             reason: CryptoReason::Refused {
                 cause: Box::new(CryptoCause::PoseidonMerkle {
-                    error: PoseidonMerkleError::Position { position_bits: 33219, depth: 1 }
+                    error: PoseidonMerkleError::Position { negative: false, position_bits: 33219, depth: 1 }
                 }),
                 role: Role::Index,
             },
@@ -822,18 +822,22 @@ fn the_backend_checks_the_index_before_any_element() {
     let not_below_r =
         dilf4s_core::hex::decode("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001").unwrap();
     let cause = |r: Result<bool, CryptoFailure>| r.err().and_then(|f| f.cause().cloned());
-    let position = |position_bits| {
-        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { position_bits, depth: 2 } })
+    let position = |negative, position_bits| {
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { negative, position_bits, depth: 2 } })
     };
     for sibling in [&not_below_r[..], &zero[..]] {
-        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(4), &[sibling, &zero], 2)), position(3));
-        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-1), &[sibling, &zero], 2)), position(0));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(4), &[sibling, &zero], 2)), position(false, 3));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-1), &[sibling, &zero], 2)), position(true, 1));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-4), &[sibling, &zero], 2)), position(true, 3));
     }
     // not before the root or the leaf either
-    assert_eq!(cause(native.pmt_verify(&not_below_r, &not_below_r, &BigInt::from(4), &[&zero, &zero], 2)), position(3));
+    assert_eq!(
+        cause(native.pmt_verify(&not_below_r, &not_below_r, &BigInt::from(4), &[&zero, &zero], 2)),
+        position(false, 3)
+    );
     // within [0, 2^depth) the sibling is decoded, and refused by its own fault
     assert_eq!(
         cause(native.pmt_verify(&zero, &zero, &BigInt::from(3), &[&not_below_r, &zero], 2)),
-        Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } })
+        Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { negative: false, bits: 254 } })
     );
 }

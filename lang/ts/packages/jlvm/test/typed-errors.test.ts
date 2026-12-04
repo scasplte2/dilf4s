@@ -232,8 +232,8 @@ describe("each failure carries its typed reason and retained cause, and its wire
     const third = RationalValue.of(1n, 3n) ?? expect.unreachable("1/3 is a rational");
     const nonTerminating = expectErr(json.decimal(third), "1/3 has no decimal");
     const decimal = failure('{"cat": [{"/": [1, 3]}]}');
-    expect(decimal).toStrictEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2, cause: nonTerminating } });
-    expect(wire(decimal)).toStrictEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2 } });
+    expect(decimal).toStrictEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", negative: false, numeratorBits: 1, denominatorBits: 2, cause: nonTerminating } });
+    expect(wire(decimal)).toStrictEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", negative: false, numeratorBits: 1, denominatorBits: 2 } });
     const negative = expectErr(cbor.magnitudeBytes(-1n), "-1 has no magnitude");
     const magnitude = failure('{"int_to_bytes": [-1]}');
     expect(magnitude).toStrictEqual({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger", cause: negative } });
@@ -260,17 +260,17 @@ describe("each failure carries its typed reason and retained cause, and its wire
   });
 
   it("pmt_verify refuses the index against the depth (Position, about the index) before any sibling is read", () => {
-    for (const [name, positionBits] of [
-      ["an index of 4 at depth 2, before a sibling not below r", 3],
-      ["an index of -1 at depth 2, before a sibling that is not a field element", 0],
+    for (const [name, negative, positionBits] of [
+      ["an index of 4 at depth 2, before a sibling not below r", false, 3],
+      ["an index of -1 at depth 2, before a sibling that is not a field element", true, 1],
     ] as const) {
       const e = vector(`dilf4s pmt_verify: depth binding: ${name}`);
-      const cause = { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth: 2 } } as const;
+      const cause = { kind: "PoseidonMerkle", error: { kind: "Position", negative, positionBits, depth: 2 } } as const;
       expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Index" } }, cause });
     }
     // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
     const sibling = vector("dilf4s pmt_verify: depth binding: a sibling not below r");
-    const nonCanonical = { kind: "Poseidon", error: { kind: "NonCanonical", bits: 254 } } as const;
+    const nonCanonical = { kind: "Poseidon", error: { kind: "NonCanonical", negative: false, bits: 254 } } as const;
     expect(sibling).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Sibling", index: 0 } }, cause: nonCanonical });
   });
 

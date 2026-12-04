@@ -200,13 +200,14 @@ pub enum MerkleEncodingReason {
         /// Which head.
         head: MerkleHead,
     },
-    /// A head's size outside the tree-index range, 0 to 2^63 - 1.
+    /// A head's size outside the tree-index range, 0 to 2^63 - 1, by its sign and bit length (conformance.md section 8),
+    /// never its digits.
     HeadSize {
         /// Which head.
         head: MerkleHead,
         /// Whether the size is negative.
         negative: bool,
-        /// The size's bit length (of its magnitude), never its digits.
+        /// The size's magnitude's bit length.
         bits: u64,
     },
 }
@@ -1019,7 +1020,7 @@ pub enum PoseidonEncodingReason {
     Element {
         /// Which element.
         subject: PoseidonElementSubject,
-        /// The Poseidon refusal (NonCanonical, by the value's bit length).
+        /// The Poseidon refusal (NonCanonical, by the value's sign and bit length).
         error: PoseidonError,
     },
 }
@@ -1143,10 +1144,12 @@ pub enum PoseidonError {
         /// The most allowed (PoseidonMaxInputs).
         max: u64,
     },
-    /// A value outside `\[0, r)`: malformed, never reduced.
+    /// A value outside `\[0, r)`: malformed, never reduced. By its sign and bit length (conformance.md section 8), never
+    /// its digits, whose size the caller chose.
     NonCanonical {
-        /// The value's bit length, never its digits, whose size the caller chose; a negative value's is that of -v - 1 (Java's
-        /// BigInteger.bitLength), so -1 has 0 bits and -2^k has k.
+        /// Whether the value is negative.
+        negative: bool,
+        /// The value's magnitude's bit length.
         bits: u64,
     },
 }
@@ -1165,7 +1168,7 @@ impl core::fmt::Display for PoseidonError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InputCount { count: a0, max: a1 } => write!(f, "InputCount (count: {a0}, max: {a1})"),
-            Self::NonCanonical { bits: a0 } => write!(f, "NonCanonical (bits: {a0})"),
+            Self::NonCanonical { negative: a0, bits: a1 } => write!(f, "NonCanonical (negative: {a0}, bits: {a1})"),
         }
     }
 }
@@ -1181,9 +1184,10 @@ impl c::Model for PoseidonError {
                 c::field("count", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
                 c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
-            Self::NonCanonical { bits: a0 } => c::record([
+            Self::NonCanonical { negative: a0, bits: a1 } => c::record([
                 c::field("kind", &c::LiteralText("NonCanonical"), &(), inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
         }
     }
@@ -1197,9 +1201,10 @@ impl c::Model for PoseidonError {
                 Ok(Self::InputCount { count: f0, max: f1 })
             },
             _ => {
-                let fields = c::Fields::of(value, &["kind", "bits"])?;
-                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
-                Ok(Self::NonCanonical { bits: f0 })
+                let fields = c::Fields::of(value, &["kind", "negative", "bits"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                Ok(Self::NonCanonical { negative: f0, bits: f1 })
             },
         }
     }
@@ -1259,9 +1264,12 @@ impl core::fmt::Display for PoseidonErrorKind {
 /// Why a Poseidon Merkle proof or tree operation was refused (zk.md section 4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PoseidonMerkleError {
-    /// A position outside `\[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
+    /// A position outside `\[0, 2^depth)`, or more siblings than PoseidonMaxDepth. The position by its sign and bit length
+    /// (conformance.md section 8), never by its value, whose size the caller chose.
     Position {
-        /// The position's bit length, never the position, whose size the caller chose.
+        /// Whether the position is negative.
+        negative: bool,
+        /// The position's magnitude's bit length.
         position_bits: u64,
         /// The depth: the number of siblings, or the tree's depth.
         depth: u64,
@@ -1271,13 +1279,14 @@ pub enum PoseidonMerkleError {
     Depth {
         /// Whether the depth asked for is negative.
         negative: bool,
-        /// The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
-        /// BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+        /// The depth's magnitude's bit length, from the caller's integer before any bound: 0 has 0 bits, -1 and 1 have 1, 257
+        /// has 9, and 2^100 and -2^100 have 101.
         depth_bits: u64,
     },
-    /// A position that already holds a leaf, where an insertion needs an empty one.
+    /// A position that already holds a leaf, where an insertion needs an empty one: a position in range, so never
+    /// negative.
     OccupiedPosition {
-        /// The position's bit length.
+        /// The position's bit length (conformance.md section 8).
         position_bits: u64,
     },
     /// A proof that does not decode, or a field element outside `\[0, r)`.
@@ -1310,7 +1319,7 @@ impl PoseidonMerkleError {
 impl core::fmt::Display for PoseidonMerkleError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Position { position_bits: a0, depth: a1 } => write!(f, "Position (positionBits: {a0}, depth: {a1})"),
+            Self::Position { negative: a0, position_bits: a1, depth: a2 } => write!(f, "Position (negative: {a0}, positionBits: {a1}, depth: {a2})"),
             Self::Depth { negative: a0, depth_bits: a1 } => write!(f, "Depth (negative: {a0}, depthBits: {a1})"),
             Self::OccupiedPosition { position_bits: a0 } => write!(f, "OccupiedPosition (positionBits: {a0})"),
             Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
@@ -1325,10 +1334,11 @@ impl c::Model for PoseidonMerkleError {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         let inner = c::nested(depth)?;
         match self {
-            Self::Position { position_bits: a0, depth: a1 } => c::record([
+            Self::Position { negative: a0, position_bits: a1, depth: a2 } => c::record([
                 c::field("kind", &c::LiteralText("Position"), &(), inner)?,
-                c::field("positionBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
-                c::field("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("positionBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
+                c::field("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
             Self::Depth { negative: a0, depth_bits: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Depth"), &(), inner)?,
@@ -1354,10 +1364,11 @@ impl c::Model for PoseidonMerkleError {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::kind_of(value, &["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"])? {
             0 => {
-                let fields = c::Fields::of(value, &["kind", "positionBits", "depth"])?;
-                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
-                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
-                Ok(Self::Position { position_bits: f0, depth: f1 })
+                let fields = c::Fields::of(value, &["kind", "negative", "positionBits", "depth"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f2 = fields.required("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                Ok(Self::Position { negative: f0, position_bits: f1, depth: f2 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "negative", "depthBits"])?;
@@ -2981,11 +2992,11 @@ pub enum VersionRefusal {
         /// The key's length in bytes.
         actual: u64,
     },
-    /// A version outside 0 to `maximum`.
+    /// A version outside 0 to `maximum`, by its sign and bit length (conformance.md section 8).
     ValueRange {
         /// Whether it is negative.
         negative: bool,
-        /// Its bit length (of its magnitude).
+        /// Its magnitude's bit length.
         bits: u64,
         /// The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a bigint), up
         /// to 2^63 - 1 for the default key.
@@ -2993,7 +3004,7 @@ pub enum VersionRefusal {
     },
     /// A key whose version is above `maximum` (for the default key, one whose top bit is set).
     EncodedRange {
-        /// The bit length of the version the key spells.
+        /// The bit length of the version the key spells (an unsigned number, conformance.md section 8).
         bits: u64,
         /// The largest version the key decodes, exactly (TypeScript a bigint).
         maximum: u64,

@@ -29,7 +29,7 @@ public sealed interface EncodeError permits EncodeError.TooLarge, EncodeError.Ty
   /**
    * {@code TypeMismatch}: a null argument ({@code encode-error} of {@code shared/schemas/codec-errors.cddl}).
    *
-   * @param reason which argument was null ({@link SchemaReason.NullArgument})
+   * @param reason which argument was null ({@link SchemaReason.ArgumentType})
    */
   record TypeMismatch(SchemaReason reason) implements EncodeError {
     @Override

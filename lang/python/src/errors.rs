@@ -265,12 +265,14 @@ impl Refusal for SchemaReason {
         match self {
             Self::ScaleBound { actual, maximum } => kind!(py, m, k, actual, maximum),
             Self::JsonDecoderRefusal { reason, path } => kind!(py, m, k, reason, path),
-            Self::IntegerRange { bits, lower, upper } => kind!(py, m, k, bits, lower, upper),
+            Self::IntegerRange { negative, bits, lower, upper } => kind!(py, m, k, negative, bits, lower, upper),
             Self::ByteLength { actual, lower, upper }
             | Self::TextLength { actual, lower, upper }
             | Self::ArrayLength { actual, lower, upper } => kind!(py, m, k, actual, lower, upper),
             Self::PatternMismatch { pattern, actual } => kind!(py, m, k, pattern, actual),
-            Self::IntegerLiteral { expected, actual_bits } => kind!(py, m, k, expected, actual_bits),
+            Self::IntegerLiteral { expected, negative, actual_bits } => {
+                kind!(py, m, k, expected, negative, actual_bits)
+            }
             Self::TextLiteral { expected, actual } => kind!(py, m, k, expected, actual),
             Self::UnknownTextAlternative { actual } => kind!(py, m, k, actual),
             Self::UnknownEnumCase { enum_name } => kind!(py, m, k, enum_name),
@@ -334,18 +336,22 @@ impl Refusal for DecodeReason {
         let m = Module::DecodeReason;
         match self {
             Self::ExpectedType { expected, actual } => kind!(py, m, k, expected, actual),
-            Self::IntegerRange { bits, lower, upper } => kind!(py, m, k, bits, lower, upper),
+            Self::IntegerRange { negative, bits, lower, upper } => kind!(py, m, k, negative, bits, lower, upper),
             Self::ByteLength { actual, lower, upper }
             | Self::TextLength { actual, lower, upper }
             | Self::ArrayLength { actual, lower, upper } => kind!(py, m, k, actual, lower, upper),
             Self::MissingKey { key } => kind!(py, m, k, key),
             Self::UnknownKeys { count, first } => kind!(py, m, k, count, first),
-            Self::IntegerLiteral { expected, actual_bits } => kind!(py, m, k, expected, actual_bits),
+            Self::IntegerLiteral { expected, negative, actual_bits } => {
+                kind!(py, m, k, expected, negative, actual_bits)
+            }
             Self::TextLiteral { expected, actual } => kind!(py, m, k, expected, actual),
             Self::PatternMismatch { pattern, actual } => kind!(py, m, k, pattern, actual),
             Self::UnknownTextAlternative { actual } => kind!(py, m, k, actual),
             Self::NoMapAlternative { keys } => kind!(py, m, k, keys),
-            Self::UnknownEnumInteger { enum_name, actual_bits } => kind!(py, m, k, enum_name, actual_bits),
+            Self::UnknownEnumInteger { enum_name, negative, actual_bits } => {
+                kind!(py, m, k, enum_name, negative, actual_bits)
+            }
             Self::InvalidPreview { refusal } => kind!(py, m, k, refusal),
             Self::OverWeight { limit } => kind!(py, m, k, limit),
             Self::Canonical { cause } => kind!(py, m, k, cause),
@@ -913,7 +919,7 @@ impl Refusal for PoseidonError {
         let m = Module::Poseidon;
         match self {
             Self::InputCount { count, max } => kind!(py, m, k, count, max),
-            Self::NonCanonical { bits } => kind!(py, m, k, bits),
+            Self::NonCanonical { negative, bits } => kind!(py, m, k, negative, bits),
         }
     }
 }
@@ -945,7 +951,7 @@ impl Refusal for PoseidonMerkleError {
         let k = self.kind().index();
         let m = Module::PoseidonMerkle;
         match self {
-            Self::Position { position_bits, depth } => kind!(py, m, k, position_bits, depth),
+            Self::Position { negative, position_bits, depth } => kind!(py, m, k, negative, position_bits, depth),
             Self::Depth { negative, depth_bits } => kind!(py, m, k, negative, depth_bits),
             Self::OccupiedPosition { position_bits } => kind!(py, m, k, position_bits),
             Self::Encoding { reason } => kind!(py, m, k, reason),
@@ -1310,8 +1316,8 @@ impl Refusal for JlvmArithmeticReason {
         match self {
             Self::DivisionByZero => kind!(py, m, k),
             Self::ExponentRange { limit } => kind!(py, m, k, limit),
-            Self::NonTerminatingDecimal { numerator_bits, denominator_bits } => {
-                kind!(py, m, k, numerator_bits, denominator_bits)
+            Self::NonTerminatingDecimal { negative, numerator_bits, denominator_bits } => {
+                kind!(py, m, k, negative, numerator_bits, denominator_bits)
             }
         }
     }

@@ -136,7 +136,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
        |object $n {
        |  lazy val codec: Codec[$n] = Codec(
        |    e => Codec.int.encode(e.wire),
-       |    CanonicalDecoder.int.emap(i => $n.values.find(_.wire == i).toRight(xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(xyz.kd5ujc.core.canonical.Preview.of("$n"), i.bitLength)))
+       |    CanonicalDecoder.int.emap(i => $n.values.find(_.wire == i).toRight(xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(xyz.kd5ujc.core.canonical.Preview.of("$n"), i.signum < 0, xyz.kd5ujc.core.canonical.MagnitudeBits.of(i))))
        |  )
        |  given Canonical[$n] = codec.canonical
        |  given CanonicalDecoder[$n] = codec.decoder

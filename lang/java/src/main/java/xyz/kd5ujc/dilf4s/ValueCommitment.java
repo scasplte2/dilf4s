@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.internal.Hashes;
@@ -37,7 +37,7 @@ public final class ValueCommitment {
    * @return the commitment, or {@code TooLarge}
    */
   public static Result<byte[], EncodeError> bytesWithin(Value value, long maxBytes) {
-    return Args.of(VALUE, value)
+    return Args.of(0, VALUE, value)
       .then(Wrap::nullEncode, () -> Hashes.commitment(Wrap.scala(value), maxBytes));
   }
 }

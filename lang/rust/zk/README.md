@@ -91,7 +91,9 @@ For each family the test asserts four things:
    - It reports `cfg!(target_os = "zkvm")`, and its exit code is 0.
    - Every precompile its patches use was called. For example, `ED_DECOMPRESS` for Ed25519 and `BN254_FP_MUL` for BN254.
    - The execution report's syscall counts prove the patched paths ran, not only that they compiled.
-2. **Guest and native outcomes are identical.** They are compared byte for byte, with errors compared through `Debug`, on every case: there are no exceptions.
+2. **Guest and native outcomes are identical.** They are compared as typed values on every case, with no exceptions:
+   outputs byte for byte, and a refusal as the whole error of the family that refused it (`Failure`). The guest commits
+   a refusal as its canonical CBOR (`Wire`). A JLVM error is compared as its schema view.
 3. **The native outcome is the one the vector records.** So the comparison cannot pass on a bug that guest and native share.
 4. **ecrecover recovers the signer exactly once.** For each committed secp256k1 signature, exactly one parity recovers the signer.
 

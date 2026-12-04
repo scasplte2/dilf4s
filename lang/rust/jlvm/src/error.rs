@@ -896,9 +896,12 @@ pub enum ArithmeticReason {
     DivisionByZero,
     /// An exponent that is not an integer in `-limit..limit`.
     ExponentRange(u64),
-    /// A rational with no finite decimal form, by the bit lengths of its numerator and denominator.
+    /// A rational with no finite decimal form, by its sign and the bit lengths of its numerator's magnitude and its
+    /// denominator (conformance.md section 8).
     NonTerminatingDecimal {
-        /// The numerator's bit length.
+        /// Whether the rational is negative.
+        negative: bool,
+        /// The bit length of the numerator's magnitude.
         numerator_bits: u64,
         /// The denominator's bit length.
         denominator_bits: u64,
@@ -913,8 +916,8 @@ impl ArithmeticReason {
         match self {
             Self::DivisionByZero => views::JlvmArithmeticReason::DivisionByZero,
             Self::ExponentRange(limit) => views::JlvmArithmeticReason::ExponentRange { limit },
-            Self::NonTerminatingDecimal { numerator_bits, denominator_bits, .. } => {
-                views::JlvmArithmeticReason::NonTerminatingDecimal { numerator_bits, denominator_bits }
+            Self::NonTerminatingDecimal { negative, numerator_bits, denominator_bits, .. } => {
+                views::JlvmArithmeticReason::NonTerminatingDecimal { negative, numerator_bits, denominator_bits }
             }
         }
     }
@@ -925,8 +928,9 @@ impl fmt::Display for ArithmeticReason {
         match self {
             Self::DivisionByZero => f.write_str("division by zero"),
             Self::ExponentRange(n) => write!(f, "the exponent must be an integer in -{n}..{n}"),
-            Self::NonTerminatingDecimal { numerator_bits, denominator_bits, .. } => {
-                write!(f, "a rational of {numerator_bits}/{denominator_bits} bits has no finite decimal form")
+            Self::NonTerminatingDecimal { negative, numerator_bits, denominator_bits, .. } => {
+                let sign = if *negative { "negative " } else { "" };
+                write!(f, "a {sign}rational of {numerator_bits}/{denominator_bits} bits has no finite decimal form")
             }
         }
     }

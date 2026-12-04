@@ -33,7 +33,7 @@ class Element:
 
     Attributes:
         subject: Which element.
-        error: The Poseidon refusal (NonCanonical, by the value's bit length).
+        error: The Poseidon refusal (NonCanonical, by the value's sign and bit length).
     """
 
     subject: poseidon_element_subject.PoseidonElementSubject

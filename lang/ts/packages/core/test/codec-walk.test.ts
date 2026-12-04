@@ -140,7 +140,7 @@ describe("what the walks read and refuse", () => {
       ["list", array([])],
       ["by-name", map([["n", map([["x", int(1n)], ["why", int(-1n)]])]])],
     ]);
-    expect(decoded(Outer.decode(badKey))).toBe("by-name.n.why: integer of 0 bits outside 0..18446744073709551615");
+    expect(decoded(Outer.decode(badKey))).toBe("by-name.n.why: a negative integer of 1 bits outside 0..18446744073709551615");
   });
 
   it("a record refuses unknown keys first, then a missing field, at itself", () => {
@@ -163,9 +163,9 @@ describe("what the walks read and refuse", () => {
 
   it("encoding refuses the first field in schema order, and a vector's size before its parts", () => {
     const uintEnds = { lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 64n) - 1n } } as const;
-    // x before y: -1 has Java's bit length 0
-    expect(Inner.encode({ x: -1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 0, ...uintEnds }));
-    expect(Inner.encode({ x: 1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 1, ...uintEnds }));
+    // x before y: -1 by its sign and magnitude's bit length, 1, and -2 by 2
+    expect(Inner.encode({ x: -1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", negative: true, bits: 1, ...uintEnds }));
+    expect(Inner.encode({ x: 1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", negative: true, bits: 2, ...uintEnds }));
     // the vector's size, before its third element is read
     expect(Outer.encode({ list: [{ x: 1n }, { x: 2n }, { x: -1n }], byName: new Map() })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 3n, lower: 0n, upper: 2n }));
     expect(record<{ readonly l: readonly bigint[] }>({ l: required("l", vector(uint, 2, null)) }).encode({ l: [1n] })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 1n, lower: 2n }));
@@ -258,16 +258,16 @@ describe("what the walks read and refuse", () => {
     // a codec spread from uint, its methods replaced to refuse zero: its shape is still uint's
     const nonZero: Codec<bigint> = {
       ...uint,
-      encode: (n, depth) => (n === 0n ? codec.typeMismatch({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 1n } }) : uint.encode(n, depth)),
-      decode: (v) => (v.kind === "int" && v.value === 0n ? codec.decodeFailure({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 1n } }) : uint.decode(v)),
+      encode: (n, depth) => (n === 0n ? codec.typeMismatch({ kind: "IntegerRange", negative: false, bits: 0, lower: { kind: "Exact", value: 1n } }) : uint.encode(n, depth)),
+      decode: (v) => (v.kind === "int" && v.value === 0n ? codec.decodeFailure({ kind: "IntegerRange", negative: false, bits: 0, lower: { kind: "Exact", value: 1n } }) : uint.decode(v)),
     };
     const many = vector(nonZero, 0, null);
-    const zero = mismatched({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 1n } });
+    const zero = mismatched({ kind: "IntegerRange", negative: false, bits: 0, lower: { kind: "Exact", value: 1n } });
     expect(many.encode([1n, 0n])).toStrictEqual(zero);
-    expect(decoded(many.decode(array([int(1n), int(0n)])))).toBe("[1]: integer of 0 bits outside 1..");
+    expect(decoded(many.decode(array([int(1n), int(0n)])))).toBe("[1]: an integer of 0 bits outside 1..");
     const inRecord = record<{ readonly n: bigint }>({ n: required("n", nonZero) });
     expect(inRecord.encode({ n: 0n })).toStrictEqual(zero);
-    expect(decoded(defer(() => nonZero).decode(int(0n)))).toBe("<root>: integer of 0 bits outside 1..");
+    expect(decoded(defer(() => nonZero).decode(int(0n)))).toBe("<root>: an integer of 0 bits outside 1..");
   });
 
   it("an iterator's next is read once, when the container is opened", () => {
@@ -360,13 +360,13 @@ describe("what the walks read and refuse", () => {
     expect(codec.literalText("x").encode(bad(7))).toStrictEqual(notA("text"));
     expect(codec.literalInt(7n).encode(bad(7))).toStrictEqual(notA("integer"));
     // a value of the host type, other than the literal: the literal and the integer's bit length
-    expect(codec.literalInt(7n).encode(bad(8n))).toStrictEqual(mismatched({ kind: "IntegerLiteral", expected: { kind: "Exact", value: 7n }, actualBits: 4 }));
+    expect(codec.literalInt(7n).encode(bad(8n))).toStrictEqual(mismatched({ kind: "IntegerLiteral", expected: { kind: "Exact", value: 7n }, negative: false, actualBits: 4 }));
     expect(codec.intEnum("E", [["a", 1n]] as const).encode(bad(1))).toStrictEqual(notA("text"));
     expect(codec.intEnum("E", [["a", 1n]] as const).encode(bad("b"))).toStrictEqual(mismatched({ kind: "UnknownEnumCase", enumName: Preview.of("E") }));
     expect(codec.any.encode(bad({ kind: "int" }))).toStrictEqual(notA("value"));
     expect(codec.oneOfText(bad(1), ["a"])).toStrictEqual(notA("text"));
     expect(codec.safeInteger(0n, 10n).encode(bad(1.5))).toStrictEqual(notA("wholeNumber"));
-    expect(codec.safeInteger(0n, 10n).encode(11)).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 4, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 10n } }));
+    expect(codec.safeInteger(0n, 10n).encode(11)).toStrictEqual(mismatched({ kind: "IntegerRange", negative: false, bits: 4, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 10n } }));
     expect(codec.preview.encode(bad("a"))).toStrictEqual(notA("preview"));
     expect(codec.sizedBytes(2, 3).encode(Uint8Array.of(1))).toStrictEqual(mismatched({ kind: "ByteLength", actual: 1n, lower: 2n, upper: 3n }));
     expect(codec.sizedText(0, 1).encode("é")).toStrictEqual(mismatched({ kind: "TextLength", actual: 2, lower: 0n, upper: 1n }));

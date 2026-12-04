@@ -86,12 +86,12 @@ object FamilyCodecSuite extends SimpleIOSuite {
   pureTest("an enumeration refuses an integer of any width that is no case as UnknownEnumInteger, by its bit length") {
     expect
       .same(
-        Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 65))),
+        Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), false, 65))),
         xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(int(BigInt(1) << 64))
       )
       .and(
         expect.same(
-          Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 3))),
+          Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), false, 3))),
           xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(int(7))
         )
       )
@@ -132,7 +132,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Left(
             DecodeFailure(
               List(PathSegment.Key(Preview.of("bits"))),
-              DecodeReason.IntegerRange(2, Some(IntegerBound.of(129)), Some(IntegerBound.of(MaxSafe)))
+              DecodeReason.IntegerRange(true, 2, Some(IntegerBound.of(129)), Some(IntegerBound.of(MaxSafe)))
             )
           ),
           decode(map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(true), "bits" -> int(-3)))
@@ -175,7 +175,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Left(
             DecodeFailure(
               List(PathSegment.Key(Preview.of("length"))),
-              DecodeReason.IntegerRange(54, Some(IntegerBound.of(0)), Some(IntegerBound.of(tooLong - 1)))
+              DecodeReason.IntegerRange(false, 54, Some(IntegerBound.of(0)), Some(IntegerBound.of(tooLong - 1)))
             )
           ),
           Codec.preview.decoder.decode(map("head" -> txt("abc"), "length" -> int(tooLong)))
@@ -265,7 +265,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
         Left(
           DecodeFailure(
             List(PathSegment.Key(Preview.of("bits"))),
-            DecodeReason.IntegerRange(8, Some(IntegerBound.of(129)), Some(IntegerBound.of(MaxSafe)))
+            DecodeReason.IntegerRange(false, 8, Some(IntegerBound.of(129)), Some(IntegerBound.of(MaxSafe)))
           )
         ),
         wire.IntegerBound.codec.decoder.decode(at128)
@@ -326,31 +326,37 @@ object FamilyCodecSuite extends SimpleIOSuite {
 
   pureTest("the integer rule: a 64-bit field refuses 2^63 and a bounded size 2^53, typed, both ways, never wrapped") {
     import xyz.kd5ujc.models.{hash_errors => h}
-    def range(bits: Int, upper: BigInt) = DecodeReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(upper)))
-    def mismatch(bits: Int, upper: BigInt) =
-      CanonicalError.TypeMismatch(SchemaReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(upper))))
+    def range(negative: Boolean, bits: Int, upper: BigInt) =
+      DecodeReason.IntegerRange(negative, bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(upper)))
+    def mismatch(negative: Boolean, bits: Int, upper: BigInt) =
+      CanonicalError.TypeMismatch(SchemaReason.IntegerRange(negative, bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(upper))))
     val at = (k: String) => List(PathSegment.Key(Preview.of(k)))
     val invalidLength = (expected: BigInt) =>
       map("kind" -> txt("InvalidLength"), "algorithm" -> txt("SHA-256"), "expected" -> int(expected), "actual" -> int(1))
     holds(wire.CanonicalError.codec, wire.CanonicalError.UnexpectedEnd(Long.MaxValue))
       .and(
         expect.same(
-          Left(DecodeFailure(at("offset"), range(64, Long.MaxValue))),
+          Left(DecodeFailure(at("offset"), range(false, 64, Long.MaxValue))),
           wire.CanonicalError.codec.decoder.decode(map("kind" -> txt("UnexpectedEnd"), "offset" -> int(BigInt(1) << 63)))
         )
       )
-      .and(expect.same(Left(mismatch(0, Long.MaxValue)), wire.CanonicalError.codec.encode(wire.CanonicalError.UnexpectedEnd(-1L))))
+      .and(expect.same(Left(mismatch(true, 1, Long.MaxValue)), wire.CanonicalError.codec.encode(wire.CanonicalError.UnexpectedEnd(-1L))))
       .and(holds(h.HashError.codec, h.HashError.InvalidLength(h.HashAlgorithm.Sha256, MaxSafe, 1L)))
-      .and(expect.same(Left(DecodeFailure(at("expected"), range(54, MaxSafe))), h.HashError.codec.decoder.decode(invalidLength(BigInt(P)))))
-      .and(expect.same(Left(mismatch(54, MaxSafe)), h.HashError.codec.encode(h.HashError.InvalidLength(h.HashAlgorithm.Sha256, P, 1L))))
+      .and(
+        expect
+          .same(Left(DecodeFailure(at("expected"), range(false, 54, MaxSafe))), h.HashError.codec.decoder.decode(invalidLength(BigInt(P))))
+      )
+      .and(
+        expect.same(Left(mismatch(false, 54, MaxSafe)), h.HashError.codec.encode(h.HashError.InvalidLength(h.HashAlgorithm.Sha256, P, 1L)))
+      )
       // an array decoded is held in memory, so its length is bounded; one encoded may hold no memory, so is 64-bit
       .and(
         expect.same(
-          Left(DecodeFailure(at("actual"), range(54, MaxSafe))),
+          Left(DecodeFailure(at("actual"), range(false, 54, MaxSafe))),
           wire.DecodeReason.codec.decoder.decode(map("kind" -> txt("ArrayLength"), "actual" -> int(BigInt(P)), "lower" -> int(0)))
         )
       )
-      .and(expect.same(Left(mismatch(54, MaxSafe)), wire.DecodeReason.codec.encode(wire.DecodeReason.ArrayLength(P, 0L, None))))
+      .and(expect.same(Left(mismatch(false, 54, MaxSafe)), wire.DecodeReason.codec.encode(wire.DecodeReason.ArrayLength(P, 0L, None))))
   }
 
   /** A closed native type of the test's own, projected case by case: no case falls into another's projection. */

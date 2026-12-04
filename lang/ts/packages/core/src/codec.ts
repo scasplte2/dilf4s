@@ -8,7 +8,7 @@
  * of the containers open (at most {@link MAX_DEPTH}), so no codec recurses on the native stack, however its schema nests
  * or refers to itself.
  */
-import { bitLengthOf } from "./bigint.js";
+import { bitLengthOf, magnitudeBitsOf } from "./bigint.js";
 import { plainBytes } from "./bytes.js";
 import { decode as decodeCbor, encode as encodeCbor } from "./cbor.js";
 import {
@@ -307,20 +307,29 @@ const expected = (what: ValueKind | readonly ValueKind[], v: Value): Err<DecodeF
 /** A codec used against its contract: the decode side of a TypeScript caller's schema or argument of the wrong type. */
 const misuse = (how: CodecMisuse): Err<DecodeFailure> => decodeFailure({ kind: "Misuse", misuse: how });
 
-/** An end of a range as a refusal holds it: exactly within 128 bits, a wider one by its sign and bit length. */
+/**
+ * An end of a range as a refusal holds it: exactly from -2^128 to 2^128 - 1, one past that by its sign and its
+ * magnitude's bit length.
+ */
 const boundOf = (end: bigint): IntegerBound =>
-  bitLengthOf(end) <= 128 ? { kind: "Exact", value: end } : { kind: "Wide", negative: end < 0n, bits: bitLengthOf(end) };
+  bitLengthOf(end) <= 128 ? { kind: "Exact", value: end } : { kind: "Wide", negative: end < 0n, bits: magnitudeBitsOf(end) };
 
-/** An integer of `n`'s bit length outside `lo..hi`, either end absent when unbounded, as both directions refuse it. */
-const rangeOf = (n: bigint, lo: bigint | null, hi: bigint | null): Extract<DecodeReason & SchemaReason, { readonly kind: "IntegerRange" }> => ({
+type IntegerRange = Extract<DecodeReason & SchemaReason, { readonly kind: "IntegerRange" }>;
+
+/** An integer outside `lo..hi` by its sign and bit length, either end absent when unbounded. */
+const rangeWith = (negative: boolean, bits: number, lo: bigint | null, hi: bigint | null): IntegerRange => ({
   kind: "IntegerRange",
-  bits: bitLengthOf(n),
+  negative,
+  bits,
   ...(lo === null ? {} : { lower: boundOf(lo) }),
   ...(hi === null ? {} : { upper: boundOf(hi) }),
 });
 
-/** {@link rangeOf} as a decode failure. */
-const outside = (n: bigint, lo: bigint | null, hi: bigint | null): Err<DecodeFailure> => decodeFailure(rangeOf(n, lo, hi));
+/** A caller's `n` outside `lo..hi`, as an encoder refuses it: measured once, here. */
+const rangeOf = (n: bigint, lo: bigint | null, hi: bigint | null): IntegerRange => rangeWith(n < 0n, magnitudeBitsOf(n), lo, hi);
+
+/** A decoded integer outside `lo..hi` as a decode failure, named by its cached magnitude's bit length. */
+const outside = (v: IntValue, lo: bigint | null, hi: bigint | null): Err<DecodeFailure> => decodeFailure(rangeWith(v.value < 0n, v.magnitudeBits, lo, hi));
 
 /** An optional upper size, absent when unbounded. */
 const upper = (hi: number | null): { readonly upper?: bigint } => (hi === null ? {} : { upper: BigInt(hi) });
@@ -365,7 +374,7 @@ export function intRange(lo: bigint | null, hi: bigint | null): Codec<bigint> {
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
-      return within(v.value) ? ok(v.value) : outside(v.value, lo, hi);
+      return within(v.value) ? ok(v.value) : outside(v, lo, hi);
     },
   );
 }
@@ -505,12 +514,12 @@ export function literalInt<N extends bigint>(literal: N): Codec<N> {
   return leafOf(
     (n) => {
       if ((n as unknown) === literal) return IntValue.of(literal);
-      return isBigint(n) ? refuse({ kind: "IntegerLiteral", expected: boundOf(literal), actualBits: bitLengthOf(n) }) : notA("integer");
+      return isBigint(n) ? refuse({ kind: "IntegerLiteral", expected: boundOf(literal), negative: n < 0n, actualBits: magnitudeBitsOf(n) }) : notA("integer");
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
       // the literal held as a range's end is: exactly within 128 bits, a wider one by its sign and bit length
-      return v.value === literal ? ok(literal) : decodeFailure({ kind: "IntegerLiteral", expected: boundOf(literal), actualBits: bitLengthOf(v.value) });
+      return v.value === literal ? ok(literal) : decodeFailure({ kind: "IntegerLiteral", expected: boundOf(literal), negative: v.value < 0n, actualBits: v.magnitudeBits });
     },
   );
 }
@@ -538,8 +547,8 @@ export function safeInteger(lo: bigint, hi: bigint): Codec<number> {
     (v) => {
       if (v.kind !== "int") return expected("int", v);
       // the schema's range first, with its own ends, as every SDK refuses it; then this SDK's ceiling
-      if (v.value < lo || v.value > hi) return outside(v.value, lo, hi);
-      return v.value >= low && v.value <= high ? ok(Number(v.value)) : outside(v.value, low, high);
+      if (v.value < lo || v.value > hi) return outside(v, lo, hi);
+      return v.value >= low && v.value <= high ? ok(Number(v.value)) : outside(v, low, high);
     },
   );
 }
@@ -629,7 +638,7 @@ function enumOf<L extends string>(name: string, cases: readonly (readonly [L, bi
     (v) => {
       if (v.kind !== "int") return expected("int", v);
       const c = cases.find(([, w]) => w === v.value);
-      return c === undefined ? decodeFailure({ kind: "UnknownEnumInteger", enumName: Preview.of(name), actualBits: bitLengthOf(v.value) }) : ok(c[0]);
+      return c === undefined ? decodeFailure({ kind: "UnknownEnumInteger", enumName: Preview.of(name), negative: v.value < 0n, actualBits: v.magnitudeBits }) : ok(c[0]);
     },
   );
 }

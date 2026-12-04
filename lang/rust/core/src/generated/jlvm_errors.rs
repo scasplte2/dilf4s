@@ -157,11 +157,14 @@ pub enum JlvmArithmeticReason {
         /// The bound.
         limit: u64,
     },
-    /// A rational with no finite decimal form, by its numerator's and denominator's bit lengths.
+    /// A rational with no finite decimal form, by its sign and its numerator's and denominator's bit lengths
+    /// (conformance.md section 8).
     NonTerminatingDecimal {
-        /// The numerator's bit length.
+        /// Whether it is negative.
+        negative: bool,
+        /// The numerator's magnitude's bit length.
         numerator_bits: u64,
-        /// The denominator's bit length.
+        /// The denominator's bit length (a denominator is positive).
         denominator_bits: u64,
     },
 }
@@ -182,7 +185,7 @@ impl core::fmt::Display for JlvmArithmeticReason {
         match self {
             Self::DivisionByZero => f.write_str("DivisionByZero"),
             Self::ExponentRange { limit: a0 } => write!(f, "ExponentRange (limit: {a0})"),
-            Self::NonTerminatingDecimal { numerator_bits: a0, denominator_bits: a1 } => write!(f, "NonTerminatingDecimal (numeratorBits: {a0}, denominatorBits: {a1})"),
+            Self::NonTerminatingDecimal { negative: a0, numerator_bits: a1, denominator_bits: a2 } => write!(f, "NonTerminatingDecimal (negative: {a0}, numeratorBits: {a1}, denominatorBits: {a2})"),
         }
     }
 }
@@ -200,10 +203,11 @@ impl c::Model for JlvmArithmeticReason {
                 c::field("kind", &c::LiteralText("ExponentRange"), &(), inner)?,
                 c::field("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
-            Self::NonTerminatingDecimal { numerator_bits: a0, denominator_bits: a1 } => c::record([
+            Self::NonTerminatingDecimal { negative: a0, numerator_bits: a1, denominator_bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("NonTerminatingDecimal"), &(), inner)?,
-                c::field("numeratorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
-                c::field("denominatorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("numeratorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
+                c::field("denominatorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
         }
     }
@@ -217,10 +221,11 @@ impl c::Model for JlvmArithmeticReason {
                 Ok(Self::ExponentRange { limit: f0 })
             },
             _ => {
-                let fields = c::Fields::of(value, &["kind", "numeratorBits", "denominatorBits"])?;
-                let f0 = fields.required("numeratorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
-                let f1 = fields.required("denominatorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
-                Ok(Self::NonTerminatingDecimal { numerator_bits: f0, denominator_bits: f1 })
+                let fields = c::Fields::of(value, &["kind", "negative", "numeratorBits", "denominatorBits"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("numeratorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f2 = fields.required("denominatorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                Ok(Self::NonTerminatingDecimal { negative: f0, numerator_bits: f1, denominator_bits: f2 })
             },
         }
     }
@@ -1736,7 +1741,7 @@ pub enum JlvmLimitReason {
     },
     /// A negative gas limit (a binding's caller can write one).
     NegativeGas,
-    /// A gas limit past the largest, by its bit length.
+    /// A gas limit past the largest, by its bit length (conformance.md section 8): a negative one is NegativeGas.
     GasRange {
         /// The limit's bit length.
         bits: u64,

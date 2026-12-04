@@ -14,7 +14,7 @@
     reason = "tests fail by panicking and report by printing"
 )]
 
-use dilf4s_zk_cases::leaves::{Form, Leaf, commit};
+use dilf4s_zk_cases::leaves::{Form, Leaf, LeafError, LeafPoint, commit};
 use dilf4s_zk_cases::vectors::leaves;
 use dilf4s_zk_cases::{Body, Request};
 use dilf4s_zk_host::execute;
@@ -60,5 +60,84 @@ async fn leaf_commitments_in_both_forms() {
             bc / ac,
             bg / ag
         );
+    }
+}
+
+/// A leaf that does not decode is refused by its part and how, natively and in the guest alike: a base or point that is
+/// not a compressed SEC1 point (k256's refusal says no more), a response of another length or not below the group's
+/// order, a challenge of another length. Cheapest first: every leaf's challenge and response widths, then each leaf's
+/// base, point and response range.
+#[tokio::test]
+async fn a_leaf_that_does_not_decode_is_refused_by_its_part() {
+    let (generator, _) = leaves().unwrap();
+    let good = generator.first().unwrap().clone();
+    let changed = |change: &dyn Fn(&mut Leaf)| {
+        let mut leaf = good.clone();
+        change(&mut leaf);
+        leaf
+    };
+    let past_p = [&[2u8][..], &[0xff; 32]].concat();
+    let bad_base = |l: &mut Leaf| l.base = Some(vec![5; 33]);
+    let bad_point = |l: &mut Leaf| l.point = past_p.clone();
+    let short_challenge = |l: &mut Leaf| l.challenge = vec![1; 23];
+    let short_response = |l: &mut Leaf| l.response = vec![1; 31];
+    let high_response = |l: &mut Leaf| l.response = vec![0xff; 32];
+    let cases = [
+        (vec![changed(&bad_base)], LeafError::NotAPoint(LeafPoint::Base), "a base of an unknown tag"),
+        (vec![changed(&bad_point)], LeafError::NotAPoint(LeafPoint::Point), "a point with x past p"),
+        (vec![changed(&short_response)], LeafError::ResponseLength(31), "a 31-byte response"),
+        (vec![changed(&high_response)], LeafError::ResponseRange, "a response past the order"),
+        (vec![changed(&short_challenge)], LeafError::ChallengeLength(23), "a 23-byte challenge"),
+        (
+            vec![changed(&|l| {
+                bad_base(l);
+                bad_point(l);
+            })],
+            LeafError::NotAPoint(LeafPoint::Base),
+            "the base before the point",
+        ),
+        (
+            vec![changed(&|l| {
+                high_response(l);
+                short_challenge(l);
+            })],
+            LeafError::ChallengeLength(23),
+            "the challenge's width before the response's range",
+        ),
+        (
+            vec![changed(&|l| {
+                short_challenge(l);
+                short_response(l);
+            })],
+            LeafError::ChallengeLength(23),
+            "the challenge's width before the response's",
+        ),
+        (
+            vec![changed(&|l| {
+                bad_base(l);
+                short_response(l);
+            })],
+            LeafError::ResponseLength(31),
+            "a width before a point",
+        ),
+        (
+            vec![changed(&|l| {
+                bad_point(l);
+                high_response(l);
+            })],
+            LeafError::NotAPoint(LeafPoint::Point),
+            "a point before the response's range",
+        ),
+        (
+            vec![changed(&bad_point), changed(&short_response)],
+            LeafError::ResponseLength(31),
+            "every leaf's widths before the first leaf's point",
+        ),
+    ];
+    for (leaves, refusal, label) in cases {
+        assert_eq!(commit(None, &leaves), Err(refusal.clone()), "{label}: natively");
+        let (response, _) = execute(&Request::Leaves { form: None, leaves }).await.unwrap();
+        let Body::Leaves(got) = response.body else { panic!("the guest answered another request") };
+        assert_eq!(got, Err(refusal), "{label}: in the guest");
     }
 }

@@ -283,18 +283,20 @@ const pmtVerify: CryptoHandler = (args) => {
   if (!given.ok) return given;
   const asked = intValue(op, { kind: "Depth" }, depthV);
   if (!asked.ok) return asked;
-  // decided and named by the integer's cached bit length, never measured again: the depth is charged as one element
+  // decided by comparison and named by the integer's cached sign and magnitude's bit length (conformance.md section 8),
+  // never measured again: the depth is charged as one element
   if (asked.value.value < 1n || asked.value.value > BigInt(MAX_DEPTH)) {
-    const error = { kind: "Depth", negative: asked.value.value < 0n, depthBits: asked.value.bitLength } as const;
+    const error = { kind: "Depth", negative: asked.value.value < 0n, depthBits: asked.value.magnitudeBits } as const;
     return bad(refusal(op, { kind: "PoseidonMerkle", error }, { kind: "Depth" }));
   }
   const depth = Number(asked.value.value);
   if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: BigInt(given.value.length) } }, { kind: "Siblings" }));
-  // the index is charged as one element, whatever its size: decided and refused by its cached bit length, never its
-  // digits (a non-negative integer is below 2^depth exactly when its bit length is at most depth)
-  const positionBits = index.value.bitLength;
-  if (index.value.value < 0n || positionBits > depth) {
-    return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth } }, { kind: "Index" }));
+  // the index is charged as one element, whatever its size: decided by its cached bit length (a non-negative integer is
+  // below 2^depth exactly when its bit length is at most depth), refused by its sign and cached magnitude's bit length,
+  // never its digits
+  if (index.value.value < 0n || index.value.bitLength > depth) {
+    const error = { kind: "Position", negative: index.value.value < 0n, positionBits: index.value.magnitudeBits, depth } as const;
+    return bad(refusal(op, { kind: "PoseidonMerkle", error }, { kind: "Index" }));
   }
   const siblings: poseidon.Fr[] = [];
   for (const [i, v] of given.value.entries()) {

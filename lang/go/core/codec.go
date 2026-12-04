@@ -176,24 +176,32 @@ func upper(hi int) Optional[uint64] {
 	return Some(uint64(hi))
 }
 
-// integerBound is a range's end as a refusal holds it: exactly within 128 bits (every CDDL integer type), a wider one by
-// its sign and bit length.
+// bitsOfMagnitude is the bit length a refusal names beside an integer's sign (docs/specs/conformance.md section 8): |n|'s,
+// so 0 has 0 bits, 1 and -1 have 1, and 2^k and -2^k have k + 1. Not bitLength (Java's), which the width bounds keep.
+func bitsOfMagnitude(n *big.Int) uint64 { return uint64(n.BitLen()) }
+
+// integerBound is a range's end as a refusal holds it: exactly from -2^128 to 2^128 - 1 (every CDDL integer type), one
+// past that by its sign and its magnitude's bit length.
 func integerBound(n *big.Int) IntegerBound {
-	if bits := bitLength(n); bits > 128 {
-		return IntegerBoundWide{Negative: n.Sign() < 0, Bits: bits}
+	if bitLength(n) > 128 {
+		return IntegerBoundWide{Negative: n.Sign() < 0, Bits: bitsOfMagnitude(n)}
 	}
 	i, _ := newInt(new(big.Int).Set(n))
 	return IntegerBoundExact{Value: i}
 }
 
-// outsideRangeOf is the refusal of an integer of bits bits outside lo..hi.
-func outsideRangeOf(bits uint64, lo, hi *big.Int) DecodeFailure {
-	return Failure(DecodeReasonIntegerRange{Bits: bits, Lower: Some(integerBound(lo)), Upper: Some(integerBound(hi))})
+// outsideRangeOf is the refusal of n outside lo..hi, by its sign and bit length.
+func outsideRangeOf(n, lo, hi *big.Int) DecodeFailure {
+	return Failure(DecodeReasonIntegerRange{
+		Negative: n.Sign() < 0, Bits: bitsOfMagnitude(n), Lower: Some(integerBound(lo)), Upper: Some(integerBound(hi)),
+	})
 }
 
-// outsideRange is an encoder's refusal of an integer of bits bits outside lo..hi, with the decoder's payload.
-func outsideRange(bits uint64, lo, hi *big.Int) error {
-	return typeMismatch(SchemaReasonIntegerRange{Bits: bits, Lower: Some(integerBound(lo)), Upper: Some(integerBound(hi))})
+// outsideRange is an encoder's refusal of n outside lo..hi, with the decoder's payload.
+func outsideRange(n, lo, hi *big.Int) error {
+	return typeMismatch(SchemaReasonIntegerRange{
+		Negative: n.Sign() < 0, Bits: bitsOfMagnitude(n), Lower: Some(integerBound(lo)), Upper: Some(integerBound(hi)),
+	})
 }
 
 // ------------------------------------------------------------------------------------------------ leaves
@@ -454,7 +462,9 @@ func DecodeLiteralInt(v Value, lit int64) error {
 		return expected(v, ValueKindInt)
 	}
 	if n, fits := i.Int64(); !fits || n != lit {
-		return Failure(DecodeReasonIntegerLiteral{Expected: IntegerBoundExact{Value: IntOf(lit)}, ActualBits: i.bits})
+		return Failure(DecodeReasonIntegerLiteral{
+			Expected: IntegerBoundExact{Value: IntOf(lit)}, Negative: i.Sign() < 0, ActualBits: bitsOfMagnitude(i.big()),
+		})
 	}
 	return nil
 }
@@ -474,7 +484,7 @@ func LiteralInt(lit int64) func(Value) (struct{}, error) {
 // encodeUint64In is x, if it is in lo..hi.
 func encodeUint64In(x, lo, hi uint64) (Value, error) {
 	if x < lo || x > hi {
-		return Value{}, outsideRange(bitLength(new(big.Int).SetUint64(x)), new(big.Int).SetUint64(lo), new(big.Int).SetUint64(hi))
+		return Value{}, outsideRange(new(big.Int).SetUint64(x), new(big.Int).SetUint64(lo), new(big.Int).SetUint64(hi))
 	}
 	return Uint64(x), nil
 }
@@ -488,7 +498,7 @@ func decodeUint64In(v Value, lo, hi uint64) (uint64, error) {
 	if n, fits := i.Uint64(); fits && n >= lo && n <= hi {
 		return n, nil
 	}
-	return 0, outsideRangeOf(i.bits, new(big.Int).SetUint64(lo), new(big.Int).SetUint64(hi))
+	return 0, outsideRangeOf(i.big(), new(big.Int).SetUint64(lo), new(big.Int).SetUint64(hi))
 }
 
 // encodeUint32In is x, if it is in lo..hi.
@@ -505,7 +515,7 @@ func decodeUint32In(v Value, lo, hi uint32) (uint32, error) {
 // encodeInt64In is x, if it is in lo..hi.
 func encodeInt64In(x, lo, hi int64) (Value, error) {
 	if x < lo || x > hi {
-		return Value{}, outsideRange(bitLength(big.NewInt(x)), big.NewInt(lo), big.NewInt(hi))
+		return Value{}, outsideRange(big.NewInt(x), big.NewInt(lo), big.NewInt(hi))
 	}
 	return Int64(x), nil
 }
@@ -519,7 +529,7 @@ func decodeInt64In(v Value, lo, hi int64) (int64, error) {
 	if n, fits := i.Int64(); fits && n >= lo && n <= hi {
 		return n, nil
 	}
-	return 0, outsideRangeOf(i.bits, big.NewInt(lo), big.NewInt(hi))
+	return 0, outsideRangeOf(i.big(), big.NewInt(lo), big.NewInt(hi))
 }
 
 // encodeInt32In is x, if it is in lo..hi.
@@ -537,7 +547,7 @@ func decodeInt32In(v Value, lo, hi int32) (int32, error) {
 func encodeIntIn(x Int, lo, hi BigBound) (Value, error) {
 	l, h := lo.value(), hi.value()
 	if x.big().Cmp(l) < 0 || x.big().Cmp(h) > 0 {
-		return Value{}, outsideRange(x.bits, l, h)
+		return Value{}, outsideRange(x.big(), l, h)
 	}
 	return IntValue(x), nil
 }
@@ -550,7 +560,7 @@ func decodeIntIn(v Value, lo, hi BigBound) (Int, error) {
 	}
 	l, h := lo.value(), hi.value()
 	if i.big().Cmp(l) < 0 || i.big().Cmp(h) > 0 {
-		return Int{}, outsideRangeOf(i.bits, l, h)
+		return Int{}, outsideRangeOf(i.big(), l, h)
 	}
 	return i, nil
 }
@@ -648,7 +658,9 @@ func DecodeEnum[T comparable](v Value, all []T, wire func(T) Int, name string) (
 			return c, nil
 		}
 	}
-	return none, Failure(DecodeReasonUnknownEnumInteger{EnumName: PreviewOf(name), ActualBits: i.bits})
+	return none, Failure(DecodeReasonUnknownEnumInteger{
+		EnumName: PreviewOf(name), Negative: i.Sign() < 0, ActualBits: bitsOfMagnitude(i.big()),
+	})
 }
 
 // Keys are a record alternative's required and allowed wire keys, which tell it apart when decoding.

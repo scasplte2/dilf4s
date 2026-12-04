@@ -172,11 +172,12 @@ object MerkleEncodingReason {
   }
 
   /**
-   * A head's size outside the tree-index range, 0 to 2^63 - 1.
+   * A head's size outside the tree-index range, 0 to 2^63 - 1, by its sign and bit length (conformance.md section 8),
+   * never its digits.
    *
    * @param head Which head.
    * @param negative Whether the size is negative.
-   * @param bits The size's bit length (of its magnitude), never its digits.
+   * @param bits The size's magnitude's bit length.
    */
   final case class HeadSize(head: xyz.kd5ujc.models.proofs_errors.MerkleHead, negative: Boolean, bits: Long) extends MerkleEncodingReason {
     def kind: MerkleEncodingReasonKind = MerkleEncodingReasonKind.HeadSize
@@ -736,7 +737,7 @@ object PoseidonEncodingReason {
    * A value that is not a field element.
    *
    * @param subject Which element.
-   * @param error The Poseidon refusal (NonCanonical, by the value's bit length).
+   * @param error The Poseidon refusal (NonCanonical, by the value's sign and bit length).
    */
   final case class Element(subject: xyz.kd5ujc.models.proofs_errors.PoseidonElementSubject, error: xyz.kd5ujc.models.proofs_errors.PoseidonError) extends PoseidonEncodingReason {
     def kind: PoseidonEncodingReasonKind = PoseidonEncodingReasonKind.Element
@@ -818,11 +819,13 @@ object PoseidonError {
   }
 
   /**
-   * A value outside `[0, r)`: malformed, never reduced.
+   * A value outside `[0, r)`: malformed, never reduced. By its sign and bit length (conformance.md section 8), never
+   * its digits, whose size the caller chose.
    *
-   * @param bits The value's bit length, never its digits, whose size the caller chose; a negative value's is that of -v - 1 (Java's BigInteger.bitLength), so -1 has 0 bits and -2^k has k.
+   * @param negative Whether the value is negative.
+   * @param bits The value's magnitude's bit length.
    */
-  final case class NonCanonical(bits: Long) extends PoseidonError {
+  final case class NonCanonical(negative: Boolean, bits: Long) extends PoseidonError {
     def kind: PoseidonErrorKind = PoseidonErrorKind.NonCanonical
   }
 
@@ -837,6 +840,7 @@ object PoseidonError {
       case a: PoseidonError.NonCanonical =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "NonCanonical"),
+          Codec.field("negative", Codec.bool, a.negative),
           Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits)
         ))
     },
@@ -847,10 +851,11 @@ object PoseidonError {
             max <- fields$.required("max")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield PoseidonError.InputCount(count, max)
         },
-      "NonCanonical" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonError](Set("kind", "bits")) { fields$ =>
+      "NonCanonical" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonError](Set("kind", "negative", "bits")) { fields$ =>
           for {
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
             bits <- fields$.required("bits")(using Codec.longIn(0L, 9007199254740991L).decoder)
-          } yield PoseidonError.NonCanonical(bits)
+          } yield PoseidonError.NonCanonical(negative, bits)
         }
     )
   )
@@ -896,12 +901,14 @@ sealed trait PoseidonMerkleError extends Product with Serializable {
 
 object PoseidonMerkleError {
   /**
-   * A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
+   * A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth. The position by its sign and bit length
+   * (conformance.md section 8), never by its value, whose size the caller chose.
    *
-   * @param positionBits The position's bit length, never the position, whose size the caller chose.
+   * @param negative Whether the position is negative.
+   * @param positionBits The position's magnitude's bit length.
    * @param depth The depth: the number of siblings, or the tree's depth.
    */
-  final case class Position(positionBits: Long, depth: Long) extends PoseidonMerkleError {
+  final case class Position(negative: Boolean, positionBits: Long, depth: Long) extends PoseidonMerkleError {
     def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.Position
   }
 
@@ -910,16 +917,17 @@ object PoseidonMerkleError {
    * its value (conformance.md section 8).
    *
    * @param negative Whether the depth asked for is negative.
-   * @param depthBits The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+   * @param depthBits The depth's magnitude's bit length, from the caller's integer before any bound: 0 has 0 bits, -1 and 1 have 1, 257 has 9, and 2^100 and -2^100 have 101.
    */
   final case class Depth(negative: Boolean, depthBits: Long) extends PoseidonMerkleError {
     def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.Depth
   }
 
   /**
-   * A position that already holds a leaf, where an insertion needs an empty one.
+   * A position that already holds a leaf, where an insertion needs an empty one: a position in range, so never
+   * negative.
    *
-   * @param positionBits The position's bit length.
+   * @param positionBits The position's bit length (conformance.md section 8).
    */
   final case class OccupiedPosition(positionBits: Long) extends PoseidonMerkleError {
     def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.OccupiedPosition
@@ -949,6 +957,7 @@ object PoseidonMerkleError {
       case a: PoseidonMerkleError.Position =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Position"),
+          Codec.field("negative", Codec.bool, a.negative),
           Codec.field("positionBits", Codec.longIn(0L, 9007199254740991L), a.positionBits),
           Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth)
         ))
@@ -976,11 +985,12 @@ object PoseidonMerkleError {
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonMerkleError](
-      "Position" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "positionBits", "depth")) { fields$ =>
+      "Position" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "negative", "positionBits", "depth")) { fields$ =>
           for {
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
             positionBits <- fields$.required("positionBits")(using Codec.longIn(0L, 9007199254740991L).decoder)
             depth <- fields$.required("depth")(using Codec.longIn(0L, 9007199254740991L).decoder)
-          } yield PoseidonMerkleError.Position(positionBits, depth)
+          } yield PoseidonMerkleError.Position(negative, positionBits, depth)
         },
       "Depth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "negative", "depthBits")) { fields$ =>
           for {
@@ -2122,10 +2132,10 @@ object VersionRefusal {
   }
 
   /**
-   * A version outside 0 to `maximum`.
+   * A version outside 0 to `maximum`, by its sign and bit length (conformance.md section 8).
    *
    * @param negative Whether it is negative.
-   * @param bits Its bit length (of its magnitude).
+   * @param bits Its magnitude's bit length.
    * @param maximum The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a bigint), up to 2^63 - 1 for the default key.
    */
   final case class ValueRange(negative: Boolean, bits: Long, maximum: BigInt) extends VersionRefusal {
@@ -2135,7 +2145,7 @@ object VersionRefusal {
   /**
    * A key whose version is above `maximum` (for the default key, one whose top bit is set).
    *
-   * @param bits The bit length of the version the key spells.
+   * @param bits The bit length of the version the key spells (an unsigned number, conformance.md section 8).
    * @param maximum The largest version the key decodes, exactly (TypeScript a bigint).
    */
   final case class EncodedRange(bits: Long, maximum: BigInt) extends VersionRefusal {

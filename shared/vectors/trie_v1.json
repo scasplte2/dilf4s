@@ -873,7 +873,8 @@
                 "head" : "TrieChildren",
                 "length" : 12
               },
-              "kind" : "UnknownEnumInteger"
+              "kind" : "UnknownEnumInteger",
+              "negative" : false
             }
           },
           "kind" : "Value"

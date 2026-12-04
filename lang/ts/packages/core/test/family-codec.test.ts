@@ -35,7 +35,7 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
     roundTrips(DecodeReason, { kind: "ExpectedType", expected: ["map", "text"], actual: "bool" });
     roundTrips(DecodeRefusal, {
       kind: "Decode",
-      reason: { kind: "IntegerRange", bits: 70, upper: { kind: "Exact", value: (1n << 64n) - 1n } },
+      reason: { kind: "IntegerRange", negative: false, bits: 70, upper: { kind: "Exact", value: (1n << 64n) - 1n } },
       path: [
         { kind: "Key", key: Preview.of("list") },
         { kind: "Index", index: 3 },
@@ -73,14 +73,14 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
   it("a wide bound is wider than 128 bits on the wire, its bit length at most 2^53 - 1: 128 is refused at bits, 129 accepted", () => {
     const wide = (bits: bigint): Value => map([["kind", text("Wide")], ["negative", boolValue(false)], ["bits", int(bits)]]);
     expect(IntegerBound.decode(wide(128n))).toEqual(
-      refusal(["bits"], { kind: "IntegerRange", bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9007199254740991n } }),
+      refusal(["bits"], { kind: "IntegerRange", negative: false, bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9007199254740991n } }),
     );
     expect(IntegerBound.decode(wide(129n))).toEqual({ ok: true, value: { kind: "Wide", negative: false, bits: 129 } });
     expect(IntegerBound.encode({ kind: "Wide", negative: false, bits: 128 })).toStrictEqual(
-      mismatched({ kind: "IntegerRange", bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9007199254740991n } }),
+      mismatched({ kind: "IntegerRange", negative: false, bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9007199254740991n } }),
     );
     expect(IntegerBound.decode(map([["kind", text("Exact")], ["value", int(1n << 128n)]])), "an exact end past 128 bits").toEqual(
-      refusal(["value"], { kind: "IntegerRange", bits: 129, lower: { kind: "Exact", value: -(1n << 128n) }, upper: { kind: "Exact", value: (1n << 128n) - 1n } }),
+      refusal(["value"], { kind: "IntegerRange", negative: false, bits: 129, lower: { kind: "Exact", value: -(1n << 128n) }, upper: { kind: "Exact", value: (1n << 128n) - 1n } }),
     );
   });
 
@@ -165,23 +165,24 @@ describe("an error's integer is a number, decoded only as far as 2^53 - 1", () =
     const schema = { lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 9223372036854775807n } };
     expect(n.decode(int(top))).toEqual({ ok: true, value: Number.MAX_SAFE_INTEGER });
     // outside the schema's range: the same refusal every SDK gives
-    expect(n.decode(int(-3n)), "below the schema").toEqual(refusal([], { kind: "IntegerRange", bits: 2, ...schema }));
-    expect(n.decode(int(-1n)), "below the schema").toEqual(refusal([], { kind: "IntegerRange", bits: 0, ...schema }));
-    expect(n.decode(int(1n << 63n)), "above the schema").toEqual(refusal([], { kind: "IntegerRange", bits: 64, ...schema }));
+    expect(n.decode(int(-3n)), "below the schema").toEqual(refusal([], { kind: "IntegerRange", negative: true, bits: 2, ...schema }));
+    expect(n.decode(int(-1n)), "below the schema").toEqual(refusal([], { kind: "IntegerRange", negative: true, bits: 1, ...schema }));
+    expect(n.decode(int(-4n)), "below the schema").toEqual(refusal([], { kind: "IntegerRange", negative: true, bits: 3, ...schema }));
+    expect(n.decode(int(1n << 63n)), "above the schema").toEqual(refusal([], { kind: "IntegerRange", negative: false, bits: 64, ...schema }));
     // within the schema's range, past what a number holds: the ceiling, this SDK's own
     expect(n.decode(int(top + 1n)), "past the ceiling").toEqual(
-      refusal([], { kind: "IntegerRange", bits: 54, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: top } }),
+      refusal([], { kind: "IntegerRange", negative: false, bits: 54, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: top } }),
     );
     const signed = codec.safeInteger(-(1n << 63n), (1n << 63n) - 1n);
     expect(signed.decode(int(-(top + 1n))), "past the negative ceiling").toEqual(
-      refusal([], { kind: "IntegerRange", bits: 53, lower: { kind: "Exact", value: -top }, upper: { kind: "Exact", value: top } }),
+      refusal([], { kind: "IntegerRange", negative: true, bits: 54, lower: { kind: "Exact", value: -top }, upper: { kind: "Exact", value: top } }),
     );
     expect(signed.decode(int(-(1n << 64n))), "below the signed schema").toEqual(
-      refusal([], { kind: "IntegerRange", bits: 64, lower: { kind: "Exact", value: -(1n << 63n) }, upper: { kind: "Exact", value: (1n << 63n) - 1n } }),
+      refusal([], { kind: "IntegerRange", negative: true, bits: 65, lower: { kind: "Exact", value: -(1n << 63n) }, upper: { kind: "Exact", value: (1n << 63n) - 1n } }),
     );
     expect(codec.safeInteger(-5n, 5n).decode(int(-5n))).toEqual({ ok: true, value: -5 });
     expect(codec.safeInteger(-5n, 5n).decode(int(6n)), "a narrow schema's own ends").toEqual(
-      refusal([], { kind: "IntegerRange", bits: 3, lower: { kind: "Exact", value: -5n }, upper: { kind: "Exact", value: 5n } }),
+      refusal([], { kind: "IntegerRange", negative: false, bits: 3, lower: { kind: "Exact", value: -5n }, upper: { kind: "Exact", value: 5n } }),
     );
     expect(n.decode(text("1"))).toEqual(refusal([], { kind: "ExpectedType", expected: ["int"], actual: "text" }));
   });
@@ -190,7 +191,7 @@ describe("an error's integer is a number, decoded only as far as 2^53 - 1", () =
     expect(n.encode(Number.MAX_SAFE_INTEGER)).toEqual({ ok: true, value: int(top) });
     expect(n.encode(1.5)).toStrictEqual(mismatched({ kind: "ValueType", expected: "wholeNumber" }));
     expect(n.encode(2 ** 53)).toStrictEqual(mismatched({ kind: "ValueType", expected: "wholeNumber" }));
-    expect(n.encode(-1)).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 9223372036854775807n } }));
+    expect(n.encode(-1)).toStrictEqual(mismatched({ kind: "IntegerRange", negative: true, bits: 1, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 9223372036854775807n } }));
   });
 });
 
@@ -241,7 +242,7 @@ describe("a preview is decoded only as Preview.of could have built it", () => {
     expect(codec.preview.decode(map([["head", text("a")], ["length", int(1n)], ["x", int(1n)]]))).toEqual(refusal([], { kind: "UnknownKeys", count: 1, first: Preview.of("x") }));
     const top = BigInt(Number.MAX_SAFE_INTEGER);
     expect(codec.preview.decode(fields(a32, top + 1n))).toEqual(
-      refusal(["length"], { kind: "IntegerRange", bits: 54, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: top } }),
+      refusal(["length"], { kind: "IntegerRange", negative: false, bits: 54, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: top } }),
     );
     expect(codec.preview.decode(int(1n))).toEqual(refusal([], { kind: "ExpectedType", expected: ["map"], actual: "int" }));
     expect(codec.preview.encode("abc" as unknown as Preview)).toStrictEqual(mismatched({ kind: "ValueType", expected: "preview" }));
@@ -252,11 +253,11 @@ describe("decode failures carry typed reasons", () => {
   it("an integer literal is held as a range's end is, past 2^53 - 1 exactly", () => {
     const literal = (1n << 60n) + 1n;
     const refused = codec.literalInt(literal).decode(int(1n));
-    const reason = { kind: "IntegerLiteral", expected: { kind: "Exact", value: literal }, actualBits: 1 } as const;
+    const reason = { kind: "IntegerLiteral", expected: { kind: "Exact", value: literal }, negative: false, actualBits: 1 } as const;
     expect(refused).toEqual(refusal([], reason));
     roundTrips(DecodeReason, reason);
     expect(shown(refused), "its presentation").toBe("<root>: expected 1152921504606846977, got an integer of 1 bits");
-    expect(codec.literalInt(1n << 200n).decode(int(1n))).toEqual(refusal([], { kind: "IntegerLiteral", expected: { kind: "Wide", negative: false, bits: 201 }, actualBits: 1 }));
+    expect(codec.literalInt(1n << 200n).decode(int(1n))).toEqual(refusal([], { kind: "IntegerLiteral", expected: { kind: "Wide", negative: false, bits: 201 }, negative: false, actualBits: 1 }));
   });
 
   it("a choice's wrong kind names the kinds it takes: a map if it has records, a text if it has texts", () => {
@@ -277,11 +278,13 @@ describe("decode failures carry typed reasons", () => {
   });
 
   it("a generated enumeration names itself and the integer's bit length, however wide the integer", () => {
-    const unknown = (actualBits: number): unknown => refusal([], { kind: "UnknownEnumInteger", enumName: Preview.of("TrieChildren"), actualBits });
+    const unknown = (actualBits: number, negative = false): unknown => refusal([], { kind: "UnknownEnumInteger", enumName: Preview.of("TrieChildren"), negative, actualBits });
     expect(models.trie.TrieChildren.decode(int(99n))).toEqual(unknown(7));
     expect(models.trie.TrieChildren.decode(int(7n)), "a narrow non-case").toEqual(unknown(3));
     expect(models.trie.TrieChildren.decode(int(1n << 64n)), "past 64 bits").toEqual(unknown(65));
-    expect(models.trie.TrieChildren.decode(int(-3n)), "a negative, by Java's bit length").toEqual(unknown(2));
+    expect(models.trie.TrieChildren.decode(int(-3n)), "a negative, by its sign and magnitude's bit length").toEqual(unknown(2, true));
+    expect(models.trie.TrieChildren.decode(int(-4n)), "-2^2").toEqual(unknown(3, true));
+    expect(models.trie.TrieChildren.decode(int(-1n)), "-1").toEqual(unknown(1, true));
     expect(models.trie.TrieChildren.decode(int(0n))).toEqual(unknown(0));
     expect(models.trie.TrieChildren.decode(int(3n)), "3 is a case").toEqual({ ok: true, value: "both" });
   });
@@ -304,8 +307,8 @@ describe("decode failures carry typed reasons", () => {
       ["Unsupported with an offset that is a number (a 64-bit size is a bigint)", { kind: "Canonical", cause: { kind: "Unsupported", offset: 0, item: { kind: "NonTextKey" } } }],
       ["UnexpectedEnd with an offset past 2^63 - 1", { kind: "Canonical", cause: { kind: "UnexpectedEnd", offset: 1n << 63n } }],
       ["NotJsonRepresentable with a text outside its list", { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "a date" } }],
-      ["IntegerRange with an exact end of 201 bits", { kind: "IntegerRange", bits: 1, lower: { kind: "Exact", value: 1n << 200n } }],
-      ["IntegerRange with a wide end of 5 bits", { kind: "IntegerRange", bits: 1, upper: { kind: "Wide", negative: false, bits: 5 } }],
+      ["IntegerRange with an exact end of 201 bits", { kind: "IntegerRange", negative: false, bits: 1, lower: { kind: "Exact", value: 1n << 200n } }],
+      ["IntegerRange with a wide end of 5 bits", { kind: "IntegerRange", negative: false, bits: 1, upper: { kind: "Wide", negative: false, bits: 5 } }],
       ["IntegerLiteral with a number", { kind: "IntegerLiteral", expected: 7, actualBits: 1 }],
     ];
     for (const [what, reason] of malformed) expect(giving(reason).decode(text("a")), what).toEqual(misused);
@@ -325,7 +328,7 @@ describe("decode failures carry typed reasons", () => {
       expect(copy, "an equal snapshot").toEqual(cause);
       expect(copy, "not the caller's object").not.toBe(cause);
     }
-    const wide = { kind: "IntegerRange", bits: 300, lower: { kind: "Wide", negative: true, bits: 201 }, upper: { kind: "Exact", value: -(1n << 128n) } };
+    const wide = { kind: "IntegerRange", negative: false, bits: 300, lower: { kind: "Wide", negative: true, bits: 201 }, upper: { kind: "Exact", value: -(1n << 128n) } };
     expect(giving(wide).decode(text("a")), "a wide end past 128 bits, an exact one of 128").toEqual(refusal([], wide));
   });
 
@@ -535,7 +538,7 @@ describe("decode failures carry typed reasons", () => {
       ["a host type outside the list", { kind: "ArgumentType", expected: "uint8array", position: 0 }],
       ["a position that is no size", { kind: "ArgumentType", expected: "bytes", position: -1 }],
       ["an element that is no size", { kind: "ArgumentType", expected: "bytes", position: 0, element: "0" }],
-      ["a range end that is not a bound", { kind: "IntegerRange", bits: 3, lower: 0n }],
+      ["a range end that is not a bound", { kind: "IntegerRange", negative: false, bits: 3, lower: 0n }],
       ["a pattern outside the profile", { kind: "PatternMismatch", pattern: ".*", actual: Preview.of("a") }],
       ["a pattern mismatch without its text", { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" }],
       ["a pattern mismatch whose text is no preview", { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: "01" }],
@@ -552,7 +555,7 @@ describe("decode failures carry typed reasons", () => {
       { kind: "ArgumentType", expected: "bytes", position: 1, element: 2 },
       { kind: "ReceiverType", expected: "taggedHash" },
       { kind: "ValueType", expected: "integer" },
-      { kind: "IntegerRange", bits: 300, lower: { kind: "Wide", negative: true, bits: 200 }, upper: { kind: "Exact", value: 5n } },
+      { kind: "IntegerRange", negative: false, bits: 300, lower: { kind: "Wide", negative: true, bits: 200 }, upper: { kind: "Exact", value: 5n } },
       { kind: "ByteLength", actual: 1n, lower: 2n },
       { kind: "TextLength", actual: 1, lower: 2n, upper: (1n << 63n) - 1n },
       { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") },
@@ -774,10 +777,10 @@ describe("the integer rule (conformance.md section 6): a 64-bit field is a bigin
     roundTrips(CanonicalError, { kind: "UnexpectedEnd", offset: 2n ** 63n - 1n });
     const upper = { kind: "Exact", value: 2n ** 63n - 1n } as const;
     expect(CanonicalError.decode(map([["kind", text("UnexpectedEnd")], ["offset", int(2n ** 63n)]]))).toEqual(
-      refusal(["offset"], { kind: "IntegerRange", bits: 64, lower: { kind: "Exact", value: 0n }, upper }),
+      refusal(["offset"], { kind: "IntegerRange", negative: false, bits: 64, lower: { kind: "Exact", value: 0n }, upper }),
     );
     expect(CanonicalError.encode({ kind: "UnexpectedEnd", offset: 2n ** 63n })).toStrictEqual(
-      mismatched({ kind: "IntegerRange", bits: 64, lower: { kind: "Exact", value: 0n }, upper }),
+      mismatched({ kind: "IntegerRange", negative: false, bits: 64, lower: { kind: "Exact", value: 0n }, upper }),
     );
   });
 
@@ -786,7 +789,7 @@ describe("the integer rule (conformance.md section 6): a 64-bit field is a bigin
     const upper = { kind: "Exact", value: P - 1n } as const;
     roundTrips(H, { kind: "InvalidLength", algorithm: "SHA-256", expected: Number(P - 1n), actual: 1n });
     const decoded = H.decode(map([["kind", text("InvalidLength")], ["algorithm", text("SHA-256")], ["expected", int(P)], ["actual", int(1n)]]));
-    expect(decoded, "decoding").toEqual(refusal(["expected"], { kind: "IntegerRange", bits: 54, lower: { kind: "Exact", value: 0n }, upper }));
+    expect(decoded, "decoding").toEqual(refusal(["expected"], { kind: "IntegerRange", negative: false, bits: 54, lower: { kind: "Exact", value: 0n }, upper }));
     // a number past 2^53 - 1 is not an exact whole number (2^53 is also 2^53 + 1 rounded), so it is refused as one
     expect(H.encode({ kind: "InvalidLength", algorithm: "SHA-256", expected: Number(P), actual: 1n }), "encoding").toStrictEqual(
       mismatched({ kind: "ValueType", expected: "wholeNumber" }),
@@ -794,7 +797,7 @@ describe("the integer rule (conformance.md section 6): a 64-bit field is a bigin
     // an array decoded is held in memory, so its length is bounded; one encoded may hold no memory, so is 64-bit
     const length = map([["kind", text("ArrayLength")], ["actual", int(P)], ["lower", int(0n)]]);
     expect(DecodeReason.decode(length), "a decoded array's length").toEqual(
-      refusal(["actual"], { kind: "IntegerRange", bits: 54, lower: { kind: "Exact", value: 0n }, upper }),
+      refusal(["actual"], { kind: "IntegerRange", negative: false, bits: 54, lower: { kind: "Exact", value: 0n }, upper }),
     );
     expect(DecodeReason.encode({ kind: "ArrayLength", actual: Number(P), lower: 0n }), "encoded").toStrictEqual(
       mismatched({ kind: "ValueType", expected: "wholeNumber" }),
