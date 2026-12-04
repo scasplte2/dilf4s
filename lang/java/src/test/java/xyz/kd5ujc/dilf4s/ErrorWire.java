@@ -324,6 +324,7 @@ final class ErrorWire {
       case SchemaReason.TextLength x -> new Fields("TextLength").put("actual", x.actual()).put("lower", x.lower()).optional("upper", x.upper()).value();
       case SchemaReason.ArrayLength x -> new Fields("ArrayLength").put("actual", x.actual()).put("lower", x.lower()).optional("upper", x.upper()).value();
       case SchemaReason.PatternMismatch x -> new Fields("PatternMismatch").put("pattern", text(x.pattern().wire())).put("actual", preview(x.actual())).value();
+      case SchemaReason.Misuse x -> new Fields("Misuse").put("misuse", text(x.misuse().wire())).value();
       case SchemaReason.ArgumentType x -> new Fields("ArgumentType")
         .put("expected", text(x.expected().wire()))
         .put("position", x.position())
@@ -461,6 +462,13 @@ final class ErrorWire {
       case CryptoCause.Trie x -> kind("Trie", "error", ProofErrorWire.trie(x.error()));
       case CryptoCause.Poseidon x -> kind("Poseidon", "error", ProofErrorWire.poseidon(x.error()));
       case CryptoCause.PoseidonMerkle x -> kind("PoseidonMerkle", "error", ProofErrorWire.poseidonMerkle(x.error()));
+    };
+  }
+
+  /** A JLVM warning as {@code jlvm-errors.cddl}'s {@code jlvm-warning} writes it, as plain Java ({@link #plain}). */
+  static Map<String, Object> jlvmWarning(Jlvm.Warning w) {
+    return switch (w) {
+      case Jlvm.Warning.AmbiguousPath x -> plainMap(new Fields("AmbiguousPath").put("path", preview(x.path())).value());
     };
   }
 

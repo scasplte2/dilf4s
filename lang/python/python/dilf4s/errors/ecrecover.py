@@ -7,7 +7,7 @@ its recovery ID `v`; and for a public key's address, the key's form.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import ecrecover_key_fault
 
@@ -67,3 +67,6 @@ class InvalidPublicKey:
 
 
 EcrecoverError: TypeAlias = DigestLength | SignatureLength | InvalidRecoveryId | InvalidPublicKey
+
+CLASSES: Final = (DigestLength, SignatureLength, InvalidRecoveryId, InvalidPublicKey)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

@@ -7,7 +7,7 @@ data model's bounds once in lowest terms, or (TypeScript, Python, Java) a part n
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import schema_reason
 
@@ -62,3 +62,6 @@ class TypeMismatch:
 
 
 NumberError: TypeAlias = DivisionByZero | RationalTooWide | IntegerTooWide | TypeMismatch
+
+CLASSES: Final = (DivisionByZero, RationalTooWide, IntegerTooWide, TypeMismatch)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

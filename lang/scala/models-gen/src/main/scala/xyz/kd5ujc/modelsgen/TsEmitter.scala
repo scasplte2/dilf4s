@@ -8,7 +8,8 @@ import cats.syntax.all._
  * the same field order. TypeScript-specific choices:
  *
  *   - a record is a readonly interface (camelCase field names, as in Scala) and a codec constant of the same name
- *   - every integer is a `bigint`; byte strings are `Uint8Array`; text-keyed maps are `ReadonlyMap`
+ *   - every integer is a `bigint`, but an error's integer whose range is within ±(2^53 - 1), a `number`; byte strings
+ *     are `Uint8Array`; text-keyed maps are `ReadonlyMap`
  *   - an enumeration is a union of its labels; a union of records is a plain TypeScript union, told apart when
  *     encoding by the same key sets that select it when decoding
  *   - an error family is a union of readonly object types told apart by `kind`, and a codec of the same name
@@ -153,13 +154,14 @@ final class TsEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Strin
   }
 
   /**
-   * The range of an error field that is an integer held as a `number`, directly or through aliases: one within the
-   * signed 64-bit range (the SDK's sizes, offsets and limits). A wider one (a plain `uint`, such as a CBOR tag) stays a
-   * `bigint`, so it is exact.
+   * The range of an error field that is an integer held as a `number`, directly or through aliases: one within
+   * ±(2^53 - 1), every integer of which a `number` holds exactly (the SDK's sizes, offsets and limits). A wider one (a
+   * store's version, a KES period, a plain `uint` such as a CBOR tag) is a `bigint`, so every value its range allows is
+   * held exactly.
    */
   @scala.annotation.tailrec
   private def integer(t: FieldType): Option[(BigInt, BigInt)] = t match {
-    case FieldType.IntRange(lo, hi) if lo >= Long.MinValue && hi <= Long.MaxValue => Some((lo, hi))
+    case FieldType.IntRange(lo, hi) if lo >= -MaxSafeInteger && hi <= MaxSafeInteger => Some((lo, hi))
     case FieldType.Ref(q) =>
       models.get(q) match {
         case Some(ModelRule.Alias(target)) => integer(target)
@@ -168,19 +170,35 @@ final class TsEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Strin
     case _ => None
   }
 
-  /** An error field's type and codec: a `number` for an integer [[integer]] admits, at any array depth. */
+  /**
+   * An error field's type and codec: a `number` for an integer [[integer]] admits, at any array depth, an array named
+   * by an alias as the same array written inline, so the alias never changes how its integers are held.
+   */
   private def errorTs(rule: QName, t: FieldType): (String, String) = (t, integer(t)) match {
     case (_, Some((lo, hi))) => ("number", s"c.safeInteger(${lo}n, ${hi}n)")
     case (FieldType.Vec(e, min, max), None) =>
       val (et, ec) = errorTs(rule, e)
       (s"readonly ${if (et.contains(" ")) s"($et)" else et}[]", s"c.vector($ec, $min, ${max.fold("null")(_.toString)})")
-    case _ => ts(rule, t)
+    case (FieldType.Ref(_), None) => arrayAlias(t).fold(ts(rule, t))(errorTs(rule, _))
+    case _                        => ts(rule, t)
+  }
+
+  /** The array an alias names, through other aliases, if it names one. */
+  @scala.annotation.tailrec
+  private def arrayAlias(t: FieldType): Option[FieldType] = t match {
+    case FieldType.Ref(q) =>
+      models.get(q) match {
+        case Some(ModelRule.Alias(target)) => arrayAlias(target)
+        case _                             => None
+      }
+    case v: FieldType.Vec => Some(v)
+    case _                => None
   }
 
   /**
    * A union of readonly object types, one per kind, each with its `kind`, and its codec (`c.family`, a record per kind
-   * keyed by the kind, so every kind must have one). An integer field is a `number`, the type of the SDK's own sizes and
-   * periods, decoded only as far as 2^53 - 1.
+   * keyed by the kind, so every kind must have one). An integer field whose range a `number` holds exactly is one, the
+   * type of the SDK's own sizes; any other is a `bigint` ([[integer]]).
    */
   private def errorFamily(rule: QName, kinds: QName, cases: Vector[ErrorCase]): Either[GenError, String] =
     cases

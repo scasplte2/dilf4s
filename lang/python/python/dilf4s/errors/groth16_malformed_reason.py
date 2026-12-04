@@ -6,7 +6,7 @@ Why a Groth16 input is malformed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import zk_malformed_reason
 
@@ -120,3 +120,6 @@ class Curve:
 
 
 Groth16MalformedReason: TypeAlias = Width | EmptyIc | KeyIdentity | NonCanonical | InputCount | Curve
+
+CLASSES: Final = (Width, EmptyIc, KeyIdentity, NonCanonical, InputCount, Curve)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

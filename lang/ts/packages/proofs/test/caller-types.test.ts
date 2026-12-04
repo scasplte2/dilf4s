@@ -27,10 +27,10 @@ const notAValue = (position: number): unknown => arg("value", position);
 const notAResult = mismatch({ kind: "ValueType", expected: "callerResult" });
 /** A test label for anything a caller may pass: an object is not read, so a Proxy's traps do not run for it. */
 /** The hash family's refusal of a SHA-256 digest of `actual` bytes. */
-const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
+const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(actual) });
 const merkleWidth = (subject: models.proofsErrors.MerkleDigestSubject, actual: number): merkle.MerkleError => ({ kind: "Encoding", reason: { kind: "InvalidDigest", subject, error: width(actual) } });
 const vtWidth = (subject: models.proofsErrors.VtDigestSubject, actual: number): versioned.VersionedTrieError => ({ kind: "Malformed", reason: { kind: "InvalidDigest", subject, error: width(actual) } });
-const variableLength = (actual: number): trie.TrieError => ({ kind: "InvalidKey", reason: { kind: "VariableLength", maxBytes: 8, actual } });
+const variableLength = (actual: number): trie.TrieError => ({ kind: "InvalidKey", reason: { kind: "VariableLength", maxBytes: 8, actual: BigInt(actual) } });
 /** The largest version of an 8-byte `Long` key, 2^63 - 1. */
 const LONG_MAX = (1n << 63n) - 1n;
 
@@ -465,18 +465,18 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
       "profile",
     );
     const fiveBytes = delegating.versionKey.encode(new Uint8Array(5));
-    expect(fiveBytes, "the bytes key's refusal").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 5 } } });
+    expect(fiveBytes, "the bytes key's refusal").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 5n } } });
     expect(fiveBytes.ok ? undefined : fiveBytes.error, "that exact object").toBe(given);
     expect(Object.isFrozen(given) && Object.isFrozen((given as { readonly reason: object }).reason), "frozen, reason and all").toBe(true);
     const bytesHead = { version: new Uint8Array(9), stateRoot: new Uint8Array(32), historyRoot: new Uint8Array(32) };
-    expect(delegating.root(bytesHead), "through a verifier").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 9 } } });
+    expect(delegating.root(bytesHead), "through a verifier").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 9n } } });
     const longDelegating = expectOk(
       versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: (v) => versioned.VersionKey.long.encode(v), decode: (b) => versioned.VersionKey.long.decode(b) }),
       "profile",
     );
     expect(longDelegating.root({ ...head, version: -1n }), "the Long key's range").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "ValueRange", negative: true, bits: 1, maximum: LONG_MAX } } });
     // an object of the same shape the caller built is never handed on: the key's own refusal, unread
-    const foreign = { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 5 } };
+    const foreign = { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 5n } };
     const mimicking = expectOk(versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => bad({ ok: false, error: foreign }), decode: (b) => versioned.VersionKey.long.decode(b) }), "profile");
     const mimicked = mimicking.root(head);
     expect(mimicked).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" }, cause: foreign } });
@@ -1226,7 +1226,7 @@ describe("trieRoot checks each entry as it reads it: the first invalid one stops
   it("a key invalid for the mode, or a digest of the wrong size, closes the iterator at once", () => {
     const fixed1 = expectOk(trie.KeyMode.fixed(1), "fixed(1)");
     for (const [name, first, refusal] of [
-      ["a two-byte key", [Uint8Array.of(1, 2), v1], { kind: "InvalidKey", reason: { kind: "FixedLength", bytes: 1, actual: 2 } }],
+      ["a two-byte key", [Uint8Array.of(1, 2), v1], { kind: "InvalidKey", reason: { kind: "FixedLength", bytes: 1, actual: 2n } }],
       ["a short digest", [Uint8Array.of(1), Uint8Array.of(1)], { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "ValueHash", index: 0 }, error: width(1) } }],
     ] as const) {
       let reads = 0;
@@ -1242,7 +1242,7 @@ describe("trieRoot checks each entry as it reads it: the first invalid one stops
     }
     const big = new Uint8Array(64 << 20);
     const before = process.memoryUsage().arrayBuffers;
-    expect(expectErr(trie.trieRoot(T, fixed1, [[big, v1]]), "a 64 MiB key")).toEqual({ kind: "InvalidKey", reason: { kind: "FixedLength", bytes: 1, actual: 64 << 20 } });
+    expect(expectErr(trie.trieRoot(T, fixed1, [[big, v1]]), "a 64 MiB key")).toEqual({ kind: "InvalidKey", reason: { kind: "FixedLength", bytes: 1, actual: BigInt(64 << 20) } });
     expect(expectErr(trie.trieRoot(T, fixed1, [[Uint8Array.of(1), big]]), "a 64 MiB digest")).toEqual({ kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "ValueHash", index: 0 }, error: width(64 << 20) } });
     expect(process.memoryUsage().arrayBuffers - before, "neither was copied").toBeLessThan(1 << 20);
   });
@@ -1306,7 +1306,7 @@ describe("an argument with a known bound is refused past it uncopied, even in sh
     expect(expectErr(merkle.checkInclusion(tagged, mroot, big, inclusion2), "a 16 MiB leaf hash")).toEqual(merkleWidth({ kind: "LeafHash" }, 16 << 20));
     expect(expectErr(merkle.checkConsistency(tagged, big, mroot, expectOk(merkle.ConsistencyProof.of(3n, 3n, []), "proof")), "a 16 MiB old root")).toEqual(merkleWidth({ kind: "OldRoot" }, 16 << 20));
     expect(expectErr(versioned.StateKey.fromBytes(big), "a 16 MiB key").kind).toBe("TooLong");
-    expect(expectErr(versioned.VersionKey.long.decode(big), "a 16 MiB version key")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 16 << 20 } });
+    expect(expectErr(versioned.VersionKey.long.decode(big), "a 16 MiB version key")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: BigInt(16 << 20) } });
     expect(expectErr(vt.decodeChunk(chunk), "an oversized chunk")).toEqual({ kind: "TooLarge", subject: { kind: "SnapshotChunk" }, limit: versioned.MAX_CHUNK_BYTES });
     expect(process.memoryUsage().arrayBuffers - before, "nothing was copied").toBeLessThan(1 << 20);
   });
@@ -1326,7 +1326,7 @@ describe("the profile's exposed version key decodes caller bytes through the bou
     one[7] = 1;
     expect(wrapped.decode(one), "its own bytes, 1").toEqual({ ok: true, value: 1n });
     expect(wrapped.decode(bad(null)), "null").toStrictEqual(notBytes(0));
-    expect(expectErr(wrapped.decode(new Uint8Array(9)), "nine bytes")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 9 } });
+    expect(expectErr(wrapped.decode(new Uint8Array(9)), "nine bytes")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 9n } });
   });
 });
 
@@ -1337,7 +1337,7 @@ describe("a fixed-width proof field is refused past its width uncopied, even in 
     const before = process.memoryUsage().arrayBuffers;
     expect(expectErr(trie.check(T, variable, big, proof), "a 64 MiB root")).toEqual({
       kind: "Encoding",
-      reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error: { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: 64 << 20 } },
+      reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error: { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(64 << 20) } },
     });
     expect(expectErr(merkle.merkleVerify(rfc6962, { root: mroot, size: 3n }, big, inclusionValue), "a 64 MiB leaf")).toEqual({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
     // the records' weight counts the bytes' measured length: over MAX_PROOF_WEIGHT, refused as their value is
@@ -1361,7 +1361,7 @@ describe("a segment's bytes and a claimed entry's key are measured at their boun
       },
     });
     const before = process.memoryUsage().arrayBuffers;
-    expect(expectErr(trie.Segment.of(8n, big), "64 MiB for an 8-bit segment")).toEqual({ kind: "Encoding", reason: { kind: "SegmentLength", bits: 8n, bytes: 64 << 20 } });
+    expect(expectErr(trie.Segment.of(8n, big), "64 MiB for an 8-bit segment")).toEqual({ kind: "Encoding", reason: { kind: "SegmentLength", bits: 8n, bytes: BigInt(64 << 20) } });
     expect(expectErr(trie.triePrefixVerify(T, variable, root, empty, bad([pair]), full), "a 64 MiB claimed key")).toEqual(variableLength(64 << 20));
     expect(expectErr(trie.trieRangeVerify(T, variable, root, empty, null, bad([pair]), full), "a 64 MiB claimed key")).toEqual(variableLength(64 << 20));
     expect(process.memoryUsage().arrayBuffers - before, "nothing was copied").toBeLessThan(1 << 20);

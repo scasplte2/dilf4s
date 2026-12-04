@@ -6,7 +6,7 @@ Where a JSON decoder refused, from the root.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import path_segment
 
@@ -37,3 +37,6 @@ class Path:
 
 
 JsonDecoderPath: TypeAlias = Unnamed | Path
+
+CLASSES: Final = (Unnamed, Path)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

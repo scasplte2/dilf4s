@@ -42,6 +42,22 @@ const wireError: Schema = {
   ],
 };
 
+/** A JLVM warning's wire form, `jlvm-warning` of `shared/schemas/jlvm-errors.cddl`: its kind and its path's preview. */
+const wireWarning: Schema = {
+  description: "The JLVM warning's wire form (shared/schemas/jlvm-errors.cddl, jlvm-warning): its kind, and the path as a preview, its head and its full length in UTF-8 bytes.",
+  oneOf: [
+    {
+      type: "object",
+      required: ["kind", "path"],
+      properties: {
+        kind: { const: "AmbiguousPath" },
+        path: { type: "object", required: ["head", "length"], properties: { head: { type: "string" }, length: COUNT }, additionalProperties: false },
+      },
+      additionalProperties: false,
+    },
+  ],
+};
+
 /** Why a JLVM error's typed reason is left out: its wire form does not encode, or renders past the output bound. */
 const OMITTED_REASON = { type: "object", required: ["reason"], properties: { reason: { enum: ["NotEncodable", "TooLarge"] } }, additionalProperties: false } as const;
 
@@ -188,7 +204,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
         outcome: { anyOf: [{ type: "object", required: ["value"], properties: { value }, additionalProperties: false }, { type: "object", required: ["error"], properties: { error: errorRecord }, additionalProperties: false }] },
         gasUsed: COUNT,
         gasLimit: COUNT,
-        warnings: { type: "array", items: { type: "object", required: ["kind", "path", "pathBytes"], properties: { kind: { type: "string" }, path: { type: "string" }, pathBytes: COUNT }, additionalProperties: false } },
+        warnings: { type: "array", items: wireWarning },
         statement,
         statementCbor: HEX,
       },

@@ -175,7 +175,7 @@ describe("budgeted encoding", { timeout: 60_000 }, () => {
       const over = cbor.encodeWithin(v, n - 1);
       expect(over.ok, "one byte short").toBe(false);
       if (!over.ok) {
-        expect(over.error, "the limit, and nothing measured").toEqual({ kind: "TooLarge", limit: n - 1 });
+        expect(over.error, "the limit, and nothing measured").toEqual({ kind: "TooLarge", limit: BigInt(n - 1) });
       }
       expect(cbor.encodedLengthWithin(v, n - 1).ok).toBe(false);
     }
@@ -185,13 +185,13 @@ describe("budgeted encoding", { timeout: 60_000 }, () => {
     const ms = elapsed(() => {
       // 2^60 leaves in 60 arrays: refused by weight alone
       const dag = doubled(text("a"), 60);
-      expect(cbor.encodeWithin(dag, 1 << 20)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 1 << 20 } });
+      expect(cbor.encodeWithin(dag, 1 << 20)).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(1 << 20) } });
       expect(cbor.encodedLengthWithin(dag, 1 << 20).ok).toBe(false);
       // within the weight bound but over in bytes (each 2^64 - 1 weighs 2 and takes 9 bytes): refused by the byte count
       const ints = doubled(int(2n ** 64n - 1n), 17);
       expect(ints.weight < 1n << 20n, "passes the weight check").toBe(true);
       const e = cbor.encodeWithin(ints, 1 << 20);
-      expect(e, "refused at the limit").toEqual({ ok: false, error: { kind: "TooLarge", limit: 1 << 20 } });
+      expect(e, "refused at the limit").toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(1 << 20) } });
       expect(expectOk(cbor.encodedLengthWithin(ints, 1 << 21), "counted")).toBe(expectOk(cbor.encode(ints), "encodes").length);
     });
     expect(ms).toBeLessThan(HANG);
@@ -201,19 +201,19 @@ describe("budgeted encoding", { timeout: 60_000 }, () => {
     const saturated = doubled(text("a"), MAX_DEPTH);
     expect(saturated.weight).toBe(MAX_WEIGHT);
     // a limit past the ceiling is the ceiling: an encoding is built in one array
-    expect(cbor.encodeWithin(saturated, Number.MAX_SAFE_INTEGER)).toEqual({ ok: false, error: { kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES } });
-    expect(cbor.encodedLengthWithin(saturated, Infinity)).toEqual({ ok: false, error: { kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES } });
-    expect(valueCommitmentWithin(saturated, 2 ** 40)).toEqual({ ok: false, error: { kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES } });
+    expect(cbor.encodeWithin(saturated, Number.MAX_SAFE_INTEGER)).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(cbor.MAX_ENCODED_BYTES) } });
+    expect(cbor.encodedLengthWithin(saturated, Infinity)).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(cbor.MAX_ENCODED_BYTES) } });
+    expect(valueCommitmentWithin(saturated, 2 ** 40)).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(cbor.MAX_ENCODED_BYTES) } });
     expect(cbor.MAX_ENCODED_BYTES).toBe(2 ** 31 - 9);
     // and so is a content hash's, streamed or not: refused from the weight before anything is hashed
     const tag = expectOk(DomainTag.of("dilf4s/test/v1"), "tag");
-    expect(expectOk(TaggedHash.of("SHA-256", tag), "tagged").contentWithin(saturated, Infinity)).toEqual({ ok: false, error: { kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES } });
-    expect(valueCommitmentWithin(saturated, 100)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 100 } });
+    expect(expectOk(TaggedHash.of("SHA-256", tag), "tagged").contentWithin(saturated, Infinity)).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(cbor.MAX_ENCODED_BYTES) } });
+    expect(valueCommitmentWithin(saturated, 100)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 100n } });
   });
 
   it("the unbudgeted forms are budgeted at the ceiling: a typed refusal, never a thrown allocation failure", () => {
     const tag = expectOk(DomainTag.of("dilf4s/test/v1"), "tag");
-    const refused = { ok: false, error: { kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES } };
+    const refused = { ok: false, error: { kind: "TooLarge", limit: BigInt(cbor.MAX_ENCODED_BYTES) } };
     // 2^40 leaves: a weight over the ceiling, refused before anything is allocated
     const dag = doubled(text("a"), 40);
     const ms = elapsed(() => {
@@ -232,7 +232,7 @@ describe("budgeted encoding", { timeout: 60_000 }, () => {
     for (const limit of [Number.NaN, -1, -Infinity, 3.99]) {
       const r = cbor.encodeWithin(v, limit);
       expect(r.ok, `limit ${limit.toString()}`).toBe(false);
-      expect(r.ok ? undefined : r.error, `limit ${limit.toString()}`).toEqual({ kind: "TooLarge", limit: limit === 3.99 ? 3 : 0 });
+      expect(r.ok ? undefined : r.error, `limit ${limit.toString()}`).toEqual({ kind: "TooLarge", limit: limit === 3.99 ? 3n : 0n });
     }
     expect(expectOk(cbor.encodeWithin(v, Infinity), "Infinity is the largest limit").length).toBe(4);
   });
@@ -290,7 +290,7 @@ describe("rendering and commitments", { timeout: 60_000 }, () => {
       expect(BigInt(n) >= v.weight, `${r.value}: ${n.toString()} bytes under weight ${v.weight.toString()}`).toBe(true);
       expect(json.renderWithin(v, n)).toEqual(r);
       const over = json.renderWithin(v, n - 1);
-      expect(over, r.value).toEqual({ ok: false, error: { kind: "TooLarge", limit: n - 1 } });
+      expect(over, r.value).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(n - 1) } });
       rendered++;
     }
     expect(rendered).toBeGreaterThan(500);
@@ -300,16 +300,16 @@ describe("rendering and commitments", { timeout: 60_000 }, () => {
     const dag = doubled(text("a"), 60);
     const tag = expectOk(DomainTag.of("dilf4s/test/v1"), "tag");
     const ms = elapsed(() => {
-      expect(json.renderWithin(dag, 1 << 20)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 1 << 20 } });
+      expect(json.renderWithin(dag, 1 << 20)).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(1 << 20) } });
       const r = json.renderWithin(dag, json.MAX_RENDER_BYTES);
       expect(!r.ok && r.error.kind, "the default limit holds too").toBe("TooLarge");
-      expect(valueCommitmentWithin(dag, 1 << 20)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 1 << 20 } });
+      expect(valueCommitmentWithin(dag, 1 << 20)).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(1 << 20) } });
       expect(expectOk(TaggedHash.of("SHA-256", tag), "a tagged hash").contentWithin(dag, 1 << 20).ok).toBe(false);
       // a doubling under the weight bound but over in JSON (each 2^64 - 1 weighs 2 and takes 20 digits)
       const ints = doubled(int(2n ** 64n - 1n), 16);
       expect(ints.weight < 1n << 20n, "passes the weight check").toBe(true);
       const e = json.renderWithin(ints, 1 << 20);
-      expect(e).toEqual({ ok: false, error: { kind: "TooLarge", limit: 1 << 20 } });
+      expect(e).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(1 << 20) } });
     });
     expect(ms).toBeLessThan(HANG);
   });
@@ -318,7 +318,7 @@ describe("rendering and commitments", { timeout: 60_000 }, () => {
     // 2^10 MiB of text in 10 arrays and one 1 MiB text: past the string ceiling, so refused at once, never thrown
     const big = doubled(text("x".repeat(1 << 20)), 10);
     for (const limit of [Infinity, 2 ** 31, Number.MAX_SAFE_INTEGER]) {
-      expect(json.renderWithin(big, limit)).toEqual({ ok: false, error: { kind: "TooLarge", limit: json.MAX_RENDER_BYTES } });
+      expect(json.renderWithin(big, limit)).toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(json.MAX_RENDER_BYTES) } });
     }
   });
 
@@ -333,9 +333,9 @@ describe("rendering and commitments", { timeout: 60_000 }, () => {
     }
     // NUL escapes to six bytes: refused by the escaped length, counted rather than built
     const nuls = text("\u0000".repeat(200_000));
-    expect(json.renderWithin(nuls, 200_001)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 200_001 } });
+    expect(json.renderWithin(nuls, 200_001)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 200_001n } });
     const key = map([["\u0000".repeat(200_000), int(1n)]]);
-    expect(json.renderWithin(key, 200_010)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 200_010 } });
+    expect(json.renderWithin(key, 200_010)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 200_010n } });
   });
 
   it("a budgeted commitment is the commitment, within its limit, tag included", () => {
@@ -345,7 +345,7 @@ describe("rendering and commitments", { timeout: 60_000 }, () => {
       const c = expectOk(valueCommitment(v), "encodes");
       expect(hexOf(expectOk(valueCommitmentWithin(v, c.length), "fits"))).toBe(hexOf(c));
       const over = valueCommitmentWithin(v, c.length - 1);
-      expect(over, "the caller's limit, tag included").toEqual({ ok: false, error: { kind: "TooLarge", limit: c.length - 1 } });
+      expect(over, "the caller's limit, tag included").toEqual({ ok: false, error: { kind: "TooLarge", limit: BigInt(c.length - 1) } });
       const n = expectOk(cbor.encode(v), "encodes").length;
       expect(hexOf(expectOk(h.contentWithin(v, n), "content"))).toBe(hexOf(expectOk(h.content(v), "encodes")));
       expect(h.contentWithin(v, n - 1).ok).toBe(false);

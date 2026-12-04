@@ -35,8 +35,8 @@ export type MerkleDigestSubject =
   | { readonly kind: "NewRoot" };
 
 export const MerkleDigestSubject: c.Codec<MerkleDigestSubject> = c.family<MerkleDigestSubject>("MerkleDigestSubject", {
-  Path: c.record<Extract<MerkleDigestSubject, { readonly kind: "Path" }>>({ kind: c.required("kind", c.literalText("Path")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
-  LeafHashes: c.record<Extract<MerkleDigestSubject, { readonly kind: "LeafHashes" }>>({ kind: c.required("kind", c.literalText("LeafHashes")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
+  Path: c.record<Extract<MerkleDigestSubject, { readonly kind: "Path" }>>({ kind: c.required("kind", c.literalText("Path")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
+  LeafHashes: c.record<Extract<MerkleDigestSubject, { readonly kind: "LeafHashes" }>>({ kind: c.required("kind", c.literalText("LeafHashes")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
   LeafHash: c.record<Extract<MerkleDigestSubject, { readonly kind: "LeafHash" }>>({ kind: c.required("kind", c.literalText("LeafHash")) }),
   Root: c.record<Extract<MerkleDigestSubject, { readonly kind: "Root" }>>({ kind: c.required("kind", c.literalText("Root")) }),
   OldRoot: c.record<Extract<MerkleDigestSubject, { readonly kind: "OldRoot" }>>({ kind: c.required("kind", c.literalText("OldRoot")) }),
@@ -95,7 +95,7 @@ export const MerkleEncodingReason: c.Codec<MerkleEncodingReason> = c.family<Merk
   Value: c.record<Extract<MerkleEncodingReason, { readonly kind: "Value" }>>({ kind: c.required("kind", c.literalText("Value")), cause: c.required("cause", c.defer(() => codecErrors.DecodeRefusal)) }),
   InvalidDigest: c.record<Extract<MerkleEncodingReason, { readonly kind: "InvalidDigest" }>>({ kind: c.required("kind", c.literalText("InvalidDigest")), subject: c.required("subject", c.defer(() => MerkleDigestSubject)), error: c.required("error", c.defer(() => hashErrors.HashError)) }),
   HeadShape: c.record<Extract<MerkleEncodingReason, { readonly kind: "HeadShape" }>>({ kind: c.required("kind", c.literalText("HeadShape")), head: c.required("head", c.defer(() => MerkleHead)) }),
-  HeadSize: c.record<Extract<MerkleEncodingReason, { readonly kind: "HeadSize" }>>({ kind: c.required("kind", c.literalText("HeadSize")), head: c.required("head", c.defer(() => MerkleHead)), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)) }),
+  HeadSize: c.record<Extract<MerkleEncodingReason, { readonly kind: "HeadSize" }>>({ kind: c.required("kind", c.literalText("HeadSize")), head: c.required("head", c.defer(() => MerkleHead)), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `merkle-encoding-reason-kind` (`shared/schemas/proofs-errors.cddl`). */
@@ -159,7 +159,7 @@ export const MerkleError: c.Codec<MerkleError> = c.family<MerkleError>("MerkleEr
   InvalidProof: c.record<Extract<MerkleError, { readonly kind: "InvalidProof" }>>({ kind: c.required("kind", c.literalText("InvalidProof")), reason: c.required("reason", c.defer(() => MerkleProofReason)) }),
   RootMismatch: c.record<Extract<MerkleError, { readonly kind: "RootMismatch" }>>({ kind: c.required("kind", c.literalText("RootMismatch")), expected: c.required("expected", c.defer(() => hashErrors.DigestHex)), computed: c.required("computed", c.defer(() => hashErrors.DigestHex)) }),
   Encoding: c.record<Extract<MerkleError, { readonly kind: "Encoding" }>>({ kind: c.required("kind", c.literalText("Encoding")), reason: c.required("reason", c.defer(() => MerkleEncodingReason)) }),
-  TooLarge: c.record<Extract<MerkleError, { readonly kind: "TooLarge" }>>({ kind: c.required("kind", c.literalText("TooLarge")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  TooLarge: c.record<Extract<MerkleError, { readonly kind: "TooLarge" }>>({ kind: c.required("kind", c.literalText("TooLarge")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /**
@@ -264,10 +264,10 @@ export type PoseidonElementSubject =
     };
 
 export const PoseidonElementSubject: c.Codec<PoseidonElementSubject> = c.family<PoseidonElementSubject>("PoseidonElementSubject", {
-  Sibling: c.record<Extract<PoseidonElementSubject, { readonly kind: "Sibling" }>>({ kind: c.required("kind", c.literalText("Sibling")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
+  Sibling: c.record<Extract<PoseidonElementSubject, { readonly kind: "Sibling" }>>({ kind: c.required("kind", c.literalText("Sibling")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
   Leaf: c.record<Extract<PoseidonElementSubject, { readonly kind: "Leaf" }>>({ kind: c.required("kind", c.literalText("Leaf")) }),
   Root: c.record<Extract<PoseidonElementSubject, { readonly kind: "Root" }>>({ kind: c.required("kind", c.literalText("Root")) }),
-  Entry: c.record<Extract<PoseidonElementSubject, { readonly kind: "Entry" }>>({ kind: c.required("kind", c.literalText("Entry")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
+  Entry: c.record<Extract<PoseidonElementSubject, { readonly kind: "Entry" }>>({ kind: c.required("kind", c.literalText("Entry")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `poseidon-element-subject-kind` (`shared/schemas/proofs-errors.cddl`). */
@@ -333,8 +333,8 @@ export type PoseidonError =
     };
 
 export const PoseidonError: c.Codec<PoseidonError> = c.family<PoseidonError>("PoseidonError", {
-  InputCount: c.record<Extract<PoseidonError, { readonly kind: "InputCount" }>>({ kind: c.required("kind", c.literalText("InputCount")), count: c.required("count", c.safeInteger(0n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  NonCanonical: c.record<Extract<PoseidonError, { readonly kind: "NonCanonical" }>>({ kind: c.required("kind", c.literalText("NonCanonical")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)) }),
+  InputCount: c.record<Extract<PoseidonError, { readonly kind: "InputCount" }>>({ kind: c.required("kind", c.literalText("InputCount")), count: c.required("count", c.safeInteger(0n, 9007199254740991n)), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  NonCanonical: c.record<Extract<PoseidonError, { readonly kind: "NonCanonical" }>>({ kind: c.required("kind", c.literalText("NonCanonical")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /**
@@ -400,15 +400,15 @@ export type PoseidonMerkleError =
       /** The verifier's depth, in 1 to PoseidonMaxDepth. */
       readonly expected: number;
       /** The proof's number of siblings. */
-      readonly actual: number;
+      readonly actual: bigint;
     };
 
 export const PoseidonMerkleError: c.Codec<PoseidonMerkleError> = c.family<PoseidonMerkleError>("PoseidonMerkleError", {
-  Position: c.record<Extract<PoseidonMerkleError, { readonly kind: "Position" }>>({ kind: c.required("kind", c.literalText("Position")), negative: c.required("negative", c.bool), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)) }),
-  Depth: c.record<Extract<PoseidonMerkleError, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), negative: c.required("negative", c.bool), depthBits: c.required("depthBits", c.safeInteger(0n, 9223372036854775807n)) }),
-  OccupiedPosition: c.record<Extract<PoseidonMerkleError, { readonly kind: "OccupiedPosition" }>>({ kind: c.required("kind", c.literalText("OccupiedPosition")), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  Position: c.record<Extract<PoseidonMerkleError, { readonly kind: "Position" }>>({ kind: c.required("kind", c.literalText("Position")), negative: c.required("negative", c.bool), positionBits: c.required("positionBits", c.safeInteger(0n, 9007199254740991n)), depth: c.required("depth", c.safeInteger(0n, 9007199254740991n)) }),
+  Depth: c.record<Extract<PoseidonMerkleError, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), negative: c.required("negative", c.bool), depthBits: c.required("depthBits", c.safeInteger(0n, 9007199254740991n)) }),
+  OccupiedPosition: c.record<Extract<PoseidonMerkleError, { readonly kind: "OccupiedPosition" }>>({ kind: c.required("kind", c.literalText("OccupiedPosition")), positionBits: c.required("positionBits", c.safeInteger(0n, 9007199254740991n)) }),
   Encoding: c.record<Extract<PoseidonMerkleError, { readonly kind: "Encoding" }>>({ kind: c.required("kind", c.literalText("Encoding")), reason: c.required("reason", c.defer(() => PoseidonEncodingReason)) }),
-  DepthMismatch: c.record<Extract<PoseidonMerkleError, { readonly kind: "DepthMismatch" }>>({ kind: c.required("kind", c.literalText("DepthMismatch")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  DepthMismatch: c.record<Extract<PoseidonMerkleError, { readonly kind: "DepthMismatch" }>>({ kind: c.required("kind", c.literalText("DepthMismatch")), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
 });
 
 /**
@@ -446,8 +446,8 @@ export type TrieDigestSubject =
 
 export const TrieDigestSubject: c.Codec<TrieDigestSubject> = c.family<TrieDigestSubject>("TrieDigestSubject", {
   Root: c.record<Extract<TrieDigestSubject, { readonly kind: "Root" }>>({ kind: c.required("kind", c.literalText("Root")) }),
-  Record: c.record<Extract<TrieDigestSubject, { readonly kind: "Record" }>>({ kind: c.required("kind", c.literalText("Record")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)), field: c.required("field", c.defer(() => TrieRecordField)) }),
-  ValueHash: c.record<Extract<TrieDigestSubject, { readonly kind: "ValueHash" }>>({ kind: c.required("kind", c.literalText("ValueHash")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
+  Record: c.record<Extract<TrieDigestSubject, { readonly kind: "Record" }>>({ kind: c.required("kind", c.literalText("Record")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)), field: c.required("field", c.defer(() => TrieRecordField)) }),
+  ValueHash: c.record<Extract<TrieDigestSubject, { readonly kind: "ValueHash" }>>({ kind: c.required("kind", c.literalText("ValueHash")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `trie-digest-subject-kind` (`shared/schemas/proofs-errors.cddl`). */
@@ -482,7 +482,7 @@ export type TrieEncodingReason =
       /** The segment's bit count, as the record gives it: exactly in every SDK (TypeScript a bigint), up to 2^63 - 1. */
       readonly bits: bigint;
       /** Its byte length. */
-      readonly bytes: number;
+      readonly bytes: bigint;
     }
   /** A segment whose padding bits are not zero. */
   | { readonly kind: "SegmentPadding" }
@@ -503,7 +503,7 @@ export type TrieEncodingReason =
 export const TrieEncodingReason: c.Codec<TrieEncodingReason> = c.family<TrieEncodingReason>("TrieEncodingReason", {
   Value: c.record<Extract<TrieEncodingReason, { readonly kind: "Value" }>>({ kind: c.required("kind", c.literalText("Value")), cause: c.required("cause", c.defer(() => codecErrors.DecodeRefusal)) }),
   InvalidDigest: c.record<Extract<TrieEncodingReason, { readonly kind: "InvalidDigest" }>>({ kind: c.required("kind", c.literalText("InvalidDigest")), subject: c.required("subject", c.defer(() => TrieDigestSubject)), error: c.required("error", c.defer(() => hashErrors.HashError)) }),
-  SegmentLength: c.record<Extract<TrieEncodingReason, { readonly kind: "SegmentLength" }>>({ kind: c.required("kind", c.literalText("SegmentLength")), bits: c.required("bits", c.uint), bytes: c.required("bytes", c.safeInteger(0n, 9223372036854775807n)) }),
+  SegmentLength: c.record<Extract<TrieEncodingReason, { readonly kind: "SegmentLength" }>>({ kind: c.required("kind", c.literalText("SegmentLength")), bits: c.required("bits", c.uint), bytes: c.required("bytes", c.intRange(0n, 9223372036854775807n)) }),
   SegmentPadding: c.record<Extract<TrieEncodingReason, { readonly kind: "SegmentPadding" }>>({ kind: c.required("kind", c.literalText("SegmentPadding")) }),
   BranchChildren: c.record<Extract<TrieEncodingReason, { readonly kind: "BranchChildren" }>>({ kind: c.required("kind", c.literalText("BranchChildren")) }),
   UnfinishedBranches: c.record<Extract<TrieEncodingReason, { readonly kind: "UnfinishedBranches" }>>({ kind: c.required("kind", c.literalText("UnfinishedBranches")) }),
@@ -586,7 +586,7 @@ export const TrieError: c.Codec<TrieError> = c.family<TrieError>("TrieError", {
   RootMismatch: c.record<Extract<TrieError, { readonly kind: "RootMismatch" }>>({ kind: c.required("kind", c.literalText("RootMismatch")), expected: c.required("expected", c.defer(() => hashErrors.DigestHex)), computed: c.required("computed", c.defer(() => hashErrors.DigestHex)) }),
   Encoding: c.record<Extract<TrieError, { readonly kind: "Encoding" }>>({ kind: c.required("kind", c.literalText("Encoding")), reason: c.required("reason", c.defer(() => TrieEncodingReason)) }),
   NotCovered: c.record<Extract<TrieError, { readonly kind: "NotCovered" }>>({ kind: c.required("kind", c.literalText("NotCovered")), query: c.required("query", c.defer(() => TrieQuery)) }),
-  TooLarge: c.record<Extract<TrieError, { readonly kind: "TooLarge" }>>({ kind: c.required("kind", c.literalText("TooLarge")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  TooLarge: c.record<Extract<TrieError, { readonly kind: "TooLarge" }>>({ kind: c.required("kind", c.literalText("TooLarge")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /**
@@ -618,8 +618,8 @@ export type TrieKeyMode =
     };
 
 export const TrieKeyMode: c.Codec<TrieKeyMode> = c.family<TrieKeyMode>("TrieKeyMode", {
-  Fixed: c.record<Extract<TrieKeyMode, { readonly kind: "Fixed" }>>({ kind: c.required("kind", c.literalText("Fixed")), bytes: c.required("bytes", c.safeInteger(0n, 9223372036854775807n)) }),
-  Variable: c.record<Extract<TrieKeyMode, { readonly kind: "Variable" }>>({ kind: c.required("kind", c.literalText("Variable")), maxBytes: c.required("maxBytes", c.safeInteger(0n, 9223372036854775807n)) }),
+  Fixed: c.record<Extract<TrieKeyMode, { readonly kind: "Fixed" }>>({ kind: c.required("kind", c.literalText("Fixed")), bytes: c.required("bytes", c.safeInteger(0n, 9007199254740991n)) }),
+  Variable: c.record<Extract<TrieKeyMode, { readonly kind: "Variable" }>>({ kind: c.required("kind", c.literalText("Variable")), maxBytes: c.required("maxBytes", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `trie-key-mode-kind` (`shared/schemas/proofs-errors.cddl`). */
@@ -639,7 +639,7 @@ export type TrieKeyReason =
       /** The mode's key length. */
       readonly bytes: number;
       /** The key's length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A key longer than a `variable(maxBytes)` mode allows. */
   | {
@@ -647,7 +647,7 @@ export type TrieKeyReason =
       /** The mode's longest key. */
       readonly maxBytes: number;
       /** The key's length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A `fixed` key length outside 1 to `maximum`. */
   | {
@@ -673,10 +673,10 @@ export type TrieKeyReason =
   | { readonly kind: "KeyOrder" };
 
 export const TrieKeyReason: c.Codec<TrieKeyReason> = c.family<TrieKeyReason>("TrieKeyReason", {
-  FixedLength: c.record<Extract<TrieKeyReason, { readonly kind: "FixedLength" }>>({ kind: c.required("kind", c.literalText("FixedLength")), bytes: c.required("bytes", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  VariableLength: c.record<Extract<TrieKeyReason, { readonly kind: "VariableLength" }>>({ kind: c.required("kind", c.literalText("VariableLength")), maxBytes: c.required("maxBytes", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  FixedWidth: c.record<Extract<TrieKeyReason, { readonly kind: "FixedWidth" }>>({ kind: c.required("kind", c.literalText("FixedWidth")), maximum: c.required("maximum", c.safeInteger(0n, 9223372036854775807n)) }),
-  VariableWidth: c.record<Extract<TrieKeyReason, { readonly kind: "VariableWidth" }>>({ kind: c.required("kind", c.literalText("VariableWidth")), maximum: c.required("maximum", c.safeInteger(0n, 9223372036854775807n)) }),
+  FixedLength: c.record<Extract<TrieKeyReason, { readonly kind: "FixedLength" }>>({ kind: c.required("kind", c.literalText("FixedLength")), bytes: c.required("bytes", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  VariableLength: c.record<Extract<TrieKeyReason, { readonly kind: "VariableLength" }>>({ kind: c.required("kind", c.literalText("VariableLength")), maxBytes: c.required("maxBytes", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  FixedWidth: c.record<Extract<TrieKeyReason, { readonly kind: "FixedWidth" }>>({ kind: c.required("kind", c.literalText("FixedWidth")), maximum: c.required("maximum", c.safeInteger(0n, 9007199254740991n)) }),
+  VariableWidth: c.record<Extract<TrieKeyReason, { readonly kind: "VariableWidth" }>>({ kind: c.required("kind", c.literalText("VariableWidth")), maximum: c.required("maximum", c.safeInteger(0n, 9007199254740991n)) }),
   StoreMode: c.record<Extract<TrieKeyReason, { readonly kind: "StoreMode" }>>({ kind: c.required("kind", c.literalText("StoreMode")), store: c.required("store", c.defer(() => TrieKeyMode)), trie: c.required("trie", c.defer(() => TrieKeyMode)) }),
   KeyOrder: c.record<Extract<TrieKeyReason, { readonly kind: "KeyOrder" }>>({ kind: c.required("kind", c.literalText("KeyOrder")) }),
 });
@@ -790,7 +790,7 @@ export type TrustedRoot =
 
 export const TrustedRoot: c.Codec<TrustedRoot> = c.family<TrustedRoot>("TrustedRoot", {
   Digest: c.record<Extract<TrustedRoot, { readonly kind: "Digest" }>>({ kind: c.required("kind", c.literalText("Digest")), hex: c.required("hex", c.defer(() => hashErrors.DigestHex)) }),
-  Width: c.record<Extract<TrustedRoot, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), bytes: c.required("bytes", c.safeInteger(0n, 9223372036854775807n)) }),
+  Width: c.record<Extract<TrustedRoot, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), bytes: c.required("bytes", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `trusted-root-kind` (`shared/schemas/proofs-errors.cddl`). */
@@ -841,7 +841,7 @@ export type VersionRefusal =
       /** The key's width. */
       readonly expected: number;
       /** The key's length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A version outside 0 to `maximum`, by its sign and bit length (conformance.md section 8). */
   | {
@@ -868,10 +868,10 @@ export type VersionRefusal =
   | { readonly kind: "CallerKey" };
 
 export const VersionRefusal: c.Codec<VersionRefusal> = c.family<VersionRefusal>("VersionRefusal", {
-  Width: c.record<Extract<VersionRefusal, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), format: c.required("format", c.defer(() => VersionKeyFormat)), maximum: c.required("maximum", c.safeInteger(0n, 9223372036854775807n)) }),
-  EncodedWidth: c.record<Extract<VersionRefusal, { readonly kind: "EncodedWidth" }>>({ kind: c.required("kind", c.literalText("EncodedWidth")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  ValueRange: c.record<Extract<VersionRefusal, { readonly kind: "ValueRange" }>>({ kind: c.required("kind", c.literalText("ValueRange")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), maximum: c.required("maximum", c.uint) }),
-  EncodedRange: c.record<Extract<VersionRefusal, { readonly kind: "EncodedRange" }>>({ kind: c.required("kind", c.literalText("EncodedRange")), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), maximum: c.required("maximum", c.uint) }),
+  Width: c.record<Extract<VersionRefusal, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), format: c.required("format", c.defer(() => VersionKeyFormat)), maximum: c.required("maximum", c.safeInteger(0n, 9007199254740991n)) }),
+  EncodedWidth: c.record<Extract<VersionRefusal, { readonly kind: "EncodedWidth" }>>({ kind: c.required("kind", c.literalText("EncodedWidth")), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  ValueRange: c.record<Extract<VersionRefusal, { readonly kind: "ValueRange" }>>({ kind: c.required("kind", c.literalText("ValueRange")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9007199254740991n)), maximum: c.required("maximum", c.uint) }),
+  EncodedRange: c.record<Extract<VersionRefusal, { readonly kind: "EncodedRange" }>>({ kind: c.required("kind", c.literalText("EncodedRange")), bits: c.required("bits", c.safeInteger(0n, 9007199254740991n)), maximum: c.required("maximum", c.uint) }),
   CallerKey: c.record<Extract<VersionRefusal, { readonly kind: "CallerKey" }>>({ kind: c.required("kind", c.literalText("CallerKey")) }),
 });
 
@@ -1004,8 +1004,8 @@ export const VersionedTrieError: c.Codec<VersionedTrieError> = c.family<Versione
   RootMismatch: c.record<Extract<VersionedTrieError, { readonly kind: "RootMismatch" }>>({ kind: c.required("kind", c.literalText("RootMismatch")), component: c.required("component", c.defer(() => VtRootComponent)), expected: c.optional("expected", c.defer(() => TrustedRoot)), computed: c.optional("computed", c.defer(() => hashErrors.DigestHex)) }),
   NotCovered: c.record<Extract<VersionedTrieError, { readonly kind: "NotCovered" }>>({ kind: c.required("kind", c.literalText("NotCovered")), query: c.required("query", c.defer(() => VtProofQuery)) }),
   Malformed: c.record<Extract<VersionedTrieError, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), reason: c.required("reason", c.defer(() => VtMalformedReason)) }),
-  TooLarge: c.record<Extract<VersionedTrieError, { readonly kind: "TooLarge" }>>({ kind: c.required("kind", c.literalText("TooLarge")), subject: c.required("subject", c.defer(() => VtLimitSubject)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  TooDeep: c.record<Extract<VersionedTrieError, { readonly kind: "TooDeep" }>>({ kind: c.required("kind", c.literalText("TooDeep")), subject: c.required("subject", c.defer(() => VtLimitSubject)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  TooLarge: c.record<Extract<VersionedTrieError, { readonly kind: "TooLarge" }>>({ kind: c.required("kind", c.literalText("TooLarge")), subject: c.required("subject", c.defer(() => VtLimitSubject)), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  TooDeep: c.record<Extract<VersionedTrieError, { readonly kind: "TooDeep" }>>({ kind: c.required("kind", c.literalText("TooDeep")), subject: c.required("subject", c.defer(() => VtLimitSubject)), depth: c.required("depth", c.safeInteger(0n, 9007199254740991n)), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
   Store: c.record<Extract<VersionedTrieError, { readonly kind: "Store" }>>({ kind: c.required("kind", c.literalText("Store")), error: c.required("error", c.defer(() => storeErrors.StoreError)) }),
   Trie: c.record<Extract<VersionedTrieError, { readonly kind: "Trie" }>>({ kind: c.required("kind", c.literalText("Trie")), error: c.required("error", c.defer(() => TrieError)) }),
 });
@@ -1364,7 +1364,7 @@ export const VtSnapshotRefusal: c.Codec<VtSnapshotRefusal> = c.family<VtSnapshot
   StateAfterHistory: c.record<Extract<VtSnapshotRefusal, { readonly kind: "StateAfterHistory" }>>({ kind: c.required("kind", c.literalText("StateAfterHistory")) }),
   WrongHeadStateRoot: c.record<Extract<VtSnapshotRefusal, { readonly kind: "WrongHeadStateRoot" }>>({ kind: c.required("kind", c.literalText("WrongHeadStateRoot")) }),
   IncompleteHistory: c.record<Extract<VtSnapshotRefusal, { readonly kind: "IncompleteHistory" }>>({ kind: c.required("kind", c.literalText("IncompleteHistory")) }),
-  ChunkSize: c.record<Extract<VtSnapshotRefusal, { readonly kind: "ChunkSize" }>>({ kind: c.required("kind", c.literalText("ChunkSize")), part: c.required("part", c.defer(() => VtSnapshotPart)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), maximum: c.required("maximum", c.safeInteger(0n, 9223372036854775807n)) }),
+  ChunkSize: c.record<Extract<VtSnapshotRefusal, { readonly kind: "ChunkSize" }>>({ kind: c.required("kind", c.literalText("ChunkSize")), part: c.required("part", c.defer(() => VtSnapshotPart)), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), maximum: c.required("maximum", c.safeInteger(0n, 9007199254740991n)) }),
   NullValue: c.record<Extract<VtSnapshotRefusal, { readonly kind: "NullValue" }>>({ kind: c.required("kind", c.literalText("NullValue")), key: c.required("key", c.preview) }),
   KeysOutOfOrder: c.record<Extract<VtSnapshotRefusal, { readonly kind: "KeysOutOfOrder" }>>({ kind: c.required("kind", c.literalText("KeysOutOfOrder")), previous: c.required("previous", c.preview), next: c.required("next", c.preview) }),
   VersionsOutOfOrder: c.record<Extract<VtSnapshotRefusal, { readonly kind: "VersionsOutOfOrder" }>>({ kind: c.required("kind", c.literalText("VersionsOutOfOrder")), previous: c.required("previous", c.defer(() => VersionKeyHex)), next: c.required("next", c.defer(() => VersionKeyHex)) }),

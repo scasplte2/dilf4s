@@ -77,6 +77,14 @@ impl c::Model for MerkleProofKind {
 impl MerkleProofKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Inclusion, Self::Consistency];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Inclusion => 0,
+            Self::Consistency => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for MerkleProofKind {

@@ -6,7 +6,7 @@ A backend setting outside the range it works in: the value given and the least o
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 StoreConfigReasonKind: TypeAlias = Literal["ScanChunkSize", "BlockCacheBytes"]
 
@@ -42,3 +42,6 @@ class BlockCacheBytes:
 
 
 StoreConfigReason: TypeAlias = ScanChunkSize | BlockCacheBytes
+
+CLASSES: Final = (ScanChunkSize, BlockCacheBytes)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

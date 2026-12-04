@@ -194,6 +194,18 @@ impl c::Model for BloomErrorKind {
 impl BloomErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::InvalidBits, Self::InvalidHashes, Self::Mismatch, Self::ByteLength, Self::InvalidFields, Self::InvalidShape];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::InvalidBits => 0,
+            Self::InvalidHashes => 1,
+            Self::Mismatch => 2,
+            Self::ByteLength => 3,
+            Self::InvalidFields => 4,
+            Self::InvalidShape => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for BloomErrorKind {

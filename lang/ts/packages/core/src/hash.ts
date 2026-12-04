@@ -239,7 +239,7 @@ export function digestFromBytes(algorithm: HashAlgorithm, bytes: Uint8Array): Re
   const own = ownCopy(bytes, expected);
   if (own === undefined) return err(argumentType("bytes", 1));
   const actual = typeof own === "number" ? own : own.length;
-  return typeof own !== "number" && actual === expected ? ok(own) : err({ kind: "InvalidLength", algorithm, expected, actual });
+  return typeof own !== "number" && actual === expected ? ok(own) : err({ kind: "InvalidLength", algorithm, expected, actual: BigInt(actual) });
 }
 
 /**
@@ -258,11 +258,11 @@ export function digestFromHex(algorithm: HashAlgorithm, text: string): Result<Ui
   const expected = outputSizeOf(algorithm);
   if (digits > 2 * expected) {
     const bad = firstNonDigit(text, from, from + 2 * expected + 1);
-    return err(bad >= 0 ? { kind: "InvalidHex", offset: bad } : { kind: "InvalidLength", algorithm, expected, actual: Math.ceil(digits / 2) });
+    return err(bad >= 0 ? { kind: "InvalidHex", offset: bad } : { kind: "InvalidLength", algorithm, expected, actual: BigInt(Math.ceil(digits / 2)) });
   }
   const bytes = fromHex(text.slice(from));
   if (!bytes.ok) return bytes.error.kind === "InvalidHex" ? err({ kind: "InvalidHex", offset: bytes.error.offset + from }) : bytes;
-  return bytes.value.length === expected ? ok(bytes.value) : err({ kind: "InvalidLength", algorithm, expected, actual: bytes.value.length });
+  return bytes.value.length === expected ? ok(bytes.value) : err({ kind: "InvalidLength", algorithm, expected, actual: BigInt(bytes.value.length) });
 }
 
 /** The most bytes {@link expandMessageXmd} expands to with `algorithm`: `min(255 * output size, 65535)`. */

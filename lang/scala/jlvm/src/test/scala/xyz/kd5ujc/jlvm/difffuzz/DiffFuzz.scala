@@ -561,14 +561,7 @@ object DiffFuzz extends IOApp {
                     case (lang, rec) =>
                       val ok = rec.toOption.zip(expected.get(c.name)).exists {
                         case (x, (out, g, w)) =>
-                          val warnings = x.warnings.map {
-                            case (head, length) =>
-                              vectorModel.JlvmWarning(
-                                "AmbiguousPath",
-                                vectorModel.JlvmWarningPreview(head, BigInt(length), head.getBytes(UTF_8).length.toLong < length)
-                              )
-                          }
-                          Record.outcomeJson(x.outcome) == out && BigInt(x.gasUsed) == g && warnings == w
+                          Record.outcomeJson(x.outcome) == out && BigInt(x.gasUsed) == g && x.warnings == w.map(Record.warning)
                       }
                       Option.unless(ok)(Diff(lang, Field.Outcome))
                   }.toSet

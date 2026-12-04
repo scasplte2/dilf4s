@@ -6,7 +6,7 @@ Why a BN254 input is malformed, in decoding order: each encoding's width, then e
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 ZkEncoding: TypeAlias = Literal["g1Point", "g2Point", "scalar"]
 
@@ -95,3 +95,6 @@ class BackendFailure:
 
 
 ZkMalformedReason: TypeAlias = Width | PairingInputWidth | NonCanonical | Backend | BackendFailure
+
+CLASSES: Final = (Width, PairingInputWidth, NonCanonical, Backend, BackendFailure)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

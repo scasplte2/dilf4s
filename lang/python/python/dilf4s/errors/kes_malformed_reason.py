@@ -6,7 +6,7 @@ Why a KES parameter or input is malformed. A height or depth is the caller's int
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 KesSubject: TypeAlias = Literal["seed", "signingKey", "verifyingKey", "signature"]
 
@@ -93,3 +93,6 @@ class HashOutput:
 
 
 KesMalformedReason: TypeAlias = Width | Depth | Height | Heights | HashOutput
+
+CLASSES: Final = (Width, Depth, Height, Heights, HashOutput)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

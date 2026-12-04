@@ -31,9 +31,9 @@ type KesTree = models.cryptoErrors.KesTree;
 
 const malformed = (reason: KesMalformedReason): KesError => ({ kind: "Malformed", reason });
 const inconsistent = (reason: KesInconsistency): KesError => ({ kind: "InconsistentKey", reason });
-const sizeError = (subject: KesSubject, expected: number, actual: number): KesError => malformed({ kind: "Width", subject, expected, actual });
+const sizeError = (subject: KesSubject, expected: number, actual: number): KesError => malformed({ kind: "Width", subject, expected: BigInt(expected), actual: BigInt(actual) });
 /** A period outside `[first, total)`: `first` is 0, or a key's own period when it is evolved forward. */
-const outOfRange = (period: number, first: number, total: number): KesError => ({ kind: "PeriodOutOfRange", period, first, total });
+const outOfRange = (period: number, first: number, total: number): KesError => ({ kind: "PeriodOutOfRange", period: BigInt(period), first, total });
 const inRange = (period: number, total: number): boolean => period >= 0 && period < total;
 const erasedLeaf = (tree: KesTree): KesError => inconsistent({ kind: "ErasedLeaf", tree });
 
@@ -369,7 +369,7 @@ export class KesSum {
     if (!h.ok) return h;
     const notInteger = integerError(height, 1);
     if (notInteger !== undefined) return err(notInteger);
-    return height >= 0 && height <= MAX_HEIGHT ? ok(new KesSum(INTERNAL, hash, height)) : err(malformed({ kind: "Height", actual: height, max: MAX_HEIGHT }));
+    return height >= 0 && height <= MAX_HEIGHT ? ok(new KesSum(INTERNAL, hash, height)) : err(malformed({ kind: "Height", actual: BigInt(height), max: MAX_HEIGHT }));
   }
 
   /** The period-0 key of a 32-byte seed; what is not a `Uint8Array` is a `TypeMismatch`. */
@@ -555,7 +555,7 @@ export class KesProduct {
     const notInteger = integerError(superHeight, 1) ?? integerError(subHeight, 2);
     if (notInteger !== undefined) return err(notInteger);
     const valid = superHeight >= 0 && subHeight >= 0 && superHeight + subHeight <= MAX_HEIGHT;
-    return valid ? ok(new KesProduct(INTERNAL, hash, superHeight, subHeight)) : err(malformed({ kind: "Heights", superHeight, subHeight, max: MAX_HEIGHT }));
+    return valid ? ok(new KesProduct(INTERNAL, hash, superHeight, subHeight)) : err(malformed({ kind: "Heights", superHeight: BigInt(superHeight), subHeight: BigInt(subHeight), max: MAX_HEIGHT }));
   }
 
   /** The period-0 key of a 32-byte seed; what is not a `Uint8Array` is a `TypeMismatch`. */
@@ -779,7 +779,7 @@ export class CardanoSumKes {
   static of(depth: number): Result<CardanoSumKes, KesRefusal> {
     const notInteger = integerError(depth, 0);
     if (notInteger !== undefined) return err(notInteger);
-    return depth >= 0 && depth <= CARDANO_MAX_DEPTH ? ok(new CardanoSumKes(INTERNAL, depth)) : err(malformed({ kind: "Depth", actual: depth, max: CARDANO_MAX_DEPTH }));
+    return depth >= 0 && depth <= CARDANO_MAX_DEPTH ? ok(new CardanoSumKes(INTERNAL, depth)) : err(malformed({ kind: "Depth", actual: BigInt(depth), max: CARDANO_MAX_DEPTH }));
   }
 
   /** `Sum6KES`: 64 periods, 448-byte signatures, 608-byte keys. */

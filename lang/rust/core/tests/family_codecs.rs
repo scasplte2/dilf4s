@@ -331,11 +331,11 @@ fn a_wide_bound_is_wider_than_any_exact_one() {
                 negative: false,
                 bits: 8,
                 lower: Some(IntegerBound::Exact { value: BigInt::from(129u8) }),
-                upper: Some(IntegerBound::Exact { value: BigInt::from(i64::MAX) }),
+                upper: Some(IntegerBound::Exact { value: BigInt::from(P - 1) }),
             },
             &["bits"]
         )),
-        "an end of 128 bits is held exactly"
+        "an end of 128 bits is held exactly, and a bit length is a size at most 2^53 - 1"
     );
     assert!(
         matches!(IntegerBound::Wide { negative: true, bits: 128 }.to_value(), Err(CanonicalError::TypeMismatch { .. })),
@@ -411,4 +411,225 @@ fn a_sized_pattern_checks_its_size_before_its_pattern() {
     assert_eq!(codec.encode(&String::from("abcd")).unwrap(), Value::text("abcd"));
     assert_eq!(codec.encode(&String::from("zzzzzz")).unwrap_err().kind(), CanonicalErrorKind::TypeMismatch);
     assert_eq!(codec.encode(&String::from("abc")).unwrap_err().kind(), CanonicalErrorKind::TypeMismatch);
+}
+
+/// `x` reads back from its canonical value, its CBOR and its JSON, exactly.
+fn holds<T: Model + PartialEq + core::fmt::Debug>(x: &T) -> &'static str {
+    let v = x.to_value().unwrap();
+    assert_eq!(&T::from_value(&v).unwrap(), x, "{x:?} decodes back");
+    assert_eq!(&T::from_cbor(&x.to_cbor().unwrap()).unwrap(), x, "{x:?} through CBOR");
+    assert_eq!(&T::from_json(&json::render_within(&v, 1 << 16).unwrap()).unwrap(), x, "{x:?} through JSON");
+    core::any::type_name::<T>()
+}
+
+/// 2^53, one past `Number.MAX_SAFE_INTEGER`: a TypeScript number holds it, but as it holds 2^53 + 1.
+const P: u64 = 1 << 53;
+
+#[test]
+fn the_integer_rule_a_64_bit_field_holds_2_to_the_53_in_each_family_that_has_one() {
+    use dilf4s_core::error::{BuildError, EncodeError, RenderError, SchemaReason};
+    use dilf4s_core::generated::{bloom_errors as b, crypto_errors as c, jlvm_errors as j, proofs_errors as p};
+    use dilf4s_core::generated::{hash_errors as h, store_errors as s};
+    let signed = i64::try_from(P).unwrap();
+    let families = [
+        holds(&BuildError::TooManyCopies { copies: P, limit: P }),
+        holds(&CanonicalError::UnexpectedEnd { offset: P }),
+        holds(&DecodeReason::ByteLength { actual: P, lower: P, upper: Some(i64::MAX.unsigned_abs()) }),
+        holds(&EncodeError::TooLarge { limit: P }),
+        holds(&RenderError::TooLarge { limit: P }),
+        holds(&SchemaReason::ArrayLength { actual: P, lower: P, upper: Some(i64::MAX.unsigned_abs()) }),
+        holds(&h::HashError::InvalidLength { algorithm: h::HashAlgorithm::Sha256, expected: 32, actual: P }),
+        holds(&b::BloomError::ByteLength { expected: 16, actual: P }),
+        holds(&c::CryptoEncodingReason::Width { expected: P, actual: P + 1 }),
+        holds(&c::CryptoKeyReason::Eip2333SeedLength { actual: P }),
+        holds(&c::DerivationReason::SeedLength { actual: P }),
+        holds(&c::EcrecoverError::DigestLength { actual: P }),
+        holds(&c::EcrecoverKeyFault::Length { actual: P }),
+        holds(&c::Groth16MalformedReason::Width {
+            subject: c::Groth16Subject::Proof,
+            index: None,
+            expected: P,
+            actual: P,
+        }),
+        holds(&c::GroupDecodeReason::Width { expected: 33, actual: P }),
+        holds(&c::KesError::PeriodOutOfRange { period: signed, first: 0, total: 64 }),
+        holds(&c::KesMalformedReason::Width { subject: c::KesSubject::Signature, expected: P, actual: P }),
+        holds(&c::KeyError::InvalidEntropy { actual: Some(P) }),
+        holds(&c::SigmaError::ProofLength { expected: 56, actual: P }),
+        holds(&c::SigmaPropositionReason::Threshold { k: signed, children: 2 }),
+        holds(&c::SigmaProverError::InvalidChallengeLength { expected: 24, actual: P }),
+        holds(&c::VrfError::Malformed { subject: c::VrfSubject::Proof, expected: 80, actual: P }),
+        holds(&c::ZkMalformedReason::PairingInputWidth { actual: P }),
+        holds(&c::ZkPointReason::Backend { operation: c::ZkOperation::Pairing, status: -1, input_width: P }),
+        holds(&p::MerkleError::IndexOutOfRange { index: i128::from(P), size: i128::from(P) }),
+        holds(&p::PoseidonMerkleError::DepthMismatch { expected: 4, actual: P }),
+        holds(&p::TrieEncodingReason::SegmentLength { bits: P, bytes: P }),
+        holds(&p::TrieKeyReason::FixedLength { bytes: 2, actual: P }),
+        holds(&p::VersionRefusal::EncodedWidth { expected: 8, actual: P }),
+        holds(&s::StoreConfigReason::BlockCacheBytes { actual: signed, minimum: signed }),
+        holds(&s::StoreCorruptionReason::MissingPerfectNode { level: 1, index: P }),
+        holds(&s::StoreEncodingReason::FixedWidth { expected: P, actual: P }),
+        holds(&s::StoreError::NotFound { key_bytes: P, prefix: Preview::of("00") }),
+        holds(&j::JlvmCryptoReason::ByteWidth { role: j::JlvmRole::Argument, expected: 32, actual: P }),
+    ];
+    assert_eq!(families.len(), 34, "the families with a 64-bit field");
+}
+
+#[test]
+fn the_integer_rule_a_64_bit_field_refuses_2_to_the_63_and_a_bounded_size_2_to_the_53() {
+    use dilf4s_core::error::SchemaReason;
+    use dilf4s_core::generated::hash_errors::{HashAlgorithm, HashError};
+    let exact = |n: u64| Some(IntegerBound::Exact { value: BigInt::from(n) });
+    holds(&CanonicalError::UnexpectedEnd { offset: i64::MAX.unsigned_abs() });
+    assert_eq!(
+        CanonicalError::from_value(&value(r#"{"kind":"UnexpectedEnd","offset":9223372036854775808}"#)).unwrap_err(),
+        failure(
+            DecodeReason::IntegerRange {
+                negative: false,
+                bits: 64,
+                lower: exact(0),
+                upper: exact(i64::MAX.unsigned_abs())
+            },
+            &["offset"]
+        ),
+        "2^63 is past a 64-bit field"
+    );
+    assert_eq!(
+        CanonicalError::UnexpectedEnd { offset: 1 << 63 }.to_value().unwrap_err(),
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange {
+                negative: false,
+                bits: 64,
+                lower: exact(0),
+                upper: exact(i64::MAX.unsigned_abs())
+            }
+        },
+        "and refused when encoded, never wrapped"
+    );
+    holds(&HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: P - 1, actual: 1 });
+    assert_eq!(
+        HashError::from_value(&value(
+            r#"{"kind":"InvalidLength","algorithm":"SHA-256","expected":9007199254740992,"actual":1}"#
+        ))
+        .unwrap_err(),
+        failure(
+            DecodeReason::IntegerRange { negative: false, bits: 54, lower: exact(0), upper: exact(P - 1) },
+            &["expected"]
+        ),
+        "a size bounded by the rule holds 2^53 - 1 and refuses 2^53"
+    );
+    assert_eq!(
+        HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: P, actual: 1 }.to_value().unwrap_err(),
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange { negative: false, bits: 54, lower: exact(0), upper: exact(P - 1) }
+        },
+        "and refuses it when encoded, typed"
+    );
+    // an array decoded is held in memory, so its length is bounded; one encoded may hold no memory, so is 64-bit
+    assert_eq!(
+        DecodeReason::from_value(&value(r#"{"kind":"ArrayLength","actual":9007199254740992,"lower":0}"#)).unwrap_err(),
+        failure(
+            DecodeReason::IntegerRange { negative: false, bits: 54, lower: exact(0), upper: exact(P - 1) },
+            &["actual"]
+        ),
+        "a decoded array's length refuses 2^53"
+    );
+    assert_eq!(
+        DecodeReason::ArrayLength { actual: P, lower: 0, upper: None }.to_value().unwrap_err(),
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange { negative: false, bits: 54, lower: exact(0), upper: exact(P - 1) }
+        },
+        "and refuses it when encoded"
+    );
+}
+
+/// A zero-sized element whose codec refuses every value: an array's refusal that comes before its elements are
+/// encoded is told apart from theirs.
+struct Unencodable;
+
+impl Unencodable {
+    const REFUSAL: CanonicalError = CanonicalError::DepthExceeded { limit: 0 };
+}
+
+impl Codec for Unencodable {
+    type Target = ();
+    fn encode(&self, (): &()) -> Result<Value, CanonicalError> {
+        Err(Self::REFUSAL)
+    }
+    fn decode(&self, _: &Value) -> Result<(), DecodeFailure> {
+        Ok(())
+    }
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to_the_63_is_the_codecs_misuse() {
+    use dilf4s_core::codec::{LiteralText, MAX_VALUES, SizedBytes, SizedText, VecOf};
+    use dilf4s_core::error::{HostType, SchemaReason};
+    let bounded = VecOf { element: LiteralText("x"), min: 0, max: Some(1) };
+    // a zero-sized element takes no memory, so an array of 2^53 of them is built in O(1)
+    let refused = bounded.encode(&vec![(); 1 << 53]).unwrap_err();
+    assert_eq!(
+        refused,
+        CanonicalError::TypeMismatch { reason: SchemaReason::ArrayLength { actual: P, lower: 0, upper: Some(1) } },
+        "its length, 2^53"
+    );
+    holds(&refused);
+    let past = vec![(); usize::MAX];
+    let int64 = CanonicalError::TypeMismatch { reason: SchemaReason::ValueType { expected: HostType::Int64 } };
+    let unbounded = VecOf { element: Unencodable, min: 0, max: None };
+    // a length past 2^63 - 1 is no 64-bit size: refused before it is reported or an element is encoded
+    assert_eq!(bounded.encode(&past).unwrap_err(), int64, "bounded");
+    assert_eq!(unbounded.encode(&past).unwrap_err(), int64, "unbounded");
+    // within 2^63 - 1 but more values than any array of them holds, whatever memory there is: refused before any
+    // element is encoded (the element's own refusal would otherwise come first)
+    let array = CanonicalError::TypeMismatch { reason: SchemaReason::ValueType { expected: HostType::Array } };
+    assert_eq!(MAX_VALUES, isize::MAX.unsigned_abs() / size_of::<Value>(), "the layout's limit");
+    assert_eq!(unbounded.encode(&vec![(); MAX_VALUES + 1]).unwrap_err(), array, "one past the layout's limit");
+    assert_eq!(unbounded.encode(&vec![(); usize::try_from(i64::MAX).unwrap()]).unwrap_err(), array, "2^63 - 1");
+    assert_eq!(unbounded.encode(&vec![(); 2]).unwrap_err(), Unencodable::REFUSAL, "a length it holds encodes each");
+    // within the layout's limit, the values grow as they are built: the first element's refusal comes before any
+    // allocation the whole array would need
+    assert_eq!(unbounded.encode(&vec![(); MAX_VALUES]).unwrap_err(), Unencodable::REFUSAL, "the layout's limit");
+    let max = usize::try_from(i64::MAX).unwrap();
+    let encoding =
+        CanonicalError::TypeMismatch { reason: SchemaReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds } };
+    let decoding = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds }, &[]);
+    assert_eq!(SizedBytes { lo: max + 1, hi: None }.encode(&Vec::new()).unwrap_err(), encoding);
+    assert_eq!(SizedBytes { lo: 0, hi: Some(max + 1) }.decode(&Value::Null).unwrap_err(), decoding, "before the value");
+    assert_eq!(SizedText { lo: max + 1, hi: None }.encode(&String::new()).unwrap_err(), encoding);
+    assert_eq!(SizedText { lo: 0, hi: Some(max + 1) }.decode(&Value::Null).unwrap_err(), decoding, "before the value");
+    assert_eq!(VecOf { element: LiteralText("x"), min: max + 1, max: None }.encode(&Vec::new()).unwrap_err(), encoding);
+    assert_eq!(
+        VecOf { element: LiteralText("x"), min: 0, max: Some(max + 1) }.decode(&Value::Null).unwrap_err(),
+        decoding,
+        "before the value"
+    );
+    assert_eq!(
+        SizedBytes { lo: max, hi: None }.decode(&Value::bytes([].as_slice())).unwrap_err(),
+        failure(DecodeReason::ByteLength { actual: 0, lower: i64::MAX.unsigned_abs(), upper: None }, &[]),
+        "2^63 - 1 is a bound, reported exactly"
+    );
+}
+
+#[test]
+fn an_array_past_its_reservation_grows_to_its_length_and_refuses_a_late_element_as_alone() {
+    use dilf4s_core::codec::{U64In, UINT, VecOf};
+    use dilf4s_core::error::SchemaReason;
+    // past the 1024 values reserved up front, the values grow as the elements are built, up to the array's length
+    let values: Vec<u64> = (0..5000).collect();
+    let every = VecOf { element: UINT, min: 0, max: None };
+    let encoded = every.encode(&values).unwrap();
+    assert_eq!(every.decode(&encoded).unwrap(), values, "every element, in order, through several growths");
+    let mut late = vec![0_u64; 3000];
+    late[2999] = 11;
+    let small = VecOf { element: U64In { lo: 0, hi: 10 }, min: 0, max: None };
+    let exact = |n: u64| Some(IntegerBound::Exact { value: BigInt::from(n) });
+    assert_eq!(
+        small.encode(&late).unwrap_err(),
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange { negative: false, bits: 4, lower: exact(0), upper: exact(10) }
+        },
+        "the last element's own refusal, past two growths"
+    );
 }

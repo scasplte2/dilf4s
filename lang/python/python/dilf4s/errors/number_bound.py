@@ -6,7 +6,7 @@ A JSON number bound (canonical-encoding.md section 3) that a number exceeds.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 NumberBoundKind: TypeAlias = Literal["Digits", "Scale", "Exponents"]
 
@@ -58,3 +58,6 @@ class Exponents:
 
 
 NumberBound: TypeAlias = Digits | Scale | Exponents
+
+CLASSES: Final = (Digits, Scale, Exponents)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

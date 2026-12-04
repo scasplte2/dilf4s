@@ -216,7 +216,7 @@ export interface BlsScheme extends SchemeCodec<typeof NAME>, Verifier<typeof NAM
 function deriveMasterSk(seed: Uint8Array): Result<SigningKey<typeof NAME>, CryptoRefusal> {
   const view = viewOf(seed);
   if (view === undefined) return err(argumentType("bytes", 0));
-  return view.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(Uint8Array.from(view)), 32)) : err(invalidKey({ kind: "Eip2333SeedLength", actual: view.length }));
+  return view.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(Uint8Array.from(view)), 32)) : err(invalidKey({ kind: "Eip2333SeedLength", actual: BigInt(view.length) }));
 }
 
 

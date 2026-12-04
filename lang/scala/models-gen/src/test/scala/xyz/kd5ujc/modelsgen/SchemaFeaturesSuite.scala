@@ -318,30 +318,137 @@ object SchemaFeaturesSuite extends FunSuite {
       )
   }
 
-  test("a vector schema refuses a family holding free text, at any depth, by the family, kind and field holding it") {
+  test("G2: the profile refuses free text in an error family at any depth, by the family, kind and field holding it") {
     val inner = "inner-kind = \"I\" / \"J\"\ninner = { \"kind\": \"I\", \"why\": why // \"kind\": \"J\" }\nwhy = text .size (0..10)\n"
     val outer = "outer-kind = \"O\" / \"P\"\nouter = { \"kind\": \"O\", \"n\": uint // \"kind\": \"P\", \"cause\": inner }\n"
+    def family(field: String) = "e-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\" // \"kind\": \"B\", " + field + " }\n"
+    def text(rule:    String, kind: String, field: String) = Some(rule -> ProfileRefusal.FreeTextInError(kind, field))
     expect
-      .same(
-        Some("t-vectors:row" -> ProfileRefusal.FreeTextInVector(QName("t-vectors", "e"), "A", "what")),
-        refusal("t-vectors"  -> "e-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", \"what\": text // \"kind\": \"B\" }\nrow = { \"e\": e }\n")
-      )
-      .and(
-        expect.same(
-          Some("t-vectors:row" -> ProfileRefusal.FreeTextInVector(QName("t-vectors", "inner"), "I", "why")),
-          refusal("t-vectors"  -> (inner + outer + "row = { \"e\": outer }\n"))
-        )
-      )
-      .and(
-        expect.same(
-          Some("t-vectors:row" -> ProfileRefusal.FreeTextInVector(QName("t-vectors", "e"), "B", "ws")),
-          refusal("t-vectors"  -> "e-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\" // \"kind\": \"B\", \"ws\": [0*2 text] }\nrow = [* e]\n")
-        )
-      )
+      .same(text("t:e", "B", "what"), refusal("t" -> family("\"what\": text")))
+      .and(expect.same(text("t:e", "B", "what"), refusal("t" -> family("? \"what\": tstr"))))
+      .and(expect.same(text("t:e", "B", "what"), refusal("t" -> family("\"what\": text .size (0..8)"))))
+      .and(expect.same(text("t:e", "B", "ws"), refusal("t" -> family("\"ws\": [0*2 text]"))))
+      .and(expect.same(text("t:e", "B", "ws"), refusal("t" -> (family("\"ws\": words") + "words = [0*2 word]\nword = text\n"))))
+      // a nested family holding it is refused itself, in any schema, a vector schema's too
+      .and(expect.same(text("t:inner", "I", "why"), refusal("t" -> (inner + outer))))
+      .and(expect.same(text("t-vectors:inner", "I", "why"), refusal("t-vectors" -> (inner + outer + "row = { \"e\": outer }\n"))))
+      .and(expect.same(text("t:e", "Only", "what"), refusal("t" -> "e-kind = \"Only\"\ne = { \"kind\": \"Only\", \"what\": text }\n")))
       .and(
         expect(
           genModules("t-vectors", "t-vectors" -> (failure + "row = { \"e\": failure }\n")).isRight,
           "a preview and a pattern are no free text"
+        )
+      )
+      .and(expect(gen("r = { \"what\": text }\nw = [* text]\n").isRight, "a record or an array outside an error holds text"))
+  }
+
+  private val one =
+    "; A warning.\n" +
+    "w = {\n  ; Its only kind.\n  \"kind\": \"Only\",\n  \"p\": preview,\n  \"n\": uint .le 9\n}\n" +
+    "w-kind = \"Only\"\n" +
+    "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
+
+  test("a family of one kind: one kind-led map beside a kind rule of its one literal, in every language (GAP-18)") {
+    val out = gen(one)
+    has(out, _.scala, "sealed trait W extends Product with Serializable {")
+      .and(
+        has(
+          out,
+          _.scala,
+          "  final case class Only(p: xyz.kd5ujc.core.canonical.Preview, n: Int) extends W {\n    def kind: WKind = WKind.Only"
+        )
+      )
+      .and(has(out, _.scala, "enum WKind(val wire: String) {\n  case Only extends WKind(\"Only\")"))
+      .and(has(out, _.scala, "      \"Only\" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[W](Set(\"kind\", \"p\", \"n\"))"))
+      .and(has(out, _.rust, "pub enum W {\n    /// Its only kind.\n    Only {"))
+      .and(has(out, _.rust, "            Self::Only { .. } => WKind::Only,"))
+      .and(
+        has(
+          out,
+          _.rust,
+          "        c::kind_of(value, &[\"Only\"])?;\n        let fields = c::Fields::of(value, &[\"kind\", \"p\", \"n\"])?;\n" +
+          "        let f0 = fields.required(\"p\", &c::Previewed)?;\n        let f1 = fields.required(\"n\", &c::U32In { lo: 0, hi: 9 })?;\n" +
+          "        Ok(Self::Only { p: f0, n: f1 })\n    }"
+        )
+      )
+      .and(has(out, _.rust, "pub enum WKind {\n    /// The text `Only`.\n    Only,\n}"))
+      .and(has(out, _.rust, "        c::select_alternative(value, &[], &[\"Only\"])?;\n        Ok(Self::Only)\n    }"))
+      .and(has(out, _.rust, "    pub const ALL: [Self; 1] = [Self::Only];"))
+      .and(
+        has(
+          out,
+          _.ts,
+          " */\nexport type W =\n  /** Its only kind. */\n  | { readonly kind: \"Only\"; readonly p: Preview; readonly n: number };"
+        )
+      )
+      .and(has(out, _.ts, "export const W: c.Codec<W> = c.family<W>(\"W\", {\n  Only: c.record<Extract<W, { readonly kind: \"Only\" }>>"))
+      .and(has(out, _.ts, "export type WKind = \"Only\";"))
+      .and(
+        expect(
+          out.exists(o => !o.rust.contains("match c::kind_of") && !o.rust.contains("match c::select_alternative")),
+          "no one-armed match"
+        )
+      )
+  }
+
+  test("a family of one kind is held as any family is; without its kind rule, its map is a record") {
+    val held = genModules(
+      "t-vectors",
+      "t-vectors" -> (one + "row = { \"warnings\": [* w], \"k\": w-kind, \"o\": outcome }\noutcome = \"fine\" / w-kind\n")
+    )
+    val record = gen("w = { \"kind\": \"Only\", \"n\": uint }\n")
+    has(held, _.scala, "final case class Row(warnings: Vector[W], k: WKind, o: Outcome)")
+      .and(has(held, _.rust, "    pub warnings: Vec<W>,\n"))
+      .and(has(held, _.rust, "    /// A [`WKind`].\n    WKind(WKind),"))
+      .and(has(held, _.ts, "export type Outcome = \"fine\" | WKind;"))
+      .and(has(record, _.scala, "final case class W(kind: \"Only\", n: BigInt)"))
+      .and(has(record, _.rust, "pub struct W {\n    /// The `n` entry.\n    pub n: u64,\n}"))
+      .and(
+        expect.same(
+          Some("t:w"  -> ProfileRefusal.ErrorKindOrder(QName("t", "w-kind"), Vector("Only"), Some(Vector("Other")))),
+          refusal("t" -> "w = { \"kind\": \"Only\" }\nw-kind = \"Other\"\n")
+        )
+      )
+      .and(
+        expect
+          .same(Some("t:w" -> ProfileRefusal.InvalidErrorKind("only")), refusal("t" -> "w = { \"kind\": \"only\" }\nw-kind = \"only\"\n"))
+      )
+      .and(expect(refused("w = { \"kind\": text }\nw-kind = \"Only\"\n"), "a kind that is not a literal"))
+      .and(
+        expect.same(
+          Some("t:w"  -> ProfileRefusal.ErrorFamilyInField(QName("t", "e"))),
+          refusal("t" -> "e = { \"kind\": \"Only\" }\ne-kind = \"Only\"\nw = { \"e\": e }\n")
+        )
+      )
+      // a family is no record, of one kind too: no choice holds it as an alternative, in Scala or the SDKs
+      .and(
+        expect.same(
+          Some("t-vectors:w"  -> ProfileRefusal.NonMapAlternative),
+          refusal("t-vectors" -> (one + "r = { \"n\": uint }\nu = w / r\n"))
+        )
+      )
+  }
+
+  test("an error field's array holds its integers alike through an alias and inline (TypeScript numbers)") {
+    val out = gen(
+      "e-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", \"c\": counts // \"kind\": \"B\", \"d\": [0*2 uint .le 9007199254740991] }\n" +
+      "counts = [0*2 uint .le 9007199254740991]\n"
+    )
+    has(out, _.ts, "readonly c: readonly number[]")
+      .and(has(out, _.ts, "readonly d: readonly number[]"))
+      .and(has(out, _.ts, "c: c.required(\"c\", c.vector(c.safeInteger(0n, 9007199254740991n), 0, 2))"))
+      .and(has(out, _.ts, "d: c.required(\"d\", c.vector(c.safeInteger(0n, 9007199254740991n), 0, 2))"))
+  }
+
+  test("a family's kinds named by rules of one text each have their positions in Rust, as Python's CLASSES order") {
+    val out = gen("e = { \"kind\": \"A\" // \"kind\": \"B\" }\ne-kind = e-a / e-b\ne-a = \"A\"\ne-b = \"B\"\n")
+    has(out, _.rust, "pub enum EKind {")
+      .and(has(out, _.rust, "    pub const ALL: [Self; 2] = [Self::A, Self::B];"))
+      .and(
+        has(
+          out,
+          _.rust,
+          "    pub const fn index(self) -> usize {\n        match self {\n            Self::A => 0,\n            Self::B => 1,\n"
         )
       )
   }

@@ -7,7 +7,7 @@ prover. A node path is the child indices from the root, at most 63 below it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import sigma
 
@@ -140,3 +140,15 @@ SigmaProverError: TypeAlias = (
     | UnexpectedRealChild
     | InvalidRealChildCount
 )
+
+CLASSES: Final = (
+    InvalidProposition,
+    InvalidChildren,
+    UnsatisfiedProposition,
+    InvalidChallengeLength,
+    MissingWitness,
+    ExpectedRealNode,
+    UnexpectedRealChild,
+    InvalidRealChildCount,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

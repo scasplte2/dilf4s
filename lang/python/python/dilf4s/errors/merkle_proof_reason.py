@@ -7,7 +7,7 @@ them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 MerkleProofForm: TypeAlias = Literal["inclusion", "consistency"]
 
@@ -65,3 +65,6 @@ class EmptyPath:
 
 
 MerkleProofReason: TypeAlias = PathTooShort | PathTooLong | EmptyOldTree | EqualSizes | EmptyPath
+
+CLASSES: Final = (PathTooShort, PathTooLong, EmptyOldTree, EqualSizes, EmptyPath)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

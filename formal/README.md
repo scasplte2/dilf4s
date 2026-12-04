@@ -67,7 +67,7 @@ accepted limit lies below the saturation point. So both theorems hold for every 
 **`jlvm_v1.json`**, every case in scope:
 - the outcome: the result's canonical CBOR, or the error's kind and `op` (its typed reason is not modelled), the
   row's kind and `op` read into the model's closed types, so an unknown kind or site is a failure;
-- the gas used and every warning’s kind, preview text, full UTF-8 length and truncation flag, in order.
+- the gas used and every warning’s kind, preview text and full UTF-8 length, in order.
 
 A case is in scope when it has no `built` binding and its program text names only the slice's operations. Every key
 of a single-key object outside a `{"literal": ...}` is checked, aliases included. The test reads the program's text,

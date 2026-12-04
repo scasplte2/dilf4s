@@ -7,7 +7,7 @@ kinds are malformed input.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import merkle_encoding_reason, merkle_proof_reason
 
@@ -106,3 +106,6 @@ class TooLarge:
 
 
 MerkleError: TypeAlias = IndexOutOfRange | InvalidSizes | InvalidProof | RootMismatch | Encoding | TooLarge
+
+CLASSES: Final = (IndexOutOfRange, InvalidSizes, InvalidProof, RootMismatch, Encoding, TooLarge)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

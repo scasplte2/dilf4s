@@ -7,8 +7,12 @@
 ; `StateKeyError`) and the kinds as a closed type, which the vector schemas name. Each family has the generated canonical
 ; codec every model has (conformance.md section 6): a map of its "kind" and that kind's fields.
 
-; Sizes, offsets and limits are `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`).
-; Caller input is described by its size or position, or held as a preview, never as itself (conformance.md section 8).
+; Sizes, counts, offsets, indexes, bit lengths and limits are `uint .le hash.max-safe-integer` (2^53 - 1; Scala `Long`,
+; Rust `u64`, TypeScript `number`), by the integer rule (conformance.md section 6). A field a caller's 64-bit value can
+; reach keeps `uint .le 9223372036854775807` (TypeScript `bigint`): a size bound or byte limit a builder takes, a byte
+; length or offset the reference measures on a caller's ByteVector, which may be a lazy view, and the length of an array
+; a caller encodes, whose elements may take no memory. Caller input is described by its size or position, or held as a
+; preview, never as itself (conformance.md section 8).
 
 ; Why a canonical value, encoding or JSON text was refused. Offsets count bytes of CBOR and UTF-16 code units of JSON
 ; text (the reference's and TypeScript's strings; Rust's JSON offsets count UTF-8 bytes). TypeMismatch is a typed
@@ -24,24 +28,24 @@ canonical-error = {
   ; A rational whose numerator or denominator is wider than the data model allows.
   "kind": "RationalTooWide",
   ; The bound, in bits (MaxRationalBits).
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; An integer wider than the data model allows.
   "kind": "IntegerTooWide",
   ; The bound, in bits (MaxIntegerBits).
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; JSON text that is not RFC 8259 syntax.
   "kind": "JsonSyntax",
   ; Where the rule failed.
-  "offset": uint .le 9223372036854775807,
+  "offset": uint .le hash.max-safe-integer,
   ; The rule that failed.
   "reason": json-syntax-reason //
   ; A JSON number that is malformed, or outside the digit or scale bound.
   "kind": "InvalidNumber",
   ; The number's length: never its text, whose size the caller chose. Absent only where the reference's circe bridge
   ; converts a number circe holds without its text.
-  ? "length": uint .le 9223372036854775807,
+  ? "length": uint .le hash.max-safe-integer,
   ; Where the number starts, absent with its length.
-  ? "offset": uint .le 9223372036854775807,
+  ? "offset": uint .le hash.max-safe-integer,
   ; The bound it exceeds, when that is the problem; absent for a malformed number.
   ? "bound": number-bound //
   ; A value with no JSON form.
@@ -63,7 +67,7 @@ canonical-error = {
   ; Arrays and maps nested deeper than the limit.
   "kind": "DepthExceeded",
   ; The limit in force.
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; A well-formed CBOR item that is not the canonical encoding of its value.
   "kind": "NonCanonical",
   ; The item.
@@ -96,21 +100,21 @@ number-bound = {
   ; More significant digits than the bound, counted on its text (significand or exponent) before any conversion.
   "kind": "Digits",
   ; Its significant digits (the reference's circe bridge: one more than the bound, for a coefficient too wide to count).
-  "digits": uint .le 9223372036854775807,
+  "digits": uint .le hash.max-safe-integer,
   ; The most accepted.
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; A scale outside -limit..limit.
   "kind": "Scale",
   ; Fraction digits minus the exponent, saturated at the 32-bit signed range.
   "scale": -2147483648..2147483647,
   ; The largest accepted magnitude.
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; The text's exponents, summed up to and including this number's, past the exponent budget.
   "kind": "Exponents",
   ; The sum: each number's exponent magnitude, at most one past the scale bound.
-  "exponents": uint .le 9223372036854775807,
+  "exponents": uint .le hash.max-safe-integer,
   ; The budget (limits.cddl canonical-max-json-exponents).
-  "limit": uint .le 9223372036854775807
+  "limit": uint .le hash.max-safe-integer
 }
 
 number-bound-kind = "Digits" / "Scale" / "Exponents"
@@ -163,7 +167,7 @@ state-key-error = {
   ; Longer than the limit in UTF-8 bytes, refused by its length before it is read.
   "kind": "TooLong",
   ; The most UTF-8 bytes a key holds (StateKeyMaxLength).
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; Trie-key bytes that are not well-formed UTF-8.
   "kind": "NotUtf8" //
   ; More segments than the limit.
@@ -171,21 +175,21 @@ state-key-error = {
   ; The key.
   "key": hash.preview,
   ; The most segments a key holds (StateKeyMaxSegments).
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; A segment that does not match `[a-z0-9][a-z0-9._-]*`.
   "kind": "InvalidSegment",
   ; The key.
   "key": hash.preview,
   ; The segment's position, from 0.
-  "segment": uint .le 9223372036854775807 //
+  "segment": uint .le hash.max-safe-integer //
   ; A segment longer than the limit.
   "kind": "SegmentTooLong",
   ; The key.
   "key": hash.preview,
   ; The segment's position, from 0.
-  "segment": uint .le 9223372036854775807,
+  "segment": uint .le hash.max-safe-integer,
   ; The most characters a segment holds (StateKeyMaxSegmentLength).
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; A namespace that leaves no room for one more segment: over 254 characters, or as many segments as a key holds.
   "kind": "NamespaceFull",
   ; The namespace.
@@ -214,7 +218,7 @@ integer-bound = {
   ; Whether it is negative.
   "negative": bool,
   ; Its magnitude's bit length, past 128.
-  "bits": 129..9223372036854775807
+  "bits": 129..hash.max-safe-integer
 }
 
 integer-bound-kind = "Exact" / "Wide"
@@ -228,7 +232,7 @@ path-segment = {
   ; An array element.
   "kind": "Index",
   ; Its index, from 0.
-  "index": uint .le 9223372036854775807
+  "index": uint .le hash.max-safe-integer
 }
 
 path-segment-kind = "Key" / "Index"
@@ -279,7 +283,7 @@ decode-reason = {
   ; Whether it is negative.
   "negative": bool,
   ; Its magnitude's bit length.
-  "bits": uint .le 9223372036854775807,
+  "bits": uint .le hash.max-safe-integer,
   ; The range's lower end, if it has one.
   ? "lower": integer-bound,
   ; The range's upper end, if it has one.
@@ -295,7 +299,7 @@ decode-reason = {
   ; A text outside the schema's size.
   "kind": "TextLength",
   ; Its length in UTF-8 bytes.
-  "actual": uint .le 9223372036854775807,
+  "actual": uint .le hash.max-safe-integer,
   ; The least length.
   "lower": uint .le 9223372036854775807,
   ; The greatest length, if bounded.
@@ -303,7 +307,7 @@ decode-reason = {
   ; An array outside the schema's size.
   "kind": "ArrayLength",
   ; Its number of elements.
-  "actual": uint .le 9223372036854775807,
+  "actual": uint .le hash.max-safe-integer,
   ; The least number.
   "lower": uint .le 9223372036854775807,
   ; The greatest number, if bounded.
@@ -315,7 +319,7 @@ decode-reason = {
   ; A map with keys the schema does not allow.
   "kind": "UnknownKeys",
   ; How many.
-  "count": uint .le 9223372036854775807,
+  "count": uint .le hash.max-safe-integer,
   ; The first in canonical order (shorter UTF-8 first, then by code point).
   "first": hash.preview //
   ; An integer other than the schema's literal.
@@ -325,7 +329,7 @@ decode-reason = {
   ; Whether the integer is negative (conformance.md section 8).
   "negative": bool,
   ; The integer's magnitude's bit length.
-  "actualBits": uint .le 9223372036854775807 //
+  "actualBits": uint .le hash.max-safe-integer //
   ; A text other than the schema's literal.
   "kind": "TextLiteral",
   ; The literal.
@@ -345,7 +349,7 @@ decode-reason = {
   ; A map that none of a choice's record alternatives fits.
   "kind": "NoMapAlternative",
   ; Its number of keys.
-  "keys": uint .le 9223372036854775807 //
+  "keys": uint .le hash.max-safe-integer //
   ; An integer that is none of an enumeration's cases.
   "kind": "UnknownEnumInteger",
   ; The enumeration's type name.
@@ -353,7 +357,7 @@ decode-reason = {
   ; Whether the integer is negative (conformance.md section 8).
   "negative": bool,
   ; The integer's magnitude's bit length.
-  "actualBits": uint .le 9223372036854775807 //
+  "actualBits": uint .le hash.max-safe-integer //
   ; A canonical value that is not a value of its schema's type: a decoded preview that `Preview.of` could not produce.
   "kind": "InvalidPreview",
   ; Which check it fails.
@@ -391,7 +395,7 @@ decode-refusal = {
   ; Where: the first 16 steps from the root.
   "path": [0*16 path-segment],
   ; The whole path's number of steps.
-  "depth": uint .le 9223372036854775807
+  "depth": uint .le hash.max-safe-integer
 }
 
 decode-refusal-kind = "Canonical" / "Decode"
@@ -440,7 +444,7 @@ json-decoder-path = {
   ; Its first 16 steps.
   "segments": [0*16 path-segment],
   ; Its whole number of steps.
-  "depth": uint .le 9223372036854775807
+  "depth": uint .le hash.max-safe-integer
 }
 
 json-decoder-path-kind = "Unnamed" / "Path"
@@ -469,7 +473,7 @@ schema-reason = {
   ; Whether it is negative.
   "negative": bool,
   ; Its magnitude's bit length.
-  "bits": uint .le 9223372036854775807,
+  "bits": uint .le hash.max-safe-integer,
   ; The range's lower end, if it has one.
   ? "lower": integer-bound,
   ; The range's upper end, if it has one.
@@ -485,14 +489,15 @@ schema-reason = {
   ; A text outside the schema's size.
   "kind": "TextLength",
   ; Its length in UTF-8 bytes.
-  "actual": uint .le 9223372036854775807,
+  "actual": uint .le hash.max-safe-integer,
   ; The least length.
   "lower": uint .le 9223372036854775807,
   ; The greatest length, if bounded.
   ? "upper": uint .le 9223372036854775807 //
   ; An array outside the schema's size.
   "kind": "ArrayLength",
-  ; Its number of elements.
+  ; Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have
+  ; any length in no memory.
   "actual": uint .le 9223372036854775807,
   ; The least number.
   "lower": uint .le 9223372036854775807,
@@ -511,7 +516,7 @@ schema-reason = {
   ; Whether the integer is negative (conformance.md section 8).
   "negative": bool,
   ; The integer's magnitude's bit length.
-  "actualBits": uint .le 9223372036854775807 //
+  "actualBits": uint .le hash.max-safe-integer //
   ; A text other than the schema's literal.
   "kind": "TextLiteral",
   ; The literal.
@@ -543,9 +548,9 @@ schema-reason = {
   ; What the call takes.
   "expected": host-type,
   ; The argument's position in the call, from 0: a method's receiver is not counted.
-  "position": uint .le 9223372036854775807,
+  "position": uint .le hash.max-safe-integer,
   ; The element of an array argument that is refused, from 0, when the array itself is of its type.
-  ? "element": uint .le 9223372036854775807 //
+  ? "element": uint .le hash.max-safe-integer //
   ; The receiver of a method call not of the host type the method takes: an object posing as one the SDK made.
   "kind": "ReceiverType",
   ; What the method takes.
@@ -640,11 +645,11 @@ number-error = {
   ; A rational, in lowest terms, whose numerator or denominator is wider than the data model allows.
   "kind": "RationalTooWide",
   ; The bound, in bits (MaxRationalBits).
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; A number that reduces to an integer wider than the data model allows.
   "kind": "IntegerTooWide",
   ; The bound, in bits (MaxIntegerBits).
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; A part not of its type.
   "kind": "TypeMismatch",
   ; Which, and what it should have been.

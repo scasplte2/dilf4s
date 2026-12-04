@@ -8,7 +8,7 @@ point (for TAI, probability about 2^-256).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 VrfSubject: TypeAlias = Literal["signingKey", "publicKey", "proof", "seed"]
 
@@ -114,3 +114,15 @@ VrfError: TypeAlias = (
     | KeyMismatch
     | HashToCurveFailed
 )
+
+CLASSES: Final = (
+    Malformed,
+    InvalidPublicKey,
+    SmallOrderPublicKey,
+    InvalidGamma,
+    NonCanonicalScalar,
+    ChallengeMismatch,
+    KeyMismatch,
+    HashToCurveFailed,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

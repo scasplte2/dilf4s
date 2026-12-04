@@ -86,7 +86,7 @@ function raw(op: CryptoOp, v: Value, role: Role = ARGUMENT): Out<Uint8Array> {
 function sized(op: CryptoOp, role: Role, v: Value, width: number): Out<Uint8Array> {
   const b = raw(op, v, role);
   if (!b.ok || b.value.length === width) return b;
-  return bad(crypto(op, { kind: "ByteWidth", role, expected: width, actual: b.value.length }));
+  return bad(crypto(op, { kind: "ByteWidth", role, expected: width, actual: BigInt(b.value.length) }));
 }
 
 /** 32 bytes, big-endian, below the BN254 scalar field modulus `r`: else `Crypto`, caused by Poseidon's `NonCanonical`. */
@@ -290,7 +290,7 @@ const pmtVerify: CryptoHandler = (args) => {
     return bad(refusal(op, { kind: "PoseidonMerkle", error }, { kind: "Depth" }));
   }
   const depth = Number(asked.value.value);
-  if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: given.value.length } }, { kind: "Siblings" }));
+  if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: BigInt(given.value.length) } }, { kind: "Siblings" }));
   // the index is charged as one element, whatever its size: decided by its cached bit length (a non-negative integer is
   // below 2^depth exactly when its bit length is at most depth), refused by its sign and cached magnitude's bit length,
   // never its digits

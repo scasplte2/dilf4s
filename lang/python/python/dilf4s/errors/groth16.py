@@ -7,7 +7,7 @@ identity, or an input not in Fr; the pairing equation failing; or a wrapper's fr
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import groth16_invalid_reason, groth16_malformed_reason
 
@@ -64,3 +64,6 @@ class Rejected:
 
 
 Groth16Error: TypeAlias = Malformed | InvalidProof | PairingCheckFailed | Rejected
+
+CLASSES: Final = (Malformed, InvalidProof, PairingCheckFailed, Rejected)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

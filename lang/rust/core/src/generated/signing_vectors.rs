@@ -322,6 +322,20 @@ impl c::Model for KeyCheck {
 impl KeyCheck {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 8] = [Self::Bip39Entropy, Self::Bip39Phrase, Self::Bip39Seed, Self::WordList, Self::Slip10, Self::Bip32, Self::Bip32Public, Self::IcarusPublic];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Bip39Entropy => 0,
+            Self::Bip39Phrase => 1,
+            Self::Bip39Seed => 2,
+            Self::WordList => 3,
+            Self::Slip10 => 4,
+            Self::Bip32 => 5,
+            Self::Bip32Public => 6,
+            Self::IcarusPublic => 7,
+        }
+    }
 }
 
 impl core::fmt::Display for KeyCheck {
@@ -440,6 +454,14 @@ impl c::Model for KeyPart {
 impl KeyPart {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::SigningKey, Self::VerifyingKey];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::SigningKey => 0,
+            Self::VerifyingKey => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for KeyPart {
@@ -891,6 +913,15 @@ impl c::Model for VerificationPart {
 impl VerificationPart {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::VerifyingKey, Self::Message, Self::Signature];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::VerifyingKey => 0,
+            Self::Message => 1,
+            Self::Signature => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for VerificationPart {

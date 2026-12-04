@@ -7,7 +7,7 @@ Why a versioned-trie proof, delta, head or snapshot is inconsistent with what it
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 from dilf4s.errors import decode_refusal, hash, vt_proof_query, vt_snapshot_refusal
@@ -268,3 +268,25 @@ VtMalformedReason: TypeAlias = (
     | NullUpsert
     | Snapshot
 )
+
+CLASSES: Final = (
+    Value,
+    InvalidDigest,
+    MissingProof,
+    WrongTopSlot,
+    MissingVersion,
+    InvalidHeadHistory,
+    HistoricalProofForCurrent,
+    MissingAsOfStateRoot,
+    WriteRemoveOverlap,
+    DuplicateWrite,
+    VersionMismatch,
+    WrongHistoricalStateRoot,
+    CommittedVersionClaimedAbsent,
+    AbsentVersionClaimedPresent,
+    AnswerAfterTarget,
+    WrongAsOfHistory,
+    NullUpsert,
+    Snapshot,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

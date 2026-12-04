@@ -7,7 +7,7 @@ response. A well-formed proof that fails is a result (false), never one of these
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import group_decode_reason, sigma_proposition_reason
 
@@ -66,3 +66,6 @@ class ResponseOutOfRange:
 
 
 SigmaError: TypeAlias = InvalidProposition | InvalidPoint | ProofLength | ResponseOutOfRange
+
+CLASSES: Final = (InvalidProposition, InvalidPoint, ProofLength, ResponseOutOfRange)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

@@ -14,7 +14,7 @@ Evaluation releases the GIL, so contracts run on other threads in parallel.
 from typing import Final
 
 from dilf4s import _native
-from dilf4s._jlvm_types import AmbiguousPath, JlvmWarning, Outcome
+from dilf4s._jlvm_types import Outcome
 from dilf4s._native import Compiled, Program
 from dilf4s._native import jlvm_compile as compile  # noqa: A004 - the Rust SDK's name
 from dilf4s._native import jlvm_decode as decode
@@ -24,6 +24,7 @@ from dilf4s._native import jlvm_parse as parse
 from dilf4s._native import jlvm_parse_value as parse_value
 from dilf4s.errors.jlvm import JlvmError, JlvmErrorKind, JlvmSite
 from dilf4s.errors.jlvm_crypto_cause import JlvmCryptoCause
+from dilf4s.errors.jlvm_warning import AmbiguousPath, JlvmWarning, JlvmWarningKind
 
 VERSION: Final[int] = _native.JLVM_VERSION
 """The language version."""
@@ -52,6 +53,7 @@ __all__ = [
     "JlvmErrorKind",
     "JlvmSite",
     "JlvmWarning",
+    "JlvmWarningKind",
     "Outcome",
     "Program",
     "compile",

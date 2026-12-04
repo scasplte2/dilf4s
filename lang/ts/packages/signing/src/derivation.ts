@@ -131,7 +131,7 @@ function parseSegment(seg: string, at: number): Result<ChildIndex, InvalidPath> 
 }
 
 /** A chain code of `actual` bytes. */
-const chainCodeLength = (actual: number): KeyError => invalid({ kind: "ChainCodeLength", actual });
+const chainCodeLength = (actual: number): KeyError => invalid({ kind: "ChainCodeLength", actual: BigInt(actual) });
 
 const EXTENDED = mint();
 
@@ -226,8 +226,8 @@ const secretArg = (x: unknown, max: number, too: (actual: number) => KeyError): 
   if (b === undefined) return err(argumentType("secret", 0));
   return typeof b === "number" ? err(too(b)) : ok(b);
 };
-const seedLength = (actual: number): KeyError => invalid({ kind: "SeedLength", actual });
-const rootLength = (actual: number): KeyError => invalid({ kind: "RootLength", actual });
+const seedLength = (actual: number): KeyError => invalid({ kind: "SeedLength", actual: BigInt(actual) });
+const rootLength = (actual: number): KeyError => invalid({ kind: "RootLength", actual: BigInt(actual) });
 
 function seedRange(seed: Uint8Array): Result<Uint8Array, KeyError> {
   return seed.length >= 16 && seed.length <= 64 ? ok(seed) : err(seedLength(seed.length));

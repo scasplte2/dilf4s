@@ -7,7 +7,7 @@ point's encoding (with BLS's subgroup), the identity.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import crypto_subject, ecrecover
 
@@ -157,3 +157,17 @@ CryptoKeyReason: TypeAlias = (
     | ZeroNonce
     | Recovery
 )
+
+CLASSES: Final = (
+    ScalarRange,
+    Ed25519Bip32Scalar,
+    NotCompressed,
+    NotAPoint,
+    NotInGroup,
+    Identity,
+    Eip2333SeedLength,
+    Eip2333Index,
+    ZeroNonce,
+    Recovery,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

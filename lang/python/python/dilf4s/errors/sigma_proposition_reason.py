@@ -9,7 +9,7 @@ children are decoded (k within 1..n, a child, the depth).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import decode_reason
 
@@ -199,3 +199,20 @@ SigmaPropositionReason: TypeAlias = (
     | ExpectedObject
     | Fields
 )
+
+CLASSES: Final = (
+    Identity,
+    Depth,
+    Leaves,
+    Threshold,
+    EmptyChildren,
+    Children,
+    Weight,
+    PointBytes,
+    ChildrenArray,
+    ThresholdInteger,
+    UnknownType,
+    ExpectedObject,
+    Fields,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

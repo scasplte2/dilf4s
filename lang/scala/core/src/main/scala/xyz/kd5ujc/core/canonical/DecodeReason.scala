@@ -51,7 +51,7 @@ enum DecodeReason {
   case InvalidPreview(refusal: PreviewRefusal)
   case Canonical(cause: CanonicalError)
 
-  /** The codec itself misused, never an input's fault: a choice of no alternatives. */
+  /** The codec itself misused, never an input's fault: a choice of no alternatives, or a size bound below 0. */
   case Misuse(misuse: CodecMisuse)
 
   def message: String = this match {

@@ -7,7 +7,7 @@ or its uncompressed form (`04`, then x and y: 65 bytes), then a point of the cur
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 EcrecoverKeyFaultKind: TypeAlias = Literal["Length", "Prefix", "NotOnCurve"]
 
@@ -49,3 +49,6 @@ class NotOnCurve:
 
 
 EcrecoverKeyFault: TypeAlias = Length | Prefix | NotOnCurve
+
+CLASSES: Final = (Length, Prefix, NotOnCurve)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

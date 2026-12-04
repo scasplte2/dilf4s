@@ -15,6 +15,10 @@ object CanonicalEmitterSuite extends FunSuite {
   private def gen(cddl:       String): Either[GenError, String] = Main.generate(Vector("t" -> cddl), "p").map(_.foldMap(_._2))
   private def violation(cddl: String): Option[UnsupportedFeature] = gen(cddl).swap.toOption.collect { case GenError.Unsupported(_, f) => f }
 
+  /** G2's refusal of free text in rule `rule`'s kind `kind`, field `field`. */
+  private def textIn(rule: String, kind: String, field: String): GenError =
+    GenError.Unsupported(rule, UnsupportedFeature.OutsideProfile(ProfileRefusal.FreeTextInError(kind, field)))
+
   /** Regenerate with: tools/sbt "modelsGen/runMain xyz.kd5ujc.modelsgen.Main shared/schemas <dir> xyz.kd5ujc.models". */
   test("generated sources for shared/schemas match the reviewed golden snapshot") {
     val modules =
@@ -45,6 +49,7 @@ object CanonicalEmitterSuite extends FunSuite {
       QName("codec-errors", "canonical-error"),
       QName("jlvm-errors", "jlvm-error"),
       QName("jlvm-errors", "jlvm-crypto-cause"),
+      QName("jlvm-errors", "jlvm-warning"),
       QName("crypto-errors", "sigma-error"),
       QName("crypto-errors", "sigma-prover-error"),
       QName("crypto-errors", "crypto-error"),
@@ -107,6 +112,7 @@ object CanonicalEmitterSuite extends FunSuite {
             "xyz.kd5ujc.core.canonical.CanonicalError",
             "xyz.kd5ujc.jlvm.JlvmError",
             "xyz.kd5ujc.jlvm.CryptoCause",
+            "xyz.kd5ujc.jlvm.Warning",
             "xyz.kd5ujc.crypto.sigma.SigmaError",
             "xyz.kd5ujc.crypto.sigma.SigmaProver.Error",
             "xyz.kd5ujc.crypto.signing.CryptoError",
@@ -152,20 +158,10 @@ object CanonicalEmitterSuite extends FunSuite {
       .and(
         expect(view.exists(_.contains("  lazy val codec: Codec[JlvmCryptoCause] = Codec(")), "a native family's view has its codec (G4)")
       )
-      .and(
-        expect(
-          textual.exists(s => !s.contains("sealed trait StoreError") && s.contains("enum StoreErrorKind")),
-          "a native family holding free text has no view, only its kinds: it could be no vector's, and would hold text"
-        )
-      )
-      .and(
-        expect(
-          nestedText.exists(s =>
-            !s.contains("sealed trait StoreError") && !s.contains("sealed trait Reason") && s.contains("enum StoreErrorKind")
-          ),
-          "nor one holding it through a nested family (which holds it itself)"
-        )
-      )
+      // a native family holding free text is refused (G2), as every family is, and so is one holding it through a
+      // nested family, by the nested family holding it
+      .and(expect.same(Left(textIn("store-errors:store-error", "Closed", "why")), textual))
+      .and(expect.same(Left(textIn("store-errors:reason", "Said", "what")), nestedText))
       .and(expect.same(NativeErrorFamily.values.toVector.map(Some(_)), rules.map(NativeErrorFamily.fromRule)))
       .and(expect.same(None, NativeErrorFamily.fromRule(QName("jlvm-errors", "extra"))))
       .and(expect.same(Vector.fill(rules.size)(None), rules.map(q => NativeErrorFamily.fromRule(QName("other", q.name)))))
@@ -227,15 +223,15 @@ object CanonicalEmitterSuite extends FunSuite {
       ProfileRefusal.NoExportedFieldName("x")     -> "key \"x\" has no exported Go name",
       ProfileRefusal.NoExportedTypeName("D")      -> "name D has no exported Go form",
       ProfileRefusal.ErrorField(FieldType.Ref(QName("m", "r"))) ->
-      "error field of type r (text, an integer, a boolean, a kind, an error or a bounded array)",
+      "error field of type r (an integer, a boolean, a kind, a pattern, a preview, an error or a bounded array)",
       ProfileRefusal.UnboundedErrorArray -> "an unbounded array in an error (an error's array has a finite maximum, [m*n T])",
       ProfileRefusal.ErrorFamilyInField(
         QName("m", "e")
       ) -> "error family e in field position (only a vector schema, *-vectors, holds an error)",
       ProfileRefusal.ErrorFamilyReached(QName("m", "e")) ->
       "a wire type reaching error family e (only a vector schema, *-vectors, holds an error)",
-      ProfileRefusal.FreeTextInVector(QName("m", "e"), "A", "what") ->
-      "error family e in a vector holds free text (kind A, field \"what\"): vectors record no free text"
+      ProfileRefusal.FreeTextInError("A", "what") ->
+      "free text in an error (kind A, field \"what\"): an error holds a typed reason, and caller text as a preview"
     )
     cases.foldLeft(success) { case (acc, (reason, expected)) => acc.and(expect.same(expected, reason.message)) }
   }

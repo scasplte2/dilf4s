@@ -6,7 +6,7 @@ Why a value of the right kind is outside an operation's domain.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import jlvm_path_refusal, trie_key_reason
 
@@ -137,3 +137,17 @@ JlvmDomainReason: TypeAlias = (
     | IntegerDoesNotFit
     | ComputedPath
 )
+
+CLASSES: Final = (
+    EmptySeparator,
+    InvalidHex,
+    NegativeInteger,
+    PathSegmentWidth,
+    MerkleProfile,
+    TrieModeShape,
+    TrieMode,
+    IntegerWidth,
+    IntegerDoesNotFit,
+    ComputedPath,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

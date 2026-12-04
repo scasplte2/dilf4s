@@ -7,4 +7,4 @@
 import type { HashAlgorithm, models } from "@kd5ujc/dilf4s-core";
 
 /** The hash family's refusal of a digest of `actual` bytes, where `algorithm` gives `expected`. */
-export const invalidLength = (algorithm: HashAlgorithm, expected: number, actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm, expected, actual });
+export const invalidLength = (algorithm: HashAlgorithm, expected: number, actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm, expected, actual: BigInt(actual) });

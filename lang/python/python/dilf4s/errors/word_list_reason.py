@@ -7,7 +7,7 @@ each word's code points in order, then (normalised) the words together.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 WordListReasonKind: TypeAlias = Literal[
     "Separator",
@@ -87,3 +87,6 @@ class MissingResource:
 
 
 WordListReason: TypeAlias = Separator | Count | UnassignedCodePoint | RuntimeUnicode | InvalidWords | MissingResource
+
+CLASSES: Final = (Separator, Count, UnassignedCodePoint, RuntimeUnicode, InvalidWords, MissingResource)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

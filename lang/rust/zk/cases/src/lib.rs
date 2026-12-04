@@ -348,7 +348,8 @@ impl From<&JlvmError> for JlvmRefusal {
     }
 }
 
-/// An ordered JLVM warning with every normative preview field, committed by the conformance guest.
+/// An ordered JLVM warning (`jlvm-errors.cddl`'s `jlvm-warning`) with every normative field, committed by the
+/// conformance guest: the generated type's fields, carried as plain data across the guest's boundary.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum Warning {
     /// A plain path in a callback also names a key in an enclosing frame or the data.
@@ -357,19 +358,15 @@ pub enum Warning {
         head: String,
         /// The full path's UTF-8 length.
         length: u64,
-        /// Whether the full path extends beyond the preview.
-        truncated: bool,
     },
 }
 
-impl From<dilf4s_jlvm::Warning> for Warning {
-    fn from(warning: dilf4s_jlvm::Warning) -> Self {
+impl From<&dilf4s_jlvm::Warning> for Warning {
+    fn from(warning: &dilf4s_jlvm::Warning) -> Self {
         match warning {
-            dilf4s_jlvm::Warning::AmbiguousPath(path) => Self::AmbiguousPath {
-                head: path.head().to_string(),
-                length: path.length(),
-                truncated: path.is_truncated(),
-            },
+            dilf4s_jlvm::Warning::AmbiguousPath { path } => {
+                Self::AmbiguousPath { head: path.head().to_string(), length: path.length() }
+            }
         }
     }
 }
@@ -511,7 +508,7 @@ fn jlvm_case(
             Ok(limit) => {
                 env.extend(built);
                 let o = jlvm.evaluate(&program, &data, &env, &Config { limit, schedule: GasSchedule::LATEST });
-                (o.result, o.gas_used, o.warnings.into_iter().map(Warning::from).collect())
+                (o.result, o.gas_used, o.warnings.iter().map(Warning::from).collect())
             }
         },
     };

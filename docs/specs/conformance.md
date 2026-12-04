@@ -25,11 +25,10 @@ a refusal is compared across implementations, and how much work may come before 
 
 ## 2. Free text and typed reasons
 
-Messages, and every free-text field a schema still holds (`reason`, `what` and the like), are **not normative**. They
-are never compared across languages, and vectors never record them: the generator refuses a vector schema holding an
-error family with a `text` field at any depth (§6). An implementation may word them as it likes, but it must not render
-unbounded caller input or decimal digits of caller numbers into them (bit lengths are fine): caller text appears only
-as a preview (§8).
+Messages are **not normative**. They are never compared across languages, and vectors never record them; no error
+family holds free text, at any depth: the generator refuses a `text` field in any family, its arrays or a family it
+holds (§6). An implementation may word its messages as it likes, but it must not render unbounded caller input or
+decimal digits of caller numbers into them (bit lengths are fine): caller text appears only as a preview (§8).
 
 A **typed reason** is normative wherever a vector records it. A vector row records a refusal as the whole error, its
 family's canonical encoding (§6): the kind and every field, nested families included. Every implementation must give
@@ -328,12 +327,27 @@ are native:
 
 Every SDK names a family as the reference does (`CryptoError`, not `SigningError`), and a kind added to the schema is a
 new case in every language. **Fields** are informative (§2, §3) unless §3 names them or a vector records the whole
-error (§2): a field holds text (`what`, `reason`, which the implementation writes, naming caller input only by size or
-position, or by a preview, §8), an integer (a size, offset or period, `uint .le 2^63 - 1`: Scala `Long`, Rust `u64`,
-Go `uint64`, TypeScript `number`, the type of the SDK's own sizes and periods), a boolean, a kind, another family, a
-**preview**, or an array of these with a finite maximum (`[0*16 path-segment]`: Scala `Vector`, Rust `Vec`, Go a
-slice, TypeScript a readonly array); the generator refuses bytes, maps, records and unbounded arrays in an error. A
-field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
+error (§2): a field holds an integer (below), a boolean, a kind, a pattern, another family, a **preview**, or an
+array of these with a finite maximum (`[0*16 path-segment]`: Scala `Vector`, Rust `Vec`, Go a slice, TypeScript a
+readonly array); the generator refuses free text, bytes, maps, records and unbounded arrays in an error.
+
+**The integer rule.** An error's size, count, offset, index, depth, bit length or limit is
+`uint .le hash.max-safe-integer`, 0 to 2^53 - 1 (`hash-errors.cddl`, which every error schema may import): every
+implementation's sizes stay far below it, whether bounded by a spec cap or by what an implementation holds, so
+TypeScript holds it as a `number` (Scala `Long`, Rust `u64`, Go `uint64`). A field a caller's own 64-bit value can
+reach unclamped keeps its 64-bit range and is a TypeScript `bigint`: a **protocol value** (a store version or
+sequence, a KES period or height, a sigma threshold, a Merkle position or a perfect node's index); a size bound, byte
+limit or width a public builder takes as a 64-bit argument (parity GAP-28); a length or offset in bytes the
+reference measures on a host's `ByteVector`, which may be a lazy view as long as `Long.MaxValue` that it never holds;
+and the length of an array a caller encodes (`schema-reason`'s `ArrayLength`), whose elements may take no memory.
+Codec tests pin a value past 2^53 for these families. A generated encoder or decoder given a value outside a field's
+range refuses it with its typed error (`IntegerRange`), never wrapping or saturating it; a TypeScript `number` that
+is not a safe integer names no one whole number, so its encoder refuses it as `ValueType` (`wholeNumber`) first.
+A size bound whose refusal could not hold it is the codec's own misuse (`schemaSizeBounds`), refused before any value
+is read: TypeScript's that is no safe integer from 0, Rust's past 2^63 - 1 and Scala's below 0 (parity GAP-28 lists
+the bounds each SDK takes).
+
+A field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
 SDK's own `Preview` (Scala `xyz.kd5ujc.core.canonical.Preview`, Rust `dilf4s_core::Preview`, Go `core.Preview`,
 TypeScript `Preview`): caller text in an error is typed as a preview, never as text. The rule itself is not generated,
 and no wire type holds a preview but through an error.
@@ -353,13 +367,9 @@ view through a `given xyz.kd5ujc.core.canonical.WireProjection[Native, View]`, o
 added without its projection does not compile. The proof and store families (`MerkleError`, `TrieError`,
 `PoseidonMerkleError`, `VersionedTrieError`, `StoreError`) project onto their views too, with no import, so the proof
 families' rows hold each refusal whole; no vector pins the store's family (a versioned trie's `Store` refusal is
-exempt, above). Scala writes a family's body (a view or a family of its own) only once
-the family holds no free text at any depth: before, no vector can hold it, and it would be a text-holding error type
-beside the reference's typed one; its kinds are always written. TypeScript decodes an error's `number` only up to 2^53 - 1 (beyond,
-`IntegerRange`): its SDK builds no larger size, and a larger one from another SDK is refused. Only a vector schema holds
+exempt, above). Only a vector schema holds
 a family in a wire type (§2), as a record field, an array element or a map value, never as a choice alternative (a
-choice is told apart by its keys: `{ "merkle": errors.merkle-error }`), and only a family with no free text at any
-depth. Every crypto family holds no text. A family a vector records whole (§3's table: `crypto-error`, `key-error`,
+choice is told apart by its keys: `{ "merkle": errors.merkle-error }`). No family holds free text (§2). A family a vector records whole (§3's table: `crypto-error`, `key-error`,
 `vrf-error`, `kes-error`, `sigma-error`, `zk-error`, `groth16-error`) has every field normative, its nested families'
 included (subjects and reasons; positions, sizes and bounds); a family no vector records (`sigma-prover-error`, the
 reference's prover only) has none but its kind. The one caller text a crypto family names, a BIP-39 phrase separator
@@ -697,12 +707,9 @@ checked wrapper of a caller's key) before a refusal names it.
   codec's expected literal is a schema constant, quoted as it is (Scala previews an expected text literal and writes an
   expected integer literal, an `Int`, as its digits); a refused integer is named by its sign and bit length (above).
   Scala holds an integer range's ends exactly from -2^128 to 2^128 - 1 and one past that by its sign and bit length
-  (`IntegerBound`),
-  names a pattern by its profile case and previews an enumeration's name. The crypto and hash families' error types are
-  generated from `crypto-errors.cddl` and `hash-errors.cddl` (§6), which admit text, integers, booleans, kinds and
-  previews as fields and never bytes or collections; caller text is a `preview` field, and `what` and `reason` stay
-  informative text, written by the implementation from sizes, positions and previews, until each family's lane types
-  them. The codec families hold no free text.
+  (`IntegerBound`), names a pattern by its profile case and previews an enumeration's name. Every family's error type
+  is generated from its schema (§6), whose fields are integers, booleans, kinds, patterns, previews, other families
+  and bounded arrays of these, never free text, bytes or maps: caller text is a `preview` field.
 - *Bit lengths in TypeScript.* A refused integer is named by its sign and bit length, never its digits. JavaScript
   has no constant-time bit length of a `bigint`, so the TypeScript SDK measures one in a single linear pass over the
   integer (a transient hexadecimal rendering) that the caller already supplied and holds; nothing of it is retained,

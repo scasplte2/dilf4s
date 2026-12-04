@@ -6,7 +6,7 @@ How a KES signing key's parts disagree. A height is that of the subtree where th
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 KesTree: TypeAlias = Literal["sum", "super", "sub"]
 
@@ -124,3 +124,15 @@ class Truncated:
 KesInconsistency: TypeAlias = (
     RightSeed | RightSeedState | ActiveSubtree | LeafKey | LeafNotErased | ErasedLeaf | UncertifiedSubtree | Truncated
 )
+
+CLASSES: Final = (
+    RightSeed,
+    RightSeedState,
+    ActiveSubtree,
+    LeafKey,
+    LeafNotErased,
+    ErasedLeaf,
+    UncertifiedSubtree,
+    Truncated,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

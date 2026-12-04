@@ -187,7 +187,7 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
       expect(vrf.verifyBytes(bad(null), bad(null), proved.proof.bytes), `${vrf.name}: neither key nor alpha`).toStrictEqual(notBytes(0));
       for (const decode of [vrf.signingKey, vrf.verifyingKey, vrf.proof, vrf.fromSeed]) expect(decode(bad(null)), `${vrf.name}: a decoder's bytes`).toStrictEqual(notBytes(0));
       // an oversized key or proof is refused by its length (never copied whole first); a well-sized one still verifies
-      const malformed = (subject: "proof" | "publicKey", expected: number, actual: number) => ({ ok: false, error: { kind: "Malformed", subject, expected, actual } });
+      const malformed = (subject: "proof" | "publicKey", expected: number, actual: number) => ({ ok: false, error: { kind: "Malformed", subject, expected, actual: BigInt(actual) } });
       expect(vrf.verifyBytes(kp.verifying.bytes, empty, new Uint8Array(8 << 20)), "an 8 MiB proof").toEqual(malformed("proof", 80, 8 << 20));
       expect(vrf.verifyBytes(new Uint8Array(1 << 20), empty, proved.proof.bytes), "a 1 MiB key").toEqual(malformed("publicKey", 32, 1 << 20));
       expect(vrf.verifyBytes(kp.verifying.bytes, empty, proved.proof.bytes).ok, "the well-sized pair").toBe(true);
@@ -427,7 +427,7 @@ describe("a scheme's encodings are frozen, and each measures bytes as verifyByte
       expect(expectErr(k.measure(new Uint8Array(k.width - 1)), `${name}'s short key`)).toEqual({
         kind: "InvalidEncoding",
         subject: k.subject,
-        reason: { kind: "Width", expected: k.width, actual: k.width - 1 },
+        reason: { kind: "Width", expected: BigInt(k.width), actual: BigInt(k.width - 1) },
       });
       for (const x of [null, undefined, "bytes", Array.from(key), { length: k.width }]) {
         expect(k.measure(x), `${name} of ${typeof x}`).toEqual(notBytes);
@@ -440,7 +440,7 @@ describe("a scheme's encodings are frozen, and each measures bytes as verifyByte
     expect(expectErr(k.measure(liar(new Uint8Array(47), 48)), "47 bytes claiming 48")).toEqual({
       kind: "InvalidEncoding",
       subject: k.subject,
-      reason: { kind: "Width", expected: 48, actual: 47 },
+      reason: { kind: "Width", expected: 48n, actual: 47n },
     });
     expect(k.measure(liar(new Uint8Array(48), 0)), "48 bytes claiming none").toEqual({ ok: true, value: undefined });
   });
@@ -449,7 +449,7 @@ describe("a scheme's encodings are frozen, and each measures bytes as verifyByte
 describe("BIP-39 and derivation refuse arguments of the wrong type", () => {
   it("entropy is read by its internal length: two bytes claiming sixteen are refused, never a two-word mnemonic", () => {
     const lying = liar([1, 2], 16);
-    expect(expectErr(toMnemonic(lying), "two bytes")).toStrictEqual({ kind: "InvalidEntropy", actual: 2 });
+    expect(expectErr(toMnemonic(lying), "two bytes")).toStrictEqual({ kind: "InvalidEntropy", actual: 2n });
     expect(expectOk(toMnemonic(liar(new Uint8Array(16), 2)), "sixteen bytes").words.length).toBe(12);
     for (const x of [null, 5, "entropy", { length: 16 }]) expect(toMnemonic(bad(x)), label(x)).toStrictEqual(mismatch("secret", 0));
     expect(toMnemonic(new Uint8Array(16), bad({ words: [] }))).toStrictEqual(mismatch("wordList", 1));
@@ -477,7 +477,7 @@ describe("BIP-39 and derivation refuse arguments of the wrong type", () => {
     // the source of randomness (argument 2), and the randomness it gives, are both its host type `randomness`
     expect(generateMnemonic(16, WordList.english, bad(5))).toStrictEqual(mismatch("randomness", 2));
     expect(generateMnemonic(16, WordList.english, () => bad(null))).toStrictEqual(mismatch("randomness", 2));
-    expect(expectErr(generateMnemonic(16, WordList.english, () => new Uint8Array(8)), "short randomness")).toStrictEqual({ kind: "InvalidEntropy", actual: 8 });
+    expect(expectErr(generateMnemonic(16, WordList.english, () => new Uint8Array(8)), "short randomness")).toStrictEqual({ kind: "InvalidEntropy", actual: 8n });
   });
 
   it("paths, indices, extended keys and chain codes of the wrong type", () => {
@@ -736,10 +736,10 @@ describe("secret input with a known bound is refused past it uncopied, even in s
     const big = new Uint8Array(new SharedArrayBuffer(16 << 20));
     const before = process.memoryUsage().arrayBuffers;
     const size = 16 << 20;
-    expect(expectErr(toMnemonic(big), "16 MiB of entropy")).toStrictEqual({ kind: "InvalidEntropy", actual: size });
-    expect(expectErr(bip32Secp256k1.master(big), "a 16 MiB seed")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "SeedLength", actual: size } });
-    expect(expectErr(slip10Ed25519.master(big), "a 16 MiB seed")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "SeedLength", actual: size } });
-    expect(expectErr(icarus.root(big), "a 16 MiB root")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "RootLength", actual: size } });
+    expect(expectErr(toMnemonic(big), "16 MiB of entropy")).toStrictEqual({ kind: "InvalidEntropy", actual: BigInt(size) });
+    expect(expectErr(bip32Secp256k1.master(big), "a 16 MiB seed")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "SeedLength", actual: BigInt(size) } });
+    expect(expectErr(slip10Ed25519.master(big), "a 16 MiB seed")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "SeedLength", actual: BigInt(size) } });
+    expect(expectErr(icarus.root(big), "a 16 MiB root")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "RootLength", actual: BigInt(size) } });
     expect(process.memoryUsage().arrayBuffers - before, "nothing was copied").toBeLessThan(1 << 20);
   });
 });
@@ -748,6 +748,6 @@ describe("entropy past its bound is refused at the stage its size always was", (
   it("toMnemonic checks the word list's type before the entropy's size", { timeout: 60_000 }, () => {
     const big = new Uint8Array(new SharedArrayBuffer(16 << 20));
     expect(toMnemonic(big, bad({})), "the word list first").toStrictEqual(mismatch("wordList", 1));
-    expect(expectErr(toMnemonic(big), "then the entropy")).toStrictEqual({ kind: "InvalidEntropy", actual: 16 << 20 });
+    expect(expectErr(toMnemonic(big), "then the entropy")).toStrictEqual({ kind: "InvalidEntropy", actual: BigInt(16 << 20) });
   });
 });

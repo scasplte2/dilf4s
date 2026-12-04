@@ -53,7 +53,7 @@ let wordsOf!: (x: unknown) => WordList | undefined;
 let mnemonicWords!: (x: unknown) => readonly string[] | undefined;
 /** Entropy of `actual` bytes, or of a requested length that is no size (`actual` absent). */
 const invalidEntropy = (actual: number): KeyError =>
-  Number.isSafeInteger(actual) && actual >= 0 ? { kind: "InvalidEntropy", actual } : { kind: "InvalidEntropy" };
+  Number.isSafeInteger(actual) && actual >= 0 ? { kind: "InvalidEntropy", actual: BigInt(actual) } : { kind: "InvalidEntropy" };
 const invalidWordList = (reason: WordListReason): KeyError => ({ kind: "InvalidWordList", reason });
 
 /** A validated BIP-39 word list: exactly 2048 distinct NFKD-normalised words, and the separator phrases use. */

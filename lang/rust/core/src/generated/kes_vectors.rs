@@ -72,6 +72,17 @@ impl c::Model for KesCheck {
 impl KesCheck {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 5] = [Self::Parameters, Self::Generate, Self::Load, Self::Evolve, Self::Verify];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Parameters => 0,
+            Self::Generate => 1,
+            Self::Load => 2,
+            Self::Evolve => 3,
+            Self::Verify => 4,
+        }
+    }
 }
 
 impl core::fmt::Display for KesCheck {
@@ -118,6 +129,15 @@ impl c::Model for KesConstruction {
 impl KesConstruction {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Dilf4sSum, Self::Dilf4sProduct, Self::CardanoSum];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Dilf4sSum => 0,
+            Self::Dilf4sProduct => 1,
+            Self::CardanoSum => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for KesConstruction {

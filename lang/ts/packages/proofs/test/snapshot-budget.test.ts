@@ -94,7 +94,7 @@ describe("snapshot reader budget", () => {
     expect(expectErr(noBytes.feed({ kind: "history", versions: [[3n, head.stateRoot]] }), "version after head before byte budget")).toEqual(snapshotRefusal({ kind: "VersionAfterHead", version: "0003" }));
     expect(expectErr(noBytes.feed({ kind: "history", versions: [[head.version, profile.hashing.empty]] }), "head state root before byte budget")).toEqual(snapshotRefusal({ kind: "WrongHeadStateRoot" }));
     expect(expectErr(noBytes.feed({ kind: "history", versions: [[2n, head.stateRoot], [1n, profile.hashing.empty]] }), "versions out of order")).toEqual(snapshotRefusal({ kind: "VersionsOutOfOrder", previous: "0002", next: "0001" }));
-    const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
+    const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(actual) });
     // a caller's history entry with a state root of another width, before the byte total
     expect(expectErr(noBytes.feed({ kind: "history", versions: [[1n, Uint8Array.of(0)]] }), "a history entry's state root")).toEqual({ kind: "Malformed", reason: { kind: "InvalidDigest", subject: "stateRoot", error: width(1) } });
     // a root of the wrong size is refused as the wire decodes it, before the item total, as Rust and Scala refuse it

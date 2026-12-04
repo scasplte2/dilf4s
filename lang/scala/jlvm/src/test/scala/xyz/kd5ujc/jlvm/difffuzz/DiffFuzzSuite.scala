@@ -27,13 +27,13 @@ import weaver.IOSuite
  */
 object DiffFuzzSuite extends IOSuite {
 
-  final case class Res(jlvm: Jlvm, corpus: Corpus, rows: Map[String, (Json, BigInt, Vector[vectorModel.JlvmWarning])]) {
+  final case class Res(jlvm: Jlvm, corpus: Corpus, rows: Map[String, (Json, BigInt, Vector[views.JlvmWarning])]) {
     def attempt(c:   FuzzCase): Either[Fault, Record] = Evaluate.record(jlvm, c).leftMap(Fault.Evaluation(_))
     def reference(c: FuzzCase): Record = attempt(c).fold(e => throw Fault.Failure(e), identity)
     def generator: Generator = new Generator(corpus, attempt)
   }
 
-  private val rows: IO[Map[String, (Json, BigInt, Vector[vectorModel.JlvmWarning])]] =
+  private val rows: IO[Map[String, (Json, BigInt, Vector[views.JlvmWarning])]] =
     IO.blocking(new String(Files.readAllBytes(JlvmVectors.path), UTF_8))
       .flatMap(text =>
         CanonicalJson
@@ -229,17 +229,10 @@ object DiffFuzzSuite extends IOSuite {
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>
           val row = res.rows.get(c.name)
-          val warnings = record.warnings.map {
-            case (head, length) =>
-              vectorModel.JlvmWarning(
-                "AmbiguousPath",
-                vectorModel.JlvmWarningPreview(head, BigInt(length), head.getBytes(UTF_8).length.toLong < length)
-              )
-          }
           acc
             .and(expect(Some(Record.outcomeJson(record.outcome)) == row.map(_._1), s"${c.name}: outcome"))
             .and(expect(Some(BigInt(record.gasUsed)) == row.map(_._2), s"${c.name}: gas"))
-            .and(expect(Some(warnings) == row.map(_._3), s"${c.name}: complete ordered warnings"))
+            .and(expect(Some(record.warnings) == row.map(_._3.map(Record.warning)), s"${c.name}: complete ordered warnings"))
       }
     }
   }

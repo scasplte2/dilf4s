@@ -21,16 +21,12 @@ import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
 import { array, ARRAY_LITERAL, arrayAt, at, bad, bool, compareNumbers, count, FALSE, integer, mapAt, MAX_RESULT_WEIGHT, NULL, num, OBJECT_LITERAL, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
 
-/** A lint finding recorded during evaluation. It never changes a result or its gas. */
-export interface Warning {
-  /**
-   * Inside a callback, a plain path resolved in an element, and an outer element or the data holds the same first
-   * key: `$current` (or an explicit outer path) says which one is meant. The path is the caller's, so it is held as a
-   * preview: two long paths that share their preview count as one warning.
-   */
-  readonly kind: "AmbiguousPath";
-  readonly path: Preview;
-}
+/**
+ * A lint finding recorded during evaluation, `jlvm-errors.cddl`'s generated `jlvm-warning`. It never changes a result
+ * or its gas. A path is the caller's, so it is held as a preview: two long paths that share their preview count as one
+ * warning.
+ */
+export type Warning = models.jlvmErrors.JlvmWarning;
 
 /**
  * The host's bindings, as the machine reads them: the value bound to a name (null when bound to null), or `undefined`

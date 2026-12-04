@@ -138,10 +138,11 @@ def surface (text : String) : Except Err Value :=
   | .ok j => .ok (Json.toValue j)
   | .error _ => .error .malformed
 
-abbrev WarningView := String × String × Nat × Bool
+/-- A warning as `jlvm-errors.cddl`'s `jlvm-warning` writes it: its kind, and its path's preview, head and length. -/
+abbrev WarningView := String × String × Nat
 
 def warningView (p : String × Nat) : WarningView :=
-  ("AmbiguousPath", p.1, p.2, decide (p.1.utf8ByteSize < p.2))
+  ("AmbiguousPath", p.1, p.2)
 
 def expectedWarnings (case : Json) : Option (List WarningView) := do
   let some (.arr rows) := field case "warnings" | none
@@ -150,8 +151,7 @@ def expectedWarnings (case : Json) : Option (List WarningView) := do
     let path ← field w "path"
     let head ← str? (field path "head")
     let length ← nat? (field path "length")
-    let some (.bool truncated) := field path "truncated" | none
-    pure (kind, head, length, truncated)
+    pure (kind, head, length)
 
 /--
 A case's bindings in code-point order of their names, the order every harness reads them in (`jlvm-vectors.cddl`

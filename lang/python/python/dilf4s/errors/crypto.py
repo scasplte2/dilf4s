@@ -9,7 +9,7 @@ no vector records one.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import crypto_encoding_reason, crypto_key_reason, crypto_subject
 
@@ -82,3 +82,6 @@ class BackendFailure:
 
 
 CryptoError: TypeAlias = InvalidEncoding | InvalidKey | BackendFailure
+
+CLASSES: Final = (InvalidEncoding, InvalidKey, BackendFailure)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

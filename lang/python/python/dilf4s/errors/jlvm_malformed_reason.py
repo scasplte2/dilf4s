@@ -7,7 +7,7 @@ surface form (`render`).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 from dilf4s.errors import (
@@ -530,3 +530,36 @@ JlvmMalformedReason: TypeAlias = (
     | RemovedOperation
     | UnknownOperation
 )
+
+CLASSES: Final = (
+    Canonical,
+    Render,
+    Decode,
+    NotJson,
+    HexTextSurface,
+    MissingSubexpression,
+    ObjectShape,
+    VarPathShape,
+    VarArguments,
+    UnquotedDefault,
+    VarPath,
+    UnspellablePath,
+    NullDefault,
+    SpreadUnsupported,
+    SpreadArgumentList,
+    SpreadKind,
+    BindingShadow,
+    ObjectKey,
+    FormArguments,
+    BindingName,
+    BindingShape,
+    BindingsShape,
+    DuplicateBinding,
+    UnboundBinding,
+    UnsupportedOperation,
+    IndexFault,
+    ArrayCall,
+    RemovedOperation,
+    UnknownOperation,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

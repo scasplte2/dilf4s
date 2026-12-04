@@ -10,9 +10,10 @@
 ; positions, and previews of caller text (the rule `preview` of hash-errors.cddl: each SDK's own Preview,
 ; conformance.md section 8); no family holds free text.
 
-; Sizes and periods are `uint .le 9223372036854775807`: the reference holds them as a 64-bit signed integer that is
-; never negative. TypeScript holds an error's integers as `number`s, the type of its own sizes and periods, and decodes
-; one only up to 2^53 - 1.
+; Sizes, counts, indexes and periods are `uint .le hash.max-safe-integer` (2^53 - 1; Scala `Long`, Rust `u64`,
+; TypeScript `number`), by the integer rule (conformance.md section 6). A field a caller's 64-bit value can reach keeps
+; its 64-bit range (TypeScript `bigint`): a KES period or height and a sigma threshold, a width a public helper takes,
+; and an input's length, which the reference measures on a caller's ByteVector, possibly a lazy view.
 
 crypto-error-kind = "InvalidEncoding" / "InvalidKey" / "BackendFailure"
 
@@ -220,7 +221,7 @@ ecrecover-key-fault = {
   ; The first byte.
   "actual": uint .le 255,
   ; The length in bytes (33 or 65).
-  "length": uint .le 9223372036854775807 //
+  "length": uint .le hash.max-safe-integer //
   ; A well-formed encoding of no point of the curve.
   "kind": "NotOnCurve"
 }
@@ -260,9 +261,9 @@ key-error = {
   ; The first rule the path breaks (normative).
   "refusal": path-refusal,
   ; The segment that breaks it, by position (0 is the first after `m`); absent for "missingMaster" and "tooDeep".
-  ? "segment": uint .le 9223372036854775807,
+  ? "segment": uint .le hash.max-safe-integer,
   ; The segment's number of digits, for "tooManyDigits" only.
-  ? "digits": uint .le 9223372036854775807
+  ? "digits": uint .le hash.max-safe-integer
 }
 
 ; Why a derivation path is refused (signing.md section 3), its segments checked in order: "missingMaster" (it is not
@@ -281,11 +282,11 @@ mnemonic-reason = {
   ; Not 12, 15, 18, 21 or 24 words.
   "kind": "WordCount",
   ; The number of words.
-  "actual": uint .le 9223372036854775807 //
+  "actual": uint .le hash.max-safe-integer //
   ; A word not in the list.
   "kind": "UnknownWord",
   ; The first such word's position, from 0.
-  "word": uint .le 9223372036854775807 //
+  "word": uint .le hash.max-safe-integer //
   ; A checksum that does not match the entropy.
   "kind": "Checksum"
 }
@@ -303,15 +304,15 @@ word-list-reason = {
   ; Not 2048 words.
   "kind": "Count",
   ; The number of words.
-  "actual": uint .le 9223372036854775807 //
+  "actual": uint .le hash.max-safe-integer //
   ; A word holding a code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate.
   "kind": "UnassignedCodePoint",
   ; The first such word's position, from 0.
-  "word": uint .le 9223372036854775807 //
+  "word": uint .le hash.max-safe-integer //
   ; A word of text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only).
   "kind": "RuntimeUnicode",
   ; The first such word's position, from 0.
-  "word": uint .le 9223372036854775807 //
+  "word": uint .le hash.max-safe-integer //
   ; Normalised words that are not 2048 distinct, non-empty words free of separators.
   "kind": "InvalidWords" //
   ; The reference's own word list for a language whose resource is missing (the reference only).
@@ -380,7 +381,7 @@ vrf-error = {
   ; What the length belongs to.
   "subject": vrf-subject,
   ; The suite's length for it, in bytes.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; The input's length, in bytes.
   "actual": uint .le 9223372036854775807 //
   ; The public key does not decode to a curve point.
@@ -424,13 +425,13 @@ kes-error = {
   ; The period asked for: the caller's integer as given.
   "period": -9223372036854775808..9223372036854775807,
   ; The first period allowed: 0, or a key's own period when it is evolved forward to the period.
-  "first": uint .le 9223372036854775807,
+  "first": uint .le hash.max-safe-integer,
   ; The construction's number of periods.
-  "total": uint .le 9223372036854775807 //
+  "total": uint .le hash.max-safe-integer //
   ; A key at its last period asked to evolve.
   "kind": "Exhausted",
   ; The key's period.
-  "period": uint .le 9223372036854775807 //
+  "period": uint .le hash.max-safe-integer //
   ; A signing key whose parts disagree.
   "kind": "InconsistentKey",
   ; How they disagree.
@@ -470,9 +471,9 @@ kes-malformed-reason = {
   ; A hash whose digests are shorter than the construction needs.
   "kind": "HashOutput",
   ; Its digest's length, in bytes.
-  "outputSize": uint .le 9223372036854775807,
+  "outputSize": uint .le hash.max-safe-integer,
   ; The least the construction needs, in bytes.
-  "minimum": uint .le 9223372036854775807
+  "minimum": uint .le hash.max-safe-integer
 }
 
 kes-malformed-reason-kind = "Width" / "Depth" / "Height" / "Heights" / "HashOutput"
@@ -489,7 +490,7 @@ kes-inconsistency = {
   ; The right seed is erased exactly once the right half is in use, and at this period it is not, or is early.
   "kind": "RightSeedState",
   ; The key's period within the subtree.
-  "period": uint .le 9223372036854775807,
+  "period": uint .le hash.max-safe-integer,
   ; The subtree's height.
   "height": uint .le 255 //
   ; The active subtree's root (a Cardano verifying key) is not the stored one.
@@ -544,27 +545,27 @@ sigma-proposition-reason = {
   ; The proposition nests deeper than max.
   "kind": "Depth",
   ; The deepest allowed (limits.cddl sigma-max-depth).
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; The proposition has more leaves than max.
   "kind": "Leaves",
   ; The most allowed (limits.cddl sigma-max-leaves).
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A threshold's k outside 1..children.
   "kind": "Threshold",
   ; The k given.
   "k": -9223372036854775808..9223372036854775807,
   ; Its number of children.
-  "children": uint .le 9223372036854775807 //
+  "children": uint .le hash.max-safe-integer //
   ; A connective without children, which would hold for anyone.
   "kind": "EmptyChildren" //
   ; A connective with more children than max.
   "kind": "Children",
   ; The most allowed (limits.cddl sigma-max-children).
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; The canonical form weighs more than max (refused before anything is decoded).
   "kind": "Weight",
   ; The heaviest allowed (limits.cddl sigma-max-weight).
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A statement point's field is not bytes.
   "kind": "PointBytes",
   ; Which point.
@@ -584,7 +585,7 @@ sigma-proposition-reason = {
   ; Its type.
   "proposition": sigma-proposition-type,
   ; Its number of fields, `type` included.
-  "count": uint .le 9223372036854775807
+  "count": uint .le hash.max-safe-integer
 }
 
 sigma-proposition-reason-kind =
@@ -598,7 +599,7 @@ group-decode-reason = {
   ; Not 33 bytes.
   "kind": "Width",
   ; An element's width, 33 bytes.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; The bytes' width.
   "actual": uint .le 9223372036854775807 //
   ; A prefix other than 02 or 03.
@@ -633,7 +634,7 @@ sigma-error = {
   ; A proof of the wrong length for its proposition.
   "kind": "ProofLength",
   ; The length the proposition fixes (section 5), in bytes.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; The proof's length, in bytes.
   "actual": uint .le 9223372036854775807 //
   ; A response z not below the group order q.
@@ -650,15 +651,15 @@ sigma-prover-error = {
   ; A connective with more children than a threshold has points.
   "kind": "InvalidChildren",
   ; Its number of children.
-  "actual": uint .le 9223372036854775807,
+  "actual": uint .le hash.max-safe-integer,
   ; The most a connective has (limits.cddl sigma-max-children).
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; The secrets do not satisfy the proposition.
   "kind": "UnsatisfiedProposition" //
   ; A challenge of the wrong width.
   "kind": "InvalidChallengeLength",
   ; A challenge's width, 24 bytes.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; The width given.
   "actual": uint .le 9223372036854775807 //
   ; A real leaf with no witness.
@@ -721,7 +722,7 @@ zk-malformed-reason = {
   ; Which encoding.
   "encoding": zk-encoding,
   ; Its width, in bytes.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; The input's width, in bytes.
   "actual": uint .le 9223372036854775807 //
   ; Pairing input that is not whole 192-byte (G1, G2) pairs (the reference's flat ECPAIRING input only).
@@ -818,7 +819,7 @@ groth16-malformed-reason = {
   ; Which input.
   "subject": groth16-subject,
   ; The IC point's or public input's position, from 0: present for those subjects only.
-  ? "index": uint .le 9223372036854775807,
+  ? "index": uint .le hash.max-safe-integer,
   ; Its width, in bytes.
   "expected": uint .le 9223372036854775807,
   ; The input's width, in bytes.
@@ -830,7 +831,7 @@ groth16-malformed-reason = {
   ; Which point.
   "point": groth16-key-point,
   ; The IC point's position, from 0: present for an IC point only.
-  ? "index": uint .le 9223372036854775807 //
+  ? "index": uint .le hash.max-safe-integer //
   ; A coordinate of A not below p.
   "kind": "NonCanonical",
   ; Which.
@@ -838,9 +839,9 @@ groth16-malformed-reason = {
   ; Not the key's number of public inputs.
   "kind": "InputCount",
   ; The key's number.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; The number given.
-  "actual": uint .le 9223372036854775807 //
+  "actual": uint .le hash.max-safe-integer //
   ; A malformed BN254 encoding met decoding a point.
   "kind": "Curve",
   ; Its refusal.
@@ -858,7 +859,7 @@ groth16-invalid-reason = {
   ; A public input not below r: the first, by its position from 0.
   "kind": "InputNotInField",
   ; Its position.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; An invalid BN254 point met decoding a point.
   "kind": "Curve",
   ; Its refusal.

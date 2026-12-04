@@ -110,12 +110,12 @@ describe("pmt_verify binds the program's depth", () => {
   });
 
   it("a shorter or longer path is DepthMismatch, the inner node as a leaf and the root on an empty path included", () => {
-    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}], 1`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 1, actual: 2 }));
-    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}], 3`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 3, actual: 2 }));
-    expect(refusal(pmt(`${lit(root)}, ${lit(inner)}, 0, [${lit(sibling)}], 2`)), "an inner node as a leaf").toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 1 }));
-    expect(refusal(pmt(`${lit(root)}, ${lit(root)}, 0, [], 2`)), "the root as a leaf").toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 0 }));
+    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}], 1`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 1, actual: 2n }));
+    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}], 3`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 3, actual: 2n }));
+    expect(refusal(pmt(`${lit(root)}, ${lit(inner)}, 0, [${lit(sibling)}], 2`)), "an inner node as a leaf").toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 1n }));
+    expect(refusal(pmt(`${lit(root)}, ${lit(root)}, 0, [], 2`)), "the root as a leaf").toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 0n }));
     // the count is checked before any sibling is decoded: a non-canonical sibling on a path of the wrong length
-    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, ["0x${"ff".repeat(32)}"], 2`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 1 }));
+    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, ["0x${"ff".repeat(32)}"], 2`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 1n }));
   });
 
   it("an index outside [0, 2^depth) is Position, about the index, before any sibling is decoded", () => {

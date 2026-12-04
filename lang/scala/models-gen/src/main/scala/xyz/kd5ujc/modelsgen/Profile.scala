@@ -14,9 +14,11 @@ import xyz.kd5ujc.modelsgen.Ast.Occ
  *     required key of one alternative is outside the other, for every pair), which is checked here. A choice may also
  *     name a choice of text literals (an error family's kinds), whose texts it then takes as its own
  *   - a choice of inline maps, each led by a distinct `"kind"` text literal, is a [[ModelRule.ErrorFamily]]: an error
- *     type with its kinds in the rule named like it with `-kind`, and a codec like every model's. An error's field may
- *     hold another error family, never one that holds it back, or a bounded array of what it may hold. Only a vector
- *     schema ([[ModuleRole.Vectors]]) holds a family in a wire type, and only one without free text
+ *     type with its kinds in the rule named like it with `-kind`, and a codec like every model's. So is one such map
+ *     beside a `-kind` rule of its one kind literal (a family of one kind, whose kind rule is a closed choice of one).
+ *     An error's field may hold another error family, never one that holds it back, or a bounded array of what it may
+ *     hold, and never free text (text or sized text) at any depth: a pattern or a preview bounds what it holds. Only a
+ *     vector schema ([[ModuleRole.Vectors]]) holds a family in a wire type
  *   - a choice of rules that are each one text literal is a [[ModelRule.NamedTexts]]: a closed type whose members are
  *     named by their rules ([[ModelRule.TextMember]]), so a text need not be an identifier
  *   - the `;` comment directly above a rule, an error kind or a field is its documentation ([[CddlParser.docs]])
@@ -131,6 +133,42 @@ final class Profile(val schema: Schema) {
   private def outside(rule: QName, what: ProfileRefusal): GenError =
     GenError.Unsupported(rule.toString, UnsupportedFeature.OutsideProfile(what))
 
+  /** The rule naming the kinds of family `family`: its name with `-kind`, in its module. */
+  private def kindRuleOf(family: QName): QName = QName(family.module, s"${family.name}-kind")
+
+  /** Whether `rule` is one map with a `"kind"` entry beside a kind rule of one text literal: a family of one kind. */
+  private def familyOfOne(rule: QName, entries: Vector[REntry]): Boolean =
+    entries.exists(_.key.contains(RKey.TextKey("kind"))) && oneLiteral(kindRuleOf(rule))
+
+  /** Whether `q` is a rule whose whole body is one text literal (a rule that does not resolve is not). */
+  private def oneLiteral(q: QName): Boolean =
+    schema.lookup(q).isDefined && schema.rule(q).exists {
+      case RuleDef(_, RuleBody.Type(RT.LitText(_))) => true
+      case _                                        => false
+    }
+
+  /** Whether `q` (one text literal) lists the kind of a family of one kind: `x-kind` beside one kind-led map `x`. */
+  private def kindOfOne(q: QName): Boolean =
+    q.name.endsWith("-kind") && {
+      val family = QName(q.module, q.name.stripSuffix("-kind"))
+      schema.lookup(family).isDefined && schema.rule(family).exists {
+        case RuleDef(_, RuleBody.Type(RT.MapT(es))) => familyOfOne(family, es)
+        case _                                      => false
+      }
+    }
+
+  /**
+   * An error family's alternatives, each a map led by its `"kind"`: a choice of two or more ([[Profile.ErrorFamilyOf]]),
+   * or a family of one kind.
+   */
+  private object Family {
+    def unapply(d: RuleDef): Option[Vector[Vector[REntry]]] = d match {
+      case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(alternatives))) => Some(alternatives)
+      case RuleDef(q, RuleBody.Type(RT.MapT(es))) if familyOfOne(q, es)   => Some(Vector(es))
+      case _                                                              => None
+    }
+  }
+
   /**
    * A type in field, element or alias position. An error family's field (`inError`) may name another error family,
    * which nests one error in another (a reason with fields of its own); so may a vector schema's wire type.
@@ -150,12 +188,12 @@ final class Profile(val schema: Schema) {
       schema.rule(q).flatMap {
         case RuleDef(_, RuleBody.Type(RT.LitInt(_))) =>
           outside(rule, ProfileRefusal.ConstantInField(q)).asLeft
-        case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_))) if !inError && ModuleRole.of(rule.module) != ModuleRole.Vectors =>
+        case Family(_) if !inError && ModuleRole.of(rule.module) != ModuleRole.Vectors =>
           outside(rule, ProfileRefusal.ErrorFamilyInField(q)).asLeft
-        // a rule that is one text literal stands for its text
-        case RuleDef(_, RuleBody.Type(RT.LitText(v))) => FieldType.LitText(v).asRight
-        case _ if q.name == Profile.PreviewRule       => FieldType.Preview.asRight
-        case _                                        => FieldType.Ref(q).asRight
+        // a rule that is one text literal stands for its text, but the kinds of a family of one kind are a closed type
+        case RuleDef(_, RuleBody.Type(RT.LitText(v))) if !kindOfOne(q) => FieldType.LitText(v).asRight
+        case _ if q.name == Profile.PreviewRule                        => FieldType.Preview.asRight
+        case _                                                         => FieldType.Ref(q).asRight
       }
     case RT.LitInt(v) if v >= Int.MinValue && v <= Int.MaxValue => FieldType.LitInt(v.toInt).asRight
     case RT.LitText(v)                                          => FieldType.LitText(v).asRight
@@ -221,11 +259,15 @@ final class Profile(val schema: Schema) {
     else ModelRule.Enumeration(cases).asRight
   }
 
-  /** Required and permitted keys of a map rule (a choice alternative). */
+  /**
+   * Required and permitted keys of a map rule (a choice alternative). A family, of one kind too, is no record, so no
+   * choice holds one as an alternative.
+   */
   private def keySets(alt: QName): Either[GenError, UnionAlternative] =
     schema.rule(alt).flatMap {
       case _ if alt.name == Profile.PreviewRule =>
         outside(alt, ProfileRefusal.PreviewAlternative).asLeft
+      case Family(_) => outside(alt, ProfileRefusal.NonMapAlternative).asLeft
       case RuleDef(_, RuleBody.Type(RT.MapT(es))) =>
         fields(alt, es).map(fs => UnionAlternative(alt, fs.filterNot(_.optional).map(_.key).toSet, fs.map(_.key).toSet))
       case _ => outside(alt, ProfileRefusal.NonMapAlternative).asLeft
@@ -237,6 +279,8 @@ final class Profile(val schema: Schema) {
    */
   private def textChoice(alt: QName): Either[GenError, Option[TextChoice]] =
     schema.rule(alt).flatMap {
+      case RuleDef(_, RuleBody.Type(RT.LitText(t))) if kindOfOne(alt) =>
+        TextChoice(alt, Vector(t), Vector(CanonicalEmitter.pascal(t))).some.asRight
       case RuleDef(_, RuleBody.Type(RT.Choice(as))) =>
         as.traverse {
           case RT.LitText(t) => Some(t)
@@ -246,11 +290,14 @@ final class Profile(val schema: Schema) {
       case _ => none[TextChoice].asRight
     }
 
-  /** The text of a rule that is one text literal, with its documentation. */
+  /**
+   * The text of a rule that is one text literal, with its documentation: never the kinds of a family of one kind, which
+   * are a closed choice of their own.
+   */
   private def textMember(q: QName): Either[GenError, Option[String]] =
     schema.rule(q).map {
-      case RuleDef(_, RuleBody.Type(RT.LitText(t))) => Some(t)
-      case _                                        => None
+      case RuleDef(_, RuleBody.Type(RT.LitText(t))) if !kindOfOne(q) => Some(t)
+      case _                                                         => None
     }
 
   /**
@@ -309,25 +356,27 @@ final class Profile(val schema: Schema) {
     }
 
   /**
-   * An error family's field holds text, an integer, a boolean, a kind (an enumeration or a choice of texts), a preview,
-   * another family, or an array of these with a finite maximum, through aliases: never bytes, a map, an unbounded array
-   * or a record, so what an error holds stays bounded by what its kind admits.
+   * An error family's field (kind `kind`'s field `key`) holds an integer, a boolean, a kind (an enumeration or a choice
+   * of texts), a pattern, a preview, another family, or an array of these with a finite maximum, through aliases: never
+   * free text (text or sized text: what an error says is typed, and caller text is a preview), bytes, a map, an
+   * unbounded array or a record, so what an error holds stays bounded by what its kind admits.
    */
-  private def errorField(rule: QName, t: FieldType, seen: Set[QName]): Either[GenError, Unit] = t match {
-    case FieldType.Uint | FieldType.Int | FieldType.Nint | FieldType.Text | FieldType.Bool => ().asRight
-    case FieldType.IntRange(_, _) | FieldType.SizedText(_, _) | FieldType.Matching(_, _)   => ().asRight
-    case FieldType.Preview                                                                 => ().asRight
-    case FieldType.Vec(element, _, Some(_))                                                => errorField(rule, element, seen)
-    case FieldType.Vec(_, _, None)   => outside(rule, ProfileRefusal.UnboundedErrorArray).asLeft
-    case FieldType.Ref(q) if seen(q) => outside(rule, ProfileRefusal.AliasCycle(q)).asLeft
+  private def errorField(rule: QName, kind: String, key: String, t: FieldType, seen: Set[QName]): Either[GenError, Unit] = t match {
+    case FieldType.Uint | FieldType.Int | FieldType.Nint | FieldType.Bool => ().asRight
+    case FieldType.IntRange(_, _) | FieldType.Matching(_, _)              => ().asRight
+    case FieldType.Preview                                                => ().asRight
+    case FieldType.Text | FieldType.SizedText(_, _)                       => outside(rule, ProfileRefusal.FreeTextInError(kind, key)).asLeft
+    case FieldType.Vec(element, _, Some(_))                               => errorField(rule, kind, key, element, seen)
+    case FieldType.Vec(_, _, None)                                        => outside(rule, ProfileRefusal.UnboundedErrorArray).asLeft
+    case FieldType.Ref(q) if seen(q)                                      => outside(rule, ProfileRefusal.AliasCycle(q)).asLeft
     case FieldType.Ref(q) =>
       schema.rule(q).flatMap {
         // another error family, nested: checked on its own, and never back to this one
-        case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_))) =>
+        case Family(_) =>
           nests(q, rule).flatMap(nested => Either.cond(!nested, (), outside(rule, ProfileRefusal.NestedError(q, rule))))
         case _ =>
           this.rule(q).flatMap {
-            case ModelRule.Alias(target)         => errorField(rule, target, seen + q)
+            case ModelRule.Alias(target)         => errorField(rule, kind, key, target, seen + q)
             case ModelRule.Enumeration(_)        => ().asRight
             case ModelRule.NamedTexts(_)         => ().asRight
             case ModelRule.Union(Vector(), _, _) => ().asRight
@@ -350,15 +399,15 @@ final class Profile(val schema: Schema) {
       case RT.Ref(r) :: rest if seen(r)                      => named(rest, seen, found)
       case RT.Ref(r) :: rest =>
         schema.rule(r) match {
-          case Left(e)                                                    => e.asLeft
-          case Right(RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_)))) => named(rest, seen + r, found + r)
-          case Right(RuleDef(_, RuleBody.Type(body)))                     => named(body :: rest, seen + r, found)
-          case Right(_)                                                   => named(rest, seen + r, found)
+          case Left(e)                                => e.asLeft
+          case Right(Family(_))                       => named(rest, seen + r, found + r)
+          case Right(RuleDef(_, RuleBody.Type(body))) => named(body :: rest, seen + r, found)
+          case Right(_)                               => named(rest, seen + r, found)
         }
       case _ :: rest => named(rest, seen, found)
     }
     schema.rule(q).flatMap {
-      case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(alternatives))) =>
+      case Family(alternatives) =>
         named(alternatives.flatten.toList.map(_.value), Set.empty, Set.empty)
       case _ => Set.empty[QName].asRight
     }
@@ -381,10 +430,10 @@ final class Profile(val schema: Schema) {
       case RT.Ref(r) :: rest if seen(r) => go(rest, seen, found)
       case RT.Ref(r) :: rest =>
         schema.rule(r) match {
-          case Left(e)                                                    => e.asLeft
-          case Right(RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_)))) => go(rest, seen + r, found :+ r)
-          case Right(RuleDef(_, RuleBody.Type(body)))                     => go(body :: rest, seen + r, found)
-          case Right(_)                                                   => go(rest, seen + r, found)
+          case Left(e)                                => e.asLeft
+          case Right(Family(_))                       => go(rest, seen + r, found :+ r)
+          case Right(RuleDef(_, RuleBody.Type(body))) => go(body :: rest, seen + r, found)
+          case Right(_)                               => go(rest, seen + r, found)
         }
       case t :: rest => go(parts(t) ++ rest, seen, found)
     }
@@ -392,58 +441,14 @@ final class Profile(val schema: Schema) {
   }
 
   /**
-   * The first free text a family holds, through its fields, nested families, aliases and arrays, as the family and kind
-   * holding it and the field's key: text and sized text, never a preview or a pattern, which are bounded.
-   */
-  def freeText(family: QName): Either[GenError, Option[(QName, String, String)]] = {
-    def holds(t: RT, seen: Set[QName]): Either[GenError, Option[RT]] = t match {
-      case RT.Prim(PrimKind.Text) | RT.SizedText(_, _)           => Some(t).asRight
-      case RT.Arr(Vector(REntry(_, _, _, inner, _)))             => holds(inner, seen)
-      case RT.Ref(r) if seen(r) || r.name == Profile.PreviewRule => None.asRight
-      case RT.Ref(r) =>
-        schema.rule(r).flatMap {
-          case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_))) => None.asRight
-          case RuleDef(_, RuleBody.Type(body))                     => holds(body, seen + r)
-          case _                                                   => None.asRight
-        }
-      case _ => None.asRight
-    }
-    @scala.annotation.tailrec
-    def go(todo: List[QName], seen: Set[QName]): Either[GenError, Option[(QName, String, String)]] = todo match {
-      case Nil                  => None.asRight
-      case q :: rest if seen(q) => go(rest, seen)
-      case q :: rest =>
-        val within = schema.rule(q).flatMap {
-          case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(alternatives))) =>
-            alternatives.toList.flatTraverse { es =>
-              val kind = es.collectFirst { case REntry(_, _, Some(RKey.TextKey("kind")), RT.LitText(k), _) => k }.getOrElse("")
-              es.toList.collect { case REntry(_, _, Some(RKey.TextKey(key)), value, _) if key != "kind" => (key, value) }.traverse {
-                case (key, value) => holds(value, Set.empty).map(_.as((q, kind, key)))
-              }.map(_.flatten)
-            }
-          case _ => List.empty[(QName, String, String)].asRight
-        }
-        within.flatMap(hits => nested(q).map(hits -> _)) match {
-          case Left(e)              => e.asLeft
-          case Right((hit :: _, _)) => Some(hit).asRight
-          case Right((Nil, inner))  => go(inner.toList.sortBy(_.toString) ++ rest, seen + q)
-        }
-    }
-    go(List(family), Set.empty)
-  }
-
-  /**
-   * A wire rule's families: none outside a vector schema ([[ModuleRole]]), and in one only families without free text,
-   * so a vector records no free text (conformance.md section 2).
+   * A wire rule's families: none outside a vector schema ([[ModuleRole]]). A vector schema's may hold any: no family
+   * holds free text ([[errorField]]), so a vector records none (conformance.md section 2).
    */
   private def wireFamilies(q: QName, body: RT): Either[GenError, Unit] =
     familiesReached(body).flatMap { families =>
       ModuleRole.of(q.module) match {
-        case ModuleRole.Plain => families.headOption.map(f => outside(q, ProfileRefusal.ErrorFamilyReached(f))).toLeft(())
-        case ModuleRole.Vectors =>
-          families.traverse_(f =>
-            freeText(f).flatMap(_.map { case (in, kind, key) => outside(q, ProfileRefusal.FreeTextInVector(in, kind, key)) }.toLeft(()))
-          )
+        case ModuleRole.Plain   => families.headOption.map(f => outside(q, ProfileRefusal.ErrorFamilyReached(f))).toLeft(())
+        case ModuleRole.Vectors => ().asRight
       }
     }
 
@@ -464,13 +469,15 @@ final class Profile(val schema: Schema) {
   }
 
   private def errorFamily(q: QName, alternatives: Vector[Vector[REntry]]): Either[GenError, ModelRule] = {
-    val kindRule = QName(q.module, s"${q.name}-kind")
+    val kindRule = kindRuleOf(q)
     alternatives.traverse { es =>
       // every "kind" entry is the discriminator: a second one, or one that is not a literal, would be lost
       es.filter(_.key.contains(RKey.TextKey("kind"))) match {
         case Vector(e @ REntry(occ, _, _, RT.LitText(k), _)) if occ == Occ.Once && k.matches("[A-Z][A-Za-z0-9]*") =>
           fields(q, es.filterNot(_.key.contains(RKey.TextKey("kind"))), inError = true)
-            .flatMap(fs => fs.traverse_(f => errorField(q, f.tpe, Set.empty)).as(ErrorCase(k, CanonicalEmitter.pascal(k), fs, e.doc)))
+            .flatMap(fs =>
+              fs.traverse_(f => errorField(q, k, f.key, f.tpe, Set.empty)).as(ErrorCase(k, CanonicalEmitter.pascal(k), fs, e.doc))
+            )
         case Vector(REntry(occ, _, _, RT.LitText(k), _)) if occ == Occ.Once =>
           outside(q, ProfileRefusal.InvalidErrorKind(k)).asLeft
         case _ => outside(q, ProfileRefusal.ErrorKindField(es)).asLeft
@@ -502,13 +509,15 @@ final class Profile(val schema: Schema) {
         }
       case RuleDef(_, RuleBody.Type(t @ Profile.TextMapOf(_))) =>
         fieldType(q, t).flatTap(wire(q, _)).flatTap(_ => wireFamilies(q, t)).map(ModelRule.Alias(_))
+      case Family(alternatives) => errorFamily(q, alternatives)
       case RuleDef(_, RuleBody.Type(t @ RT.MapT(es))) =>
         fields(q, es).flatTap(_.traverse_(f => wire(q, f.tpe))).flatTap(_ => wireFamilies(q, t)).map(ModelRule.Record(_))
       case RuleDef(_, RuleBody.Type(RT.IntEnum(cs))) => enumeration(q, cs)
       case RuleDef(_, RuleBody.Type(RT.LitInt(v))) =>
         Either.cond(v >= 0 && v <= Profile.UintMax, ModelRule.Constant(v), outside(q, ProfileRefusal.ConstantOutOfRange(v)))
-      case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(alternatives))) => errorFamily(q, alternatives)
-      case RuleDef(_, RuleBody.Type(RT.LitText(t)))                       => ModelRule.TextMember(t).asRight
+      // the kinds of a family of one kind: a closed choice of its one text
+      case RuleDef(_, RuleBody.Type(RT.LitText(t))) if kindOfOne(q) => ModelRule.Union(Vector(), Vector(t), Vector()).asRight
+      case RuleDef(_, RuleBody.Type(RT.LitText(t)))                 => ModelRule.TextMember(t).asRight
       case RuleDef(_, RuleBody.Type(RT.Choice(alts))) if namedTexts(q, alts).exists(_.isDefined) =>
         namedTexts(q, alts).map(ms => ModelRule.NamedTexts(ms.getOrElse(Vector.empty)))
       case RuleDef(_, RuleBody.Type(RT.Choice(alts))) =>

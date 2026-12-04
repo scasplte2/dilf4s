@@ -44,6 +44,14 @@ impl c::Model for ExpansionRefusal {
 impl ExpansionRefusal {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::EmptyDst, Self::OutputLength];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::EmptyDst => 0,
+            Self::OutputLength => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for ExpansionRefusal {
@@ -80,6 +88,19 @@ pub enum HashAlgorithm {
 impl HashAlgorithm {
     /// Every member, in schema order.
     pub const ALL: [Self; 7] = [Self::Sha256, Self::Sha512, Self::Sha3_256, Self::Sha3_512, Self::Keccak256, Self::Blake2b256, Self::Blake2b512];
+
+    /// This member's position in [`Self::ALL`]: a binding finds an error kind's class by it, never by its text.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Sha256 => 0,
+            Self::Sha512 => 1,
+            Self::Sha3_256 => 2,
+            Self::Sha3_512 => 3,
+            Self::Keccak256 => 4,
+            Self::Blake2b256 => 5,
+            Self::Blake2b512 => 6,
+        }
+    }
 
     /// The text this member is written as.
     pub const fn wire(self) -> &'static str {
@@ -210,12 +231,12 @@ impl c::Model for HashError {
             Self::InvalidLength { algorithm: a0, expected: a1, actual: a2 } => c::record([
                 c::field("kind", &c::LiteralText("InvalidLength"), &(), inner)?,
                 c::field("algorithm", &c::ModelOf::<HashAlgorithm>::NEW, a0, inner)?,
-                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
             ]),
             Self::InvalidHex { offset: a0 } => c::record([
                 c::field("kind", &c::LiteralText("InvalidHex"), &(), inner)?,
-                c::field("offset", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("offset", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::InvalidDomainTag { tag: a0 } => c::record([
                 c::field("kind", &c::LiteralText("InvalidDomainTag"), &(), inner)?,
@@ -225,7 +246,7 @@ impl c::Model for HashError {
                 c::field("kind", &c::LiteralText("InvalidExpansion"), &(), inner)?,
                 c::field("refusal", &c::ModelOf::<ExpansionRefusal>::NEW, a0, inner)?,
                 c::field("algorithm", &c::ModelOf::<HashAlgorithm>::NEW, a1, inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
             Self::UnknownAlgorithm { name: a0 } => c::record([
                 c::field("kind", &c::LiteralText("UnknownAlgorithm"), &(), inner)?,
@@ -239,13 +260,13 @@ impl c::Model for HashError {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "algorithm", "expected", "actual"])?;
                 let f0 = fields.required("algorithm", &c::ModelOf::<HashAlgorithm>::NEW)?;
-                let f1 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f2 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::InvalidLength { algorithm: f0, expected: f1, actual: f2 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "offset"])?;
-                let f0 = fields.required("offset", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("offset", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::InvalidHex { offset: f0 })
             },
             2 => {
@@ -257,7 +278,7 @@ impl c::Model for HashError {
                 let fields = c::Fields::of(value, &["kind", "refusal", "algorithm", "limit"])?;
                 let f0 = fields.required("refusal", &c::ModelOf::<ExpansionRefusal>::NEW)?;
                 let f1 = fields.required("algorithm", &c::ModelOf::<HashAlgorithm>::NEW)?;
-                let f2 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::InvalidExpansion { refusal: f0, algorithm: f1, limit: f2 })
             },
             _ => {
@@ -309,6 +330,17 @@ impl c::Model for HashErrorKind {
 impl HashErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 5] = [Self::InvalidLength, Self::InvalidHex, Self::InvalidDomainTag, Self::InvalidExpansion, Self::UnknownAlgorithm];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::InvalidLength => 0,
+            Self::InvalidHex => 1,
+            Self::InvalidDomainTag => 2,
+            Self::InvalidExpansion => 3,
+            Self::UnknownAlgorithm => 4,
+        }
+    }
 }
 
 impl core::fmt::Display for HashErrorKind {
@@ -322,3 +354,11 @@ impl core::fmt::Display for HashErrorKind {
         }
     }
 }
+
+/// `max-safe-integer` (`shared/schemas/hash-errors.cddl`).
+///
+/// 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): the bound of an error's size, count, offset, index, depth, bit length
+/// or limit that every implementation keeps far below it, so a TypeScript `number` holds it exactly. A field a caller's
+/// own 64-bit value can reach keeps its 64-bit range instead (conformance.md section 6, the integer rule). Every error
+/// schema names it here, the one schema they all may import.
+pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;

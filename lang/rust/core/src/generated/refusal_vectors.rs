@@ -339,6 +339,27 @@ impl c::Model for RefusalCheck {
 impl RefusalCheck {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 15] = [Self::VtValue, Self::VtChunk, Self::VtDelta, Self::VtProof, Self::VtState, Self::VtHistorical, Self::VtReplica, Self::MerkleInclusion, Self::MerkleConsistency, Self::TrieLookup, Self::PoseidonProof, Self::MerkleVerify, Self::TrieVerify, Self::TriePrefixVerify, Self::VtCommit];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::VtValue => 0,
+            Self::VtChunk => 1,
+            Self::VtDelta => 2,
+            Self::VtProof => 3,
+            Self::VtState => 4,
+            Self::VtHistorical => 5,
+            Self::VtReplica => 6,
+            Self::MerkleInclusion => 7,
+            Self::MerkleConsistency => 8,
+            Self::TrieLookup => 9,
+            Self::PoseidonProof => 10,
+            Self::MerkleVerify => 11,
+            Self::TrieVerify => 12,
+            Self::TriePrefixVerify => 13,
+            Self::VtCommit => 14,
+        }
+    }
 }
 
 impl core::fmt::Display for RefusalCheck {

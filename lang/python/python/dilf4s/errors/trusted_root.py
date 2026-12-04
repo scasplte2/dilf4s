@@ -7,7 +7,7 @@ its width alone, never hex-encoded whole (conformance.md section 8).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 TrustedRootKind: TypeAlias = Literal["Digest", "Width"]
 
@@ -39,3 +39,6 @@ class Width:
 
 
 TrustedRoot: TypeAlias = Digest | Width
+
+CLASSES: Final = (Digest, Width)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

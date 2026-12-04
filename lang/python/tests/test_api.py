@@ -54,7 +54,11 @@ def test_each_family_is_the_rust_sdks_kind_for_kind_and_field_for_field(schema: 
     assert rust is not None, f"no Rust family {family}"
     kinds = get_args(getattr(module, f"{family}Kind"))
     assert list(kinds) == list(rust), f"{family}: the kinds, in the family's order"
-    union = set(get_args(getattr(module, family)))
+    # a family of one kind is its one class; a family of several, the union of theirs
+    union = set(get_args(getattr(module, family))) or {getattr(module, family)}
+    classes = module.CLASSES
+    assert [c.__dataclass_fields__["kind"].default for c in classes] == list(kinds), f"{family}: CLASSES, by kind"
+    assert set(classes) == union, f"{family}: CLASSES is the family's classes"
     for kind, fields in rust.items():
         cls = getattr(module, kind)
         assert cls in union, f"{family}.{kind} is in the family"
@@ -108,6 +112,7 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
     assert gen.element("[uint]") == "uint", "exactly one"
     assert gen.innermost("[0*2 [0*3 value-kind]]") == "value-kind", "through every layer"
     schemas = gen.Schemas()
+    assert schemas.literals("codec-errors", "profile-pattern") == gen.PATTERNS, "the profile's patterns"
     assert schemas.python_type("codec-errors", "[0*16 path-segment]", "decode_refusal") == (
         "tuple[path_segment.PathSegment, ...]",
         {"path_segment"},
@@ -133,6 +138,47 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
         with pytest.raises(gen.UnboundedErrorArray) as refused:
             gen.innermost(unbounded)
         assert refused.value == gen.UnboundedErrorArray(refused_layer), unbounded
+
+
+def test_the_generator_reads_a_family_of_one_kind_only_beside_its_kind_rule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    (tmp_path / "hash-errors.cddl").write_text("max-safe-integer = 9007199254740991\n", encoding="utf-8")
+    (tmp_path / "x-errors.cddl").write_text(
+        ";# import hash-errors as hash\n\n"
+        'x-warning = {\n  "kind": "Only",\n  "n": uint .le 9,\n  "m": 129..hash.max-safe-integer\n}\n\nx-warning-kind = "Only"\n\n'
+        'x-record = { "kind": "Plain", "n": uint }\n\n'
+        'x-error = {\n  "kind": "A" //\n  "kind": "B"\n}\n\nx-error-kind = "A" / "B"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+    written = {path.name: text for path, text in gen.outputs().items()}
+    assert set(written) == {"x_warning.py", "x.py", "__init__.py"}, (
+        "a family of one is a module; a record beside no kind rule is not"
+    )
+    one = written["x_warning.py"]
+    assert 'XWarningKind: TypeAlias = Literal["Only"]\n' in one, "its kinds, a closed choice of one"
+    assert "class Only:\n" in one
+    assert "XWarning: TypeAlias = Only\n" in one, "the family, its one class"
+    assert "CLASSES: Final = (Only,)\n" in one, "its classes, a tuple of one"
+    assert "    m: int\n" in one, "a range whose end names another schema's constant is an integer"
+    several = written["x.py"]
+    assert "CLASSES: Final = (A, B)\n" in several, "every kind's class, in the family's order"
+    for name, text in written.items():
+        compile(text, name, "exec")
+    (tmp_path / "x-errors.cddl").write_text(
+        'x-error = {\n  "kind": "CLASSES" //\n  "kind": "B"\n}\n\nx-error-kind = "CLASSES" / "B"\n', encoding="utf-8"
+    )
+    with pytest.raises(gen.NameClash) as refused:
+        gen.outputs()
+    assert refused.value == gen.NameClash("x-error", "CLASSES"), "a kind named as the classes' tuple"
 
 
 def test_the_generator_refuses_two_declarations_of_one_name_in_a_module(
@@ -301,6 +347,138 @@ def test_the_generator_refuses_what_it_cannot_type_with_typed_refusals(
     swapped = 'x-error-kind = "B" / "A"\n'
     assert refused("uint", swapped) == gen.KindsOutOfOrder("x-errors", "x-error"), "kinds listed out of order"
     assert refused("uint", "") == gen.KindsOutOfOrder("x-errors", "x-error"), "no kind rule"
+
+
+def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+
+    def generated(schema: str) -> str:
+        (tmp_path / "x-errors.cddl").write_text(schema, encoding="utf-8")
+        module: str = next(text for path, text in gen.outputs().items() if path.name == "x.py")
+        return module
+
+    def outcome(schema: str) -> Exception:
+        (tmp_path / "x-errors.cddl").write_text(schema, encoding="utf-8")
+        with pytest.raises(Exception) as caught:  # noqa: PT011 - each case's exact type and fields are asserted below
+            gen.outputs()
+        return caught.value
+
+    one = 'x-error-kind = "A"\n'
+    two = 'x-error-kind = "A" / "B"\n'
+    family = 'x-error = {{\n  {a} //\n  "kind": "B"\n}}\n\n'
+    refusal = gen.ErrorKindField("x-errors", "x-error")
+    assert outcome('x-error = { ? "kind": "A", "n": uint }\n\n' + one) == refusal, "an optional kind, of one"
+    assert outcome(family.format(a='? "kind": "A"') + two) == refusal, "an optional kind"
+    assert outcome(family.format(a='"kind": "A", "kind": "A"') + two) == refusal, "two kinds in one map"
+    assert outcome(family.format(a='"kind": tstr') + two) == refusal, "a kind that is no literal"
+    lower = gen.InvalidErrorKind("x-errors", "x-error", "a")
+    assert outcome(family.format(a='"kind": "a"') + 'x-error-kind = "a" / "B"\n') == lower, "a kind that names no class"
+    free = gen.FreeTextInError("x-errors", "x-error", "A", "n")
+    assert outcome(family.format(a='"kind": "A", "n": text') + two) == free, "free text"
+    assert outcome(family.format(a='"kind": "A", "n": tstr .size (1..8)') + two) == free, "sized free text"
+    names = two + "names = [0*2 name]\n\nname = text .size (1..8)\n"
+    assert outcome(family.format(a='"kind": "A", "n": names') + names) == free, "behind an alias and an array"
+    patterned = two + 'names = [0*2 name]\n\nname = text .regexp "0|[1-9][0-9]*"\n'
+    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + patterned), "a pattern"
+    grouped = two + 'names = [0*2 name]\n\nname = (text .regexp "0|[1-9][0-9]*")\n'
+    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + grouped), "grouped"
+    sized = two + 'names = [0*2 name]\n\nname = ((text .size (1..8)) .regexp "0|[1-9][0-9]*")\n'
+    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + sized), "sized, grouped"
+    operand = two + 'names = [0*2 name]\n\nname = text .regexp ("0|[1-9][0-9]*")\n'
+    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + operand), (
+        "grouped operand"
+    )
+    # a field is typed as the shared generator types it: a failure (a bound's end that names no integer) is raised at
+    # once, through any enclosing control; an unsupported type stays a type, which an enclosing control replaces
+    bounded = two + 'names = [0*2 name]\n\nname = (text .size {b}) .regexp ("0|[1-9][0-9]*")\n\nlimit = {c}\n'
+    sized = two + "names = [0*2 name]\n\nname = tstr .size {b}\n\nlimit = {c}\n"
+    field = family.format(a='"kind": "A", "n": names')
+    non_literal = gen.NonLiteralBound("x-errors", '"bogus"')
+    assert outcome(field + bounded.format(b='"bogus"', c="8")) == non_literal, "a bound naming no integer"
+    assert outcome(family.format(a='"kind": "A", "n": tstr .size "bogus"') + two) == non_literal, "on free text too"
+    quoted = gen.NonLiteralBound("x-errors", '"a..b"')
+    assert outcome(field + bounded.format(b='"a..b"', c="8")) == quoted, "a text literal is one operand"
+    array_end = gen.NonLiteralBound("x-errors", "[0]")
+    assert outcome(field + bounded.format(b="([0]..8)", c="8")) == array_end, "an array as a range's end"
+    cyclic = bounded.format(b="(0..limit)", c="other") + "other = limit\n"
+    assert outcome(field + cyclic) == gen.AliasCycle("x-errors", "limit"), "a named end that names itself"
+    assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="(0..limit)", c="0x10")), "a named end"
+    assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="((0)..(8))", c="8")), "grouped ends"
+    assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="(0..limit)", c="(0x10)")), "a grouped body"
+    largest = bounded.format(b="(0..0b1111111111111111111111111111111)", c="8")
+    assert "    n: tuple[str, ...]\n" in generated(field + largest), "2^31 - 1, the largest size"
+    # a bound that is no size: SizeBound for the field, unless a control encloses it
+    long_size = "9" * 4301
+    for bound, what in (
+        ("(8..1)", "a reversed range"),
+        ("(1...1)", "an empty exclusive range"),
+        ("-1", "a negative size"),
+        (long_size, "a literal past the largest size, however many digits it has"),
+        (f"(0..{long_size})", "a range's end past it"),
+        ("(0..0x80000000)", "2^31, one past the largest size"),
+        ("[0]", "an array"),
+        ("(1/2)", "a choice"),
+    ):
+        assert outcome(field + sized.format(b=bound, c="8")) == gen.SizeBound("x-errors", bound), what
+    enclosed = gen.UntypedField("x-errors", '(text .size (8..1)) .regexp ("0|[1-9][0-9]*")')
+    assert outcome(field + bounded.format(b="(8..1)", c="8")) == enclosed, "a pattern on an unsupported size"
+    # `.default` leaves its base's type, so a pattern on a defaulted text is a pattern, whatever the default is
+    pattern_on = two + 'names = [0*2 name]\n\nname = {t} .regexp "0|[1-9][0-9]*"\n'
+    for base in (
+        '(text .default "0")',
+        "(text .default ')')",
+        "(text .default {text => uint})",
+        "(text .default ';')",
+        "(text .default '{')",
+    ):
+        assert "    n: tuple[str, ...]\n" in generated(field + pattern_on.format(t=base)), base
+    # a pattern on anything but a text or a sized text, operands read as the shared parser reads them
+    for base in (
+        "(text .cbor uint)",
+        "(text .default 0/bool)",
+        '(text .regexp "bad")',
+        "(text .default ~(uint))",
+        "(text .default b64'Q Q')",
+        "text .default 0",
+    ):
+        refused = gen.UntypedField("x-errors", f'{base} .regexp "0|[1-9][0-9]*"')
+        assert outcome(field + pattern_on.format(t=base)) == refused, base
+    in_choice = family.format(a='"kind": "A", "n": tstr .size "bogus" / bool') + two
+    assert outcome(in_choice) == non_literal, "each alternative of a choice is typed"
+    named_choice = two + 'names = [0*2 name]\n\nname = tstr .size "bogus" / bool\n'
+    assert outcome(field + named_choice) == non_literal, "each alternative of a named choice is typed"
+    text_range = family.format(a='"kind": "A", "n": text .. 8') + two
+    assert outcome(text_range) == gen.NonLiteralBound("x-errors", "text"), "a range's end that names no integer"
+    empty = gen.UntypedField("x-errors", "()")
+    assert outcome(family.format(a='"kind": "A", "n": nothing') + two + "nothing = ()\n") == empty, "an empty group"
+    commented = two + "names = [0*2 name]\n\nname = text ; .regexp appears only in this comment\n"
+    assert outcome(family.format(a='"kind": "A", "n": names') + commented) == free, "a comment is no pattern"
+    unsupported = two + 'names = [0*2 name]\n\nname = text .regexp "[a-z]+"\n'
+    pattern = gen.UnsupportedPattern("x-errors", "[a-z]+")
+    assert outcome(family.format(a='"kind": "A", "n": names') + unsupported) == pattern, "a pattern outside the profile"
+    cycle = two + "a = b\n\nb = a\n"
+    assert outcome(family.format(a='"kind": "A", "n": a') + cycle) == gen.AliasCycle("x-errors", "a"), "a cycle"
+    # a family of one's kind rule is no named text, so no other family's kinds name it
+    singleton = 'w = { "kind": "Only" }\n\nw-kind = "Only"\n\nx-b = "B"\n\n'
+    mixed = gen.MixedTextAlternatives("x-errors", "x-error-kind")
+    reused = singleton + 'x-error = {\n  "kind": "Only" //\n  "kind": "B"\n}\n\nx-error-kind = w-kind / x-b\n'
+    assert outcome(reused) == mixed, "a family of one's kind rule as a named text"
+    beside = 'x-error = {\n  "kind": "A" //\n  "kind": "B"\n}\n\nx-error-kind = "A" / x-b\n\nx-b = "B"\n'
+    assert outcome(beside) == mixed, "a named text beside a literal"
+    named = 'x-error = {\n  "kind": "A" //\n  "kind": "B"\n}\n\nx-error-kind = x-a / x-b\n\nx-a = "A"\n\nx-b = "B"\n'
+    assert "CLASSES: Final = (A, B)\n" in generated(named), "named texts, in the kind rule's order (Rust's index())"
+    # a text literal's escapes are read as the shared generator reads them: `"\\A"` is the kind A
+    escaped = 'x-error = {\n  "kind": "\\A" //\n  "kind": "B"\n}\n\nx-error-kind = "\\A" / "B"\n'
+    assert "CLASSES: Final = (A, B)\n" in generated(escaped), "an escaped kind, in its schema order"
+    escaped_named = named.replace('x-a = "A"', 'x-a = "\\A"').replace('"kind": "A"', '"kind": "\\A"')
+    assert "CLASSES: Final = (A, B)\n" in generated(escaped_named), "an escaped named text, in its schema order"
 
 
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:

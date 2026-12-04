@@ -7,7 +7,7 @@ signature's point before its scalar).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import ecrecover
 
@@ -115,3 +115,6 @@ class Recovery:
 CryptoEncodingReason: TypeAlias = (
     Width | ScalarRange | HighS | NotAPoint | Identity | NotInGroup | EmptyAggregate | InvalidDst | Recovery
 )
+
+CLASSES: Final = (Width, ScalarRange, HighS, NotAPoint, Identity, NotInGroup, EmptyAggregate, InvalidDst, Recovery)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

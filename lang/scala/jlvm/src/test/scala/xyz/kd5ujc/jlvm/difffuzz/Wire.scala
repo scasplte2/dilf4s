@@ -192,6 +192,11 @@ object Record {
     case Error(error: views.JlvmError)
   }
 
+  /** A recorded warning as a runner reports it: its path preview's two normative fields (a family of one kind). */
+  def warning(w: views.JlvmWarning): (String, Long) = w match {
+    case views.JlvmWarning.AmbiguousPath(path) => path.head -> path.length
+  }
+
   def outcomeJson(o: Outcome): Json = o match {
     case Outcome.Value(cbor) => Json.obj("cbor" -> cbor.toHex.asJson)
     case Outcome.Error(e)    => Json.obj("error" -> errorJson(e))

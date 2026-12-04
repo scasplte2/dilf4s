@@ -146,8 +146,8 @@ const VALID: Result<undefined, never> = Object.freeze(ok(undefined));
 
 /** {@link KeyMode.checkKey} of a key of `n` bytes (its internal length). */
 function checkKeyLength(mode: KeyMode, n: number): Result<undefined, TrieError> {
-  if (mode.kind === "fixed") return n === mode.bytes ? VALID : invalidKey({ kind: "FixedLength", bytes: mode.bytes, actual: n });
-  return n <= mode.bytes ? VALID : invalidKey({ kind: "VariableLength", maxBytes: mode.bytes, actual: n });
+  if (mode.kind === "fixed") return n === mode.bytes ? VALID : invalidKey({ kind: "FixedLength", bytes: mode.bytes, actual: BigInt(n) });
+  return n <= mode.bytes ? VALID : invalidKey({ kind: "VariableLength", maxBytes: mode.bytes, actual: BigInt(n) });
 }
 
 /** {@link KeyMode.checkKey} of a plain key. */
@@ -221,7 +221,7 @@ function countArg(x: unknown, position: number): Result<bigint, TypeMismatch> {
 }
 
 /** A segment of `n` bits in `bytes` bytes, other than `ceil(n / 8)`. */
-const segmentLength = (n: bigint, bytes: number): Result<never, TrieError> => encoding({ kind: "SegmentLength", bits: n, bytes });
+const segmentLength = (n: bigint, bytes: number): Result<never, TrieError> => encoding({ kind: "SegmentLength", bits: n, bytes: BigInt(bytes) });
 
 /** A segment's bits from a count of the wire form's range (0 to 2^63 - 1) and its measured bytes: length, then padding. */
 function segmentBits(n: bigint, b: Measured): Result<B.Bits, TrieError> {
@@ -303,8 +303,8 @@ export class TrieHashing {
     internals.valueHash = (h, value) => {
       const c = h.#value.commitment(value);
       if (c.ok) return c;
-      // the value is checked first, so the commitment can only be too large
-      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : valueRefusal({ kind: "Canonical", cause: c.error }));
+      // the value is checked first, so the commitment can only be too large, its limit this SDK's ceiling (a number)
+      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: Number(c.error.limit) } : valueRefusal({ kind: "Canonical", cause: c.error }));
     };
     internals.bytesHash = (h, b) => h.#value.hashParts([Uint8Array.of(BYTES_TAG), b]);
     internals.leafBits = (h, segment, valueHash) =>

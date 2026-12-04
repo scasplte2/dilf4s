@@ -54,7 +54,7 @@ const recovery = (subject: CryptoSubject, error: EcrecoverError): CryptoRefusal 
  * A length refusal as ecrecover reports it: `sized`'s `Width` becomes the input's own length error; a `TypeMismatch`
  * (what is not bytes) is kept.
  */
-function widthRefusal(e: CryptoRefusal, subject: CryptoSubject, length: (actual: number) => EcrecoverError): CryptoRefusal {
+function widthRefusal(e: CryptoRefusal, subject: CryptoSubject, length: (actual: bigint) => EcrecoverError): CryptoRefusal {
   return e.kind === "InvalidEncoding" && e.reason.kind === "Width" ? recovery(subject, length(e.reason.actual)) : e;
 }
 

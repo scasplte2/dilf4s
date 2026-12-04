@@ -7,7 +7,7 @@ removed name.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 from dilf4s.errors import jlvm_malformed_reason
@@ -52,3 +52,6 @@ class Removed:
 
 
 JlvmCallName: TypeAlias = Operation | Variable | Removed
+
+CLASSES: Final = (Operation, Variable, Removed)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

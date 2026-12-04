@@ -8,7 +8,7 @@ the re-encoding (which no encoding fails once the checks before it pass: a check
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 GroupDecodeReasonKind: TypeAlias = Literal[
     "Width",
@@ -72,3 +72,6 @@ class NonCanonicalEncoding:
 
 
 GroupDecodeReason: TypeAlias = Width | InvalidPrefix | CoordinateRange | NotOnCurve | NonCanonicalEncoding
+
+CLASSES: Final = (Width, InvalidPrefix, CoordinateRange, NotOnCurve, NonCanonicalEncoding)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

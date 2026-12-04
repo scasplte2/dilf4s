@@ -70,14 +70,14 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
     expect(shown(IntegerBound.decode(map([["kind", text("Huge")]]))), "its presentation").toBe('kind: "Huge" (UTF-8 length 4) is not an alternative');
   });
 
-  it("a wide bound is wider than 128 bits on the wire: 128 is refused at bits, 129 accepted", () => {
+  it("a wide bound is wider than 128 bits on the wire, its bit length at most 2^53 - 1: 128 is refused at bits, 129 accepted", () => {
     const wide = (bits: bigint): Value => map([["kind", text("Wide")], ["negative", boolValue(false)], ["bits", int(bits)]]);
     expect(IntegerBound.decode(wide(128n))).toEqual(
-      refusal(["bits"], { kind: "IntegerRange", negative: false, bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9223372036854775807n } }),
+      refusal(["bits"], { kind: "IntegerRange", negative: false, bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9007199254740991n } }),
     );
     expect(IntegerBound.decode(wide(129n))).toEqual({ ok: true, value: { kind: "Wide", negative: false, bits: 129 } });
     expect(IntegerBound.encode({ kind: "Wide", negative: false, bits: 128 })).toStrictEqual(
-      mismatched({ kind: "IntegerRange", negative: false, bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9223372036854775807n } }),
+      mismatched({ kind: "IntegerRange", negative: false, bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9007199254740991n } }),
     );
     expect(IntegerBound.decode(map([["kind", text("Exact")], ["value", int(1n << 128n)]])), "an exact end past 128 bits").toEqual(
       refusal(["value"], { kind: "IntegerRange", negative: false, bits: 129, lower: { kind: "Exact", value: -(1n << 128n) }, upper: { kind: "Exact", value: (1n << 128n) - 1n } }),
@@ -302,8 +302,10 @@ describe("decode failures carry typed reasons", () => {
       ["JsonSyntax with a reason outside its list", { kind: "Canonical", cause: { kind: "JsonSyntax", offset: 1, reason: "expectedSomething" } }],
       ["InvalidNumber with a bound of no kind", { kind: "Canonical", cause: { kind: "InvalidNumber", bound: { kind: "Huge", limit: 1 } } }],
       ["InvalidNumber with a negative length", { kind: "Canonical", cause: { kind: "InvalidNumber", length: -1 } }],
-      ["Unsupported with a tag that is a number", { kind: "Canonical", cause: { kind: "Unsupported", offset: 0, item: { kind: "Tag", tag: 5 } } }],
-      ["Unsupported with information past 255", { kind: "Canonical", cause: { kind: "Unsupported", offset: 0, item: { kind: "FloatOrSimple", info: 256 } } }],
+      ["Unsupported with a tag that is a number", { kind: "Canonical", cause: { kind: "Unsupported", offset: 0n, item: { kind: "Tag", tag: 5 } } }],
+      ["Unsupported with information past 255", { kind: "Canonical", cause: { kind: "Unsupported", offset: 0n, item: { kind: "FloatOrSimple", info: 256 } } }],
+      ["Unsupported with an offset that is a number (a 64-bit size is a bigint)", { kind: "Canonical", cause: { kind: "Unsupported", offset: 0, item: { kind: "NonTextKey" } } }],
+      ["UnexpectedEnd with an offset past 2^63 - 1", { kind: "Canonical", cause: { kind: "UnexpectedEnd", offset: 1n << 63n } }],
       ["NotJsonRepresentable with a text outside its list", { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "a date" } }],
       ["IntegerRange with an exact end of 201 bits", { kind: "IntegerRange", negative: false, bits: 1, lower: { kind: "Exact", value: 1n << 200n } }],
       ["IntegerRange with a wide end of 5 bits", { kind: "IntegerRange", negative: false, bits: 1, upper: { kind: "Wide", negative: false, bits: 5 } }],
@@ -313,8 +315,9 @@ describe("decode failures carry typed reasons", () => {
     const valid: readonly unknown[] = [
       { kind: "DuplicateKey", key: Preview.of("k") },
       { kind: "InvalidNumber", length: 3, bound: { kind: "Scale", scale: -5, limit: 6176 } },
-      { kind: "Unsupported", offset: 0, item: { kind: "Tag", tag: (1n << 64n) - 1n } },
-      { kind: "NonCanonical", offset: 2, reason: "keyOrder" },
+      { kind: "Unsupported", offset: 0n, item: { kind: "Tag", tag: (1n << 64n) - 1n } },
+      { kind: "NonCanonical", offset: 2n, reason: "keyOrder" },
+      { kind: "UnexpectedEnd", offset: (1n << 63n) - 1n },
       { kind: "NotJsonRepresentable", what: "non-terminating rational" },
     ];
     for (const cause of valid) {
@@ -541,6 +544,8 @@ describe("decode failures carry typed reasons", () => {
       ["a pattern mismatch whose text is no preview", { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: "01" }],
       ["a misuse outside the list", { kind: "Misuse", misuse: "nope" }],
       ["a scale bound past 32 bits", { kind: "ScaleBound", actual: 2 ** 31, maximum: 10000 }],
+      ["a byte length's bound that is a number (a 64-bit size is a bigint)", { kind: "ByteLength", actual: 1n, lower: 2 }],
+      ["a text length that is a bigint (a size is a number)", { kind: "TextLength", actual: 1n, lower: 2n }],
       ["a JSON decoder path of 17 steps", { kind: "JsonDecoderRefusal", reason: { kind: "MissingField" }, path: { kind: "Path", segments: Array.from({ length: 17 }, (_, i) => ({ kind: "Index", index: i })), depth: 17 } }],
     ] as const) {
       expect(giving(mismatch(reason)).decode(text("a")), why).toStrictEqual(misused);
@@ -551,7 +556,8 @@ describe("decode failures carry typed reasons", () => {
       { kind: "ReceiverType", expected: "taggedHash" },
       { kind: "ValueType", expected: "integer" },
       { kind: "IntegerRange", negative: false, bits: 300, lower: { kind: "Wide", negative: true, bits: 200 }, upper: { kind: "Exact", value: 5n } },
-      { kind: "ByteLength", actual: 1, lower: 2 },
+      { kind: "ByteLength", actual: 1n, lower: 2n },
+      { kind: "TextLength", actual: 1, lower: 2n, upper: (1n << 63n) - 1n },
       { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") },
       { kind: "TextLiteral", expected: Preview.of("x"), actual: Preview.of("y") },
       { kind: "NoAlternative", choiceName: Preview.of("U") },
@@ -592,10 +598,10 @@ describe("decode failures carry typed reasons", () => {
   it("each schema check names its typed reason", () => {
     const r = codec.record<{ readonly a: bigint }>({ a: codec.required("a", codec.uint) });
     expect(r.decode(map([]))).toEqual(refusal([], { kind: "MissingKey", key: Preview.of("a") }));
-    expect(codec.sizedBytes(2, 3).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes"))).toEqual(refusal([], { kind: "ByteLength", actual: 1, lower: 2, upper: 3 }));
+    expect(codec.sizedBytes(2, 3).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes"))).toEqual(refusal([], { kind: "ByteLength", actual: 1n, lower: 2n, upper: 3n }));
     expect(codec.sizedText(2, null).decode(text("é")), "two UTF-8 bytes").toEqual({ ok: true, value: "é" });
-    expect(codec.sizedText(3, null).decode(text("é"))).toEqual(refusal([], { kind: "TextLength", actual: 2, lower: 3 }));
-    expect(codec.vector(codec.uint, 2, 2).decode(expectOk(Value.array([]), "an array"))).toEqual(refusal([], { kind: "ArrayLength", actual: 0, lower: 2, upper: 2 }));
+    expect(codec.sizedText(3, null).decode(text("é"))).toEqual(refusal([], { kind: "TextLength", actual: 2, lower: 3n }));
+    expect(codec.vector(codec.uint, 2, 2).decode(expectOk(Value.array([]), "an array"))).toEqual(refusal([], { kind: "ArrayLength", actual: 0, lower: 2n, upper: 2n }));
     expect(codec.matching("0|[1-9][0-9]*").decode(text("01"))).toEqual(refusal([], { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") }));
     expect(codec.literalText("x").decode(text("y"))).toEqual(refusal([], { kind: "TextLiteral", expected: Preview.of("x"), actual: Preview.of("y") }));
     expect(codec.selectAlternative(map([["a", int(1n)]]), [[["b"], ["b"]]], [])).toEqual(refusal([], { kind: "NoMapAlternative", keys: 1 }));
@@ -645,8 +651,8 @@ describe("a model's refusal as the wire holds it (decode-refusal)", () => {
 
   it("a canonical refusal is its cause, as given", () => {
     const fromCbor = codec.fromCbor(codec.uint, Uint8Array.of(0x18, 0x01));
-    expect(fromCbor).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NonCanonical", offset: 0, reason: "nonShortestArgument" } } });
-    if (!fromCbor.ok) expect(codec.refusalOfModel(fromCbor.error)).toStrictEqual({ kind: "Canonical", cause: { kind: "NonCanonical", offset: 0, reason: "nonShortestArgument" } });
+    expect(fromCbor).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NonCanonical", offset: 0n, reason: "nonShortestArgument" } } });
+    if (!fromCbor.ok) expect(codec.refusalOfModel(fromCbor.error)).toStrictEqual({ kind: "Canonical", cause: { kind: "NonCanonical", offset: 0n, reason: "nonShortestArgument" } });
     const notText = codec.fromJson(codec.uint, 5 as never);
     // the text is fromJson's argument 1
     const cause = { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "text", position: 1 } } as const;
@@ -668,11 +674,11 @@ describe("a sized pattern (sizedMatching): `(text .size (lo..hi)) .regexp patter
 
   it("decoding refuses the size before the pattern reads the text: TextLength, with both bounds", () => {
     // six bytes, none of them hex: the size is refused, never the pattern
-    expect(hex.decode(text("XYZXYZ"))).toEqual(refusal([], { kind: "TextLength", actual: 6, lower: 0, upper: 4 }));
-    expect(codec.sizedMatching("([0-9a-f]{2})*", 2, 4).decode(text(""))).toEqual(refusal([], { kind: "TextLength", actual: 0, lower: 2, upper: 4 }));
-    expect(codec.sizedMatching("0|[1-9][0-9]*", 3, null).decode(text("x"))).toEqual(refusal([], { kind: "TextLength", actual: 1, lower: 3 }));
+    expect(hex.decode(text("XYZXYZ"))).toEqual(refusal([], { kind: "TextLength", actual: 6, lower: 0n, upper: 4n }));
+    expect(codec.sizedMatching("([0-9a-f]{2})*", 2, 4).decode(text(""))).toEqual(refusal([], { kind: "TextLength", actual: 0, lower: 2n, upper: 4n }));
+    expect(codec.sizedMatching("0|[1-9][0-9]*", 3, null).decode(text("x"))).toEqual(refusal([], { kind: "TextLength", actual: 1, lower: 3n }));
     // the size in UTF-8 bytes: "éé" is four
-    expect(codec.sizedMatching("([0-9a-f]{2})*", 0, 3).decode(text("éé"))).toEqual(refusal([], { kind: "TextLength", actual: 4, lower: 0, upper: 3 }));
+    expect(codec.sizedMatching("([0-9a-f]{2})*", 0, 3).decode(text("éé"))).toEqual(refusal([], { kind: "TextLength", actual: 4, lower: 0n, upper: 3n }));
   });
 
   it("decoding a text of the size the pattern refuses is PatternMismatch", () => {
@@ -682,7 +688,7 @@ describe("a sized pattern (sizedMatching): `(text .size (lo..hi)) .regexp patter
   });
 
   it("encoding refuses the size before the pattern too", () => {
-    expect(hex.encode("XYZXYZ")).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "TextLength", actual: 6, lower: 0, upper: 4 } } });
+    expect(hex.encode("XYZXYZ")).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "TextLength", actual: 6, lower: 0n, upper: 4n } } });
     expect(hex.encode("abc")).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "PatternMismatch", pattern: "([0-9a-f]{2})*", actual: Preview.of("abc") } } });
     expect(hex.encode(7 as unknown as string)).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "text" } } });
   });
@@ -690,8 +696,8 @@ describe("a sized pattern (sizedMatching): `(text .size (lo..hi)) .regexp patter
   it("the generated digest-hex holds at most 128 characters of pairs of lowercase hex digits", () => {
     const digestHex = models.hashErrors.DigestHex;
     expect(digestHex.decode(text("ab".repeat(64)))).toEqual({ ok: true, value: "ab".repeat(64) });
-    expect(digestHex.decode(text("ab".repeat(65)))).toEqual(refusal([], { kind: "TextLength", actual: 130, lower: 0, upper: 128 }));
-    expect(digestHex.decode(text("A".repeat(129)))).toEqual(refusal([], { kind: "TextLength", actual: 129, lower: 0, upper: 128 }));
+    expect(digestHex.decode(text("ab".repeat(65)))).toEqual(refusal([], { kind: "TextLength", actual: 130, lower: 0n, upper: 128n }));
+    expect(digestHex.decode(text("A".repeat(129)))).toEqual(refusal([], { kind: "TextLength", actual: 129, lower: 0n, upper: 128n }));
     expect(digestHex.decode(text("0x"))).toEqual(refusal([], { kind: "PatternMismatch", pattern: "([0-9a-f]{2})*", actual: Preview.of("0x") }));
   });
 
@@ -714,5 +720,89 @@ describe("the public overWeight", () => {
     expect(codec.overWeight(5n)).toEqual({ path: [], reason: { kind: "OverWeight", limit: 5n } });
     expect(codec.overWeight(1 as unknown as bigint)).toEqual({ path: [], reason: { kind: "Misuse", misuse: "weightBudget" } });
     expect(describeFailure(below)).toBe("<root>: the value weighs over 0");
+  });
+});
+
+describe("the integer rule (conformance.md section 6): a 64-bit field is a bigint, every other size at most 2^53 - 1", () => {
+  const P = 2n ** 53n;
+  const { BuildError, EncodeError, RenderError, SchemaReason } = models.codecErrors;
+  const c = models.cryptoErrors;
+  const p = models.proofsErrors;
+  const s = models.storeErrors;
+  // one row per family holding a field a caller's 64-bit value can reach, each at 2^53, the first integer past
+  // Number.MAX_SAFE_INTEGER: a number holds 2^53 itself, but 2^53 + 1 rounds to it, so past the safe range a number no
+  // longer names one whole value; such a field is a bigint
+  const rows: readonly (readonly [string, () => void])[] = [
+    ["BuildError", () => { roundTrips(BuildError, { kind: "TooManyCopies", copies: P, limit: P }); }],
+    ["CanonicalError", () => { roundTrips(CanonicalError, { kind: "UnexpectedEnd", offset: P }); }],
+    ["DecodeReason", () => { roundTrips(DecodeReason, { kind: "ByteLength", actual: P, lower: P, upper: 2n ** 63n - 1n }); }],
+    ["EncodeError", () => { roundTrips(EncodeError, { kind: "TooLarge", limit: P }); }],
+    ["RenderError", () => { roundTrips(RenderError, { kind: "TooLarge", limit: P }); }],
+    ["SchemaReason", () => { roundTrips(SchemaReason, { kind: "ArrayLength", actual: P, lower: P, upper: 2n ** 63n - 1n }); }],
+    ["HashError", () => { roundTrips(models.hashErrors.HashError, { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: P }); }],
+    ["BloomError", () => { roundTrips(models.bloomErrors.BloomError, { kind: "ByteLength", expected: 16, actual: P }); }],
+    ["CryptoEncodingReason", () => { roundTrips(c.CryptoEncodingReason, { kind: "Width", expected: P, actual: P + 1n }); }],
+    ["CryptoKeyReason", () => { roundTrips(c.CryptoKeyReason, { kind: "Eip2333SeedLength", actual: P }); }],
+    ["DerivationReason", () => { roundTrips(c.DerivationReason, { kind: "SeedLength", actual: P }); }],
+    ["EcrecoverError", () => { roundTrips(c.EcrecoverError, { kind: "DigestLength", actual: P }); }],
+    ["EcrecoverKeyFault", () => { roundTrips(c.EcrecoverKeyFault, { kind: "Length", actual: P }); }],
+    ["Groth16MalformedReason", () => { roundTrips(c.Groth16MalformedReason, { kind: "Width", subject: "proof", expected: P, actual: P }); }],
+    ["GroupDecodeReason", () => { roundTrips(c.GroupDecodeReason, { kind: "Width", expected: 33, actual: P }); }],
+    ["KesError", () => { roundTrips(c.KesError, { kind: "PeriodOutOfRange", period: P, first: 0, total: 64 }); }],
+    ["KesMalformedReason", () => { roundTrips(c.KesMalformedReason, { kind: "Width", subject: "signature", expected: P, actual: P }); }],
+    ["KeyError", () => { roundTrips(c.KeyError, { kind: "InvalidEntropy", actual: P }); }],
+    ["SigmaError", () => { roundTrips(c.SigmaError, { kind: "ProofLength", expected: 56, actual: P }); }],
+    ["SigmaPropositionReason", () => { roundTrips(c.SigmaPropositionReason, { kind: "Threshold", k: P, children: 2 }); }],
+    ["SigmaProverError", () => { roundTrips(c.SigmaProverError, { kind: "InvalidChallengeLength", expected: 24, actual: P }); }],
+    ["VrfError", () => { roundTrips(c.VrfError, { kind: "Malformed", subject: "proof", expected: 80, actual: P }); }],
+    ["ZkMalformedReason", () => { roundTrips(c.ZkMalformedReason, { kind: "PairingInputWidth", actual: P }); }],
+    ["ZkPointReason", () => { roundTrips(c.ZkPointReason, { kind: "Backend", operation: "pairing", status: -1, inputWidth: P }); }],
+    ["MerkleError", () => { roundTrips(p.MerkleError, { kind: "IndexOutOfRange", index: P, size: P }); }],
+    ["PoseidonMerkleError", () => { roundTrips(p.PoseidonMerkleError, { kind: "DepthMismatch", expected: 4, actual: P }); }],
+    ["TrieEncodingReason", () => { roundTrips(p.TrieEncodingReason, { kind: "SegmentLength", bits: P, bytes: P }); }],
+    ["TrieKeyReason", () => { roundTrips(p.TrieKeyReason, { kind: "FixedLength", bytes: 2, actual: P }); }],
+    ["VersionRefusal", () => { roundTrips(p.VersionRefusal, { kind: "EncodedWidth", expected: 8, actual: P }); }],
+    ["StoreConfigReason", () => { roundTrips(s.StoreConfigReason, { kind: "BlockCacheBytes", actual: P, minimum: P }); }],
+    ["StoreCorruptionReason", () => { roundTrips(s.StoreCorruptionReason, { kind: "MissingPerfectNode", level: 1, index: P }); }],
+    ["StoreEncodingReason", () => { roundTrips(s.StoreEncodingReason, { kind: "FixedWidth", expected: P, actual: P }); }],
+    ["StoreError", () => { roundTrips(s.StoreError, { kind: "NotFound", keyBytes: P, prefix: Preview.of("00") }); }],
+    ["JlvmCryptoReason", () => { roundTrips(models.jlvmErrors.JlvmCryptoReason, { kind: "ByteWidth", role: { kind: "Argument" }, expected: 32, actual: P }); }],
+  ];
+
+  it("a 64-bit field holds 2^53 exactly, through CBOR and JSON, in each family that has one", () => {
+    expect(rows.length, "families with a 64-bit field").toBe(34);
+    for (const [family, check] of rows) expect(check, family).not.toThrow();
+  });
+
+  it("a 64-bit field holds 2^63 - 1 and refuses 2^63, typed, never wrapped", () => {
+    roundTrips(CanonicalError, { kind: "UnexpectedEnd", offset: 2n ** 63n - 1n });
+    const upper = { kind: "Exact", value: 2n ** 63n - 1n } as const;
+    expect(CanonicalError.decode(map([["kind", text("UnexpectedEnd")], ["offset", int(2n ** 63n)]]))).toEqual(
+      refusal(["offset"], { kind: "IntegerRange", negative: false, bits: 64, lower: { kind: "Exact", value: 0n }, upper }),
+    );
+    expect(CanonicalError.encode({ kind: "UnexpectedEnd", offset: 2n ** 63n })).toStrictEqual(
+      mismatched({ kind: "IntegerRange", negative: false, bits: 64, lower: { kind: "Exact", value: 0n }, upper }),
+    );
+  });
+
+  it("a size bounded by the rule refuses 2^53, typed, in both directions, and holds 2^53 - 1", () => {
+    const H = models.hashErrors.HashError;
+    const upper = { kind: "Exact", value: P - 1n } as const;
+    roundTrips(H, { kind: "InvalidLength", algorithm: "SHA-256", expected: Number(P - 1n), actual: 1n });
+    const decoded = H.decode(map([["kind", text("InvalidLength")], ["algorithm", text("SHA-256")], ["expected", int(P)], ["actual", int(1n)]]));
+    expect(decoded, "decoding").toEqual(refusal(["expected"], { kind: "IntegerRange", negative: false, bits: 54, lower: { kind: "Exact", value: 0n }, upper }));
+    // 2^53 is past Number.MAX_SAFE_INTEGER: a number holds it, but 2^53 + 1 rounds to the same number, so the codec's
+    // safe-integer check (Number.isSafeInteger) refuses it as a whole number
+    expect(H.encode({ kind: "InvalidLength", algorithm: "SHA-256", expected: Number(P), actual: 1n }), "encoding").toStrictEqual(
+      mismatched({ kind: "ValueType", expected: "wholeNumber" }),
+    );
+    // an array decoded is held in memory, so its length is bounded; one encoded may hold no memory, so is 64-bit
+    const length = map([["kind", text("ArrayLength")], ["actual", int(P)], ["lower", int(0n)]]);
+    expect(DecodeReason.decode(length), "a decoded array's length").toEqual(
+      refusal(["actual"], { kind: "IntegerRange", negative: false, bits: 54, lower: { kind: "Exact", value: 0n }, upper }),
+    );
+    expect(DecodeReason.encode({ kind: "ArrayLength", actual: Number(P), lower: 0n }), "encoded").toStrictEqual(
+      mismatched({ kind: "ValueType", expected: "wholeNumber" }),
+    );
   });
 });

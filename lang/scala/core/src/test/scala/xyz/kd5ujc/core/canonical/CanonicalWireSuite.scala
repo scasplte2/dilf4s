@@ -50,9 +50,10 @@ object CanonicalWireSuite extends SimpleIOSuite {
       SchemaReason.TextLength(7, 2, None)     -> wire.SchemaReason.TextLength(7, 2, None),
       SchemaReason.ArrayLength(9, 1, Some(4)) -> wire.SchemaReason.ArrayLength(9, 1, Some(4)),
       SchemaReason.PatternMismatch(TextPattern.Hex0x, Preview.of("Z")) -> wire.SchemaReason
-        .PatternMismatch(wire.ProfilePattern.Hex0x, Preview.of("Z"))
+        .PatternMismatch(wire.ProfilePattern.Hex0x, Preview.of("Z")),
+      SchemaReason.Misuse(wire.CodecMisuse.SchemaSizeBounds) -> wire.SchemaReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)
     )
-    cases.foldLeft(expect.same(8, cases.size)) { case (acc, (native, view)) => acc.and(expect.same(view, project(native))) }
+    cases.foldLeft(expect.same(9, cases.size)) { case (acc, (native, view)) => acc.and(expect.same(view, project(native))) }
   }
 
   pureTest("each profile pattern projects onto the member written as its regex") {

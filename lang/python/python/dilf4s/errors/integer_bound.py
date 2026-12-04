@@ -7,7 +7,7 @@ integer type, and an end past that by its sign and bit length (conformance.md se
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 IntegerBoundKind: TypeAlias = Literal["Exact", "Wide"]
 
@@ -41,3 +41,6 @@ class Wide:
 
 
 IntegerBound: TypeAlias = Exact | Wide
+
+CLASSES: Final = (Exact, Wide)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

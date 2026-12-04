@@ -6,7 +6,7 @@ A key derivation the reference refuses (signing.md sections 2 and 3).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 from dilf4s.errors import derivation_reason, mnemonic_reason, word_list_reason
@@ -115,3 +115,6 @@ class InvalidPath:
 KeyError: TypeAlias = (
     InvalidEntropy | InvalidMnemonic | InvalidWordList | InvalidPassphrase | InvalidDerivation | InvalidPath
 )
+
+CLASSES: Final = (InvalidEntropy, InvalidMnemonic, InvalidWordList, InvalidPassphrase, InvalidDerivation, InvalidPath)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

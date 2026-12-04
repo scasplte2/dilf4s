@@ -8,7 +8,7 @@ reference store's own refusals; no SDK verifier reaches them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import (
     state_key,
@@ -264,3 +264,22 @@ VersionedTrieError: TypeAlias = (
     | Store
     | Trie
 )
+
+CLASSES: Final = (
+    Key,
+    InvalidVersion,
+    Empty,
+    VersionNotIncreasing,
+    VersionConflict,
+    CommitRewrite,
+    NotRetained,
+    UnknownVersion,
+    RootMismatch,
+    NotCovered,
+    Malformed,
+    TooLarge,
+    TooDeep,
+    Store,
+    Trie,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

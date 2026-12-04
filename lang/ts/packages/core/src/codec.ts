@@ -332,7 +332,7 @@ const rangeOf = (n: bigint, lo: bigint | null, hi: bigint | null): IntegerRange 
 const outside = (v: IntValue, lo: bigint | null, hi: bigint | null): Err<DecodeFailure> => decodeFailure(rangeWith(v.value < 0n, v.magnitudeBits, lo, hi));
 
 /** An optional upper size, absent when unbounded. */
-const upper = (hi: number | null): { readonly upper?: number } => (hi === null ? {} : { upper: hi });
+const upper = (hi: number | null): { readonly upper?: bigint } => (hi === null ? {} : { upper: BigInt(hi) });
 
 // What a caller can pass past the types (a JavaScript caller, a cast, a missing field) is checked in O(1) before it is
 // read, so it is refused as TypeMismatch rather than thrown on. These take `unknown`: the static type says it holds.
@@ -400,11 +400,11 @@ export function sizedBytes(lo: number, hi: number | null): Codec<Uint8Array> {
       // the array's own length, never a subclass's `length`
       const view = plainBytes(b);
       if (view === undefined) return notA("bytes");
-      return fits(view.length) ? BytesValue.of(view) : refuse({ kind: "ByteLength", actual: view.length, lower: lo, ...upper(hi) });
+      return fits(view.length) ? BytesValue.of(view) : refuse({ kind: "ByteLength", actual: BigInt(view.length), lower: BigInt(lo), ...upper(hi) });
     },
     (v) => {
       if (v.kind !== "bytes") return expected("bytes", v);
-      return fits(v.length) ? ok(v.bytes) : decodeFailure({ kind: "ByteLength", actual: v.length, lower: lo, ...upper(hi) });
+      return fits(v.length) ? ok(v.bytes) : decodeFailure({ kind: "ByteLength", actual: BigInt(v.length), lower: BigInt(lo), ...upper(hi) });
     },
   );
 }
@@ -423,11 +423,11 @@ export function sizedText(lo: number, hi: number | null): Codec<string> {
       if (!isString(s)) return notA("text");
       const t = TextValue.of(s);
       if (!t.ok) return t;
-      return fits(s) ? t : refuse({ kind: "TextLength", actual: utf8LengthOf(s), lower: lo, ...upper(hi) });
+      return fits(s) ? t : refuse({ kind: "TextLength", actual: utf8LengthOf(s), lower: BigInt(lo), ...upper(hi) });
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
-      return fits(v.value) ? ok(v.value) : decodeFailure({ kind: "TextLength", actual: utf8LengthOf(v.value), lower: lo, ...upper(hi) });
+      return fits(v.value) ? ok(v.value) : decodeFailure({ kind: "TextLength", actual: utf8LengthOf(v.value), lower: BigInt(lo), ...upper(hi) });
     },
   );
 }
@@ -1227,7 +1227,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       // never through the array's iterator, so the size checked is the size written
       const length: unknown = isArrayGuarded(value) ? (value as readonly unknown[]).length : undefined;
       if (!isArrayLength(length)) return { done: notA("array") };
-      if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: length, lower: s.min, ...upper(s.max) }) };
+      if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: BigInt(length), lower: BigInt(s.min), ...upper(s.max) }) };
       return opened({ kind: "vector", items: value as readonly unknown[], length, at: 0, element: s.element, depth: depth + 1, out: [] }, stack);
     }
     case "textMap": {
@@ -1376,7 +1376,7 @@ function openDecoding(codec: Codec<unknown>, value: Value, stack: Decoding[]): D
     case "vector": {
       if (value.kind !== "array") return { done: expected("array", value) };
       const n = value.items.length;
-      if (n < s.min || (s.max !== null && n > s.max)) return { done: decodeFailure({ kind: "ArrayLength", actual: n, lower: s.min, ...upper(s.max) }) };
+      if (n < s.min || (s.max !== null && n > s.max)) return { done: decodeFailure({ kind: "ArrayLength", actual: n, lower: BigInt(s.min), ...upper(s.max) }) };
       const frame: Decoding & { readonly kind: "vector" } = { kind: "vector", items: value.items, element: s.element, at: 0, out: [] };
       stack.push(frame);
       return nextItem(frame, stack);

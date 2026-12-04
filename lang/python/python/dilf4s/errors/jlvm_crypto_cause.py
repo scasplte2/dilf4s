@@ -6,7 +6,7 @@ The refusal a Crypto error wraps (conformance.md section 1): the family that ref
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import crypto, groth16, hash, merkle, poseidon, poseidon_merkle, sigma, trie, vrf, zk
 
@@ -157,3 +157,6 @@ class PoseidonMerkle:
 
 
 JlvmCryptoCause: TypeAlias = Signing | Sigma | Zk | Groth16 | Vrf | Hash | Merkle | Trie | Poseidon | PoseidonMerkle
+
+CLASSES: Final = (Signing, Sigma, Zk, Groth16, Vrf, Hash, Merkle, Trie, Poseidon, PoseidonMerkle)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

@@ -19,7 +19,7 @@ const kept = (p: Preview): void => {
 const bounded = (what: string, rendered: string): void => {
   expect(rendered.length, `${what} renders boundedly`).toBeLessThanOrEqual(MESSAGE_BOUND);
 };
-const rendered = (e: unknown): string => JSON.stringify(e, (_, v: unknown) => (v instanceof Preview ? v.toString() : v));
+const rendered = (e: unknown): string => JSON.stringify(e, (_, v: unknown) => (v instanceof Preview ? v.toString() : typeof v === "bigint" ? v.toString() : v));
 
 describe("a preview keeps the first 32 code points and the UTF-8 length, the same in every SDK", () => {
   // shared/vectors/diagnostics_v1.json (conformance.md section 8): each object repeats one member name, refused as
@@ -150,8 +150,8 @@ describe("bounded refusals", () => {
     const cases = ["a".repeat(HUGE), `0x${"a".repeat(HUGE)}`, "a".repeat(64) + "é".repeat(HUGE), "é".repeat(HUGE)];
     const refusals = cases.map((t) => digestFromHex("SHA-256", t));
     expect(refusals.map((r) => (r.ok ? "accepted" : r.error))).toEqual([
-      { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: HUGE / 2 },
-      { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: HUGE / 2 },
+      { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(HUGE / 2) },
+      { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(HUGE / 2) },
       { kind: "InvalidHex", offset: 64 },
       { kind: "InvalidHex", offset: 0 },
     ]);

@@ -9,7 +9,7 @@ type.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 from dilf4s.errors import number_bound, schema_reason, unsupported_item
@@ -263,3 +263,21 @@ CanonicalError: TypeAlias = (
     | Unsupported
     | InvalidUtf8
 )
+
+CLASSES: Final = (
+    UnpairedSurrogate,
+    DuplicateKey,
+    RationalTooWide,
+    IntegerTooWide,
+    JsonSyntax,
+    InvalidNumber,
+    NotJsonRepresentable,
+    TypeMismatch,
+    UnexpectedEnd,
+    TrailingBytes,
+    DepthExceeded,
+    NonCanonical,
+    Unsupported,
+    InvalidUtf8,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

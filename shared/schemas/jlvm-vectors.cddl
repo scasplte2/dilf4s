@@ -28,14 +28,10 @@ jlvm-case = {
   ? "gasLimit": uint,
   "outcome": jlvm-outcome,
   "gasUsed": uint,
-  "warnings": [* jlvm-warning],
+  ; The warnings (jlvm-errors.cddl's jlvm-warning), in first-observed order, after preview-based deduplication and
+  ; the warning cap; every field of each is normative.
+  "warnings": [* errors.jlvm-warning],
 }
-
-; Warnings in first-observed order, after preview-based deduplication and the warning cap. Every preview field is
-; normative, including whether the full path was truncated.
-jlvm-warning = { "kind": "AmbiguousPath", "path": jlvm-warning-preview }
-
-jlvm-warning-preview = { "head": text, "length": uint, "truncated": bool }
 
 ; A value as its canonical CBOR (canonical-encoding.md), with its JSON surface text when it has one; or the whole
 ; typed error (jlvm-errors.cddl), every field of which is normative (jlvm.md section 3). OutOfGas is pinned by its kind,

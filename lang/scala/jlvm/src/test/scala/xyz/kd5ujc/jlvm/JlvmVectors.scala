@@ -274,13 +274,9 @@ object JlvmVectors {
         )
     }
 
-  def warningJson(warning: Warning): Json = warning match {
-    case Warning.AmbiguousPath(path) =>
-      Json.obj(
-        "kind" -> "AmbiguousPath".asJson,
-        "path" -> Json.obj("head" -> path.head.asJson, "length" -> path.length.asJson, "truncated" -> path.truncated.asJson)
-      )
-  }
+  /** A warning as the vectors record it: `jlvm-warning`, through its generated codec. */
+  def warningJson(warning: Warning): Json =
+    views.JlvmWarning.codec.encode(WireProjection[Warning, views.JlvmWarning].wire(warning)).flatMap(CanonicalCirce.toCirce).fixture
 
   def render(jlvm: Jlvm, in: Inputs): String =
     Json

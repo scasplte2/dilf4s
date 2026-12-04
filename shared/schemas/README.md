@@ -43,7 +43,18 @@ file round-trips through its schema without loss.
   - maps with text-literal keys (each required or `?`), and `{ * tstr => T }`;
   - integers and ranges, and labelled integer enumerations `&(a: 1)`. `uint`, `nint` and `int` follow RFC 8610: major
     type 0 (0..2^64−1), major type 1 (−2^64..−1), or either (−2^64..2^64−1). The canonical data model's integers are
-    unbounded, so a field that may need more than 64 bits must say so with an explicit range (as `poseidon.cddl` does);
+    unbounded, so a field that may need more than 64 bits must say so with an explicit range (as `poseidon.cddl` does).
+    Each language holds every value its field's range allows, exactly: TypeScript a `bigint` (an error family's field
+    a `number` when its whole range is within ±(2^53 − 1), `Number.MAX_SAFE_INTEGER`: the integer rule for errors,
+    below); Scala an `Int`, `Long` or `BigInt`, and Rust and Go the narrowest native integer that holds it. A generated
+    encoder or decoder refuses a value outside the range with its typed error, never wrapping or saturating it;
+  - **the integer rule for errors** (`docs/specs/conformance.md` §6): an error's size, count, offset, index, depth,
+    bit length or limit is `uint .le hash.max-safe-integer` (2^53 − 1, `hash-errors.cddl`), which every
+    implementation's sizes stay far below, so it is a TypeScript `number`. A field a caller's own 64-bit value can
+    reach unclamped keeps its 64-bit range, a TypeScript `bigint`: a protocol value (a store version or sequence, a
+    KES period or height, a sigma threshold, a Merkle position), a size bound or byte limit a builder takes, a byte
+    length or offset the reference measures on a caller's `ByteVector`, possibly a lazy view, and the length of an
+    array a caller encodes, whose elements may take no memory;
   - text, bytes and sized strings (a text `.size` counts UTF-8 bytes, as RFC 8610 defines it);
   - `text .regexp` with one of the shared patterns `([0-9a-f]{2})*`, `0x([0-9a-f]{2})*`, `0|[1-9][0-9]*` and the
     versioned-trie state-key grammar `[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*`. Each SDK
@@ -58,18 +69,23 @@ file round-trips through its schema without loss.
     `values`. A choice may name such a choice of texts (`kes-outcome = "accepted" / "rejected" /
     errors.kes-error-kind`): it takes those texts, and is typed by the named choice (Rust: a variant holding its enum);
   - **error families**: a choice of inline maps, each led by a distinct `"kind"` text literal in PascalCase
-    (`kes-error = { "kind": "Malformed", "what": text, "reason": text // "kind": "Exhausted", ... }`), beside a rule
-    `kes-error-kind` that lists the same kinds in order. It is an error type (Scala a sealed trait, Rust an enum with
-    `kind()`, `Display` and `Error`, TypeScript a union on `kind`, Go a sealed interface with `Kind()`) with the
-    generated codec every model has: a map of its `"kind"` and that kind's fields (`docs/specs/conformance.md` §6).
-    Its fields are text, integers (TypeScript: a `number` within the signed 64-bit range, decoded up to 2^53 − 1, a
-    `bigint` past it, such as a plain `uint`), booleans, kinds, previews, another error family (a reason with fields
-    of its own, `InvalidNumber`'s `bound`), never one that holds the family back, or an array of these with a finite
-    maximum (`[0*16 path-segment]`). Only a vector schema (`*-vectors.cddl`) holds a family in a wire type, as a record
-    field, an array element or a map value, and only a family with no free text at any depth; no other schema may
-    reach one, even through another schema's rules. Scala writes the families it implements natively as wire views,
-    onto which each native type projects (`WireProjection`), and writes any family's body only once it holds no free
-    text;
+    (`kes-error = { "kind": "Malformed", "reason": kes-malformed-reason // "kind": "Exhausted", ... }`), beside a rule
+    `kes-error-kind` that lists the same kinds in order; or **a family of one kind**, one such map beside a kind rule
+    of its one literal (`jlvm-warning = { "kind": "AmbiguousPath", "path": hash.preview }`,
+    `jlvm-warning-kind = "AmbiguousPath"`), so a kind added later is one more alternative. Without that kind rule, a
+    map led by a `"kind"` literal is a record. A family is an error type (Scala a sealed trait, Rust an enum with
+    `kind()`, `Display` and `Error`, TypeScript a union on `kind`, Go a sealed interface with `Kind()`, Python a
+    union of frozen dataclasses and `CLASSES`, every kind's class in the family's order, which the native binding
+    indexes by the kind enum's position, never by the kind's text) with the generated codec every model has: a map of
+    its `"kind"` and that kind's fields (`docs/specs/conformance.md` §6). Its kinds are a closed type of their texts
+    (one, for a family of one). Its fields are integers (see the integer rule above), booleans, kinds, patterns,
+    previews, another error family (a reason with fields of its own, `InvalidNumber`'s `bound`), never one that holds
+    the family back, or an array of these with a finite maximum (`[0*16 path-segment]`). **No free text**, at any
+    depth: a `text`, `tstr` or sized text in a family's field, its array or a family it holds is refused
+    (`ProfileRefusal.FreeTextInError`, naming the family, kind and field), since caller text is a preview and anything
+    else a typed reason. Only a vector schema (`*-vectors.cddl`) holds a family in a wire type, as a record field, an
+    array element or a map value; no other schema may reach one, even through another schema's rules. Scala writes
+    the families it implements natively as wire views, onto which each native type projects (`WireProjection`);
   - **named texts**: a choice of rules that are each one text literal (`jlvm-op = op-not / op-eq`, `op-not = "!"`) is a
     closed type whose members are named by their rules, the prefix they all share up to a `-` removed and the rest
     split at `-` (`op-strict-eq` is `StrictEq`, `op-sha3_256` `Sha3_256`), so a text need not be an identifier: Scala an

@@ -16,6 +16,7 @@ public sealed interface SchemaReason
     SchemaReason.TextLength,
     SchemaReason.ArrayLength,
     SchemaReason.PatternMismatch,
+    SchemaReason.Misuse,
     SchemaReason.ArgumentType {
 
   /**
@@ -80,6 +81,13 @@ public sealed interface SchemaReason
    * @param actual the text, previewed
    */
   record PatternMismatch(ProfilePattern pattern, Preview actual) implements SchemaReason {}
+
+  /**
+   * The codec itself misused, never the value's fault: a size bound below 0, refused before the value is read.
+   *
+   * @param misuse how
+   */
+  record Misuse(DecodeReason.CodecMisuse misuse) implements SchemaReason {}
 
   /**
    * A null argument, or a null element or component of one: the schema's {@code ArgumentType}, as every SDK names an

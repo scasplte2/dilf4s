@@ -68,6 +68,23 @@ impl c::Model for StoreBackendOperation {
 impl StoreBackendOperation {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 11] = [Self::LoadLibrary, Self::Open, Self::Compact, Self::Get, Self::MultiGet, Self::BatchPut, Self::BatchDelete, Self::Write, Self::Seek, Self::Iterate, Self::Status];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::LoadLibrary => 0,
+            Self::Open => 1,
+            Self::Compact => 2,
+            Self::Get => 3,
+            Self::MultiGet => 4,
+            Self::BatchPut => 5,
+            Self::BatchDelete => 6,
+            Self::Write => 7,
+            Self::Seek => 8,
+            Self::Iterate => 9,
+            Self::Status => 10,
+        }
+    }
 }
 
 impl core::fmt::Display for StoreBackendOperation {
@@ -193,6 +210,14 @@ impl c::Model for StoreConfigReasonKind {
 impl StoreConfigReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::ScanChunkSize, Self::BlockCacheBytes];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::ScanChunkSize => 0,
+            Self::BlockCacheBytes => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for StoreConfigReasonKind {
@@ -255,6 +280,19 @@ impl c::Model for StoreContext {
 impl StoreContext {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 7] = [Self::Key, Self::Value, Self::Namespace, Self::StateKey, Self::VersionRecord, Self::TrieNode, Self::MerkleLogState];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Key => 0,
+            Self::Value => 1,
+            Self::Namespace => 2,
+            Self::StateKey => 3,
+            Self::VersionRecord => 4,
+            Self::TrieNode => 5,
+            Self::MerkleLogState => 6,
+        }
+    }
 }
 
 impl core::fmt::Display for StoreContext {
@@ -406,12 +444,12 @@ impl c::Model for StoreCorruptionReason {
                 c::field("kind", &c::LiteralText("Width"), &(), inner)?,
                 c::field("record", &c::ModelOf::<StoreRecord>::NEW, a0, inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
             Self::VersionRecordCount { actual: a0, expected: a1 } => c::record([
                 c::field("kind", &c::LiteralText("VersionRecordCount"), &(), inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::Value { context: a0, cause: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Value"), &(), inner)?,
@@ -432,13 +470,13 @@ impl c::Model for StoreCorruptionReason {
             ]),
             Self::MissingPerfectNode { level: a0, index: a1 } => c::record([
                 c::field("kind", &c::LiteralText("MissingPerfectNode"), &(), inner)?,
-                c::field("level", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("level", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
                 c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
             Self::SequenceRecordTooShort { actual: a0, minimum: a1 } => c::record([
                 c::field("kind", &c::LiteralText("SequenceRecordTooShort"), &(), inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("minimum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("minimum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::MissingSequenceEntry { sequence: a0 } => c::record([
                 c::field("kind", &c::LiteralText("MissingSequenceEntry"), &(), inner)?,
@@ -469,13 +507,13 @@ impl c::Model for StoreCorruptionReason {
                 let fields = c::Fields::of(value, &["kind", "record", "actual", "expected"])?;
                 let f0 = fields.required("record", &c::ModelOf::<StoreRecord>::NEW)?;
                 let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Width { record: f0, actual: f1, expected: f2 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "expected"])?;
-                let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::VersionRecordCount { actual: f0, expected: f1 })
             },
             2 => {
@@ -498,14 +536,14 @@ impl c::Model for StoreCorruptionReason {
             },
             6 => {
                 let fields = c::Fields::of(value, &["kind", "level", "index"])?;
-                let f0 = fields.required("level", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("level", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f1 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::MissingPerfectNode { level: f0, index: f1 })
             },
             7 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "minimum"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("minimum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("minimum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::SequenceRecordTooShort { actual: f0, minimum: f1 })
             },
             8 => {
@@ -610,6 +648,24 @@ impl c::Model for StoreCorruptionReasonKind {
 impl StoreCorruptionReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 12] = [Self::Width, Self::VersionRecordCount, Self::Value, Self::Hash, Self::TrieBranchInvariant, Self::NodeHashMismatch, Self::MissingPerfectNode, Self::SequenceRecordTooShort, Self::MissingSequenceEntry, Self::MissingHead, Self::StoresOutOfStep, Self::IndexOutOfStep];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Width => 0,
+            Self::VersionRecordCount => 1,
+            Self::Value => 2,
+            Self::Hash => 3,
+            Self::TrieBranchInvariant => 4,
+            Self::NodeHashMismatch => 5,
+            Self::MissingPerfectNode => 6,
+            Self::SequenceRecordTooShort => 7,
+            Self::MissingSequenceEntry => 8,
+            Self::MissingHead => 9,
+            Self::StoresOutOfStep => 10,
+            Self::IndexOutOfStep => 11,
+        }
+    }
 }
 
 impl core::fmt::Display for StoreCorruptionReasonKind {
@@ -752,7 +808,7 @@ impl c::Model for StoreEncodingReason {
             ]),
             Self::EncodedSize { limit: a0 } => c::record([
                 c::field("kind", &c::LiteralText("EncodedSize"), &(), inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::StateKey { error: a0 } => c::record([
                 c::field("kind", &c::LiteralText("StateKey"), &(), inner)?,
@@ -760,14 +816,14 @@ impl c::Model for StoreEncodingReason {
             ]),
             Self::NamespaceCharacters { actual: a0, maximum: a1 } => c::record([
                 c::field("kind", &c::LiteralText("NamespaceCharacters"), &(), inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::NamespaceBytes { name: a0, minimum: a1, maximum: a2 } => c::record([
                 c::field("kind", &c::LiteralText("NamespaceBytes"), &(), inner)?,
                 c::field("name", &c::Previewed, a0, inner)?,
-                c::field("minimum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("minimum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
         }
     }
@@ -795,7 +851,7 @@ impl c::Model for StoreEncodingReason {
             },
             6 => {
                 let fields = c::Fields::of(value, &["kind", "limit"])?;
-                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::EncodedSize { limit: f0 })
             },
             7 => {
@@ -805,15 +861,15 @@ impl c::Model for StoreEncodingReason {
             },
             8 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "maximum"])?;
-                let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::NamespaceCharacters { actual: f0, maximum: f1 })
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "name", "minimum", "maximum"])?;
                 let f0 = fields.required("name", &c::Previewed)?;
-                let f1 = fields.required("minimum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("minimum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f2 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::NamespaceBytes { name: f0, minimum: f1, maximum: f2 })
             },
         }
@@ -898,6 +954,22 @@ impl c::Model for StoreEncodingReasonKind {
 impl StoreEncodingReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 10] = [Self::FixedWidth, Self::InvalidUtf8, Self::UnterminatedComponent, Self::InvalidEscape, Self::Value, Self::Hash, Self::EncodedSize, Self::StateKey, Self::NamespaceCharacters, Self::NamespaceBytes];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::FixedWidth => 0,
+            Self::InvalidUtf8 => 1,
+            Self::UnterminatedComponent => 2,
+            Self::InvalidEscape => 3,
+            Self::Value => 4,
+            Self::Hash => 5,
+            Self::EncodedSize => 6,
+            Self::StateKey => 7,
+            Self::NamespaceCharacters => 8,
+            Self::NamespaceBytes => 9,
+        }
+    }
 }
 
 impl core::fmt::Display for StoreEncodingReasonKind {
@@ -1168,6 +1240,20 @@ impl c::Model for StoreErrorKind {
 impl StoreErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 8] = [Self::Encoding, Self::NotFound, Self::VersionConflict, Self::UnknownVersion, Self::Pruned, Self::Backend, Self::Corrupt, Self::InvalidConfig];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Encoding => 0,
+            Self::NotFound => 1,
+            Self::VersionConflict => 2,
+            Self::UnknownVersion => 3,
+            Self::Pruned => 4,
+            Self::Backend => 5,
+            Self::Corrupt => 6,
+            Self::InvalidConfig => 7,
+        }
+    }
 }
 
 impl core::fmt::Display for StoreErrorKind {
@@ -1219,6 +1305,15 @@ impl c::Model for StoreRecord {
 impl StoreRecord {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Version, Self::TrieState, Self::VersionIndex];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Version => 0,
+            Self::TrieState => 1,
+            Self::VersionIndex => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for StoreRecord {

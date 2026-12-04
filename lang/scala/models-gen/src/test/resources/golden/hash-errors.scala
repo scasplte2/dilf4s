@@ -117,13 +117,13 @@ object HashError {
         Codec.record(List(
           Codec.field("kind", Codec.text, "InvalidLength"),
           Codec.field("algorithm", Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec), a.algorithm),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case a: HashError.InvalidHex =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "InvalidHex"),
-          Codec.field("offset", Codec.longIn(0L, 9223372036854775807L), a.offset)
+          Codec.field("offset", Codec.longIn(0L, 9007199254740991L), a.offset)
         ))
       case a: HashError.InvalidDomainTag =>
         Codec.record(List(
@@ -135,7 +135,7 @@ object HashError {
           Codec.field("kind", Codec.text, "InvalidExpansion"),
           Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.hash_errors.ExpansionRefusal.codec), a.refusal),
           Codec.field("algorithm", Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec), a.algorithm),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
         ))
       case a: HashError.UnknownAlgorithm =>
         Codec.record(List(
@@ -147,13 +147,13 @@ object HashError {
       "InvalidLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "algorithm", "expected", "actual")) { fields$ =>
           for {
             algorithm <- fields$.required("algorithm")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec).decoder)
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield HashError.InvalidLength(algorithm, expected, actual)
         },
       "InvalidHex" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "offset")) { fields$ =>
           for {
-            offset <- fields$.required("offset")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            offset <- fields$.required("offset")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield HashError.InvalidHex(offset)
         },
       "InvalidDomainTag" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "tag")) { fields$ =>
@@ -165,7 +165,7 @@ object HashError {
           for {
             refusal <- fields$.required("refusal")(using Codec.defer(xyz.kd5ujc.models.hash_errors.ExpansionRefusal.codec).decoder)
             algorithm <- fields$.required("algorithm")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec).decoder)
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield HashError.InvalidExpansion(refusal, algorithm, limit)
         },
       "UnknownAlgorithm" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "name")) { fields$ =>
@@ -202,3 +202,13 @@ object HashErrorKind {
     (v: CanonicalValue) => Codec.selectAlternative[HashErrorKind](v, List(), List(("InvalidLength", HashErrorKind.InvalidLength), ("InvalidHex", HashErrorKind.InvalidHex), ("InvalidDomainTag", HashErrorKind.InvalidDomainTag), ("InvalidExpansion", HashErrorKind.InvalidExpansion), ("UnknownAlgorithm", HashErrorKind.UnknownAlgorithm)))
   )
 }
+
+/**
+ * `max-safe-integer` (`shared/schemas/hash-errors.cddl`).
+ *
+ * 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): the bound of an error's size, count, offset, index, depth, bit length
+ * or limit that every implementation keeps far below it, so a TypeScript `number` holds it exactly. A field a caller's
+ * own 64-bit value can reach keeps its 64-bit range instead (conformance.md section 6, the integer rule). Every error
+ * schema names it here, the one schema they all may import.
+ */
+final val MaxSafeInteger = 9007199254740991L

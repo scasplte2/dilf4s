@@ -11,9 +11,10 @@
 
 ; Every reason is typed: which check failed, which part of the program or of an operation's arguments, and the sizes
 ; and bounds involved, in the order jlvm.md and conformance.md section 5 ("Decoding order") check them. Sizes, counts,
-; indexes and limits are `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`). Caller input is
-; described by its kind, size, position or sign and bit length, or held as a preview, never as itself (conformance.md
-; section 8).
+; indexes and limits are `uint .le hash.max-safe-integer` (2^53 - 1; Scala `Long`, Rust `u64`, TypeScript `number`), by
+; the integer rule (conformance.md section 6); a byte string's width keeps `uint .le 9223372036854775807` (TypeScript
+; `bigint`): the reference measures a host's bytes, possibly a lazy view. Caller input is described by its kind, size,
+; position or sign and bit length, or held as a preview, never as itself (conformance.md section 8).
 ; A few reasons are an evaluator's own faults, never an input's: no conforming evaluator gives one for any program, and
 ; no vector records one (each says so).
 
@@ -38,7 +39,7 @@ jlvm-error = {
   ; The counts it takes.
   "expected": jlvm-argument-count,
   ; The count it received.
-  "actual": uint .le 9223372036854775807 //
+  "actual": uint .le hash.max-safe-integer //
   ; Division by zero, an exponent out of range, a non-terminating rational where text is required.
   "kind": "Arithmetic",
   ; Where it arose.
@@ -69,7 +70,7 @@ jlvm-error = {
   ; no field here: each SDK's native error may keep it.
   "kind": "OutOfGas",
   ; The limit.
-  "available": uint .le 9223372036854775807
+  "available": uint .le hash.max-safe-integer
 }
 
 jlvm-error-kind = "Malformed" / "Type" / "Arity" / "Arithmetic" / "Domain" / "Crypto" / "Limit" / "OutOfGas"
@@ -83,17 +84,17 @@ jlvm-argument-count = {
   ; Exactly this many.
   "kind": "Exactly",
   ; The count.
-  "count": uint .le 9223372036854775807 //
+  "count": uint .le hash.max-safe-integer //
   ; From `min` to `max`, inclusive.
   "kind": "Between",
   ; The fewest.
-  "min": uint .le 9223372036854775807,
+  "min": uint .le hash.max-safe-integer,
   ; The most.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; At least `min`.
   "kind": "AtLeast",
   ; The fewest.
-  "min": uint .le 9223372036854775807
+  "min": uint .le hash.max-safe-integer
 }
 
 jlvm-argument-count-kind = "Exactly" / "Between" / "AtLeast"
@@ -117,7 +118,7 @@ jlvm-malformed-reason = {
   ; Where: the first 16 steps from the form's root.
   "path": [0*16 codec.path-segment],
   ; The whole path's number of steps.
-  "depth": uint .le 9223372036854775807 //
+  "depth": uint .le hash.max-safe-integer //
   ; Text that is not JSON at all.
   "kind": "NotJson" //
   ; A value holding text that reads as `0x` hex, which would read back as bytes: it has no JSON surface form.
@@ -173,7 +174,7 @@ jlvm-malformed-reason = {
   ; The counts it takes.
   "expected": jlvm-argument-count,
   ; The count it received.
-  "actual": uint .le 9223372036854775807 //
+  "actual": uint .le hash.max-safe-integer //
   ; A name `let` cannot bind: empty, holding '.', or starting with '$'.
   "kind": "BindingName",
   ; The name, previewed.
@@ -358,23 +359,23 @@ jlvm-role = {
   ; A Poseidon input.
   "kind": "Input",
   ; Its index, from 0.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; A sibling.
   "kind": "Sibling",
   ; Its index, from 0.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; A pairing's pair.
   "kind": "Pair",
   ; Its index, from 0.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; A pair's G1 point.
   "kind": "PairG1",
   ; The pair's index, from 0.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; A pair's G2 point.
   "kind": "PairG2",
   ; The pair's index, from 0.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; A computed `var` path.
   "kind": "Path" //
   ; A computed path's segment.
@@ -399,16 +400,16 @@ jlvm-arithmetic-reason = {
   ; An exponent that is not an integer in `-limit..limit`.
   "kind": "ExponentRange",
   ; The bound.
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; A rational with no finite decimal form, by its sign and its numerator's and denominator's bit lengths
   ; (conformance.md section 8).
   "kind": "NonTerminatingDecimal",
   ; Whether it is negative.
   "negative": bool,
   ; The numerator's magnitude's bit length.
-  "numeratorBits": uint .le 9223372036854775807,
+  "numeratorBits": uint .le hash.max-safe-integer,
   ; The denominator's bit length (a denominator is positive).
-  "denominatorBits": uint .le 9223372036854775807
+  "denominatorBits": uint .le hash.max-safe-integer
 }
 
 jlvm-arithmetic-reason-kind = "DivisionByZero" / "ExponentRange" / "NonTerminatingDecimal"
@@ -435,11 +436,11 @@ jlvm-domain-reason = {
   ; A width outside `0..max`.
   "kind": "IntegerWidth",
   ; The largest width.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; An integer that does not fit in this many bytes.
   "kind": "IntegerDoesNotFit",
   ; The width, in bytes.
-  "width": uint .le 9223372036854775807 //
+  "width": uint .le hash.max-safe-integer //
   ; A computed `var` path that does not parse.
   "kind": "ComputedPath",
   ; Why.
@@ -465,21 +466,21 @@ jlvm-crypto-reason = {
   ; Which argument.
   "role": jlvm-role,
   ; The width it takes, in bytes.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; Its width, in bytes.
   "actual": uint .le 9223372036854775807 //
   ; More pairing pairs than the bound.
   "kind": "PairCount",
   ; The bound.
-  "max": uint .le 9223372036854775807,
+  "max": uint .le hash.max-safe-integer,
   ; The count.
-  "actual": uint .le 9223372036854775807 //
+  "actual": uint .le hash.max-safe-integer //
   ; A pair that is not `[g1, g2]`.
   "kind": "PairWidth",
   ; The pair's index, from 0.
-  "index": uint .le 9223372036854775807,
+  "index": uint .le hash.max-safe-integer,
   ; Its element count.
-  "actual": uint .le 9223372036854775807 //
+  "actual": uint .le hash.max-safe-integer //
   ; A tree head whose size is not a tree size.
   "kind": "TreeSize",
   ; Which head.
@@ -514,13 +515,13 @@ jlvm-limit-reason = {
   ; The operation.
   "op": jlvm.jlvm-op,
   ; The bound, in bits.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A result past the value weight bound.
   "kind": "ValueWeight",
   ; What built it.
   "construct": jlvm-construct,
   ; The bound.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A result the canonical value model refused (its depth, a duplicate key, a number past its bounds).
   "kind": "Canonical",
   ; What built it.
@@ -532,47 +533,47 @@ jlvm-limit-reason = {
   ; The operation.
   "op": jlvm.jlvm-op,
   ; The bound, in bytes.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; An array past the elements `unique` reads, or `intersect` reads in each of its arrays (jlvm-max-dedup-elements).
   "kind": "DedupElements",
   ; The operation.
   "op": jlvm.jlvm-op,
   ; The bound, in elements.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A negative gas limit (a binding's caller can write one).
   "kind": "NegativeGas" //
   ; A gas limit past the largest, by its bit length (conformance.md section 8): a negative one is NegativeGas.
   "kind": "GasRange",
   ; The limit's bit length.
-  "bits": uint .le 9223372036854775807,
+  "bits": uint .le hash.max-safe-integer,
   ; The largest limit.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A program whose JSON surface nests too deep.
   "kind": "SurfaceDepth",
   ; Its depth.
-  "actual": uint .le 9223372036854775807,
+  "actual": uint .le hash.max-safe-integer,
   ; The bound.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A program larger than the size bound.
   "kind": "ProgramSize",
   ; The bound.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A program deeper than the depth bound.
   "kind": "ProgramDepth",
   ; The bound.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A program deeper than its canonical form allows.
   "kind": "CanonicalDepth",
   ; The bound, in levels.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A canonical form heavier than any program's.
   "kind": "CanonicalWeight",
   ; The bound.
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A program whose canonical encoding is past the encoding bound.
   "kind": "ProgramEncoding",
   ; The bound, in bytes.
-  "max": uint .le 9223372036854775807
+  "max": uint .le hash.max-safe-integer
 }
 
 jlvm-limit-reason-kind =
@@ -626,3 +627,16 @@ jlvm-crypto-cause = {
 }
 
 jlvm-crypto-cause-kind = "Signing" / "Sigma" / "Zk" / "Groth16" / "Vrf" / "Hash" / "Merkle" / "Trie" / "Poseidon" / "PoseidonMerkle"
+
+; An evaluation's lint finding (jlvm.md section 2, "Inside a callback"), recorded beside its outcome: never a failure,
+; it changes no result and no gas, and the SP1 statement commits none (zk-jlvm.md). A family of one kind: its one map
+; is led by its kind, as a family of several is, so a kind added later is one more alternative. Two warnings are the
+; same when their previews are; every field is normative.
+jlvm-warning = {
+  ; Inside a callback, a plain path resolved in one frame while an outer frame or the data binds its first segment too.
+  "kind": "AmbiguousPath",
+  ; The path, previewed.
+  "path": hash.preview
+}
+
+jlvm-warning-kind = "AmbiguousPath"

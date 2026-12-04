@@ -23,7 +23,7 @@ Each runner turns a case into one record. A record holds what the vectors pin (`
 | `program` | The canonical CBOR of the program the text parsed to, or the form decoded to: its identity (jlvm.md section 1). It is absent when parsing failed. |
 | `outcome` | `jlvm-vectors.cddl`'s `jlvm-outcome`: a value's canonical CBOR, or the whole error as `jlvm-errors.cddl` types it: its kind, its `op` for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto`, its typed reason, a `Crypto` error's `cause` whole, and an `OutOfGas` error's `available`, which is the limit (section 3). |
 | `gasUsed` | The gas used. Out of gas, this is the whole limit. |
-| `warnings` | Each `AmbiguousPath` warning's preview, `[head, length]`, in the order recorded. The vectors pin the warning kinds and complete preview contents, including the truncation flag derived from these fields. |
+| `warnings` | Each `AmbiguousPath` warning's preview, `[head, length]`, in the order recorded. The vectors pin each warning whole as `jlvm-errors.cddl`'s `jlvm-warning`: its kind and its preview's head and length. |
 
 Messages and `OutOfGas.required` are informative, so they are never compared. The summary's tables count, for each
 operation at the root, the values, `false`s, its own refusals and other errors; and for each cryptographic operation,

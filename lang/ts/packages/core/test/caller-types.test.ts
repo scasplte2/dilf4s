@@ -374,7 +374,7 @@ describe("bytes are read through the array's own slots, never its overridable pr
       const v = expectOk(Value.bytes(liar), "a lying length");
       expect([...v.bytes], `liar ${i.toString()}`).toEqual([1, 2]);
       expect(v.length).toBe(2);
-      expect(codec.sizedBytes(32, 32).encode(liar), `liar ${i.toString()}`).toStrictEqual(mismatch({ kind: "ByteLength", actual: 2, lower: 32, upper: 32 }));
+      expect(codec.sizedBytes(32, 32).encode(liar), `liar ${i.toString()}`).toStrictEqual(mismatch({ kind: "ByteLength", actual: 2n, lower: 32n, upper: 32n }));
     }
     const record = codec.record<{ readonly a: Uint8Array }>({ a: codec.required("a", codec.sizedBytes(1, 1)) });
     for (const [i, liar] of liars([0x41, 0x07]).entries()) {
@@ -392,7 +392,7 @@ describe("bytes are read through the array's own slots, never its overridable pr
     const detached = new Uint8Array(buffer);
     structuredClone(buffer, { transfer: [buffer] });
     expect(expectOk(Value.bytes(detached), "detached").length).toBe(0);
-    expect(cbor.decode(detached)).toEqual({ ok: false, error: { kind: "UnexpectedEnd", offset: 0 } });
+    expect(cbor.decode(detached)).toEqual({ ok: false, error: { kind: "UnexpectedEnd", offset: 0n } });
   });
 
   it("cbor.decode refuses what is not bytes, and a depth limit that is not a number", () => {
@@ -457,7 +457,7 @@ describe("the encoding and commitment entry points refuse what is not a value, o
       expect(valueCommitmentWithin(v, bad(limit)), label(limit)).toStrictEqual(notALimit);
       expect(valueCommitmentWithin(b, bad(limit)), label(limit)).toStrictEqual(notALimit);
     }
-    expect(cbor.encodeWithin(v, Number.NaN)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 0 } });
+    expect(cbor.encodeWithin(v, Number.NaN)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 0n } });
     expect(expectOk(cbor.encodedLengthWithin(v, Number.POSITIVE_INFINITY), "the largest limit")).toBe(1);
   });
 

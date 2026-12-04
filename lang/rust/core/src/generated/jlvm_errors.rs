@@ -56,16 +56,16 @@ impl c::Model for JlvmArgumentCount {
         match self {
             Self::Exactly { count: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Exactly"), &(), inner)?,
-                c::field("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("count", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::Between { min: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Between"), &(), inner)?,
-                c::field("min", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("min", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::AtLeast { min: a0 } => c::record([
                 c::field("kind", &c::LiteralText("AtLeast"), &(), inner)?,
-                c::field("min", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("min", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -74,18 +74,18 @@ impl c::Model for JlvmArgumentCount {
         match c::kind_of(value, &["Exactly", "Between", "AtLeast"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "count"])?;
-                let f0 = fields.required("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("count", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Exactly { count: f0 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "min", "max"])?;
-                let f0 = fields.required("min", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("min", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Between { min: f0, max: f1 })
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "min"])?;
-                let f0 = fields.required("min", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("min", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::AtLeast { min: f0 })
             },
         }
@@ -124,6 +124,15 @@ impl c::Model for JlvmArgumentCountKind {
 impl JlvmArgumentCountKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Exactly, Self::Between, Self::AtLeast];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Exactly => 0,
+            Self::Between => 1,
+            Self::AtLeast => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmArgumentCountKind {
@@ -192,13 +201,13 @@ impl c::Model for JlvmArithmeticReason {
             ]),
             Self::ExponentRange { limit: a0 } => c::record([
                 c::field("kind", &c::LiteralText("ExponentRange"), &(), inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::NonTerminatingDecimal { negative: a0, numerator_bits: a1, denominator_bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("NonTerminatingDecimal"), &(), inner)?,
                 c::field("negative", &c::Bool, a0, inner)?,
-                c::field("numeratorBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::field("denominatorBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("numeratorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
+                c::field("denominatorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
         }
     }
@@ -208,14 +217,14 @@ impl c::Model for JlvmArithmeticReason {
             0 => c::Fields::of(value, &["kind"]).map(|_| Self::DivisionByZero),
             1 => {
                 let fields = c::Fields::of(value, &["kind", "limit"])?;
-                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::ExponentRange { limit: f0 })
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "negative", "numeratorBits", "denominatorBits"])?;
                 let f0 = fields.required("negative", &c::Bool)?;
-                let f1 = fields.required("numeratorBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.required("denominatorBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("numeratorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f2 = fields.required("denominatorBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::NonTerminatingDecimal { negative: f0, numerator_bits: f1, denominator_bits: f2 })
             },
         }
@@ -254,6 +263,15 @@ impl c::Model for JlvmArithmeticReasonKind {
 impl JlvmArithmeticReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::DivisionByZero, Self::ExponentRange, Self::NonTerminatingDecimal];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::DivisionByZero => 0,
+            Self::ExponentRange => 1,
+            Self::NonTerminatingDecimal => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmArithmeticReasonKind {
@@ -380,6 +398,15 @@ impl c::Model for JlvmCallNameKind {
 impl JlvmCallNameKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Operation, Self::Variable, Self::Removed];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Operation => 0,
+            Self::Variable => 1,
+            Self::Removed => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmCallNameKind {
@@ -493,6 +520,15 @@ impl c::Model for JlvmConstructKind {
 impl JlvmConstructKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Operation, Self::ArrayLiteral, Self::ObjectLiteral];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Operation => 0,
+            Self::ArrayLiteral => 1,
+            Self::ObjectLiteral => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmConstructKind {
@@ -824,6 +860,22 @@ impl c::Model for JlvmCryptoCauseKind {
 impl JlvmCryptoCauseKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 10] = [Self::Signing, Self::Sigma, Self::Zk, Self::Groth16, Self::Vrf, Self::Hash, Self::Merkle, Self::Trie, Self::Poseidon, Self::PoseidonMerkle];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Signing => 0,
+            Self::Sigma => 1,
+            Self::Zk => 2,
+            Self::Groth16 => 3,
+            Self::Vrf => 4,
+            Self::Hash => 5,
+            Self::Merkle => 6,
+            Self::Trie => 7,
+            Self::Poseidon => 8,
+            Self::PoseidonMerkle => 9,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmCryptoCauseKind {
@@ -942,18 +994,18 @@ impl c::Model for JlvmCryptoReason {
             Self::ByteWidth { role: a0, expected: a1, actual: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ByteWidth"), &(), inner)?,
                 c::field("role", &c::ModelOf::<JlvmRole>::NEW, a0, inner)?,
-                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
             ]),
             Self::PairCount { max: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("PairCount"), &(), inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::PairWidth { index: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("PairWidth"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::TreeSize { head: a0 } => c::record([
                 c::field("kind", &c::LiteralText("TreeSize"), &(), inner)?,
@@ -978,20 +1030,20 @@ impl c::Model for JlvmCryptoReason {
             3 => {
                 let fields = c::Fields::of(value, &["kind", "role", "expected", "actual"])?;
                 let f0 = fields.required("role", &c::ModelOf::<JlvmRole>::NEW)?;
-                let f1 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f2 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::ByteWidth { role: f0, expected: f1, actual: f2 })
             },
             4 => {
                 let fields = c::Fields::of(value, &["kind", "max", "actual"])?;
-                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::PairCount { max: f0, actual: f1 })
             },
             5 => {
                 let fields = c::Fields::of(value, &["kind", "index", "actual"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::PairWidth { index: f0, actual: f1 })
             },
             6 => {
@@ -1066,6 +1118,20 @@ impl c::Model for JlvmCryptoReasonKind {
 impl JlvmCryptoReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 8] = [Self::Refused, Self::Unavailable, Self::NoRecoveredKey, Self::ByteWidth, Self::PairCount, Self::PairWidth, Self::TreeSize, Self::TreeHead];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Refused => 0,
+            Self::Unavailable => 1,
+            Self::NoRecoveredKey => 2,
+            Self::ByteWidth => 3,
+            Self::PairCount => 4,
+            Self::PairWidth => 5,
+            Self::TreeSize => 6,
+            Self::TreeHead => 7,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmCryptoReasonKind {
@@ -1188,11 +1254,11 @@ impl c::Model for JlvmDomainReason {
             ]),
             Self::IntegerWidth { max: a0 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerWidth"), &(), inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::IntegerDoesNotFit { width: a0 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerDoesNotFit"), &(), inner)?,
-                c::field("width", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("width", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::ComputedPath { refusal: a0 } => c::record([
                 c::field("kind", &c::LiteralText("ComputedPath"), &(), inner)?,
@@ -1216,12 +1282,12 @@ impl c::Model for JlvmDomainReason {
             },
             7 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
-                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::IntegerWidth { max: f0 })
             },
             8 => {
                 let fields = c::Fields::of(value, &["kind", "width"])?;
-                let f0 = fields.required("width", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("width", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::IntegerDoesNotFit { width: f0 })
             },
             _ => {
@@ -1305,6 +1371,22 @@ impl c::Model for JlvmDomainReasonKind {
 impl JlvmDomainReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 10] = [Self::EmptySeparator, Self::InvalidHex, Self::NegativeInteger, Self::PathSegmentWidth, Self::MerkleProfile, Self::TrieModeShape, Self::TrieMode, Self::IntegerWidth, Self::IntegerDoesNotFit, Self::ComputedPath];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::EmptySeparator => 0,
+            Self::InvalidHex => 1,
+            Self::NegativeInteger => 2,
+            Self::PathSegmentWidth => 3,
+            Self::MerkleProfile => 4,
+            Self::TrieModeShape => 5,
+            Self::TrieMode => 6,
+            Self::IntegerWidth => 7,
+            Self::IntegerDoesNotFit => 8,
+            Self::ComputedPath => 9,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmDomainReasonKind {
@@ -1440,7 +1522,7 @@ impl c::Model for JlvmError {
                 c::field("kind", &c::LiteralText("Arity"), &(), inner)?,
                 c::field("op", &c::ModelOf::<JlvmSite>::NEW, a0, inner)?,
                 c::field("expected", &c::ModelOf::<JlvmArgumentCount>::NEW, a1, inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
             Self::Arithmetic { op: a0, reason: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Arithmetic"), &(), inner)?,
@@ -1464,7 +1546,7 @@ impl c::Model for JlvmError {
             ]),
             Self::OutOfGas { available: a0 } => c::record([
                 c::field("kind", &c::LiteralText("OutOfGas"), &(), inner)?,
-                c::field("available", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("available", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -1486,7 +1568,7 @@ impl c::Model for JlvmError {
                 let fields = c::Fields::of(value, &["kind", "op", "expected", "actual"])?;
                 let f0 = fields.required("op", &c::ModelOf::<JlvmSite>::NEW)?;
                 let f1 = fields.required("expected", &c::ModelOf::<JlvmArgumentCount>::NEW)?;
-                let f2 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Arity { op: f0, expected: f1, actual: f2 })
             },
             3 => {
@@ -1515,7 +1597,7 @@ impl c::Model for JlvmError {
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "available"])?;
-                let f0 = fields.required("available", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("available", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::OutOfGas { available: f0 })
             },
         }
@@ -1586,6 +1668,20 @@ impl c::Model for JlvmErrorKind {
 impl JlvmErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 8] = [Self::Malformed, Self::Type, Self::Arity, Self::Arithmetic, Self::Domain, Self::Crypto, Self::Limit, Self::OutOfGas];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Malformed => 0,
+            Self::Type => 1,
+            Self::Arity => 2,
+            Self::Arithmetic => 3,
+            Self::Domain => 4,
+            Self::Crypto => 5,
+            Self::Limit => 6,
+            Self::OutOfGas => 7,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmErrorKind {
@@ -1736,12 +1832,12 @@ impl c::Model for JlvmLimitReason {
             Self::NumberBits { op: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("NumberBits"), &(), inner)?,
                 c::field("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW, a0, inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::ValueWeight { construct: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("ValueWeight"), &(), inner)?,
                 c::field("construct", &c::ModelOf::<JlvmConstruct>::NEW, a0, inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::Canonical { construct: a0, cause: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Canonical"), &(), inner)?,
@@ -1751,45 +1847,45 @@ impl c::Model for JlvmLimitReason {
             Self::ValueEncoding { op: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("ValueEncoding"), &(), inner)?,
                 c::field("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW, a0, inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::DedupElements { op: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("DedupElements"), &(), inner)?,
                 c::field("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW, a0, inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::NegativeGas => c::record([
                 c::field("kind", &c::LiteralText("NegativeGas"), &(), inner)?,
             ]),
             Self::GasRange { bits: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("GasRange"), &(), inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::SurfaceDepth { actual: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("SurfaceDepth"), &(), inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::ProgramSize { max: a0 } => c::record([
                 c::field("kind", &c::LiteralText("ProgramSize"), &(), inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::ProgramDepth { max: a0 } => c::record([
                 c::field("kind", &c::LiteralText("ProgramDepth"), &(), inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::CanonicalDepth { max: a0 } => c::record([
                 c::field("kind", &c::LiteralText("CanonicalDepth"), &(), inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::CanonicalWeight { max: a0 } => c::record([
                 c::field("kind", &c::LiteralText("CanonicalWeight"), &(), inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::ProgramEncoding { max: a0 } => c::record([
                 c::field("kind", &c::LiteralText("ProgramEncoding"), &(), inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -1799,13 +1895,13 @@ impl c::Model for JlvmLimitReason {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "op", "max"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
-                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::NumberBits { op: f0, max: f1 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "construct", "max"])?;
                 let f0 = fields.required("construct", &c::ModelOf::<JlvmConstruct>::NEW)?;
-                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::ValueWeight { construct: f0, max: f1 })
             },
             2 => {
@@ -1817,51 +1913,51 @@ impl c::Model for JlvmLimitReason {
             3 => {
                 let fields = c::Fields::of(value, &["kind", "op", "max"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
-                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::ValueEncoding { op: f0, max: f1 })
             },
             4 => {
                 let fields = c::Fields::of(value, &["kind", "op", "max"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
-                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::DedupElements { op: f0, max: f1 })
             },
             5 => c::Fields::of(value, &["kind"]).map(|_| Self::NegativeGas),
             6 => {
                 let fields = c::Fields::of(value, &["kind", "bits", "max"])?;
-                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::GasRange { bits: f0, max: f1 })
             },
             7 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "max"])?;
-                let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::SurfaceDepth { actual: f0, max: f1 })
             },
             8 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
-                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::ProgramSize { max: f0 })
             },
             9 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
-                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::ProgramDepth { max: f0 })
             },
             10 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
-                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::CanonicalDepth { max: f0 })
             },
             11 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
-                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::CanonicalWeight { max: f0 })
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
-                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::ProgramEncoding { max: f0 })
             },
         }
@@ -1940,6 +2036,25 @@ impl c::Model for JlvmLimitReasonKind {
 impl JlvmLimitReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 13] = [Self::NumberBits, Self::ValueWeight, Self::Canonical, Self::ValueEncoding, Self::DedupElements, Self::NegativeGas, Self::GasRange, Self::SurfaceDepth, Self::ProgramSize, Self::ProgramDepth, Self::CanonicalDepth, Self::CanonicalWeight, Self::ProgramEncoding];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::NumberBits => 0,
+            Self::ValueWeight => 1,
+            Self::Canonical => 2,
+            Self::ValueEncoding => 3,
+            Self::DedupElements => 4,
+            Self::NegativeGas => 5,
+            Self::GasRange => 6,
+            Self::SurfaceDepth => 7,
+            Self::ProgramSize => 8,
+            Self::ProgramDepth => 9,
+            Self::CanonicalDepth => 10,
+            Self::CanonicalWeight => 11,
+            Self::ProgramEncoding => 12,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmLimitReasonKind {
@@ -2189,7 +2304,7 @@ impl c::Model for JlvmMalformedReason {
                 c::field("kind", &c::LiteralText("Decode"), &(), inner)?,
                 c::field("reason", &c::ModelOf::<super::codec_errors::DecodeReason>::NEW, a0, inner)?,
                 c::field("path", &c::VecOf { element: c::ModelOf::<super::codec_errors::PathSegment>::NEW, min: 0, max: Some(16) }, a1, inner)?,
-                c::field("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
             Self::NotJson => c::record([
                 c::field("kind", &c::LiteralText("NotJson"), &(), inner)?,
@@ -2249,7 +2364,7 @@ impl c::Model for JlvmMalformedReason {
                 c::field("kind", &c::LiteralText("FormArguments"), &(), inner)?,
                 c::field("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW, a0, inner)?,
                 c::field("expected", &c::ModelOf::<JlvmArgumentCount>::NEW, a1, inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
             Self::BindingName { name: a0 } => c::record([
                 c::field("kind", &c::LiteralText("BindingName"), &(), inner)?,
@@ -2308,7 +2423,7 @@ impl c::Model for JlvmMalformedReason {
                 let fields = c::Fields::of(value, &["kind", "reason", "path", "depth"])?;
                 let f0 = fields.required("reason", &c::ModelOf::<super::codec_errors::DecodeReason>::NEW)?;
                 let f1 = fields.required("path", &c::VecOf { element: c::ModelOf::<super::codec_errors::PathSegment>::NEW, min: 0, max: Some(16) })?;
-                let f2 = fields.required("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Decode { reason: f0, path: f1, depth: f2 })
             },
             3 => c::Fields::of(value, &["kind"]).map(|_| Self::NotJson),
@@ -2360,7 +2475,7 @@ impl c::Model for JlvmMalformedReason {
                 let fields = c::Fields::of(value, &["kind", "op", "expected", "actual"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
                 let f1 = fields.required("expected", &c::ModelOf::<JlvmArgumentCount>::NEW)?;
-                let f2 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::FormArguments { op: f0, expected: f1, actual: f2 })
             },
             19 => {
@@ -2560,6 +2675,41 @@ impl c::Model for JlvmMalformedReasonKind {
 impl JlvmMalformedReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 29] = [Self::Canonical, Self::Render, Self::Decode, Self::NotJson, Self::HexTextSurface, Self::MissingSubexpression, Self::ObjectShape, Self::VarPathShape, Self::VarArguments, Self::UnquotedDefault, Self::VarPath, Self::UnspellablePath, Self::NullDefault, Self::SpreadUnsupported, Self::SpreadArgumentList, Self::SpreadKind, Self::BindingShadow, Self::ObjectKey, Self::FormArguments, Self::BindingName, Self::BindingShape, Self::BindingsShape, Self::DuplicateBinding, Self::UnboundBinding, Self::UnsupportedOperation, Self::IndexFault, Self::ArrayCall, Self::RemovedOperation, Self::UnknownOperation];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Canonical => 0,
+            Self::Render => 1,
+            Self::Decode => 2,
+            Self::NotJson => 3,
+            Self::HexTextSurface => 4,
+            Self::MissingSubexpression => 5,
+            Self::ObjectShape => 6,
+            Self::VarPathShape => 7,
+            Self::VarArguments => 8,
+            Self::UnquotedDefault => 9,
+            Self::VarPath => 10,
+            Self::UnspellablePath => 11,
+            Self::NullDefault => 12,
+            Self::SpreadUnsupported => 13,
+            Self::SpreadArgumentList => 14,
+            Self::SpreadKind => 15,
+            Self::BindingShadow => 16,
+            Self::ObjectKey => 17,
+            Self::FormArguments => 18,
+            Self::BindingName => 19,
+            Self::BindingShape => 20,
+            Self::BindingsShape => 21,
+            Self::DuplicateBinding => 22,
+            Self::UnboundBinding => 23,
+            Self::UnsupportedOperation => 24,
+            Self::IndexFault => 25,
+            Self::ArrayCall => 26,
+            Self::RemovedOperation => 27,
+            Self::UnknownOperation => 28,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmMalformedReasonKind {
@@ -2628,6 +2778,14 @@ impl c::Model for JlvmOperationForm {
 impl JlvmOperationForm {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Strict, Self::Lookup];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Strict => 0,
+            Self::Lookup => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmOperationForm {
@@ -2736,6 +2894,14 @@ impl c::Model for JlvmPathRefusalKind {
 impl JlvmPathRefusalKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::EmptyPathSegment, Self::EmptyBindingName];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::EmptyPathSegment => 0,
+            Self::EmptyBindingName => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmPathRefusalKind {
@@ -2793,6 +2959,18 @@ impl c::Model for JlvmRemovedOp {
 impl JlvmRemovedOp {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::ProveDlogVerify, Self::ProveDhtupleVerify, Self::MptVerify, Self::MptPrefixVerify, Self::SmtVerify, Self::Noop];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::ProveDlogVerify => 0,
+            Self::ProveDhtupleVerify => 1,
+            Self::MptVerify => 2,
+            Self::MptPrefixVerify => 3,
+            Self::SmtVerify => 4,
+            Self::Noop => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmRemovedOp {
@@ -3071,23 +3249,23 @@ impl c::Model for JlvmRole {
             ]),
             Self::Input { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Input"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::Sibling { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Sibling"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::Pair { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Pair"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::PairG1 { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("PairG1"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::PairG2 { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("PairG2"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::Path => c::record([
                 c::field("kind", &c::LiteralText("Path"), &(), inner)?,
@@ -3135,27 +3313,27 @@ impl c::Model for JlvmRole {
             25 => c::Fields::of(value, &["kind"]).map(|_| Self::Pairing),
             26 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Input { index: f0 })
             },
             27 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Sibling { index: f0 })
             },
             28 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Pair { index: f0 })
             },
             29 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::PairG1 { index: f0 })
             },
             30 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::PairG2 { index: f0 })
             },
             31 => c::Fields::of(value, &["kind"]).map(|_| Self::Path),
@@ -3321,6 +3499,46 @@ impl c::Model for JlvmRoleKind {
 impl JlvmRoleKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 34] = [Self::Argument, Self::Key, Self::Keys, Self::Mode, Self::Entries, Self::Prefix, Self::From, Self::Until, Self::Root, Self::Leaf, Self::Rfc6962Leaf, Self::HeadRoot, Self::Index, Self::Siblings, Self::Depth, Self::Vkey, Self::PublicValues, Self::Proof, Self::PublicKey, Self::Alpha, Self::A, Self::B, Self::Point, Self::Scalar, Self::Sum, Self::Pairing, Self::Input, Self::Sibling, Self::Pair, Self::PairG1, Self::PairG2, Self::Path, Self::Segment, Self::Spread];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Argument => 0,
+            Self::Key => 1,
+            Self::Keys => 2,
+            Self::Mode => 3,
+            Self::Entries => 4,
+            Self::Prefix => 5,
+            Self::From => 6,
+            Self::Until => 7,
+            Self::Root => 8,
+            Self::Leaf => 9,
+            Self::Rfc6962Leaf => 10,
+            Self::HeadRoot => 11,
+            Self::Index => 12,
+            Self::Siblings => 13,
+            Self::Depth => 14,
+            Self::Vkey => 15,
+            Self::PublicValues => 16,
+            Self::Proof => 17,
+            Self::PublicKey => 18,
+            Self::Alpha => 19,
+            Self::A => 20,
+            Self::B => 21,
+            Self::Point => 22,
+            Self::Scalar => 23,
+            Self::Sum => 24,
+            Self::Pairing => 25,
+            Self::Input => 26,
+            Self::Sibling => 27,
+            Self::Pair => 28,
+            Self::PairG1 => 29,
+            Self::PairG2 => 30,
+            Self::Path => 31,
+            Self::Segment => 32,
+            Self::Spread => 33,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmRoleKind {
@@ -3533,6 +3751,15 @@ impl c::Model for JlvmTreeHead {
 impl JlvmTreeHead {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Head, Self::OldHead, Self::NewHead];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Head => 0,
+            Self::OldHead => 1,
+            Self::NewHead => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmTreeHead {
@@ -3756,6 +3983,19 @@ impl c::Model for JlvmTypeReasonKind {
 impl JlvmTypeReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 7] = [Self::Expected, Self::Ordering, Self::Length, Self::TextRendering, Self::Membership, Self::ResultText, Self::Entry];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Expected => 0,
+            Self::Ordering => 1,
+            Self::Length => 2,
+            Self::TextRendering => 3,
+            Self::Membership => 4,
+            Self::ResultText => 5,
+            Self::Entry => 6,
+        }
+    }
 }
 
 impl core::fmt::Display for JlvmTypeReasonKind {
@@ -3768,6 +4008,99 @@ impl core::fmt::Display for JlvmTypeReasonKind {
             Self::Membership => f.write_str("Membership"),
             Self::ResultText => f.write_str("ResultText"),
             Self::Entry => f.write_str("Entry"),
+        }
+    }
+}
+
+/// `jlvm-warning` (`shared/schemas/jlvm-errors.cddl`). An error family: its kinds are [`JlvmWarningKind`].
+///
+/// An evaluation's lint finding (jlvm.md section 2, "Inside a callback"), recorded beside its outcome: never a failure,
+/// it changes no result and no gas, and the SP1 statement commits none (zk-jlvm.md). A family of one kind: its one map
+/// is led by its kind, as a family of several is, so a kind added later is one more alternative. Two warnings are the
+/// same when their previews are; every field is normative.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JlvmWarning {
+    /// Inside a callback, a plain path resolved in one frame while an outer frame or the data binds its first segment too.
+    AmbiguousPath {
+        /// The path, previewed.
+        path: c::Preview,
+    },
+}
+
+impl JlvmWarning {
+    /// This error's kind.
+    pub const fn kind(&self) -> JlvmWarningKind {
+        match self {
+            Self::AmbiguousPath { .. } => JlvmWarningKind::AmbiguousPath,
+        }
+    }
+}
+
+impl core::fmt::Display for JlvmWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::AmbiguousPath { path: a0 } => write!(f, "AmbiguousPath (path: {a0})"),
+        }
+    }
+}
+
+impl core::error::Error for JlvmWarning {}
+
+impl c::Model for JlvmWarning {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::AmbiguousPath { path: a0 } => c::record([
+                c::field("kind", &c::LiteralText("AmbiguousPath"), &(), inner)?,
+                c::field("path", &c::Previewed, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        c::kind_of(value, &["AmbiguousPath"])?;
+        let fields = c::Fields::of(value, &["kind", "path"])?;
+        let f0 = fields.required("path", &c::Previewed)?;
+        Ok(Self::AmbiguousPath { path: f0 })
+    }
+}
+
+/// `jlvm-warning-kind` (`shared/schemas/jlvm-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum JlvmWarningKind {
+    /// The text `AmbiguousPath`.
+    AmbiguousPath,
+}
+
+impl c::Model for JlvmWarningKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::AmbiguousPath => Ok(c::Value::text("AmbiguousPath")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        c::select_alternative(value, &[], &["AmbiguousPath"])?;
+        Ok(Self::AmbiguousPath)
+    }
+}
+
+impl JlvmWarningKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 1] = [Self::AmbiguousPath];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::AmbiguousPath => 0,
+        }
+    }
+}
+
+impl core::fmt::Display for JlvmWarningKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::AmbiguousPath => f.write_str("AmbiguousPath"),
         }
     }
 }

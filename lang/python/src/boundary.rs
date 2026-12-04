@@ -143,8 +143,8 @@ macro_rules! modules {
 }
 
 // the base's modules, then proofs' and store's (L3), then crypto's (L2b), then the codec families' (L1), then the
-// signing families' (L2a), then the JLVM's reasons (L4): no module is numbered, so an appended one needs nothing
-// else
+// signing families' (L2a), then the JLVM's reasons (L4), then its warning (L5a): no module is numbered, so an
+// appended one needs nothing else
 modules! {
     Result => "dilf4s._result",
     Preview => "dilf4s._preview",
@@ -227,6 +227,7 @@ modules! {
     JlvmCryptoReason => "dilf4s.errors.jlvm_crypto_reason",
     JlvmConstruct => "dilf4s.errors.jlvm_construct",
     JlvmLimitReason => "dilf4s.errors.jlvm_limit_reason",
+    JlvmWarning => "dilf4s.errors.jlvm_warning",
 }
 
 static OK: PyOnceLock<Py<PyType>> = PyOnceLock::new();
@@ -255,6 +256,21 @@ pub(crate) fn instance<'py>(
         kwargs.set_item(*k, v)?;
     }
     class(py, m, name)?.call((), Some(&kwargs))
+}
+
+/// An instance of the class at `index` of family module `m`'s `CLASSES` (its kinds' classes, in the schema's order of
+/// the family's kinds, which a generated kind enum's `index()` follows), built from keyword arguments.
+pub(crate) fn of_kind<'py>(
+    py: Python<'py>,
+    m: Module,
+    index: usize,
+    fields: &[(&str, Bound<'py, PyAny>)],
+) -> PyResult<Bound<'py, PyAny>> {
+    let kwargs = PyDict::new(py);
+    for (k, v) in fields {
+        kwargs.set_item(*k, v)?;
+    }
+    module(py, m)?.getattr(pyo3::intern!(py, "CLASSES"))?.get_item(index)?.call((), Some(&kwargs))
 }
 
 /// `Ok(value)` or `Err(refusal)`; what is no refusal is raised.

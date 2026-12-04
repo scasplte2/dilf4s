@@ -8,7 +8,7 @@ the list of leaves, the leaf hash an inclusion is checked for, or a trusted root
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 MerkleDigestSubjectKind: TypeAlias = Literal["Path", "LeafHashes", "LeafHash", "Root", "OldRoot", "NewRoot"]
 
@@ -72,3 +72,6 @@ class NewRoot:
 
 
 MerkleDigestSubject: TypeAlias = Path | LeafHashes | LeafHash | Root | OldRoot | NewRoot
+
+CLASSES: Final = (Path, LeafHashes, LeafHash, Root, OldRoot, NewRoot)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

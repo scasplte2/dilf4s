@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 TrieRecordField: TypeAlias = Literal["stubHash", "leafValue", "branchValue"]
 
@@ -52,3 +52,6 @@ class ValueHash:
 
 
 TrieDigestSubject: TypeAlias = Root | Record | ValueHash
+
+CLASSES: Final = (Root, Record, ValueHash)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

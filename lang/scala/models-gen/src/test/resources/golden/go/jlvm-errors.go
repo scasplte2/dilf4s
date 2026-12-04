@@ -91,7 +91,7 @@ func EncodeJlvmArgumentCount(x JlvmArgumentCount, at core.Encoding) (core.Value,
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Count, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Count, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -101,11 +101,11 @@ func EncodeJlvmArgumentCount(x JlvmArgumentCount, at core.Encoding) (core.Value,
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Min, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Min, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -115,7 +115,7 @@ func EncodeJlvmArgumentCount(x JlvmArgumentCount, at core.Encoding) (core.Value,
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Min, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Min, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -136,7 +136,7 @@ func DecodeJlvmArgumentCount(v core.Value) (JlvmArgumentCount, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -146,11 +146,11 @@ func DecodeJlvmArgumentCount(v core.Value) (JlvmArgumentCount, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -160,7 +160,7 @@ func DecodeJlvmArgumentCount(v core.Value) (JlvmArgumentCount, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -291,7 +291,7 @@ func EncodeJlvmArithmeticReason(x JlvmArithmeticReason, at core.Encoding) (core.
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -305,11 +305,11 @@ func EncodeJlvmArithmeticReason(x JlvmArithmeticReason, at core.Encoding) (core.
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.NumeratorBits, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.NumeratorBits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.DenominatorBits, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.DenominatorBits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -335,7 +335,7 @@ func DecodeJlvmArithmeticReason(v core.Value) (JlvmArithmeticReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -349,11 +349,11 @@ func DecodeJlvmArithmeticReason(v core.Value) (JlvmArithmeticReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "numeratorBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "numeratorBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "denominatorBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "denominatorBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1457,7 +1457,7 @@ func EncodeJlvmCryptoReason(x JlvmCryptoReason, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1471,11 +1471,11 @@ func EncodeJlvmCryptoReason(x JlvmCryptoReason, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1485,11 +1485,11 @@ func EncodeJlvmCryptoReason(x JlvmCryptoReason, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1554,7 +1554,7 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1568,11 +1568,11 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1582,11 +1582,11 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1897,7 +1897,7 @@ func EncodeJlvmDomainReason(x JlvmDomainReason, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1907,7 +1907,7 @@ func EncodeJlvmDomainReason(x JlvmDomainReason, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Width, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Width, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1978,7 +1978,7 @@ func DecodeJlvmDomainReason(v core.Value) (JlvmDomainReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1988,7 +1988,7 @@ func DecodeJlvmDomainReason(v core.Value) (JlvmDomainReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "width", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "width", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2288,7 +2288,7 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2354,7 +2354,7 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Available, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Available, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2407,7 +2407,7 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2473,7 +2473,7 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "available", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "available", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2811,7 +2811,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2825,7 +2825,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2853,7 +2853,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2867,7 +2867,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2883,11 +2883,11 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2897,11 +2897,11 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2911,7 +2911,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2921,7 +2921,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2931,7 +2931,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2941,7 +2941,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2951,7 +2951,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2976,7 +2976,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2990,7 +2990,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3018,7 +3018,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3032,7 +3032,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3047,11 +3047,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3061,11 +3061,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3075,7 +3075,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3085,7 +3085,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3095,7 +3095,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3105,7 +3105,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3115,7 +3115,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3753,7 +3753,7 @@ func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Depth, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3897,7 +3897,7 @@ func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4038,7 +4038,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4174,7 +4174,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5319,7 +5319,7 @@ func EncodeJlvmRole(x JlvmRole, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -5329,7 +5329,7 @@ func EncodeJlvmRole(x JlvmRole, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -5339,7 +5339,7 @@ func EncodeJlvmRole(x JlvmRole, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -5349,7 +5349,7 @@ func EncodeJlvmRole(x JlvmRole, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -5359,7 +5359,7 @@ func EncodeJlvmRole(x JlvmRole, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -5533,7 +5533,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5543,7 +5543,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5553,7 +5553,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5563,7 +5563,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5573,7 +5573,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -6372,4 +6372,103 @@ func EncodeJlvmTypeReasonKind(x JlvmTypeReasonKind, at core.Encoding) (core.Valu
 // DecodeJlvmTypeReasonKind is the member of JlvmTypeReasonKind that v is.
 func DecodeJlvmTypeReasonKind(v core.Value) (JlvmTypeReasonKind, error) {
 	return core.DecodeTextChoice(v, JlvmTypeReasonKind.Valid)
+}
+
+// JlvmWarning is `jlvm-warning` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmWarningKind).
+//
+// An evaluation's lint finding (jlvm.md section 2, "Inside a callback"), recorded beside its outcome: never a failure,
+// it changes no result and no gas, and the SP1 statement commits none (zk-jlvm.md). A family of one kind: its one map
+// is led by its kind, as a family of several is, so a kind added later is one more alternative. Two warnings are the
+// same when their previews are; every field is normative.
+type JlvmWarning interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmWarningKind
+	isJlvmWarning()
+}
+
+// Inside a callback, a plain path resolved in one frame while an outer frame or the data binds its first segment too.
+type JlvmWarningAmbiguousPath struct {
+	// The path, previewed.
+	Path core.Preview
+}
+
+// Kind is JlvmWarningKindAmbiguousPath.
+func (JlvmWarningAmbiguousPath) Kind() JlvmWarningKind {
+	return JlvmWarningKindAmbiguousPath
+}
+
+func (JlvmWarningAmbiguousPath) isJlvmWarning() {}
+
+// Error is the kind and its fields.
+func (e JlvmWarningAmbiguousPath) Error() string {
+	return fmt.Sprintf("AmbiguousPath (path: %v)", e.Path)
+}
+
+// EncodeJlvmWarning is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmWarning held by value, is a TypeMismatch.
+func EncodeJlvmWarning(x JlvmWarning, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmWarningAmbiguousPath:
+		f0, err := core.EncodeLiteralText("AmbiguousPath", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Path, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("path", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmWarning")
+}
+
+// DecodeJlvmWarning is the JlvmWarning that v is, by its "kind" first.
+func DecodeJlvmWarning(v core.Value) (JlvmWarning, error) {
+	if _, err := core.KindOf(v, []string{"AmbiguousPath"}); err != nil {
+		return nil, err
+	}
+	f, err := core.RecordFields(v, "kind", "path")
+	if err != nil {
+		return nil, err
+	}
+	f0, err := core.Required(f, "path", core.DecodePreview)
+	if err != nil {
+		return nil, err
+	}
+	return JlvmWarningAmbiguousPath{Path: f0}, nil
+}
+
+// JlvmWarningKind is `jlvm-warning-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmWarningKind string
+
+// JlvmWarningKindAmbiguousPath is the text "AmbiguousPath".
+const JlvmWarningKindAmbiguousPath JlvmWarningKind = "AmbiguousPath"
+
+// Valid reports whether x is a member of JlvmWarningKind.
+func (x JlvmWarningKind) Valid() bool {
+	switch x {
+	case JlvmWarningKindAmbiguousPath:
+		return true
+	}
+	return false
+}
+
+// AllJlvmWarningKind is every member of JlvmWarningKind, in schema order: a fresh slice.
+func AllJlvmWarningKind() []JlvmWarningKind {
+	return []JlvmWarningKind{JlvmWarningKindAmbiguousPath}
+}
+
+// EncodeJlvmWarningKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmWarningKind(x JlvmWarningKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmWarningKind", at)
+}
+
+// DecodeJlvmWarningKind is the member of JlvmWarningKind that v is.
+func DecodeJlvmWarningKind(v core.Value) (JlvmWarningKind, error) {
+	return core.DecodeTextChoice(v, JlvmWarningKind.Valid)
 }
