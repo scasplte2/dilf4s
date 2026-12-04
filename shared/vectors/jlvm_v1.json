@@ -58797,8 +58797,9 @@
         "error" : {
           "cause" : {
             "error" : {
-              "depth" : 0,
-              "kind" : "Depth"
+              "depthBits" : 0,
+              "kind" : "Depth",
+              "negative" : false
             },
             "kind" : "PoseidonMerkle"
           },
@@ -58824,8 +58825,9 @@
         "error" : {
           "cause" : {
             "error" : {
-              "depth" : -1,
-              "kind" : "Depth"
+              "depthBits" : 0,
+              "kind" : "Depth",
+              "negative" : true
             },
             "kind" : "PoseidonMerkle"
           },
@@ -58851,8 +58853,9 @@
         "error" : {
           "cause" : {
             "error" : {
-              "depth" : 257,
-              "kind" : "Depth"
+              "depthBits" : 9,
+              "kind" : "Depth",
+              "negative" : false
             },
             "kind" : "PoseidonMerkle"
           },
@@ -58878,8 +58881,9 @@
         "error" : {
           "cause" : {
             "error" : {
-              "depth" : 9223372036854775807,
-              "kind" : "Depth"
+              "depthBits" : 101,
+              "kind" : "Depth",
+              "negative" : false
             },
             "kind" : "PoseidonMerkle"
           },
@@ -58905,8 +58909,9 @@
         "error" : {
           "cause" : {
             "error" : {
-              "depth" : 0,
-              "kind" : "Depth"
+              "depthBits" : 0,
+              "kind" : "Depth",
+              "negative" : false
             },
             "kind" : "PoseidonMerkle"
           },
