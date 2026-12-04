@@ -362,6 +362,30 @@ def code_of(line: str) -> str:
     return line[:end].rstrip() if line[end:].startswith(";") else line
 
 
+def ungrouped(expr: str) -> str:
+    """A type without parentheses around the whole of it: `(text .regexp "p")` is `text .regexp "p"`."""
+    inner = expr.strip()
+    while inner.startswith("(") and closing(inner) == len(inner) - 1:
+        inner = inner[1:-1].strip()
+    return inner
+
+
+def closing(expr: str) -> int | None:
+    """The index of the parenthesis closing the one `expr` opens with, skipping text literals; None if unclosed."""
+    depth = 0
+    quoted = escaped = False
+    for i, c in enumerate(expr):
+        if quoted:
+            escaped, quoted = (False, True) if escaped else (c == "\\", c != '"')
+        elif c == '"':
+            quoted = True
+        elif c in "()":
+            depth += 1 if c == "(" else -1
+            if depth == 0:
+                return i
+    return None
+
+
 def unquote(literal: str) -> str:
     """A text literal's text: its quotes removed and its escapes read as the shared generator reads them."""
     return ESCAPE.sub(lambda m: ESCAPES.get(m.group(1), m.group(1)), literal[1:-1])
@@ -536,7 +560,7 @@ class Schemas:
             UnsupportedPattern: A pattern outside the profile's.
             UntypedField: A `.regexp` whose pattern is not a text literal.
         """
-        inner = innermost(expr)
+        inner = ungrouped(innermost(expr))
         head = inner.lstrip("( ").split(maxsplit=1)[0]
         if head in {"text", "tstr"}:
             if ".regexp" not in inner:

@@ -642,11 +642,14 @@ impl Codec for LiteralInt {
     }
 }
 
+/// The most values an array can hold: its layout, `size_of::<Value>()` bytes each, never passes `isize::MAX` bytes.
+pub const MAX_VALUES: usize = isize::MAX.unsigned_abs() / core::mem::size_of::<Value>();
+
 /// A homogeneous array of `min` to `max` elements.
 /// A bound past 2^63 - 1, which no refusal of a length holds, makes a codec that refuses every value as its misuse
 /// (`SchemaSizeBounds`), before reading it. An array of a zero-sized type may be any length in no memory: encoding
-/// refuses one past 2^63 - 1 as `ValueType` (`Int64`), and one whose values the host cannot hold as `ValueType`
-/// (`Array`), each before any element is encoded.
+/// refuses one past 2^63 - 1 as `ValueType` (`Int64`), and one past [`MAX_VALUES`] as `ValueType` (`Array`), each
+/// before any element is encoded.
 #[derive(Clone, Copy, Debug)]
 pub struct VecOf<C> {
     /// The element codec.
@@ -685,12 +688,14 @@ impl<C: Codec> Codec for VecOf<C> {
                 upper: self.max.map(size),
             }));
         }
-        // the values' array is reserved before any element is encoded: one the host cannot hold (a zero-sized type's
-        // array may be any length in no memory) is refused, typed, never a capacity overflow or an aborted allocation
-        let mut items = Vec::new();
-        if items.try_reserve_exact(value.len()).is_err() {
+        // a zero-sized type's array may be any length in no memory: one longer than any array of values can be is
+        // refused before an element is encoded, never a capacity overflow. Memory the allocator cannot give for a
+        // shorter one is Rust's out-of-memory handling, as for every allocation; the bound that would keep a caller's
+        // array from it is an encoding ceiling, which Rust lacks (parity GAP-1)
+        if value.len() > MAX_VALUES {
             return Err(mismatch(SchemaReason::ValueType { expected: HostType::Array }));
         }
+        let mut items = Vec::with_capacity(value.len());
         for x in value {
             items.push(self.element.encode_at(x, inner)?);
         }

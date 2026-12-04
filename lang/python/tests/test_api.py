@@ -385,6 +385,10 @@ def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monk
     assert outcome(family.format(a='"kind": "A", "n": names') + names) == free, "behind an alias and an array"
     patterned = two + 'names = [0*2 name]\n\nname = text .regexp "0|[1-9][0-9]*"\n'
     assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + patterned), "a pattern"
+    grouped = two + 'names = [0*2 name]\n\nname = (text .regexp "0|[1-9][0-9]*")\n'
+    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + grouped), "grouped"
+    sized = two + 'names = [0*2 name]\n\nname = ((text .size (1..8)) .regexp "0|[1-9][0-9]*")\n'
+    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + sized), "sized, grouped"
     commented = two + "names = [0*2 name]\n\nname = text ; .regexp appears only in this comment\n"
     assert outcome(family.format(a='"kind": "A", "n": names') + commented) == free, "a comment is no pattern"
     unsupported = two + 'names = [0*2 name]\n\nname = text .regexp "[a-z]+"\n'
