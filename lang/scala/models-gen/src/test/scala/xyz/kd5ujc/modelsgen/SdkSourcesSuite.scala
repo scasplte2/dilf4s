@@ -11,8 +11,9 @@ import xyz.kd5ujc.test.fixtureAt
 import weaver.SimpleIOSuite
 
 /**
- * The TypeScript and Rust models committed under `lang/` are exactly what the generator makes of `shared/schemas`
- * today: same files, same bytes, nothing left over from a removed schema. CI runs this, so stale SDK models fail it.
+ * The TypeScript and Rust models and the Python error modules committed under `lang/` are exactly what the generator
+ * makes of `shared/schemas` today: same files, same bytes, nothing left over from a removed schema. CI runs this, so
+ * stale SDK models fail it.
  */
 object SdkSourcesSuite extends SimpleIOSuite {
 
@@ -117,6 +118,10 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   test("committed Rust models match shared/schemas") {
     generated.flatMap(g => compare("Rust", SdkSources.RustDir, ".rs", g.rust))
+  }
+
+  test("committed Python error modules match shared/schemas: a module per family and the package's __init__.py") {
+    generated.flatMap(g => compare("Python", SdkSources.PythonDir, ".py", g.python).map(_.and(expect.same(81, g.python.size))))
   }
 
   test("committed Rust emitter fixtures match their schemas") {
@@ -284,6 +289,140 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   private def typescript(cddl: String, module: String = "t"): Either[GenError, String] =
     models(module, cddl).flatMap(new TsEmitter(_).module(module))
+
+  private def go(cddl: String, module: String): Either[GenError, String] =
+    models(module, cddl).flatMap(new GoEmitter(_).module(module).map(_._2))
+
+  private def python(cddl: String, module: String): Either[GenError, Vector[(String, String)]] =
+    models(module, cddl).flatMap(new PythonEmitter(_).files)
+
+  /** A family `x-error` of module `x-errors` whose kind `A` holds field `n` of type `field`, beside `rest`. */
+  private def xFamily(field: String, rest: String = ""): String =
+    s"x-error-kind = \"A\" / \"B\"\nx-error = { \"kind\": \"A\", \"n\": $field // \"kind\": \"B\" }\n$rest"
+
+  private def xRefusal(rule: String, reason: ProfileRefusal): Either[GenError, Unit] =
+    Left(GenError.Unsupported(s"x-errors:$rule", UnsupportedFeature.OutsideProfile(reason)))
+
+  /**
+   * `cddl` (module `x-errors`) refused as `expected` by Scala's models and every SDK's together, and by Rust's, Go's and
+   * Python's emitter.
+   */
+  private def refusedEverywhere(cddl: String, expected: Either[GenError, Unit]): weaver.Expectations =
+    expect
+      .same(expected, Main.generate(Vector("x-errors" -> cddl), "p").map(_ => ()))
+      .and(expect.same(expected, SdkSources.generate(Vector("x-errors" -> cddl)).map(_ => ())))
+      .and(expect.same(expected, rust(cddl, "x-errors").map(_ => ())))
+      .and(expect.same(expected, go(cddl, "x-errors").map(_ => ())))
+      .and(expect.same(expected, python(cddl, "x-errors").map(_ => ())))
+
+  // Codex's L5a round 9 found field types Python's own CDDL reader typed by their first token, which the shared profile
+  // refuses; the Python modules now come from the profile, so each is refused, exactly, in every SDK
+  pureTest("each field type Python's former reader accepted is refused in Scala and every SDK, Python's as Rust's and Go's") {
+    def position(t: RT) = xRefusal("x-error", ProfileRefusal.FieldTypeInPosition(t))
+    val uint = RT.Prim(PrimKind.Uint)
+    val family = "y-error-kind = \"C\" / \"D\"\ny-error = { \"kind\": \"C\" // \"kind\": \"D\" }\n"
+    val cases = Vector(
+      xFamily("uint / tstr .size -1") ->
+      position(RT.Choice(Vector(uint, RT.Unsupported(UnsupportedFeature.SizeBound(Ast.Ty.Literal(Ast.Lit.IntL(-1))))))),
+      xFamily("uint / bool .regexp \"0|[1-9][0-9]*\"") ->
+      position(RT.Choice(Vector(uint, RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Regexp))))),
+      xFamily("uint / bool")      -> position(RT.Choice(Vector(uint, RT.Prim(PrimKind.Bool)))),
+      xFamily("int .le 5")        -> position(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Compare(Ast.Comparison.LessOrEqual)))),
+      xFamily("nint .le 5")       -> position(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Compare(Ast.Comparison.LessOrEqual)))),
+      xFamily("uint .cbor uint")  -> position(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Cbor))),
+      xFamily("uint .size \"x\"") -> position(RT.Unsupported(UnsupportedFeature.UnsignedSize(Ast.Ty.Literal(Ast.Lit.TextL("x"))))),
+      xFamily("bytes")            -> xRefusal("x-error", ProfileRefusal.ErrorField(FieldType.Bytes)),
+      xFamily("al", "al = y-error\n" + family) -> xRefusal("al", ProfileRefusal.ErrorFamilyInField(QName("x-errors", "y-error"))),
+      xFamily("lit", "lit = \"only\"\n")       -> xRefusal("x-error", ProfileRefusal.ErrorField(FieldType.LitText("only")))
+    )
+    // a map default whose arrow has no value is no CDDL: the shared parser refuses it, where the reader typed a tuple
+    val unparsed = xFamily("names", "names = [0*2 name]\nname = (text .default {text =>}) .regexp \"0|[1-9][0-9]*\"\n")
+    // the parser's own failure, its cause retained whole: where it failed, and what it expected there
+    val failure = CddlParser.parse(unparsed).swap.toOption
+    def parse(e: Either[GenError, ?]) = e.swap.toOption.collect { case GenError.Parse(m, f) => (m, f) }
+    cases.foldMap { case (cddl, expected) => refusedEverywhere(cddl, expected) }
+      .and(expect.same(10, cases.size))
+      .and(
+        expect.same(
+          Some((4, 31, "}) .regexp \"0|[1-9][0-9]*\"", unparsed.indexOf("}) .regexp"))),
+          failure.map(f => (f.line, f.column, f.near, f.cause.failedAtOffset))
+        )
+      )
+      .and(expect.same(failure.map("x-errors" -> _), parse(SdkSources.generate(Vector("x-errors" -> unparsed)))))
+      .and(expect.same(failure.map("x-errors" -> _), parse(Main.generate(Vector("x-errors" -> unparsed), "p"))))
+  }
+
+  // a size's largest end is 2^31 - 1: a sized pattern there, behind an alias and an array, is typed in every SDK; one past
+  // it is refused in every SDK
+  pureTest("a size ends at 2^31 - 1 in every SDK: a pattern sized there is a field, one past it is refused") {
+    val pattern = (end: String) => xFamily("names", s"names = [0*2 name]\nname = (text .size (0..$end)) .regexp \"0|[1-9][0-9]*\"\n")
+    val sized = (end: String) => xFamily("names", s"names = [0*2 name]\nname = tstr .size (0..$end)\n")
+    val past = Ast.Ty.Range(Ast.Ty.Literal(Ast.Lit.IntL(0)), Ast.Ty.Literal(Ast.Lit.IntL(BigInt(1) << 31)), true)
+    val largest = SdkSources.generate(Vector("x-errors" -> pattern("0x7fffffff")))
+    expect(largest.exists(_.python.toMap.get("x.py").exists(_.contains("    n: tuple[str, ...]\n"))), largest.map(_ => ()).toString)
+      .and(expect.same(Right(()), Main.generate(Vector("x-errors" -> pattern("0x7fffffff")), "p").map(_ => ())))
+      // a pattern on a size that is no size is no pattern: the enclosing control is what is refused
+      .and(
+        refusedEverywhere(
+          pattern("0x80000000"),
+          xRefusal("name", ProfileRefusal.FieldTypeInPosition(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Regexp))))
+        )
+      )
+      .and(
+        refusedEverywhere(
+          sized("0x80000000"),
+          xRefusal("name", ProfileRefusal.FieldTypeInPosition(RT.Unsupported(UnsupportedFeature.SizeBound(past))))
+        )
+      )
+  }
+
+  // the Python reader's own refusal tests, now the profile's: each case's exact refusal, the same in every SDK
+  pureTest("a family the profile refuses is refused, exactly, in Scala and every SDK") {
+    val two = "x-error-kind = \"A\" / \"B\"\n"
+    def kindLed(a: String, kinds: String = two) = s"x-error = { $a // \"kind\": \"B\" }\n$kinds"
+    val kindRule = QName("x-errors", "x-error-kind")
+    val kind = (occ: Ast.Occ, t: RT) => REntry(occ, None, Some(RKey.TextKey("kind")), t)
+    val uint = REntry(Ast.Occ.Once, None, Some(RKey.TextKey("n")), RT.Prim(PrimKind.Uint))
+    val text = xRefusal("x-error", ProfileRefusal.FreeTextInError("A", "n"))
+    val singleton = "w = { \"kind\": \"Only\" }\nw-kind = \"Only\"\nx-b = \"B\"\n"
+    Vector(
+      xFamily("nothing") -> Left(GenError.UnresolvedName("x-errors", "nothing")),
+      xFamily("pair", "pair = uint / bool\n") ->
+      xRefusal("pair", ProfileRefusal.InlineChoice(Vector(RT.Prim(PrimKind.Uint), RT.Prim(PrimKind.Bool)))),
+      kindLed("\"kind\": \"A\"", "x-error-kind = \"B\" / \"A\"\n") ->
+      xRefusal("x-error", ProfileRefusal.ErrorKindOrder(kindRule, Vector("A", "B"), Some(Vector("B", "A")))),
+      kindLed("\"kind\": \"A\"", "") -> xRefusal("x-error", ProfileRefusal.ErrorKindOrder(kindRule, Vector("A", "B"), None)),
+      "x-error = { ? \"kind\": \"A\", \"n\": uint }\nx-error-kind = \"A\"\n" ->
+      xRefusal("x-error", ProfileRefusal.ErrorKindField(Vector(kind(Ast.Occ.Optional, RT.LitText("A")), uint))),
+      kindLed("\"kind\": \"A\", \"kind\": \"A\"") ->
+      xRefusal("x-error", ProfileRefusal.ErrorKindField(Vector.fill(2)(kind(Ast.Occ.Once, RT.LitText("A"))))),
+      kindLed("\"kind\": tstr") -> xRefusal("x-error", ProfileRefusal.ErrorKindField(Vector(kind(Ast.Occ.Once, RT.Prim(PrimKind.Text))))),
+      kindLed("\"kind\": \"a\"", "x-error-kind = \"a\" / \"B\"\n")       -> xRefusal("x-error", ProfileRefusal.InvalidErrorKind("a")),
+      xFamily("text")                                                    -> text,
+      xFamily("tstr .size (1..8)")                                       -> text,
+      xFamily("names", "names = [0*2 name]\nname = text .size (1..8)\n") -> text,
+      xFamily("names", "names = [0*2 name]\nname = text ; .regexp appears only in this comment\n") -> text,
+      xFamily("names", "names = [0*2 name]\nname = text .regexp \"[a-z]+\"\n") -> xRefusal(
+        "name",
+        ProfileRefusal.UnsupportedPattern("[a-z]+")
+      ),
+      xFamily("tstr .size \"bogus\"") ->
+      Left(GenError.Unsupported("x-errors:x-error", UnsupportedFeature.NonLiteralBound(Ast.Ty.Literal(Ast.Lit.TextL("bogus"))))),
+      xFamily("tstr .size (8..1)") ->
+      xRefusal(
+        "x-error",
+        ProfileRefusal.FieldTypeInPosition(
+          RT.Unsupported(UnsupportedFeature.SizeBound(Ast.Ty.Range(Ast.Ty.Literal(Ast.Lit.IntL(8)), Ast.Ty.Literal(Ast.Lit.IntL(1)), true)))
+        )
+      ),
+      xFamily("a", "a = b\nb = a\n") -> xRefusal("x-error", ProfileRefusal.AliasCycle(QName("x-errors", "a"))),
+      // a family of one's kind rule is no named text, so no other family's kinds name it
+      (singleton + "x-error = { \"kind\": \"Only\" // \"kind\": \"B\" }\nx-error-kind = w-kind / x-b\n") ->
+      xRefusal("x-error-kind", ProfileRefusal.MixedTextAlternatives),
+      "x-error = { \"kind\": \"A\" // \"kind\": \"B\" }\nx-error-kind = \"A\" / x-b\nx-b = \"B\"\n" ->
+      xRefusal("x-error-kind", ProfileRefusal.MixedTextAlternatives)
+    ).foldMap { case (cddl, expected) => refusedEverywhere(cddl, expected) }
+  }
 
   pureTest("Rust: a name Rust keeps for itself is a ReservedName in Rust, not a clash with the other variants") {
     val okVariant = Left(GenError.ReservedName("t:r", Language.Rust, "Ok"))

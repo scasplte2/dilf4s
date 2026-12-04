@@ -3,8 +3,8 @@
 //! A family's kind finds its Python class by position: the kind enum's `index()` indexes the module's `CLASSES`, both in
 //! the schema's order of the family's kinds, never by the kind's text. Each match below is exhaustive, so a kind the
 //! Rust SDK gains fails to compile here until it is mapped. Field names are the Rust fields'
-//! own identifiers (`stringify!`), which the Rust emitter and `tools/gen_errors.py` both derive from the schema's
-//! camelCase names.
+//! own identifiers (`stringify!`): models-gen's Python emitter names each dataclass field as its Rust emitter names the
+//! Rust field, a Python keyword with a trailing `_`.
 
 use alloc::vec::Vec;
 
@@ -985,7 +985,7 @@ impl Refusal for VersionRefusal {
     }
 }
 
-/// A range's kind, `from` as the dataclass's `from_` (a Python keyword, escaped as `tools/gen_errors.py` escapes it).
+/// A range's kind, `from` as the dataclass's `from_` (a Python keyword, escaped by models-gen's Python emitter).
 fn range<'py>(
     py: Python<'py>,
     m: Module,

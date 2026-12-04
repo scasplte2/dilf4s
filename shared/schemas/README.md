@@ -6,11 +6,14 @@ generates Scala types and codecs from them into `core` (`xyz.kd5ujc.models.<modu
 models, which are committed:
 
 - TypeScript: `lang/ts/packages/core/src/generated/` (`TsEmitter`);
-- Rust: `lang/rust/core/src/generated/` (`RustEmitter`).
+- Rust: `lang/rust/core/src/generated/` (`RustEmitter`);
+- Go: `lang/go/core/generated/`, a package per schema, and the core's own in `lang/go/core/` (`GoEmitter`);
+- Python: the error families alone, a module each, in `lang/python/python/dilf4s/errors/` (`PythonEmitter`), since
+  the binding's values come from Rust.
 
 After changing a schema, regenerate them with
-`tools/sbt "modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated"`.
-`SdkSourcesSuite` fails while the committed SDK models are stale.
+`tools/sbt "modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated lang/go lang/python/python/dilf4s/errors"`.
+`SdkSourcesSuite` and `GoEmitterSuite` fail while the committed SDK models are stale.
 
 | Schema | Defines | Normative text |
 |---|---|---|

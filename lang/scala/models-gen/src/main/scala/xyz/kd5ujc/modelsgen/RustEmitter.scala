@@ -772,7 +772,7 @@ object RustEmitter {
   /** Names the generated code refers to, which a generated type or constant must not shadow. */
   private val reserved = Set("Self", "Box", "BTreeMap", "String", "Vec", "Option", "Result", "Some", "None", "Ok", "Err")
 
-  private def snakeWords(s: String): List[String] =
+  private[modelsgen] def snakeWords(s: String): List[String] =
     s.replaceAll("([a-z0-9])([A-Z])", "$1_$2").split("[-_ .]+").toList.filter(_.nonEmpty).map(_.toLowerCase)
 
   /** A wire key as a Rust field name: `contentHash` is `content_hash`, `type` is `r#type`. */
