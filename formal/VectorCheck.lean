@@ -92,34 +92,76 @@ def ErrorKind.wire : ErrorKind → String
   | .limit => "Limit"
   | .outOfGas => "OutOfGas"
 
-/-- An outcome as this check compares it: a value's canonical CBOR, or an error's kind and its `op` (an operation's
-wire name, or `var`) where it has one. The error's typed reason is not modelled here (`docs/guides/parity.md`). -/
+/-- The operations of the model's slice (`sliceOps`), the only ones an error in scope can name. -/
+inductive SliceOp where
+  | «if» | and | or | «default» | map | all | not | notNot | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub
+  | mul | cat | merge
+  deriving DecidableEq, Repr
+
+/-- Every slice operation, in `sliceOps`'s order. -/
+def SliceOp.every : List SliceOp :=
+  [.«if», .and, .or, .«default», .map, .all, .not, .notNot, .eq, .ne, .strictEq, .strictNe, .lt, .le, .gt, .ge, .add, .sub,
+   .mul, .cat, .merge]
+
+/-- An operation's wire name (`jlvm-op`). -/
+def SliceOp.wire : SliceOp → String
+  | .«if» => "if" | .and => "and" | .or => "or" | .«default» => "default" | .map => "map" | .all => "all"
+  | .not => "!" | .notNot => "!!" | .eq => "==" | .ne => "!=" | .strictEq => "===" | .strictNe => "!=="
+  | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">=" | .add => "+" | .sub => "-" | .mul => "*" | .cat => "cat"
+  | .merge => "merge"
+
+/-- The type names exactly the model's slice. -/
+example : SliceOp.every.map SliceOp.wire = sliceOps := by decide
+
+/-- A slice operation, read from its wire name: `none` for any other name. -/
+def SliceOp.ofWire (s : String) : Option SliceOp := SliceOp.every.find? (·.wire == s)
+
+/-- Where an operation-level error arose (`jlvm-site`): an operation of the slice, or `var`, a computed path's read. -/
+inductive Site where
+  | op (o : SliceOp)
+  | var
+  deriving DecidableEq, Repr
+
+/-- A site, read from its wire text: `none` for text that names neither. -/
+def Site.ofWire : String → Option Site
+  | "var" => some .var
+  | s => (SliceOp.ofWire s).map .op
+
+/-- The site's text, for the report alone. -/
+def Site.wire : Site → String
+  | .op o => o.wire
+  | .var => "var"
+
+/-- An outcome as this check compares it: a value's canonical CBOR, or an error's kind and its site where it has one.
+The error's typed reason is not modelled here (`docs/guides/parity.md`). -/
 inductive RowOutcome where
   | value (cbor : List UInt8)
-  | error (kind : ErrorKind) (op : Option String)
+  | error (kind : ErrorKind) (site : Option Site)
   deriving DecidableEq, Repr
 
 /-- The outcome as text, for the report alone. -/
 def RowOutcome.render : RowOutcome → String
   | .value bs => "cbor:" ++ toHex bs
-  | .error k (some op) => s!"error:{k.wire}:{op}"
+  | .error k (some s) => s!"error:{k.wire}:{s.wire}"
   | .error k none => s!"error:{k.wire}"
 
-def errOutcome : Err → RowOutcome
-  | .malformed => .error .malformed none
-  | .type op => .error .type (some op)
-  | .arity op => .error .arity (some op)
-  | .arithmetic op => .error .arithmetic (some op)
-  | .domain op => .error .domain (some op)
-  | .limit => .error .limit none
+/-- The model's error as compared. The model names an operation by its wire name, so its site is read as a row's is:
+`none` for a name outside the slice, which the check reports as a failure. -/
+def errOutcome : Err → Option RowOutcome
+  | .malformed => some (.error .malformed none)
+  | .type op => (Site.ofWire op).map (.error .type ∘ some)
+  | .arity op => (Site.ofWire op).map (.error .arity ∘ some)
+  | .arithmetic op => (Site.ofWire op).map (.error .arithmetic ∘ some)
+  | .domain op => (Site.ofWire op).map (.error .domain ∘ some)
+  | .limit => some (.error .limit none)
 
-def outcomeOf : Except Fault Value → RowOutcome
-  | .ok v => .value (Cbor.encode v)
-  | .error (.outOfGas _ _) => .error .outOfGas none
+def outcomeOf : Except Fault Value → Option RowOutcome
+  | .ok v => some (.value (Cbor.encode v))
+  | .error (.outOfGas _ _) => some (.error .outOfGas none)
   | .error (.err e) => errOutcome e
 
-/-- A row's outcome, read: a `cbor` of hex text, or an `error` of a kind the schema names whose `op`, where present, is
-text. Anything else, both or neither among them, is `none`: a malformed row, never a sentinel to compare. -/
+/-- A row's outcome, read: a `cbor` of hex text, or an `error` of a kind the schema names whose `op`, where present,
+names a site. Anything else, both or neither among them, is `none`: a malformed row, never a sentinel to compare. -/
 def expected (o : Json) : Option RowOutcome :=
   match field o "cbor", field o "error" with
   | some (.str h), none => (fromHex h).map RowOutcome.value
@@ -127,7 +169,7 @@ def expected (o : Json) : Option RowOutcome :=
     let k ← (str? (field e "kind")).bind ErrorKind.ofWire
     match field e "op" with
     | none => pure (.error k none)
-    | some (.str op) => pure (.error k (some op))
+    | some (.str op) => (Site.ofWire op).map (.error k ∘ some)
     | some _ => none
   | _, _ => none
 
@@ -167,14 +209,14 @@ def runCase (case : Json) (fileLimit : Nat) : Option (RowOutcome × Nat × List 
   -- as the reference does: the program, data and bindings are read, then the limit is checked, then the program is
   -- compiled (JlvmVectors.run, Jlvm.evaluate)
   match parsed with
-  | .error e => pure (errOutcome e, 0, [])
+  | .error e => pure ((← errOutcome e), 0, [])
   | .ok (e, d, bs) =>
-    if maxGasLimit < limit then pure (errOutcome .limit, 0, [])
+    if maxGasLimit < limit then pure ((← errOutcome .limit), 0, [])
     else match compile e with
-      | .error err => pure (errOutcome err, 0, [])
+      | .error err => pure ((← errOutcome err), 0, [])
       | .ok root =>
         let o := evaluate root d bs limit
-        pure (outcomeOf o.result, o.gasUsed, o.warnings.map warningView)
+        pure ((← outcomeOf o.result), o.gasUsed, o.warnings.map warningView)
 
 /-- A run as text, for the report alone. -/
 def showRun (r : RowOutcome × Nat × List WarningView) : String :=
@@ -288,15 +330,21 @@ def expectedEncoding (r : Json) : Option Encoded :=
   | none, some _ => (refusalKind r).map Encoded.refused
   | _, _ => none
 
-/-- An accepted row's encoding, decoded: the value its JSON parses to, or a failure. -/
-def decodeBack (r : Json) (input : String) : Option (Except String Unit) :=
+/-- What an accepted row's encoding decodes to: the value its JSON parses to, another, or the decoder's refusal. -/
+inductive DecodedBack where
+  | same
+  | other
+  | refused (e : Jlvm.Cbor.Error)
+  deriving DecidableEq, Repr
+
+/-- An accepted row's encoding, decoded: `none` for a row that is not an accepted one (no `cbor`, or JSON that does
+not parse), and for an accepted row whose `cbor` is not hex, a malformed row the comparison above already fails. -/
+def decodeBack (r : Json) (input : String) : Option DecodedBack :=
   match str? (field r "cbor"), Json.parse input with
-  | some h, .ok j =>
-    some <| match fromHex h with
-      | some bs => match Cbor.decode bs with
-        | .ok v => if v == Json.toCanonical j then .ok () else .error s!"decode {h.take 40}: another value"
-        | .error e => .error s!"decode {h.take 40}: {e.name}"
-      | none => .error s!"bad hex {h.take 40}"
+  | some h, .ok j => (fromHex h).map fun bs =>
+    match Cbor.decode bs with
+    | .ok v => if v == Json.toCanonical j then .same else .other
+    | .error e => .refused e
   | _, _ => none
 
 def checkEncoding (path : String) : IO Bool := do
@@ -310,30 +358,32 @@ def checkEncoding (path : String) : IO Bool := do
   let mut ok := 0
   let mut failures : Array String := #[]
   for r in rows "json" do
-    let input := (str? (field r "json")).getD ""
-    let got : Encoded := match Json.parse input with
-      | .ok j => .cbor (Cbor.encode (Json.toCanonical j))
-      | .error e => .refused (CanonicalKind.ofJson e)
-    match expectedEncoding r with
-    | some want =>
+    match str? (field r "json"), expectedEncoding r with
+    | some input, some want =>
+      let got : Encoded := match Json.parse input with
+        | .ok j => .cbor (Cbor.encode (Json.toCanonical j))
+        | .error e => .refused (CanonicalKind.ofJson e)
       if got == want then ok := ok + 1
       else failures := failures.push s!"json {input.take 60}: got {repr got}, want {repr want}"
-    | none => failures := failures.push s!"json {input.take 60}: an unreadable row"
-    -- an accepted encoding decodes back to the value parsed
-    match decodeBack r input with
-    | some (.ok ()) => ok := ok + 1
-    | some (.error msg) => failures := failures.push msg
-    | none => pure ()
+      -- an accepted encoding decodes back to the value parsed
+      match decodeBack r input with
+      | some .same => ok := ok + 1
+      | some .other => failures := failures.push s!"json {input.take 60}: its encoding decodes to another value"
+      | some (.refused e) => failures := failures.push s!"json {input.take 60}: its encoding is refused, {e.name}"
+      | none => pure ()
+    | _, _ => failures := failures.push s!"json row {repr (str? (field r "json"))}: an unreadable row"
   for r in rows "cborRejections" do
-    let h := (str? (field r "cbor")).getD ""
-    match refusalKind r, fromHex h with
-    | some want, some bs =>
-      match Cbor.decode bs with
-      | .error e =>
-        if CanonicalKind.ofCbor e == want then ok := ok + 1
-        else failures := failures.push s!"cbor {h.take 40}: got {repr (CanonicalKind.ofCbor e)}, want {repr want}"
-      | .ok _ => failures := failures.push s!"cbor {h.take 40}: accepted, want {repr want}"
-    | _, _ => failures := failures.push s!"cbor {h.take 40}: an unreadable row"
+    match str? (field r "cbor"), refusalKind r with
+    | some h, some want =>
+      match fromHex h with
+      | some bs =>
+        match Cbor.decode bs with
+        | .error e =>
+          if CanonicalKind.ofCbor e == want then ok := ok + 1
+          else failures := failures.push s!"cbor {h.take 40}: got {repr (CanonicalKind.ofCbor e)}, want {repr want}"
+        | .ok _ => failures := failures.push s!"cbor {h.take 40}: accepted, want {repr want}"
+      | none => failures := failures.push s!"cbor {h.take 40}: not hex"
+    | _, _ => failures := failures.push s!"cbor row {repr (str? (field r "cbor"))}: an unreadable row"
   IO.println s!"canonical_encoding_v1.json: {ok} checks pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   if ok != 271 then IO.println s!"  FAIL check count: got {ok}, want 271"
@@ -346,8 +396,9 @@ def checkUnpaidChain : IO Bool := do
   match parseProgram program with
   | .ok root =>
     let o := evaluate root .null [] (2 ^ 24)
-    let ok := outcomeOf o.result == .error .type (some "var") && o.gasUsed == 10 && o.steps == 1
-    IO.println s!"unpaid computed-path chain: {(outcomeOf o.result).render}, gas {o.gasUsed}, steps {o.steps}: {if ok then "as stated" else "FAIL"}"
+    let got := outcomeOf o.result
+    let ok := got == some (.error .type (some .var)) && o.gasUsed == 10 && o.steps == 1
+    IO.println s!"unpaid computed-path chain: {(got.map RowOutcome.render).getD "an error outside the slice"}, gas {o.gasUsed}, steps {o.steps}: {if ok then "as stated" else "FAIL"}"
     pure ok
   | .error _ =>
     IO.println "unpaid computed-path chain: FAIL (does not parse)"

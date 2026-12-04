@@ -12,7 +12,7 @@ import { poseidon } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, toWire, type Outcome } from "../src/index.js";
-import { built, expectErr, expectOk, loadVectors, rendered, renderedOutcome } from "./vectors.js";
+import { built, compared, expected as expectedOf, expectErr, expectOk, loadVectors, same, shown, type Compared } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -44,9 +44,9 @@ function rewrite(x: Json): Json {
   return out;
 }
 
-const outcome = renderedOutcome;
+const outcome = compared;
 
-const expected = (c: Case): string => rendered(c.outcome);
+const expected = (c: Case): Compared => expectedOf(c.outcome);
 
 function run(c: Case, program: string): Outcome {
   const p = expectOk(parse(program), `${c.name}: program`);
@@ -79,9 +79,9 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
         continue;
       }
       const original = run(c, c.program);
-      expect(outcome(original), `${c.name}: original`).toBe(expected(c));
+      expect(outcome(original), `${c.name}: original`).toEqual(expected(c));
       const again = run(c, JSON.stringify(rewrite(JSON.parse(c.program) as Json)));
-      if (outcome(again) !== expected(c)) failures.push(`${c.name}: want ${expected(c)}, got ${outcome(again)}`);
+      if (!same(outcome(again), expected(c))) failures.push(`${c.name}: want ${shown(expected(c))}, got ${shown(outcome(again))}`);
       checked++;
     }
     expect(failures).toEqual([]);

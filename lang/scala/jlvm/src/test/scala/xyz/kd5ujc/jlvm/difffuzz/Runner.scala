@@ -66,39 +66,42 @@ object Evaluate {
 
   private def json(text: String): Either[Refusal, CanonicalValue] = JsonSurface.parse(text).leftMap(Refusal(_, Some(text)))
 
-  /** The case's data, then each binding, read in order: the first that does not parse is the refusal. */
+  /** The case's data, then each binding, read in order: the first that does not parse is the refusal, and nothing after it is read. */
   private def inputs(c: FuzzCase): Either[Refusal, (CanonicalValue, Vector[(String, CanonicalValue)])] =
-    (json(c.data), c.env.traverse { case (k, v) => json(v).map(k -> _) }).tupled
+    json(c.data).flatMap(data => c.env.traverse { case (k, v) => json(v).map(k -> _) }.map(data -> _))
 
   /**
    * The reference's record `r` of `c` as a runner counting JSON text positions in `units` gives it (conformance.md
    * section 3: UTF-16 code units in Scala and TypeScript, UTF-8 bytes in Rust): a `JsonSyntax` or `InvalidNumber`
    * offset into the text a refused input read is counted again in `units`. They differ only past text that is not ASCII.
+   * The record's outcome is looked at first; only a refusal holding a position has its case's inputs read again, in
+   * the order and with the reader that refused one, to find that input's text. A record holds exactly the fields every
+   * runner reports, so it does not carry the text.
    */
   def measured(c: FuzzCase, units: TextUnits, r: Record): Record =
     (units, r.outcome) match {
       case (TextUnits.Utf16, _) => r
       case (TextUnits.Utf8, Record.Outcome.Error(views.JlvmError.Malformed(views.JlvmMalformedReason.Canonical(cause)))) =>
-        program(c)
-          .flatMap(_ => inputs(c))
-          .swap
-          .toOption
-          .flatMap(_.text)
-          .fold(r)(text =>
-            r.copy(outcome = Record.Outcome.Error(views.JlvmError.Malformed(views.JlvmMalformedReason.Canonical(inUtf8(text, cause)))))
-          )
+        positioned(cause).flatMap { case (offset, at) => refusedText(c).map(text => at(utf8Offset(text, offset))) }
+          .fold(r)(e => r.copy(outcome = Record.Outcome.Error(views.JlvmError.Malformed(views.JlvmMalformedReason.Canonical(e)))))
       case (TextUnits.Utf8, _) => r
     }
 
-  /** `e` with its position in `text` counted in UTF-8 bytes: the other refusals hold no position in JSON text. */
-  private def inUtf8(text: String, e: codecViews.CanonicalError): codecViews.CanonicalError = {
+  /** The JSON text of the input `c` refuses, read as [[record]] reads its inputs: its program, then its data and bindings. */
+  private def refusedText(c: FuzzCase): Option[String] =
+    program(c).flatMap(_ => inputs(c)).swap.toOption.flatMap(_.text)
+
+  /** A refusal's position in JSON text, if it holds one, and the refusal with that position replaced. */
+  private def positioned(e: codecViews.CanonicalError): Option[(Long, Long => codecViews.CanonicalError)] = {
     import codecViews.CanonicalError._
     e match {
-      case JsonSyntax(offset, reason)           => JsonSyntax(utf8Offset(text, offset), reason)
-      case InvalidNumber(length, offset, bound) => InvalidNumber(length, offset.map(utf8Offset(text, _)), bound)
-      case UnpairedSurrogate | DuplicateKey(_) | RationalTooWide(_) | IntegerTooWide(_) | NotJsonRepresentable(_) | TypeMismatch(_) |
-          UnexpectedEnd(_) | TrailingBytes(_) | DepthExceeded(_) | NonCanonical(_, _) | Unsupported(_, _) | InvalidUtf8(_) =>
-        e
+      case JsonSyntax(offset, reason)                 => Some(offset -> (JsonSyntax(_, reason)))
+      case InvalidNumber(length, Some(offset), bound) => Some(offset -> (o => InvalidNumber(length, Some(o), bound)))
+      case InvalidNumber(_, None, _) | UnpairedSurrogate | DuplicateKey(_) | RationalTooWide(_) | IntegerTooWide(_) | NotJsonRepresentable(
+            _
+          ) | TypeMismatch(_) | UnexpectedEnd(_) | TrailingBytes(_) | DepthExceeded(_) | NonCanonical(_, _) | Unsupported(_, _) |
+          InvalidUtf8(_) =>
+        None
     }
   }
 

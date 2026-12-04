@@ -11,7 +11,7 @@ import { models, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, type JlvmError, type Outcome } from "../src/index.js";
-import { built, errorJson, expectOk, hex, loadVectors, readRepoFile, rendered, renderedOutcome } from "./vectors.js";
+import { built, compared, expected, expectOk, hex, loadVectors, readRepoFile, refused, same, shown } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -49,10 +49,10 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
     for (const c of vectors.cases) {
       if (filter !== undefined && !c.name.includes(filter)) continue;
       const o = run(c, vectors.gasLimit);
-      if (filter !== undefined) console.log(`${c.name}: ${renderedOutcome(o)} gas ${o.gasUsed.toString()}`);
-      const [want, got] = [rendered(c.outcome), renderedOutcome(o)];
-      if (want !== got) failures.push(`outcome ${c.name}: want ${want}, got ${got}`);
-      else if (BigInt(o.gasUsed) !== c.gasUsed) failures.push(`gas ${c.name}: want ${c.gasUsed.toString()}, got ${o.gasUsed.toString()} (${got})`);
+      const [want, got] = [expected(c.outcome), compared(o)];
+      if (filter !== undefined) console.log(`${c.name}: ${shown(got)} gas ${o.gasUsed.toString()}`);
+      if (!same(want, got)) failures.push(`outcome ${c.name}: want ${shown(want)}, got ${shown(got)}`);
+      else if (BigInt(o.gasUsed) !== c.gasUsed) failures.push(`gas ${c.name}: want ${c.gasUsed.toString()}, got ${o.gasUsed.toString()} (${shown(got)})`);
       else {
         const warnings = o.warnings.map((w) => ({ kind: w.kind, path: { head: w.path.head, length: BigInt(w.path.length), truncated: w.path.truncated } }));
         expect(warnings, `${c.name}: warnings in order`).toEqual(c.warnings);
@@ -75,7 +75,7 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
       const c = byName.get(name) ?? expect.unreachable(`${name} is a case`);
       const p = parse(c.program);
       const e = p.ok ? expect.unreachable(`${name}: its program is refused`) : jlvmError(p.error);
-      expect(`error ${JSON.stringify(errorJson(e))}`, name).toBe(rendered(c.outcome));
+      expect(refused(e), name).toEqual(expected(c.outcome));
     }
   });
 
@@ -84,8 +84,8 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
     expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(13);
     for (const row of vectors.decodings) {
       const r = fromCanonical(built(row.form));
-      const got = r.ok ? `value ${hex(expectOk(r.value.encode(), "encodes"))}` : `error ${JSON.stringify(errorJson(jlvmError(r.error)))}`;
-      expect(got, row.name).toBe(rendered(row.outcome));
+      const got = r.ok ? { kind: "value", cbor: hex(expectOk(r.value.encode(), "encodes")) } : refused(jlvmError(r.error));
+      expect(got, row.name).toEqual(expected(row.outcome));
     }
   });
 

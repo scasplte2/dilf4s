@@ -76,19 +76,40 @@ export function built(b: models.jlvmVectors.BuiltValue): Value {
   return v;
 }
 
-/** An error's wire form (`jlvm-errors.cddl`) as canonical JSON, or the codec's refusal to encode it. */
-export function wireJson(e: models.jlvmErrors.JlvmError): Result<string, unknown> {
-  const v = models.jlvmErrors.JlvmError.encode(e);
-  return v.ok ? json.renderWithin(v.value, json.MAX_RENDER_BYTES) : v;
+/**
+ * An outcome as the harnesses compare it: a value, or the whole error's wire view (`jlvm-errors.cddl`), each as its
+ * canonical CBOR in hex, which two values share exactly when they are equal. Encoding either must succeed: a view the
+ * codec refuses fails the test, never compares.
+ */
+export interface Compared {
+  readonly kind: "value" | "error";
+  readonly cbor: string;
 }
 
-/** A JLVM error's wire form ({@link toWire}) as canonical JSON, or the codec's refusal to encode it. */
-export const errorJson = (e: JlvmError): Result<string, unknown> => wireJson(toWire(e));
+const canonicalHex = (v: Value): string => hex(expectOk(cbor.encode(v), "canonical CBOR"));
 
-/** A row's outcome rendered for comparison: a value's CBOR, or the whole error's canonical JSON. */
-export const rendered = (o: models.jlvmVectors.JlvmOutcome): string => ("cbor" in o ? `value ${o.cbor}` : `error ${JSON.stringify(wireJson(o.error))}`);
+/** An error's wire view, encoded as a canonical value. */
+const wireValue = (e: models.jlvmErrors.JlvmError): Value => expectOk(models.jlvmErrors.JlvmError.encode(e), "an error's wire view encodes");
 
-/** An outcome rendered as {@link rendered} renders a row's. */
-export function renderedOutcome(o: Outcome): string {
-  return o.result.ok ? `value ${hex(expectOk(cbor.encode(o.result.value), "encodes"))}` : `error ${JSON.stringify(errorJson(o.result.error))}`;
+/** A row's outcome, as compared. */
+export const expected = (o: models.jlvmVectors.JlvmOutcome): Compared =>
+  "cbor" in o ? { kind: "value", cbor: o.cbor } : { kind: "error", cbor: canonicalHex(wireValue(o.error)) };
+
+/** A JLVM error, through its wire view ({@link toWire}), as compared. */
+export const refused = (e: JlvmError): Compared => ({ kind: "error", cbor: canonicalHex(wireValue(toWire(e))) });
+
+/** A value, as compared. */
+export const valued = (v: Value): Compared => ({ kind: "value", cbor: canonicalHex(v) });
+
+/** An evaluation's outcome, as compared. */
+export const compared = (o: Outcome): Compared => (o.result.ok ? valued(o.result.value) : refused(o.result.error));
+
+/** Whether two compared outcomes are the same: the same kind and the same canonical encoding. */
+export const same = (a: Compared, b: Compared): boolean => a.kind === b.kind && a.cbor === b.cbor;
+
+/** A compared outcome as text, for a failure's message alone: an error as its wire view's canonical JSON. */
+export function shown(c: Compared): string {
+  if (c.kind === "value") return `value ${c.cbor}`;
+  const v = expectOk(cbor.decode(expectOk(fromHex(c.cbor), "hex")), "the wire view decodes");
+  return `error ${expectOk(json.renderWithin(v, json.MAX_RENDER_BYTES), "renders")}`;
 }

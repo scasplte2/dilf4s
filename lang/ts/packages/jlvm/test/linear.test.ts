@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { Bindings, DEFAULT_GAS_LIMIT, evaluate, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
-import { built, errorJson, expectOk, loadVectors, rendered } from "./vectors.js";
+import { built, expected, expectOk, loadVectors, refused as refusalOf } from "./vectors.js";
 
 const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
 
@@ -36,7 +36,7 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
     // a case refused before evaluation is not measured, and must expect that refusal, whole
     const refusal = (c: models.jlvmVectors.JlvmCase, e: JlvmError | { readonly kind: "TypeMismatch" }): void => {
       const error = e.kind === "TypeMismatch" ? expect.unreachable(`${c.name}: a vector's text is text`) : e;
-      expect(`error ${JSON.stringify(errorJson(error))}`, `${c.name}: the refused case must expect this refusal`).toBe(rendered(c.outcome));
+      expect(refusalOf(error), `${c.name}: the refused case must expect this refusal`).toEqual(expected(c.outcome));
       expect(c.gasUsed, `${c.name}: refused before evaluation`).toBe(0n);
       expect(c.warnings, `${c.name}: refused before warnings`).toEqual([]);
       refused++;

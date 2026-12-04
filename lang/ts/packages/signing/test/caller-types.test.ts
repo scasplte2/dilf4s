@@ -401,7 +401,7 @@ describe("bytes are read by their internal length; another realm's and shared by
 });
 
 describe("a scheme's encodings are frozen, and each measures bytes as verifyBytes does before reading them", () => {
-  const verifiers = { bip340, blsPop, ed25519, p256Ecdsa, ristretto255Schnorr, secp256k1Ecdsa, taggedSchnorr } as const;
+  const verifiers = { bip340, blsPop, ed25519, ed25519Bip32, p256Ecdsa, ristretto255Schnorr, secp256k1Ecdsa, taggedSchnorr } as const;
   const notBytes = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: 0 } } };
 
   it("the encodings, each encoding, its subject and its measure are frozen", () => {
