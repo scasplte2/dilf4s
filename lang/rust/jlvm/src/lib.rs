@@ -62,6 +62,7 @@ pub use io_charges::IoCharges;
 pub use machine::{MAX_WARNINGS, Warning};
 pub use native::Native;
 pub use op::{Op, OpClass};
+pub use radix::InvalidIndex;
 pub use surface::{parse, parse_value};
 pub use values::{MAX_NUMBER_BITS, MAX_WEIGHT};
 

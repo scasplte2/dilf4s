@@ -10,6 +10,7 @@ use dilf4s_proofs::merkle::{self, ConsistencyProof, InclusionProof, Rfc6962, Tag
 use dilf4s_proofs::poseidon::{self, merkle as pmt};
 use dilf4s_proofs::trie::{self, TrieHashing};
 use dilf4s_proofs::zk::{self, groth16};
+use dilf4s_signing::scheme::{BlsPop, Scheme};
 use dilf4s_signing::vrf::SuiteId;
 use dilf4s_signing::{bls, ecdsa, ecrecover, ed25519, schnorr, sigma};
 use num_bigint::Sign;
@@ -159,6 +160,12 @@ impl CryptoBackend for Native {
     }
 
     fn bls_aggregate_verify(&self, keys: &[&[u8]], message: &[u8], signature: &[u8]) -> R<bool> {
+        // conformance.md section 5: every key's width and the signature's, in argument order, before any point is read
+        let (key_width, signature_width) = (<BlsPop as Scheme>::VERIFYING_KEY, <BlsPop as Scheme>::SIGNATURE);
+        keys.iter()
+            .try_for_each(|k| key_width.measure(k.len()))
+            .and_then(|()| signature_width.measure(signature.len()))
+            .map_err(fail)?;
         let vks = keys.iter().map(|k| bls::VerifyingKey::from_bytes(k)).collect::<Result<Vec<_>, _>>().map_err(fail)?;
         let sig = bls::Signature::from_bytes(signature).map_err(fail)?;
         Ok(bls::fast_aggregate_verify(&vks, message, &sig))

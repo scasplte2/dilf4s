@@ -401,7 +401,7 @@ impl crate::radix::Key for EqualityKey<'_> {
 
 /// The index's own fault, never an input's: an evaluator fault of the operation.
 fn invalid_radix(op: Op) -> impl Fn(crate::radix::InvalidIndex) -> JlvmError {
-    move |_| JlvmError::malformed(MalformedReason::IndexFault(op))
+    move |e| JlvmError::malformed(MalformedReason::IndexFault(op, e))
 }
 
 /// First occurrences, in input order, with work linear in the typed keys' total length.

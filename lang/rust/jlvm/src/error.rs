@@ -20,6 +20,7 @@ use dilf4s_core::{CanonicalError, DecodeFailure, Preview, Value};
 use dilf4s_proofs::trie::TrieKeyReason;
 
 use crate::op::{Op, OpClass as _};
+use crate::radix::InvalidIndex;
 
 pub use dilf4s_core::generated::codec_errors::ValueKind;
 pub use dilf4s_core::generated::jlvm_errors::{
@@ -668,8 +669,8 @@ pub enum MalformedReason {
         form: OperationForm,
     },
     /// An operation whose deduplicating index lost a node: the evaluator's own fault, never an input's, and never
-    /// recorded in a vector (`jlvm-malformed-reason`'s `IndexFault`).
-    IndexFault(Op),
+    /// recorded in a vector (`jlvm-malformed-reason`'s `IndexFault`), with the index's refusal.
+    IndexFault(Op, InvalidIndex),
     /// An array whose first element reads as a call.
     ArrayCall(CallName),
     /// A removed operation.
@@ -712,7 +713,7 @@ impl MalformedReason {
             Self::DuplicateBinding => W::DuplicateBinding,
             Self::UnboundBinding(name) => W::UnboundBinding { name: name.clone() },
             Self::UnsupportedOperation { op, form } => W::UnsupportedOperation { op: *op, form: *form },
-            Self::IndexFault(op) => W::IndexFault { op: *op },
+            Self::IndexFault(op, _) => W::IndexFault { op: *op },
             Self::ArrayCall(call) => W::ArrayCall { call: call.view() },
             Self::RemovedOperation(op) => W::RemovedOperation { op: op.view() },
             Self::UnknownOperation(name) => W::UnknownOperation { name: name.clone() },
@@ -723,6 +724,7 @@ impl MalformedReason {
         match self {
             Self::Canonical(e) | Self::ObjectKey(e) => Some(e),
             Self::Decode(e) => Some(e),
+            Self::IndexFault(_, e) => Some(e),
             Self::NotJson
             | Self::MissingSubexpression
             | Self::ObjectShape
@@ -743,7 +745,6 @@ impl MalformedReason {
             | Self::DuplicateBinding
             | Self::UnboundBinding(_)
             | Self::UnsupportedOperation { .. }
-            | Self::IndexFault(_)
             | Self::ArrayCall(_)
             | Self::RemovedOperation(_)
             | Self::UnknownOperation(_) => None,
@@ -797,7 +798,7 @@ impl fmt::Display for MalformedReason {
             Self::DuplicateBinding => f.write_str("let binds a name twice"),
             Self::UnboundBinding(n) => write!(f, "the binding {n} is not bound"),
             Self::UnsupportedOperation { op, form } => write!(f, "{} has no {form} form", op.wire()),
-            Self::IndexFault(op) => write!(f, "{}: the evaluator's deduplicating index is inconsistent", op.wire()),
+            Self::IndexFault(op, _) => write!(f, "{}: the evaluator's deduplicating index is inconsistent", op.wire()),
             Self::ArrayCall(call) => {
                 let suggestion = match call {
                     CallName::Removed(op) => alloc::format!("\"{}\" is not an operation: {}", op.wire(), op.hint()),

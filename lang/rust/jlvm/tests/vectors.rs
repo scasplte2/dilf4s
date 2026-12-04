@@ -22,15 +22,15 @@ use std::path::PathBuf;
 
 use common::{Step, build};
 use dilf4s_core::codec::Model;
-use dilf4s_core::generated::jlvm_errors::JlvmErrorKind;
+use dilf4s_core::generated::jlvm_errors::{self as views, JlvmErrorKind};
 use dilf4s_core::generated::jlvm_vectors::{
     BuiltStep, BuiltValue, JlvmCase, JlvmOutcome, JlvmVectors, JlvmWarning, JlvmWarningPreview,
 };
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{cbor, hex, json};
 use dilf4s_jlvm::{
-    Compiled, Config, ErrorSite as _, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorView, Native, Op, OpClass,
-    Outcome, Site, Value, Warning, decode, from_canonical, parse, parse_value,
+    Compiled, Config, ErrorSite as _, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorView, MAX_CANONICAL_WEIGHT,
+    Native, Op, OpClass, Outcome, Site, Value, Warning, decode, from_canonical, parse, parse_value,
 };
 
 fn load() -> JlvmVectors {
@@ -83,7 +83,7 @@ fn run(jlvm: &Jlvm<Native>, case: &JlvmCase, default_limit: u64) -> Outcome {
 }
 
 /// An outcome as the vectors record it: a value's canonical CBOR (hex), or the whole typed error.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Seen {
     Value(String),
     Error(JlvmErrorView),
@@ -162,7 +162,7 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
 #[test]
 fn conformance_vectors() {
     let vectors = load();
-    assert_eq!(vectors.cases.len(), 3468, "conformance corpus");
+    assert_eq!(vectors.cases.len(), 3477, "conformance corpus");
     let filter = std::env::var("JLVM_CASE").ok();
     let jlvm = Jlvm::new(Native::new().unwrap());
     let mut passed = 0usize;
@@ -232,8 +232,8 @@ fn error_rows(vectors: &JlvmVectors) -> (ErrorRows<'_>, ErrorRows<'_>) {
 fn every_jlvm_error_kind_has_a_row() {
     let vectors = load();
     let (cases, decodings) = error_rows(&vectors);
-    assert_eq!(cases.len(), 2312, "case error rows");
-    assert_eq!(decodings.len(), 8, "decoding error rows");
+    assert_eq!(cases.len(), 2321, "case error rows");
+    assert_eq!(decodings.len(), 10, "decoding error rows");
     for k in JlvmErrorKind::ALL {
         assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v1.json row has error {k:?}");
     }
@@ -266,19 +266,37 @@ fn read_as(r: Result<dilf4s_jlvm::Program, JlvmError>) -> Seen {
 
 /// Each canonical-form row (`decodings`, jlvm.md section 1, "Reading a canonical form"), a form built with shared
 /// parts, is read by `from_canonical` as the row says: the program's canonical CBOR, or the whole error the normative
-/// order of the refusals gives. A form light enough to write out is read from its CBOR by `decode` alike.
+/// order of the refusals gives. Every form but the two too heavy to write out is read from its CBOR by `decode` alike;
+/// those two are refused from their weight, before anything reads them.
 #[test]
 fn every_canonical_form_is_read_as_its_row_says() {
     let vectors = load();
-    assert_eq!(vectors.decodings.len(), 10, "decodings rows");
+    assert_eq!(vectors.decodings.len(), 12, "decodings rows");
+    let mut unwritten = Vec::new();
+    let mut written = 0usize;
     for row in &vectors.decodings {
         let form = built(&row.form);
         let want = recorded(&row.outcome);
         assert_eq!(read_as(from_canonical(&form)), want, "{}", row.name);
         if form.weight() <= 1 << 20 {
             assert_eq!(read_as(decode(&cbor::encode(&form))), want, "{}, from its CBOR", row.name);
+            written += 1;
+        } else {
+            unwritten.push((row.name.as_str(), want));
         }
     }
+    let overweight = Seen::Error(JlvmErrorView::Limit {
+        reason: views::JlvmLimitReason::CanonicalWeight { max: MAX_CANONICAL_WEIGHT },
+    });
+    assert_eq!(
+        unwritten,
+        [
+            ("an overweight form that is not a map is Limit, before its shape is read", overweight.clone()),
+            ("an overweight map with a wrong version is Limit, before its version is read", overweight),
+        ],
+        "the forms too heavy to write out as CBOR, each refused from its weight"
+    );
+    assert_eq!(written, 10, "decodings rows also read from their CBOR");
 }
 
 /// Every program the vectors hold (each case that parses, and each alias row's two texts) round-trips through its

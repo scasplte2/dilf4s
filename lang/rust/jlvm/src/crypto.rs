@@ -183,7 +183,8 @@ pub trait CryptoBackend {
     fn bls_verify(&self, key: &[u8], message: &[u8], signature: &[u8]) -> core::result::Result<bool, CryptoFailure>;
     /// BIP-340: the message is 32 bytes; the key and signature decoded, then verified.
     fn bip340_verify(&self, key: &[u8], message: &[u8], signature: &[u8]) -> core::result::Result<bool, CryptoFailure>;
-    /// Fast aggregate BLS verification: decode every key in order, then the signature, then verify.
+    /// Fast aggregate BLS verification: every key's width in order and the signature's, then every key's point in
+    /// order, then the signature's rules, then verify (`conformance.md` section 5).
     fn bls_aggregate_verify(
         &self,
         keys: &[&[u8]],
@@ -687,9 +688,10 @@ fn key_path(op: Op, m: KeyMode, v: &Value) -> Result<&[u8]> {
         Value::Bytes(b) => b,
         other => return Err(JlvmError::expected(op, Role::Key, &[ValueKind::Bytes], other)),
     };
+    // the trie's own refusal of the key, about the argument, as the reference refuses every trie failure
     m.check(b).map(|()| &b[..]).map_err(|reason| {
         let cause = Box::new(CryptoCause::Trie { error: TrieError::InvalidKey { reason } });
-        JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Key })
+        JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Argument })
     })
 }
 

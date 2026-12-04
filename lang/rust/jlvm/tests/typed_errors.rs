@@ -29,8 +29,8 @@ use dilf4s_core::hash::{DomainTag, HashAlgorithm};
 use dilf4s_core::{DecodeFailure, Preview};
 use dilf4s_jlvm::{
     ArgumentCount, ArithmeticReason, Config, Construct, CryptoCause, CryptoReason, DomainReason, Gas, GasLimit,
-    GasSchedule, Jlvm, JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, PathRefusal, RemovedOp,
-    Role, Site, TreeHead, TypeReason, Value, ValueKind, from_canonical, parse,
+    GasSchedule, InvalidIndex, Jlvm, JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, PathRefusal,
+    RemovedOp, Role, Site, TreeHead, TypeReason, Value, ValueKind, from_canonical, parse,
 };
 use syn::visit::{self, Visit};
 use syn::{
@@ -1376,8 +1376,20 @@ fn a_crypto_refusal_keeps_its_cause_as_the_source() {
     );
 }
 
-/// A key its mode does not admit is the trie's `InvalidKey`, with the mode's bound and the key's length, as the
-/// reference's `KeyMode.path` refuses it.
+/// An index fault keeps the index's own refusal as its source; its view names only the operation.
+#[test]
+fn an_index_fault_keeps_the_indexs_refusal_as_the_source() {
+    let e = JlvmError::Malformed(MalformedReason::IndexFault(Op::Intersect, InvalidIndex));
+    assert_eq!(
+        e.view(),
+        JlvmErrorView::Malformed { reason: views::JlvmMalformedReason::IndexFault { op: Op::Intersect } }
+    );
+    let source = e.source().unwrap_or_else(|| panic!("no source: {e:?}"));
+    assert_eq!(source.downcast_ref::<InvalidIndex>(), Some(&InvalidIndex), "the source is the index's refusal");
+}
+
+/// A key its mode does not admit is the trie's `InvalidKey`, with the mode's bound and the key's length, about the
+/// argument, as the reference's `KeyMode.path` refuses it.
 #[test]
 fn a_trie_key_the_mode_refuses_is_the_tries_typed_refusal() {
     let root = format!("0x{}", "00".repeat(32));
@@ -1390,7 +1402,7 @@ fn a_trie_key_the_mode_refuses_is_the_tries_typed_refusal() {
         op: Site::JlvmOp(Op::TrieVerify),
         reason: CryptoReason::Refused {
             cause: Box::new(CryptoCause::Trie { error: TrieError::InvalidKey { reason } }),
-            role: Role::Key,
+            role: Role::Argument,
         },
     };
     assert_eq!(verify(r#"{"fixed": 1}"#), refused(TrieKeyReason::FixedLength { bytes: 1, actual: 2 }));
@@ -1706,6 +1718,20 @@ fn the_view_projects_each_kind_onto_its_typed_reason() {
                 reason: views::JlvmArithmeticReason::NonTerminatingDecimal { numerator_bits: 1, denominator_bits: 2 },
             },
         ),
+        (
+            run(r#"{"cat": [{"/": [-1, 3]}]}"#),
+            JlvmErrorView::Arithmetic {
+                op: Site::JlvmOp(Op::Cat),
+                reason: views::JlvmArithmeticReason::NonTerminatingDecimal { numerator_bits: 0, denominator_bits: 2 },
+            },
+        ),
+        (
+            run(r#"{"cat": [{"/": [-4, 3]}]}"#),
+            JlvmErrorView::Arithmetic {
+                op: Site::JlvmOp(Op::Cat),
+                reason: views::JlvmArithmeticReason::NonTerminatingDecimal { numerator_bits: 2, denominator_bits: 2 },
+            },
+        ),
         (JlvmError::OutOfGas { required: 10, available: 7 }, JlvmErrorView::OutOfGas { available: 7 }),
         (
             JlvmError::Limit(LimitReason::GasRange { bits: 54, max }),
@@ -1726,7 +1752,7 @@ fn the_view_projects_each_kind_onto_its_typed_reason() {
             },
         ),
         (
-            JlvmError::Malformed(MalformedReason::IndexFault(Op::Unique)),
+            JlvmError::Malformed(MalformedReason::IndexFault(Op::Unique, InvalidIndex)),
             JlvmErrorView::Malformed { reason: views::JlvmMalformedReason::IndexFault { op: Op::Unique } },
         ),
         (

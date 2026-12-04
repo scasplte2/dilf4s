@@ -220,13 +220,14 @@ struct Frame<'v> {
     at: Option<Step<'v>>,
 }
 
-/// Steps 3 and 4, in place: the shape of every node, then the first `var` path that does not parse. A path is
-/// refused only once the whole form has its shape, as the reference decodes the whole form before it reads a path.
-/// O(the form's weight), which the guard has bounded; an explicit stack of one entry per level.
-fn read(expr: &Value) -> Result<(), JlvmError> {
-    let first = node(expr).map_err(|e| located(core::iter::empty(), e))?;
-    let mut path = first.var_path();
-    let mut todo: Vec<Frame<'_>> = alloc::vec![Frame { parts: first.parts(), at: None }];
+/// Every node of the form in reading order (a node, then its sub-expressions in order), on an explicit stack of one
+/// entry per level: the first node `found` picks, or the first node of no program's shape, located by its path.
+fn first<'v, A>(expr: &'v Value, found: impl Fn(Node<'v>) -> Option<A>) -> Result<Option<A>, JlvmError> {
+    let root = node(expr).map_err(|e| located(core::iter::empty(), e))?;
+    if let Some(a) = found(root) {
+        return Ok(Some(a));
+    }
+    let mut todo: Vec<Frame<'_>> = alloc::vec![Frame { parts: root.parts(), at: None }];
     while let Some(frame) = todo.last_mut() {
         let Some((step, v)) = frame.parts.next() else {
             todo.pop();
@@ -234,10 +235,20 @@ fn read(expr: &Value) -> Result<(), JlvmError> {
         };
         frame.at = Some(step);
         let n = node(v).map_err(|e| located(todo.iter().filter_map(|f| f.at), e))?;
-        path = path.or_else(|| n.var_path());
+        if let Some(a) = found(n) {
+            return Ok(Some(a));
+        }
         todo.push(Frame { parts: n.parts(), at: None });
     }
-    path.map_or(Ok(()), |r| Err(JlvmError::malformed(MalformedReason::VarPath(r))))
+    Ok(None)
+}
+
+/// Steps 3 and 4, in place: the shape of every node, then the first `var` path that does not parse, reading the form
+/// left to right. No path is parsed until the whole form has its shape, as the reference decodes the whole form
+/// before it reads a path. Each walk is O(the form's weight), which the guard has bounded.
+fn read(expr: &Value) -> Result<(), JlvmError> {
+    first(expr, |_| None::<core::convert::Infallible>)?;
+    first(expr, Node::var_path)?.map_or(Ok(()), |r| Err(JlvmError::malformed(MalformedReason::VarPath(r))))
 }
 
 /// A node being built: its own fields, its sub-expressions still to build, the step to the one being built, and those
@@ -449,7 +460,7 @@ mod tests {
     fn the_reader_reads_every_form_as_the_generated_decoder_does() {
         let (programs, aliases) = vector_programs();
         assert_eq!(aliases.len(), 8, "both spellings of each alias are mutated");
-        assert_eq!(programs.len(), 3402, "vector programs including aliases");
+        assert_eq!(programs.len(), 3411, "vector programs including aliases");
         let mut forms: Vec<Value> = programs.iter().map(|p| p.canonical().unwrap()).collect();
         for p in programs.iter().step_by(20).chain(&aliases) {
             let f = p.canonical().unwrap();
@@ -477,8 +488,8 @@ mod tests {
             assert_eq!(from_canonical(f), reference, "{f:?}");
         }
         std::println!("{accepted} forms accepted and {refused} refused alike");
-        assert_eq!(accepted, 9874, "accepted canonical forms");
-        assert_eq!(refused, 18482, "refused canonical forms");
+        assert_eq!(accepted, 9934, "accepted canonical forms");
+        assert_eq!(refused, 18494, "refused canonical forms");
     }
 
     /// The tree is built only while it is within the size bound: a form of 2^20 shared nulls (about 2^20 in weight,

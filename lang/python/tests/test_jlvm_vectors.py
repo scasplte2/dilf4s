@@ -117,7 +117,7 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3468
+    assert n == len(VECTORS["cases"]) == 3477
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
@@ -130,8 +130,8 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2312, f"{len(cases)} case error rows"
-    assert len(decodings) == 8, f"{len(decodings)} decoding error rows"
+    assert len(cases) == 2321, f"{len(cases)} case error rows"
+    assert len(decodings) == 10, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
     families = {e.cause.kind for e in cases if isinstance(e, jlvm_errors.Crypto) and e.cause is not None}
@@ -160,10 +160,18 @@ def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> Ok[str] | Err[Jlv
             return Err(e)
 
 
+MAX_CANONICAL_WEIGHT: Final[int] = 1 << 24
+"""`jlvm-max-canonical-weight` (`shared/schemas/limits.cddl`)."""
+
+
 def test_every_canonical_form_is_read_as_its_row_says() -> None:
-    """`decodings` (jlvm.md section 1): a form built with shared parts, read by `from_canonical`, and by `decode`."""
+    """`decodings` (jlvm.md section 1): a form built with shared parts, read by `from_canonical`, and by `decode`.
+    Every form but the two too heavy to write out is read from its CBOR alike; those two are refused from their
+    weight, before anything reads them."""
     rows = VECTORS["decodings"]
-    assert len(rows) == 10, f"{len(rows)} decodings rows"
+    assert len(rows) == 12, f"{len(rows)} decodings rows"
+    unwritten: list[tuple[str, Recorded]] = []
+    written = 0
     for row in rows:
         form = built(row["form"])
         want = recorded(row["outcome"])
@@ -172,12 +180,21 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
         if form.weight <= 1 << 20:
             decoded = decode(ok(cbor_encode(form), "encode"))
             assert read_as(decoded) == want, f"{row['name']}, from its CBOR: read {decoded!r}"
+            written += 1
+        else:
+            unwritten.append((row["name"], want))
+    overweight = Err(jlvm_errors.Limit(reason=jlvm_limit_reason.CanonicalWeight(max=MAX_CANONICAL_WEIGHT)))
+    assert unwritten == [
+        ("an overweight form that is not a map is Limit, before its shape is read", overweight),
+        ("an overweight map with a wrong version is Limit, before its version is read", overweight),
+    ], "the forms too heavy to write out as CBOR, each refused from its weight"
+    assert written == 10, f"{written} decodings rows also read from their CBOR"
 
 
 def test_every_program_round_trips_through_its_canonical_form() -> None:
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v1.tsv").read_text().splitlines())
     assert len(expected) == 74, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3468
+    assert len(VECTORS["cases"]) == 3477
     assert len(VECTORS["aliases"]) == 4
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
@@ -197,7 +214,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3402, f"{programs} programs round-trip"
+    assert programs == 3411, f"{programs} programs round-trip"
 
 
 def test_compiled_programs_evaluate_alike() -> None:
