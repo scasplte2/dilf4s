@@ -1,28 +1,41 @@
 /**
- * Every textual conformance vector in `shared/vectors/jlvm_v1.json`, called through `jlvm_evaluate` by an MCP client
- * in memory, each giving the vector's value (canonical CBOR, and its surface JSON exactly when the vector records one)
- * or its error's record (kind, `op`, cause's family and kind, as a statement commits to it), its gas and its warnings.
- * A text that does not parse is a refusal, which the vectors record as that error with no gas. Each error, and each
- * refusal of a text, holds as its typed reason exactly the wire form (`jlvm-errors.cddl`) of the error the jlvm package
- * gives for the same case, which the jlvm package's conformance test compares with the row's whole error. Every proved
- * call of `shared/vectors/zk_jlvm_v1.json` gives the file's statement, whose canonical CBOR is the proof's public values.
+ * Every textual conformance vector in `shared/vectors/jlvm_v1.json`, called through `jlvm_evaluate` by an MCP client,
+ * each giving the vector's value (canonical CBOR, and its surface JSON exactly when the vector records one) or its
+ * error's record (kind, `op`, cause's family and kind, as a statement commits to it), its gas and its warnings. A text
+ * that does not parse is a refusal, which the vectors record as that error with no gas. Each error, and each refusal
+ * of a text, holds as its typed reason the row's committed error (`outcome.error`, `jlvm-errors.cddl`), compared whole
+ * with the file's own JSON, never with what an implementation gives. The rows the server refuses before the JLVM reads
+ * them are pinned by name with their whole refusals. Each case's gas limit is sent exactly: as a number when a
+ * JavaScript number holds it, else as its digits on the stdio transport. Every proved call of
+ * `shared/vectors/zk_jlvm_v1.json` gives the file's statement, whose canonical CBOR is the proof's public values.
  *
  * The cases whose bindings are built with shared parts (`built`) are heavier than any text the server accepts: each is
  * checked to be so.
  */
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
-import { json, models, type Value } from "@kd5ujc/dilf4s-core";
-import { Bindings, evaluate, parse, parseValue, toWire, type JlvmError } from "@kd5ujc/dilf4s-jlvm";
+import { json, models } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { GAS_CAP_CEILING, MAX_TEXT_BYTES, measure } from "../src/index.js";
-import { built, connected, expectOk, loadVectors, type Called } from "./support.js";
+import { GAS_CAP_CEILING, MAX_TEXT_BYTES, measure, type RefusalKind, type Where } from "../src/index.js";
+import { built, connected, loadVectors, repoDir, serve, settle, type Called } from "./support.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
 const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
 const zk = loadVectors("zk_jlvm_v1.json", models.zkJlvmVectors.ZkJlvmVectors);
+
+/**
+ * Each row's committed error, by name, as the file's JSON holds it: the typed reason a result must hold, read apart
+ * from every package under test. Every integer in it is one a JavaScript number holds, as the typed decoding above
+ * requires of an error's.
+ */
+const committed: ReadonlyMap<string, unknown> = new Map(
+  (JSON.parse(readFileSync(`${repoDir}shared/vectors/jlvm_v1.json`, "utf8")) as { readonly cases: readonly { readonly name: string; readonly outcome: { readonly error?: unknown } }[] }).cases.map(
+    (c) => [c.name, c.outcome.error],
+  ),
+);
 
 const textual = vectors.cases.filter((c) => c.built === undefined);
 
@@ -46,20 +59,6 @@ function expected(c: Case): string {
 /** Whether every text of a case is within the server's measure: its UTF-8 length plus its numbers' exponents. */
 function fits(c: Case): boolean {
   return [c.program, c.data, ...(c.env ?? new Map<string, string>()).values()].every((t) => measure(t, MAX_TEXT_BYTES) <= MAX_TEXT_BYTES);
-}
-
-/**
- * What the server answers for a case: a text past its measure, or a limit past its highest cap, never reaches the
- * JLVM. A text past the measure is `InputTooLarge`; a limit past 2^53 is not a whole number JSON carries exactly, so it
- * is `InvalidArguments`; one past the cap is `GasLimitOutOfRange` (server.test.ts).
- */
-function expectedOf(c: Case, limit: bigint): string {
-  const refused = (kind: string): string => `error ${kind} op none cause none gas 0 warnings []`;
-  // a text past the server's measure is refused before anything is read
-  if (!fits(c)) return refused("InputTooLarge");
-  if (limit > BigInt(Number.MAX_SAFE_INTEGER)) return refused("InvalidArguments");
-  if (limit > BigInt(GAS_CAP_CEILING)) return refused("GasLimitOutOfRange");
-  return expected(c);
 }
 
 interface Shown {
@@ -87,34 +86,6 @@ function actual(r: Called): string {
   return `error ${e.error ?? "?"} op ${e.op ?? "none"} cause ${cause === undefined ? "none" : `${family(cause[0])}:${cause[1]}`}${tail}`;
 }
 
-/**
- * The case's error, run by the jlvm package directly as the vectors run a case (the program, the data, then each
- * binding in order; the first refusal wins), or `undefined` for a value or a case the server refuses before the JLVM.
- */
-function direct(c: Case, limit: bigint): JlvmError | undefined {
-  if (!fits(c) || limit > BigInt(GAS_CAP_CEILING)) return undefined;
-  const program = parse(c.program);
-  if (!program.ok) return program.error.kind === "TypeMismatch" ? undefined : program.error;
-  const data = parseValue(c.data);
-  if (!data.ok) return data.error.kind === "TypeMismatch" ? undefined : data.error;
-  const env: [string, Value][] = [];
-  for (const [k, t] of c.env ?? []) {
-    const v = parseValue(t);
-    if (!v.ok) return v.error.kind === "TypeMismatch" ? undefined : v.error;
-    env.push([k, v.value]);
-  }
-  const o = expectOk(evaluate(program.value, data.value, { env: expectOk(Bindings.of(env), "the bindings"), gasLimit: Number(limit) }), "evaluates");
-  return o.result.ok ? undefined : o.result.error;
-}
-
-/** An error's wire form as its canonical JSON, what the tool's typed reason is; or, if it does not encode, its omission. */
-function wireJson(e: JlvmError): Readonly<Record<string, unknown>> {
-  const v = models.jlvmErrors.JlvmError.encode(toWire(e));
-  if (!v.ok) return { omitted: { reason: "NotEncodable" } };
-  const reason: unknown = JSON.parse(expectOk(json.renderWithin(v.value, json.MAX_RENDER_BYTES), "renders"));
-  return { reason };
-}
-
 /** The typed reason a result holds, or its omission: an error outcome's, or a refusal's; none for a value or the server's own refusal. */
 function reasonOf(r: Called): Readonly<Record<string, unknown>> | undefined {
   const s = r.structured;
@@ -124,60 +95,111 @@ function reasonOf(r: Called): Readonly<Record<string, unknown>> | undefined {
   return "omitted" in holder ? { omitted: holder["omitted"] } : undefined;
 }
 
-const argsOf = (c: { readonly program: string; readonly data: string; readonly env?: ReadonlyMap<string, string>; readonly gasLimit?: bigint }, defaultLimit: bigint): Readonly<Record<string, unknown>> => ({
+/** The refusals the server makes of its arguments before the JLVM reads them: never a JLVM error, so never a reason. */
+const ADMISSION: ReadonlySet<RefusalKind> = new Set<RefusalKind>(["InvalidArguments", "UnknownTool", "InputTooLarge", "GasLimitOutOfRange"]);
+
+/** A refusal as a test pins it: its kind and where it arose; its message is presentation only. */
+interface Admission {
+  readonly kind: RefusalKind;
+  readonly where: Where;
+}
+
+/** The server's own refusal of a result's arguments, or `undefined` for a result the JLVM gave (a value, an error, or its refusal of a text). */
+function admissionOf(r: Called): Admission | undefined {
+  if (r.structured["ok"] === true) return undefined;
+  const { kind, where } = r.structured["refusal"] as Admission;
+  return ADMISSION.has(kind) ? { kind, where } : undefined;
+}
+
+/**
+ * The rows the server refuses before the JLVM reads them, each with its refusal: two whose texts are past its measure
+ * (their exponents pass core's 2^24 budget, so they pass the measure, which counts exponents, by far); one whose limit,
+ * 2^53 - 1, is past the server's highest cap; and those whose limit is past 2^53 - 1, which no integer argument the
+ * server reads exactly reaches, refused as such, whatever else they hold.
+ */
+const ADMITTED: ReadonlyMap<string, Admission> = new Map<string, Admission>([
+  ["dilf4s JSON exponent budget: a program past it is refused", { kind: "InputTooLarge", where: { argument: "program" } }],
+  ["dilf4s JSON exponent budget: a binding past it is refused", { kind: "InputTooLarge", where: { argument: "bindings", binding: "x" } }],
+  ["dilf4s gas limit: 2^53 - 1, the largest, is metered like any other", { kind: "GasLimitOutOfRange", where: { argument: "gasLimit" } }],
+  ["dilf4s gas limit: 2^53 is Limit, with no gas used", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
+  ["dilf4s gas limit: 2^53 is Limit before the program is compiled", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
+  ["dilf4s gas limit: a program that is not JSON is Malformed, even at 2^53", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
+  ["dilf4s gas limit: a binding that is not JSON is Malformed, even at 2^53", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
+  ["reason: a gas limit of 2^54 - 1 is Limit GasRange by its exact 54 bits", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
+  ["reason: a gas limit of 2^63 - 1 is Limit GasRange by its exact 63 bits", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
+]);
+
+const argsOf = (c: { readonly program: string; readonly data: string; readonly env?: ReadonlyMap<string, string> }, gasLimit: number): Readonly<Record<string, unknown>> => ({
   program: c.program,
   data: c.data,
   bindings: Object.fromEntries(c.env ?? []),
-  gasLimit: Number(c.gasLimit ?? defaultLimit),
+  gasLimit,
 });
+
+/**
+ * `jlvm_evaluate` of `c` on the stdio transport, its gas limit written as the limit's exact digits: what a client whose
+ * JSON carries any integer sends, and which no JavaScript number holds. Its result, as the in-memory client gives one.
+ */
+async function calledOverStdio(c: Case, limit: bigint): Promise<Called> {
+  const { input, replies, close } = await serve(undefined, { gasCap: GAS_CAP_CEILING });
+  const args = [`"program":${JSON.stringify(c.program)}`, `"data":${JSON.stringify(c.data)}`, `"bindings":${JSON.stringify(Object.fromEntries(c.env ?? []))}`, `"gasLimit":${limit.toString()}`];
+  input.write(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"jlvm_evaluate","arguments":{${args.join(",")}}}}\n`);
+  await settle(() => replies().length >= 1);
+  await close();
+  const result = replies()[0]?.result as { readonly structuredContent: Readonly<Record<string, unknown>>; readonly isError?: boolean; readonly content: readonly { readonly text: string }[] };
+  return { structured: result.structuredContent, isError: result.isError === true, text: result.content[0]?.text ?? "" };
+}
 
 describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
-    expect(vectors.cases.length, "cases").toBe(3468);
-    expect(textual.length, "textual cases").toBe(3447);
+    expect(vectors.cases.length, "cases").toBe(3477);
+    expect(textual.length, "textual cases").toBe(3456);
     expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(21);
+    expect(committed.size, "the file's rows, each named once").toBe(3477);
   });
 
   it("every text of every case a text carries is within the server's caps, but the rows past the exponent budget", () => {
-    // their exponents pass core's 2^24 budget, so they pass the server's measure (which counts exponents) by far
     expect(textual.filter((c) => !fits(c)).map((c) => c.name)).toEqual(["dilf4s JSON exponent budget: a program past it is refused", "dilf4s JSON exponent budget: a binding past it is refused"]);
   });
 
-  it("each textual case gives the vector's outcome, gas and warnings, its value's JSON included, and each error its typed reason", async () => {
+  it("each textual case gives the vector's outcome, gas and warnings, its value's JSON included, and each error the row's whole error as its typed reason", async () => {
     // the highest cap, so the cases with a limit past the default run at their own
     const { call, close } = await connected({ gasCap: GAS_CAP_CEILING });
     const failures: string[] = [];
+    const admitted = new Map<string, Admission>();
+    const overStdio: string[] = [];
     let reasoned = 0;
-    const unreasoned: string[] = [];
-    const omitted: string[] = [];
     for (const c of textual) {
-      const r = await call("jlvm_evaluate", argsOf(c, vectors.gasLimit));
-      const got = actual(r);
       const limit = c.gasLimit ?? vectors.gasLimit;
-      const want = expectedOf(c, limit);
+      // a limit no JavaScript number holds is sent as its digits, never rounded
+      const exact = BigInt(Number(limit)) === limit;
+      if (!exact) overStdio.push(c.name);
+      const r = exact ? await call("jlvm_evaluate", argsOf(c, Number(limit))) : await calledOverStdio(c, limit);
+      const refusal = admissionOf(r);
+      if (refusal !== undefined) {
+        admitted.set(c.name, refusal);
+        if (reasonOf(r) !== undefined) failures.push(`${c.name}: the server's own refusal holds a reason, ${JSON.stringify(reasonOf(r))}`);
+        continue;
+      }
+      const [want, got] = [expected(c), actual(r)];
       if (got !== want) failures.push(`${c.name}: want ${want.slice(0, 300)}, got ${got.slice(0, 300)}`);
-      const e = direct(c, limit);
-      const wantReason = e === undefined ? undefined : wireJson(e);
-      if (wantReason !== undefined && "reason" in wantReason) reasoned++;
-      else if (wantReason !== undefined) omitted.push(c.name);
-      else if ("error" in c.outcome) unreasoned.push(c.name);
+      const error = committed.get(c.name);
+      const wantReason = error === undefined ? undefined : { reason: error };
+      if (wantReason !== undefined) reasoned++;
       if (!isDeepStrictEqual(reasonOf(r), wantReason)) failures.push(`${c.name}: reason want ${JSON.stringify(wantReason)}, got ${JSON.stringify(reasonOf(r))}`);
     }
     await close();
     expect(failures).toEqual([]);
-    // every textual case the vectors record as an error, but those the server refuses before the JLVM reads them: two
-    // past its measure, four past its highest gas cap
-    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2298);
-    expect(reasoned, "the cases whose result holds a typed reason").toBe(2292);
-    expect(omitted, "the cases whose reason is omitted").toEqual([]);
-    expect(unreasoned).toEqual([
-      "dilf4s JSON exponent budget: a program past it is refused",
-      "dilf4s JSON exponent budget: a binding past it is refused",
-      "dilf4s gas limit: 2^53 is Limit, with no gas used",
-      "dilf4s gas limit: 2^53 is Limit before the program is compiled",
-      "dilf4s gas limit: a program that is not JSON is Malformed, even at 2^53",
-      "dilf4s gas limit: a binding that is not JSON is Malformed, even at 2^53",
-    ].sort((a, b) => textual.findIndex((c) => c.name === a) - textual.findIndex((c) => c.name === b)));
+    expect(admitted, "the rows the server refuses before the JLVM, each with its whole refusal").toEqual(ADMITTED);
+    expect(overStdio, "the rows whose limit no JavaScript number holds").toEqual([
+      "reason: a gas limit of 2^54 - 1 is Limit GasRange by its exact 54 bits",
+      "reason: a gas limit of 2^63 - 1 is Limit GasRange by its exact 63 bits",
+    ]);
+    // every textual case the vectors record as an error holds the row's error as its reason, but the eight of those
+    // the server refuses before the JLVM reads them
+    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2307);
+    expect([...ADMITTED.keys()].filter((name) => committed.get(name) !== undefined).length, "the error rows refused before the JLVM").toBe(8);
+    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2299);
   });
 
   it("each case whose bindings are built with shared parts has a binding no text within the cap can carry", () => {
@@ -198,7 +220,9 @@ describe("zk_jlvm_v1.json through jlvm_evaluate", { timeout: 120_000 }, () => {
     const { call, close } = await connected();
     expect(zk.calls.length).toBe(8);
     for (const c of zk.calls) {
-      const r = await call("jlvm_evaluate", argsOf(c, 0n));
+      const limit = Number(c.gasLimit);
+      expect(BigInt(limit), `${c.name}: a limit a number holds exactly`).toBe(c.gasLimit);
+      const r = await call("jlvm_evaluate", argsOf(c, limit));
       expect(r.structured["ok"], c.name).toBe(true);
       const s = r.structured["statement"] as Readonly<Record<string, unknown>>;
       expect({ program: s["program"], input: s["input"], bindings: s["bindings"], gasUsed: s["gasUsed"] }, `${c.name}: the digests`).toEqual({

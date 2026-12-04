@@ -69,12 +69,14 @@ function ecdsaScheme<S extends EcdsaSchemeName>(name: S, curve: ECDSA): EcdsaSch
     publicKey: checkedPublicKey(name, (sk) => curve.getPublicKey(sk, true)),
   };
   const raw = (key: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean => curve.verify(signature, message, key, VERIFY_OPTS);
+  const encodings = encodingsOf(name, 33, 64);
   return Object.freeze({
     ...codec,
     ...seedIsKey(codec),
     sign: checkedSign(name, (sk, message) => curve.sign(message, sk, SIGN_OPTS)),
+    encodings,
     verify: checkedVerify(name, verifiedMessage, raw),
-    verifyBytes: verifyBytesWith(codec, encodingsOf(name, 33, 64), verifiedMessage, raw),
+    verifyBytes: verifyBytesWith(codec, encodings, verifiedMessage, raw),
   });
 }
 

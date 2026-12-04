@@ -22,7 +22,7 @@ import { decodeProgram, fromCanonicalValue, isProgram, Program } from "./ast.js"
 import { Bindings, isBindings } from "./bindings.js";
 import { committedError, limit as limitError, messageOf, siteOf, toWire } from "./error.js";
 import { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed } from "./op.js";
-import type { JlvmError } from "./error.js";
+import type { JlvmError, LimitReason } from "./error.js";
 import { DEFAULT_GAS_LIMIT, LATEST_SCHEDULE, MAX_GAS_LIMIT, SCHEDULE_V1, type GasSchedule } from "./gas.js";
 import { dataCharge, exponentCharge, IO_CHARGES_V2, programCharge, rationalCharge, resultCharge } from "./io-charges.js";
 import { run, type Warning } from "./machine.js";
@@ -157,8 +157,12 @@ export interface EvaluateOptions {
    * names it holds, none of them to null. Either way names are compared, never hashed.
    */
   readonly env?: Bindings | MapValue;
-  /** The gas limit: a whole number, {@link DEFAULT_GAS_LIMIT} unless given. One over {@link MAX_GAS_LIMIT} is `Limit`, with no gas used. */
-  readonly gasLimit?: number;
+  /**
+   * The gas limit: a whole number or a bigint, {@link DEFAULT_GAS_LIMIT} unless given. One below zero or over
+   * {@link MAX_GAS_LIMIT} is `Limit`, with no gas used, named by the exact integer given: a bigint is never rounded, so
+   * a limit past 2^53 - 1 that a number cannot hold exactly is given as a bigint.
+   */
+  readonly gasLimit?: number | bigint;
   /** The gas schedule: one of the published schedules, {@link LATEST_SCHEDULE} unless given. */
   readonly schedule?: GasSchedule;
 }
@@ -175,12 +179,28 @@ export interface Outcome {
 
 const SCHEDULES: readonly GasSchedule[] = [SCHEDULE_V1];
 
+const MAX_GAS_LIMIT_EXACT = BigInt(MAX_GAS_LIMIT);
+
+/**
+ * A gas limit within [0, 2^53 - 1], as a number; outside it `Limit`, as in every language, checked before the program
+ * is compiled: a negative one (a host's arithmetic gone below zero), or one over the maximum, named by the exact integer
+ * given (a whole number is the integer it holds, a bigint is never rounded), converted to a number only within range.
+ */
+function admit(limit: number | bigint): Result<number, LimitReason> {
+  if (typeof limit === "number") {
+    if (limit < 0) return { ok: false, error: { kind: "NegativeGas", requested: BigInt(limit) } };
+    return limit > MAX_GAS_LIMIT ? { ok: false, error: { kind: "GasRange", requested: BigInt(limit), max: MAX_GAS_LIMIT } } : { ok: true, value: limit };
+  }
+  if (limit < 0n) return { ok: false, error: { kind: "NegativeGas", requested: limit } };
+  return limit > MAX_GAS_LIMIT_EXACT ? { ok: false, error: { kind: "GasRange", requested: limit, max: MAX_GAS_LIMIT } } : { ok: true, value: Number(limit) };
+}
+
 /**
  * Evaluates `program` against `data`. A program that does not compile uses no gas. An argument of the wrong type (a
  * `program` that is neither a {@link Program} nor a {@link Compiled}, `data` or `env` that is not a canonical value,
- * a gas limit that is not a non-negative whole number, an unpublished schedule) is a `TypeMismatch`, before anything is
- * evaluated. A gas limit over {@link MAX_GAS_LIMIT} is an outcome, `Limit` with no gas used, found before the program
- * is compiled (jlvm.md section 7).
+ * a gas limit that is neither a whole number nor a bigint, an unpublished schedule) is a `TypeMismatch`, before
+ * anything is evaluated. A gas limit below zero or over {@link MAX_GAS_LIMIT} is an outcome, `Limit` with no gas used,
+ * found before the program is compiled (jlvm.md section 7).
  */
 export function evaluate(program: Program | Compiled, data: Value, options: EvaluateOptions = {}): Result<Outcome, TypeMismatch> {
   if (!isProgram(program) && !isCompiled(program)) return notA("programOrCompiled", 0);
@@ -194,13 +214,11 @@ export function evaluate(program: Program | Compiled, data: Value, options: Eval
   const gasLimit = limit === undefined ? DEFAULT_GAS_LIMIT : limit;
   const schedule = chosen === undefined ? LATEST_SCHEDULE : chosen;
   if (bindings !== undefined && !isBindings(bindings) && (!isValue(bindings) || bindings.kind !== "map")) return notA("bindings", 2);
-  if (typeof gasLimit !== "number" || !Number.isInteger(gasLimit)) return notA("wholeNumber", 2);
+  if (typeof gasLimit !== "bigint" && (typeof gasLimit !== "number" || !Number.isInteger(gasLimit))) return notA("wholeNumber", 2);
   const published = SCHEDULES.find((s) => s === schedule);
   if (published === undefined) return notA("gasSchedule", 2);
-  // a limit outside [0, 2^53 - 1] is Limit, as in every language, checked before the program is compiled: a negative
-  // one (a host's arithmetic gone below zero), or one over the maximum, named by its bit length
-  if (gasLimit < 0) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError({ kind: "NegativeGas", requested: gasLimit }) }, warnings: [] } };
-  if (gasLimit > MAX_GAS_LIMIT) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError({ kind: "GasRange", requested: gasLimit, max: MAX_GAS_LIMIT }) }, warnings: [] } };
+  const admitted = admit(gasLimit);
+  if (!admitted.ok) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError(admitted.error) }, warnings: [] } };
   let root: Node;
   if (isCompiled(program)) root = rootOf(program);
   else {
@@ -208,7 +226,7 @@ export function evaluate(program: Program | Compiled, data: Value, options: Eval
     if (!compiled.ok) return { ok: true, value: { gasUsed: 0, result: compiled, warnings: [] } };
     root = compiled.value;
   }
-  const ran = run(published, root, data, bindings, gasLimit);
+  const ran = run(published, root, data, bindings, admitted.value);
   return { ok: true, value: { gasUsed: ran.used, result: ran.result, warnings: ran.warnings } };
 }
 

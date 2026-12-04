@@ -136,12 +136,12 @@ function vector(name: string): JlvmError {
   const env: [string, Value][] = [...(c.built ?? new Map<string, models.jlvmVectors.BuiltValue>())].map(([k, b]) => [k, built(b)]);
   const bindings = expectOk(Bindings.of(env), "the host bindings");
   const p = expectOk(parse(c.program), name);
-  const o = expectOk(evaluate(p, expectOk(parseValue(c.data), "data"), { env: bindings, gasLimit: Number(c.gasLimit ?? VECTORS.gasLimit) }), "evaluates");
+  const o = expectOk(evaluate(p, expectOk(parseValue(c.data), "data"), { env: bindings, gasLimit: c.gasLimit ?? VECTORS.gasLimit }), "evaluates");
   return expectErr(o.result, name);
 }
 
 /** The error evaluating `text` fails with, at the default gas limit. */
-function failure(text: string, gasLimit?: number): JlvmError {
+function failure(text: string, gasLimit?: number | bigint): JlvmError {
   const p = expectOk(parse(text), text);
   const o = expectOk(evaluate(p, NO_DATA, gasLimit === undefined ? {} : { gasLimit }), "evaluates");
   return expectErr(o.result, text);
@@ -279,13 +279,22 @@ describe("each failure carries its typed reason and retained cause, and its wire
     expect(e).toStrictEqual({ kind: "Limit", reason: { kind: "ValueWeight", construct: { kind: "Operation", op: "map" }, max: Number(MAX_RESULT_WEIGHT) } });
   });
 
-  it("a gas limit out of range: the limit as given natively, by its bit length on the wire", () => {
+  it("a gas limit out of range: the exact limit given natively, by its exact bit length on the wire", () => {
     const negative = failure("1", -1);
-    expect(negative).toStrictEqual({ kind: "Limit", reason: { kind: "NegativeGas", requested: -1 } });
+    expect(negative).toStrictEqual({ kind: "Limit", reason: { kind: "NegativeGas", requested: -1n } });
     expect(wire(negative)).toStrictEqual({ kind: "Limit", reason: { kind: "NegativeGas" } });
+    expect(failure("1", -(2n ** 70n))).toStrictEqual({ kind: "Limit", reason: { kind: "NegativeGas", requested: -(2n ** 70n) } });
     const over = failure("1", 2 ** 60);
-    expect(over).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", requested: 2 ** 60, max: MAX_GAS_LIMIT } });
+    expect(over).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", requested: 2n ** 60n, max: MAX_GAS_LIMIT } });
     expect(wire(over)).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", bits: 61, max: MAX_GAS_LIMIT } });
+    // a bigint is never rounded: one below a power of two keeps that power's bits, where its nearest number has one more
+    for (const [given, bits] of [[2n ** 53n, 54], [2n ** 54n - 1n, 54], [2n ** 63n - 1n, 63], [2n ** 64n, 65], [2n ** 200n - 1n, 200]] as const) {
+      const e = failure("1", given);
+      expect(e, `${given.toString()}: natively`).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", requested: given, max: MAX_GAS_LIMIT } });
+      expect(wire(e), `${given.toString()}: on the wire`).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", bits, max: MAX_GAS_LIMIT } });
+    }
+    // a number is the integer it holds: 2^54 - 1 is no number, and the nearest, 2^54, has 55 bits
+    expect(wire(failure("1", Number(2n ** 54n - 1n)))).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", bits: 55, max: MAX_GAS_LIMIT } });
   });
 
   it("running out of gas: the gas needed natively, only the limit on the wire", () => {

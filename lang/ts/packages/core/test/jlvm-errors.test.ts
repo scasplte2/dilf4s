@@ -34,8 +34,8 @@ describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
   const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [{ name: c.name, error: c.outcome.error }] : []));
 
   it("every kind the schema names has a row", () => {
-    expect(vectors.cases).toHaveLength(3468);
-    expect(errors).toHaveLength(2312);
+    expect(vectors.cases).toHaveLength(3477);
+    expect(errors).toHaveLength(2321);
     const pinned = new Set<string>(errors.map((e) => e.error.kind));
     expect(Object.keys(hasSite).filter((k) => !pinned.has(k))).toEqual([]);
   });
@@ -48,7 +48,7 @@ describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
   it("a row's cause is present only for Crypto, and some Crypto rows record one", () => {
     const caused = errors.filter((e) => "cause" in e.error && e.error.cause !== undefined);
     expect(caused.filter((e) => e.error.kind !== "Crypto").map((e) => e.name)).toEqual([]);
-    expect(caused.length, "rows with a cause").toBe(106);
+    expect(caused.length, "rows with a cause").toBe(111);
   });
 
   /**

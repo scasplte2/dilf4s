@@ -37,7 +37,7 @@ function statement(call: Call): StatementHex {
   const program = expectOk(parse(call.program), "the program");
   const data = expectOk(parseValue(call.data), "the data");
   const env = [...(call.env ?? [])].map(([k, v]) => [k, expectOk(parseValue(v), k)] as const);
-  const o = expectOk(evaluate(program, data, { env: expectOk(Bindings.of(env), "the bindings"), gasLimit: Number(call.gasLimit) }), "evaluates");
+  const o = expectOk(evaluate(program, data, { env: expectOk(Bindings.of(env), "the bindings"), gasLimit: call.gasLimit }), "evaluates");
   const each = [...env].sort(([a], [b]) => byUtf8(a, b)).map(([k, v]) => tagged("dilf4s/zk/jlvm/binding/v1", concat([expectOk(cbor.encode(expectOk(Value.text(k), k)), k), commit(v)])));
   return {
     language: BigInt(VERSION),

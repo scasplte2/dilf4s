@@ -65,6 +65,9 @@ function canonicalScalar(b: Uint8Array): bigint | undefined {
 
 const mulBase = (s: bigint): RistrettoPoint => (s === 0n ? RPoint.ZERO : RPoint.BASE.multiply(s));
 
+/** The widths of a verifying key and a signature. */
+const ENCODINGS = encodingsOf(NAME, 32, 64);
+
 const codec = Object.freeze<SchemeCodec<typeof NAME>>({
   name: NAME,
   signingKey: (bytes) => {
@@ -162,8 +165,9 @@ export const ristretto255Schnorr: Ristretto255Scheme = Object.freeze({
   ...codec,
   sign: (key: SigningKey<typeof NAME>, message: Uint8Array, randomness: Uint8Array) => signChecked(key, message, randomness, randomnessOf),
   signRandom: (key: SigningKey<typeof NAME>, message: Uint8Array) => signChecked(key, message, undefined, freshRandomness),
+  encodings: ENCODINGS,
   verify: checkedVerify(NAME, verifiedMessage, verify),
-  verifyBytes: verifyBytesWith(codec, encodingsOf(NAME, 32, 64), verifiedMessage, verify),
+  verifyBytes: verifyBytesWith(codec, ENCODINGS, verifiedMessage, verify),
   /** `SHA-512(seed) mod L`, rejecting the (negligible) zero scalar. */
   fromSeed: (seed: Uint8Array) => {
     const s = sized({ kind: "RistrettoSeed" }, 32, seed);

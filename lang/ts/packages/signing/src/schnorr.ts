@@ -228,6 +228,7 @@ export interface Bip340Scheme extends SchemeCodec<"BIP-340">, Verifier<"BIP-340"
 }
 
 const bip340Codec = schnorrCodec("BIP-340");
+const BIP340 = encodingsOf("BIP-340", 32, 64);
 const own = (m: Uint8Array): Uint8Array => m;
 
 export const bip340: Bip340Scheme = Object.freeze({
@@ -235,8 +236,9 @@ export const bip340: Bip340Scheme = Object.freeze({
   ...seedIsKey(bip340Codec),
   sign: (key: SigningKey<"BIP-340">, message: Message32, aux: Uint8Array) => signWith("BIP-340", key, message, message32s, own, aux, auxOf),
   signRandom: (key: SigningKey<"BIP-340">, message: Message32) => signWith("BIP-340", key, message, message32s, own, undefined, freshAux),
+  encodings: BIP340,
   verify: checkedVerify("BIP-340", message32s, verifyRaw),
-  verifyBytes: verifyBytesWith(bip340Codec, encodingsOf("BIP-340", 32, 64), rawMessage32s, verifyRaw),
+  verifyBytes: verifyBytesWith(bip340Codec, BIP340, rawMessage32s, verifyRaw),
 });
 
 /** The dilf4s scheme signs `taggedHash_SHA256("dilf4s/sig/bip340/v1", message)` with BIP-340. */
@@ -253,6 +255,7 @@ export interface TaggedSchnorrScheme
 }
 
 const taggedCodec = schnorrCodec("secp256k1-tagged-Schnorr");
+const TAGGED = encodingsOf("secp256k1-tagged-Schnorr", 32, 64);
 const taggedVerify = (key: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean => verifyRaw(key, digestOf(message), signature);
 
 export const taggedSchnorr: TaggedSchnorrScheme = Object.freeze({
@@ -262,6 +265,7 @@ export const taggedSchnorr: TaggedSchnorrScheme = Object.freeze({
     signWith("secp256k1-tagged-Schnorr", key, message, signedMessages, digestOf, aux, auxOf),
   signRandom: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array) =>
     signWith("secp256k1-tagged-Schnorr", key, message, signedMessages, digestOf, undefined, freshAux),
+  encodings: TAGGED,
   verify: checkedVerify("secp256k1-tagged-Schnorr", verifiedMessage, taggedVerify),
-  verifyBytes: verifyBytesWith(taggedCodec, encodingsOf("secp256k1-tagged-Schnorr", 32, 64), verifiedMessage, taggedVerify),
+  verifyBytes: verifyBytesWith(taggedCodec, TAGGED, verifiedMessage, taggedVerify),
 });

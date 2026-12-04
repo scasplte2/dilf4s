@@ -19,7 +19,7 @@
 import { BytesValue, MapValue, digestFromBytes, models, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { bytesView } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, zk } from "@kd5ujc/dilf4s-proofs";
-import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
+import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, measure, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
 
 import { ARGUMENT, arity, between, canonicalLimit, cryptoError, domain, exactly, expectedKind, KINDS, refusedError, typeError, type CryptoFault, type CryptoReason, type JlvmError, type Refusal, type Role, type TreeHead } from "./error.js";
 import type { CryptoOp } from "./op.js";
@@ -165,8 +165,9 @@ const ecrecoverOp: CryptoHandler = (args) => {
 
 /**
  * `[[key, ...], message, signature]`: one message signed by every key (fast aggregate verification). The keys must carry
- * proofs of possession, checked by whoever admitted them. Every argument's kind first, then each key decoded in
- * order, then the signature.
+ * proofs of possession, checked by whoever admitted them. Every argument's kind first; then, in `conformance.md` section
+ * 5's order, every key's width in order and the signature's, measured by the scheme's encodings, then each key's point
+ * in order, then the signature's rules.
  */
 const blsAggregate: CryptoHandler = (args) => {
   const op = "bls_aggregate_verify";
@@ -183,6 +184,12 @@ const blsAggregate: CryptoHandler = (args) => {
   if (!message.ok) return message;
   const sigBytes = raw(op, s);
   if (!sigBytes.ok) return sigBytes;
+  for (const k of keyBytes) {
+    const width = from(op, "Signing", measure(blsPop.encodings.verifyingKey, k));
+    if (!width.ok) return width;
+  }
+  const width = from(op, "Signing", measure(blsPop.encodings.signature, sigBytes.value));
+  if (!width.ok) return width;
   const keys: VerifyingKey<"BLS12-381-PoP">[] = [];
   for (const k of keyBytes) {
     const key = from(op, "Signing", blsPop.verifyingKey(k));

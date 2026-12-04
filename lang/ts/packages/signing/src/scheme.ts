@@ -35,6 +35,8 @@ export interface SchemeCodec<S extends SchemeName> {
  * message, key or signature of the wrong type is a `TypeMismatch`, never `false` and never `true`.
  */
 export interface Verifier<S extends SchemeName, M = Uint8Array> {
+  /** The widths of the scheme's verifying keys and signatures, which {@link measure} checks raw bytes against. */
+  readonly encodings: Encodings;
   /** The verdict over a decoded key and signature of this scheme. */
   readonly verify: (key: VerifyingKey<S>, message: M, signature: Signature<S>) => Result<boolean, TypeMismatch>;
   /**
@@ -96,8 +98,8 @@ export interface Encodings {
 
 export const encodingsOf = (scheme: SigningScheme, verifyingKey: number, signature: number): Encodings =>
   Object.freeze({
-    verifyingKey: Object.freeze({ subject: verifyingKeySubject(scheme), width: verifyingKey }),
-    signature: Object.freeze({ subject: signatureSubject(scheme), width: signature }),
+    verifyingKey: Object.freeze({ subject: Object.freeze(verifyingKeySubject(scheme)), width: verifyingKey }),
+    signature: Object.freeze({ subject: Object.freeze(signatureSubject(scheme)), width: signature }),
   });
 
 /** A raw message: read as `verifiedMessage` reads it, and measured against `encoding` where its scheme fixes one. */
@@ -108,6 +110,20 @@ export interface RawMessages extends MessageReader<Uint8Array> {
 /** Bytes of a fixed width: `undefined` when they are, else the refusal of their width. */
 const misfit = (e: Encoding, actual: number): Result<never, CryptoError> | undefined =>
   actual === e.width ? undefined : err(lengthError(e.subject, e.width, actual));
+
+const MEASURED: Result<undefined, never> = Object.freeze(ok(undefined));
+
+/**
+ * Whether `bytes` are of `encoding`'s width, measured by their internal length and none of them read (Scala
+ * `SchemeCodec.verifyingKeyWidth` and `signatureWidth`): another width is `InvalidEncoding` naming the encoding's
+ * subject, and what is not a `Uint8Array` is a `TypeMismatch` at `position`. A check of several encodings measures each
+ * before any is decoded, as `conformance.md` section 5 orders a call's faults.
+ */
+export function measure(encoding: Encoding, bytes: Uint8Array, position = 0): Result<undefined, CryptoRefusal> {
+  const length = bytesLength(bytes);
+  if (length === undefined) return err(argumentType("bytes", position));
+  return misfit(encoding, length) ?? MEASURED;
+}
 
 /** A verification over the scheme's key, message and signature bytes, each already checked. */
 export type RawVerify<M> = (key: Uint8Array, message: M, signature: Uint8Array) => boolean;

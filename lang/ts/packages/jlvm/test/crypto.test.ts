@@ -58,7 +58,7 @@ function run(c: Case, program: string): Outcome {
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3468);
+    expect(vectors.cases).toHaveLength(3477);
     const skipped = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];
@@ -85,8 +85,8 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(skipped).toEqual({ refusal: 250, scope: 2765, longNumber: 49 });
-    expect(checked, "cases rerun on machine-built arguments").toBe(404);
+    expect(skipped).toEqual({ refusal: 252, scope: 2767, longNumber: 51 });
+    expect(checked, "cases rerun on machine-built arguments").toBe(407);
   });
 });
 
@@ -149,8 +149,7 @@ describe("pmt_verify binds the program's depth", () => {
       const error = { kind: "Depth", negative, depthBits } as const;
       expect(refusal(out), d).toEqual(merkleCause(error));
       // refused about the depth, never the siblings
-      const reason = expectErr(out.result, d);
-      expect("reason" in reason ? reason.reason : undefined, d).toStrictEqual({ kind: "Refused", role: "depth", cause: { kind: "PoseidonMerkle", error } });
+      expect(expectErr(out.result, d), d).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Depth" } }, cause: { kind: "PoseidonMerkle", error } });
     }
   });
 

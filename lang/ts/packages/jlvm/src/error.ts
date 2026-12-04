@@ -8,7 +8,7 @@
  * is {@link messageOf}'s presentation, made here and nowhere else.
  */
 import { describeFailure, err, refusalOf, type CanonicalError, type cbor, type DecodeFailure, type Err, type json, type models, type Preview, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { isResult, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { bitLengthOf, isResult, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
 import { opFromWire, type JlvmOp } from "./op.js";
 
@@ -124,8 +124,8 @@ export type CryptoReason = Exclude<models.jlvmErrors.JlvmCryptoReason, { readonl
 export type LimitReason =
   | Exclude<models.jlvmErrors.JlvmLimitReason, { readonly kind: "ValueEncoding" | "NegativeGas" | "GasRange" | "ProgramEncoding" }>
   | { readonly kind: "ValueEncoding"; readonly op: JlvmOp; readonly max: number; readonly cause?: cbor.EncodeError }
-  | { readonly kind: "NegativeGas"; readonly requested: number }
-  | { readonly kind: "GasRange"; readonly requested: number; readonly max: number }
+  | { readonly kind: "NegativeGas"; readonly requested: bigint }
+  | { readonly kind: "GasRange"; readonly requested: bigint; readonly max: number }
   | { readonly kind: "ProgramEncoding"; readonly max: number; readonly cause: cbor.EncodeError };
 
 /**
@@ -206,8 +206,8 @@ const domainWire = (r: DomainReason): models.jlvmErrors.JlvmDomainReason => (r.k
 
 const cryptoWire = (r: CryptoReason): models.jlvmErrors.JlvmCryptoReason => (r.kind === "Unavailable" ? { kind: "Unavailable" } : r);
 
-/** The bit length of a positive gas limit: how the wire names one past the largest. */
-const bitLength = (n: number): number => BigInt(n).toString(2).length;
+/** The bit length of a positive gas limit, exact: how the wire names one past the largest. */
+const bitLength = (n: bigint): number => bitLengthOf(n);
 
 function limitWire(r: LimitReason): models.jlvmErrors.JlvmLimitReason {
   switch (r.kind) {

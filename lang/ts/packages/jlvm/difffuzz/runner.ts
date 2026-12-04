@@ -286,7 +286,7 @@ function run(c: Case): Result<Ran, Fault> {
   }
   const bindings = Bindings.of(env);
   if (!bindings.ok) return failure({ kind: "Bindings", name: c.name, cause: bindings.error });
-  const o = evaluate(program, data.value, { env: bindings.value, gasLimit: c.gasLimit === undefined ? DEFAULT_GAS_LIMIT : Number(c.gasLimit) });
+  const o = evaluate(program, data.value, { env: bindings.value, gasLimit: c.gasLimit ?? DEFAULT_GAS_LIMIT });
   return o.ok ? ok({ form: hex, outcome: o.value }) : failure({ kind: "Evaluate", name: c.name, cause: o.error });
 }
 

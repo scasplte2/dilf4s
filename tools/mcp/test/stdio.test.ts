@@ -3,43 +3,9 @@
  * answered `Invalid Request` in its turn, input that cannot be answered is skipped without stopping the reading, and an
  * over-long line is skipped to its end.
  */
-import { PassThrough, Writable } from "node:stream";
-
 import { describe, expect, it } from "vitest";
 
-import { admitted, createServer } from "../src/index.js";
-import { stdioTransport } from "../src/stdio.js";
-
-interface Reply {
-  readonly id: number | string;
-  readonly result?: unknown;
-  readonly error?: { readonly code: number; readonly message: string };
-}
-
-async function serve(maxLineBytes = 1 << 20): Promise<{ readonly input: PassThrough; readonly replies: () => readonly Reply[]; readonly close: () => Promise<void> }> {
-  const input = new PassThrough();
-  const written: string[] = [];
-  const out = new Writable({
-    write(chunk: Buffer, _encoding, done) {
-      written.push(chunk.toString("utf8"));
-      done();
-    },
-  });
-  const made = createServer();
-  if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
-  await made.value.connect(admitted(stdioTransport(input, out, maxLineBytes), input));
-  const replies = (): readonly Reply[] =>
-    written
-      .join("")
-      .split("\n")
-      .filter((l) => l.length > 0)
-      .map((l) => JSON.parse(l) as Reply);
-  return { input, replies, close: () => made.value.close() };
-}
-
-const settle = async (until: () => boolean): Promise<void> => {
-  for (let i = 0; i < 400 && !until(); i++) await new Promise((r) => setImmediate(r));
-};
+import { serve, settle } from "./support.js";
 
 const ping = (id: number): string => `${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`;
 

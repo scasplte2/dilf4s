@@ -36,13 +36,13 @@ export function run(c: Case, defaultLimit: bigint): Outcome {
   }
   for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
   const bindings = expectOk(Bindings.of(env), "the host bindings");
-  return expectOk(evaluate(program.value, data.value, { env: bindings, gasLimit: Number(c.gasLimit ?? defaultLimit) }), "evaluates");
+  return expectOk(evaluate(program.value, data.value, { env: bindings, gasLimit: c.gasLimit ?? defaultLimit }), "evaluates");
 }
 
 describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
-    expect(vectors.cases).toHaveLength(3468);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2312);
+    expect(vectors.cases).toHaveLength(3477);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2321);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];
@@ -80,8 +80,8 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   });
 
   it("every canonical form is read as its row says, its refusals whole and in the normative order (jlvm.md section 1)", () => {
-    expect(vectors.decodings.length).toBe(10);
-    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(8);
+    expect(vectors.decodings.length).toBe(12);
+    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(10);
     for (const row of vectors.decodings) {
       const r = fromCanonical(built(row.form));
       const got = r.ok ? `value ${hex(expectOk(r.value.encode(), "encodes"))}` : `error ${JSON.stringify(errorJson(jlvmError(r.error)))}`;

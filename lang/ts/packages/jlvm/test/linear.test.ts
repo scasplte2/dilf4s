@@ -53,24 +53,24 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
       if (bad !== undefined && !bad.ok) { refusal(c, bad.error); continue; }
       for (const [k, v] of bindings) env.push([k, expectOk(v, "a binding")]);
       for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
-      const limit = Number(c.gasLimit ?? vectors.gasLimit);
-      // Text inputs are read before the limit; the limit is checked before compilation.
+      const exact = c.gasLimit ?? vectors.gasLimit;
+      // Text inputs are read before the limit; the limit is checked before compilation, exactly as the case gives it.
       const bound = expectOk(Bindings.of(env), "env");
-      if (limit < 0 || limit > MAX_GAS_LIMIT) {
-        const o = expectOk(evaluate(p.value, d.value, { env: bound, gasLimit: limit }), "evaluates");
+      if (exact < 0n || exact > BigInt(MAX_GAS_LIMIT)) {
+        const o = expectOk(evaluate(p.value, d.value, { env: bound, gasLimit: exact }), "evaluates");
         refusal(c, o.result.ok ? expect.unreachable(`${c.name}: its limit is refused`) : o.result.error);
         continue;
       }
       const root = compile(p.value);
       if (!root.ok) { refusal(c, root.error); continue; }
-      const r = run(SCHEDULE_V1, root.value, d.value, bound, limit);
+      const r = run(SCHEDULE_V1, root.value, d.value, bound, Number(exact));
       expect(r.used, `${c.name}: the vector's gas`).toBe(Number(c.gasUsed));
       expect(r.steps, `${c.name}: ${r.steps.toString()} steps for ${r.used.toString()} gas`).toBeLessThanOrEqual(STEPS_PER_GAS * r.used + 2);
       worst = Math.max(worst, r.steps / Math.max(r.used, 1));
       checked++;
     }
-    expect(checked, "evaluated cases").toBe(3246);
-    expect(refused, "cases refused before evaluation").toBe(222);
+    expect(checked, "evaluated cases").toBe(3253);
+    expect(refused, "cases refused before evaluation").toBe(224);
     expect(checked + refused).toBe(vectors.cases.length);
     expect(worst).toBeLessThan(1);
   });

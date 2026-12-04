@@ -39,7 +39,7 @@ describe("arguments of the wrong type are TypeMismatch", () => {
 
   it("for evaluation options: a gas limit not whole, an unpublished schedule, options that are no object", () => {
     const p = program("1");
-    for (const gasLimit of [1.5, -1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, "5", 5n]) {
+    for (const gasLimit of [1.5, -1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, "5", null, Object(5n)]) {
       expect(expectErr(evaluate(p, data, { gasLimit: gasLimit as never }), `gas limit ${String(gasLimit)}`)).toStrictEqual(argument("wholeNumber", 2));
     }
     expect(expectErr(evaluate(p, data, { schedule: { ...SCHEDULE_V1 } }), "a copied schedule")).toStrictEqual(argument("gasSchedule", 2));
@@ -64,13 +64,17 @@ describe("arguments of the wrong type are TypeMismatch", () => {
     expect(expectErr(evaluate(p, data, { env: Value.null as never }), "a non-map env")).toStrictEqual(argument("bindings", 2));
     expect(expectOk(evaluate(p, data, { gasLimit: Number.MAX_SAFE_INTEGER }), "the largest limit").gasUsed).toBe(10);
     expect(expectOk(evaluate(p, data, { gasLimit: 0 }), "no gas").result).toMatchObject({ ok: false, error: { kind: "OutOfGas", available: 0 } });
+    // a bigint limit is the same limit as the number of its value
+    expect(expectOk(evaluate(p, data, { gasLimit: 100n }), "a bigint limit")).toStrictEqual(expectOk(evaluate(p, data, { gasLimit: 100 }), "a number limit"));
+    expect(expectOk(evaluate(p, data, { gasLimit: BigInt(MAX_GAS_LIMIT) }), "the largest limit as a bigint").gasUsed).toBe(10);
+    expect(expectOk(evaluate(p, data, { gasLimit: 0n }), "no gas as a bigint").result).toMatchObject({ ok: false, error: { kind: "OutOfGas", available: 0 } });
   });
 
   it("a gas limit of 2^53 - 1 is metered like any other; a larger one is Limit with no gas used, before compiling", () => {
     expect(MAX_GAS_LIMIT).toBe(2 ** 53 - 1);
     const sum = program('{"+": [1, 2]}');
     // a negative limit is refused as Limit, with no gas used, as Scala refuses it (Rust's and Go's types cannot hold one)
-    for (const negative of [-1, Number.MIN_SAFE_INTEGER]) {
+    for (const negative of [-1, Number.MIN_SAFE_INTEGER, -1n, -(2n ** 64n)]) {
       const refused = expectOk(evaluate(sum, data, { gasLimit: negative }), `a limit of ${negative.toString()}`);
       expect(refused.gasUsed, "no gas used").toBe(0);
       expect(refused.result.ok ? "value" : refused.result.error.kind, "Limit").toBe("Limit");
@@ -80,7 +84,7 @@ describe("arguments of the wrong type are TypeMismatch", () => {
     expect(expectOk(evaluate(sum, data, { gasLimit: atMax.gasUsed - 1 }), "one gas short").result).toMatchObject({ ok: false, error: { kind: "OutOfGas" } });
     const twice = program('{"let": [[["x", 1], ["x", 2]], 1]}');
     const compiled = expectOk(compile(sum), "compiles");
-    for (const gasLimit of [2 ** 53, 2 ** 63, Number.MAX_VALUE]) {
+    for (const gasLimit of [2 ** 53, 2 ** 63, Number.MAX_VALUE, 2n ** 53n, 2n ** 54n - 1n, 2n ** 63n - 1n]) {
       for (const [what, p] of [["a program", sum], ["a compiled program", compiled], ["a program that does not compile", twice]] as const) {
         const o = expectOk(evaluate(p, data, { gasLimit }), `${what} at ${String(gasLimit)}`);
         expect(o, `${what} at ${String(gasLimit)}`).toMatchObject({ gasUsed: 0, result: { ok: false, error: { kind: "Limit" } }, warnings: [] });

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { PassThrough, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { ArrayValue, cbor, type codec, describeFailure, fromHex, json, MapValue, type models, type Result, type Value } from "@kd5ujc/dilf4s-core";
@@ -6,7 +7,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect } from "vitest";
 
-import { createServer, type ServerOptions } from "../src/index.js";
+import { admitted, createServer, type ServerOptions } from "../src/index.js";
+import { stdioTransport } from "../src/stdio.js";
 
 /** The repository root, for the shared vectors and the specification. */
 export const repoDir = fileURLToPath(new URL("../../../", import.meta.url));
@@ -83,6 +85,43 @@ export async function connected(options?: ServerOptions): Promise<{ readonly cal
   };
   return { call, close: () => client.close() };
 }
+
+/** A JSON-RPC reply, as the stdio transport writes it. */
+export interface Reply {
+  readonly id: number | string;
+  readonly result?: unknown;
+  readonly error?: { readonly code: number; readonly message: string };
+}
+
+/**
+ * A new server over the stdio transport, fed raw lines: the JSON text a client writes reaches the server's own reading
+ * exactly, numbers no JavaScript number holds included. Its replies, each line parsed, in order.
+ */
+export async function serve(maxLineBytes = 1 << 20, options?: ServerOptions): Promise<{ readonly input: PassThrough; readonly replies: () => readonly Reply[]; readonly close: () => Promise<void> }> {
+  const input = new PassThrough();
+  const written: string[] = [];
+  const out = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      written.push(chunk.toString("utf8"));
+      done();
+    },
+  });
+  const made = createServer(options);
+  if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
+  await made.value.connect(admitted(stdioTransport(input, out, maxLineBytes), input));
+  const replies = (): readonly Reply[] =>
+    written
+      .join("")
+      .split("\n")
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as Reply);
+  return { input, replies, close: () => made.value.close() };
+}
+
+/** Waits, a bounded number of turns, until `until` holds. */
+export const settle = async (until: () => boolean): Promise<void> => {
+  for (let i = 0; i < 400 && !until(); i++) await new Promise((r) => setImmediate(r));
+};
 
 /** A refusal's kind, or `undefined` for a success. */
 export const refusalKind = (c: Called): string | undefined => (c.structured["ok"] === true ? undefined : (c.structured["refusal"] as { readonly kind: string }).kind);

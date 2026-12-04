@@ -209,10 +209,15 @@ function measure(root: Expr): JlvmError | undefined {
   return undefined;
 }
 
+/** A map expression's fields in UTF-16 code unit order of their keys, the order the reference holds a decoded form's map in. */
+const utf16Fields = (fields: ReadonlyMap<string, Expr>): readonly Expr[] =>
+  [...fields.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([, x]) => x);
+
 /**
- * The first `var` path that does not parse, as `Parser.fromWire` finds it: before the size and depth bounds. The tree
- * is bounded already, by the text it was parsed from or by the weight of the form it was decoded from. An explicit
- * stack.
+ * The first `var` path that does not parse, as `Parser.fromWire` finds it: before the size and depth bounds, reading
+ * the tree left to right (an operation's arguments and an array's items in order, a map's fields in its keys' UTF-16
+ * code unit order). The tree is bounded already, by the text it was parsed from or by the weight of the form it was
+ * decoded from. An explicit stack, each node's sub-expressions pushed last first.
  */
 function paths(root: Expr): JlvmError | undefined {
   const todo: Expr[] = [root];
@@ -222,8 +227,11 @@ function paths(root: Expr): JlvmError | undefined {
       const r = parseVar(v.path);
       if (!r.ok) return malformed({ kind: "VarPath", refusal: r.error });
     }
-    if (v.t === "map") for (const x of v.fields.values()) todo.push(x);
-    else for (const x of children(e)) todo.push(x);
+    const kids = v.t === "map" ? utf16Fields(v.fields) : children(e);
+    for (let i = kids.length - 1; i >= 0; i--) {
+      const k = kids[i];
+      if (k !== undefined) todo.push(k);
+    }
   }
   return undefined;
 }

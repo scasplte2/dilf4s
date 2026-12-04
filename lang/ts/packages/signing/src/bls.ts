@@ -77,6 +77,9 @@ function g2(bytes: Uint8Array): Result<G2Point, CryptoError> {
 
 const encodeG2 = (p: G2Point): Uint8Array => (p.is0() ? G2_INFINITY.slice() : sigs.Signature.toBytes(p));
 
+/** The widths of a verifying key (compressed G1) and a signature (compressed G2). */
+const ENCODINGS = encodingsOf(NAME, 48, 96);
+
 const codec = Object.freeze<SchemeCodec<typeof NAME>>({
   name: NAME,
   signingKey: (bytes) => {
@@ -220,8 +223,9 @@ function deriveMasterSk(seed: Uint8Array): Result<SigningKey<typeof NAME>, Crypt
 export const blsPop: BlsScheme = Object.freeze({
   ...codec,
   sign: checkedSign(NAME, (sk, message) => signRaw(sk, message, SIGNATURE_DST_BYTES)),
+  encodings: ENCODINGS,
   verify: checkedVerify(NAME, verifiedMessage, verifyRaw),
-  verifyBytes: verifyBytesWith(codec, encodingsOf(NAME, 48, 96), verifiedMessage, verifyRaw),
+  verifyBytes: verifyBytesWith(codec, ENCODINGS, verifiedMessage, verifyRaw),
   aggregate: (signatures: readonly Signature<typeof NAME>[]) => {
     const given = readArray(signatures, "array", 0, (s, i) => {
       const b = signatureBytes(s, NAME, 0);
