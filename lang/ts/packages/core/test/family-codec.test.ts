@@ -729,8 +729,9 @@ describe("the integer rule (conformance.md section 6): a 64-bit field is a bigin
   const c = models.cryptoErrors;
   const p = models.proofsErrors;
   const s = models.storeErrors;
-  // one row per family holding a field a caller's 64-bit value can reach, each at 2^53: past Number.MAX_SAFE_INTEGER, a
-  // number holds 2^53 as it holds 2^53 + 1, so only a bigint holds it exactly
+  // one row per family holding a field a caller's 64-bit value can reach, each at 2^53, the first integer past
+  // Number.MAX_SAFE_INTEGER: a number holds 2^53 itself, but 2^53 + 1 rounds to it, so past the safe range a number no
+  // longer names one whole value; such a field is a bigint
   const rows: readonly (readonly [string, () => void])[] = [
     ["BuildError", () => { roundTrips(BuildError, { kind: "TooManyCopies", copies: P, limit: P }); }],
     ["CanonicalError", () => { roundTrips(CanonicalError, { kind: "UnexpectedEnd", offset: P }); }],
@@ -790,7 +791,8 @@ describe("the integer rule (conformance.md section 6): a 64-bit field is a bigin
     roundTrips(H, { kind: "InvalidLength", algorithm: "SHA-256", expected: Number(P - 1n), actual: 1n });
     const decoded = H.decode(map([["kind", text("InvalidLength")], ["algorithm", text("SHA-256")], ["expected", int(P)], ["actual", int(1n)]]));
     expect(decoded, "decoding").toEqual(refusal(["expected"], { kind: "IntegerRange", negative: false, bits: 54, lower: { kind: "Exact", value: 0n }, upper }));
-    // a number past 2^53 - 1 is not an exact whole number (2^53 is also 2^53 + 1 rounded), so it is refused as one
+    // 2^53 is past Number.MAX_SAFE_INTEGER: a number holds it, but 2^53 + 1 rounds to the same number, so the codec's
+    // safe-integer check (Number.isSafeInteger) refuses it as a whole number
     expect(H.encode({ kind: "InvalidLength", algorithm: "SHA-256", expected: Number(P), actual: 1n }), "encoding").toStrictEqual(
       mismatched({ kind: "ValueType", expected: "wholeNumber" }),
     );
