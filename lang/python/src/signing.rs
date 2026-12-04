@@ -171,7 +171,7 @@ const BLS_KEY: Encoding = BlsPop::VERIFYING_KEY;
 const BLS_SIGNATURE: Encoding = BlsPop::SIGNATURE;
 
 /// The keys' and signatures' widths, in argument order: the first of another width is refused before any point is
-/// decoded (`signing.md` section 1), so a malformed call decodes and copies nothing.
+/// decoded (`signing.md` section 1), so a call refused for a width decodes no point and copies no buffer.
 fn bls_widths(py: Python<'_>, widths: impl IntoIterator<Item = (Encoding, usize)>) -> Result<(), Fail<'_>> {
     widths.into_iter().try_for_each(|(encoding, length)| encoding.measure(length)).map_err(crypto(py))
 }

@@ -246,6 +246,23 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("bls_batch_verify triple", lambda: signing.bls_batch_verify(untyped([(1, 2, 3, 4)])), arg("array", 0, 0)),
     ("bls_batch_verify key", lambda: signing.bls_batch_verify(untyped([(1, b"", b"")])), arg("bytes", 0, 0)),
     ("bls_pop_verify key", lambda: signing.bls_pop_verify(untyped(1), b""), arg("bytes", 0)),
+    # every argument's type before any width: a later argument of another type, after an earlier one of another width
+    (
+        "bls_fast_aggregate_verify message after a short key",
+        lambda: signing.bls_fast_aggregate_verify([b""], untyped(1), b""),
+        arg("bytes", 1),
+    ),
+    (
+        "bls_aggregate_verify signature after a short key",
+        lambda: signing.bls_aggregate_verify([(b"", b"")], untyped(1)),
+        arg("bytes", 1),
+    ),
+    (
+        "bls_batch_verify later triple after a short key",
+        lambda: signing.bls_batch_verify(untyped([(b"", b"", b""), (1, b"", b"")])),
+        arg("bytes", 0, 1),
+    ),
+    ("bls_pop_verify proof after a short key", lambda: signing.bls_pop_verify(b"", untyped(1)), arg("bytes", 1)),
     ("ecrecover_address digest", lambda: signing.ecrecover_address(untyped(1), b""), arg("bytes", 0)),
     ("eth_address_of_key", lambda: signing.eth_address_of_key(untyped(1)), arg("bytes", 0)),
     ("SigningKey.from_seed scheme", lambda: signing.SigningKey.from_seed(untyped(1), R32), arg("signingScheme", 0)),
@@ -547,7 +564,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 262
+    assert len(CASES) == 266
 
 
 def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:

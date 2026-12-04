@@ -286,6 +286,11 @@ def test_bls_verification_of_several_keys_refuses_in_section_5_order() -> None:
             key_group,
         ),
         (
+            "batch: a short key and a short signature in one triple",
+            bls_batch_verify([(short_key, m, short_sig)]),
+            key_width,
+        ),
+        (
             "batch: a signature not in G2, every key a point",
             bls_batch_verify([(vk, m, sig), (vk, m, not_g2)]),
             sig_group,
@@ -297,7 +302,7 @@ def test_bls_verification_of_several_keys_refuses_in_section_5_order() -> None:
     ]
     for what, got, expected in cases:
         assert got == Err(expected), f"{what}: {got}"
-    assert len(cases) == 19
+    assert len(cases) == 20
 
 
 def test_bip39_mnemonics_and_seeds() -> None:
