@@ -132,7 +132,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Left(
             DecodeFailure(
               List(PathSegment.Key(Preview.of("bits"))),
-              DecodeReason.IntegerRange(false, 2, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
+              DecodeReason.IntegerRange(true, 2, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
             )
           ),
           decode(map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(true), "bits" -> int(-3)))

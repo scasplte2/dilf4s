@@ -3,6 +3,7 @@
 extern crate std;
 
 use alloc::borrow::ToOwned as _;
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -68,8 +69,8 @@ pub enum VectorError {
     Schema {
         /// The file.
         file: &'static str,
-        /// Why.
-        cause: DecodeFailure,
+        /// Why (boxed: a decoder's refusal is large and rare, and every vector reader returns this error).
+        cause: Box<DecodeFailure>,
     },
     /// A row's hex is not hex.
     Hex(HashError),
@@ -142,7 +143,7 @@ impl core::error::Error for VectorError {
         match self {
             Self::Read { cause, .. } => Some(cause),
             Self::Json { cause, .. } | Self::Proposition(cause) => Some(cause),
-            Self::Schema { cause, .. } => Some(cause),
+            Self::Schema { cause, .. } => Some(cause.as_ref()),
             Self::Hex(e) | Self::Hash(e) => Some(e),
             Self::Field(e) => Some(e),
             Self::PoseidonProof(e) => Some(e),
@@ -196,7 +197,8 @@ impl Expect {
             Self::Verified => matches!(outcome, Ok(Output::Bytes(_))),
             Self::Jlvm { result, gas, warnings } => match outcome {
                 Ok(Output::Jlvm { result: got, gas: g, warnings: w }) => {
-                    got.as_ref().map_err(|Wire(e)| e) == result.as_ref() && g == gas && w == warnings
+                    // the corpus records the view; what the native error keeps beyond it is compared guest to native
+                    got.as_ref().map_err(|r| &r.view.0) == result.as_ref() && g == gas && w == warnings
                 }
                 Ok(_) | Err(_) => false,
             },
@@ -249,7 +251,7 @@ fn vectors_dir() -> PathBuf {
 fn load<T: Model>(file: &'static str) -> Result<T, VectorError> {
     let text = std::fs::read_to_string(vectors_dir().join(file)).map_err(|cause| VectorError::Read { file, cause })?;
     let value = json::parse(&text).map_err(|cause| VectorError::Json { file, cause })?;
-    T::from_value(&value).map_err(|cause| VectorError::Schema { file, cause })
+    T::from_value(&value).map_err(|cause| VectorError::Schema { file, cause: Box::new(cause) })
 }
 
 fn bytes(text: &str) -> Result<Vec<u8>, VectorError> {

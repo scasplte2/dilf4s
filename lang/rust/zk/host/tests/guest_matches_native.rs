@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use dilf4s_core::codec::Model as _;
-use dilf4s_core::generated::codec_errors::ValueKind;
+use dilf4s_core::generated::codec_errors::{NotJson, ValueKind};
 use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::{
     JlvmError as JlvmErrorView, JlvmErrorKind, JlvmRole, JlvmSite, JlvmTypeReason,
@@ -29,8 +29,9 @@ use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmOutcome, Jlv
 use dilf4s_core::generated::kes_vectors::KesCheck;
 use dilf4s_core::generated::signing_vectors::SigningVectors;
 use dilf4s_core::json;
+use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason};
 use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId};
-use dilf4s_zk_cases::{Body, Case, Output, Request, Warning, run};
+use dilf4s_zk_cases::{Body, Case, Informative, JlvmRefusal, Output, Request, Warning, Wire, run};
 use dilf4s_zk_host::execute;
 use sp1_core_executor::SyscallCode;
 use sp1_sdk::ExecutionReport;
@@ -579,6 +580,42 @@ fn the_jlvm_sample_keeps_every_warning_row() {
         .collect();
     assert_eq!(warnings.len(), 8, "every warning-bearing row is executed");
     assert_eq!(warnings.iter().map(|w| w.len()).sum::<usize>(), 72, "all warning entries are checked");
+}
+
+/// What a native JLVM error keeps beyond its view makes a guest outcome differ from a native one, while a row, which
+/// records the view, holds for both.
+#[test]
+fn a_jlvm_refusal_keeps_what_its_view_leaves_out() {
+    let decimal = |cause| NativeJlvmError::Arithmetic {
+        op: JlvmSite::JlvmOp(JlvmOp::Cat),
+        reason: ArithmeticReason::NonTerminatingDecimal {
+            negative: true,
+            numerator_bits: 1,
+            denominator_bits: 2,
+            cause,
+        },
+    };
+    let gas = |required| NativeJlvmError::OutOfGas { required, available: 10 };
+    let pairs = [
+        (gas(12), gas(13), Informative::Required(12)),
+        (
+            decimal(NotJson::NonTerminatingRational),
+            decimal(NotJson::OverLongNumber),
+            Informative::Decimal(Wire(NotJson::NonTerminatingRational)),
+        ),
+    ];
+    for (one, other, informative) in pairs {
+        let (a, b) = (JlvmRefusal::from(&one), JlvmRefusal::from(&other));
+        assert_eq!(a, JlvmRefusal { view: Wire(one.view()), informative }, "{one:?}");
+        assert_eq!(a.view, b.view, "{one:?}: the same view");
+        assert_ne!(a, b, "{one:?}: a different outcome");
+        let expected = Expect::Jlvm { result: Err(one.view()), gas: 10, warnings: Vec::new() };
+        for refusal in [a, b] {
+            assert!(expected.holds(&Ok(Output::Jlvm { result: Err(refusal), gas: 10, warnings: Vec::new() })));
+        }
+    }
+    let limit = NativeJlvmError::Limit(LimitReason::NegativeGas);
+    assert_eq!(JlvmRefusal::from(&limit), JlvmRefusal { view: Wire(limit.view()), informative: Informative::Nothing });
 }
 
 #[test]

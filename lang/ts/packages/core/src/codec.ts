@@ -514,7 +514,7 @@ export function literalInt<N extends bigint>(literal: N): Codec<N> {
     (v) => {
       if (v.kind !== "int") return expected("int", v);
       // the literal held as a range's end is: exactly within 128 bits, a wider one by its sign and bit length
-      return v.value === literal ? ok(literal) : decodeFailure({ kind: "IntegerLiteral", expected: boundOf(literal), negative: v.value < 0n, actualBits: magnitudeBitsOf(v.value) });
+      return v.value === literal ? ok(literal) : decodeFailure({ kind: "IntegerLiteral", expected: boundOf(literal), negative: v.value < 0n, actualBits: v.magnitudeBits });
     },
   );
 }
@@ -633,7 +633,7 @@ function enumOf<L extends string>(name: string, cases: readonly (readonly [L, bi
     (v) => {
       if (v.kind !== "int") return expected("int", v);
       const c = cases.find(([, w]) => w === v.value);
-      return c === undefined ? decodeFailure({ kind: "UnknownEnumInteger", enumName: Preview.of(name), negative: v.value < 0n, actualBits: magnitudeBitsOf(v.value) }) : ok(c[0]);
+      return c === undefined ? decodeFailure({ kind: "UnknownEnumInteger", enumName: Preview.of(name), negative: v.value < 0n, actualBits: v.magnitudeBits }) : ok(c[0]);
     },
   );
 }

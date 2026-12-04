@@ -117,7 +117,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
       Codec.vector(Codec.bool, 1, Some(2)).encode(Vector.empty) -> SchemaReason.ArrayLength(0, 1, Some(2)),
       Codec.matching(TextPattern.Hex).encode("123")             -> SchemaReason.PatternMismatch(TextPattern.Hex, Preview.of("123"))
     )
-    cases.foldLeft(expect.same(7, cases.size)) {
+    cases.foldLeft(expect.same(9, cases.size)) {
       case (acc, (actual, expected)) =>
         acc.and(expect.same(Left(CanonicalError.TypeMismatch(expected)), actual))
     }

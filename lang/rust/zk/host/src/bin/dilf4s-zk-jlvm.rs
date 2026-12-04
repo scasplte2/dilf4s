@@ -313,8 +313,13 @@ async fn write_vector(args: &[String]) -> Result<(), Failed> {
     let text = vector::render(&expected)?;
     let path = vector::path();
     if args.iter().any(|a| a == "--check") {
-        let now = std::fs::read_to_string(&path).unwrap_or_default();
-        return if now == text { Ok(()) } else { Err(Failed::Stale(path)) };
+        // an absent file is stale; any other read failure keeps its cause
+        return match std::fs::read_to_string(&path) {
+            Ok(now) if now == text => Ok(()),
+            Ok(_) => Err(Failed::Stale(path)),
+            Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => Err(Failed::Stale(path)),
+            Err(cause) => Err(Failed::Vector(vector::VectorError::Read { path, cause })),
+        };
     }
     if let Err(cause) = std::fs::write(&path, text) {
         return Err(Failed::WriteVector { path, cause });

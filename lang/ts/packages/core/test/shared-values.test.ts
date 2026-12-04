@@ -105,6 +105,39 @@ describe("weight", { timeout: 60_000 }, () => {
     expect(map([["é", int(1n)], ["n", Value.null]]).weight, "1 + (1 + 2 + 1); the null entry is dropped").toBe(5n);
   });
 
+  it("caches the magnitude's bit length a refusal names, beside Java's bitLength", () => {
+    const pow = (e: bigint): bigint => 2n ** e;
+    // [n, Java's bitLength, the magnitude's bit length]
+    const cases: (readonly [bigint, number, number])[] = [
+      [-1n, 0, 1],
+      [0n, 0, 0],
+      [1n, 1, 1],
+      [-2n, 1, 2],
+      [-3n, 2, 2],
+      [pow(63n), 64, 64],
+      [-pow(63n), 63, 64],
+      [-pow(63n) + 1n, 63, 63],
+      [pow(128n), 129, 129],
+      [-pow(128n), 128, 129],
+      [-pow(1000n), 1000, 1001],
+    ];
+    for (const [n, java, magnitude] of cases) {
+      expect([int(n).bitLength, int(n).magnitudeBits], n.toString()).toStrictEqual([java, magnitude]);
+    }
+    const rationals: (readonly [bigint, number, number])[] = [
+      [-1n, 0, 1],
+      [1n, 1, 1],
+      [-4n, 2, 3],
+      [-5n, 3, 3],
+      [-pow(64n), 64, 65],
+    ];
+    for (const [n, java, magnitude] of rationals) {
+      const r = expectOk(Value.number(n, 3n), `${n.toString()}/3`);
+      const parts = r.kind === "rational" ? [r.numeratorBitLength, r.numeratorMagnitudeBits, r.denominatorBitLength] : r.kind;
+      expect(parts, `${n.toString()}/3`).toStrictEqual([java, magnitude, 2]);
+    }
+  });
+
   it("of a doubling value is its logical size, and saturates", () => {
     // text "a" weighs 2; [x, x] weighs 1 + 2w, so after k doublings 3·2^k - 1, past 2^63 - 1 from k = 62
     let v = text("a");

@@ -21,9 +21,11 @@ object MagnitudeBitsSuite extends SimpleIOSuite {
   }
 
   pureTest("Java's bit length differs only for a negative power of two") {
+    val minusTwoTo100 = BigInt(-1) << 100
     expect
       .same(0, BigInt(-1).bitLength)
-      .and(expect.same(100, -(BigInt(1) << 100).bitLength))
+      .and(expect.same(100, minusTwoTo100.bitLength))
+      .and(expect.same(101, MagnitudeBits.of(minusTwoTo100)))
       .and(expect.same(MagnitudeBits.of(BigInt(-3)), BigInt(-3).bitLength))
   }
 }

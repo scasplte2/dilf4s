@@ -120,7 +120,7 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(1L, 2L)), PoseidonMerkleTree.verifyInclusion(l, full, t.root, 1)))
       .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(2L, 1L)), PoseidonMerkleTree.verifyAbsence(short, t.root, 2)))
       // the depth's range is checked before the path's length; the refusal names the depth by its sign and bit length
-      .and(List((0, false, 0L), (-1, true, 0L), (PoseidonMerkleTree.MaxDepth + 1, false, 9L), (Int.MinValue, true, 31L)).foldMap {
+      .and(List((0, false, 0L), (-1, true, 1L), (PoseidonMerkleTree.MaxDepth + 1, false, 9L), (Int.MinValue, true, 32L)).foldMap {
         case (d, negative, bits) =>
           expect.same(Left(PoseidonMerkleError.Depth(negative, bits)), PoseidonMerkleTree.verifyInclusion(l, full, t.root, d))
       })

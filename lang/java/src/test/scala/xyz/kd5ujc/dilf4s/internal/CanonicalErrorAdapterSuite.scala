@@ -75,7 +75,7 @@ object CanonicalErrorAdapterSuite extends FunSuite {
         new JReason.JsonDecoderPath.Unnamed()
       )
     )
-    cases.foldLeft(expect.same(17, cases.size)) {
+    cases.foldLeft(expect.same(18, cases.size)) {
       case (acc, (reason, java)) =>
         acc.and(
           expect.same(

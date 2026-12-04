@@ -417,8 +417,9 @@ Each has the same kinds and fields in every language, generated (Rust `dilf4s_co
 narrower native type with a projection onto the family (Rust's and Go's `TooLarge`, the reference's `Cbor.TooLarge`).
 `TypeMismatch`'s `reason` is a `schema-reason`: an encoder's refusal of a value outside its schema, spelled as
 `decode-reason` spells the same fault (`IntegerRange`, the integer by its sign and bit length, with its ends exact from
--2^128 to 2^128 - 1 and one past that by its sign and bit length, §8, `ByteLength`, `TextLength`, `ArrayLength`, `PatternMismatch` naming the profile's pattern, a literal,
-a choice's text or an enumeration's case, `NoAlternative`, `InvalidPreview`, a scale bound, a circe decoder's refusal
+-2^128 to 2^128 - 1 and one past that by its sign and bit length, §8, `ByteLength`, `TextLength`, `ArrayLength`,
+`PatternMismatch` naming the profile's pattern, a literal, a choice's text or an enumeration's case, `NoAlternative`,
+`InvalidPreview`, a scale bound, a circe decoder's refusal
 projected to bounded typed details, `JsonDecoderRefusal`, §8), the encoder's side of a misused codec (`Misuse`), or a
 host case: an argument (`ArgumentType`, by its position in the call, from 0, and an array argument's element), a
 method's receiver (`ReceiverType`) or a part of a typed value (`ValueType`) not of the `host-type` the SDK takes there.
@@ -589,12 +590,12 @@ a field naming a number that is never negative where it is refused holds the bit
 `BigInteger.bitLength` (-1 has 0 bits, `-2^k` has `k`), which the data model keeps for its width limits and weights
 (`canonical-encoding.md` §1). A range's end is a schema constant, not the caller's, held exactly from -2^128 to
 2^128 - 1 and one past that by the same rule (`integer-bound`'s `Wide`). The fields that follow it are
-`decode-reason`'s and `schema-reason`'s `IntegerRange` (`negative`, `bits`), `IntegerLiteral` (`negative`,
-`actualBits`) and `UnknownEnumInteger` (`negative`, `actualBits`); Merkle `HeadSize` (`negative`, `bits`); Poseidon
-`NonCanonical` (`negative`, `bits`) and Poseidon Merkle `Position` (`negative`, `positionBits`), `Depth` (`negative`,
-`depthBits`) and `OccupiedPosition` (`positionBits`, a position in range); versioned-trie `ValueRange` (`negative`,
-`bits`) and `EncodedRange` (`bits`, an unsigned version); and JLVM `NonTerminatingDecimal` (`negative`,
-`numeratorBits`, and `denominatorBits`, a positive denominator) and `GasRange` (`bits`; a negative limit is
+`decode-reason`'s and `schema-reason`'s `IntegerRange` (`negative`, `bits`) and `IntegerLiteral` (`negative`,
+`actualBits`), and `decode-reason`'s `UnknownEnumInteger` (`negative`, `actualBits`); Merkle `HeadSize` (`negative`,
+`bits`); Poseidon `NonCanonical` (`negative`, `bits`) and Poseidon Merkle `Position` (`negative`, `positionBits`),
+`Depth` (`negative`, `depthBits`) and `OccupiedPosition` (`positionBits`, a position in range); versioned-trie
+`ValueRange` (`negative`, `bits`) and `EncodedRange` (`bits`, an unsigned version); and JLVM `NonTerminatingDecimal`
+(`negative`, `numeratorBits`, and `denominatorBits`, a positive denominator) and `GasRange` (`bits`; a negative limit is
 `NegativeGas`). Each schema field refers here.
 
 **The preview.** The preview of a text has two normative fields:
@@ -687,8 +688,8 @@ checked wrapper of a caller's key) before a refusal names it.
 
 - *Free text and raw-string fields.* Messages are not normative (§2). `DecodeFailure.reason` is typed in every SDK
   (`codec-errors.cddl`'s `decode-reason`; Scala's `DecodeReason`), and so is `TypeMismatch.reason` (`schema-reason`;
-  Java's `SchemaReason`, its null argument the schema's `ArgumentType`); their messages are rendered from them. The other
-  free-text fields, and raw-string fields such as
+  Java's `SchemaReason`, its null argument the schema's `ArgumentType`); their messages are rendered from them. The
+  other free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (the trusted root's hex; Scala's Merkle and trie families hold roots as bytes, in the
   table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A

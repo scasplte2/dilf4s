@@ -1450,6 +1450,15 @@ fn a_gas_limit_past_the_largest_is_named_by_its_bit_length() {
         assert_eq!(o.result, Err(JlvmError::Limit(LimitReason::GasRange { bits, max })), "{requested}");
         assert_eq!(o.gas_used, Gas::ZERO, "{requested}: refused before anything is charged");
     }
+    // a limit asked for as a u64 is named by its own bit length, before a Gas saturates it
+    let two_to_63 = i64::MAX.unsigned_abs().saturating_add(1);
+    for (requested, bits) in
+        [(max.saturating_add(1), 54), (i64::MAX.unsigned_abs(), 63), (two_to_63, 64), (u64::MAX, 64)]
+    {
+        assert_eq!(GasLimit::requested(requested), Err(LimitReason::GasRange { bits, max }), "{requested}");
+    }
+    assert_eq!(GasLimit::requested(max), Ok(GasLimit::MAX));
+    assert_eq!(GasLimit::requested(0), Ok(GasLimit(Gas::ZERO)));
 }
 
 /// A trusted tree head is a map of exactly `root` and `size` (else `TreeHead`), then its root a 32-byte digest (the

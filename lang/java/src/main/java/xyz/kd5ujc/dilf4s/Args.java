@@ -1,17 +1,16 @@
 package xyz.kd5ujc.dilf4s;
 
-import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.RandomAccess;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 
 import xyz.kd5ujc.dilf4s.error.HostType;
 import xyz.kd5ujc.dilf4s.error.SchemaReason;
@@ -69,11 +68,14 @@ record Args(Optional<SchemaReason.ArgumentType> refused) {
     return parts(position, expected, () -> map.entrySet().stream().anyMatch(Args::holdsNull));
   }
 
-  /** The first element {@code isNull} finds, by its index: one pass, whatever kind of list it is. */
+  /**
+   * The first element {@code isNull} finds, by its index: one lazy pass over the list's own iterator, whatever kind of
+   * list it is, that ends at that element, reading and copying nothing past it.
+   */
   private <T> Args firstNull(int position, HostType element, List<T> values, Predicate<? super T> isNull) {
     if (refused.isPresent()) return this;
-    final List<T> indexed = values instanceof RandomAccess ? values : new ArrayList<>(values);
-    final OptionalLong index = IntStream.range(0, indexed.size()).filter(i -> isNull.test(indexed.get(i))).asLongStream().findFirst();
+    final Iterator<T> elements = values.iterator();
+    final OptionalLong index = LongStream.iterate(0L, i -> elements.hasNext(), i -> i + 1).filter(i -> isNull.test(elements.next())).findFirst();
     return index.isPresent() ? refuse(element, position, index) : this;
   }
 

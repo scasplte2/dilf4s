@@ -299,10 +299,12 @@ export class IntValue {
   readonly weight: bigint;
   readonly #value: bigint;
   readonly #bitLength: number;
+  readonly #magnitudeBits: number;
   private constructor(key: symbol, value: bigint, bits: number) {
     if (key === KEY) stamp(this);
     this.#value = value;
     this.#bitLength = bits;
+    this.#magnitudeBits = magnitudeBitsFrom(value, bits);
     this.weight = saturated(1n + limbs(bits));
     Object.freeze(this);
   }
@@ -312,6 +314,13 @@ export class IntValue {
   /** Java's `BigInteger.bitLength`, which is also the bit length of the CBOR magnitude (`n`, or `-1 - n`). O(1). */
   get bitLength(): number {
     return this.#bitLength;
+  }
+  /**
+   * The bit length of `|value|`, beside its sign the way a refusal names a caller's integer (docs/specs/conformance.md
+   * section 8): -1 has 1 bit, `-2^k` has `k + 1`. O(1): measured once, when the integer is built.
+   */
+  get magnitudeBits(): number {
+    return this.#magnitudeBits;
   }
   /**
    * The integer `value`, refused when it is wider than {@link MAX_INTEGER_BITS}: the only constructor. A value that is
@@ -333,6 +342,16 @@ Object.freeze(IntValue);
 Object.freeze(IntValue.prototype);
 
 const abs = (n: bigint): bigint => (n < 0n ? -n : n);
+
+/**
+ * The bit length of `|n|`, given Java's `bitLength` of `n`: one more exactly when `n` is a negative power of two (Java
+ * counts `-2^k` as `k` bits, its magnitude has `k + 1`). Called once, as a value is built.
+ */
+function magnitudeBitsFrom(n: bigint, bits: number): number {
+  if (n >= 0n) return bits;
+  const m = -n;
+  return (m & (m - 1n)) === 0n ? bits + 1 : bits;
+}
 
 /** Once the larger number fits 64 bits, Euclid's remainders are cheap: Lehmer's algorithm hands over to them. */
 const LEHMER_FROM_BITS = 64;
@@ -415,12 +434,14 @@ export class RationalValue {
   readonly #numerator: bigint;
   readonly #denominator: bigint;
   readonly #numeratorBits: number;
+  readonly #numeratorMagnitudeBits: number;
   readonly #denominatorBits: number;
   private constructor(key: symbol, numerator: bigint, denominator: bigint, numeratorBits: number, denominatorBits: number) {
     if (key === KEY) stamp(this);
     this.#numerator = numerator;
     this.#denominator = denominator;
     this.#numeratorBits = numeratorBits;
+    this.#numeratorMagnitudeBits = magnitudeBitsFrom(numerator, numeratorBits);
     this.#denominatorBits = denominatorBits;
     this.weight = saturated(2n + limbs(numeratorBits) + limbs(denominatorBits));
     Object.freeze(this);
@@ -450,7 +471,12 @@ export class RationalValue {
     return this.#numeratorBits;
   }
 
-  /** The denominator's Java `bitLength`. O(1). */
+  /** The bit length of the numerator's magnitude (docs/specs/conformance.md section 8). O(1). */
+  get numeratorMagnitudeBits(): number {
+    return this.#numeratorMagnitudeBits;
+  }
+
+  /** The denominator's Java `bitLength` (it is positive, so also its magnitude's). O(1). */
   get denominatorBitLength(): number {
     return this.#denominatorBits;
   }

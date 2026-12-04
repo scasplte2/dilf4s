@@ -17,7 +17,7 @@
  * `ecrecover` signature, a `bls_aggregate_verify` key) is never copied past its width.
  */
 import { BytesValue, MapValue, digestFromBytes, models, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { bytesView, magnitudeBitsOf } from "@kd5ujc/dilf4s-core/internal";
+import { bytesView } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, zk } from "@kd5ujc/dilf4s-proofs";
 import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
 
@@ -283,18 +283,19 @@ const pmtVerify: CryptoHandler = (args) => {
   if (!given.ok) return given;
   const asked = intValue(op, { kind: "Depth" }, depthV);
   if (!asked.ok) return asked;
-  // decided by comparison, never measured: the depth is charged as one element
+  // decided by comparison and named by the integer's cached sign and magnitude's bit length (conformance.md section 8),
+  // never measured again: the depth is charged as one element
   if (asked.value.value < 1n || asked.value.value > BigInt(MAX_DEPTH)) {
-    // by its sign and its magnitude's bit length (conformance.md section 8): measured once, only when refused
-    const error = { kind: "Depth", negative: asked.value.value < 0n, depthBits: magnitudeBitsOf(asked.value.value) } as const;
+    const error = { kind: "Depth", negative: asked.value.value < 0n, depthBits: asked.value.magnitudeBits } as const;
     return bad(refusal(op, { kind: "PoseidonMerkle", error }, { kind: "Depth" }));
   }
   const depth = Number(asked.value.value);
   if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: given.value.length } }, { kind: "Siblings" }));
   // the index is charged as one element, whatever its size: decided by its cached bit length (a non-negative integer is
-  // below 2^depth exactly when its bit length is at most depth), refused by its sign and magnitude's, never its digits
+  // below 2^depth exactly when its bit length is at most depth), refused by its sign and cached magnitude's bit length,
+  // never its digits
   if (index.value.value < 0n || index.value.bitLength > depth) {
-    const error = { kind: "Position", negative: index.value.value < 0n, positionBits: magnitudeBitsOf(index.value.value), depth } as const;
+    const error = { kind: "Position", negative: index.value.value < 0n, positionBits: index.value.magnitudeBits, depth } as const;
     return bad(refusal(op, { kind: "PoseidonMerkle", error }, { kind: "Index" }));
   }
   const siblings: poseidon.Fr[] = [];

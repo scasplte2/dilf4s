@@ -23,11 +23,13 @@ use alloc::vec::Vec;
 use core::cell::OnceCell;
 
 use dilf4s_core::built::{self, BuildError};
+use dilf4s_core::generated::codec_errors::NotJson;
 use dilf4s_core::generated::jlvm_errors::JlvmError as JlvmErrorView;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{CanonicalError, cbor};
 use dilf4s_jlvm::{
-    Config, CryptoCause, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, parse, parse_value,
+    ArithmeticReason, Config, CryptoCause, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, parse,
+    parse_value,
 };
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof, compute_root};
 use dilf4s_proofs::poseidon::{self, Fr, PoseidonError, fr_from_be_bytes, fr_to_be_bytes};
@@ -258,13 +260,57 @@ pub enum Output {
     Unit,
     /// A JLVM outcome: the value's canonical CBOR or the error, the gas and the ordered warning contents.
     Jlvm {
-        /// The value's canonical CBOR, or the error's wire view (`jlvm-errors.cddl`), every normative field.
-        result: Result<Vec<u8>, Wire<JlvmErrorView>>,
+        /// The value's canonical CBOR, or the error: its wire view (`jlvm-errors.cddl`, every normative field) and what
+        /// the native error keeps beyond it.
+        result: Result<Vec<u8>, JlvmRefusal>,
         /// The gas used.
         gas: u64,
         /// The warnings, including their full preview contents, in order.
         warnings: Vec<Warning>,
     },
+}
+
+/// A JLVM error as a case's outcome carries it: its wire view, every normative field, which is compared with the
+/// corpus, and what the native error keeps beyond the view, which is compared between the guest and the native run
+/// alone (`jlvm-errors.cddl` leaves it informative).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct JlvmRefusal {
+    /// The wire view (`jlvm-errors.cddl`).
+    pub view: Wire<JlvmErrorView>,
+    /// What the view leaves out.
+    pub informative: Informative,
+}
+
+/// What a native JLVM error keeps beyond its wire view.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum Informative {
+    /// Nothing: the view holds the whole error.
+    Nothing,
+    /// `OutOfGas`: the gas the evaluation would have used with the refused charge.
+    Required(u64),
+    /// `NonTerminatingDecimal`: the decimal renderer's refusal.
+    Decimal(Wire<NotJson>),
+}
+
+impl From<&JlvmError> for JlvmRefusal {
+    fn from(e: &JlvmError) -> Self {
+        let informative = match e {
+            JlvmError::OutOfGas { required, .. } => Informative::Required(*required),
+            JlvmError::Arithmetic { reason, .. } => match reason {
+                ArithmeticReason::NonTerminatingDecimal { cause, .. } => Informative::Decimal(Wire(*cause)),
+                ArithmeticReason::DivisionByZero | ArithmeticReason::ExponentRange(_) => Informative::Nothing,
+            },
+            // every other kind's view is whole: a retained cause is a wire family (`Crypto`'s, `Canonical`'s), an
+            // encoder's TooLarge is its limit, and IndexFault's InvalidIndex holds nothing
+            JlvmError::Malformed(_)
+            | JlvmError::Type { .. }
+            | JlvmError::Arity { .. }
+            | JlvmError::Domain { .. }
+            | JlvmError::Crypto { .. }
+            | JlvmError::Limit(_) => Informative::Nothing,
+        };
+        Self { view: Wire(e.view()), informative }
+    }
 }
 
 /// An ordered JLVM warning with every normative preview field, committed by the conformance guest.
@@ -424,15 +470,18 @@ fn jlvm_case(
     let built = built.iter().map(|(k, r)| r.build().map(|v| (k.clone(), v))).collect::<Result<Vec<_>, _>>()?;
     let (result, gas, warnings) = match parse_inputs(program, data, env) {
         Err(e) => (Err(e), Gas::ZERO, Vec::new()),
-        Ok((program, data, mut env)) => {
-            env.extend(built);
-            let config = Config { limit: GasLimit(Gas::new(gas_limit)), schedule: GasSchedule::LATEST };
-            let o = jlvm.evaluate(&program, &data, &env, &config);
-            (o.result, o.gas_used, o.warnings.into_iter().map(Warning::from).collect())
-        }
+        Ok((program, data, mut env)) => match GasLimit::requested(gas_limit) {
+            // a limit past the largest, named by its own bit length (a Gas would saturate it), with no gas used
+            Err(reason) => (Err(JlvmError::Limit(reason)), Gas::ZERO, Vec::new()),
+            Ok(limit) => {
+                env.extend(built);
+                let o = jlvm.evaluate(&program, &data, &env, &Config { limit, schedule: GasSchedule::LATEST });
+                (o.result, o.gas_used, o.warnings.into_iter().map(Warning::from).collect())
+            }
+        },
     };
     Ok(Output::Jlvm {
-        result: result.map(|v| cbor::encode(&v)).map_err(|e| Wire(e.view())),
+        result: result.map(|v| cbor::encode(&v)).map_err(|e| JlvmRefusal::from(&e)),
         gas: gas.value(),
         warnings,
     })

@@ -6,11 +6,14 @@ import static xyz.kd5ujc.dilf4s.V.err;
 
 import java.math.BigInteger;
 import java.util.AbstractMap;
+import java.util.AbstractSequentialList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
@@ -160,6 +163,50 @@ public class TypeMismatchTest {
         new MerkleError.TypeMismatch(arg(HostType.CONSISTENCY_PROOF, 1)),
         err(Merkle.encode(sha, new Merkle.ConsistencyProof(1, 2, Arrays.asList(new byte[32], null))), "a null in a consistency path")
       )
+    );
+  }
+
+  /** A sequential list (no random access) that counts the elements read from it. */
+  private static final class Counted<T> extends AbstractSequentialList<T> {
+    private final List<T> items;
+    private final AtomicInteger read = new AtomicInteger();
+
+    Counted(List<T> items) {
+      this.items = items;
+    }
+
+    @Override
+    public int size() {
+      return items.size();
+    }
+
+    @Override
+    public ListIterator<T> listIterator(int index) {
+      final ListIterator<T> it = items.listIterator(index);
+      return new ListIterator<T>() {
+        @Override public boolean hasNext() { return it.hasNext(); }
+        @Override public T next() { read.incrementAndGet(); return it.next(); }
+        @Override public boolean hasPrevious() { return it.hasPrevious(); }
+        @Override public T previous() { read.incrementAndGet(); return it.previous(); }
+        @Override public int nextIndex() { return it.nextIndex(); }
+        @Override public int previousIndex() { return it.previousIndex(); }
+        @Override public void remove() { it.remove(); }
+        @Override public void set(T t) { it.set(t); }
+        @Override public void add(T t) { it.add(t); }
+      };
+    }
+  }
+
+  /** A null element of a sequential list is found in one pass that ends there: nothing past it is read or copied. */
+  @Test
+  void aNullElementEndsTheWalk() {
+    final Counted<BigInteger> first = new Counted<>(Arrays.asList(null, BigInteger.ONE, BigInteger.TWO, BigInteger.TEN));
+    final Counted<BigInteger> third = new Counted<>(Arrays.asList(BigInteger.ONE, BigInteger.TWO, null, BigInteger.TEN));
+    assertAll(
+      () -> assertEquals(new PoseidonError.TypeMismatch(element(HostType.INTEGER, 0, 0)), err(Poseidon.hash(first), "a null first input")),
+      () -> assertEquals(1, first.read.get(), "only the null first input is read"),
+      () -> assertEquals(new PoseidonError.TypeMismatch(element(HostType.INTEGER, 0, 2)), err(Poseidon.hash(third), "a null third input")),
+      () -> assertEquals(3, third.read.get(), "the inputs up to the null third are read, once each")
     );
   }
 

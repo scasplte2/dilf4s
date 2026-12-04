@@ -37,16 +37,16 @@ Go independently implements the canonical core. The inventory below is not a cla
 | Not regenerated | `sigma_v1.json` is Ergo's: each case is verified (`lang/scala/crypto/t/sigma/SigmaVectorsSuite.scala:23`). `sigma_dilf4s_v1.json` is our prover's: each verdict is checked, and its 20 valid proofs are re-proved from their seeds (`:32`). `zk_jlvm_v1.json` is the SP1 guest's: each statement is recomputed (`lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:195`). `diagnostics_v1.json` is loaded and each of its 11 previews checked (`lang/scala/core/t/canonical/DiagnosticsSuite.scala:43`). | | |
 
 **Native Scala errors.** `CanonicalError.TypeMismatch` carries a typed `SchemaReason` with sizes and bounds (a range's
-ends exact from -2^128 to 2^128 - 1, one past that by its sign and bit length), the profile's pattern by its case (`TextPattern`),
-or a circe decoder refusal projected to bounded typed details (`JsonDecoderRefusal`; circe's own `DecodingFailure` is
-not retained, `conformance.md` §8). Every SDK now holds the generated `schema-reason` (`codec-errors.cddl`): Scala's
-native `CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` project onto the generated views through
-`CanonicalWire`'s exhaustive `WireProjection`s, and the vector generator writes rows through them; Rust, TypeScript and
-Go build the generated reason directly; Python maps Rust's. The host cases (`ArgumentType` by position, `ReceiverType`,
-`ValueType`, with a `host-type`) are TypeScript's, Python's, Go's (a nil or zero value) and Java's (a null); no vector
-records one. Java mirrors the schema's names in its own typed `SchemaReason`, its host case a null argument as the
-schema's `ArgumentType` (`SchemaReason.ArgumentType`: the parameter's `HostType` by its Java type, its position in the
-method's parameter list, and a null list element's host type and index), and a zero denominator is
+ends exact from -2^128 to 2^128 - 1, one past that by its sign and bit length), the profile's pattern by its case
+(`TextPattern`), or a circe decoder refusal projected to bounded typed details (`JsonDecoderRefusal`; circe's own
+`DecodingFailure` is not retained, `conformance.md` §8). Every SDK now holds the generated `schema-reason`
+(`codec-errors.cddl`): Scala's native `CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` project onto
+the generated views through `CanonicalWire`'s exhaustive `WireProjection`s, and the vector generator writes rows through
+them; Rust, TypeScript and Go build the generated reason directly; Python maps Rust's. The host cases (`ArgumentType` by
+position, `ReceiverType`, `ValueType`, with a `host-type`) are TypeScript's, Python's, Go's (a nil or zero value) and
+Java's (a null); no vector records one. Java mirrors the schema's names in its own typed `SchemaReason`, its host case a
+null argument as the schema's `ArgumentType` (`SchemaReason.ArgumentType`: the parameter's `HostType` by its Java type,
+its position in the method's parameter list, and a null list element's host type and index), and a zero denominator is
 `NumberError.DivisionByZero` as in Rust, TypeScript, Go and Python.
 Scala's compiler tests reject the former string constructor and check the native reason payloads.
 Reconciled with the typed codec reasons: Go refused a `built-value` recipe's copies past its bound as a `TypeMismatch`,
@@ -314,7 +314,11 @@ constant, not the caller's, and is held by the same rule. The data model's width
 `bitLength` (`canonical-encoding.md` §1). Every producer changed (Scala, Java, Rust, Python, TypeScript and Go, and
 the three JLVMs' `pmt_verify` and `cat`/`join`), each SDK's tests pin -1, 0, 1, `2^k` and `-2^k`, and the rows holding
 these errors were regenerated (`jlvm_v1.json`, `merkle_v1.json`, `refusals_v1.json`, `trie_v1.json`); no proved
-statement changes, as a statement commits kinds alone.
+statement changes, as a statement commits kinds alone. TypeScript's `IntValue` and `RationalValue` cache the
+magnitude's bit length as they are built (`magnitudeBits`, `numeratorMagnitudeBits`), so `pmt_verify`, `cat` and `join`
+name a refused integer without measuring it again. Rust's `GasLimit::requested` names a gas limit past 2^53 - 1 by the
+caller's own `u64` before a `Gas` saturates it at 2^63 - 1 (2^63 is 64 bits, not 63); the Rust vector harness, the SP1
+harness and the DiffFuzz runner read a row's limit through it.
 
 ### 3.3 Signatures and key derivation (`signing.md`)
 
@@ -450,7 +454,8 @@ Typed reasons reconciled on 2026-12-03 (lane L3; every SDK now gives the same re
 The proof families' rows hold whole every refusal they exercise (section 1), these among them. `trie_v1.json`'s range
 listings record a proof that does not cover its range as the listing's result (`notCovered`), and the TypeScript and
 Python harnesses assert `NotCovered` (`range`) from those rows. No row reaches `NotCovered` (`prefix`), which Scala's,
-Rust's and TypeScript's own tests pin (Python's do not), or Rust's configured version-key width, which Rust's tests pin.
+Rust's, TypeScript's and Python's own tests pin (Python's `test_a_prefix_that_reaches_a_stub_is_not_covered`), or
+Rust's configured version-key width, which Rust's tests pin.
 
 Reconciled on 2026-12-03 (lane L3b):
 - a Poseidon tree depth outside `1..256` (`Depth`) held the asked depth as a signed 64-bit value, so the JLVM's
@@ -561,8 +566,8 @@ The rows exposed these divergences, each reconciled to the reference or to the s
   `VarPath` when parsing and `ComputedPath` when computed; `set` and `unset`'s key is role `Argument`; `OutOfGas`'s
   `required` stays native, the view holding `available`; a trie key's width (`trie_verify`'s key, a
   `trie_prefix_verify` entry's) is role `Argument`, not `Key`; a negative rational is named by its sign and its
-  numerator's magnitude's bit length (-1/3's numerator 1 bit, -4/3's 3; lane L5b, section 3.2); the canonical reader checks every node's shape
-  before any var path, as `jlvm.md` §1 orders them. Python, which binds Rust, follows each.
+  numerator's magnitude's bit length (-1/3's numerator 1 bit, -4/3's 3; lane L5b, section 3.2); the canonical reader
+  checks every node's shape before any var path, as `jlvm.md` §1 orders them. Python, which binds Rust, follows each.
 - Python: an unpaired surrogate in JLVM text is `Malformed` `Canonical` (`UnpairedSurrogate` in a string, `JsonSyntax`
   elsewhere), as the reference's parser refuses it; a backend failure is a typed fault, rendered only when raised.
 - TypeScript: `bn254_add`'s, `bn254_mul`'s and `bn254_pairing`'s refusals name roles `Sum`, `Point` and `Pairing`, not

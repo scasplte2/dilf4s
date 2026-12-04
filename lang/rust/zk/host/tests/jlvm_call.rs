@@ -24,17 +24,25 @@ use dilf4s_zk_host::{GuestKey, execute_call, guest_key, vector};
 use sp1_core_executor::SyscallCode;
 use sp1_sdk::{SP1Proof, SP1ProofWithPublicValues};
 
+/// The file pins exactly one call's proof, the one the re-proving instructions name.
+#[test]
+fn the_file_pins_one_proof() {
+    let required: Vec<&str> =
+        vector::CALLS.iter().filter(|c| c.proof == vector::Proof::Required).map(|c| c.name).collect();
+    assert_eq!(required, [vector::PROVED]);
+}
+
 #[tokio::test]
 async fn the_guest_commits_the_native_statement_of_each_call() {
     let jlvm = jlvm().unwrap();
-    for (row, call) in vector::calls().unwrap() {
+    for (covered, row, call) in vector::calls().unwrap() {
         let native = vector::native(&jlvm, &row, &call).unwrap();
         let run = execute_call(&call).await.unwrap();
         assert_eq!(run.exit_code, 0, "{}: exit code", row.name);
         assert_eq!(run.public_values, public_values(&native).unwrap(), "{}: guest and native statements", row.name);
         assert_eq!(decode_statement(&run.public_values).unwrap(), native, "{}: the public values decode", row.name);
         println!("{}: {} cycles, gas {:?}, {:?}", row.name, run.cycles(), run.report.gas(), native.outcome);
-        if row.name == vector::PROVED {
+        if covered.proof == vector::Proof::Required {
             for code in [SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE, SyscallCode::KECCAK_PERMUTE] {
                 assert!(run.report.syscall_counts[code] > 0, "{}: no {code:?}: the patched path did not run", row.name);
             }

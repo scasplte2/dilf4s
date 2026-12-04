@@ -8,7 +8,7 @@
  * record over every {@link StrictOp}, so a missing or extra one does not compile.
  */
 import { cbor, IntValue, json, MapValue, models, type HashAlgorithm, type Value } from "@kd5ujc/dilf4s-core";
-import { bitLengthOf, codePointKeys, codePointValues, digestOf, magnitudeBitsOf, toHexOf, utf8LengthOf } from "@kd5ujc/dilf4s-core/internal";
+import { bitLengthOf, codePointKeys, codePointValues, digestOf, toHexOf, utf8LengthOf } from "@kd5ujc/dilf4s-core/internal";
 
 import { arithmetic, arity, atLeast, between as range, canonicalLimit, domain, exactly, expectedKind, KINDS, limit, typeError, type Expected, type JlvmError } from "./error.js";
 import type { StrictOp } from "./op.js";
@@ -259,9 +259,9 @@ function piece(op: "cat" | "join", v: Value): Out<string> {
         : bad(
             arithmetic(op, {
               kind: "NonTerminatingDecimal",
-              // by sign and magnitude's bit length (conformance.md section 8); the denominator is positive
+              // by sign and magnitude's bit length (conformance.md section 8), each cached; the denominator is positive
               negative: v.numerator < 0n,
-              numeratorBits: magnitudeBitsOf(v.numerator),
+              numeratorBits: v.numeratorMagnitudeBits,
               denominatorBits: v.denominatorBitLength,
               cause: s.error,
             }),

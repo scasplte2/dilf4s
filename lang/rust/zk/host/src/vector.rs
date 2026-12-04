@@ -127,8 +127,11 @@ pub enum VectorError {
         /// Why.
         cause: Box<VerifyError>,
     },
-    /// [`PROVED`] has no proof ([`reprove`]).
-    Unproved,
+    /// A call whose proof the file pins ([`Proof::Required`]) has none ([`reprove`]).
+    Unproved {
+        /// The row.
+        row: String,
+    },
     /// The file has no canonical value.
     Encode(CanonicalError),
     /// The file's value has no JSON rendering within the bound.
@@ -163,7 +166,7 @@ impl fmt::Display for VectorError {
                 key.vkey,
                 reprove()
             ),
-            Self::Unproved => write!(f, "{PROVED}: the call has no Groth16 proof; {}", reprove()),
+            Self::Unproved { row } => write!(f, "{row}: the call has no Groth16 proof; {}", reprove()),
             Self::Encode(e) => write!(f, "the file has no canonical value: {e}"),
             Self::Render(e) => write!(f, "the file's JSON: {e}"),
         }
@@ -185,7 +188,9 @@ impl core::error::Error for VectorError {
             Self::ValueHex { cause, .. } | Self::ProofHex { cause, .. } => Some(cause),
             Self::Unverified { cause, .. } => Some(cause.as_ref()),
             Self::Render(e) => Some(e),
-            Self::NoRow(_) | Self::NoCall(_) | Self::Built { .. } | Self::Disagrees { .. } | Self::Unproved => None,
+            Self::NoRow(_) | Self::NoCall(_) | Self::Built { .. } | Self::Disagrees { .. } | Self::Unproved { .. } => {
+                None
+            }
         }
     }
 }
@@ -265,21 +270,44 @@ impl core::error::Error for PublicValuesProblem {
     }
 }
 
-/// The `jlvm_v1.json` rows the file covers, by name: a success that calls `ecrecover` (the one proved), an error a
-/// cryptographic operation raises, out of gas with a host binding, a sigma threshold, a host binding read, a `Type` and
-/// an `Arithmetic` error, and a `Crypto` error with a cause.
-pub const CALLS: [&str; 8] = [
-    "contract multisig_wallet: 2 of 3 owners sign",
-    "contract multisig_wallet: an unrecoverable signature is an error",
-    "contract erc721: mint with too little gas",
-    "contract threshold_treasury: 2 of 3 sign",
-    "contract vesting: release at 1333",
-    "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)",
-    "metakit JsonLogicSpec: division by zero should throw error for integer division",
-    "metakit gas vector 203",
+/// Whether the file must hold a call's Groth16 proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proof {
+    /// The file pins the call's proof: none is [`VectorError::Unproved`].
+    Required,
+    /// The call's statement and public values; a proof, when one is given or committed, must still verify.
+    Optional,
+}
+
+/// A `jlvm_v1.json` row the file covers: the row's name, its key in that file, and whether its proof is pinned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Covered {
+    /// The row's name.
+    pub name: &'static str,
+    /// Whether the file must hold its proof.
+    pub proof: Proof,
+}
+
+const fn optional(name: &'static str) -> Covered {
+    Covered { name, proof: Proof::Optional }
+}
+
+/// The `jlvm_v1.json` rows the file covers: a success that calls `ecrecover` (the one proved), an error a cryptographic
+/// operation raises, out of gas with a host binding, a sigma threshold, a host binding read, a `Type` and an
+/// `Arithmetic` error, and a `Crypto` error with a cause.
+pub const CALLS: [Covered; 8] = [
+    Covered { name: PROVED, proof: Proof::Required },
+    optional("contract multisig_wallet: an unrecoverable signature is an error"),
+    optional("contract erc721: mint with too little gas"),
+    optional("contract threshold_treasury: 2 of 3 sign"),
+    optional("contract vesting: release at 1333"),
+    optional("metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)"),
+    optional("metakit JsonLogicSpec: division by zero should throw error for integer division"),
+    optional("metakit gas vector 203"),
 ];
 
-/// The call whose Groth16 proof the file pins.
+/// The call whose Groth16 proof the file pins: the one row of [`CALLS`] with [`Proof::Required`], named here for the
+/// CLI's default and the re-proving instructions.
 pub const PROVED: &str = "contract multisig_wallet: 2 of 3 owners sign";
 
 /// How to make the proof again, on euler (`README.md`, "Proving a JLVM call", "On euler"): GitHub's hosted runners
@@ -310,21 +338,28 @@ pub fn path() -> PathBuf {
 }
 
 fn load<T: Model>(path: PathBuf) -> Result<T, VectorError> {
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(cause) => return Err(VectorError::Read { path, cause }),
-    };
-    let value = match json::parse(&text) {
+    match std::fs::read_to_string(&path) {
+        Ok(text) => parsed(path, &text),
+        Err(cause) => Err(VectorError::Read { path, cause }),
+    }
+}
+
+fn parsed<T: Model>(path: PathBuf, text: &str) -> Result<T, VectorError> {
+    let value = match json::parse(text) {
         Ok(value) => value,
         Err(cause) => return Err(VectorError::Json { path, cause }),
     };
     T::from_value(&value).map_err(|cause| VectorError::Schema { path, cause: Box::new(cause) })
 }
 
-/// The committed file, if there is one.
+/// The committed file, if there is one: only an absent file is none, and any other read failure keeps its cause.
 pub fn committed() -> Result<Option<ZkJlvmVectors>, VectorError> {
-    let p = path();
-    if p.exists() { load(p).map(Some) } else { Ok(None) }
+    let path = path();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => parsed(path, &text).map(Some),
+        Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(cause) => Err(VectorError::Read { path, cause }),
+    }
 }
 
 /// A row as a call: its texts in canonical form ([`Call::of_surface`]), its bindings in name order, and its gas limit
@@ -338,21 +373,25 @@ pub fn call_of(row: &JlvmCase, default_limit: u64) -> Result<Call, VectorError> 
         .map_err(|cause| VectorError::NotACall { row: row.name.clone(), cause: Box::new(cause) })
 }
 
-/// Each of [`CALLS`] as a call, with its row.
-pub fn calls() -> Result<Vec<(JlvmCase, Call)>, VectorError> {
+/// Each of [`CALLS`] as a call, with its row and what the file must hold of it.
+pub fn calls() -> Result<Vec<(Covered, JlvmCase, Call)>, VectorError> {
     let v: JlvmVectors = load(vectors_dir().join("jlvm_v1.json"))?;
     CALLS
         .iter()
-        .map(|name| {
-            let row = v.cases.iter().find(|c| c.name == *name).ok_or(VectorError::NoRow(name))?;
-            Ok((row.clone(), call_of(row, v.gas_limit)?))
+        .map(|covered| {
+            let row = v.cases.iter().find(|c| c.name == covered.name).ok_or(VectorError::NoRow(covered.name))?;
+            Ok((*covered, row.clone(), call_of(row, v.gas_limit)?))
         })
         .collect()
 }
 
 /// A call by its name in [`CALLS`].
 pub fn call(name: &str) -> Result<Call, VectorError> {
-    calls()?.into_iter().find(|(r, _)| r.name == name).map(|(_, c)| c).ok_or_else(|| VectorError::NoCall(name.into()))
+    calls()?
+        .into_iter()
+        .find(|(_, r, _)| r.name == name)
+        .map(|(_, _, c)| c)
+        .ok_or_else(|| VectorError::NoCall(name.into()))
 }
 
 /// A statement with its digests as hex, as the file holds it.
@@ -413,8 +452,8 @@ pub fn verify(key: &GuestKey, public: &[u8], proof: &[u8]) -> Result<(), VerifyE
 
 /// What the file must hold under the guest's `key`: every call's native statement and public values, and, for a call
 /// with a proof, `proofs`' (the CLI's new one) or else the committed file's, if it still verifies against `key` and
-/// these public values. [`PROVED`] must have one. A proof that no longer verifies, or none for [`PROVED`], is an
-/// error: it is never dropped, only made again ([`reprove`]).
+/// these public values. A call with [`Proof::Required`] must have one. A proof that no longer verifies, or none for such
+/// a call, is an error: it is never dropped, only made again ([`reprove`]).
 pub fn expected(
     key: &GuestKey,
     committed: Option<&ZkJlvmVectors>,
@@ -423,7 +462,7 @@ pub fn expected(
     let jlvm = dilf4s_zk_cases::call::jlvm().map_err(VectorError::Backend)?;
     let calls = calls()?
         .into_iter()
-        .map(|(row, call)| {
+        .map(|(covered, row, call)| {
             let s = native(&jlvm, &row, &call)?;
             let public =
                 public_values(&s).map_err(|cause| VectorError::PublicValues { row: row.name.clone(), cause })?;
@@ -446,8 +485,10 @@ pub fn expected(
                         });
                     }
                 },
-                None if row.name == PROVED => return Err(VectorError::Unproved),
-                None => None,
+                None => match covered.proof {
+                    Proof::Required => return Err(VectorError::Unproved { row: row.name.clone() }),
+                    Proof::Optional => None,
+                },
             };
             Ok(ZkJlvmCall {
                 name: row.name.clone(),
