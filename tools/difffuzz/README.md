@@ -56,6 +56,11 @@ A case with `form` is read by `decode` instead of the surface parser. The runner
 program decoded and its evaluation. The bindings are applied in order, as in `JlvmVectors.run`. The program is read
 first, then the data, then each binding. The first that fails is the outcome, with no gas.
 
+Records are compared whole, every field of the error included. A `JsonSyntax` or `InvalidNumber` offset counts UTF-16
+code units in Scala and TypeScript and UTF-8 bytes in Rust (`docs/specs/conformance.md` section 3). The driver
+therefore counts the reference's offset again in each runner's unit, over the text the refusal read
+(`Evaluate.measured`), before it compares. The counts agree after ASCII text.
+
 ## The generator
 
 It is written in Scala, beside the reference. Three reasons:

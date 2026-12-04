@@ -10,6 +10,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, Cbor}
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.jlvm._
+import xyz.kd5ujc.models.{codec_errors => codecViews, jlvm_errors => views}
 
 /**
  * The reference's side of the differential harness: one case to one [[Record]], as `JlvmVectors.run` evaluates a
@@ -53,19 +54,68 @@ object Evaluate {
       .flatMap(BuiltValues.built)
       .bimap(Error.Binding(name, _), name -> _)
 
+  /** A refusal of one of a case's inputs, and the JSON text it read, if it read one (a form is bytes). */
+  private final case class Refusal(error: JlvmError, text: Option[String])
+
+  /** The case's program: its surface parsed, or its form decoded. */
+  private def program(c: FuzzCase): Either[Refusal, Program] =
+    c.source match {
+      case FuzzCase.Source.Surface(text) => Parser.parse(text).leftMap(Refusal(_, Some(text)))
+      case FuzzCase.Source.Form(bytes)   => Parser.decode(bytes).leftMap(Refusal(_, None))
+    }
+
+  private def json(text: String): Either[Refusal, CanonicalValue] = JsonSurface.parse(text).leftMap(Refusal(_, Some(text)))
+
+  /** The case's data, then each binding, read in order: the first that does not parse is the refusal. */
+  private def inputs(c: FuzzCase): Either[Refusal, (CanonicalValue, Vector[(String, CanonicalValue)])] =
+    (json(c.data), c.env.traverse { case (k, v) => json(v).map(k -> _) }).tupled
+
+  /**
+   * The reference's record `r` of `c` as a runner counting JSON text positions in `units` gives it (conformance.md
+   * section 3: UTF-16 code units in Scala and TypeScript, UTF-8 bytes in Rust): a `JsonSyntax` or `InvalidNumber`
+   * offset into the text a refused input read is counted again in `units`. They differ only past text that is not ASCII.
+   */
+  def measured(c: FuzzCase, units: TextUnits, r: Record): Record =
+    (units, r.outcome) match {
+      case (TextUnits.Utf16, _) => r
+      case (TextUnits.Utf8, Record.Outcome.Error(views.JlvmError.Malformed(views.JlvmMalformedReason.Canonical(cause)))) =>
+        program(c)
+          .flatMap(_ => inputs(c))
+          .swap
+          .toOption
+          .flatMap(_.text)
+          .fold(r)(text =>
+            r.copy(outcome = Record.Outcome.Error(views.JlvmError.Malformed(views.JlvmMalformedReason.Canonical(inUtf8(text, cause)))))
+          )
+      case (TextUnits.Utf8, _) => r
+    }
+
+  /** `e` with its position in `text` counted in UTF-8 bytes: the other refusals hold no position in JSON text. */
+  private def inUtf8(text: String, e: codecViews.CanonicalError): codecViews.CanonicalError = {
+    import codecViews.CanonicalError._
+    e match {
+      case JsonSyntax(offset, reason)           => JsonSyntax(utf8Offset(text, offset), reason)
+      case InvalidNumber(length, offset, bound) => InvalidNumber(length, offset.map(utf8Offset(text, _)), bound)
+      case UnpairedSurrogate | DuplicateKey(_) | RationalTooWide(_) | IntegerTooWide(_) | NotJsonRepresentable(_) | TypeMismatch(_) |
+          UnexpectedEnd(_) | TrailingBytes(_) | DepthExceeded(_) | NonCanonical(_, _) | Unsupported(_, _) | InvalidUtf8(_) =>
+        e
+    }
+  }
+
+  /** The UTF-8 bytes of `text`'s first `units` UTF-16 code units: a surrogate pair is four, a lone surrogate three. */
+  private def utf8Offset(text: String, units: Long): Long = {
+    val prefix = text.substring(0, units.min(text.length.toLong).toInt)
+    prefix.codePoints().toArray.foldLeft(0L)((n, cp) => n + (if (cp < 0x80) 1 else if (cp < 0x800) 2 else if (cp < 0x10000) 3 else 4))
+  }
+
   def record(jlvm: Jlvm, c: FuzzCase): Either[Error, Record] = {
     val failed = (program: Option[String], e: JlvmError) => Record(c.name, program, error(e), 0L, Vector.empty)
-    val parsed = c.source match {
-      case FuzzCase.Source.Surface(text) => Parser.parse(text)
-      case FuzzCase.Source.Form(bytes)   => Parser.decode(bytes)
-    }
-    parsed.fold(
-      e => Right(failed(None, e)),
+    program(c).fold(
+      r => Right(failed(None, r.error)),
       program =>
         identity(program).flatMap { form =>
-          val inputs = (JsonSurface.parse(c.data), c.env.traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }).tupled
-          inputs.fold(
-            e => Right(failed(form, e)),
+          inputs(c).fold(
+            r => Right(failed(form, r.error)),
             {
               case (data, env) =>
                 c.built.traverse { case (k, b) => built(k, b) }.flatMap { heavy =>
@@ -91,14 +141,11 @@ object Evaluate {
 
   /** The reference's message for a case's error, if it fails: informative, for inspecting a run (`--dump`). */
   def message(jlvm: Jlvm, c: FuzzCase): Option[String] =
-    (c.source match {
-      case FuzzCase.Source.Surface(text) => Parser.parse(text)
-      case FuzzCase.Source.Form(bytes)   => Parser.decode(bytes)
-    }).fold(
-      e => Some(e.message),
+    program(c).fold(
+      r => Some(r.error.message),
       p =>
-        (JsonSurface.parse(c.data), c.env.traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }).tupled.fold(
-          e => Some(e.message),
+        inputs(c).fold(
+          r => Some(r.error.message),
           {
             case (d, env) =>
               jlvm

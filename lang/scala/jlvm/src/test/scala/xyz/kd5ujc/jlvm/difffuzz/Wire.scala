@@ -39,6 +39,20 @@ object WireError {
  * `jlvm-vectors.cddl`), and the gas limit (the default, 2^24, when absent). It is a `jlvm_v1.json` input case, plus the
  * canonical-bytes mode.
  */
+/**
+ * How a runner counts a position in JSON text (conformance.md section 3): UTF-16 code units in Scala and TypeScript,
+ * UTF-8 bytes in Rust. The counts agree while the text before the position is ASCII.
+ */
+enum TextUnits {
+  case Utf16, Utf8
+}
+
+/** A runner in a child process: its label in records and signatures, and how it counts a position in JSON text. */
+enum Peer(val label: String, val units: TextUnits) {
+  case Rust extends Peer("rust", TextUnits.Utf8)
+  case Ts extends Peer("ts", TextUnits.Utf16)
+}
+
 final case class FuzzCase(
   name:     String,
   source:   FuzzCase.Source,

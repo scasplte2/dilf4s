@@ -127,7 +127,7 @@ final case class Diff(lang: String, field: Field) {
  * Every runner's reply for one case: the reference's first. `late` when the run's deadline cut a runner off before it
  * answered: such a case is neither judged nor counted, and never keeps a signature while shrinking.
  */
-final case class Replies(scala: Either[Fault, Record], others: Vector[(String, Either[Fault, Record])]) {
+final case class Replies(scala: Either[Fault, Record], others: Vector[(Peer, Either[Fault, Record])]) {
   def late: Boolean = others.exists(_._2 == Left(Fault.Transport(Child.Error.Deadline)))
 }
 
@@ -192,8 +192,10 @@ object DiffFuzz extends IOApp {
 
   private def say(s: String): IO[Unit] = IO.blocking(System.out.println(s))
 
-  private def compare(lang: String, ref: Either[Fault, Record], other: Either[Fault, Record]): Set[Diff] =
-    (ref, other) match {
+  /** The reference's record of `c` against `peer`'s, a position in JSON text counted as `peer` counts it. */
+  private def compare(c: FuzzCase, peer: Peer, ref: Either[Fault, Record], other: Either[Fault, Record]): Set[Diff] = {
+    val lang = peer.label
+    (ref.map(Evaluate.measured(c, peer.units, _)), other) match {
       case (Left(_), _) => Set(Diff("scala", Field.Fault))
       case (_, Left(_)) => Set(Diff(lang, Field.Fault))
       case (Right(a), Right(b)) =>
@@ -204,13 +206,14 @@ object DiffFuzz extends IOApp {
           Option.when(a.warnings != b.warnings)(Diff(lang, Field.Warnings))
         ).flatten
     }
+  }
 
-  /** Where each runner's record differs from the reference's. */
-  def signature(r: Replies): Set[Diff] =
-    r.others.flatMap { case (lang, o) => compare(lang, r.scala, o) }.toSet
+  /** Where each runner's record of `c` differs from the reference's. */
+  def signature(c: FuzzCase, r: Replies): Set[Diff] =
+    r.others.flatMap { case (peer, o) => compare(c, peer, r.scala, o) }.toSet
 
   /** The runners: the reference in process, the others in child processes, each language's batch split among its workers. */
-  final class Runners(jlvm: Jlvm, children: Vector[(String, Vector[Child])]) {
+  final class Runners(jlvm: Jlvm, children: Vector[(Peer, Vector[Child])]) {
 
     def message(c: FuzzCase): Option[String] = Evaluate.message(jlvm, c)
 
@@ -222,7 +225,7 @@ object DiffFuzz extends IOApp {
       }
 
     /** Every difference: between the runners, and of the reference from its own rules. */
-    def diffs(c: FuzzCase, r: Replies): Set[Diff] = signature(r) ++ invariant(c, r.scala)
+    def diffs(c: FuzzCase, r: Replies): Set[Diff] = signature(c, r) ++ invariant(c, r.scala)
 
     /** The reference's record, or its fault: a case it cannot run, or an exception, which would be a bug of its own. */
     def attempt(c: FuzzCase): Either[Fault, Record] =
@@ -265,16 +268,23 @@ object DiffFuzz extends IOApp {
     val cwd = Paths.get("").toAbsolutePath
     def log(name: String) = o.out.resolve(s"$name.stderr").toFile
     val rust =
-      o.rust.toVector.map(bin => ("rust", (0 until o.rustWorkers).toVector.map(i => Child(s"rust$i", List(bin), cwd, log("rust")))))
+      o.rust.toVector.map(bin =>
+        (Peer.Rust, (0 until o.rustWorkers).toVector.map(i => Child(s"rust$i", List(bin), cwd, log(Peer.Rust.label))))
+      )
     val ts = o.ts.toVector.map(script =>
       (
-        "ts",
+        Peer.Ts,
         (0 until o.tsWorkers).toVector.map(i =>
-          Child(s"ts$i", List(o.node, "--experimental-strip-types", "--disable-warning=ExperimentalWarning", script), cwd, log("ts"))
+          Child(
+            s"ts$i",
+            List(o.node, "--experimental-strip-types", "--disable-warning=ExperimentalWarning", script),
+            cwd,
+            log(Peer.Ts.label)
+          )
         )
       )
     )
-    (rust ++ ts).traverse { case (lang, ws) => ws.sequence.map(lang -> _) }.map(new Runners(jlvm, _))
+    (rust ++ ts).traverse { case (peer, ws) => ws.sequence.map(peer -> _) }.map(new Runners(jlvm, _))
   }
 
   // ─── coverage ───
@@ -416,7 +426,7 @@ object DiffFuzz extends IOApp {
       "source"    -> f.source.wire.asJson,
       "shrunk"    -> FuzzCase.row(f.shrunk),
       "records" -> Json.fromFields(
-        ("scala" -> recordJson(f.replies.scala)) :: f.replies.others.toList.map { case (l, r) => l -> recordJson(r) }
+        ("scala" -> recordJson(f.replies.scala)) :: f.replies.others.toList.map { case (peer, r) => peer.label -> recordJson(r) }
       ),
       "original" -> FuzzCase.row(f.original)
     )
@@ -503,7 +513,9 @@ object DiffFuzz extends IOApp {
                   gs.zip(rs).traverse_ {
                     case (g, r) =>
                       say(FuzzCase.row(g.c).spaces2) *>
-                      ((("scala" -> r.scala) +: r.others).traverse_ { case (lang, x) => say(s"$lang: ${recordJson(x).noSpaces}") })
+                      ((("scala" -> r.scala) +: r.others.map { case (peer, x) => peer.label -> x }).traverse_ {
+                        case (lang, x) => say(s"$lang: ${recordJson(x).noSpaces}")
+                      })
                   }
                 }
               }
@@ -545,7 +557,7 @@ object DiffFuzz extends IOApp {
             runners.batch(group).flatMap { rs =>
               group.zip(rs).foldLeftM(stats) {
                 case (s, (c, r)) =>
-                  val against = (r.others :+ ("scala" -> r.scala)).flatMap {
+                  val against = (r.others.map { case (peer, x) => peer.label -> x } :+ ("scala" -> r.scala)).flatMap {
                     case (lang, rec) =>
                       val ok = rec.toOption.zip(expected.get(c.name)).exists {
                         case (x, (out, g, w)) =>

@@ -12,7 +12,7 @@ import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalJson, DecodeFailure, Dec
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.jlvm.{Jlvm, JlvmErrorKind, JlvmVectors, Op}
 import xyz.kd5ujc.models.codec_errors.PathSegment
-import xyz.kd5ujc.models.{jlvm_errors => views, jlvm_vectors => vectorModel}
+import xyz.kd5ujc.models.{codec_errors => codecViews, jlvm_errors => views, jlvm_vectors => vectorModel}
 import xyz.kd5ujc.test.fixtureAt
 
 import io.circe.Json
@@ -58,11 +58,40 @@ object DiffFuzzSuite extends IOSuite {
 
   pureTest("a fault message cannot masquerade as the deadline") {
     val fault = Fault.ReferenceThrew(new IllegalStateException("cut off by the run's deadline"))
-    val failed = Replies(Left(fault), Vector("rust" -> Left(fault)))
-    val late = Replies(Left(fault), Vector("rust" -> Left(Fault.Transport(Child.Error.Deadline))))
+    val failed = Replies(Left(fault), Vector(Peer.Rust -> Left(fault)))
+    val late = Replies(Left(fault), Vector(Peer.Rust -> Left(Fault.Transport(Child.Error.Deadline))))
     expect(!failed.late, "a reference exception remains a fault")
       .and(expect(late.late, "the typed deadline marks an unanswered case"))
-      .and(expect.same(Set(Diff("scala", Field.Fault)), DiffFuzz.signature(failed)))
+      .and(expect.same(Set(Diff("scala", Field.Fault)), DiffFuzz.signature(FuzzCase("x", FuzzCase.Source.Surface("1"), "null"), failed)))
+  }
+
+  test("a position in JSON text is counted as each runner counts it: UTF-16 units in TypeScript, UTF-8 bytes in Rust") { res =>
+    def number(offset: Long): Record.Outcome =
+      Record.Outcome.Error(
+        views.JlvmError.Malformed(
+          views.JlvmMalformedReason.Canonical(codecViews.CanonicalError.InvalidNumber(Some(2L), Some(offset), None))
+        )
+      )
+    def offsets(c: FuzzCase): (Record.Outcome, Record.Outcome, Record.Outcome) = {
+      val r = res.reference(c)
+      (r.outcome, Evaluate.measured(c, Peer.Ts.units, r).outcome, Evaluate.measured(c, Peer.Rust.units, r).outcome)
+    }
+    def data(text: String) = FuzzCase("x", FuzzCase.Source.Surface("1"), text)
+    // a two-byte character, one unit; a character past the BMP, two units and four bytes; in the program's surface
+    IO.delay {
+      expect
+        .same((number(5), number(5), number(6)), offsets(data("{\"\u00e9\":01}")))
+        .and(expect.same((number(6), number(6), number(8)), offsets(data("{\"\ud83d\ude00\":01}"))))
+        .and(
+          expect
+            .same(
+              (number(12), number(12), number(13)),
+              offsets(FuzzCase("x", FuzzCase.Source.Surface("{\"cat\":[\"\u00e9\",01]}"), "null"))
+            )
+        )
+        // after ASCII the counts agree
+        .and(expect.same((number(5), number(5), number(5)), offsets(data("{\"a\":01}"))))
+    }
   }
 
   pureTest("transport source ambiguity retains which source fields were supplied") {
@@ -158,7 +187,7 @@ object DiffFuzzSuite extends IOSuite {
       val generated = (0L until 30L).iterator.map(gen(seed, _)).find(_.referenceFault.nonEmpty)
       val result = generated.map { g =>
         val successful = Right(Record(g.c.name, None, Record.Outcome.Value(ByteVector(1)), 0L, Vector.empty))
-        g.replies(Replies(successful, Vector("rust" -> successful))).scala
+        g.replies(Replies(successful, Vector(Peer.Rust -> successful))).scala
       }
       expect.same(Some(Left(fault)), result)
     }
@@ -177,7 +206,7 @@ object DiffFuzzSuite extends IOSuite {
         val c = FuzzCase("generation fault", FuzzCase.Source.Surface("1"), "null")
         val g = Generated(c, CaseSource.Grammar, false, Some(fault))
         val successful = Right(Record(c.name, None, Record.Outcome.Value(ByteVector(1)), 0L, Vector.empty))
-        val replies = g.replies(Replies(successful, Vector("rust" -> successful)))
+        val replies = g.replies(Replies(successful, Vector(Peer.Rust -> successful)))
         val options = Options(out = out, shrinkBudget = 1)
         for {
           stats <- DiffFuzz.judge(options, new DiffFuzz.Runners(res.jlvm, Vector.empty), Child.Never, Vector(g), Vector(replies), Stats())
