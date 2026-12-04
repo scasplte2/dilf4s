@@ -73,12 +73,20 @@ object JlvmVectors {
   val inputs: IO[Inputs] =
     files.traverse(read).map(all => Inputs(all.map(_.source).mkString("; "), all.flatMap(_.cases)))
 
+  /** A case's bindings in code-point order of their names: the order every harness reads them in (`jlvm-vectors.cddl` `env`). */
+  def bindingOrder(env: Option[Map[String, String]]): Vector[(String, String)] =
+    xyz.kd5ujc.core.canonical.CodePointOrder.sorted(env.getOrElse(Map.empty).toVector)
+
+  /**
+   * A case's run: the program, the data, then the bindings in code-point order of their names (`jlvm-vectors.cddl`
+   * `env`), each read only once those before it are; the first refusal is the outcome, with no gas.
+   */
   def run(jlvm: Jlvm, i: Input, driver: Config.Driver = Config.Driver.Direct): Outcome =
-    (
-      Parser.parse(i.program),
-      JsonSurface.parse(i.data),
-      i.env.getOrElse(Map.empty).toList.traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }
-    ).tupled.map {
+    (for {
+      p   <- Parser.parse(i.program)
+      d   <- JsonSurface.parse(i.data)
+      env <- bindingOrder(i.env).traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }
+    } yield (p, d, env)).map {
       case (p, d, env) =>
         // a recipe that does not build is a broken vector file, not an outcome
         val built = i.built.getOrElse(Map.empty).toList.map {
@@ -347,7 +355,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3483, in.cases.size))
+        }.and(expect.same(3484, in.cases.size))
       }
   }
 

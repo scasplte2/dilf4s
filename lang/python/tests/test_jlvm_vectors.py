@@ -55,7 +55,8 @@ def failed(error: JlvmError | TypeMismatch) -> Outcome:
 
 
 def outcome_of(case: Json) -> Outcome:
-    """`JlvmVectors.run`: the first parse failure (program, then data, then bindings) is the outcome, with no gas."""
+    """`JlvmVectors.run`: the first parse failure (program, then data, then the bindings in code-point order of their
+    names, `jlvm-vectors.cddl` `env`) is the outcome, with no gas."""
     program = parse(case["program"])
     if isinstance(program, Err):
         return failed(program.error)
@@ -63,7 +64,8 @@ def outcome_of(case: Json) -> Outcome:
     if isinstance(data, Err):
         return failed(data.error)
     bindings: dict[str, Value] = {}
-    for name, text in case.get("env", {}).items():
+    # str order is code-point order, whatever order the file's object holds them in
+    for name, text in sorted(case.get("env", {}).items()):
         parsed = parse_value(text)
         if isinstance(parsed, Err):
             return failed(parsed.error)
@@ -117,7 +119,7 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3483
+    assert n == len(VECTORS["cases"]) == 3484
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
@@ -130,7 +132,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2324, f"{len(cases)} case error rows"
+    assert len(cases) == 2325, f"{len(cases)} case error rows"
     assert len(decodings) == 13, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
@@ -194,7 +196,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
 def test_every_program_round_trips_through_its_canonical_form() -> None:
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v1.tsv").read_text().splitlines())
     assert len(expected) == 74, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3483
+    assert len(VECTORS["cases"]) == 3484
     assert len(VECTORS["aliases"]) == 4
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
@@ -214,7 +216,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3417, f"{programs} programs round-trip"
+    assert programs == 3418, f"{programs} programs round-trip"
 
 
 def test_compiled_programs_evaluate_alike() -> None:

@@ -71,14 +71,14 @@ object Corpus {
   private def rows(j: Json, field: String): Vector[ACursor] =
     j.hcursor.downField(field).as[Vector[Json]].fixtureAt(field).map(_.hcursor)
 
-  /** The vector cases, as the generator's cases: every binding sorted by name. */
+  /** The vector cases, as the generator's cases: the bindings in the order they are read, code-point order of their names. */
   val cases: IO[Vector[FuzzCase]] =
     JlvmVectors.inputs.map(_.cases.toVector.map { i =>
       FuzzCase(
         i.name,
         FuzzCase.Source.Surface(i.program),
         i.data,
-        i.env.getOrElse(Map.empty).toVector.sortBy(_._1),
+        JlvmVectors.bindingOrder(i.env),
         i.built.getOrElse(Map.empty).toVector.sortBy(_._1),
         i.gasLimit
       )

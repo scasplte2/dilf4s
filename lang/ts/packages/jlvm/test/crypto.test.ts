@@ -12,7 +12,7 @@ import { poseidon } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, toWire, type Outcome } from "../src/index.js";
-import { built, compared, expected as expectedOf, expectErr, expectOk, loadVectors, same, shown, type Compared } from "./vectors.js";
+import { built, compared, expected as expectedOf, expectErr, expectOk, loadVectors, readBindings, same, shown, type Compared } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -51,14 +51,13 @@ const expected = (c: Case): Compared => expectedOf(c.outcome);
 function run(c: Case, program: string): Outcome {
   const p = expectOk(parse(program), `${c.name}: program`);
   const d = expectOk(parseValue(c.data), `${c.name}: data`);
-  const env: [string, models.jlvmVectors.BuiltValue | string][] = [...(c.env ?? []), ...(c.built ?? [])];
-  const pairs = env.map(([k, v]) => [k, typeof v === "string" ? expectOk(parseValue(v), "a binding") : built(v)] as const);
+  const pairs = [...expectOk(readBindings(c), `${c.name}: bindings`), ...[...(c.built ?? [])].map(([k, b]) => [k, built(b)] as const)];
   return expectOk(evaluate(p, d, { env: expectOk(Bindings.of(pairs), "env"), gasLimit: MAX_GAS_LIMIT }), "evaluates");
 }
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3483);
+    expect(vectors.cases).toHaveLength(3484);
     const skipped = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];
@@ -85,7 +84,7 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(skipped).toEqual({ refusal: 255, scope: 2770, longNumber: 51 });
+    expect(skipped).toEqual({ refusal: 256, scope: 2770, longNumber: 51 });
     expect(checked, "cases rerun on machine-built arguments").toBe(407);
   });
 });

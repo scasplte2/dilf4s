@@ -7,7 +7,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, Preview}
 import xyz.kd5ujc.core.circe.CanonicalCirce
-import xyz.kd5ujc.jlvm.Site
+import xyz.kd5ujc.jlvm.{JlvmVectors, Site}
 import xyz.kd5ujc.models.{jlvm_errors => views}
 import xyz.kd5ujc.test.fixtureAt
 
@@ -161,7 +161,7 @@ object FuzzCase {
         name,
         source,
         data,
-        env.getOrElse(Map.empty).toVector.sortBy(_._1),
+        JlvmVectors.bindingOrder(env),
         built.getOrElse(Map.empty).toVector.sortBy(_._1),
         gas
       )

@@ -7,7 +7,7 @@
  * limit as given, the gas an evaluation needed, and an evaluator's own fault. None is rendered into the error: a message
  * is {@link messageOf}'s presentation, made here and nowhere else.
  */
-import { describeFailure, err, refusalOf, type CanonicalError, type cbor, type DecodeFailure, type Err, type json, type models, type Preview, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { describeFailure, err, models, refusalOf, type CanonicalError, type cbor, type DecodeFailure, type Err, type json, type Preview, type TypeMismatch, Value } from "@kd5ujc/dilf4s-core";
 import { bitLengthOf, isResult, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
 import { opFromWire, type JlvmOp } from "./op.js";
@@ -600,50 +600,6 @@ function limitMessage(r: LimitReason): string {
   }
 }
 
-// ---- the committed form (docs/specs/zk-jlvm.md section 2)
-
-/** What a zk-JLVM statement commits to of `e` (`zk-jlvm.cddl` `zk-jlvm-error`): its kind, its site, and its cause's family and kind. */
-export function committedError(e: JlvmError): models.zkJlvm.ZkJlvmError {
-  switch (e.kind) {
-    case "Malformed":
-    case "Limit":
-    case "OutOfGas":
-      return { error: e.kind };
-    case "Type":
-    case "Arity":
-    case "Arithmetic":
-    case "Domain":
-      return { error: e.kind, op: e.op };
-    case "Crypto":
-      return e.cause === undefined ? { error: e.kind, op: e.op } : { error: e.kind, op: e.op, cause: committedCause(e.cause) };
-  }
-}
-
-function committedCause(c: JlvmCryptoCause): models.zkJlvm.ZkJlvmCause {
-  switch (c.kind) {
-    case "Signing":
-      return { signing: c.error.kind };
-    case "Sigma":
-      return { sigma: c.error.kind };
-    case "Zk":
-      return { zk: c.error.kind };
-    case "Groth16":
-      return { groth16: c.error.kind };
-    case "Vrf":
-      return { vrf: c.error.kind };
-    case "Hash":
-      return { hash: c.error.kind };
-    case "Merkle":
-      return { merkle: c.error.kind };
-    case "Trie":
-      return { trie: c.error.kind };
-    case "Poseidon":
-      return { poseidon: c.error.kind };
-    case "PoseidonMerkle":
-      return { poseidonMerkle: c.error.kind };
-  }
-}
-
 // ---- reading an error a caller passes
 
 /** What {@link siteOf} gives for something that is not a JLVM error: a typed sentinel, so the input is never echoed. */
@@ -680,4 +636,90 @@ export function siteOf(e: JlvmWireError | JlvmError): JlvmSite | undefined | typ
 /** Whether `x` is a site: an operation's own wire name, or `var`. */
 function isSite(x: unknown): x is JlvmSite {
   return x === "var" || (typeof x === "string" && opFromWire(x) !== undefined);
+}
+
+// ---- the committed form (docs/specs/zk-jlvm.md section 2)
+
+/**
+ * What a zk-JLVM statement commits to of `e` (`zk-jlvm.cddl` `zk-jlvm-error`): its kind, its site, and its cause's
+ * family and kind. What a caller passes past the types is read as {@link siteOf} reads it, once per field and guarded,
+ * and something that is not a JLVM error (not an object, a revoked Proxy, an unknown kind, an `op` that is no site, or
+ * a cause that is no family's refusal) is {@link NOT_A_JLVM_ERROR}. An exception the caller's own code raises (a
+ * getter, a trap) propagates.
+ */
+export function committedError(e: JlvmError): models.zkJlvm.ZkJlvmError | typeof NOT_A_JLVM_ERROR {
+  const given: unknown = e;
+  if (!isResult(given)) return NOT_A_JLVM_ERROR;
+  const kind: unknown = readGuarded(given, "kind");
+  switch (kind) {
+    case "Malformed":
+    case "Limit":
+    case "OutOfGas":
+      return { error: kind };
+    case "Type":
+    case "Arity":
+    case "Arithmetic":
+    case "Domain": {
+      const op: unknown = readGuarded(given, "op");
+      return isSite(op) ? { error: kind, op } : NOT_A_JLVM_ERROR;
+    }
+    case "Crypto": {
+      const op: unknown = readGuarded(given, "op");
+      if (!isSite(op)) return NOT_A_JLVM_ERROR;
+      const cause: unknown = readGuarded(given, "cause");
+      if (cause === undefined) return { error: kind, op };
+      const committed = committedCause(cause);
+      return committed === NOT_A_JLVM_ERROR ? NOT_A_JLVM_ERROR : { error: kind, op, cause: committed };
+    }
+    default:
+      return NOT_A_JLVM_ERROR;
+  }
+}
+
+/**
+ * A cause as a statement commits it: its family's key and its family's kind, read by the generated `zk-jlvm-cause`
+ * decoder, which holds each family's kinds, so a kind its family does not have is never committed.
+ */
+function committedCause(cause: unknown): models.zkJlvm.ZkJlvmCause | typeof NOT_A_JLVM_ERROR {
+  if (!isResult(cause)) return NOT_A_JLVM_ERROR;
+  const key = causeKey(readGuarded(cause, "kind"));
+  if (key === undefined) return NOT_A_JLVM_ERROR;
+  const error: unknown = readGuarded(cause, "error");
+  const kind: unknown = isResult(error) ? readGuarded(error, "kind") : undefined;
+  if (typeof kind !== "string") return NOT_A_JLVM_ERROR;
+  const text = Value.text(kind);
+  const form = text.ok ? Value.map([[key, text.value]]) : undefined;
+  const committed = form?.ok === true ? models.zkJlvm.ZkJlvmCause.decode(form.value) : undefined;
+  return committed?.ok === true ? committed.value : NOT_A_JLVM_ERROR;
+}
+
+/** The key a statement gives a cause's family (`zk-jlvm.cddl` `zk-jlvm-cause`). */
+type CauseKey = "signing" | "sigma" | "zk" | "groth16" | "vrf" | "hash" | "merkle" | "trie" | "poseidon" | "poseidonMerkle";
+
+/** A cause's family's key, or `undefined` for what names no family (`jlvm-crypto-cause-kind`). */
+function causeKey(family: unknown): CauseKey | undefined {
+  switch (family) {
+    case "Signing":
+      return "signing";
+    case "Sigma":
+      return "sigma";
+    case "Zk":
+      return "zk";
+    case "Groth16":
+      return "groth16";
+    case "Vrf":
+      return "vrf";
+    case "Hash":
+      return "hash";
+    case "Merkle":
+      return "merkle";
+    case "Trie":
+      return "trie";
+    case "Poseidon":
+      return "poseidon";
+    case "PoseidonMerkle":
+      return "poseidonMerkle";
+    default:
+      return undefined;
+  }
 }

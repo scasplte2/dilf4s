@@ -9,7 +9,7 @@ import { cbor, DomainTag, models, taggedHash, Value, valueCommitment } from "@kd
 import { zk } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, committedError, evaluate, parse, parseValue, VERSION, LATEST_SCHEDULE } from "../src/index.js";
+import { Bindings, committedError, evaluate, NOT_A_JLVM_ERROR, parse, parseValue, VERSION, LATEST_SCHEDULE, type JlvmError } from "../src/index.js";
 import { bytes, expectOk, hex, loadVectors } from "./vectors.js";
 
 type Call = models.zkJlvmVectors.ZkJlvmCall;
@@ -26,6 +26,12 @@ const concat = (parts: readonly Uint8Array[]): Uint8Array => {
 };
 
 /** The UTF-8 byte order of two names. */
+/** What a statement commits of an error `evaluate` gave, which is always a JLVM error. */
+function committed(e: JlvmError): models.zkJlvm.ZkJlvmError {
+  const c = committedError(e);
+  return c === NOT_A_JLVM_ERROR ? expect.unreachable("an error evaluate gives is a JLVM error") : c;
+}
+
 function byUtf8(a: string, b: string): number {
   const [x, y] = [new TextEncoder().encode(a), new TextEncoder().encode(b)];
   for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return (x[i] ?? 0) - (y[i] ?? 0);
@@ -47,7 +53,7 @@ function statement(call: Call): StatementHex {
     bindings: hex(tagged("dilf4s/zk/jlvm/bindings/v1", concat(each))),
     gasLimit: call.gasLimit,
     gasUsed: BigInt(o.gasUsed),
-    outcome: o.result.ok ? { result: hex(tagged("dilf4s/zk/jlvm/result/v1", commit(o.result.value))) } : committedError(o.result.error),
+    outcome: o.result.ok ? { result: hex(tagged("dilf4s/zk/jlvm/result/v1", commit(o.result.value))) } : committed(o.result.error),
   };
 }
 

@@ -194,13 +194,28 @@ def expectedWarnings (case : Json) : Option (List WarningView) := do
     let some (.bool truncated) := field path "truncated" | none
     pure (kind, head, length, truncated)
 
+/--
+A case's bindings in code-point order of their names, the order every harness reads them in (`jlvm-vectors.cddl`
+`env`): none when the row has no `env`; an `env` that is not an object, or a binding that is not text, is a malformed
+row, never a binding left out.
+-/
+def bindingTexts (case : Json) : Option (List (String × String)) :=
+  match field case "env" with
+  | none => some []
+  | some (.obj fs) => sortFields <$> fs.mapM (fun (k, v) => (k, ·) <$> str? (some v))
+  | some _ => none
+
+/-- A case's gas limit: the file's when the row has none; one that is not a natural number is a malformed row. -/
+def gasLimitOf (case : Json) (fileLimit : Nat) : Option Nat :=
+  match field case "gasLimit" with
+  | none => some fileLimit
+  | some j => nat? (some j)
+
 def runCase (case : Json) (fileLimit : Nat) : Option (RowOutcome × Nat × List WarningView) := do
   let program ← str? (field case "program")
   let data ← str? (field case "data")
-  let env : List (String × String) := match field case "env" with
-    | some (.obj fs) => fs.filterMap (fun (k, v) => match v with | .str s => some (k, s) | _ => none)
-    | _ => []
-  let limit := (nat? (field case "gasLimit")).getD fileLimit
+  let env ← bindingTexts case
+  let limit ← gasLimitOf case fileLimit
   let parsed : Except Err (Jlvm.Expr × Value × List (String × Value)) := do
     let e ← readProgram program
     let d ← surface data
@@ -259,9 +274,9 @@ def checkJlvm (path : String) : IO Bool := do
       | _, _ => failures := failures.push s!"{name}: unreadable case, outcome, gas or warnings"
   IO.println s!"jlvm_v1.json: {cases.length} cases, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  let counts := [("corpus", cases.length, 3483), ("in scope", inScopeCount, 875),
+  let counts := [("corpus", cases.length, 3484), ("in scope", inScopeCount, 876),
     ("excluded", cases.length - inScopeCount, 2608), ("values", inScopeCount - errors, 468),
-    ("errors", errors, 407), ("OutOfGas", outOfGas, 10)]
+    ("errors", errors, 408), ("OutOfGas", outOfGas, 10)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   pure (failures.isEmpty && counts.all (fun (_, got, want) => got == want))

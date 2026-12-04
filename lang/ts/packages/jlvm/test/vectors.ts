@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { ArrayValue, cbor, type codec, describeFailure, fromHex, json, MapValue, models, type Result, toHex, type Value } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, cbor, type codec, describeFailure, fromHex, json, MapValue, models, type Result, toHex, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { compareCodePoints } from "@kd5ujc/dilf4s-core/internal";
 
-import { toWire, type JlvmError, type Outcome } from "../src/index.js";
+import { parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
 
 type Codec<T> = codec.Codec<T>;
 
@@ -56,6 +57,21 @@ function substitute(template: Value, inner: Value): Value {
     case "bytes":
       return template;
   }
+}
+
+/**
+ * A case's bindings read in the order every harness reads them, code-point order of their names (`jlvm-vectors.cddl`
+ * `env`), none after the first refusal, which is the result's. The decoded map holds them in canonical key order, the
+ * shorter UTF-8 name first, which is not that order.
+ */
+export function readBindings(c: models.jlvmVectors.JlvmCase): Result<readonly (readonly [string, Value])[], JlvmError | TypeMismatch> {
+  const read: (readonly [string, Value])[] = [];
+  for (const [k, t] of [...(c.env ?? [])].sort(([a], [b]) => compareCodePoints(a, b))) {
+    const v = parseValue(t);
+    if (!v.ok) return v;
+    read.push([k, v.value]);
+  }
+  return { ok: true, value: read };
 }
 
 /**

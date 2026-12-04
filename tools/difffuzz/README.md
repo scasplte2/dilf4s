@@ -53,8 +53,9 @@ no transport parser reads the program before the JLVM's own parser does:
 ```
 
 A case with `form` is read by `decode` instead of the surface parser. The runner records the refusal whole, or the
-program decoded and its evaluation. The bindings are applied in order, as in `JlvmVectors.run`. The program is read
-first, then the data, then each binding. The first that fails is the outcome, with no gas.
+program decoded and its evaluation. The program is read first, then the data, then each binding in the order the case
+lists them: a case taken from the vectors lists them in code-point order of their names, the order `JlvmVectors.run`
+reads them in. The first that fails is the outcome, with no gas.
 
 Records are compared whole, every field of the error included. A `JsonSyntax` or `InvalidNumber` offset counts UTF-16
 code units in Scala and TypeScript and UTF-8 bytes in Rust (`docs/specs/conformance.md` section 3). The driver

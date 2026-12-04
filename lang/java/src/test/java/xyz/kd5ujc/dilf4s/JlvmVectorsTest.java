@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,25 +76,38 @@ public class JlvmVectorsTest {
   }
 
   /**
-   * One case as the reference's harness runs it: the program, the data and the bindings read in that order (a refusal
-   * there is the outcome, using no gas), the built bindings built, then the evaluation at the case's gas limit.
+   * One case as the reference's harness runs it: the program, the data, then the bindings in code-point order of their
+   * names, each read only once those before it are (a refusal there is the outcome, using no gas); the built bindings
+   * built; then the evaluation at the case's gas limit.
    */
   static Jlvm.Outcome run(Value.Map c) {
-    final Result<Jlvm.Program, JlvmError> program = Jlvm.parse(str(c, "program"));
-    final Result<Value, JlvmError> data = Jlvm.parseValue(str(c, "data"));
-    final Map<String, Result<Value, JlvmError>> env = opt(c, "env").map(e -> map(e).entries().entrySet().stream()
-      .collect(Collectors.toMap(Map.Entry::getKey, x -> Jlvm.parseValue(text(x.getValue())), (a, b) -> a, LinkedHashMap<String, Result<Value, JlvmError>>::new)))
-      .orElse(new LinkedHashMap<>());
-    final Optional<JlvmError> early = Stream.concat(Stream.of(program.failure(), data.failure()), env.values().stream().map(Result::failure))
-      .flatMap(Optional::stream)
-      .findFirst();
-    return early.map(e -> new Jlvm.Outcome(0L, Result.<Value, JlvmError>err(e), List.of())).orElseGet(() -> {
+    final Result<Read, JlvmError> read = Jlvm.parse(str(c, "program"))
+      .flatMap(program -> Jlvm.parseValue(str(c, "data")).flatMap(data -> bindings(c).map(env -> new Read(program, data, env))));
+    return read.fold(e -> new Jlvm.Outcome(0L, Result.<Value, JlvmError>err(e), List.of()), r -> {
       final Map<String, Value> bindings = new LinkedHashMap<>();
-      env.forEach((k, v) -> bindings.put(k, ok(v, k)));
+      r.env().forEach(b -> bindings.put(b.getKey(), b.getValue()));
       opt(c, "built").ifPresent(b -> map(b).entries().forEach((k, recipe) -> bindings.put(k, built(recipe))));
       final long limit = opt(c, "gasLimit").map(l -> big(l).longValueExact()).orElse(Jlvm.DEFAULT_GAS_LIMIT);
-      return ok(Jlvm.evaluate(V.backends(), ok(program, "program"), ok(data, "data"), bindings, limit), str(c, "name"));
+      return ok(Jlvm.evaluate(V.backends(), r.program(), r.data(), bindings, limit), str(c, "name"));
     });
+  }
+
+  /** A case's texts, read. */
+  private record Read(Jlvm.Program program, Value data, List<Map.Entry<String, Value>> env) {}
+
+  /** Code-point order on text ({@code String}'s own order is UTF-16's, which differs past U+FFFF). */
+  private static final Comparator<String> CODE_POINT_ORDER = (a, b) -> Arrays.compare(a.codePoints().toArray(), b.codePoints().toArray());
+
+  /** A case's bindings, read in code-point order of their names ({@code jlvm-vectors.cddl} {@code env}), none after a refusal. */
+  private static Result<List<Map.Entry<String, Value>>, JlvmError> bindings(Value.Map c) {
+    return opt(c, "env").stream()
+      .flatMap(e -> map(e).entries().entrySet().stream())
+      .sorted(Map.Entry.comparingByKey(CODE_POINT_ORDER))
+      .reduce(
+        Result.<List<Map.Entry<String, Value>>, JlvmError>ok(List.of()),
+        (read, x) -> read.flatMap(done -> Jlvm.parseValue(text(x.getValue())).map(v -> Stream.concat(done.stream(), Stream.of(Map.entry(x.getKey(), v))).toList())),
+        (a, b) -> a
+      );
   }
 
   /**
@@ -145,7 +160,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3483, rows.size(), "the cases");
+    assertEquals(3484, rows.size(), "the cases");
     assertEquals(
       GNARK.keySet(),
       rows.stream().map(c -> str(c, "name")).filter(GNARK::containsKey).collect(Collectors.toSet()),

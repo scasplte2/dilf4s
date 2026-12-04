@@ -65115,6 +65115,31 @@
       "gasUsed" : 349100,
       "warnings" : [
       ]
+    },
+    {
+      "name" : "reason: of two bindings that do not parse, the first in code-point order of their names is refused: aa before the shorter z",
+      "program" : "{\"+\":[{\"var\":\"$aa\"},{\"var\":\"$z\"}]}",
+      "data" : "null",
+      "env" : {
+        "aa" : "{",
+        "z" : "{\"a\":1,\"a\":2}"
+      },
+      "outcome" : {
+        "error" : {
+          "kind" : "Malformed",
+          "reason" : {
+            "cause" : {
+              "kind" : "JsonSyntax",
+              "offset" : 1,
+              "reason" : "expectedMemberName"
+            },
+            "kind" : "Canonical"
+          }
+        }
+      },
+      "gasUsed" : 0,
+      "warnings" : [
+      ]
     }
   ],
   "aliases" : [

@@ -8,7 +8,7 @@ import { models, Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { CRYPTO } from "../src/crypto.js";
-import { ALL_OPS, CRYPTO_OPS, evaluate, FORM_OPS, isCrypto, isForm, isStrict, NOT_A_JLVM_ERROR, opFromWire, opNamed, parse, SCHEDULE_V1, siteOf, type JlvmOp, type OpCost, type Rate, type SizeUnit } from "../src/index.js";
+import { ALL_OPS, committedError, CRYPTO_OPS, evaluate, FORM_OPS, isCrypto, isForm, isStrict, NOT_A_JLVM_ERROR, opFromWire, opNamed, parse, SCHEDULE_V1, siteOf, type JlvmOp, type OpCost, type Rate, type SizeUnit } from "../src/index.js";
 import { STRICT } from "../src/ops.js";
 import { readRepoFile } from "./vectors.js";
 
@@ -187,5 +187,44 @@ describe("siteOf", () => {
     const counting = new Proxy({ kind: "Crypto", op: "sha256" }, { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
     expect(siteOf(counting as never)).toBe("sha256");
     expect(reads).toEqual(["kind", "op"]);
+  });
+});
+
+describe("committedError", () => {
+  it("gives what a statement commits of an error, and refuses what is not a JLVM error, guarded, never thrown on", () => {
+    expect(committedError({ kind: "Limit", reason: { kind: "NegativeGas", requested: -1n } })).toStrictEqual({ error: "Limit" });
+    expect(committedError({ kind: "Type", op: "+", reason: { kind: "Entry" } } as never)).toStrictEqual({ error: "Type", op: "+" });
+    expect(committedError({ kind: "Crypto", op: "sha256", reason: { kind: "Unavailable" } } as never)).toStrictEqual({ error: "Crypto", op: "sha256" });
+    expect(committedError({ kind: "Crypto", op: "pmt_verify", cause: { kind: "PoseidonMerkle", error: { kind: "Depth" } } } as never)).toStrictEqual({
+      error: "Crypto",
+      op: "pmt_verify",
+      cause: { poseidonMerkle: "Depth" },
+    });
+    const revoked = Proxy.revocable({ kind: "Limit" }, {});
+    revoked.revoke();
+    const notErrors: unknown[] = [
+      revoked.proxy,
+      null,
+      undefined,
+      5,
+      "Limit",
+      { kind: "Nope" },
+      { kind: "Type", op: "getKey" },
+      { kind: "Arity" },
+      { kind: "Crypto", op: "sha256", cause: null },
+      { kind: "Crypto", op: "sha256", cause: { kind: "Nope", error: { kind: "Depth" } } },
+      { kind: "Crypto", op: "sha256", cause: { kind: "PoseidonMerkle", error: { kind: "Nope" } } },
+      { kind: "Crypto", op: "sha256", cause: { kind: "PoseidonMerkle", error: { kind: 5 } } },
+      { kind: "Crypto", op: "sha256", cause: { kind: "PoseidonMerkle" } },
+    ];
+    notErrors.forEach((x, i) => {
+      expect(committedError(x as never), `not a JLVM error ${i.toString()}`).toBe(NOT_A_JLVM_ERROR);
+    });
+    // each field is read once, and the cause's only once it is a Crypto error's
+    const reads: PropertyKey[] = [];
+    const counting = <T extends object>(o: T): T => new Proxy(o, { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
+    const e = counting({ kind: "Crypto", op: "merkle_verify", cause: counting({ kind: "Merkle", error: counting({ kind: "RootMismatch" }) }) });
+    expect(committedError(e as never)).toStrictEqual({ error: "Crypto", op: "merkle_verify", cause: { merkle: "RootMismatch" } });
+    expect(reads).toEqual(["kind", "op", "cause", "kind", "error", "kind"]);
   });
 });

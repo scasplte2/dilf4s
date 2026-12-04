@@ -39,52 +39,84 @@ const committed: ReadonlyMap<string, unknown> = new Map(
 
 const textual = vectors.cases.filter((c) => c.built === undefined);
 
-const family = (name: string): string => name.toLowerCase();
+/**
+ * The key a statement gives each cause's family (`zk-jlvm.cddl` `zk-jlvm-cause`), written out here apart from every
+ * package under test: a result must carry exactly this key.
+ */
+const CAUSE_KEY: Readonly<Record<models.jlvmErrors.JlvmCryptoCauseKind, string>> = {
+  Signing: "signing",
+  Sigma: "sigma",
+  Zk: "zk",
+  Groth16: "groth16",
+  Vrf: "vrf",
+  Hash: "hash",
+  Merkle: "merkle",
+  Trie: "trie",
+  Poseidon: "poseidon",
+  PoseidonMerkle: "poseidonMerkle",
+};
 
-/** A whole error's record, as a statement commits to it: its kind, its `op`, and a Crypto error's cause's family and kind. */
-function record(e: models.jlvmErrors.JlvmError): string {
-  const op = "op" in e ? e.op : "none";
-  const cause = e.kind === "Crypto" && e.cause !== undefined ? `${family(e.cause.kind)}:${e.cause.error.kind}` : "none";
-  return `error ${e.kind} op ${op} cause ${cause}`;
+/** An error's record as a statement commits it (`zk-jlvm.cddl` `zk-jlvm-error`): its kind, its `op`, and a Crypto error's cause's family key and kind. */
+type Committed = Readonly<Record<string, unknown>>;
+
+/** A result as the test compares it: a value's renderings or an error's record, the gas used and the warnings in order. */
+interface Compared {
+  readonly outcome: { readonly value: Readonly<Record<string, unknown>> } | { readonly error: Committed };
+  readonly gas: bigint;
+  readonly warnings: readonly Readonly<Record<string, unknown>>[];
 }
 
-/** A case's outcome, rendered for comparison: the value's CBOR and JSON, or the error's record; its gas; its warnings. */
-function expected(c: Case): string {
+/** A row's error as a statement commits it, built from the file's JSON. */
+function record(e: models.jlvmErrors.JlvmError): Committed {
+  return {
+    error: e.kind,
+    ...("op" in e ? { op: e.op } : {}),
+    ...(e.kind === "Crypto" && e.cause !== undefined ? { cause: { [CAUSE_KEY[e.cause.kind]]: e.cause.error.kind } } : {}),
+  };
+}
+
+/** A case's outcome as its row records it: the value's CBOR and JSON (or that it has none), or the error's record; its gas; its warnings. */
+function expected(c: Case): Compared {
   const o = c.outcome;
-  const outcome = "cbor" in o ? `value ${o.cbor} json ${o.json ?? "<none>"}` : record(o.error);
-  const warnings = c.warnings.map((w) => ({ kind: w.kind, path: w.path.head, pathBytes: w.path.length.toString(), truncated: w.path.truncated }));
-  return `${outcome} gas ${c.gasUsed.toString()} warnings ${JSON.stringify(warnings)}`;
+  return {
+    outcome: "cbor" in o ? { value: { cbor: o.cbor, ...(o.json === undefined ? { omitted: { json: "NoSurfaceForm" } } : { json: o.json }) } } : { error: record(o.error) },
+    gas: c.gasUsed,
+    warnings: c.warnings.map((w) => ({ kind: w.kind, path: w.path.head, pathBytes: w.path.length, truncated: w.path.truncated })),
+  };
 }
+
+/** The fields of a shown error a statement commits: its informative fields (its reason, message and gas) are compared apart, or not at all. */
+const COMMITTED_FIELDS: ReadonlySet<string> = new Set(["error", "op", "cause"]);
 
 /** Whether every text of a case is within the server's measure: its UTF-8 length plus its numbers' exponents. */
 function fits(c: Case): boolean {
   return [c.program, c.data, ...(c.env ?? new Map<string, string>()).values()].every((t) => measure(t, MAX_TEXT_BYTES) <= MAX_TEXT_BYTES);
 }
 
-interface Shown {
-  readonly error?: string;
-  readonly op?: string;
-  readonly cause?: Readonly<Record<string, string>>;
-}
-
-function actual(r: Called): string {
+/** A result as the server gives it, its fields as they are, each compared exactly. */
+function actual(r: Called): Compared {
   const s = r.structured;
   if (s["ok"] !== true) {
     const refusal = s["refusal"] as { readonly kind: string };
-    return `error ${refusal.kind} op none cause none gas 0 warnings []`;
+    return { outcome: { error: { error: refusal.kind } }, gas: 0n, warnings: [] };
   }
-  const outcome = s["outcome"] as { readonly value?: { readonly cbor?: string; readonly json?: string; readonly omitted?: { readonly json?: string } }; readonly error?: Shown };
-  const warnings = (s["warnings"] as readonly { readonly kind: string; readonly path: string; readonly pathBytes: number }[])
-    .map((w) => ({ kind: w.kind, path: w.path, pathBytes: w.pathBytes.toString(), truncated: new TextEncoder().encode(w.path).length < w.pathBytes }));
-  const tail = ` gas ${String(s["gasUsed"])} warnings ${JSON.stringify(warnings)}`;
+  const outcome = s["outcome"] as { readonly value?: Readonly<Record<string, unknown>>; readonly error?: Readonly<Record<string, unknown>> };
+  const warnings = (s["warnings"] as readonly { readonly kind: string; readonly path: string; readonly pathBytes: number }[]).map((w) => ({
+    kind: w.kind,
+    path: w.path,
+    pathBytes: BigInt(w.pathBytes),
+    truncated: new TextEncoder().encode(w.path).length < w.pathBytes,
+  }));
+  const gas = BigInt(s["gasUsed"] as number);
   if (outcome.value !== undefined) {
-    const j = outcome.value.json ?? (outcome.value.omitted?.json === "NoSurfaceForm" ? "<none>" : `<omitted ${String(outcome.value.omitted?.json)}>`);
-    return `value ${outcome.value.cbor ?? "<omitted>"} json ${j}${tail}`;
+    // a value's weight is the server's own measure, which no row records
+    return { outcome: { value: Object.fromEntries(Object.entries(outcome.value).filter(([k]) => k !== "weight")) }, gas, warnings };
   }
-  const e = outcome.error ?? {};
-  const [cause] = Object.entries(e.cause ?? {});
-  return `error ${e.error ?? "?"} op ${e.op ?? "none"} cause ${cause === undefined ? "none" : `${family(cause[0])}:${cause[1]}`}${tail}`;
+  return { outcome: { error: Object.fromEntries(Object.entries(outcome.error ?? {}).filter(([k]) => COMMITTED_FIELDS.has(k))) }, gas, warnings };
 }
+
+/** A compared result, for a failure's report only. */
+const shown = (c: Compared): string => JSON.stringify(c, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v)).slice(0, 300);
 
 /** The typed reason a result holds, or its omission: an error outcome's, or a refusal's; none for a value or the server's own refusal. */
 function reasonOf(r: Called): Readonly<Record<string, unknown>> | undefined {
@@ -152,10 +184,10 @@ async function calledOverStdio(c: Case, limit: bigint): Promise<Called> {
 
 describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
-    expect(vectors.cases.length, "cases").toBe(3483);
-    expect(textual.length, "textual cases").toBe(3456);
+    expect(vectors.cases.length, "cases").toBe(3484);
+    expect(textual.length, "textual cases").toBe(3457);
     expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(27);
-    expect(committed.size, "the file's rows, each named once").toBe(3483);
+    expect(committed.size, "the file's rows, each named once").toBe(3484);
   });
 
   it("every text of every case a text carries is within the server's caps, but the rows past the exponent budget", () => {
@@ -182,7 +214,7 @@ describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
         continue;
       }
       const [want, got] = [expected(c), actual(r)];
-      if (got !== want) failures.push(`${c.name}: want ${want.slice(0, 300)}, got ${got.slice(0, 300)}`);
+      if (!isDeepStrictEqual(got, want)) failures.push(`${c.name}: want ${shown(want)}, got ${shown(got)}`);
       const error = committed.get(c.name);
       const wantReason = error === undefined ? undefined : { reason: error };
       if (wantReason !== undefined) reasoned++;
@@ -197,9 +229,9 @@ describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
     ]);
     // every textual case the vectors record as an error holds the row's error as its reason, but the eight of those
     // the server refuses before the JLVM reads them
-    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2307);
+    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2308);
     expect([...ADMITTED.keys()].filter((name) => committed.get(name) !== undefined).length, "the error rows refused before the JLVM").toBe(8);
-    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2299);
+    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2300);
   });
 
   it("each case whose bindings are built with shared parts has a binding no text within the cap can carry", () => {

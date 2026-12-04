@@ -1,9 +1,10 @@
 /**
  * The conformance vectors `shared/vectors/jlvm_v1.json`, run as the reference's `JlvmVectors.run` runs them: parse the
- * program, the data and the host bindings (the first failure is the outcome, with no gas), add the bindings built with
- * shared parts, then evaluate with the case's gas limit (the file's when absent) and the latest schedule. Every case
- * must give the same value (canonical CBOR) or the same whole error (its wire form, `jlvm-errors.cddl`, every field
- * of which is normative), the same gas and the same warnings in order. Every case runs, and every one is compared.
+ * program, the data and the host bindings in code-point order of their names (the first failure is the outcome, with no
+ * gas, and nothing after it is read), add the bindings built with shared parts, then evaluate with the case's gas
+ * limit (the file's when absent) and the latest schedule. Every case must give the same value (canonical CBOR) or the
+ * same whole error (its wire form, `jlvm-errors.cddl`, every field of which is normative), the same gas and the same
+ * warnings in order. Every case runs, and every one is compared.
  *
  * `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
  */
@@ -11,7 +12,7 @@ import { models, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, type JlvmError, type Outcome } from "../src/index.js";
-import { built, compared, expected, expectOk, hex, loadVectors, readRepoFile, refused, same, shown } from "./vectors.js";
+import { built, compared, expected, expectOk, hex, loadVectors, readBindings, readRepoFile, refused, same, shown } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -22,18 +23,18 @@ const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind === "TypeM
 
 const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) }, warnings: [] });
 
-/** `JlvmVectors.run`: the first parse failure (program, then data, then bindings) is the outcome, with no gas. */
+/**
+ * `JlvmVectors.run`: the first parse failure (program, then data, then the bindings in code-point order of their names,
+ * `jlvm-vectors.cddl` `env`) is the outcome, with no gas.
+ */
 export function run(c: Case, defaultLimit: bigint): Outcome {
   const program = parse(c.program);
   if (!program.ok) return failed(program.error);
   const data = parseValue(c.data);
   if (!data.ok) return failed(data.error);
-  const env: [string, Value][] = [];
-  for (const [k, v] of c.env ?? []) {
-    const x = parseValue(v);
-    if (!x.ok) return failed(x.error);
-    env.push([k, x.value]);
-  }
+  const read = readBindings(c);
+  if (!read.ok) return failed(read.error);
+  const env: (readonly [string, Value])[] = [...read.value];
   for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
   const bindings = expectOk(Bindings.of(env), "the host bindings");
   return expectOk(evaluate(program.value, data.value, { env: bindings, gasLimit: c.gasLimit ?? defaultLimit }), "evaluates");
@@ -41,8 +42,8 @@ export function run(c: Case, defaultLimit: bigint): Outcome {
 
 describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
-    expect(vectors.cases).toHaveLength(3483);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2324);
+    expect(vectors.cases).toHaveLength(3484);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2325);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];

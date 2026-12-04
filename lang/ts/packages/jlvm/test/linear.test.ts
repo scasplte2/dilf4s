@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { Bindings, DEFAULT_GAS_LIMIT, evaluate, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
-import { built, expected, expectOk, loadVectors, refused as refusalOf } from "./vectors.js";
+import { built, expected, expectOk, loadVectors, readBindings, refused as refusalOf } from "./vectors.js";
 
 const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
 
@@ -43,15 +43,14 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
     };
     let worst = 0;
     for (const c of vectors.cases) {
+      // the program, the data, then the bindings, as the conformance harness reads them: nothing after a refusal
       const p = parse(c.program);
-      const d = parseValue(c.data);
       if (!p.ok) { refusal(c, p.error); continue; }
+      const d = parseValue(c.data);
       if (!d.ok) { refusal(c, d.error); continue; }
-      const env: [string, V][] = [];
-      const bindings = [...(c.env ?? [])].map(([k, v]) => [k, parseValue(v)] as const);
-      const bad = bindings.find(([, v]) => !v.ok)?.[1];
-      if (bad !== undefined && !bad.ok) { refusal(c, bad.error); continue; }
-      for (const [k, v] of bindings) env.push([k, expectOk(v, "a binding")]);
+      const bindings = readBindings(c);
+      if (!bindings.ok) { refusal(c, bindings.error); continue; }
+      const env: (readonly [string, V])[] = [...bindings.value];
       for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
       const exact = c.gasLimit ?? vectors.gasLimit;
       // Text inputs are read before the limit; the limit is checked before compilation, exactly as the case gives it.
@@ -70,7 +69,7 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
       checked++;
     }
     expect(checked, "evaluated cases").toBe(3259);
-    expect(refused, "cases refused before evaluation").toBe(224);
+    expect(refused, "cases refused before evaluation").toBe(225);
     expect(checked + refused).toBe(vectors.cases.length);
     expect(worst).toBeLessThan(1);
   });

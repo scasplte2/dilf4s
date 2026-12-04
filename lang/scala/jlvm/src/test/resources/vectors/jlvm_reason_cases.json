@@ -212,6 +212,15 @@
       "name": "reason: bls_aggregate_verify with a valid key, a key that is no valid point and a signature out of its group is refused for the second key: every key before the signature",
       "program": "{\"bls_aggregate_verify\":[[\"0x864350e49b8b46468478af45cfb9c167357c8701e0c7a2dcd401028de506080f632400e2059ab58532eb2b3912078d80\",\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\"],\"0x636f6e7374656c6c6174696f6e2d736e617073686f742d30783031\",\"0xa816e2440371eea63b85484f0111914874974cfb8f83833b214ba365bc1bc46cfd070d75c8decb6e9d9bcea0e2a2b92214cfe0bed5c00a7702741a2e92186454f76ba5e4e86804908e7a2f38a0f123941b3513bff5a4af6951c6c7a8e61b04ef\"]}",
       "data": "null"
+    },
+    {
+      "name": "reason: of two bindings that do not parse, the first in code-point order of their names is refused: aa before the shorter z",
+      "program": "{\"+\":[{\"var\":\"$aa\"},{\"var\":\"$z\"}]}",
+      "data": "null",
+      "env": {
+        "aa": "{",
+        "z": "{\"a\":1,\"a\":2}"
+      }
     }
   ]
 }

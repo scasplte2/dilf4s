@@ -15,6 +15,7 @@ import {
   evaluate,
   LATEST_SCHEDULE,
   messageOf,
+  NOT_A_JLVM_ERROR,
   opNamed,
   parse,
   parseValue,
@@ -189,25 +190,52 @@ export function reasonOf(e: JlvmError): Reasoned {
   return { reason };
 }
 
-/** A JLVM parse refusal, with its typed reason, and the offset of the JSON error when the text is not canonical JSON. */
-function parseRefusal(e: JlvmError, t: string, where: Where): Refused {
+/**
+ * A JLVM parse refusal, with its typed reason, and the offset of the JSON error when the text is not canonical JSON:
+ * the offset the strict parser's own refusal holds, read from the error, never by parsing the text again.
+ */
+function parseRefusal(e: JlvmError, where: Where): Refused {
   const kind: RefusalKind = e.kind === "Limit" ? "Limit" : "Malformed";
-  // the failure path only, within the text cap: core's parser says where the JSON broke
-  const j = json.parse(t);
-  const offset = !j.ok && "offset" in j.error && typeof j.error.offset === "number" ? j.error.offset : undefined;
+  const offset = jsonOffset(e);
   return refused(kind, bounded(messageOf(e)), offset === undefined ? where : { ...where, offset }, reasonOf(e));
+}
+
+/** Where the strict JSON parser refused a text, in UTF-16 code units: a `JsonSyntax`'s, or an `InvalidNumber`'s that holds one. */
+function jsonOffset(e: JlvmError): number | undefined {
+  if (e.kind !== "Malformed" || e.reason.kind !== "Canonical") return undefined;
+  const cause = e.reason.cause;
+  switch (cause.kind) {
+    case "JsonSyntax":
+      return cause.offset;
+    case "InvalidNumber":
+      return cause.offset;
+    case "UnpairedSurrogate":
+    case "DuplicateKey":
+    case "RationalTooWide":
+    case "IntegerTooWide":
+    case "NotJsonRepresentable":
+    case "TypeMismatch":
+    case "DepthExceeded":
+    case "UnexpectedEnd":
+    case "TrailingBytes":
+    case "NonCanonical":
+    case "Unsupported":
+    case "InvalidUtf8":
+      // none holds where in the text it arose (the last five are a CBOR decoder's, at a byte of the encoding)
+      return undefined;
+  }
 }
 
 function programOf(t: string): Result<Program, Refused> {
   const r = parse(t);
   if (r.ok) return r;
-  return { ok: false, error: r.error.kind === "TypeMismatch" ? refused("InvalidArguments", "program must be a string", { argument: "program" }) : parseRefusal(r.error, t, { argument: "program" }) };
+  return { ok: false, error: r.error.kind === "TypeMismatch" ? refused("InvalidArguments", "program must be a string", { argument: "program" }) : parseRefusal(r.error, { argument: "program" }) };
 }
 
 function valueOf(t: string, where: Where): Result<Value, Refused> {
   const r = parseValue(t);
   if (r.ok) return r;
-  return { ok: false, error: r.error.kind === "TypeMismatch" ? refused("InvalidArguments", "a value must be a string", where) : parseRefusal(r.error, t, where) };
+  return { ok: false, error: r.error.kind === "TypeMismatch" ? refused("InvalidArguments", "a value must be a string", where) : parseRefusal(r.error, where) };
 }
 
 // ------------------------------------------------------------------ outputs
@@ -230,7 +258,12 @@ function rendered(v: Value): Readonly<Record<string, unknown>> {
  * and the statement record it), its typed reason ({@link reasonOf}) or why it is omitted, then its informative fields.
  */
 function shownError(e: JlvmError): Readonly<Record<string, unknown>> {
-  return { ...committedError(e), ...reasonOf(e), ...(e.kind === "OutOfGas" ? { required: e.required, available: e.available } : { message: bounded(messageOf(e)) }) };
+  const committed = committedError(e);
+  return {
+    ...(committed === NOT_A_JLVM_ERROR ? {} : committed),
+    ...reasonOf(e),
+    ...(e.kind === "OutOfGas" ? { required: e.required, available: e.available } : { message: bounded(messageOf(e)) }),
+  };
 }
 
 // ------------------------------------------------------------------ the statement (docs/specs/zk-jlvm.md section 2)
@@ -264,14 +297,15 @@ function bindingsDigest(entries: readonly (readonly [string, Value])[]): Uint8Ar
   return h?.ok === true ? h.value : undefined;
 }
 
-/** The statement of an evaluation, in its canonical form and as hex digests, or `undefined` if a digest could not be taken. */
+/** The statement of an evaluation, in its canonical form and as hex digests, or `undefined` if a digest could not be taken (or its error is no JLVM error's). */
 function statementOf(program: Program, data: Value, env: readonly (readonly [string, Value])[], gasLimit: number, o: Outcome): Readonly<Record<string, unknown>> | undefined {
   const id = program.id();
   const input = taggedCommitment(TAGS.input, data);
   const binds = bindingsDigest(env);
   const value = o.result.ok ? taggedCommitment(TAGS.result, o.result.value) : undefined;
-  if (!id.ok || input === undefined || binds === undefined || (o.result.ok && value === undefined)) return undefined;
-  const outcome: models.zkJlvm.ZkJlvmOutcome = o.result.ok ? { result: value ?? new Uint8Array(32) } : committedError(o.result.error);
+  const committed = o.result.ok ? undefined : committedError(o.result.error);
+  if (!id.ok || input === undefined || binds === undefined || (o.result.ok && value === undefined) || committed === NOT_A_JLVM_ERROR) return undefined;
+  const outcome: models.zkJlvm.ZkJlvmOutcome = committed ?? { result: value ?? new Uint8Array(32) };
   const s: models.zkJlvm.ZkJlvmStatement = {
     version: 1n,
     language: BigInt(VERSION),
@@ -315,11 +349,11 @@ export function check(given: unknown): ToolResult {
   const program = programOf(t.value);
   if (!program.ok) return result(program.error);
   const compiled = compile(program.value);
-  if (!compiled.ok) return result(compiled.error.kind === "TypeMismatch" ? refused("InvalidArguments", "not a program", { argument: "program" }) : parseRefusal(compiled.error, t.value, { argument: "program" }));
+  if (!compiled.ok) return result(compiled.error.kind === "TypeMismatch" ? refused("InvalidArguments", "not a program", { argument: "program" }) : parseRefusal(compiled.error, { argument: "program" }));
   const id = program.value.id();
   const canonical = program.value.canonical();
   const encoded = cbor.encodeWithin(canonical, MAX_OUTPUT_BYTES);
-  if (!id.ok) return result(id.error.kind === "TypeMismatch" ? refused("InvalidArguments", "not a program", { argument: "program" }) : parseRefusal(id.error, t.value, { argument: "program" }));
+  if (!id.ok) return result(id.error.kind === "TypeMismatch" ? refused("InvalidArguments", "not a program", { argument: "program" }) : parseRefusal(id.error, { argument: "program" }));
   return result({
     ok: true,
     id: hex(id.value),
