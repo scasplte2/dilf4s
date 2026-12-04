@@ -23,6 +23,9 @@ from dilf4s.signing import (
     SigningKey,
     WordList,
     bip32_public_child,
+    bls_aggregate_verify,
+    bls_batch_verify,
+    bls_fast_aggregate_verify,
     bls_pop_verify,
     decode_verifying_key,
     icarus_public_child,
@@ -204,6 +207,102 @@ def test_bls_proofs_of_possession() -> None:
         assert bls_pop_verify(vk, proof) == Ok(True), "PopVerify"
         assert verify("BLS12-381-PoP", vk, vk, proof) == Ok(False), "a PoP is not a message signature"
     assert len(VECTORS["blsPop"]) == 3
+
+
+def test_bls_verification_of_several_keys_refuses_in_section_5_order() -> None:
+    """Fast aggregate, aggregate, batch and proof-of-possession verification refuse a call with several faults for the
+    first in conformance.md section 5's order (signing.md section 1): every key's and every signature's width, in
+    argument order, then every key's point, then every signature's rules."""
+    rows = {c["name"]: c for c in VECTORS["verification"] if c["scheme"] == "BLS12-381-PoP"}
+    vk, m, sig = (bytes.fromhex(rows["valid"][f]) for f in ("verifyingKey", "message", "signature"))
+    off_curve, not_g1 = (
+        bytes.fromhex(rows["key-off-curve"]["verifyingKey"]),
+        bytes.fromhex(rows["key-not-in-G1"]["verifyingKey"]),
+    )
+    not_g2 = bytes.fromhex(rows["signature-not-in-G2"]["signature"])
+    short_key, short_sig = vk[:47], sig[:95]
+    scheme: Final = "BLS12-381-PoP"
+    key_width = crypto.InvalidEncoding(crypto_subject.VerifyingKey(scheme), crypto_encoding_reason.Width(48, 47))
+    sig_width = crypto.InvalidEncoding(crypto_subject.Signature(scheme), crypto_encoding_reason.Width(96, 95))
+    key_group = crypto.InvalidKey(crypto_key_reason.NotInGroup(scheme))
+    sig_group = crypto.InvalidEncoding(crypto_subject.Signature(scheme), crypto_encoding_reason.NotInGroup())
+    cases = [
+        (
+            "fast: a later short signature, a key off the curve",
+            bls_fast_aggregate_verify([off_curve], m, short_sig),
+            sig_width,
+        ),
+        (
+            "fast: a later short signature, a key not in G1",
+            bls_fast_aggregate_verify([not_g1], m, short_sig),
+            sig_width,
+        ),
+        (
+            "fast: a later short key, an earlier key not in G1",
+            bls_fast_aggregate_verify([vk, not_g1, short_key], m, sig),
+            key_width,
+        ),
+        ("fast: a short key, a short signature", bls_fast_aggregate_verify([vk, short_key], m, short_sig), key_width),
+        ("fast: a key not in G1, a signature not in G2", bls_fast_aggregate_verify([not_g1], m, not_g2), key_group),
+        (
+            "aggregate: a later short signature, a key off the curve",
+            bls_aggregate_verify([(off_curve, m)], short_sig),
+            sig_width,
+        ),
+        (
+            "aggregate: a later short key, an earlier key not in G1",
+            bls_aggregate_verify([(not_g1, m), (short_key, m)], sig),
+            key_width,
+        ),
+        (
+            "aggregate: a short key, a short signature",
+            bls_aggregate_verify([(vk, m), (short_key, m)], short_sig),
+            key_width,
+        ),
+        ("aggregate: a key not in G1, a signature not in G2", bls_aggregate_verify([(not_g1, m)], not_g2), key_group),
+        (
+            "batch: a later short signature, an earlier key off the curve",
+            bls_batch_verify([(off_curve, m, sig), (vk, m, short_sig)]),
+            sig_width,
+        ),
+        (
+            "batch: a later short signature, an earlier key not in G1",
+            bls_batch_verify([(not_g1, m, sig), (vk, m, short_sig)]),
+            sig_width,
+        ),
+        (
+            "batch: a later short key, an earlier short signature",
+            bls_batch_verify([(vk, m, short_sig), (short_key, m, sig)]),
+            sig_width,
+        ),
+        (
+            "batch: an earlier short key, a later short signature",
+            bls_batch_verify([(short_key, m, sig), (vk, m, short_sig)]),
+            key_width,
+        ),
+        (
+            "batch: a later key not in G1, an earlier signature not in G2",
+            bls_batch_verify([(vk, m, not_g2), (not_g1, m, sig)]),
+            key_group,
+        ),
+        (
+            "batch: a short key and a short signature in one triple",
+            bls_batch_verify([(short_key, m, short_sig)]),
+            key_width,
+        ),
+        (
+            "batch: a signature not in G2, every key a point",
+            bls_batch_verify([(vk, m, sig), (vk, m, not_g2)]),
+            sig_group,
+        ),
+        ("pop: a key not in G1, a short proof", bls_pop_verify(not_g1, short_sig), sig_width),
+        ("pop: a key off the curve, a short proof", bls_pop_verify(off_curve, short_sig), sig_width),
+        ("pop: a short key, a short proof", bls_pop_verify(short_key, short_sig), key_width),
+        ("pop: a key not in G1, a proof not in G2", bls_pop_verify(not_g1, not_g2), key_group),
+    ]
+    for what, got, expected in cases:
+        assert got == Err(expected), f"{what}: {got}"
+    assert len(cases) == 20
 
 
 def test_bip39_mnemonics_and_seeds() -> None:

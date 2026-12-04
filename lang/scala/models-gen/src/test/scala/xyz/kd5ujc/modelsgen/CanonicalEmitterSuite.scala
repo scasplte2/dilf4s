@@ -69,7 +69,7 @@ object CanonicalEmitterSuite extends FunSuite {
     val view = Main
       .generate(
         Vector(
-          "crypto-errors" -> "key-error-kind = \"Closed\" / \"Other\"\nkey-error = { \"kind\": \"Closed\" // \"kind\": \"Other\" }\n"
+          "jlvm-errors" -> "jlvm-crypto-cause-kind = \"Closed\" / \"Other\"\njlvm-crypto-cause = { \"kind\": \"Closed\" // \"kind\": \"Other\" }\n"
         ),
         "p"
       )
@@ -138,7 +138,20 @@ object CanonicalEmitterSuite extends FunSuite {
           written.map(identity).fixtureAt("a native family's view, its projection written")
         )
       )
-      .and(expect(view.exists(_.contains("  lazy val codec: Codec[KeyError] = Codec(")), "a native family's view has its codec (G4)"))
+      .and(
+        expect(
+          view.exists(
+            _.contains(
+              " * The wire view of the reference's native `xyz.kd5ujc.jlvm.CryptoCause`, which projects onto it through a\n" +
+              " * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.CryptoCause, JlvmCryptoCause]` (conformance.md section 6).\n"
+            )
+          ),
+          view.map(identity).fixtureAt("the JLVM crypto cause's view, its projection written")
+        )
+      )
+      .and(
+        expect(view.exists(_.contains("  lazy val codec: Codec[JlvmCryptoCause] = Codec(")), "a native family's view has its codec (G4)")
+      )
       .and(
         expect(
           textual.exists(s => !s.contains("sealed trait StoreError") && s.contains("enum StoreErrorKind")),

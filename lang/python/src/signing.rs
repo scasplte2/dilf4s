@@ -18,6 +18,7 @@ use dilf4s_signing::kes::{CardanoKey, CardanoSumKes, KesProduct, KesSum, Product
 use dilf4s_signing::keys::path::{ChildIndex, HARDENED_OFFSET};
 use dilf4s_signing::keys::unicode15::assigned_text;
 use dilf4s_signing::keys::{ExtendedKey, bip32, bip39, icarus, path, slip10};
+use dilf4s_signing::scheme::{BlsPop, Encoding, Scheme as _};
 use dilf4s_signing::sigma::{self, Proposition};
 use dilf4s_signing::vrf::{self, SuiteId};
 use dilf4s_signing::{
@@ -154,13 +155,25 @@ fn bls_key<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<bls::VerifyingKey,
     bls::VerifyingKey::from_bytes(&bytes(obj, place)?).map_err(crypto(obj.py()))
 }
 
-/// The positions of a list of keys (the argument at `place`), each distinct key decoded once.
-fn bls_keys<'py>(
-    keys: &mut Decoded<bls::VerifyingKey>,
-    obj: &Bound<'py, PyAny>,
-    place: At,
-) -> Result<Vec<usize>, Fail<'py>> {
-    items(obj, place)?.iter().enumerate().map(|(i, k)| keys.index(k, |k| bls_key(k, place.element(i)))).collect()
+/// A bytes argument whose type is checked and whose length is measured, nothing of it read or copied.
+struct Measured<'py> {
+    obj: Bound<'py, PyAny>,
+    length: usize,
+}
+
+/// `obj` checked to be bytes (refused as [`bytes`] refuses) and measured.
+fn measured<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Measured<'py>, Fail<'py>> {
+    Ok(Measured { obj: obj.clone(), length: bytes_len(obj, place)? })
+}
+
+/// A BLS verifying key's encoding, and a signature's (or a proof of possession's).
+const BLS_KEY: Encoding = BlsPop::VERIFYING_KEY;
+const BLS_SIGNATURE: Encoding = BlsPop::SIGNATURE;
+
+/// The keys' and signatures' widths, in argument order: the first of another width is refused before any point is
+/// decoded (`signing.md` section 1), so a call refused for a width decodes no point and copies no buffer.
+fn bls_widths(py: Python<'_>, widths: impl IntoIterator<Item = (Encoding, usize)>) -> Result<(), Fail<'_>> {
+    widths.into_iter().try_for_each(|(encoding, length)| encoding.measure(length)).map_err(crypto(py))
 }
 
 fn bls_signature<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<bls::Signature, Fail<'py>> {
@@ -191,10 +204,24 @@ fn bls_fast_aggregate_verify(
 ) -> PyResult<Py<PyAny>> {
     let py = keys.py();
     call(py, || {
+        // every argument's type, then every key's width and the signature's, then each key's point, then the
+        // signature's rules (`signing.md` section 1)
+        let ks = items(keys, at(0))?
+            .iter()
+            .enumerate()
+            .map(|(i, k)| measured(k, at(0).element(i)))
+            .collect::<Result<Vec<_>, _>>()?;
+        bytes_len(message, at(1))?;
+        let s = measured(signature, at(2))?;
+        bls_widths(py, ks.iter().map(|k| (BLS_KEY, k.length)).chain([(BLS_SIGNATURE, s.length)]))?;
         let mut decoded = Decoded::new();
-        let positions = bls_keys(&mut decoded, keys, at(0))?;
+        let positions = ks
+            .iter()
+            .enumerate()
+            .map(|(i, k)| decoded.index(&k.obj, |k| bls_key(k, at(0).element(i))))
+            .collect::<Result<Vec<_>, _>>()?;
+        let s = bls_signature(&s.obj, at(2))?;
         let m = bytes(message, at(1))?;
-        let s = bls_signature(signature, at(2))?;
         // the keys' vector is built only now that the signature decodes
         let ks = decoded.all(&positions);
         Ok(py_bool(py, py.detach(|| bls::fast_aggregate_verify(&ks, &m, &s))))
@@ -206,26 +233,34 @@ fn bls_fast_aggregate_verify(
 fn bls_aggregate_verify(pairs: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = pairs.py();
     call(py, || {
-        // the keys decoded and the messages checked to be bytes, in order; the signature; and only then the messages
-        // read, once each (a shared buffer once in all), as nothing after this can refuse
-        // the keys decoded (each distinct one once) and the messages checked to be bytes, in order; the signature; and
-        // only then the arguments built, the messages read once each (a shared buffer once in all)
-        // a pair refused by its place among the pairs: one that is not a list or tuple of two (`array`), or the type of
-        // its first item not of its type (`bytes`)
+        // every argument's type, in order (a pair refused by its place among the pairs: one that is not a list or tuple
+        // of two, `array`, or an item not bytes); every key's width and the signature's; each key's point (each
+        // distinct one once); the signature's rules; and only then the messages read, once each (a shared buffer once
+        // in all), as nothing after this can refuse (`signing.md` section 1)
         let read = items(pairs, at(0))?;
-        let mut keys = Decoded::new();
-        let mut checked: Vec<(usize, Bound<'_, PyAny>)> = Vec::with_capacity(read.len());
+        let mut checked: Vec<(Measured<'_>, Bound<'_, PyAny>)> = Vec::with_capacity(read.len());
         for (i, p) in read.iter().enumerate() {
             let pair = at(0).element(i);
             let [k, m] = tuple_of::<2>(p, HostType::Array, pair)?;
-            let key = keys.index(&k, |k| bls_key(k, pair))?;
+            let key = measured(&k, pair)?;
             bytes_len(&m, pair)?;
             checked.push((key, m));
         }
-        let s = bls_signature(signature, at(1))?;
+        let s = measured(signature, at(1))?;
+        bls_widths(py, checked.iter().map(|(k, _)| (BLS_KEY, k.length)).chain([(BLS_SIGNATURE, s.length)]))?;
+        let mut keys = Decoded::new();
+        let positions = checked
+            .iter()
+            .enumerate()
+            .map(|(i, (k, _))| keys.index(&k.obj, |k| bls_key(k, at(0).element(i))))
+            .collect::<Result<Vec<_>, _>>()?;
+        let s = bls_signature(&s.obj, at(1))?;
         let mut reads = Reads::default();
-        let held =
-            checked.iter().map(|(k, m)| Ok((*k, reads.read(m, at(0))?))).collect::<Result<Vec<_>, Fail<'_>>>()?;
+        let held = checked
+            .iter()
+            .zip(&positions)
+            .map(|((_, m), &k)| Ok((k, reads.read(m, at(0))?)))
+            .collect::<Result<Vec<_>, Fail<'_>>>()?;
         let borrowed: Vec<(bls::VerifyingKey, &[u8])> =
             held.iter().filter_map(|(k, m)| keys.values.get(*k).map(|k| (*k, reads.get(m)))).collect();
         Ok(py_bool(py, py.detach(|| bls::aggregate_verify(&borrowed, &s))))
@@ -237,23 +272,36 @@ fn bls_aggregate_verify(pairs: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) 
 fn bls_batch_verify(triples: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = triples.py();
     call(py, || {
-        // a triple refused as `bls_aggregate_verify` refuses a pair
+        // a triple's type refused as `bls_aggregate_verify` refuses a pair's; then every key's and signature's width,
+        // triple by triple; then every key's point; then every signature's rules (`signing.md` section 1)
         let read = items(triples, at(0))?;
-        let (mut keys, mut sigs) = (Decoded::new(), Decoded::new());
-        let mut checked: Vec<(usize, Bound<'_, PyAny>, usize)> = Vec::with_capacity(read.len());
+        let mut checked: Vec<(Measured<'_>, Bound<'_, PyAny>, Measured<'_>)> = Vec::with_capacity(read.len());
         for (i, t) in read.iter().enumerate() {
             let triple = at(0).element(i);
             let [k, m, s] = tuple_of::<3>(t, HostType::Array, triple)?;
-            let key = keys.index(&k, |k| bls_key(k, triple))?;
+            let key = measured(&k, triple)?;
             bytes_len(&m, triple)?;
-            checked.push((key, m, sigs.index(&s, |s| bls_signature(s, triple))?));
+            checked.push((key, m, measured(&s, triple)?));
         }
+        bls_widths(py, checked.iter().flat_map(|(k, _, s)| [(BLS_KEY, k.length), (BLS_SIGNATURE, s.length)]))?;
+        let (mut keys, mut sigs) = (Decoded::new(), Decoded::new());
+        let key_positions = checked
+            .iter()
+            .enumerate()
+            .map(|(i, (k, _, _))| keys.index(&k.obj, |k| bls_key(k, at(0).element(i))))
+            .collect::<Result<Vec<_>, _>>()?;
+        let sig_positions = checked
+            .iter()
+            .enumerate()
+            .map(|(i, (_, _, s))| sigs.index(&s.obj, |s| bls_signature(s, at(0).element(i))))
+            .collect::<Result<Vec<_>, _>>()?;
         // every check made, the messages are read once each (a shared buffer once in all), each distinct key and
         // signature having been decoded once
         let mut reads = Reads::default();
         let held = checked
             .iter()
-            .map(|(k, m, s)| Ok((*k, reads.read(m, at(0))?, *s)))
+            .zip(key_positions.iter().zip(&sig_positions))
+            .map(|((_, m, _), (&k, &s))| Ok((k, reads.read(m, at(0))?, s)))
             .collect::<Result<Vec<_>, Fail<'_>>>()?;
         let borrowed: Vec<(bls::VerifyingKey, &[u8], bls::Signature)> = held
             .iter()
@@ -268,8 +316,11 @@ fn bls_batch_verify(triples: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn bls_pop_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let k = bls_key(key, at(0))?;
-        let p = bls_signature(proof, at(1))?;
+        // both types, then both widths, then the key's point, then the proof's rules (`signing.md` section 1)
+        let (k, p) = (measured(key, at(0))?, measured(proof, at(1))?);
+        bls_widths(py, [(BLS_KEY, k.length), (BLS_SIGNATURE, p.length)])?;
+        let k = bls_key(&k.obj, at(0))?;
+        let p = bls_signature(&p.obj, at(1))?;
         Ok(py_bool(py, py.detach(|| bls::pop_verify(&k, &p))))
     })
 }

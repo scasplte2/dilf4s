@@ -43,6 +43,13 @@ So a key that is no point beside a signature of the wrong length is refused for 
 is no point beside a signature breaking its scheme's rules for the key. A decoded key and signature then verify or not.
 The `verification` vectors pin this order for every scheme with rows that hold two faults.
 
+BLS verification of several keys or signatures over raw encodings (the bindings' fast aggregate, aggregate and batch
+verification, and proof-of-possession verification, whose proof is a signature encoding) follows the same order across
+all of its arguments: every key's and every signature's width, in argument order (a batch's triples in turn, each
+key before its signature), then every key's point, then every signature's rules. So a short signature after a key
+that is no point in G1 is refused for its width, and in a batch an earlier triple's short signature is refused before
+a later triple's short key. The Java and Python bindings' tests pin these two-fault cases.
+
 ### 1.1 Ed25519
 
 Signing follows RFC 8032 §5.1.6 (pure Ed25519, no context). The secret key is the 32-byte seed.

@@ -119,7 +119,8 @@ public final class Bls {
    */
   public static Result<Boolean, CryptoError> aggregateVerify(Backends backends, List<Map.Entry<byte[], byte[]>> pairs, byte[] signature) {
     return Args.of(BACKENDS, backends).and(PAIRS, pairs).and(SIGNATURE, signature).entries(PAIRS, pairs)
-      .then(CryptoError.TypeMismatch::new, () -> Signatures.blsAggregateVerify(backends.bls, pairs.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList(), signature));
+      // the entries fixed, their arrays not copied: every width is measured first, and the adapter copies each array it reads
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.blsAggregateVerify(backends.bls, pairs.stream().map(e -> Map.entry(e.getKey(), e.getValue())).toList(), signature));
   }
 
   /**

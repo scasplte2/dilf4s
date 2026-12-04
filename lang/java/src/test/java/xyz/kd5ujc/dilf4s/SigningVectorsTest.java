@@ -93,6 +93,60 @@ public class SigningVectorsTest {
     }));
   }
 
+  /** A BLS call, what it gives, and the whole error the row of its first fault records. */
+  private record BlsCase(String what, Result<Boolean, CryptoError> got, Value expected) {}
+
+  /**
+   * BLS verification of several keys, and of a proof of possession, refuses a call with several faults for the first
+   * in conformance.md section 5's order (signing.md section 1): every key's width and the signature's, then each key's
+   * point, then the signature's rules. Each refusal is the whole error a {@code verification} row records for the
+   * fault.
+   */
+  @Test
+  void blsSeveralKeysRefuseInSectionFiveOrder() {
+    final Map<String, Value.Map> bls = rows(signing, "verification").stream()
+      .filter(r -> scheme(r) == Labels.Scheme.BLS_POP)
+      .collect(Collectors.toMap(r -> str(r, "name"), r -> r));
+    final byte[] vk = hexAt(bls.get("valid"), "verifyingKey");
+    final byte[] m = hexAt(bls.get("valid"), "message");
+    final byte[] sig = hexAt(bls.get("valid"), "signature");
+    final byte[] offCurve = hexAt(bls.get("key-off-curve"), "verifyingKey");
+    final byte[] notG1 = hexAt(bls.get("key-not-in-G1"), "verifyingKey");
+    final byte[] notG2 = hexAt(bls.get("signature-not-in-G2"), "signature");
+    final byte[] shortKey = Arrays.copyOf(vk, 47);
+    final byte[] shortSig = Arrays.copyOf(sig, 95);
+    final Function<String, Value> error = name -> get(map(get(bls.get(name), "result")), "error");
+    final Value sigWidth = error.apply("short-signature");
+    final Value keyWidth = error.apply("short-key-short-signature");
+    final Value keyGroup = error.apply("key-not-in-G1");
+    final Backends b = V.backends();
+    final List<BlsCase> cases = List.of(
+      new BlsCase("fast: a later short signature, a key off the curve", Bls.fastAggregateVerify(b, List.of(offCurve), m, shortSig), sigWidth),
+      new BlsCase("fast: a later short signature, a key not in G1", Bls.fastAggregateVerify(b, List.of(notG1), m, shortSig), sigWidth),
+      new BlsCase("fast: a later short key, an earlier key not in G1", Bls.fastAggregateVerify(b, List.of(vk, notG1, shortKey), m, sig), keyWidth),
+      new BlsCase("fast: a short key, a short signature", Bls.fastAggregateVerify(b, List.of(vk, shortKey), m, shortSig), keyWidth),
+      new BlsCase("fast: a key not in G1, a signature not in G2", Bls.fastAggregateVerify(b, List.of(notG1), m, notG2), keyGroup),
+      new BlsCase("aggregate: a later short signature, a key off the curve", Bls.aggregateVerify(b, List.of(Map.entry(offCurve, m)), shortSig), sigWidth),
+      new BlsCase(
+        "aggregate: a later short key, an earlier key not in G1",
+        Bls.aggregateVerify(b, List.of(Map.entry(notG1, m), Map.entry(shortKey, m)), sig),
+        keyWidth
+      ),
+      new BlsCase(
+        "aggregate: a short key, a short signature",
+        Bls.aggregateVerify(b, List.of(Map.entry(vk, m), Map.entry(shortKey, m)), shortSig),
+        keyWidth
+      ),
+      new BlsCase("aggregate: a key not in G1, a signature not in G2", Bls.aggregateVerify(b, List.of(Map.entry(notG1, m)), notG2), keyGroup),
+      new BlsCase("pop: a key not in G1, a short proof", Bls.popVerify(b, notG1, shortSig), sigWidth),
+      new BlsCase("pop: a key off the curve, a short proof", Bls.popVerify(b, offCurve, shortSig), sigWidth),
+      new BlsCase("pop: a short key, a short proof", Bls.popVerify(b, shortKey, shortSig), keyWidth),
+      new BlsCase("pop: a key not in G1, a proof not in G2", Bls.popVerify(b, notG1, notG2), keyGroup)
+    );
+    assertEquals(13, cases.size());
+    assertAll(cases.stream().map(c -> () -> assertEquals(c.expected(), WireViews.of(err(c.got(), c.what())), c.what())));
+  }
+
   /**
    * The P-256 verifying keys of {@code keyDecoding} through {@code P256.checkVerifyingKey}: each is accepted or refused
    * with the row's whole error. A key at {@code x = 0} is accepted under both tags.
