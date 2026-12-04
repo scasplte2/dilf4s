@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { models, Preview, Value, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { models, Value, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, trie } from "../src/index.js";
 import { TRIE } from "../src/trie-internal.js";
@@ -321,47 +321,21 @@ describe("JLVM trie operations", () => {
   });
 });
 
-/** Every malformed row's exact refusal, by its name: the mode-free rules at decoding, the mode's at verification. */
-const MALFORMED: Readonly<Record<string, trie.TrieError>> = {
-  "branch-one-child-no-value": encoding({ kind: "BranchChildren" }),
-  "branch-one-child-no-value-fixed": encoding({ kind: "BranchChildren" }),
-  // a children code of 0 is none of `trie-children`'s, at the first record's `c`
-  "branch-no-children": encoding({
-    kind: "Value",
-    cause: {
-      kind: "Decode",
-      reason: { kind: "UnknownEnumInteger", enumName: Preview.of("TrieChildren"), actualBits: 0 },
-      path: [
-        { kind: "Index", index: 0 },
-        { kind: "Key", key: Preview.of("c") },
-      ],
-      depth: 2,
-    },
-  }),
-  "non-zero-padding": encoding({ kind: "SegmentPadding" }),
-  "segment-length-mismatch": encoding({ kind: "SegmentLength", bits: 9n, bytes: 1 }),
-  "short-digest": recordWidth(0, "stubHash", 31),
-  "trailing-record": encoding({ kind: "TrailingRecords" }),
-  "unfinished-branch": encoding({ kind: "UnfinishedBranches" }),
-  "fixed-leaf-too-short": invalidProof({ kind: "LeafEnd", bit: 8n, mode: fixedMode(2) }),
-  "fixed-leaf-too-long": invalidProof({ kind: "LeafEnd", bit: 16n, mode: fixedMode(1) }),
-  "fixed-branch-value": invalidProof({ kind: "BranchValue", bit: 0n, mode: fixedMode(1) }),
-  "fixed-branch-too-deep": invalidProof({ kind: "BranchDepth", bit: 8n, mode: fixedMode(1) }),
-  "variable-leaf-unaligned": invalidProof({ kind: "LeafEnd", bit: 4n, mode: variableMode(1) }),
-  "variable-leaf-too-long": invalidProof({ kind: "LeafEnd", bit: 16n, mode: variableMode(1) }),
-  "variable-branch-value-unaligned": invalidProof({ kind: "BranchValue", bit: 4n, mode: variableMode(1) }),
-};
-
 describe("trie_v1.json malformed proofs", () => {
-  it("decoding refuses the mode-free rules (Encoding); verification the mode's (InvalidProof), each exactly", () => {
-    expect(vectors.malformed.map((c) => c.name).sort(), "the rows pinned").toEqual(Object.keys(MALFORMED).sort());
-    for (const c of vectors.malformed) {
-      const p = trie.TrieProof.decode(T, valueOf(c.cbor));
-      const e = expectErr(p.ok ? trie.verify(T, modeOf(c.mode), bytes(c.root), p.value) : p, c.name);
-      expect(e.kind, c.name).toBe(c.error);
-      expect(e, c.name).toEqual(MALFORMED[c.name]);
-    }
+  it("has 15 rows", () => {
+    expect(vectors.malformed.length, "the rows").toBe(15);
   });
+
+  // each row's error is the reference's refusal, whole (proofs-errors.cddl): decoding refuses the mode-free rules
+  // (Encoding), verification the mode's (InvalidProof)
+  for (const c of vectors.malformed) {
+    it(`${c.name}: refused exactly as the row`, () => {
+      const p = trie.TrieProof.decode(T, valueOf(c.cbor));
+      expect(p.ok, `${c.name}: decodes exactly when the mode refuses it`).toBe(c.error.kind !== "Encoding");
+      const e = expectErr(p.ok ? trie.verify(T, modeOf(c.mode), bytes(c.root), p.value) : p, c.name);
+      expect(e, c.name).toEqual(c.error);
+    });
+  }
 });
 
 describe("refusals name a number by its size", () => {

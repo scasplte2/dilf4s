@@ -102,11 +102,7 @@ function beToBig(b: Uint8Array): bigint {
   return n;
 }
 
-function integer(op: CryptoOp, role: Role, v: Value): Out<bigint> {
-  return v.kind === "int" ? good(v.value) : bad(expectedKind(op, "integer", v, role));
-}
-
-/** {@link integer}, kept as the value, whose bit length is cached. */
+/** An integer argument, kept as the value, whose bit length is cached. */
 function intValue(op: CryptoOp, role: Role, v: Value): Out<IntValue> {
   return v.kind === "int" ? good(v) : bad(expectedKind(op, "integer", v, role));
 }
@@ -267,14 +263,10 @@ function be32(n: bigint): Uint8Array {
   return out;
 }
 
-/** A signed 64-bit integer's bounds: a `Depth` refusal holds the depth asked for, saturated to them (proofs-errors.cddl). */
-const I64_MIN = -(1n << 63n);
-const I64_MAX = (1n << 63n) - 1n;
-
 /**
  * `pmt_verify [root, leaf, index, [siblings, root-first], depth]`, `depth` the tree's, which the program trusts, never
- * the proof's (zk.md section 4). The arguments' kinds in order, then the depth's range (`PoseidonMerkle`'s `Depth`, a
- * depth outside 64 bits saturated), then the number of siblings against it (`DepthMismatch`), then the index against it
+ * the proof's (zk.md section 4). The arguments' kinds in order, then the depth's range (`PoseidonMerkle`'s `Depth`,
+ * naming the depth by its sign and bit length), then the number of siblings against it (`DepthMismatch`), then the index against it
  * (`Position`), all before any sibling is decoded (conformance.md's decoding order).
  */
 const pmtVerify: CryptoHandler = (args) => {
@@ -291,13 +283,14 @@ const pmtVerify: CryptoHandler = (args) => {
   if (!index.ok) return index;
   const given = array(op, "siblings", siblingsV);
   if (!given.ok) return given;
-  const asked = integer(op, "depth", depthV);
+  const asked = intValue(op, "depth", depthV);
   if (!asked.ok) return asked;
-  if (asked.value < 1n || asked.value > BigInt(MAX_DEPTH)) {
-    const depth = Number(asked.value < I64_MIN ? I64_MIN : asked.value > I64_MAX ? I64_MAX : asked.value);
-    return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "Depth", depth } }, "depth"));
+  // decided and named by the integer's cached bit length, never measured again: the depth is charged as one element
+  if (asked.value.value < 1n || asked.value.value > BigInt(MAX_DEPTH)) {
+    const error = { kind: "Depth", negative: asked.value.value < 0n, depthBits: asked.value.bitLength } as const;
+    return bad(refusal(op, { kind: "PoseidonMerkle", error }, "depth"));
   }
-  const depth = Number(asked.value);
+  const depth = Number(asked.value.value);
   if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: given.value.length } }, "siblings"));
   // the index is charged as one element, whatever its size: decided and refused by its cached bit length, never its
   // digits (a non-negative integer is below 2^depth exactly when its bit length is at most depth)

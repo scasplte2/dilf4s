@@ -2495,7 +2495,7 @@ object StateKeyError {
    * A segment that does not match `[a-z0-9][a-z0-9._-]*`.
    *
    * @param key The key.
-   * @param segment The segment's position, from 0 (normative).
+   * @param segment The segment's position, from 0.
    */
   final case class InvalidSegment(key: xyz.kd5ujc.core.canonical.Preview, segment: Long) extends StateKeyError {
     def kind: StateKeyErrorKind = StateKeyErrorKind.InvalidSegment
@@ -2505,7 +2505,7 @@ object StateKeyError {
    * A segment longer than the limit.
    *
    * @param key The key.
-   * @param segment The segment's position, from 0 (normative).
+   * @param segment The segment's position, from 0.
    * @param limit The most characters a segment holds (StateKeyMaxSegmentLength).
    */
   final case class SegmentTooLong(key: xyz.kd5ujc.core.canonical.Preview, segment: Long, limit: Long) extends StateKeyError {

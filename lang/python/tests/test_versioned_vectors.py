@@ -2,7 +2,9 @@
 
 import tracemalloc
 from collections.abc import Iterator, Sequence
-from typing import Final, get_args
+from dataclasses import dataclass
+from enum import Enum
+from typing import Final, assert_never, final, get_args
 
 import pytest
 
@@ -43,7 +45,21 @@ from dilf4s.proofs import (
     trie_prefix_verify,
     trie_verify,
 )
-from tests.support import Json, argument, built, err, kind_of, load, mismatch, ok, untyped
+from tests.support import (
+    Json,
+    Mismatch,
+    argument,
+    built,
+    differs,
+    err,
+    failures,
+    kind_of,
+    load,
+    mismatch,
+    ok,
+    untyped,
+    wire,
+)
 
 VECTORS: Final = load("versioned_trie_v1.json")
 VT: Final = ok(VersionedTrie.of(ok(VersionKey.unsigned_long(VECTORS["width"]), "key"), "SHA-256"), "profile")
@@ -63,13 +79,21 @@ FINAL: Final = head_of(VECTORS["head"])
 ANY: Final = 2**53 - 1
 
 
-def key_outcome(r: Ok[str] | Err[object]) -> Json:
-    if isinstance(r, Ok):
-        return "accepted"
-    e = r.error
-    if isinstance(e, state_key_errors.InvalidSegment | state_key_errors.SegmentTooLong):
-        return {"kind": e.kind, "segment": e.segment}
-    return {"kind": kind_of(e)}
+@final
+@dataclass(frozen=True, slots=True)
+class Accepted:
+    """The outcome of a call the SDK accepts: a row's "accepted", read at the boundary."""
+
+
+def key_outcome(r: Ok[str] | Err[object]) -> object:
+    """A state-key call's outcome, as a row's compares: Accepted, or the binding's whole refusal."""
+    return Accepted() if isinstance(r, Ok) else r.error
+
+
+def key_row(outcome: Json) -> object:
+    """A state-key row's outcome (`vt-state-key-outcome`): Accepted, or its whole StateKeyError, read into the
+    family's dataclasses."""
+    return Accepted() if outcome == "accepted" else wire(state_key_errors.StateKeyError, outcome["error"])
 
 
 def test_the_empty_state_root_and_the_head() -> None:
@@ -251,16 +275,37 @@ def test_restore_takes_a_list_a_tuple_or_an_iterator_and_raises_what_the_iterato
     assert raised.value is closed
 
 
+def refused_rows(rows: list[Json]) -> int:
+    """The number of a section's rows whose outcome is a refusal."""
+    return sum(c["outcome"] != "accepted" for c in rows)
+
+
 def test_state_keys_namespaces_and_their_bytes() -> None:
-    for c in VECTORS["stateKeys"]:
-        assert key_outcome(state_key_parse(c["key"])) == c["outcome"], repr(c["key"])[:40]
-    for c in VECTORS["stateKeyBytes"]:
-        assert key_outcome(state_key_from_bytes(bytes.fromhex(c["bytes"]))) == c["outcome"], c["bytes"][:40]
-    for c in VECTORS["namespaces"]:
-        assert key_outcome(state_namespace_parse(c["namespace"])) == c["outcome"], c["namespace"][:40]
-    outcomes = [c["outcome"] for c in VECTORS["stateKeys"] + VECTORS["stateKeyBytes"] + VECTORS["namespaces"]]
-    pinned = {o["kind"] for o in outcomes if o != "accepted"}
-    assert set(get_args(state_key_errors.StateKeyErrorKind)) <= pinned, "every state key error kind has a row"
+    """Every `stateKeys`, `stateKeyBytes` and `namespaces` row: the binding's outcome is the row's whole, a refusal
+    exactly the reference's."""
+    keys, key_bytes, namespaces = VECTORS["stateKeys"], VECTORS["stateKeyBytes"], VECTORS["namespaces"]
+    assert (len(keys), refused_rows(keys)) == (33, 25), "state keys, refused"
+    assert (len(key_bytes), refused_rows(key_bytes)) == (8, 6), "state key bytes, refused"
+    assert (len(namespaces), refused_rows(namespaces)) == (8, 5), "namespaces, refused"
+
+    def parsed(c: Json) -> Mismatch | None:
+        got = key_outcome(state_key_parse(c["key"]))
+        return differs(repr(c["key"])[:40], "state key", key_row(c["outcome"]), got)
+
+    def from_bytes(c: Json) -> Mismatch | None:
+        got = key_outcome(state_key_from_bytes(bytes.fromhex(c["bytes"])))
+        return differs(c["bytes"][:40], "state key bytes", key_row(c["outcome"]), got)
+
+    def namespace(c: Json) -> Mismatch | None:
+        got = key_outcome(state_namespace_parse(c["namespace"]))
+        return differs(repr(c["namespace"])[:40], "namespace", key_row(c["outcome"]), got)
+
+    assert failures(keys, parsed) == 33
+    assert failures(key_bytes, from_bytes) == 8
+    assert failures(namespaces, namespace) == 8
+    rows = [key_row(c["outcome"]) for c in keys + key_bytes + namespaces]
+    pinned = {kind_of(e) for e in rows if not isinstance(e, Accepted)}
+    assert pinned == set(get_args(state_key_errors.StateKeyErrorKind)), "every state key error kind has a row"
 
 
 def test_a_surrogate_counts_three_utf8_bytes_as_in_typescript() -> None:
@@ -269,18 +314,26 @@ def test_a_surrogate_counts_three_utf8_bytes_as_in_typescript() -> None:
 
 
 def test_version_keys() -> None:
-    """Each row's key, or, for a version past 2**63 - 1, exactly its refusal, by the row's version: by its bit length."""
-    past = vt_errors.InvalidVersion(reason=version_refusal.ValueRange(negative=False, bits=64, maximum=2**63 - 1))
-    refused = {2**63: past, 2**63 + 1: past, 2**64 - 1: past}
-    rows = {c["version"] for c in VECTORS["versionKeys"] if c["outcome"] != "accepted"}
-    assert rows == set(refused), "every refused row has its refusal, and no other"
-    for c in VECTORS["versionKeys"]:
-        got = VT.vkey(c["version"])
-        if c["outcome"] == "accepted":
-            assert got == Ok(bytes.fromhex(c["key"])), c["version"]
-        else:
-            assert got == Err(refused[c["version"]]), c["version"]
-            assert kind_of(got.error) == c["outcome"]["kind"], f"{c['version']}: the row's kind"
+    """Each row's key is `int_to_bytes [version, 8]`, and decoding it (as a head's version) gives the row's whole
+    outcome: the version, or the reference's refusal (EncodedRange, by the key's bit length). Encoding a version past
+    2**63 - 1 is no row's (the reference holds no such version): the binding's own refusal of it is exact here,
+    ValueRange by the version's sign and bit length, keyed by the row's version."""
+    rows = VECTORS["versionKeys"]
+    past = Err(vt_errors.InvalidVersion(reason=version_refusal.ValueRange(negative=False, bits=64, maximum=2**63 - 1)))
+    on_encode = {2**63: past, 2**63 + 1: past, 2**64 - 1: past}
+    assert len(rows) == 9, "version keys"
+    assert [c["version"] for c in rows if c["outcome"] != "accepted"] == list(on_encode), "the refused rows, no other"
+
+    def check(c: Json) -> Mismatch | None:
+        version, key = c["version"], bytes.fromhex(c["key"])
+        assert key == version.to_bytes(8, "big"), f"version {version}: int_to_bytes [v, 8]"
+        head = VT.decode_head(ok(Value.of({"v": key, "s": bytes(32), "h": bytes(32)}), "head"))
+        decoded = Ok(head.value.version) if isinstance(head, Ok) else head
+        row = Ok(version) if c["outcome"] == "accepted" else Err(wire(vt_errors.VersionedTrieError, c["outcome"]))
+        decode_mismatch = differs(str(version), "decode", row, decoded)
+        return decode_mismatch or differs(str(version), "encode", on_encode.get(version, Ok(key)), VT.vkey(version))
+
+    assert failures(rows, check) == 9
 
 
 def test_an_int_version_no_u64_holds_is_the_keys_refusal_in_its_turn() -> None:
@@ -364,22 +417,34 @@ def test_requested_versions_are_checked_before_the_proof_is_bound() -> None:
     assert vt.verify_versions(other, not_a_proof, good, None, [(short, other)]) == refused, "a claim, before decoding"
 
 
+class VersionCheck(Enum):
+    """A check of `versioned_trie_v1.json`'s `versionErrors`, read from its label once: an unknown label fails."""
+
+    REPLICA = "replica"
+    HISTORICAL = "historical"
+
+
 def version_error(c: Json) -> Json:
     """A row's refusal, under the bytes key of its width: "at" is the version itself, given to the verifier as it is
     (at width 8 the default key's decoding of it is the same version's key), so a version of another width reaches
     the verifier, which refuses it before it binds the proof."""
     vt = ok(VersionedTrie.of(ok(VersionKey.bytes(c["width"]), "key")), "profile")
-    if c["check"] == "replica":
-        replica = ok(Replica.empty(vt), "empty")
-        for d in c["deltas"]:
-            match replica.apply_delta(value_of(d)):
-                case Ok(next_replica):
-                    replica = next_replica
-                case Err(e):
-                    return e
-        return None
-    state = vt.verify_historical_key(bytes.fromhex(c["root"]), value_of(c["proof"]), bytes.fromhex(c["at"]))
-    return state.error if isinstance(state, Err) else None
+    check = VersionCheck(c["check"])
+    match check:
+        case VersionCheck.REPLICA:
+            replica = ok(Replica.empty(vt), "empty")
+            for d in c["deltas"]:
+                match replica.apply_delta(value_of(d)):
+                    case Ok(next_replica):
+                        replica = next_replica
+                    case Err(e):
+                        return e
+            return None
+        case VersionCheck.HISTORICAL:
+            state = vt.verify_historical_key(bytes.fromhex(c["root"]), value_of(c["proof"]), bytes.fromhex(c["at"]))
+            return state.error if isinstance(state, Err) else None
+        case _:
+            assert_never(check)
 
 
 def version_key(first: int, width: int) -> str:
@@ -488,214 +553,207 @@ ANY_INCLUSION: Final = ok(InclusionProof.of(TAGGED, 0, 1, []), "a proof that dec
 ANY_CONSISTENCY: Final = ok(ConsistencyProof.of(TAGGED, 0, 0, []), "a proof that decodes")
 
 
-def mode_of(m: Json | None) -> KeyMode:
-    m = m or {"fixed": 0}
+def mode_of(m: Json) -> KeyMode:
     return ok(KeyMode.fixed(m["fixed"]) if "fixed" in m else KeyMode.variable(m["variable"]), "mode")
 
 
-def outcome_of(e: object) -> Json:
-    """A refusal as the vectors record it: its family and kind, and its normative fields."""
-    match e:
-        case vt_errors.TooLarge(limit=limit):
-            return {"versionedTrie": "TooLarge", "limit": limit}
-        case vt_errors.TooDeep(depth=depth, limit=limit):
-            return {"versionedTrie": "TooDeep", "limit": limit, "depth": depth}
-        case vt_errors.Trie(error=t):
-            return {"versionedTrie": "Trie", "cause": {"trie": t.kind}}
-        case vt_errors.Key(error=k):
-            segment = getattr(k, "segment", None)
-            return {
-                "versionedTrie": "Key",
-                "cause": {"stateKey": k.kind} | ({} if segment is None else {"segment": segment}),
-            }
-        case vt_errors.RootMismatch(component=c):
-            return {"versionedTrie": "RootMismatch", "component": c}
-        case (
-            vt_errors.Empty()
-            | vt_errors.InvalidVersion()
-            | vt_errors.VersionNotIncreasing()
-            | vt_errors.VersionConflict()
-        ):
-            return {"versionedTrie": kind_of(e)}
-        case vt_errors.CommitRewrite() | vt_errors.NotRetained() | vt_errors.UnknownVersion() | vt_errors.NotCovered():
-            return {"versionedTrie": kind_of(e)}
-        case vt_errors.Malformed() | vt_errors.Store():
-            return {"versionedTrie": kind_of(e)}
-        case merkle_errors.TooLarge(limit=limit):
-            return {"merkle": "TooLarge", "limit": limit}
-        case merkle_errors.IndexOutOfRange() | merkle_errors.InvalidSizes() | merkle_errors.InvalidProof():
-            return {"merkle": kind_of(e)}
-        case merkle_errors.RootMismatch() | merkle_errors.Encoding():
-            return {"merkle": kind_of(e)}
-        case trie_errors.TooLarge(limit=limit):
-            return {"trie": "TooLarge", "limit": limit}
-        case (
-            trie_errors.InvalidKey()
-            | trie_errors.MissingNode()
-            | trie_errors.InvalidNode()
-            | trie_errors.InvalidProof()
-        ):
-            return {"trie": kind_of(e)}
-        case trie_errors.RootMismatch() | trie_errors.Encoding() | trie_errors.NotCovered():
-            return {"trie": kind_of(e)}
-        case pmt_errors.Position(depth=depth):
-            return {"poseidonMerkle": "Position", "depth": depth}
-        case pmt_errors.Depth() | pmt_errors.OccupiedPosition() | pmt_errors.Encoding() | pmt_errors.DepthMismatch():
-            return {"poseidonMerkle": kind_of(e)}
-    return {"unexpected": repr(e)}
+class Check(Enum):
+    """A check of `refusals_v1.json` (`refusal-check` of refusal-vectors.cddl), read from its label once: an unknown
+    label fails the read."""
+
+    VT_VALUE = "vt-value"
+    VT_CHUNK = "vt-chunk"
+    VT_DELTA = "vt-delta"
+    VT_PROOF = "vt-proof"
+    VT_STATE = "vt-state"
+    VT_HISTORICAL = "vt-historical"
+    VT_REPLICA = "vt-replica"
+    VT_COMMIT = "vt-commit"
+    MERKLE_INCLUSION = "merkle-inclusion"
+    MERKLE_CONSISTENCY = "merkle-consistency"
+    TRIE_LOOKUP = "trie-lookup"
+    POSEIDON_PROOF = "poseidon-proof"
+    MERKLE_VERIFY = "merkle-verify"
+    TRIE_VERIFY = "trie-verify"
+    TRIE_PREFIX_VERIFY = "trie-prefix-verify"
 
 
-def refused(r: Ok[object] | Err[object]) -> Json:
-    return "accepted" if isinstance(r, Ok) else outcome_of(r.error)
+FAMILIES: Final[dict[str, object]] = {
+    "versionedTrie": vt_errors.VersionedTrieError,
+    "merkle": merkle_errors.MerkleError,
+    "trie": trie_errors.TrieError,
+    "poseidonMerkle": pmt_errors.PoseidonMerkleError,
+}
+"""Each family of `refusal-outcome`, by the one key a refusal row names it by: its errors' dataclasses."""
 
 
-def commit(c: Json) -> Json:
+def recorded(outcome: Json) -> object:
+    """A row's outcome (refusal-vectors.cddl `refusal-outcome`): Accepted, or the whole error its family's key holds,
+    read into that family's dataclasses."""
+    if outcome == "accepted":
+        return Accepted()
+    [(family, error)] = outcome.items()
+    return wire(FAMILIES[family], error)
+
+
+def refused(r: Ok[object] | Err[object]) -> object:
+    """A call's outcome, as a row's compares: Accepted, or the binding's whole refusal."""
+    return Accepted() if isinstance(r, Ok) else r.error
+
+
+def commit(c: Json) -> object:
     """`vt-commit`: each value's depth and weight alone, then the delta's weight, then each value's measured length."""
-    upserts = [(u["stateKey"], built(u["value"])) for u in c.get("batch", [])]
+    upserts = [(u["stateKey"], built(u["value"])) for u in c["batch"]]
     for k, v in upserts:
         if v.depth > VERSIONED_MAX_VALUE_DEPTH or v.weight > VERSIONED_MAX_VALUE_BYTES:
             r = VT.check_value(k, v)
             if isinstance(r, Err):
-                return outcome_of(r.error)
+                return r.error
     head: dict[str, Data] = {"v": bytes.fromhex("0000000000000001"), "s": bytes(32), "h": bytes(32)}
     writes: list[Data] = [{"k": k, "v": v} for k, v in upserts]
     delta = ok(Value.of({"head": head, "upserts": writes, "removes": []}), "delta")
     if delta.weight > MAX_PROOF_WEIGHT:
-        return {"versionedTrie": "TooLarge", "limit": MAX_PROOF_WEIGHT}
+        return vt_errors.TooLarge(subject=vt_limit_subject.Delta(), limit=MAX_PROOF_WEIGHT)
     for k, v in upserts:
         r = VT.check_value(k, v)
         if isinstance(r, Err):
-            return outcome_of(r.error)
-    return "accepted"
+            return r.error
+    return Accepted()
 
 
-def run(c: Json) -> Json:
-    """A case's outcome, by its check (conformance.md section 6)."""
-    match c["check"]:
-        case "vt-value":
+def run(c: Json) -> object:
+    """A case's outcome, by its check (conformance.md section 6): Accepted, or the binding's whole refusal."""
+    check = Check(c["check"])
+    match check:
+        case Check.VT_VALUE:
             return refused(VT.check_value(c["stateKey"], built(c["input"])))
-        case "vt-chunk":
+        case Check.VT_CHUNK:
             return refused(VT.decode_chunk(bytes.fromhex(c["chunk"]) if "chunk" in c else bytes(c["zeros"])))
-        case "vt-delta":
+        case Check.VT_DELTA:
             return refused(VT.decode_delta(built(c["input"])))
-        case "vt-proof":
+        case Check.VT_PROOF:
             return refused(VT.decode_proof(built(c["input"])))
-        case "vt-state" | "vt-historical":
+        case Check.VT_STATE | Check.VT_HISTORICAL:
             # the binding parses the caller's root first, then decodes the proof
             proof, root = built(c["input"]), bytes.fromhex(c["root"])
             state = (
                 VT.verify_state(root, proof)
-                if c["check"] == "vt-state"
+                if check is Check.VT_STATE
                 else VT.verify_historical_key(root, proof, c["at"])
             )
             return refused(state.value.lookup(c["stateKey"]) if isinstance(state, Ok) else state)
-        case "vt-replica":
+        case Check.VT_REPLICA:
             replica = ok(Replica.empty(VT), "empty")
-            for d in c.get("inputs", []):
+            for d in c["inputs"]:
                 match replica.apply_delta(built(d)):
                     case Err(e):
-                        return outcome_of(e)
+                        return e
                     case Ok(next_replica):
                         replica = next_replica
-            return "accepted"
+            return Accepted()
         # cheap checks first: the caller's digests are parsed before the proof is decoded
-        case "merkle-inclusion":
+        case Check.MERKLE_INCLUSION:
             probe = merkle_check_inclusion(
                 TAGGED, bytes.fromhex(c["root"]), bytes.fromhex(c["leafHash"]), ANY_INCLUSION
             )
             if isinstance(probe, Err) and isinstance(probe.error, merkle_errors.Encoding):
-                return outcome_of(probe.error)
+                return probe.error
             p = InclusionProof.decode(TAGGED, built(c["input"]))
             if isinstance(p, Err):
-                return outcome_of(p.error)
+                return p.error
             return refused(
                 merkle_check_inclusion(TAGGED, bytes.fromhex(c["root"]), bytes.fromhex(c["leafHash"]), p.value)
             )
-        case "merkle-consistency":
+        case Check.MERKLE_CONSISTENCY:
             probe = merkle_check_consistency(
                 TAGGED, bytes.fromhex(c["oldRoot"]), bytes.fromhex(c["root"]), ANY_CONSISTENCY
             )
             if isinstance(probe, Err) and isinstance(probe.error, merkle_errors.Encoding):
-                return outcome_of(probe.error)
+                return probe.error
             q = ConsistencyProof.decode(TAGGED, built(c["input"]))
             if isinstance(q, Err):
-                return outcome_of(q.error)
+                return q.error
             return refused(
                 merkle_check_consistency(TAGGED, bytes.fromhex(c["oldRoot"]), bytes.fromhex(c["root"]), q.value)
             )
-        case "trie-lookup":
-            checked = trie_check(T, mode_of(c.get("mode")), bytes.fromhex(c["root"]), built(c["input"]))
+        case Check.TRIE_LOOKUP:
+            checked = trie_check(T, mode_of(c["mode"]), bytes.fromhex(c["root"]), built(c["input"]))
             if isinstance(checked, Err):
-                return outcome_of(checked.error)
+                return checked.error
             found = checked.value.lookup(bytes.fromhex(c["key"]))
             if isinstance(found, Err):
-                return outcome_of(found.error)
-            return {"trie": "NotCovered"} if isinstance(found.value, NotCovered) else "accepted"
-        case "poseidon-proof":
+                return found.error
+            return trie_errors.NotCovered(query="key") if isinstance(found.value, NotCovered) else Accepted()
+        case Check.POSEIDON_PROOF:
             return refused(PoseidonMerkleProof.decode(built(c["input"])))
-        case "vt-commit":
+        case Check.VT_COMMIT:
             return commit(c)
-        case "merkle-verify":
-            claim = built(c.get("claim", {"leaf": ""}))
-            return refused(merkle_verify(TAGGED, bytes.fromhex(c["root"]), c.get("size", 0), claim, built(c["input"])))
-        case "trie-verify":
+        case Check.MERKLE_VERIFY:
+            claim = built(c["claim"])
+            return refused(merkle_verify(TAGGED, bytes.fromhex(c["root"]), c["size"], claim, built(c["input"])))
+        case Check.TRIE_VERIFY:
             claimed = built(c["claim"]) if "claim" in c else None
             return refused(
                 trie_verify(
                     T,
-                    mode_of(c.get("mode")),
+                    mode_of(c["mode"]),
                     bytes.fromhex(c["root"]),
                     bytes.fromhex(c["key"]),
                     claimed,
                     built(c["input"]),
                 )
             )
-        case "trie-prefix-verify":
-            entries = [(bytes.fromhex(e["key"]), built(e["value"])) for e in c.get("entries", [])]
+        case Check.TRIE_PREFIX_VERIFY:
+            entries = [(bytes.fromhex(e["key"]), built(e["value"])) for e in c["entries"]]
             return refused(
                 trie_prefix_verify(
                     T,
-                    mode_of(c.get("mode")),
+                    mode_of(c["mode"]),
                     bytes.fromhex(c["root"]),
                     bytes.fromhex(c["prefix"]),
                     entries,
                     built(c["input"]),
                 )
             )
-    msg = f"unknown check {c['check']}"
-    raise AssertionError(msg)
+        case _:
+            assert_never(check)
 
 
-def normalised(o: Json) -> Json:
-    """A vector outcome without its absent fields."""
-    return {k: normalised(v) for k, v in o.items() if v is not None} if isinstance(o, dict) else o
-
-
-def test_every_refusal_case_gives_its_kind_and_normative_fields() -> None:
-    assert len(REFUSALS["cases"]) == 80, "refusal cases"
-    assert len({c["check"] for c in REFUSALS["cases"]}) == 15, "a case for every check"
-    failed = [
-        f"{c['name']}: expected {c['outcome']}, got {run(c)}"
-        for c in REFUSALS["cases"]
-        if run(c) != normalised(c["outcome"])
-    ]
-    assert not failed, "\n".join(failed)
+def test_every_refusal_case_gives_its_whole_outcome() -> None:
+    cases = REFUSALS["cases"]
+    assert len(cases) == 80, "refusal cases"
+    assert {Check(c["check"]) for c in cases} == set(Check), "a case for every check"
+    rows = [recorded(c["outcome"]) for c in cases]
+    families = (
+        sum(isinstance(o, Accepted) for o in rows),
+        sum(isinstance(o, vt_errors.VersionedTrieError) for o in rows),
+        sum(isinstance(o, merkle_errors.MerkleError) for o in rows),
+        sum(isinstance(o, trie_errors.TrieError) for o in rows),
+        sum(isinstance(o, pmt_errors.PoseidonMerkleError) for o in rows),
+    )
+    assert families == (14, 28, 16, 19, 3), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
+    assert failures(cases, lambda c: differs(c["name"], "outcome", recorded(c["outcome"]), run(c))) == 80
 
 
 def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:
-    outcomes = [c["outcome"] for c in REFUSALS["cases"] if c["outcome"] != "accepted"]
-    vts = {o["versionedTrie"] for o in outcomes if "versionedTrie" in o}
-    vts |= {r["outcome"]["kind"] for r in VECTORS["versionErrors"]}
-    merkles = {o["merkle"] for o in outcomes if "merkle" in o} | {
-        r["error"] for r in load("merkle_v1.json")["malformed"]
-    }
-    tries = {o["trie"] for o in outcomes if "trie" in o} | {r["error"] for r in load("trie_v1.json")["malformed"]}
-    tries |= {o["cause"]["trie"] for o in outcomes if "trie" in o.get("cause", {})}
-    poseidons = {o["poseidonMerkle"] for o in outcomes if "poseidonMerkle" in o}
+    """The gate of conformance.md section 6, read from the rows' whole errors: every kind has a row in
+    `refusals_v1.json` (a versioned trie's wrapped Trie refusal among the trie's), the malformed sections of
+    `merkle_v1.json` and `trie_v1.json`, or `versioned_trie_v1.json`'s version errors, or is exempt; no exempt kind
+    has one."""
+    rows = [recorded(c["outcome"]) for c in REFUSALS["cases"]]
+    version_errors = [wire(vt_errors.VersionedTrieError, r["outcome"]) for r in VECTORS["versionErrors"]]
+    merkle_malformed = [wire(merkle_errors.MerkleError, r["error"]) for r in load("merkle_v1.json")["malformed"]]
+    trie_malformed = [wire(trie_errors.TrieError, r["error"]) for r in load("trie_v1.json")["malformed"]]
+    vt_rows = [e for e in rows + version_errors if isinstance(e, vt_errors.VersionedTrieError)]
+    vts = {kind_of(e) for e in vt_rows}
+    merkles = {kind_of(e) for e in rows + merkle_malformed if isinstance(e, merkle_errors.MerkleError)}
+    tries = {kind_of(e) for e in rows + trie_malformed if isinstance(e, trie_errors.TrieError)}
+    tries |= {kind_of(e.error) for e in vt_rows if isinstance(e, vt_errors.Trie)}
+    poseidons = {kind_of(e) for e in rows if isinstance(e, pmt_errors.PoseidonMerkleError)}
     exempt_vt = {"Empty", "VersionConflict", "CommitRewrite", "NotRetained", "Store"}
     for k in get_args(vt_errors.VersionedTrieErrorKind):
         assert (k in vts) != (k in exempt_vt), f"versioned trie {k}: a row exactly when not exempt"
-    assert set(get_args(merkle_errors.MerkleErrorKind)) <= merkles, "every Merkle kind has a row"
+    assert set(get_args(merkle_errors.MerkleErrorKind)) == merkles, "every Merkle kind has a row"
     for k in get_args(trie_errors.TrieErrorKind):
         assert (k in tries) != (k in {"MissingNode", "InvalidNode"}), f"trie {k}: a row exactly when not exempt"
     # DepthMismatch is a verifier's, which poseidon-proof (a decoding) never reaches: jlvm_v1.json's pmt_verify rows pin it

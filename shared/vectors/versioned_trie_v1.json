@@ -297,8 +297,15 @@
       "key" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "schema" : "accepted",
       "outcome" : {
-        "kind" : "SegmentTooLong",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "length" : 65
+          },
+          "kind" : "SegmentTooLong",
+          "limit" : 64,
+          "segment" : 0
+        }
       }
     },
     {
@@ -310,7 +317,14 @@
       "key" : "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a",
       "schema" : "accepted",
       "outcome" : {
-        "kind" : "TooManySegments"
+        "error" : {
+          "key" : {
+            "head" : "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/",
+            "length" : 33
+          },
+          "kind" : "TooManySegments",
+          "limit" : 16
+        }
       }
     },
     {
@@ -322,7 +336,10 @@
       "key" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "schema" : "accepted",
       "outcome" : {
-        "kind" : "TooLong"
+        "error" : {
+          "kind" : "TooLong",
+          "limit" : 256
+        }
       }
     },
     {
@@ -341,7 +358,9 @@
         }
       },
       "outcome" : {
-        "kind" : "Empty"
+        "error" : {
+          "kind" : "Empty"
+        }
       }
     },
     {
@@ -360,8 +379,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "/",
+            "length" : 1
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -380,8 +405,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 1
+        "error" : {
+          "key" : {
+            "head" : "a/",
+            "length" : 2
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 1
+        }
       }
     },
     {
@@ -400,8 +431,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "/a",
+            "length" : 2
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -420,8 +457,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 1
+        "error" : {
+          "key" : {
+            "head" : "a//b",
+            "length" : 4
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 1
+        }
       }
     },
     {
@@ -440,8 +483,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "A",
+            "length" : 1
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -460,8 +509,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 1
+        "error" : {
+          "key" : {
+            "head" : "a/B",
+            "length" : 3
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 1
+        }
       }
     },
     {
@@ -480,8 +535,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : ".a",
+            "length" : 2
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -500,8 +561,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "-a",
+            "length" : 2
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -520,8 +587,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "_a",
+            "length" : 2
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -540,8 +613,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 1
+        "error" : {
+          "key" : {
+            "head" : "a/.b",
+            "length" : 4
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 1
+        }
       }
     },
     {
@@ -560,8 +639,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "a b",
+            "length" : 3
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -580,8 +665,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "é",
+            "length" : 2
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -600,8 +691,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "a\n",
+            "length" : 2
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -620,7 +717,10 @@
         }
       },
       "outcome" : {
-        "kind" : "TooLong"
+        "error" : {
+          "kind" : "TooLong",
+          "limit" : 256
+        }
       }
     },
     {
@@ -639,8 +739,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "éééééééééééééééééééééééééééééééé",
+            "length" : 256
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -659,7 +765,14 @@
         }
       },
       "outcome" : {
-        "kind" : "TooManySegments"
+        "error" : {
+          "key" : {
+            "head" : "A/A/A/A/A/A/A/A/A/A/A/A/A/A/A/A/",
+            "length" : 33
+          },
+          "kind" : "TooManySegments",
+          "limit" : 16
+        }
       }
     },
     {
@@ -678,8 +791,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "éééééééééééééééééééééééééééééééé",
+            "length" : 80
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -698,8 +817,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "Axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "length" : 71
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
@@ -718,16 +843,30 @@
         }
       },
       "outcome" : {
-        "kind" : "SegmentTooLong",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "length" : 72
+          },
+          "kind" : "SegmentTooLong",
+          "limit" : 64,
+          "segment" : 0
+        }
       }
     },
     {
       "key" : "a/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "schema" : "accepted",
       "outcome" : {
-        "kind" : "SegmentTooLong",
-        "segment" : 1
+        "error" : {
+          "key" : {
+            "head" : "a/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "length" : 67
+          },
+          "kind" : "SegmentTooLong",
+          "limit" : 64,
+          "segment" : 1
+        }
       }
     },
     {
@@ -746,8 +885,14 @@
         }
       },
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 2
+        "error" : {
+          "key" : {
+            "head" : "a/b/C/xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "length" : 71
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 2
+        }
       }
     }
   ],
@@ -759,27 +904,44 @@
     {
       "bytes" : "ff",
       "outcome" : {
-        "kind" : "NotUtf8"
+        "error" : {
+          "kind" : "NotUtf8"
+        }
       }
     },
     {
       "bytes" : "c3a9",
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "é",
+            "length" : 2
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     },
     {
       "bytes" : "eda080",
       "outcome" : {
-        "kind" : "NotUtf8"
+        "error" : {
+          "kind" : "NotUtf8"
+        }
       }
     },
     {
       "bytes" : "61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
       "outcome" : {
-        "kind" : "SegmentTooLong",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "length" : 256
+          },
+          "kind" : "SegmentTooLong",
+          "limit" : 64,
+          "segment" : 0
+        }
       }
     },
     {
@@ -789,13 +951,19 @@
     {
       "bytes" : "6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
       "outcome" : {
-        "kind" : "TooLong"
+        "error" : {
+          "kind" : "TooLong",
+          "limit" : 256
+        }
       }
     },
     {
       "bytes" : "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "outcome" : {
-        "kind" : "TooLong"
+        "error" : {
+          "kind" : "TooLong",
+          "limit" : 256
+        }
       }
     }
   ],
@@ -811,7 +979,13 @@
     {
       "namespace" : "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a",
       "outcome" : {
-        "kind" : "NamespaceFull"
+        "error" : {
+          "kind" : "NamespaceFull",
+          "namespace" : {
+            "head" : "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a",
+            "length" : 31
+          }
+        }
       }
     },
     {
@@ -821,26 +995,46 @@
     {
       "namespace" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "outcome" : {
-        "kind" : "NamespaceFull"
+        "error" : {
+          "kind" : "NamespaceFull",
+          "namespace" : {
+            "head" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "length" : 255
+          }
+        }
       }
     },
     {
       "namespace" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "outcome" : {
-        "kind" : "NamespaceFull"
+        "error" : {
+          "kind" : "NamespaceFull",
+          "namespace" : {
+            "head" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "length" : 256
+          }
+        }
       }
     },
     {
       "namespace" : "",
       "outcome" : {
-        "kind" : "Empty"
+        "error" : {
+          "kind" : "Empty"
+        }
       }
     },
     {
       "namespace" : "Fiber",
       "outcome" : {
-        "kind" : "InvalidSegment",
-        "segment" : 0
+        "error" : {
+          "key" : {
+            "head" : "Fiber",
+            "length" : 5
+          },
+          "kind" : "InvalidSegment",
+          "segment" : 0
+        }
       }
     }
   ],
@@ -879,29 +1073,44 @@
       "version" : 9223372036854775808,
       "key" : "8000000000000000",
       "outcome" : {
-        "kind" : "InvalidVersion"
+        "kind" : "InvalidVersion",
+        "reason" : {
+          "bits" : 64,
+          "kind" : "EncodedRange",
+          "maximum" : 9223372036854775807
+        }
       }
     },
     {
       "version" : 9223372036854775809,
       "key" : "8000000000000001",
       "outcome" : {
-        "kind" : "InvalidVersion"
+        "kind" : "InvalidVersion",
+        "reason" : {
+          "bits" : 64,
+          "kind" : "EncodedRange",
+          "maximum" : 9223372036854775807
+        }
       }
     },
     {
       "version" : 18446744073709551615,
       "key" : "ffffffffffffffff",
       "outcome" : {
-        "kind" : "InvalidVersion"
+        "kind" : "InvalidVersion",
+        "reason" : {
+          "bits" : 64,
+          "kind" : "EncodedRange",
+          "maximum" : 9223372036854775807
+        }
       }
     }
   ],
   "versionErrors" : [
     {
       "outcome" : {
-        "kind" : "VersionNotIncreasing",
         "head" : "0331323334353637",
+        "kind" : "VersionNotIncreasing",
         "next" : "0131323334353637"
       },
       "name" : "replica: version a after c, width 8",
@@ -927,8 +1136,8 @@
     },
     {
       "outcome" : {
-        "kind" : "VersionNotIncreasing",
         "head" : "033132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+        "kind" : "VersionNotIncreasing",
         "next" : "013132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f"
       },
       "name" : "replica: version a after c, width 32",
@@ -970,8 +1179,8 @@
     },
     {
       "outcome" : {
-        "kind" : "VersionNotIncreasing",
         "head" : "033132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b",
+        "kind" : "VersionNotIncreasing",
         "next" : "013132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b"
       },
       "name" : "replica: version a after c, width 1024",

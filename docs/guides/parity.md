@@ -62,6 +62,26 @@ way: typed reasons, roots and node hashes as bytes, and retained causes. Their r
 (`proofs-errors.cddl`, `store-errors.cddl`), and Rust, TypeScript, Go and Python hold the generated types, Java its own
 typed records: no SDK holds a text reason for them. A decoder's refusal inside them (`Value{cause: decode-refusal}`)
 names its path by typed segments, a map key's preview or an array index (`path-segment`), as `DecodeFailure` does.
+The proof families' rows (`refusals_v1.json`, the `malformed` rows of `merkle_v1.json` and `trie_v1.json`, and
+`versioned_trie_v1.json`'s outcomes, state keys' included) hold each refusal whole, and every SDK compares its own
+refusal with the row whole, with each section's exact row count: Scala through each family's `WireProjection`, Rust
+and TypeScript through the generated codec, Python as its dataclasses (`tests/test_proofs_vectors.py`,
+`tests/test_versioned_vectors.py`), Java as its records (`ProofErrorWire`, in `ProofVectorsTest`). Python has no call that decodes a version key alone,
+so its `versionKeys` rows decode the key as a head's version. Writing the rows whole exposed no divergence.
+
+The Java binding runs the rows it has calls for and counts the rest, exactly, by why it leaves them out: of
+`refusals_v1.json`'s 80 cases it runs 52, every case of `vt-proof` (decoded by `VersionedTrie.verifyState` before it
+binds the proof to a root), `vt-state`, `vt-historical`, `trie-lookup`, `poseidon-proof`, `merkle-verify`,
+`trie-verify` and `trie-prefix-verify`, and 7 of the 14 `merkle-inclusion` and `merkle-consistency` cases. It has no
+call for `vt-value`, `vt-chunk`, `vt-delta`, `vt-replica` or `vt-commit` (21 cases). Of the Merkle cases it leaves
+out 7, by exact name (`ProofVectorsTest.MERKLE_GAPS`): 3 it answers `false` (`InvalidProof`, `RootMismatch`), and 4
+whose proof it decodes, in a call of its own, before its verifier is given the caller's mis-sized digest. Scala's
+typed replay (`lang/scala/accumulators/t/RefusalVectors.scala:1189`) checks those 7 against their exact native
+results; the 21 cases of the checks Java has no call for are checked by the byte-for-byte regeneration of the file
+from the reference (`:1180`). It takes a state
+key as text, so of the 8 `stateKeyBytes` rows it runs the 5 that are UTF-8 and leaves out the 3 that are not (two
+`NotUtf8`, and one `TooLong`, its length checked first). It names a version by a `long` and has no replica, so of the 8 `versionErrors` rows it runs the one
+historical row at width 8 and leaves out the other 7, by name and recorded refusal.
 
 **SP1 guest.** `rs/zk/host/tests/guest_matches_native.rs` runs families of cases inside an SP1 v6 guest (execute mode
 only) and compares each with native Rust. The Rust cells below say "guest:" for what it covers. The guest is built
@@ -135,7 +155,7 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 |---|---|---|---|
 | `leaves` (8), `leafHashes` (8), `trees` (9): roots, inclusion and consistency proofs, both profiles | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:188` | gated, `rs/proofs/tests/merkle.rs:88`. Guest: none (only JLVM `merkle_*` cases) | gated, `ts/proofs/test/merkle.test.ts:31`; tagged roots are built from the fixtures' `leafHashes`, RFC 6962 ones from the raw `leaves`, and the committed inclusion and consistency proofs are decoded and verified against them; Rust checks each raw leaf against its recorded tagged hash (`rs/proofs/tests/merkle.rs:96`), and Scala writes each tagged hash from the raw leaf when it regenerates the vectors (`lang/scala/accumulators/t/merkle/MerkleVectors.scala:159`) |
 | `valueCommitments` (12): `commit(v)` | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:188` | gated, `rs/proofs/tests/merkle.rs:142`; `rs/core/tests/conformance.rs:370` | gated, `ts/proofs/test/merkle.test.ts:74`; `ts/core/test/conformance.test.ts:175` |
-| `malformed` (12): `MerkleError` kinds | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:188`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/merkle.rs:273`. Coverage: `rs/proofs/tests/refusals.rs:292` | gated, `ts/proofs/test/merkle.test.ts:174`. Coverage: `ts/proofs/test/refusals.test.ts:200` |
+| `malformed` (12): each `MerkleError` whole | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:189`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172` | gated, `rs/proofs/tests/merkle.rs:407`. Coverage: `rs/proofs/tests/refusals.rs:401` | gated, `ts/proofs/test/merkle.test.ts:212`. Coverage: `ts/proofs/test/refusals.test.ts:329` |
 
 ### `poseidon_v1.json` (`zk.md` §3, §4)
 
@@ -149,7 +169,7 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (80): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1048`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1057`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169`, row families at `:147` | gated, `rs/proofs/tests/refusals.rs:261`. Coverage: `:292` | gated, `ts/proofs/test/refusals.test.ts:171`. Coverage: `:200` |
+| `cases` (80): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes, each refusal whole | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1180`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1189`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172`, row families at `:161` | gated, `rs/proofs/tests/refusals.rs:357`. Coverage: `:401` | gated, `ts/proofs/test/refusals.test.ts:287`. Coverage: `:329` |
 
 The checks are those of `shared/schemas/refusal-vectors.cddl`. There is no `trie-range-verify` check and no
 boolean `merkle-consistency-verify` check, so no shared vector pins the native refusal order of those two entry points.
@@ -195,7 +215,7 @@ coverage: `lang/scala/crypto/t/CryptoRefusalCoverageSuite.scala:195`.
 |---|---|---|---|
 | `emptyRoot`, `nodeHashes` | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:304` | gated, `rs/proofs/tests/trie.rs:71` | gated, `ts/proofs/test/trie.test.ts:25`, `:29` |
 | `fixtures` (7): entries, root, proof records, lookups, prefix and range listings | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:304` | gated, `rs/proofs/tests/trie.rs:84`; tampered proofs at `:506`. Guest: none (only JLVM `trie_*` cases) | gated, `ts/proofs/test/trie.test.ts:42` to `:87`; roots are built from the fixtures' value hashes; Rust checks each raw value against its recorded hash (`rs/proofs/tests/trie.rs:91`), and Scala recomputes each hash from the raw value when it regenerates the fixtures (`lang/scala/accumulators/t/trie/TrieVectors.scala:61`) |
-| `malformed` (15): `TrieError` kinds | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:304`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/trie.rs:575` | gated, `ts/proofs/test/trie.test.ts:271` |
+| `malformed` (15): each `TrieError` whole | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:308`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172` | gated, `rs/proofs/tests/trie.rs:720` | gated, `ts/proofs/test/trie.test.ts:324` |
 
 ### `versioned_trie_v1.json` (`versioned-trie.md`)
 
@@ -210,9 +230,9 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 | `commits` (5): deltas replayed through a replica | gated | gated, `rs/proofs/tests/versioned.rs:184` | gated, `ts/proofs/test/versioned.test.ts:43` |
 | `proofs` (10): every verification rule of §6 | gated | gated, `rs/proofs/tests/versioned.rs:88` | gated, `ts/proofs/test/versioned.test.ts:103` |
 | `snapshot`: chunks, restore | gated | gated, `rs/proofs/tests/versioned.rs:214` | gated, `ts/proofs/test/versioned.test.ts:58` |
-| `stateKeys` (33), `stateKeyBytes` (8), `namespaces` (8) | gated. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/versioned.rs:274`. Coverage: `:300`. Schema outcome (the whole `TypeMismatch`): `rs/core/tests/conformance.rs:378` | gated, `ts/proofs/test/versioned.test.ts:70`, `:76`, `:80`. Coverage: `:84`. Schema outcome: `ts/core/test/conformance.test.ts:181` |
-| `versionKeys` (9) | gated | gated, `rs/proofs/tests/versioned.rs:434` | gated, `ts/proofs/test/versioned.test.ts:339` |
-| `versionErrors` (8): full-hex keys at widths 8, 32 and 1024, and at 32 and 1024 a version one byte short against a root the proof does not bind to, refused first (`InvalidVersion`, its `EncodedWidth` reason pinned whole) | gated | gated, `rs/proofs/tests/versioned.rs:499` | gated, `ts/proofs/test/versioned.test.ts:389` |
+| `stateKeys` (33), `stateKeyBytes` (8), `namespaces` (8): each `StateKeyError` whole | gated. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172` | gated, `rs/proofs/tests/versioned.rs:540`. Coverage: `:581`. Schema outcome (the whole `TypeMismatch`): `rs/core/tests/conformance.rs:378` | gated, `ts/proofs/test/versioned.test.ts:89`, `:100`, `:104`. Coverage: `:108`. Schema outcome: `ts/core/test/conformance.test.ts:181` |
+| `versionKeys` (9): each key's decoding, a key past the cap refused whole (`InvalidVersion`, `EncodedRange`); a version past the cap is refused on encoding as `ValueRange` where an SDK can be given one (Rust, TypeScript, Python), pinned natively | gated | gated, `rs/proofs/tests/versioned.rs:761` | gated, `ts/proofs/test/versioned.test.ts:468` |
+| `versionErrors` (8): full-hex keys at widths 8, 32 and 1024, and at 32 and 1024 a version one byte short against a root the proof does not bind to, refused first (`InvalidVersion`, its `EncodedWidth` reason pinned whole) | gated | gated, `rs/proofs/tests/versioned.rs:891` | gated, `ts/proofs/test/versioned.test.ts:538` |
 
 ### `vrf_v1.json` (`vrf.md`)
 
@@ -266,7 +286,7 @@ The vector columns above say what is gated. These tables say where each capabili
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §6 Generated error families: `crypto-errors`, `hash-errors`, `codec-errors`, `proofs-errors`, `store-errors`, `bloom-errors`, `jlvm-errors` | generated schema kinds/models in `core` (`xyz.kd5ujc.models.*`), golden at `lang/scala/models-gen/src/test/resources/golden/`; runtime `CanonicalError`, `JlvmError`, `CryptoCause`, `SigmaError`, `SigmaProver.Error`, `CryptoError`, `KeyError`, `VrfError`, `KesError`, `ZkError`, `Groth16Error`, `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError`, `StoreError` and `BloomError` are native ADTs retaining typed causes (`CanonicalError` projects circe's decoder refusal to bounded typed details instead, `conformance.md` §8); the generator writes a native family's body as its wire view, with its codec, only once the family holds no free text at any depth, and each native type then projects onto it through `WireProjection` (`NativeErrorFamily` in `lang/scala/models-gen/src/main/scala/xyz/kd5ujc/modelsgen/CanonicalEmitter.scala`); eight of the seventeen hold none and have their view and projection (`ViewProjection.Written`): `CanonicalError` (`CanonicalWire`), the VRF, KES, sigma, sigma prover, zk and Groth16 families, and `BloomError` (`lang/scala/core/m/bloom/BloomFilter.scala`); the five proof and store families hold none either, now that `canonical-error`'s `TypeMismatch` is a `schema-reason`, so each has its whole view, and some of their nested types project onto their views (`MerkleError`, `TrieError`, `PoseidonMerkleError` companions, `VersionedTrieErrorWire`, `StoreWire`; the store's encoding and corruption reasons do not yet), but the projection of each whole family (`ViewProjection.Pending`, probed absent by `TypedProofErrorSuite`) and, for the proof families, vector rows holding the whole error are still to come (no vector pins the store's family); the other four (`JlvmError`, `CryptoCause`, `CryptoError`, `KeyError`) still hold text, so each has its generated kinds only, and its view and projection land with its family's lane | committed, `rs/core/src/generated/` | committed, `ts/core/src/generated/` |
+| §6 Generated error families: `crypto-errors`, `hash-errors`, `codec-errors`, `proofs-errors`, `store-errors`, `bloom-errors`, `jlvm-errors` | generated schema kinds/models in `core` (`xyz.kd5ujc.models.*`), golden at `lang/scala/models-gen/src/test/resources/golden/`; runtime `CanonicalError`, `JlvmError`, `CryptoCause`, `SigmaError`, `SigmaProver.Error`, `CryptoError`, `KeyError`, `VrfError`, `KesError`, `ZkError`, `Groth16Error`, `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError`, `StoreError` and `BloomError` are native ADTs retaining typed causes (`CanonicalError` projects circe's decoder refusal to bounded typed details instead, `conformance.md` §8); the generator writes a native family's body as its wire view, with its codec, only once the family holds no free text at any depth, and each native type then projects onto it through `WireProjection` (`NativeErrorFamily` in `lang/scala/models-gen/src/main/scala/xyz/kd5ujc/modelsgen/CanonicalEmitter.scala`); thirteen of the seventeen hold none and have their view and projection (`ViewProjection.Written`): `CanonicalError` (`CanonicalWire`), the VRF, KES, sigma, sigma prover, zk and Groth16 families, `BloomError` (`lang/scala/core/m/bloom/BloomFilter.scala`), and the five proof and store families, each projecting from its companion with no import (`TypedProofErrorSuite` probes them present; `ProofFamilyWireSuite` and `StoreWireSuite` pin every case's projection and its codec round trip), so the proof families' vector rows hold the whole error (no vector pins the store's family); the other four (`JlvmError`, `CryptoCause`, `CryptoError`, `KeyError`) still hold text, so each has its generated kinds only, and its view and projection land with its family's lane | committed, `rs/core/src/generated/` | committed, `ts/core/src/generated/` |
 | `store-error` (`StoreError`) | native ADT raised by the stores; generated kind enum | generated, never raised (no store) | generated, never raised (no store) |
 | §5 `MaxProofWeight` (2^24) on proofs and claims, before decoding | `lang/scala/accumulators/m/ProofInput.scala:14` | `rs/proofs/src/lib.rs:27` | `ts/proofs/src/input.ts:11` |
 | §7 Boolean forms answer `false` for well-formed proofs of something else | per verifier (§3.7 to §3.9) | per verifier | per verifier |
@@ -274,7 +294,7 @@ The vector columns above say what is gated. These tables say where each capabili
 | Bloom errors (`BloomError`) | native ADT (`lang/scala/core/m/bloom/BloomFilter.scala:40`) projecting onto its generated view (`bloom-errors.cddl`, `BloomErrorWireSuite`); in no vector file (**GAP-6**) | generated (`rs/core/src/generated/bloom_errors.rs`), never raised (no filter) | generated (`ts/core/src/generated/bloom_errors.ts`), never raised (no filter) |
 | ecrecover's refusal | `Either[Ecrecover.Error, …]`: distinct length, recovery-ID and public-key cases; `toCryptoError` adapts to the shared family (**GAP-4** vectors remain) | `CryptoError`, `rs/signing/src/ecrecover.rs:33` | `CryptoRefusal`, `ts/signing/src/ecrecover.ts:38` |
 
-Native error wrappers retain the module-owned cause types. Scala's crypto families (`CryptoError`, `KeyError`, `VrfError`, `KesError`, `SigmaError`, `ZkError`, `Groth16Error`), proof families (`MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError`) and `BloomError` are native ADTs with structured reasons and generated kinds. The remaining generated Scala families (`HashError`, `PoseidonError`, `StateKeyError`) keep their generated bodies, with no text fields: `HashError`'s `algorithm` (`InvalidLength`, `InvalidExpansion`) is the closed `hash-algorithm` choice, each SDK's `HashAlgorithm`. `StoreError` is native in `storage` (`NativeErrorFamily.Store`); its schema's reasons are typed (contexts, encoding and corruption reasons, backend operations, and `InvalidConfig` as its own kind), and its wire view (`xyz.kd5ujc.models.store_errors.StoreError`) is written once `decode-refusal` holds no free text; its text-free reasons project already (`StoreWire`). The Java binding preserves its documented diagnostic records, rendering native structured reasons at that boundary.
+Native error wrappers retain the module-owned cause types. Scala's crypto families (`CryptoError`, `KeyError`, `VrfError`, `KesError`, `SigmaError`, `ZkError`, `Groth16Error`), proof families (`MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError`) and `BloomError` are native ADTs with structured reasons and generated kinds. The remaining generated Scala families (`HashError`, `PoseidonError`, `StateKeyError`) keep their generated bodies, with no text fields: `HashError`'s `algorithm` (`InvalidLength`, `InvalidExpansion`) is the closed `hash-algorithm` choice, each SDK's `HashAlgorithm`. `StoreError` is native in `storage` (`NativeErrorFamily.Store`); its schema's reasons are typed (contexts, encoding and corruption reasons, backend operations, and `InvalidConfig` as its own kind), and it projects onto its wire view (`xyz.kd5ujc.models.store_errors.StoreError`) from its companion, its reasons through `StoreWire` (a backend failure's `Throwable` stays the native's own cause); no vector pins it. The Java binding preserves its documented diagnostic records, rendering native structured reasons at that boundary.
 
 Scala native ecrecover now exposes structured refusal cases. Java `Ecrecover.address` maps an invalid public key to `InvalidKey`, matching Rust; it previously returned `InvalidEncoding`. Scala's `Ecrecover.Error.InvalidPublicKey` carries a `KeyFault`: a length that is neither 33 nor 65 bytes, a first byte that is not the tag of the form of that length, or a well-formed encoding of no point, with the decoder's cause; Java's `InvalidKey` holds it as `KeyReason.Recovery(RecoveryError.InvalidPublicKey(KeyFault))`, and an off-curve key keeps the decoder's exception. Rust refuses the same forms, the `sec1` crate's compact form `05 ‖ x` among them (GAP-24, closed). Decoder diagnostic wording may differ across implementations; messages remain informative under conformance §2, while failure kinds and normative payloads remain exact.
 
@@ -374,8 +394,24 @@ Typed reasons reconciled on 2026-12-03 (lane L3; every SDK now gives the same re
   "the whole query";
 - Rust's `VersionedTrie::new` with a key width outside 1 to 1024 was the trie's `InvalidKey`; it is now the reference's
   `InvalidVersion` (`Width`, `configured`).
-No vector pins these reasons yet: the rows hold the families whole once `decode-refusal` holds no free text
-(`conformance.md` §2); the Rust and TypeScript refusal tests pin each row's whole typed error by name meanwhile.
+The proof families' rows hold whole every refusal they exercise (section 1), these among them. `trie_v1.json`'s range
+listings record a proof that does not cover its range as the listing's result (`notCovered`), and the TypeScript and
+Python harnesses assert `NotCovered` (`range`) from those rows. No row reaches `NotCovered` (`prefix`), which Scala's,
+Rust's and TypeScript's own tests pin (Python's do not), or Rust's configured version-key width, which Rust's tests pin.
+
+Reconciled on 2026-12-03 (lane L3b):
+- a Poseidon tree depth outside `1..256` (`Depth`) held the asked depth as a signed 64-bit value, so the JLVM's
+  `pmt_verify` (Scala, Rust, TypeScript) and Python's `pmt_depth` saturated a wider caller integer, and Rust's and
+  Python's `usize` depths saturated past `i64`; every SDK now names the depth by its sign and bit length (`negative`,
+  `depthBits`, Java's `bitLength`, as `NonCanonical`'s `bits`), from the caller's own integer;
+- TypeScript's `InclusionProof.of` and `ConsistencyProof.of` held a caller's bigint index or size saturated at the
+  signed 64-bit range in `IndexOutOfRange` and `InvalidSizes`; they now refuse a bigint outside that range at its
+  argument (`TypeMismatch`, `int64`, naming the argument's position and no value), as the reference's `Long` parameter
+  bounds it by type, so a refusal that holds an index or size holds the caller's value exactly. The SDKs' argument
+  types still differ: Rust's and Python's are `u64`, so a negative value within the signed 64-bit range is refused by
+  type there (Python's `TypeMismatch`, `uint64`) where the reference and TypeScript give `IndexOutOfRange` or
+  `InvalidSizes`, and a value from 2^63 to 2^64 - 1 is one of those refusals, holding it, where TypeScript refuses its
+  argument (the reference's `Long` cannot hold it; below -2^63 TypeScript refuses the argument too).
 
 ### 3.9 Versioned trie (`versioned-trie.md`)
 
@@ -544,7 +580,7 @@ pinned:
 | `zk-jlvm.cddl` | `zk_jlvm_v1.json` |
 | `crypto.cddl` (sizes) | Scala `lang/scala/crypto/t/CryptoSizesSuite.scala:34` (including the SP1 proof and its inner Groth16 proof, `:95`, but not `sp1-program-vkey`), TS `ts/signing/test/sizes.test.ts:23` (signing, VRF, KES and BIP-39 sizes; not the Groth16 and SP1 ones); Rust only for the generated codec, not real outputs (`rs/core/tests/vector_schemas.rs:114`) (**GAP-13**) |
 | `limits.cddl` | `LimitsSuite` (derivations) and every bound row above |
-| `*-errors.cddl` | the kinds recorded in the vector files, and the coverage gates |
+| `*-errors.cddl` | the errors the vector files record (whole, or by kind where a family's rows still do), and the coverage gates |
 | `bloom.cddl` | **none** in any vector file (**GAP-6**). Scala checks its filter's encoding against the generated codec (`lang/scala/core/src/test/scala/xyz/kd5ujc/models/BloomSchemaSuite.scala:24`) |
 | `storage.cddl` (`versioned-record`) | none: "No SDK has a store, and no vector pins it" (`storage.md`). Scala round-trips CDDL-sampled instances (`lang/scala/accumulators/t/schemas/SchemaConformanceSuite.scala:108`) |
 | `store-errors.cddl` | none: store refusals are exempt (`conformance.md` §6) |

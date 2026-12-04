@@ -132,7 +132,10 @@ pub fn verify_absence(proof: &PoseidonMerkleProof, root: Fr, depth: usize) -> Re
 /// [`verify_inclusion`] makes before hashing, for a caller that holds the siblings before building the proof.
 pub fn check_depth(actual: usize, depth: usize) -> Result<(), PoseidonMerkleError> {
     if depth == 0 || depth > MAX_DEPTH {
-        return Err(PoseidonMerkleError::Depth { depth: i64::try_from(depth).unwrap_or(i64::MAX) });
+        return Err(PoseidonMerkleError::Depth {
+            negative: false,
+            depth_bits: u64::from(usize::BITS.saturating_sub(depth.leading_zeros())),
+        });
     }
     if actual == depth {
         Ok(())

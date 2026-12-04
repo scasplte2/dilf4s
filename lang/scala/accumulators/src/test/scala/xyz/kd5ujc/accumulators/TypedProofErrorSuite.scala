@@ -121,7 +121,7 @@ object TypedProofErrorSuite extends FunSuite {
     )
     val poseidon = Vector(
       PoseidonMerkleError.Position(1, 0),
-      PoseidonMerkleError.Depth(0),
+      PoseidonMerkleError.Depth(false, 0),
       PoseidonMerkleError.OccupiedPosition(1),
       PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Decode(cause)),
       PoseidonMerkleError.DepthMismatch(2, 1)
@@ -204,9 +204,9 @@ object TypedProofErrorSuite extends FunSuite {
     rejected.foldLeft(expect.same(4, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
 
-  test("no proof or store family projects onto its whole view yet, as the generated views say") {
-    // the generated views say so (ViewProjection.Pending); each probe flips when its family's projection is written
-    val absent = List(
+  test("every proof and store family projects onto its whole view, with no import, as the generated views say") {
+    // the generated views say so (ViewProjection.Written); each family's projection is in its companion's implicit scope
+    val present = List(
       typeCheckErrors(
         "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.merkle.MerkleError, xyz.kd5ujc.models.proofs_errors.MerkleError]]"
       ),
@@ -223,6 +223,6 @@ object TypedProofErrorSuite extends FunSuite {
         "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.storage.StoreError, xyz.kd5ujc.models.store_errors.StoreError]]"
       )
     )
-    absent.foldLeft(expect.same(5, absent.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
+    expect.same(5, present.size).and(expect.same(List.fill(5)(List.empty), present))
   }
 }

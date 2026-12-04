@@ -146,7 +146,7 @@ export type MerkleError =
   /** A claimed leaf heavier than the limit, refused before it is hashed. */
   | {
       readonly kind: "TooLarge";
-      /** The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling. */
+      /** The limit: MaxProofWeight, or an SDK's own lower commitment ceiling. */
       readonly limit: number;
     };
 
@@ -180,9 +180,9 @@ export const MerkleHead: c.Codec<MerkleHead> = c.union<MerkleHead>("MerkleHead",
 /**
  * `merkle-position` (`shared/schemas/proofs-errors.cddl`).
  *
- * A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
- * than 64 bits in TypeScript (a bigint, saturated at the signed 64-bit range before it is held), so every SDK holds it
- * exactly (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+ * A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
+ * and 2^63 or above in Rust (a `u64`), so every SDK holds it whole (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+ * TypeScript takes a signed 64-bit bigint, as the reference's `Long`, and refuses a wider one at its argument.
  */
 export type MerklePosition = bigint;
 
@@ -350,16 +350,24 @@ export type PoseidonMerkleError =
   /** A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth. */
   | {
       readonly kind: "Position";
-      /** The position's bit length, never the position, whose size the caller chose: informative. */
+      /** The position's bit length, never the position, whose size the caller chose. */
       readonly positionBits: number;
-      /** The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3). */
+      /** The depth: the number of siblings, or the tree's depth. */
       readonly depth: number;
     }
-  /** A tree depth outside 1 to PoseidonMaxDepth. */
+  /**
+   * A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never by
+   * its value (conformance.md section 8).
+   */
   | {
       readonly kind: "Depth";
-      /** The depth asked for, which may be negative. */
-      readonly depth: number;
+      /** Whether the depth asked for is negative. */
+      readonly negative: boolean;
+      /**
+       * The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
+       * BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+       */
+      readonly depthBits: number;
     }
   /** A position that already holds a leaf, where an insertion needs an empty one. */
   | {
@@ -376,15 +384,15 @@ export type PoseidonMerkleError =
   /** A proof whose number of siblings is not the depth the verifier expects (zk.md section 4). */
   | {
       readonly kind: "DepthMismatch";
-      /** The verifier's depth, in 1 to PoseidonMaxDepth: normative. */
+      /** The verifier's depth, in 1 to PoseidonMaxDepth. */
       readonly expected: number;
-      /** The proof's number of siblings: normative. */
+      /** The proof's number of siblings. */
       readonly actual: number;
     };
 
 export const PoseidonMerkleError: c.Codec<PoseidonMerkleError> = c.family<PoseidonMerkleError>("PoseidonMerkleError", {
   Position: c.record<Extract<PoseidonMerkleError, { readonly kind: "Position" }>>({ kind: c.required("kind", c.literalText("Position")), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)) }),
-  Depth: c.record<Extract<PoseidonMerkleError, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), depth: c.required("depth", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
+  Depth: c.record<Extract<PoseidonMerkleError, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), negative: c.required("negative", c.bool), depthBits: c.required("depthBits", c.safeInteger(0n, 9223372036854775807n)) }),
   OccupiedPosition: c.record<Extract<PoseidonMerkleError, { readonly kind: "OccupiedPosition" }>>({ kind: c.required("kind", c.literalText("OccupiedPosition")), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)) }),
   Encoding: c.record<Extract<PoseidonMerkleError, { readonly kind: "Encoding" }>>({ kind: c.required("kind", c.literalText("Encoding")), reason: c.required("reason", c.defer(() => PoseidonEncodingReason)) }),
   DepthMismatch: c.record<Extract<PoseidonMerkleError, { readonly kind: "DepthMismatch" }>>({ kind: c.required("kind", c.literalText("DepthMismatch")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
@@ -553,7 +561,7 @@ export type TrieError =
    */
   | {
       readonly kind: "TooLarge";
-      /** The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling. */
+      /** The limit: MaxProofWeight, or an SDK's own lower commitment ceiling. */
       readonly limit: number;
     };
 
@@ -884,9 +892,9 @@ export type VersionedTrieError =
   /** A commit's or delta's version is not above the head's (and is not an identical re-commit of the head). */
   | {
       readonly kind: "VersionNotIncreasing";
-      /** The head's version key (normative). */
+      /** The head's version key. */
       readonly head: VersionKeyHex;
-      /** The refused version's key (normative). */
+      /** The refused version's key. */
       readonly next: VersionKeyHex;
     }
   /** Optimistic concurrency: the caller expected another head (absent: nothing committed). */
@@ -912,13 +920,13 @@ export type VersionedTrieError =
   /** The version was never committed. */
   | {
       readonly kind: "UnknownVersion";
-      /** Its version key (normative). */
+      /** Its version key. */
       readonly version: VersionKeyHex;
     }
   /** A recomputed root differs from the claimed or trusted one. */
   | {
       readonly kind: "RootMismatch";
-      /** Which root (normative). */
+      /** Which root. */
       readonly component: VtRootComponent;
       /** The trusted or claimed root (absent: none). */
       readonly expected?: TrustedRoot;
@@ -945,7 +953,7 @@ export type VersionedTrieError =
       readonly kind: "TooLarge";
       /** What. */
       readonly subject: VtLimitSubject;
-      /** The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's. */
+      /** The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's. */
       readonly limit: number;
     }
   /** A value nested deeper than every wire format can carry (versioned-trie.md section 4). */
@@ -953,9 +961,9 @@ export type VersionedTrieError =
       readonly kind: "TooDeep";
       /** What. */
       readonly subject: VtLimitSubject;
-      /** The value's depth (normative). */
+      /** The value's depth. */
       readonly depth: number;
-      /** The limit (normative): MaxValueDepth. */
+      /** The limit: MaxValueDepth. */
       readonly limit: number;
     }
   /** The reference store's storage failure. */

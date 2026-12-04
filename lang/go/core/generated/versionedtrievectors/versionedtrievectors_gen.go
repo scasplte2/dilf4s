@@ -21,21 +21,6 @@ func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
 
-// StateKeyErrorKind is `state-key-error-kind` (shared/schemas/versioned-trie-vectors.cddl).
-//
-// A kind of StateKeyError (codec-errors.cddl; versioned-trie.md section 2).
-type StateKeyErrorKind = core.StateKeyErrorKind
-
-// EncodeStateKeyErrorKind is the canonical value of x, encoded at at.
-func EncodeStateKeyErrorKind(x StateKeyErrorKind, at core.Encoding) (core.Value, error) {
-	return core.EncodeStateKeyErrorKind(x, at)
-}
-
-// DecodeStateKeyErrorKind is the StateKeyErrorKind of v.
-func DecodeStateKeyErrorKind(v core.Value) (StateKeyErrorKind, error) {
-	return core.DecodeStateKeyErrorKind(v)
-}
-
 // VersionedTrieVectors is `versioned-trie-vectors` (shared/schemas/versioned-trie-vectors.cddl).
 type VersionedTrieVectors struct {
 	// Width is the `width` entry.
@@ -487,7 +472,7 @@ func DecodeVtHeadKat(v core.Value) (VtHeadKat, error) {
 
 // VtInvalidVersion is `vt-invalid-version` (shared/schemas/versioned-trie-vectors.cddl).
 //
-// A version asked that the version key refuses, and why (normative: the whole refusal).
+// A version asked that the version key refuses, and why.
 type VtInvalidVersion struct {
 	// Reason is the `reason` entry.
 	Reason proofserrors.VersionRefusal
@@ -1007,8 +992,7 @@ func DecodeVtStateKeyBytes(v core.Value) (VtStateKeyBytes, error) {
 
 // VtStateKeyOutcome is `vt-state-key-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtStateKeyRefusal and VtStateKeyOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
-// "accepted", or a refusal: its kind, and the segment (from 0) exactly when the kind names one (InvalidSegment,
-// SegmentTooLong).
+// "accepted", or the whole refusal (codec-errors.cddl `state-key-error`; versioned-trie.md section 2).
 type VtStateKeyOutcome interface {
 	isVtStateKeyOutcome()
 }
@@ -1034,7 +1018,7 @@ func EncodeVtStateKeyOutcome(x VtStateKeyOutcome, at core.Encoding) (core.Value,
 
 // DecodeVtStateKeyOutcome is the alternative of VtStateKeyOutcome that v is: a record by its keys, a text by itself.
 func DecodeVtStateKeyOutcome(v core.Value) (VtStateKeyOutcome, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"kind"}, Allowed: []string{"kind", "segment"}}}, []string{"accepted"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"accepted"})
 	if err != nil {
 		return nil, err
 	}
@@ -1052,11 +1036,8 @@ func DecodeVtStateKeyOutcome(v core.Value) (VtStateKeyOutcome, error) {
 
 // VtStateKeyRefusal is `vt-state-key-refusal` (shared/schemas/versioned-trie-vectors.cddl).
 type VtStateKeyRefusal struct {
-	// Kind is the `kind` entry.
-	Kind StateKeyErrorKind
-
-	// Segment is the `segment` entry.
-	Segment core.Optional[uint64]
+	// Error is the `error` entry.
+	Error core.StateKeyError
 }
 
 // EncodeVtStateKeyRefusal is the canonical value of x, encoded at at.
@@ -1065,32 +1046,24 @@ func EncodeVtStateKeyRefusal(x VtStateKeyRefusal, at core.Encoding) (core.Value,
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := EncodeStateKeyErrorKind(x.Kind, inner)
+	f0, err := core.EncodeStateKeyError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Segment, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("kind", f0), core.Opt("segment", f1))
+	return inner.Record(core.Req("error", f0))
 }
 
 // DecodeVtStateKeyRefusal is the VtStateKeyRefusal of v.
 func DecodeVtStateKeyRefusal(v core.Value) (VtStateKeyRefusal, error) {
-	f, err := core.RecordFields(v, "kind", "segment")
+	f, err := core.RecordFields(v, "error")
 	if err != nil {
 		return VtStateKeyRefusal{}, err
 	}
-	f0, err := core.Required(f, "kind", DecodeStateKeyErrorKind)
+	f0, err := core.Required(f, "error", core.DecodeStateKeyError)
 	if err != nil {
 		return VtStateKeyRefusal{}, err
 	}
-	f1, err := core.OptionalField(f, "segment", core.DecodeUint)
-	if err != nil {
-		return VtStateKeyRefusal{}, err
-	}
-	return VtStateKeyRefusal{Kind: f0, Segment: f1}, nil
+	return VtStateKeyRefusal{Error: f0}, nil
 }
 
 // VtUnknownVersion is `vt-unknown-version` (shared/schemas/versioned-trie-vectors.cddl).
@@ -1386,8 +1359,10 @@ func DecodeVtVersionErrorCase(v core.Value) (VtVersionErrorCase, error) {
 // VtVersionKey is `vt-version-key` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // The default version key (section 2) at its edges. "key" is "version" as 8 unsigned big-endian bytes, the JLVM's
-// int_to_bytes [version, 8]; "outcome" is the version key's, encoding the version and decoding the key alike:
-// "accepted" (versions 0..2^63-1), or refused by its kind.
+// int_to_bytes [version, 8]; "outcome" is the decoding of "key": "accepted" (versions 0..2^63-1, each of which
+// encodes to "key"), or the whole refusal of a key past the cap, by the bit length it spells. No row encodes a version
+// past the cap: the reference's versions are signed 64-bit, so it cannot be given one, and an SDK that can be given
+// one refuses it as ValueRange (its sign and bit length), which that SDK's own tests pin.
 type VtVersionKey struct {
 	// Version is the `version` entry.
 	Version uint64
@@ -1441,9 +1416,7 @@ func DecodeVtVersionKey(v core.Value) (VtVersionKey, error) {
 	return VtVersionKey{Version: f0, Key: f1, Outcome: f2}, nil
 }
 
-// VtVersionKeyOutcome is `vt-version-key-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtVersionKeyRefusal and VtVersionKeyOutcomeAccepted, each held by value (a pointer to one is no alternative).
-//
-// "accepted", or the refusal of a version past the cap: InvalidVersion, a versioned-trie refusal with no normative field.
+// VtVersionKeyOutcome is `vt-version-key-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtInvalidVersion and VtVersionKeyOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type VtVersionKeyOutcome interface {
 	isVtVersionKeyOutcome()
 }
@@ -1451,7 +1424,7 @@ type VtVersionKeyOutcome interface {
 // VtVersionKeyOutcomeAccepted is the text "accepted", an alternative of VtVersionKeyOutcome.
 type VtVersionKeyOutcomeAccepted struct{}
 
-func (VtVersionKeyRefusal) isVtVersionKeyOutcome() {}
+func (VtInvalidVersion) isVtVersionKeyOutcome() {}
 
 func (VtVersionKeyOutcomeAccepted) isVtVersionKeyOutcome() {}
 
@@ -1459,8 +1432,8 @@ func (VtVersionKeyOutcomeAccepted) isVtVersionKeyOutcome() {}
 // a TypeMismatch.
 func EncodeVtVersionKeyOutcome(x VtVersionKeyOutcome, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
-	case VtVersionKeyRefusal:
-		return EncodeVtVersionKeyRefusal(alt, at)
+	case VtInvalidVersion:
+		return EncodeVtInvalidVersion(alt, at)
 	case VtVersionKeyOutcomeAccepted:
 		return core.EncodeLiteralText("accepted", at)
 	}
@@ -1469,13 +1442,13 @@ func EncodeVtVersionKeyOutcome(x VtVersionKeyOutcome, at core.Encoding) (core.Va
 
 // DecodeVtVersionKeyOutcome is the alternative of VtVersionKeyOutcome that v is: a record by its keys, a text by itself.
 func DecodeVtVersionKeyOutcome(v core.Value) (VtVersionKeyOutcome, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"kind"}, Allowed: []string{"kind"}}}, []string{"accepted"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"kind", "reason"}, Allowed: []string{"kind", "reason"}}}, []string{"accepted"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
-		rec, err := DecodeVtVersionKeyRefusal(v)
+		rec, err := DecodeVtInvalidVersion(v)
 		if err != nil {
 			return nil, err
 		}
@@ -1483,34 +1456,6 @@ func DecodeVtVersionKeyOutcome(v core.Value) (VtVersionKeyOutcome, error) {
 	default:
 		return VtVersionKeyOutcomeAccepted{}, nil
 	}
-}
-
-// VtVersionKeyRefusal is `vt-version-key-refusal` (shared/schemas/versioned-trie-vectors.cddl).
-type VtVersionKeyRefusal struct{}
-
-// EncodeVtVersionKeyRefusal is the canonical value of x, encoded at at.
-func EncodeVtVersionKeyRefusal(x VtVersionKeyRefusal, at core.Encoding) (core.Value, error) {
-	inner, err := at.Nested()
-	if err != nil {
-		return core.Value{}, err
-	}
-	f0, err := core.EncodeLiteralText("InvalidVersion", inner)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("kind", f0))
-}
-
-// DecodeVtVersionKeyRefusal is the VtVersionKeyRefusal of v.
-func DecodeVtVersionKeyRefusal(v core.Value) (VtVersionKeyRefusal, error) {
-	f, err := core.RecordFields(v, "kind")
-	if err != nil {
-		return VtVersionKeyRefusal{}, err
-	}
-	if _, err := core.Required(f, "kind", core.LiteralText("InvalidVersion")); err != nil {
-		return VtVersionKeyRefusal{}, err
-	}
-	return VtVersionKeyRefusal{}, nil
 }
 
 // VtVersionNotIncreasing is `vt-version-not-increasing` (shared/schemas/versioned-trie-vectors.cddl).

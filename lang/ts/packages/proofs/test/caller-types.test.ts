@@ -277,6 +277,8 @@ describe("the Merkle verifiers refuse an argument of the wrong type as TypeMisma
     expect(merkle.merkleRoot(tagged, bad(null))).toStrictEqual(arg("array", 1));
     expect(merkle.InclusionProof.of(bad(2), 3n, [l01])).toStrictEqual(arg("integer", 0));
     expect(merkle.ConsistencyProof.of(1n, bad("3"), [])).toStrictEqual(arg("integer", 1));
+    expect(merkle.InclusionProof.of(1n << 63n, 3n, [l01])).toStrictEqual(arg("int64", 0));
+    expect(merkle.ConsistencyProof.of(1n, -(1n << 63n) - 1n, [])).toStrictEqual(arg("int64", 1));
   });
 
   it("a leaf that is not a canonical value is refused before its weight is read", () => {

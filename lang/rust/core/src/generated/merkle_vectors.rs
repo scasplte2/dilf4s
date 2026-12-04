@@ -12,10 +12,10 @@ pub const HEX: c::Matching = c::Matching(c::TextPattern::Hex);
 
 /// `merkle-malformed` (`shared/schemas/merkle-vectors.cddl`).
 ///
-/// A proof (canonical CBOR) the decoder refuses, and the kind of its error: an inclusion index not below the size is
+/// A proof (canonical CBOR) the decoder refuses, and its error: an inclusion index not below the size is
 /// "IndexOutOfRange", a consistency proof whose old size exceeds its new size is "InvalidSizes", and a shape the
-/// schema refuses, or a path entry that is not a digest, is "Encoding". "error" is a kind of MerkleError
-/// (proofs-errors.cddl).
+/// schema refuses, or a path entry that is not a digest, is "Encoding". "error" is the whole MerkleError
+/// (proofs-errors.cddl), every field of it normative (conformance.md section 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MerkleMalformed {
     /// The `name` entry.
@@ -25,7 +25,7 @@ pub struct MerkleMalformed {
     /// The `cbor` entry.
     pub cbor: Hex,
     /// The `error` entry.
-    pub error: super::proofs_errors::MerkleErrorKind,
+    pub error: super::proofs_errors::MerkleError,
 }
 
 impl c::Model for MerkleMalformed {
@@ -35,7 +35,7 @@ impl c::Model for MerkleMalformed {
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("kind", &c::ModelOf::<MerkleProofKind>::NEW, &self.kind, inner)?,
             c::field("cbor", &HEX, &self.cbor, inner)?,
-            c::field("error", &c::ModelOf::<super::proofs_errors::MerkleErrorKind>::NEW, &self.error, inner)?,
+            c::field("error", &c::ModelOf::<super::proofs_errors::MerkleError>::NEW, &self.error, inner)?,
         ])
     }
 
@@ -44,7 +44,7 @@ impl c::Model for MerkleMalformed {
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("kind", &c::ModelOf::<MerkleProofKind>::NEW)?;
         let f2 = fields.required("cbor", &HEX)?;
-        let f3 = fields.required("error", &c::ModelOf::<super::proofs_errors::MerkleErrorKind>::NEW)?;
+        let f3 = fields.required("error", &c::ModelOf::<super::proofs_errors::MerkleError>::NEW)?;
         Ok(Self { name: f0, kind: f1, cbor: f2, error: f3 })
     }
 }

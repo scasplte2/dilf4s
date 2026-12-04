@@ -95,6 +95,18 @@ export const valueArg = (x: unknown, position: number): Result<Value, TypeMismat
 /** `x` if it is a `bigint`, never converted. */
 export const bigintArg = (x: unknown, position: number): Result<bigint, TypeMismatch> => (typeof x === "bigint" ? ok(x) : err(argumentType("integer", position)));
 
+const INT64_MIN = -(1n << 63n);
+const INT64_MAX = (1n << 63n) - 1n;
+
+/**
+ * `x` if it is a `bigint` in the signed 64-bit range, never converted: the reference's `Long`, which bounds the argument
+ * by its type. Not a `bigint` is a `TypeMismatch` (`integer`); outside the range, one (`int64`).
+ */
+export const int64Arg = (x: unknown, position: number): Result<bigint, TypeMismatch> => {
+  const n = bigintArg(x, position);
+  return !n.ok || (n.value >= INT64_MIN && n.value <= INT64_MAX) ? n : err(argumentType("int64", position));
+};
+
 /** `x` if it is one of core's `HASH_ALGORITHMS`, compared with each name, never converted. */
 export const algorithmArg = (x: unknown, position: number): Result<HashAlgorithm, TypeMismatch> => (isAlgorithm(x) ? ok(x) : err(argumentType("hashAlgorithm", position)));
 

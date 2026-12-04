@@ -82,8 +82,8 @@ class VersionNotIncreasing:
     """A commit's or delta's version is not above the head's (and is not an identical re-commit of the head).
 
     Attributes:
-        head: The head's version key (normative).
-        next: The refused version's key (normative).
+        head: The head's version key.
+        next: The refused version's key.
     """
 
     head: str
@@ -138,7 +138,7 @@ class UnknownVersion:
     """The version was never committed.
 
     Attributes:
-        version: Its version key (normative).
+        version: Its version key.
     """
 
     version: str
@@ -151,7 +151,7 @@ class RootMismatch:
     """A recomputed root differs from the claimed or trusted one.
 
     Attributes:
-        component: Which root (normative).
+        component: Which root.
         expected: The trusted or claimed root (absent: none).
         computed: The recomputed root (absent: none).
     """
@@ -196,8 +196,7 @@ class TooLarge:
 
     Attributes:
         subject: What.
-        limit: The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot
-            budget's.
+        limit: The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
     """
 
     subject: vt_limit_subject.VtLimitSubject
@@ -212,8 +211,8 @@ class TooDeep:
 
     Attributes:
         subject: What.
-        depth: The value's depth (normative).
-        limit: The limit (normative): MaxValueDepth.
+        depth: The value's depth.
+        limit: The limit: MaxValueDepth.
     """
 
     subject: vt_limit_subject.VtLimitSubject

@@ -4956,7 +4956,7 @@ type StateKeyErrorInvalidSegment struct {
 	// The key.
 	Key Preview
 
-	// The segment's position, from 0 (normative).
+	// The segment's position, from 0.
 	Segment uint64
 }
 
@@ -4977,7 +4977,7 @@ type StateKeyErrorSegmentTooLong struct {
 	// The key.
 	Key Preview
 
-	// The segment's position, from 0 (normative).
+	// The segment's position, from 0.
 	Segment uint64
 
 	// The most characters a segment holds (StateKeyMaxSegmentLength).

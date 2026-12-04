@@ -642,7 +642,7 @@ func (e MerkleErrorEncoding) Error() string {
 
 // A claimed leaf heavier than the limit, refused before it is hashed.
 type MerkleErrorTooLarge struct {
-	// The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+	// The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
 	Limit uint64
 }
 
@@ -911,9 +911,9 @@ func DecodeMerkleHead(v core.Value) (MerkleHead, error) {
 
 // MerklePosition is `merkle-position` (shared/schemas/proofs-errors.cddl).
 //
-// A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
-// than 64 bits in TypeScript (a bigint, saturated at the signed 64-bit range before it is held), so every SDK holds it
-// exactly (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+// A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
+// and 2^63 or above in Rust (a `u64`), so every SDK holds it whole (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+// TypeScript takes a signed 64-bit bigint, as the reference's `Long`, and refuses a wider one at its argument.
 type MerklePosition = core.Int
 
 // EncodeMerklePosition is the canonical value of x, encoded at at.
@@ -1714,10 +1714,10 @@ type PoseidonMerkleError interface {
 
 // A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
 type PoseidonMerkleErrorPosition struct {
-	// The position's bit length, never the position, whose size the caller chose: informative.
+	// The position's bit length, never the position, whose size the caller chose.
 	PositionBits uint64
 
-	// The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3).
+	// The depth: the number of siblings, or the tree's depth.
 	Depth uint64
 }
 
@@ -1733,10 +1733,15 @@ func (e PoseidonMerkleErrorPosition) Error() string {
 	return fmt.Sprintf("Position (positionBits: %v, depth: %v)", e.PositionBits, e.Depth)
 }
 
-// A tree depth outside 1 to PoseidonMaxDepth.
+// A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never by
+// its value (conformance.md section 8).
 type PoseidonMerkleErrorDepth struct {
-	// The depth asked for, which may be negative.
-	Depth int64
+	// Whether the depth asked for is negative.
+	Negative bool
+
+	// The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
+	// BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+	DepthBits uint64
 }
 
 // Kind is PoseidonMerkleErrorKindDepth.
@@ -1748,7 +1753,7 @@ func (PoseidonMerkleErrorDepth) isPoseidonMerkleError() {}
 
 // Error is the kind and its fields.
 func (e PoseidonMerkleErrorDepth) Error() string {
-	return fmt.Sprintf("Depth (depth: %v)", e.Depth)
+	return fmt.Sprintf("Depth (negative: %v, depthBits: %v)", e.Negative, e.DepthBits)
 }
 
 // A position that already holds a leaf, where an insertion needs an empty one.
@@ -1789,10 +1794,10 @@ func (e PoseidonMerkleErrorEncoding) Error() string {
 
 // A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
 type PoseidonMerkleErrorDepthMismatch struct {
-	// The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+	// The verifier's depth, in 1 to PoseidonMaxDepth.
 	Expected uint64
 
-	// The proof's number of siblings: normative.
+	// The proof's number of siblings.
 	Actual uint64
 }
 
@@ -1835,11 +1840,15 @@ func EncodePoseidonMerkleError(x PoseidonMerkleError, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		f1, err := core.EncodeBool(e.Negative, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("depth", f1))
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.DepthBits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("negative", f1), core.Req("depthBits", f2))
 	case PoseidonMerkleErrorOccupiedPosition:
 		f0, err := core.EncodeLiteralText("OccupiedPosition", inner)
 		if err != nil {
@@ -1900,15 +1909,19 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		}
 		return PoseidonMerkleErrorPosition{PositionBits: f0, Depth: f1}, nil
 	case 1:
-		f, err := core.RecordFields(v, "kind", "depth")
+		f, err := core.RecordFields(v, "kind", "negative", "depthBits")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "depth", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "negative", core.DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		return PoseidonMerkleErrorDepth{Depth: f0}, nil
+		f1, err := core.Required(f, "depthBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonMerkleErrorDepth{Negative: f0, DepthBits: f1}, nil
 	case 2:
 		f, err := core.RecordFields(v, "kind", "positionBits")
 		if err != nil {
@@ -2700,7 +2713,7 @@ func (e TrieErrorNotCovered) Error() string {
 // Over the limit in weight: claimed values a verifier would hash, or a proof a producer would emit that every
 // verifier refuses.
 type TrieErrorTooLarge struct {
-	// The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+	// The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
 	Limit uint64
 }
 
@@ -4396,10 +4409,10 @@ func (VersionedTrieErrorEmpty) Error() string {
 
 // A commit's or delta's version is not above the head's (and is not an identical re-commit of the head).
 type VersionedTrieErrorVersionNotIncreasing struct {
-	// The head's version key (normative).
+	// The head's version key.
 	Head VersionKeyHex
 
-	// The refused version's key (normative).
+	// The refused version's key.
 	Next VersionKeyHex
 }
 
@@ -4474,7 +4487,7 @@ func (e VersionedTrieErrorNotRetained) Error() string {
 
 // The version was never committed.
 type VersionedTrieErrorUnknownVersion struct {
-	// Its version key (normative).
+	// Its version key.
 	Version VersionKeyHex
 }
 
@@ -4492,7 +4505,7 @@ func (e VersionedTrieErrorUnknownVersion) Error() string {
 
 // A recomputed root differs from the claimed or trusted one.
 type VersionedTrieErrorRootMismatch struct {
-	// Which root (normative).
+	// Which root.
 	Component VtRootComponent
 
 	// The trusted or claimed root (absent: none).
@@ -4556,7 +4569,7 @@ type VersionedTrieErrorTooLarge struct {
 	// What.
 	Subject VtLimitSubject
 
-	// The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
+	// The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
 	Limit uint64
 }
 
@@ -4577,10 +4590,10 @@ type VersionedTrieErrorTooDeep struct {
 	// What.
 	Subject VtLimitSubject
 
-	// The value's depth (normative).
+	// The value's depth.
 	Depth uint64
 
-	// The limit (normative): MaxValueDepth.
+	// The limit: MaxValueDepth.
 	Limit uint64
 }
 

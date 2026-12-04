@@ -246,11 +246,6 @@ final class V {
     return ok(Value.bytes(b), "bytes");
   }
 
-  /** The kind of a vector's outcome: the text itself, or a map's {@code kind}. */
-  static String kindOf(Value outcome) {
-    return outcome instanceof Value.Text t ? t.value() : str(map(outcome), "kind");
-  }
-
   static void same(byte[] expected, byte[] actual, String what) {
     assertEquals(hex(expected), hex(actual), what);
   }

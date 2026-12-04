@@ -31,9 +31,8 @@ use dilf4s_core::codec::{DecodeReason, Model, TextPattern, ValueKind};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::trie::TrieRecord;
 use dilf4s_core::generated::versioned_trie_vectors::{
-    StateKeyErrorKind, VersionedTrieVectors, VtInvalidVersion, VtKind, VtProof, VtSchemaOutcome, VtStateKeyOutcome,
-    VtStateKeyRefusal, VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase, VtVersionKeyOutcome,
-    VtVersionNotIncreasing,
+    VersionedTrieVectors, VtInvalidVersion, VtKind, VtProof, VtSchemaOutcome, VtStateKeyOutcome, VtStateKeyRefusal,
+    VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase, VtVersionKeyOutcome, VtVersionNotIncreasing,
 };
 use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
 use dilf4s_core::value::Value;
@@ -41,24 +40,27 @@ use dilf4s_core::{Preview, hex};
 use dilf4s_proofs::trie::{TrieError, TrieProof};
 use dilf4s_proofs::versioned::{
     BytesKey, Head, MAX_CHUNK_BYTES, MAX_CHUNK_ENTRIES, Replica, Snapshot, SnapshotBudget, SnapshotBudgetOutOfRange,
-    SnapshotChunk, SnapshotError, SnapshotResource, StateKey, StateKeyError, StateNamespace, TrustedRoot, U64Key,
-    VersionKey, VersionKeyFormat, VersionRefusal, VersionedTrie, VersionedTrieError, VersionedTrieProof,
-    VtLimitSubject, VtMalformedReason, VtProofPart, VtProofQuery, VtRootComponent, VtSnapshotPart, VtSnapshotRefusal,
-    version_hex,
+    SnapshotChunk, SnapshotError, SnapshotResource, StateKey, StateKeyError, StateKeyErrorKind, StateNamespace,
+    TrustedRoot, U64Key, VersionKey, VersionKeyFormat, VersionRefusal, VersionedTrie, VersionedTrieError,
+    VersionedTrieProof, VtLimitSubject, VtMalformedReason, VtProofPart, VtProofQuery, VtRootComponent, VtSnapshotPart,
+    VtSnapshotRefusal, version_hex,
 };
 
 type H = Sha256;
 type Vt = VersionedTrie<U64Key, H>;
 
-/// The schema's outcome of a state-key refusal: its kind (the SDK's error is generated from the schema's family, so its
-/// kind is the schema's) and normative segment.
-fn key_outcome<T>(r: &Result<T, StateKeyError>) -> VtStateKeyOutcome {
-    let Err(e) = r else { return VtStateKeyOutcome::Accepted };
-    let segment = match e {
-        StateKeyError::InvalidSegment { segment, .. } | StateKeyError::SegmentTooLong { segment, .. } => Some(*segment),
-        _ => None,
-    };
-    VtStateKeyOutcome::VtStateKeyRefusal(VtStateKeyRefusal { kind: e.kind(), segment })
+/// A state key's outcome as a row records it: "accepted", or the whole refusal (the SDK's error is the schema's
+/// generated family).
+fn key_outcome<T>(r: Result<T, StateKeyError>) -> VtStateKeyOutcome {
+    r.map_or_else(
+        |error| VtStateKeyOutcome::VtStateKeyRefusal(VtStateKeyRefusal { error }),
+        |_| VtStateKeyOutcome::Accepted,
+    )
+}
+
+/// The number of refused rows of a state-key section.
+fn refused_rows<'a>(outcomes: impl Iterator<Item = &'a VtStateKeyOutcome>) -> usize {
+    outcomes.filter(|o| **o != VtStateKeyOutcome::Accepted).count()
 }
 
 fn d(text: &str) -> Digest<H> {
@@ -532,18 +534,35 @@ fn snapshot_budget() {
     eprintln!("versioned trie: snapshot budget of {items} items and {bytes} bytes");
 }
 
+/// Every `stateKeys`, `stateKeyBytes` and `namespaces` row: the SDK's outcome is the row's whole, a refusal exactly the
+/// reference's.
 #[test]
 fn state_keys() {
     let (v, _) = setup();
+    assert_eq!(
+        (v.state_keys.len(), refused_rows(v.state_keys.iter().map(|c| &c.outcome))),
+        (33, 25),
+        "state keys, refused"
+    );
+    assert_eq!(
+        (v.state_key_bytes.len(), refused_rows(v.state_key_bytes.iter().map(|c| &c.outcome))),
+        (8, 6),
+        "state key bytes, refused"
+    );
+    assert_eq!(
+        (v.namespaces.len(), refused_rows(v.namespaces.iter().map(|c| &c.outcome))),
+        (8, 5),
+        "namespaces, refused"
+    );
     for c in &v.state_keys {
-        assert_eq!(key_outcome(&StateKey::parse(&c.key)), c.outcome, "{:?}", c.key);
+        assert_eq!(key_outcome(StateKey::parse(&c.key)), c.outcome, "state key {:?}", c.key);
         assert_eq!(TextPattern::StateKey.matches(&c.key), c.schema == VtSchemaOutcome::Accepted, "{:?} schema", c.key);
     }
     for c in &v.state_key_bytes {
-        assert_eq!(key_outcome(&StateKey::from_bytes(&bytes(&c.bytes))), c.outcome, "bytes {}", c.bytes);
+        assert_eq!(key_outcome(StateKey::from_bytes(&bytes(&c.bytes))), c.outcome, "state key bytes {}", c.bytes);
     }
     for c in &v.namespaces {
-        assert_eq!(key_outcome(&StateNamespace::parse(&c.namespace)), c.outcome, "namespace {:?}", c.namespace);
+        assert_eq!(key_outcome(StateNamespace::parse(&c.namespace)), c.outcome, "namespace {:?}", c.namespace);
     }
     assert!(StateNamespace::parse("fiber").is_ok());
     assert!(StateNamespace::parse(&"x".repeat(255)).is_err());
@@ -556,8 +575,8 @@ fn state_keys() {
 }
 
 /// The coverage gate (conformance.md section 6) for `StateKeyError`: every kind of the schema's `state-key-error-kind`
-/// has a row. [`key_outcome`] maps every SDK variant onto a schema kind (exhaustively, so a new variant does not
-/// compile until it is mapped), so every SDK kind has a row too.
+/// has a row, read from the row's whole refusal. The SDK's error is the schema's generated family, so every SDK kind
+/// has a row too.
 #[test]
 fn every_state_key_error_kind_has_a_row() {
     let (v, _) = setup();
@@ -569,7 +588,7 @@ fn every_state_key_error_kind_has_a_row() {
         .chain(v.namespaces.iter().map(|c| &c.outcome));
     let pinned: Vec<StateKeyErrorKind> = outcomes
         .filter_map(|o| match o {
-            VtStateKeyOutcome::VtStateKeyRefusal(r) => Some(r.kind),
+            VtStateKeyOutcome::VtStateKeyRefusal(r) => Some(r.error.kind()),
             VtStateKeyOutcome::Accepted => None,
         })
         .collect();
@@ -734,42 +753,39 @@ fn refusals() {
     );
 }
 
-/// The default version key stops at `2^63 - 1`: `key` is `int_to_bytes [version, 8]`, and the codec's outcome, both
-/// ways, is the row's: the key, or a refusal of its kind. Each refused row's refusals are exact, keyed by the row's
-/// version: encoding the version is `ValueRange`, decoding its key `EncodedRange`, each by the version's bit length.
+/// The default version key stops at `2^63 - 1`: `key` is `int_to_bytes [version, 8]`, and decoding it gives the row's
+/// whole outcome: the version, or the reference's refusal (`EncodedRange`, by the key's bit length). Encoding a version
+/// past the cap is no row's (the reference holds no such version): this SDK's own refusal of it is exact here,
+/// `ValueRange` by the version's sign and bit length, keyed by the row's version.
 #[test]
 fn version_key_vectors() {
     let (v, _) = setup();
     let k = U64Key::default();
-    let past = |bits| {
-        (
-            invalid(VersionRefusal::ValueRange { negative: false, bits, maximum: MAX_VERSION }),
-            invalid(VersionRefusal::EncodedRange { bits, maximum: MAX_VERSION }),
-        )
-    };
-    let refused: std::collections::BTreeMap<u64, (VersionedTrieError, VersionedTrieError)> =
-        std::collections::BTreeMap::from([(1 << 63, past(64)), ((1 << 63) + 1, past(64)), (u64::MAX, past(64))]);
-    let rows: std::collections::BTreeSet<u64> = v
-        .version_keys
-        .iter()
-        .filter(|c| matches!(c.outcome, VtVersionKeyOutcome::VtVersionKeyRefusal(_)))
-        .map(|c| c.version)
-        .collect();
-    assert_eq!(rows, refused.keys().copied().collect(), "every refused row has its refusals, and no other");
-    assert!(v.version_keys.iter().any(|c| c.outcome == VtVersionKeyOutcome::Accepted));
+    let past_the_cap = invalid(VersionRefusal::ValueRange { negative: false, bits: 64, maximum: MAX_VERSION });
+    let on_encode: BTreeMap<u64, VersionedTrieError> =
+        [1 << 63, (1 << 63) + 1, u64::MAX].into_iter().map(|version| (version, past_the_cap.clone())).collect();
+    let refused: Vec<u64> =
+        v.version_keys.iter().filter(|c| c.outcome != VtVersionKeyOutcome::Accepted).map(|c| c.version).collect();
+    assert_eq!(v.version_keys.len(), 9, "version keys");
+    assert_eq!(refused, on_encode.keys().copied().collect::<Vec<_>>(), "the refused rows, and no other");
     for c in &v.version_keys {
         let key = bytes(&c.key);
         assert_eq!(key, c.version.to_be_bytes().to_vec(), "version {}: int_to_bytes [v, 8]", c.version);
-        let (encoded, decoded) = (k.encode(&c.version), k.decode(&key));
-        match refused.get(&c.version) {
-            None => {
-                assert_eq!(encoded, Ok(key.clone()), "encode {}: the key", c.version);
-                assert_eq!(decoded, Ok(c.version), "decode {}: the version", c.version);
+        let decoded = match k.decode(&key) {
+            Ok(version) => {
+                assert_eq!(version, c.version, "decode {}: the version", c.version);
+                Ok(VtVersionKeyOutcome::Accepted)
             }
-            Some((on_encode, on_decode)) => {
-                assert_eq!(encoded, Err(on_encode.clone()), "encode {}", c.version);
-                assert_eq!(decoded, Err(on_decode.clone()), "decode {}", c.version);
+            Err(VersionedTrieError::InvalidVersion { reason }) => {
+                Ok(VtVersionKeyOutcome::VtInvalidVersion(VtInvalidVersion { reason }))
             }
+            Err(other) => Err(other),
+        };
+        assert_eq!(decoded, Ok(c.outcome.clone()), "decode {}: the row's whole outcome", c.version);
+        let encoded = k.encode(&c.version);
+        match on_encode.get(&c.version) {
+            None => assert_eq!(encoded, Ok(key), "encode {}: the key", c.version),
+            Some(refusal) => assert_eq!(encoded, Err(refusal.clone()), "encode {}: past the cap", c.version),
         }
     }
 }
@@ -822,8 +838,9 @@ fn version_error<K: At>(key: K, c: &VtVersionErrorCase) -> VersionedTrieError {
         VtVersionCheck::Replica => {
             let mut replica = Replica::empty(vt.clone());
             c.deltas
+                .as_ref()
+                .expect("the deltas")
                 .iter()
-                .flatten()
                 .try_for_each(|d| vt.decode_delta(&value(d)).and_then(|d| replica.apply_delta(&d)))
                 .unwrap_err()
         }

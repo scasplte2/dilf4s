@@ -554,7 +554,7 @@ canonical (less than the modulus).
 an inner node, or the root itself, to the root. It refuses, in order: an argument count other than five (`Arity`);
 a root or leaf that is not a 32-byte field element (`Type`, `Crypto`); an index that is not an integer or siblings that
 are not an array (`Type`); a depth that is not an integer (`Type`); a depth outside `1..256` (`Crypto`, cause
-`PoseidonMerkle` `Depth`, named by the nearest 64-bit value); siblings other than `depth` in number (`Crypto`, cause
+`PoseidonMerkle` `Depth`, named by its sign and bit length, never its value); siblings other than `depth` in number (`Crypto`, cause
 `PoseidonMerkle` `DepthMismatch`); an index outside `[0, 2^depth)` (`Crypto`, cause `PoseidonMerkle` `Position`); and
 a sibling that is not a field element (`Type`, `Crypto`). The depth's range, the count and the index's range are the
 arguments' O(1) checks (`conformance.md` §5, "Decoding order", stage 1), so all three come before any sibling is read.

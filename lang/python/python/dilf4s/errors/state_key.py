@@ -73,7 +73,7 @@ class InvalidSegment:
 
     Attributes:
         key: The key.
-        segment: The segment's position, from 0 (normative).
+        segment: The segment's position, from 0.
     """
 
     key: Preview
@@ -88,7 +88,7 @@ class SegmentTooLong:
 
     Attributes:
         key: The key.
-        segment: The segment's position, from 0 (normative).
+        segment: The segment's position, from 0.
         limit: The most characters a segment holds (StateKeyMaxSegmentLength).
     """
 
