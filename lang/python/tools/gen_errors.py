@@ -53,8 +53,20 @@ CLASSES_DOC = (
     'the binding finds a class by its kind\'s position."""\n'
 )
 KIND_KEY = re.compile(r'"kind"\s*:')
-LITERAL = re.compile(r'"[^"\\]*"')
+# a text literal, its escapes as the shared generator reads them (`\n`, `\t`, `\r`, and `\c` for any other `c`)
+LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
+ESCAPE = re.compile(r"\\(.)", re.DOTALL)
+ESCAPES: Final = {"n": "\n", "t": "\t", "r": "\r"}
 PASCAL = re.compile(r"[A-Z][A-Za-z0-9]*")
+# a text's `.regexp` control, its pattern a text literal, ending the type
+REGEXP = re.compile(r'\.regexp\s+("(?:[^"\\]|\\.)*")\s*$')
+# the profile's `.regexp` patterns (models-gen `Profile.Patterns`; codec-errors.cddl's `profile-pattern`)
+PATTERNS: Final = (
+    "([0-9a-f]{2})*",
+    "0x([0-9a-f]{2})*",
+    "0|[1-9][0-9]*",
+    "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*",
+)
 ENUM_CASE = re.compile(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\s*")
 ARRAY = re.compile(
     r"^\[\s*(?:(?P<optional>\?)|(?P<plus>\+)|(?P<least>[0-9]*)\s*(?P<star>\*)\s*(?P<most>[0-9]*))?\s*(?P<element>.+?)\s*\]$"
@@ -93,6 +105,32 @@ class UnreadFamily(Exception):  # noqa: N818 - named like the Scala generator's 
     Attributes:
         file: The schema file.
         name: The rule.
+    """
+
+    file: str
+    name: str
+
+
+@dataclass
+class UnsupportedPattern(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """A `.regexp` pattern outside the profile's (`PATTERNS`), which no SDK validates.
+
+    Attributes:
+        file: The schema file.
+        pattern: The pattern, its escapes read.
+    """
+
+    file: str
+    pattern: str
+
+
+@dataclass
+class AliasCycle(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """A field type whose aliases lead back to one of themselves, so name no type.
+
+    Attributes:
+        file: The schema file of the rule reached again.
+        name: That rule.
     """
 
     file: str
@@ -266,7 +304,7 @@ class Alternative:
         """
         match self.discriminators:
             case ((False, written),) if LITERAL.fullmatch(written):
-                kind = written[1:-1]
+                kind = unquote(written)
                 if not PASCAL.fullmatch(kind):
                     raise InvalidErrorKind(file, name, kind)
                 return Variant(kind, self.doc, self.fields)
@@ -299,10 +337,10 @@ def read_file(file: str) -> tuple[dict[str, Rule], dict[str, str]]:
             imports[imported.group(2)] = imported.group(1)
         elif started:
             close()
-            current = (started.group(1), [started.group(2)], comment_text(pending))
+            current = (started.group(1), [code_of(started.group(2))], comment_text(pending))
             pending = []
         elif open_braces and current:
-            current[1].append(line)
+            current[1].append(code_of(line))
         elif line.startswith(";"):
             close()
             pending.append(line)
@@ -310,9 +348,23 @@ def read_file(file: str) -> tuple[dict[str, Rule], dict[str, str]]:
             close()
             pending = []
         elif current:
-            current[1].append(line)
+            current[1].append(code_of(line))
     close()
     return rules, imports
+
+
+def code_of(line: str) -> str:
+    """A rule's line without its trailing comment, so no comment reads as code; a comment line is kept whole."""
+    if line.strip().startswith(";"):
+        return line
+    code = CODE.match(line)
+    end = code.end() if code else 0
+    return line[:end].rstrip() if line[end:].startswith(";") else line
+
+
+def unquote(literal: str) -> str:
+    """A text literal's text: its quotes removed and its escapes read as the shared generator reads them."""
+    return ESCAPE.sub(lambda m: ESCAPES.get(m.group(1), m.group(1)), literal[1:-1])
 
 
 def is_closed(lines: list[str]) -> bool:
@@ -477,14 +529,29 @@ class Schemas:
         return self.reached(target[0], alternatives[0], seen | {target}) if len(alternatives) == 1 else []
 
     def free_text(self, file: str, expr: str, seen: frozenset[tuple[str, str]] = frozenset()) -> bool:
-        """Whether a field type is free text (text or sized text, not a pattern), through bounded arrays and aliases."""
+        """Whether a field type is free text (text or sized text, not a pattern), through bounded arrays and aliases.
+
+        Raises:
+            AliasCycle: An alias leads back to itself.
+            UnsupportedPattern: A pattern outside the profile's.
+            UntypedField: A `.regexp` whose pattern is not a text literal.
+        """
         inner = innermost(expr)
         head = inner.lstrip("( ").split(maxsplit=1)[0]
         if head in {"text", "tstr"}:
-            return ".regexp" not in inner
-        target = self.resolve(file, head)
-        if target is None or target in seen or target in self.families or target[1] == "preview":
+            if ".regexp" not in inner:
+                return True
+            written = REGEXP.search(inner)
+            if written is None:
+                raise UntypedField(file, inner)
+            if unquote(written.group(1)) not in PATTERNS:
+                raise UnsupportedPattern(file, unquote(written.group(1)))
             return False
+        target = self.resolve(file, head)
+        if target is None or target in self.families or target[1] == "preview":
+            return False
+        if target in seen:
+            raise AliasCycle(*target)
         alternatives = choices(self.rules[target[0]][target[1]])
         return len(alternatives) == 1 and self.free_text(target[0], alternatives[0], seen | {target})
 
@@ -494,7 +561,7 @@ class Schemas:
         if rule is None:
             return False
         alternatives = choices(rule)
-        return len(alternatives) == 1 and alternatives[0].startswith('"') and alternatives[0].endswith('"')
+        return len(alternatives) == 1 and LITERAL.fullmatch(alternatives[0]) is not None
 
     def resolve(self, file: str, ref: str) -> tuple[str, str] | None:
         """The (file, rule) a reference names, or None when it is not a rule."""
@@ -530,23 +597,24 @@ class Schemas:
         target = self.resolve(file, ref)
         if target is None or self.kind_of_one(*target) or not self.one_literal(*target):
             return None
-        return choices(self.rules[target[0]][target[1]])[0][1:-1]
+        return unquote(choices(self.rules[target[0]][target[1]])[0])
 
     def kind_texts(self, file: str, name: str) -> tuple[str, ...] | None:
         """The kinds a family's kind rule lists, as the profile reads one: its text literals or its named texts."""
         parts = choices(self.rules[file][name])
         if all(LITERAL.fullmatch(p) for p in parts):
-            return tuple(p[1:-1] for p in parts)
+            return tuple(unquote(p) for p in parts)
         members = [self.member(file, p) for p in parts]
         named = [m for m in members if m is not None]
         if named and len(named) != len(parts):
             raise MixedTextAlternatives(file, name)
         return tuple(named) if named else None
 
-    def literals(self, file: str, name: str) -> tuple[str, ...] | None:
+    def literals(self, file: str, name: str, seen: frozenset[tuple[str, str]] = frozenset()) -> tuple[str, ...] | None:
         """The texts of a rule that is a choice of text literals (through other such rules), or None.
 
         Raises:
+            AliasCycle: The choice names itself, through other rules.
             MixedTextAlternatives: The choice names a rule of one text literal beside anything else.
         """
         parts = choices(self.rules[file][name])
@@ -555,21 +623,29 @@ class Schemas:
             raise MixedTextAlternatives(file, name)
         out: list[str] = []
         for part in parts:
-            if part.startswith('"') and part.endswith('"'):
-                out.append(part.strip('"'))
+            if LITERAL.fullmatch(part):
+                out.append(unquote(part))
                 continue
             target = self.resolve(file, part)
-            nested = self.literals(*target) if target else None
+            if target is not None and target in seen | {(file, name)}:
+                raise AliasCycle(*target)
+            nested = self.literals(*target, seen | {(file, name)}) if target else None
             if nested is None:
                 return None
             out.extend(nested)
         return tuple(out)
 
-    def python_type(self, file: str, expr: str, home: str) -> tuple[str, set[str]]:
-        """A field type's Python annotation, and the modules it needs: a bounded array is a tuple of its elements."""
+    def python_type(
+        self, file: str, expr: str, home: str, seen: frozenset[tuple[str, str]] = frozenset()
+    ) -> tuple[str, set[str]]:
+        """A field type's Python annotation, and the modules it needs: a bounded array is a tuple of its elements.
+
+        Raises:
+            AliasCycle: An alias leads back to itself.
+        """
         inner = element(expr)
         if inner is not None:
-            annotation, modules = self.python_type(file, inner, home)
+            annotation, modules = self.python_type(file, inner, home, seen)
             return f"tuple[{annotation}, ...]", modules
         # a sized pattern, `(text .size (0..n)) .regexp "..."`, is its parenthesised base's type
         head = expr.lstrip("( ").split(maxsplit=1)[0]
@@ -594,9 +670,11 @@ class Schemas:
             module = self.aliases[target]
             name = camel(target[1])
             return (name, set()) if module == home else (f"{module}.{name}", {module})
+        if target in seen:
+            raise AliasCycle(*target)
         alternatives = choices(self.rules[target[0]][target[1]])
         if len(alternatives) == 1:
-            return self.python_type(target[0], alternatives[0], home)
+            return self.python_type(target[0], alternatives[0], home, seen | {target})
         raise UntypedField(file, expr)
 
 
@@ -629,8 +707,9 @@ def literal(name: str, texts: tuple[str, ...]) -> list[str]:
 
 
 def repr_text(text: str) -> str:
-    """A text as a double-quoted Python literal."""
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    """A text as a double-quoted Python literal, a control character escaped as the schema escapes it."""
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + escaped.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r") + '"'
 
 
 def union(name: str, members: list[str]) -> list[str]:

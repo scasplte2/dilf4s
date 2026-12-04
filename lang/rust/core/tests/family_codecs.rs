@@ -517,6 +517,24 @@ fn the_integer_rule_a_64_bit_field_refuses_2_to_the_63_and_a_bounded_size_2_to_t
     );
 }
 
+/// A zero-sized element whose codec refuses every value: an array's refusal that comes before its elements are
+/// encoded is told apart from theirs.
+struct Unencodable;
+
+impl Unencodable {
+    const REFUSAL: CanonicalError = CanonicalError::DepthExceeded { limit: 0 };
+}
+
+impl Codec for Unencodable {
+    type Target = ();
+    fn encode(&self, (): &()) -> Result<Value, CanonicalError> {
+        Err(Self::REFUSAL)
+    }
+    fn decode(&self, _: &Value) -> Result<(), DecodeFailure> {
+        Ok(())
+    }
+}
+
 #[test]
 #[cfg(target_pointer_width = "64")]
 fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to_the_63_is_the_codecs_misuse() {
@@ -532,13 +550,17 @@ fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to
     );
     holds(&refused);
     let past = vec![(); usize::MAX];
-    for codec in [bounded, VecOf { element: LiteralText("x"), min: 0, max: None }] {
-        assert_eq!(
-            codec.encode(&past).unwrap_err(),
-            CanonicalError::TypeMismatch { reason: SchemaReason::ValueType { expected: HostType::Int64 } },
-            "a length past 2^63 - 1 is no 64-bit size: refused before it is reported or an element is built"
-        );
-    }
+    let int64 = CanonicalError::TypeMismatch { reason: SchemaReason::ValueType { expected: HostType::Int64 } };
+    let unbounded = VecOf { element: Unencodable, min: 0, max: None };
+    // a length past 2^63 - 1 is no 64-bit size: refused before it is reported or an element is encoded
+    assert_eq!(bounded.encode(&past).unwrap_err(), int64, "bounded");
+    assert_eq!(unbounded.encode(&past).unwrap_err(), int64, "unbounded");
+    // within 2^63 - 1 but more values than the host holds: refused before any element is encoded (the element's own
+    // refusal would otherwise come first)
+    let array = CanonicalError::TypeMismatch { reason: SchemaReason::ValueType { expected: HostType::Array } };
+    assert_eq!(unbounded.encode(&vec![(); usize::try_from(i64::MAX).unwrap()]).unwrap_err(), array, "2^63 - 1");
+    assert_eq!(unbounded.encode(&vec![(); 1 << 53]).unwrap_err(), array, "2^53, past the address space");
+    assert_eq!(unbounded.encode(&vec![(); 2]).unwrap_err(), Unencodable::REFUSAL, "a length it holds encodes each");
     let max = usize::try_from(i64::MAX).unwrap();
     let encoding =
         CanonicalError::TypeMismatch { reason: SchemaReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds } };

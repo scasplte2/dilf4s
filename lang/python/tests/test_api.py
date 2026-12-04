@@ -112,6 +112,7 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
     assert gen.element("[uint]") == "uint", "exactly one"
     assert gen.innermost("[0*2 [0*3 value-kind]]") == "value-kind", "through every layer"
     schemas = gen.Schemas()
+    assert schemas.literals("codec-errors", "profile-pattern") == gen.PATTERNS, "the profile's patterns"
     assert schemas.python_type("codec-errors", "[0*16 path-segment]", "decode_refusal") == (
         "tuple[path_segment.PathSegment, ...]",
         {"path_segment"},
@@ -382,8 +383,15 @@ def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monk
     assert outcome(family.format(a='"kind": "A", "n": tstr .size (1..8)') + two) == free, "sized free text"
     names = two + "names = [0*2 name]\n\nname = text .size (1..8)\n"
     assert outcome(family.format(a='"kind": "A", "n": names') + names) == free, "behind an alias and an array"
-    patterned = two + 'names = [0*2 name]\n\nname = text .regexp "[a-z]+"\n'
+    patterned = two + 'names = [0*2 name]\n\nname = text .regexp "0|[1-9][0-9]*"\n'
     assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + patterned), "a pattern"
+    commented = two + "names = [0*2 name]\n\nname = text ; .regexp appears only in this comment\n"
+    assert outcome(family.format(a='"kind": "A", "n": names') + commented) == free, "a comment is no pattern"
+    unsupported = two + 'names = [0*2 name]\n\nname = text .regexp "[a-z]+"\n'
+    pattern = gen.UnsupportedPattern("x-errors", "[a-z]+")
+    assert outcome(family.format(a='"kind": "A", "n": names') + unsupported) == pattern, "a pattern outside the profile"
+    cycle = two + "a = b\n\nb = a\n"
+    assert outcome(family.format(a='"kind": "A", "n": a') + cycle) == gen.AliasCycle("x-errors", "a"), "a cycle"
     # a family of one's kind rule is no named text, so no other family's kinds name it
     singleton = 'w = { "kind": "Only" }\n\nw-kind = "Only"\n\nx-b = "B"\n\n'
     mixed = gen.MixedTextAlternatives("x-errors", "x-error-kind")
@@ -393,6 +401,11 @@ def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monk
     assert outcome(beside) == mixed, "a named text beside a literal"
     named = 'x-error = {\n  "kind": "A" //\n  "kind": "B"\n}\n\nx-error-kind = x-a / x-b\n\nx-a = "A"\n\nx-b = "B"\n'
     assert "CLASSES: Final = (A, B)\n" in generated(named), "named texts, in the kind rule's order (Rust's index())"
+    # a text literal's escapes are read as the shared generator reads them: `"\\A"` is the kind A
+    escaped = 'x-error = {\n  "kind": "\\A" //\n  "kind": "B"\n}\n\nx-error-kind = "\\A" / "B"\n'
+    assert "CLASSES: Final = (A, B)\n" in generated(escaped), "an escaped kind, in its schema order"
+    escaped_named = named.replace('x-a = "A"', 'x-a = "\\A"').replace('"kind": "A"', '"kind": "\\A"')
+    assert "CLASSES: Final = (A, B)\n" in generated(escaped_named), "an escaped named text, in its schema order"
 
 
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:
