@@ -83,7 +83,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | BN254 and SP1 Groth16 | Every add, mul, pairing and `sp1Groth16` case |
 | Poseidon | Hashes and Merkle roots |
 | VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v2.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 736 of the 3441 rows of `jlvm_v2.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
+| JLVM | 757 of the 3488 rows of `jlvm_v2.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 
@@ -93,7 +93,10 @@ For each family the test asserts four things:
    - The execution report's syscall counts prove the patched paths ran, not only that they compiled.
 2. **Guest and native outcomes are identical.** They are compared as typed values on every case, with no exceptions:
    outputs byte for byte, and a refusal as the whole error of the family that refused it (`Failure`). The guest commits
-   a refusal as its canonical CBOR (`Wire`). A JLVM error is compared as its schema view.
+   a refusal as its canonical CBOR (`Wire`), made and read back only through the family's own codec, so serde carries
+   bytes and never an error message. A native refusal its codec does not encode is a typed `Unencodable`: the guest
+   commits its family, and the native run of the same cases keeps its cause. A JLVM error is compared as its schema
+   view.
 3. **The native outcome is the one the vector records.** So the comparison cannot pass on a bug that guest and native share.
 4. **ecrecover recovers the signer exactly once.** For each committed secp256k1 signature, exactly one parity recovers the signer.
 
@@ -114,7 +117,8 @@ An operation called deeper in a program shows nothing, since it may not run (a b
 The guest runs:
 
 - for each operation and each outcome a row shows of it, the first two rows: those with real inputs, then those with
-  host-built values (tests of the JLVM's bounds, the heaviest rows: one builds 508,399 digests), then the sweeps;
+  host-built values (tests of the JLVM's bounds, the heaviest rows: one builds 508,399 digests), then the sweeps (the
+  rows the vectors mark with the typed `sweep` field);
 - for an operation that reaches an SP1 patch, also up to eight rows with real inputs of each outcome, since each gives
   the guest-only code other inputs;
 - every 50th row;

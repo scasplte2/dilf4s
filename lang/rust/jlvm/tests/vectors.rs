@@ -225,7 +225,7 @@ fn error_rows(vectors: &JlvmVectors) -> (ErrorRows<'_>, ErrorRows<'_>) {
 fn every_jlvm_error_kind_has_a_row() {
     let vectors = load();
     let (cases, decodings) = error_rows(&vectors);
-    assert_eq!(cases.len(), 2325, "case error rows");
+    assert_eq!(cases.len(), 2329, "case error rows");
     assert_eq!(decodings.len(), 16, "decoding error rows");
     for k in JlvmErrorKind::ALL {
         assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v2.json row has error {k:?}");

@@ -84,8 +84,8 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(skipped).toEqual({ refusal: 256, scope: 2770, longNumber: 51 });
-    expect(checked, "cases rerun on machine-built arguments").toBe(407);
+    expect(skipped).toEqual({ refusal: 256, scope: 2771, longNumber: 51 });
+    expect(checked, "cases rerun on machine-built arguments").toBe(410);
   });
 });
 

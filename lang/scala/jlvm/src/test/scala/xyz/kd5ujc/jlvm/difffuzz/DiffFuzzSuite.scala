@@ -389,13 +389,13 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 74,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
         (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 5,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 163,
-        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 3,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 155,
+        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 9,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 7,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 203,
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 200,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 330,
+        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 328,
         (CaseSource.Form, JlvmErrorKind.Limit)             -> 28
       )
       expect

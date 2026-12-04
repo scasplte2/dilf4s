@@ -3,7 +3,9 @@ package xyz.kd5ujc.models
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Codec, DecodeFailure, DecodeReason, Preview, TextPattern}
+import cats.syntax.all._
+
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, CanonicalValue, Codec, DecodeFailure, DecodeReason, Preview, TextPattern}
 import xyz.kd5ujc.models.codec_errors.PathSegment
 
 import weaver.SimpleIOSuite
@@ -48,6 +50,23 @@ object VectorSchemasSuite extends SimpleIOSuite {
   pureTest("every vector file in shared/vectors has a schema") {
     val present = Option(Paths.get("shared", "vectors").toFile.list()).fold(List.empty[String])(_.toList.filter(_.endsWith(".json")))
     expect.same(present.sorted, files.map(_._1).sorted)
+  }
+
+  private val Versioned = "[a-z0-9_]+_v([0-9]+)\\.json".r
+
+  pureTest("every vector file's version is the number in its name, which its schema's literal holds") {
+    files.foldMap {
+      case (file, _) =>
+        val named = file match {
+          case Versioned(n) => Some(BigInt(n))
+          case _            => None
+        }
+        val recorded = CanonicalJson.parse(read(s"shared/vectors/$file")).toOption.flatMap {
+          case m: CanonicalValue.CMap => m.entries.get("version").collect { case CanonicalValue.CInt(n) => n }
+          case _                      => None
+        }
+        expect.same(file -> named, file -> recorded).and(expect(named.isDefined, s"$file names no version"))
+    }
   }
 
   files.foreach {

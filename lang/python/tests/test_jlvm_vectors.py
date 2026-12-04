@@ -140,7 +140,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2325, f"{len(cases)} case error rows"
+    assert len(cases) == 2329, f"{len(cases)} case error rows"
     assert len(decodings) == 16, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
@@ -224,7 +224,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3418, f"{programs} programs round-trip"
+    assert programs == 3422, f"{programs} programs round-trip"
 
 
 def test_compiled_programs_evaluate_alike() -> None:

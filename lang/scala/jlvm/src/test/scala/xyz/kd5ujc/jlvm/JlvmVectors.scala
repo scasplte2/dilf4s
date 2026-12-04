@@ -704,17 +704,23 @@ object JlvmVectorsSuite extends IOSuite {
         val kinds = JlvmVectors.decodingForms.map {
           case (name, b) => name -> Parser.fromCanonical(BuiltValues.build(b).fixtureAt(name)).map(_ => ())
         }
+        def version(negative: Boolean, bits: Int): Either[JlvmError, Unit] =
+          Left(
+            JlvmError.Malformed(
+              JlvmError.MalformedReason.Decode(
+                DecodeFailure(List(PathSegment.Key(Preview.of("jlvm"))), DecodeReason.IntegerLiteral(1, negative, bits))
+              )
+            )
+          )
         expect.same(
           List(
             Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalWeight(Parser.MaxCanonicalWeight))),
             Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalWeight(Parser.MaxCanonicalWeight))),
-            Left(
-              JlvmError.Malformed(
-                JlvmError.MalformedReason.Decode(
-                  DecodeFailure(List(PathSegment.Key(Preview.of("jlvm"))), DecodeReason.IntegerLiteral(1, false, 2))
-                )
-              )
-            ),
+            // a version of 2, 0, -1 and -2^64: each by its sign and magnitude's bit length (conformance.md section 8)
+            version(negative = false, bits = 2),
+            version(negative = false, bits = 0),
+            version(negative = true, bits = 1),
+            version(negative = true, bits = 65),
             Left(JlvmError.Malformed(JlvmError.MalformedReason.VarPath(JlvmError.PathRefusal.EmptyPathSegment(Preview.of("a..b"))))),
             Left(JlvmError.Limit(JlvmError.LimitReason.ProgramSize(Program.MaxSize))),
             Right(()),

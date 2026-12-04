@@ -42,8 +42,10 @@ fields until its rows record the whole error.
 
 Reasons are normative in vectors and conformance, never in consensus commitments. The SP1 statement (`zk-jlvm.md` §2)
 commits a refusal's kind, `op` and `cause` only, so refining a reason is a conformance or vector version change, never
-a change to what a proof commits. Only a vector schema (`*-vectors.cddl`) may hold an error family, and the generator
-refuses any other schema that reaches one through another's rules, so no statement or proof format can hold a reason.
+a change to what a proof commits: version 2 of the vectors is the one that records reasons whole
+(`docs/guides/vectors-v2.md`), and no statement changed with it. Only a vector schema (`*-vectors.cddl`) may hold an
+error family, and the generator refuses any other schema that reaches one through another's rules, so no statement or
+proof format can hold a reason.
 
 ## 3. Normative fields
 
@@ -607,7 +609,9 @@ Merkle `HeadSize` (`negative`, `bits`); Poseidon `NonCanonical` (`negative`, `bi
 (`negative`, `positionBits`), `Depth` (`negative`, `depthBits`) and `OccupiedPosition` (`positionBits`, a position in
 range); versioned-trie `ValueRange` (`negative`, `bits`) and `EncodedRange` (`bits`, an unsigned version); and JLVM
 `NonTerminatingDecimal` (`negative`, `numeratorBits`, and `denominatorBits`, a positive denominator) and `GasRange`
-(`bits`; a negative limit is `NegativeGas`). Each schema field refers here.
+(`bits`; a negative limit is `NegativeGas`). Each schema field refers here. Vector rows pin the rule at -1, 0, 1, `2^k`
+and `-2^k` for each of these fields wherever an input can produce the value; `docs/guides/vectors-v2.md` lists the rows,
+and the fields no vector input reaches, which each SDK's own tests pin.
 
 **The preview.** The preview of a text has two normative fields:
 
