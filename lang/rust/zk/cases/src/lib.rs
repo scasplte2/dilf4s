@@ -508,7 +508,8 @@ pub enum UnwiredCause {
     /// The refusal whole, as its own canonical CBOR.
     Whole(Wire<CanonicalError>),
     /// A refusal its own codec refuses too, a field past its schema's bound (an offset past 2^53 - 1): its kind, and
-    /// the kind of the refusal its encoding met.
+    /// the kind of the refusal its encoding met. No codec raises one: the integer rule (`conformance.md` section 6)
+    /// keeps every codec refusal within its schema, so a harness cause crosses whole.
     Kinds {
         /// The refusal's kind.
         #[serde(with = "crate::wire::canonical_kind")]

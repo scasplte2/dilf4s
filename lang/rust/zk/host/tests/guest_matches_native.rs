@@ -582,32 +582,34 @@ fn the_jlvm_sample_is_exact() {
     assert_eq!(sample.rows.len(), 757, "the JLVM rows the guest runs");
 }
 
-/// A value that does not encode crosses SP1's public values with its cause: whole, as the refusal's own canonical CBOR,
-/// or, for a refusal its own codec refuses, as its kind and the kind of what refused it.
+/// A value that does not encode crosses SP1's public values with its cause. The harness's causes are its codecs'
+/// refusals, which their schema holds (the integer rule, `conformance.md` section 6), so each crosses whole, as its own
+/// canonical CBOR: here a `Canonical` value past its schema, an offset past 2^53 - 1. A cause no codec raises, that
+/// offset's error itself, its own codec refuses too: it crosses as its kind and the kind of what refused it.
 #[test]
 fn an_unencodable_value_crosses_the_boundary_with_its_cause() {
     let committed = |cause: &CanonicalError| {
-        let sent = Unwired::of(&Unencodable { family: Family::PoseidonMerkle, cause: cause.clone() });
+        let sent = Unwired::of(&Unencodable { family: Family::Canonical, cause: cause.clone() });
         let mut values = SP1PublicValues::new();
         values.write(&Response { zkvm: true, body: Body::Run(Err(sent.clone())) });
         let read = SP1PublicValues::from(values.as_slice()).read::<Response>();
         (sent, read.body)
     };
-    let whole = CanonicalError::DepthExceeded { limit: 64 };
-    let (sent, read) = committed(&whole);
-    assert_eq!(read, Body::Run(Err(sent.clone())), "the whole cause, read back");
-    let UnwiredCause::Whole(cause) = sent.cause else { panic!("{whole:?} encodes, so it crosses whole: {sent:?}") };
-    assert_eq!(cause.decode(), Ok(whole), "the cause, decoded");
     let past = CanonicalError::UnexpectedEnd { offset: u64::MAX };
+    let Err(refusal) = Wire::new(&past) else { panic!("an offset past 2^53 - 1 is past its schema") };
+    let (sent, read) = committed(&refusal);
+    assert_eq!(read, Body::Run(Err(sent.clone())), "the whole cause, read back");
+    let UnwiredCause::Whole(cause) = sent.cause else { panic!("a codec's refusal crosses whole: {sent:?}") };
+    assert_eq!(cause.decode(), Ok(refusal), "the cause, decoded, with its payload");
     let (sent, read) = committed(&past);
     let kinds = Unwired {
-        family: Family::PoseidonMerkle,
+        family: Family::Canonical,
         cause: UnwiredCause::Kinds {
             cause: CanonicalErrorKind::UnexpectedEnd,
             refused: CanonicalErrorKind::TypeMismatch,
         },
     };
-    assert_eq!(sent, kinds, "an offset past 2^53 - 1 does not encode: its kinds");
+    assert_eq!(sent, kinds, "a cause its own codec refuses: its kinds");
     assert_eq!(read, Body::Run(Err(kinds)), "the kinds, read back");
 }
 

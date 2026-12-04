@@ -104,6 +104,8 @@ A refusal costs no more than the spec says, whatever the input:
   and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
 
+- **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
+  (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.
 - **Byte budgets.** A value over a byte limit (an encoding, a commitment, a JSON rendering, a versioned value or
   snapshot chunk) is refused with kind `TooLarge` and its `limit`: never a measured size or a lower bound on one. A
   value whose weight (`jlvm.md` §2) is over the limit is refused in O(1), since its encoding is never shorter than its

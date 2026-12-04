@@ -414,8 +414,9 @@ the names.
 - Each binding sees the earlier ones, and the body sees all of them.
 - A name is non-empty, has no `.`, and has no leading `$`.
 - A name may not be bound twice in one `let`.
-- Its refusals, all parse errors (`Malformed`), come in this order:
-  1. arguments other than `[bindings, body]` (`BindingsShape`), checked before any binding is read;
+- Compiling a `let` (§1, Compilation), after the program has parsed, refuses it (`Malformed`) in this order; a fault
+  the parse finds, such as an unknown operation in a binding's expression, is refused before any of them (§1):
+  1. arguments other than `[bindings, body]` (`BindingsShape`), checked in O(1) before any binding is read;
   2. each binding in order, its shape (`BindingShape`, or `BindingsShape` for bindings that are neither an array nor
      an object) and then its name (`BindingName`);
   3. a name bound twice (`DuplicateBinding`);

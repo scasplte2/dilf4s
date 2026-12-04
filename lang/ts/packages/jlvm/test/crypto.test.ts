@@ -5,14 +5,15 @@
  * merged with itself, an array and each array or map in it rebuilt by `map` and `merge`), so its heads, modes, entries,
  * keys, pairs and proofs are containers built at run time (a merged map holds the tree its updates built, never the
  * one it was decoded with). The outcome (the value, or the whole error) must be the vector's; the gas differs, since
- * rebuilding costs.
+ * rebuilding costs. A case refused `OutOfGas`, `Limit` or `Malformed` is not rebuilt, since rebuilding can reach a
+ * limit first; it runs as the vector runs it, and its whole refusal must be the vector's.
  */
 import { models } from "@kd5ujc/dilf4s-core";
 import { poseidon } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, toWire, type Outcome } from "../src/index.js";
-import { built, compared, expected as expectedOf, expectErr, expectOk, loadVectors, readBindings, same, shown, type Compared } from "./vectors.js";
+import { built, compared, expected as expectedOf, expectErr, expectOk, loadVectors, readBindings, run as runCase, same, shown, type Compared } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -63,8 +64,11 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
     const failures: string[] = [];
     for (const c of vectors.cases) {
       const o = c.outcome;
-      // a case decided by its gas limit, or a limit the rebuilding can reach first, says nothing here
+      // a case decided by its gas limit, or a limit the rebuilding can reach first, says nothing of rebuilt arguments: it
+      // runs as the vector runs it and gives its whole refusal, and is not rebuilt
       if ("error" in o && (o.error.kind === "OutOfGas" || o.error.kind === "Limit" || o.error.kind === "Malformed")) {
+        const refusal = compared(runCase(c, vectors.gasLimit));
+        if (!same(refusal, expected(c))) failures.push(`${c.name}: want ${shown(expected(c))}, got ${shown(refusal)}`);
         skipped.refusal++;
         continue;
       }
@@ -84,7 +88,7 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(skipped).toEqual({ refusal: 258, scope: 2771, longNumber: 51 });
+    expect(skipped, "cases not rebuilt: refusals (each compared whole), out of scope, long numbers").toEqual({ refusal: 258, scope: 2771, longNumber: 51 });
     expect(checked, "cases rerun on machine-built arguments").toBe(410);
   });
 });

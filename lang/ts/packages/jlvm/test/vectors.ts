@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { ArrayValue, cbor, type codec, describeFailure, fromHex, json, MapValue, models, type Result, toHex, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { compareCodePoints } from "@kd5ujc/dilf4s-core/internal";
 
-import { parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
+import { expect } from "vitest";
+
+import { Bindings, evaluate, parse, parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
 
 type Codec<T> = codec.Codec<T>;
 
@@ -128,4 +130,28 @@ export function shown(c: Compared): string {
   if (c.kind === "value") return `value ${c.cbor}`;
   const v = expectOk(cbor.decode(expectOk(fromHex(c.cbor), "hex")), "the wire view decodes");
   return `error ${expectOk(json.renderWithin(v, json.MAX_RENDER_BYTES), "renders")}`;
+}
+
+/** A text input's refusal: a JLVM error, never a TypeMismatch (a vector's text is text). */
+export const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : e);
+
+const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) }, warnings: [] });
+
+/**
+ * A `jlvm_v2.json` case run as the reference's `JlvmVectors.run` runs it: the first parse failure (program, then data,
+ * then the bindings in code-point order of their names, `jlvm-vectors.cddl` `env`) is the outcome, with no gas; else
+ * the bindings built with shared parts are added and the program is evaluated with the case's gas limit, or
+ * `defaultLimit` when it has none.
+ */
+export function run(c: models.jlvmVectors.JlvmCase, defaultLimit: bigint): Outcome {
+  const program = parse(c.program);
+  if (!program.ok) return failed(program.error);
+  const data = parseValue(c.data);
+  if (!data.ok) return failed(data.error);
+  const read = readBindings(c);
+  if (!read.ok) return failed(read.error);
+  const env: (readonly [string, Value])[] = [...read.value];
+  for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
+  const bindings = expectOk(Bindings.of(env), "the host bindings");
+  return expectOk(evaluate(program.value, data.value, { env: bindings, gasLimit: c.gasLimit ?? defaultLimit }), "evaluates");
 }

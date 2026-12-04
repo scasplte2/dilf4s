@@ -8,37 +8,13 @@
  *
  * `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
  */
-import { models, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { models } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, type JlvmError, type Outcome } from "../src/index.js";
-import { built, compared, expected, expectOk, hex, loadVectors, readBindings, readRepoFile, refused, same, shown } from "./vectors.js";
-
-type Case = models.jlvmVectors.JlvmCase;
+import { fromCanonical, opNamed, parse } from "../src/index.js";
+import { built, compared, expected, expectOk, hex, jlvmError, loadVectors, readRepoFile, refused, run, same, shown } from "./vectors.js";
 
 const vectors = loadVectors("jlvm_v2.json", models.jlvmVectors.JlvmVectors);
-
-/** A text input's refusal: a JLVM error, never a TypeMismatch (a vector's text is text). */
-const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : e);
-
-const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) }, warnings: [] });
-
-/**
- * `JlvmVectors.run`: the first parse failure (program, then data, then the bindings in code-point order of their names,
- * `jlvm-vectors.cddl` `env`) is the outcome, with no gas.
- */
-export function run(c: Case, defaultLimit: bigint): Outcome {
-  const program = parse(c.program);
-  if (!program.ok) return failed(program.error);
-  const data = parseValue(c.data);
-  if (!data.ok) return failed(data.error);
-  const read = readBindings(c);
-  if (!read.ok) return failed(read.error);
-  const env: (readonly [string, Value])[] = [...read.value];
-  for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
-  const bindings = expectOk(Bindings.of(env), "the host bindings");
-  return expectOk(evaluate(program.value, data.value, { env: bindings, gasLimit: c.gasLimit ?? defaultLimit }), "evaluates");
-}
 
 describe("jlvm_v2.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
