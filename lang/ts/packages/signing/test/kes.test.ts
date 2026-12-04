@@ -9,7 +9,7 @@ import { CardanoSumKes, KesProduct, KesSum, type CardanoSumKesKey, type KesError
 import { concat } from "../src/internal/bytes.js";
 import { expectOk, h, loadVectors, readDocBytes, tsv, hexOf } from "./vectors.js";
 
-const vectors = loadVectors("kes_v1.json", models.kesVectors.KesVectors);
+const vectors = loadVectors("kes_v2.json", models.kesVectors.KesVectors);
 const kind = <T>(r: Result<T, KesRefusal>): string => (r.ok ? "ok" : r.error.kind);
 const beef = h("beef");
 
@@ -106,7 +106,7 @@ function refusalOutcome(c: models.kesVectors.KesRefusal): models.kesVectors.KesO
   }
 }
 
-describe("kes_v1.json refusals", { timeout: 60_000 }, () => {
+describe("kes_v2.json refusals", { timeout: 60_000 }, () => {
   test("every row's call gives its outcome, whole (issue #92: heights that wrap as 32-bit sums among them)", () => {
     expect(vectors.refusals.length).toBe(70);
     for (const c of vectors.refusals) expect(refusalOutcome(c), `${c.construction} ${c.check} ${c.name}`).toEqual(c.outcome);
@@ -121,7 +121,7 @@ describe("kes_v1.json refusals", { timeout: 60_000 }, () => {
   });
 });
 
-describe("kes_v1.json", { timeout: 60_000 }, () => {
+describe("kes_v2.json", { timeout: 60_000 }, () => {
   test("covers the three constructions", () => {
     expect(new Set(vectors.vectors.map((v) => v.construction))).toEqual(new Set(["dilf4s-sum", "dilf4s-product", "cardano-sum"]));
   });

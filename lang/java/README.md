@@ -165,7 +165,7 @@ switch (parsed) {
 ## Tests
 
 `tools/sbt javaApi/test` runs the JUnit Jupiter suites (`sbt-jupiter-interface`), each in a fresh JVM of its own at a 1 MB
-thread stack, so no suite is warmed by another; `DeepInputTest` runs the deepest inputs first, cold. They read the shared vectors through this API: all of `canonical_encoding_v1.json`; all of `jlvm_v1.json`
+thread stack, so no suite is warmed by another; `DeepInputTest` runs the deepest inputs first, cold. They read the shared vectors through this API: all of `canonical_encoding_v2.json`; all of `jlvm_v2.json`
 (every case evaluated, with its exact outcome, gas and warnings; the aliases; the decodings); and the signing, VRF,
 KES, sigma, Merkle, trie, versioned trie, Poseidon and BN254/SP1 files. Three more suites scan the public API by
 reflection (no foreign type, every family sealed), call every method and record constructor with nulls (no throw),

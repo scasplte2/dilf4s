@@ -1,5 +1,5 @@
 /**
- * The conformance vectors `shared/vectors/jlvm_v1.json`, run as the reference's `JlvmVectors.run` runs them: parse the
+ * The conformance vectors `shared/vectors/jlvm_v2.json`, run as the reference's `JlvmVectors.run` runs them: parse the
  * program, the data and the host bindings in code-point order of their names (the first failure is the outcome, with no
  * gas, and nothing after it is read), add the bindings built with shared parts, then evaluate with the case's gas
  * limit (the file's when absent) and the latest schedule. Every case must give the same value (canonical CBOR) or the
@@ -8,42 +8,18 @@
  *
  * `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
  */
-import { models, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { models } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, type JlvmError, type Outcome } from "../src/index.js";
-import { built, compared, expected, expectOk, hex, loadVectors, readBindings, readRepoFile, refused, same, shown } from "./vectors.js";
+import { fromCanonical, opNamed, parse } from "../src/index.js";
+import { built, compared, expected, expectOk, hex, jlvmError, loadVectors, readRepoFile, refused, run, same, shown } from "./vectors.js";
 
-type Case = models.jlvmVectors.JlvmCase;
+const vectors = loadVectors("jlvm_v2.json", models.jlvmVectors.JlvmVectors);
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
-
-/** A text input's refusal: a JLVM error, never a TypeMismatch (a vector's text is text). */
-const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : e);
-
-const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) }, warnings: [] });
-
-/**
- * `JlvmVectors.run`: the first parse failure (program, then data, then the bindings in code-point order of their names,
- * `jlvm-vectors.cddl` `env`) is the outcome, with no gas.
- */
-export function run(c: Case, defaultLimit: bigint): Outcome {
-  const program = parse(c.program);
-  if (!program.ok) return failed(program.error);
-  const data = parseValue(c.data);
-  if (!data.ok) return failed(data.error);
-  const read = readBindings(c);
-  if (!read.ok) return failed(read.error);
-  const env: (readonly [string, Value])[] = [...read.value];
-  for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
-  const bindings = expectOk(Bindings.of(env), "the host bindings");
-  return expectOk(evaluate(program.value, data.value, { env: bindings, gasLimit: c.gasLimit ?? defaultLimit }), "evaluates");
-}
-
-describe("jlvm_v1.json", { timeout: 600_000 }, () => {
+describe("jlvm_v2.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
-    expect(vectors.cases).toHaveLength(3484);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2325);
+    expect(vectors.cases).toHaveLength(3490);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2331);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];
@@ -60,7 +36,7 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
         passed++;
       }
     }
-    console.log(`jlvm_v1.json: ${passed.toString()} of ${vectors.cases.length.toString()} cases pass`);
+    console.log(`jlvm_v2.json: ${passed.toString()} of ${vectors.cases.length.toString()} cases pass`);
     for (const f of failures.slice(0, 60)) console.log(`  ${f}`);
     expect(failures, `${failures.length.toString()} cases differ`).toEqual([]);
     const selected = vectors.cases.filter(c => filter === undefined || c.name.includes(filter)).length;
@@ -69,7 +45,7 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   });
 
   it("every program the parser refuses is refused with its case row's whole error", () => {
-    const refusals = readRepoFile("shared/vectors/jlvm_parse_refusals_v1.tsv").trimEnd().split("\n").map((l) => l.split("\t")[0] ?? "");
+    const refusals = readRepoFile("shared/vectors/jlvm_parse_refusals_v2.tsv").trimEnd().split("\n").map((l) => l.split("\t")[0] ?? "");
     expect(refusals).toHaveLength(74);
     const byName = new Map(vectors.cases.map((c) => [c.name, c] as const));
     for (const name of refusals) {
@@ -81,8 +57,8 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   });
 
   it("every canonical form is read as its row says, its refusals whole and in the normative order (jlvm.md section 1)", () => {
-    expect(vectors.decodings.length).toBe(15);
-    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(13);
+    expect(vectors.decodings.length).toBe(18);
+    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(16);
     for (const row of vectors.decodings) {
       const r = fromCanonical(built(row.form));
       const got = r.ok ? { kind: "value", cbor: hex(expectOk(r.value.encode(), "encodes")) } : refused(jlvmError(r.error));

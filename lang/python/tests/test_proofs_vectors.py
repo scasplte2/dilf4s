@@ -1,4 +1,4 @@
-"""`merkle_v1.json`, `trie_v1.json`, `poseidon_v1.json`, `zk_v1.json` and `zk_jlvm_v1.json` through the Python API."""
+"""`merkle_v2.json`, `trie_v2.json`, `poseidon_v1.json`, `zk_v2.json` and `zk_jlvm_v2.json` through the Python API."""
 
 from enum import Enum
 from typing import Final, Literal, assert_never, get_args
@@ -82,7 +82,7 @@ from tests.support import (
     wire,
 )
 
-MERKLE: Final = load("merkle_v1.json")
+MERKLE: Final = load("merkle_v2.json")
 TAGGED: Final = ok(MerkleHashing.tagged("SHA-256"), "tagged")
 RFC: Final = ok(MerkleHashing.rfc6962(), "rfc6962")
 
@@ -279,6 +279,7 @@ MERKLE_MALFORMED: Final = (
     "short-digest",
     "negative-index",
     "index-2-63",
+    "index-minus-2-64",
     "missing-size",
     "old-above-new",
     "old-above-empty",
@@ -286,11 +287,11 @@ MERKLE_MALFORMED: Final = (
     "negative-old",
     "extra-field",
 )
-"""The `malformed` rows of `merkle_v1.json`, by name, in order."""
+"""The `malformed` rows of `merkle_v2.json`, by name, in order."""
 
 
 class MerkleProofKind(Enum):
-    """The proof a `malformed` row of `merkle_v1.json` decodes, read from its label once: an unknown label fails."""
+    """The proof a `malformed` row of `merkle_v2.json` decodes, read from its label once: an unknown label fails."""
 
     INCLUSION = "inclusion"
     CONSISTENCY = "consistency"
@@ -313,7 +314,7 @@ def test_merkle_malformed_rows() -> None:
                 assert_never(kind)
         return differs(c["name"], "refusal", Err(wire(merkle_errors.MerkleError, c["error"])), got)
 
-    assert failures(MERKLE["malformed"], check) == 12
+    assert failures(MERKLE["malformed"], check) == 13
 
 
 def test_merkle_constructors_take_sizes_up_to_2_63_minus_1() -> None:
@@ -350,7 +351,7 @@ def test_merkle_paths_break_rfc_9162_by_their_reasons() -> None:
 
 # ------------------------------------------------------------------------------------------------ tries
 
-TRIE: Final = load("trie_v1.json")
+TRIE: Final = load("trie_v2.json")
 # the fixtures whose proofs hold a stub that a range row reaches
 STUBBED_FIXTURES: Final = ["fixed-2-range", "variable-3-range"]
 T: Final = ok(TrieHashing.of("SHA-256"), "trie hashing")
@@ -503,6 +504,9 @@ TRIE_MALFORMED: Final = (
     "branch-one-child-no-value",
     "branch-one-child-no-value-fixed",
     "branch-no-children",
+    "branch-children-minus-1",
+    "branch-children-4",
+    "branch-children-minus-4",
     "non-zero-padding",
     "segment-length-mismatch",
     "short-digest",
@@ -516,7 +520,7 @@ TRIE_MALFORMED: Final = (
     "variable-leaf-too-long",
     "variable-branch-value-unaligned",
 )
-"""The `malformed` rows of `trie_v1.json`, by name, in order."""
+"""The `malformed` rows of `trie_v2.json`, by name, in order."""
 
 
 def test_trie_malformed_rows() -> None:
@@ -529,7 +533,7 @@ def test_trie_malformed_rows() -> None:
         got = trie_verify_proof(T, mode_of(c["mode"]), bytes.fromhex(c["root"]), value_of(c["cbor"]))
         return differs(c["name"], "refusal", Err(wire(trie_errors.TrieError, c["error"])), got)
 
-    assert failures(TRIE["malformed"], check) == 15
+    assert failures(TRIE["malformed"], check) == 18
 
 
 # ------------------------------------------------------------------------------------------------ Poseidon
@@ -703,7 +707,7 @@ def test_poseidon_malformed_proofs() -> None:
 
 # ------------------------------------------------------------------------------------------------ BN254, Groth16, SP1
 
-ZK: Final = load("zk_v1.json")
+ZK: Final = load("zk_v2.json")
 
 
 def point_result(r: Ok[bytes] | Err[object]) -> Json:
@@ -771,9 +775,9 @@ def test_a_groth16_key_with_an_identity_point_is_refused() -> None:
     )
 
 
-# ------------------------------------------------------------------------------------------------ zk_jlvm_v1.json
+# ------------------------------------------------------------------------------------------------ zk_jlvm_v2.json
 
-ZK_JLVM: Final = load("zk_jlvm_v1.json")
+ZK_JLVM: Final = load("zk_jlvm_v2.json")
 
 
 def commitment_digest(tag: str, v: Value) -> str:
@@ -809,7 +813,7 @@ def statement_of(call: Json) -> Json:
 
 
 def test_each_statement_is_its_call_and_the_public_values_its_encoding() -> None:
-    assert len(ZK_JLVM["calls"]) == 8, "zk_jlvm_v1.json call coverage"
+    assert len(ZK_JLVM["calls"]) == 8, "zk_jlvm_v2.json call coverage"
     for c in ZK_JLVM["calls"]:
         expected = dict(c["statement"])
         if "error" in expected["outcome"]:

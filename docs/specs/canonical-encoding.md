@@ -1,6 +1,6 @@
 # dilf4s canonical encoding and tagged hashing (v1)
 
-Status: normative. Every dilf4s implementation (Scala reference, TS, Rust, Go, Java, Python) MUST produce identical bytes for identical values. The conformance vectors in `shared/vectors/canonical_encoding_v1.json` are part of this specification.
+Status: normative. Every dilf4s implementation (Scala reference, TS, Rust, Go, Java, Python) MUST produce identical bytes for identical values. The conformance vectors in `shared/vectors/canonical_encoding_v2.json` are part of this specification.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 ## 1. Data model
@@ -120,7 +120,7 @@ through core's one boundary (`ownBytes` and its forms, in `lang/scala/core/src/b
 through one fixed-length view (never its own `length`, so a subclass is not believed) against its bound: a fixed
 field's width, a key's bound, or none for a message or data to hash. Past the bound nothing is copied, and the boundary
 refuses nothing: the length flows on to the check that refused such bytes before (a digest's size, a key's mode, a
-leaf's weight), at the stage the specs and `refusals_v1.json` pin, so an oversized argument is refused exactly where a
+leaf's weight), at the stage the specs and `refusals_v2.json` pin, so an oversized argument is refused exactly where a
 shorter wrong-sized one is. It flows as an `Oversized` value, a type of its own that the compiler keeps apart from
 bytes: nothing hashes, compares, encodes or returns one, and only a size check narrows a measured value to bytes. The
 boundary refuses only what is not bytes, as a `TypeMismatch`. Within the bound it is that
@@ -274,7 +274,7 @@ Further rules:
   3. in a map, each key once it is read whole: text (`Unsupported`), after the previous key in encoded order
      (`NonCanonical`); then each value once it is read whole: not null (`NonCanonical`).
 
-  After the top-level item, any byte left is `TrailingBytes`. `canonical_encoding_v1.json`'s `cborRejections` pin
+  After the top-level item, any byte left is `TrailingBytes`. `canonical_encoding_v2.json`'s `cborRejections` pin
   each kind and each pair of faults that an order could otherwise answer differently.
 - **Encoding within a limit.** `encodeWithin(v, maxBytes)` is the encoding when it is at most `maxBytes` bytes long,
   and otherwise refuses with `TooLarge` and the limit as applied (`conformance.md` §3, §4): a negative limit is 0, and
@@ -283,7 +283,7 @@ Further rules:
   work is O(min(weight, limit)). `encodedLengthWithin` measures the same length, with the same refusal, without
   encoding. An SDK that builds an encoding in one array encodes within its ceiling, and its `encode` is
   `encodeWithin` at it: 2^31 - 9 bytes (`MaxEncodedBytes`, the JVM's largest array) in the reference and the
-  TypeScript SDK (`conformance.md` §4). `canonical_encoding_v1.json`'s `limits` pin an encoding at its length and one
+  TypeScript SDK (`conformance.md` §4). `canonical_encoding_v2.json`'s `limits` pin an encoding at its length and one
   byte under it, refused from the weight and refused as measured.
 
 ## 3. JSON mapping
@@ -340,7 +340,7 @@ one exception, a member name's surrogates (the last item):
    read: `{"a":{"\udc00":1},"a":2}` is `UnpairedSurrogate`.
 
 So `{"\ud800":1,"\ud800":2}` is `DuplicateKey`, `{"\udc00":01}` `InvalidNumber`, `{"\udc00":1` `JsonSyntax`, and
-`{"\udc00":` then 300 nested arrays `DepthExceeded`. `canonical_encoding_v1.json` pins each of them, and each pair of
+`{"\udc00":` then 300 nested arrays `DepthExceeded`. `canonical_encoding_v2.json` pins each of them, and each pair of
 faults that an order could otherwise answer differently.
 
 Converting back to JSON (for display only) works as follows:
@@ -364,7 +364,7 @@ Converting back to JSON (for display only) works as follows:
   `NotJsonRepresentable` within 5. A rendering is never shorter than its value's weight, so a part whose weight is over
   what is left is refused at once. `MaxRenderBytes` is 2^29 - 24 bytes: V8's longest string is 2^29 - 24 UTF-16
   units, and a rendering has no more units than UTF-8 bytes. The reference's `render` is `renderWithin` at it
-  (`conformance.md` §4). `canonical_encoding_v1.json`'s `limits` pin a rendering at its length and one byte under it,
+  (`conformance.md` §4). `canonical_encoding_v2.json`'s `limits` pin a rendering at its length and one byte under it,
   an escaped text, and both orders of the first fault.
 
 ## 4. Tagged hashing

@@ -27,7 +27,7 @@ import scodec.bits.ByteVector
 import weaver.{Expectations, SimpleIOSuite}
 
 /**
- * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v1.json): calls into the verifiers and the
+ * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v2.json): calls into the verifiers and the
  * versioned trie, each with its outcome, a whole typed refusal (its family's wire view), or "accepted". A case is written as
  * JSON first, and its outcome is what [[run]] gives on that JSON, so the reference reads the cases exactly as every
  * SDK's loader does. Heavy inputs are recipes (`BuiltValues`), built with sharing and never encoded here.
@@ -56,7 +56,7 @@ object RefusalVectors {
 
   type H = Sha256
 
-  val path: Path = Paths.get("shared", "vectors", "refusals_v1.json")
+  val path: Path = Paths.get("shared", "vectors", "refusals_v2.json")
 
   // ---------------------------------------------------------------------------------------------------- outcomes
 
@@ -816,6 +816,13 @@ object RefusalVectors {
         List(input(literal(proof(4, 2)))),
         refused(ProofRefusal.PoseidonMerkle(PoseidonMerkleError.Position(false, 3L, 2L)))
       ),
+      // 1, by its 1 bit (conformance.md section 8): no siblings, so only position 0 is in range
+      Case(
+        "poseidon: position 1 of depth 0",
+        RefusalCheck.PoseidonProof,
+        List(input(literal(proof(1, 0)))),
+        refused(ProofRefusal.PoseidonMerkle(PoseidonMerkleError.Position(false, 1L, 0L)))
+      ),
       Case(
         "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
         RefusalCheck.PoseidonProof,
@@ -1164,7 +1171,7 @@ object RefusalVectors {
         )
       })
       .map { cs =>
-        Json.obj("spec" -> "docs/specs/conformance.md".asJson, "version" -> 1.asJson, "hash" -> "SHA-256".asJson, "cases" -> cs.asJson)
+        Json.obj("spec" -> "docs/specs/conformance.md".asJson, "version" -> 2.asJson, "hash" -> "SHA-256".asJson, "cases" -> cs.asJson)
       }
 
   def render: IO[String] = build.map(_.spaces2 + "\n")
@@ -1212,6 +1219,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "trie: precedence: a saturated weight, against a 33-byte root: the root first",
       "poseidon: position 3 of depth 2",
       "poseidon: position 4 of depth 2",
+      "poseidon: position 1 of depth 0",
       "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
       "poseidon: a saturated weight",
       "trie prefix verify: an entry with an empty key and a null value: the null is refused first",

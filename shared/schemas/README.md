@@ -38,7 +38,8 @@ After changing a schema, regenerate them with
 | `*-vectors.cddl` | The conformance vector files in `shared/vectors/` | the matching spec |
 
 Every vector file in `shared/vectors/` must have a schema here. `VectorSchemasSuite` checks this, and checks that each
-file round-trips through its schema without loss.
+file round-trips through its schema without loss. A vector schema's `"version"` literal is its file's version, the
+number in the file's name (`jlvm_v2.json`, `"version": 2`); `docs/guides/vectors-v2.md` says what version 2 changes.
 
 ## The profile
 

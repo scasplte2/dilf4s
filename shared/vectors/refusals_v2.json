@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/conformance.md",
-  "version" : 1,
+  "version" : 2,
   "hash" : "SHA-256",
   "cases" : [
     {
@@ -1441,6 +1441,21 @@
       "check" : "poseidon-proof",
       "input" : {
         "leaf" : "a268706f736974696f6e04687369626c696e6773820000"
+      }
+    },
+    {
+      "outcome" : {
+        "poseidonMerkle" : {
+          "depth" : 0,
+          "kind" : "Position",
+          "negative" : false,
+          "positionBits" : 1
+        }
+      },
+      "name" : "poseidon: position 1 of depth 0",
+      "check" : "poseidon-proof",
+      "input" : {
+        "leaf" : "a268706f736974696f6e01687369626c696e677380"
       }
     },
     {

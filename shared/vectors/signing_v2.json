@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/signing.md",
-  "version" : 1,
+  "version" : 2,
   "randomness" : "4242424242424242424242424242424242424242424242424242424242424242",
   "signing" : [
     {

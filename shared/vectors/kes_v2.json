@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/kes.md",
-  "version" : 1,
+  "version" : 2,
   "vectors" : [
     {
       "construction" : "dilf4s-sum",

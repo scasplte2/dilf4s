@@ -996,7 +996,7 @@ type ClaimedRead = readonly [Measured, Value];
  * A caller's claimed entries: an array of `[key, value]` arrays, read by index. Each key is copied within the mode's
  * bound: a longer one is kept as its length alone, never copied, and refused as `InvalidKey` where every key is
  * checked, in the order the refusals are pinned across SDKs (every entry's types first, then each entry's null value
- * before its key, refusals_v1.json).
+ * before its key, refusals_v2.json).
  */
 /** A caller's claimed entries, the argument at `position`: an array of `[key, value]` pairs, each read once, by index. */
 const entriesArg = (mode: KeyMode, entries: unknown, position: number): Result<ClaimedRead[], TypeMismatch> =>

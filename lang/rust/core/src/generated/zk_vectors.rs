@@ -370,7 +370,7 @@ impl c::Model for ZkVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/zk.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("source", &c::Text, &self.source, inner)?,
             c::field("add", &c::VecOf { element: c::ModelOf::<ZkAdd>::NEW, min: 0, max: None }, &self.add, inner)?,
             c::field("mul", &c::VecOf { element: c::ModelOf::<ZkMul>::NEW, min: 0, max: None }, &self.mul, inner)?,
@@ -382,7 +382,7 @@ impl c::Model for ZkVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "source", "add", "mul", "pairing", "sp1Groth16"])?;
         fields.required("spec", &c::LiteralText("docs/specs/zk.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         let f2 = fields.required("source", &c::Text)?;
         let f3 = fields.required("add", &c::VecOf { element: c::ModelOf::<ZkAdd>::NEW, min: 0, max: None })?;
         let f4 = fields.required("mul", &c::VecOf { element: c::ModelOf::<ZkMul>::NEW, min: 0, max: None })?;

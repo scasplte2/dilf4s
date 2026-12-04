@@ -1,4 +1,4 @@
-//! `shared/vectors/zk_v1.json`: the BN254 operations on exact-width bytes and SP1 Groth16, each case with the outcome
+//! `shared/vectors/zk_v2.json`: the BN254 operations on exact-width bytes and SP1 Groth16, each case with the outcome
 //! the reference gives, by kind.
 
 #![allow(
@@ -24,7 +24,7 @@ use dilf4s_proofs::zk::groth16::{
 use dilf4s_proofs::zk::{self, ZkError, ZkErrorKind};
 
 fn vectors() -> ZkVectors {
-    load("zk_v1.json")
+    load("zk_v2.json")
 }
 
 fn point(r: Result<[u8; 64], ZkError>) -> ZkPointResult {
@@ -104,7 +104,7 @@ fn every_zk_error_kind_has_a_row() {
         ZkBoolResult::ZkBool(_) => None,
     }));
     for k in ZkErrorKind::ALL {
-        assert!(pinned.contains(&k), "no zk_v1.json row pins {k:?}");
+        assert!(pinned.contains(&k), "no zk_v2.json row pins {k:?}");
     }
     let refused = |r: &ZkGroth16Result| match r {
         ZkGroth16Result::ZkGroth16Failure(f) => Some(f.error.kind()),

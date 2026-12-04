@@ -19,7 +19,7 @@ import weaver.SimpleIOSuite
 /** Conformance vectors for docs/specs/trie.md: roots, encoded proofs, and the answers each proof must give. */
 object TrieVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "trie_v1.json")
+  val path: Path = Paths.get("shared", "vectors", "trie_v2.json")
 
   private val T = TrieHashing[Sha256]
 
@@ -152,6 +152,19 @@ object TrieVectors {
     val fixed1 = orDie(KeyMode.fixed(1))
     val fixed2 = orDie(KeyMode.fixed(2))
     val variable1 = orDie(KeyMode.variable(1))
+    // a branch whose children code `c` is no member of `trie-children`: the schema refuses it, by its sign and bit length
+    def unknownChildren(name: String, c: Long, negative: Boolean, bits: Int): Json =
+      refusedByDecoder(
+        name,
+        variable1,
+        arrayOf(Vector(record("s" -> seg(0, ByteVector.empty), "c" -> CanonicalValue.CInt(c)))),
+        EncodingReason.Decode(
+          DecodeFailure(
+            List(PathSegment.Index(0), PathSegment.Key(Preview.of("c"))),
+            DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), negative, bits)
+          )
+        )
+      )
     val oneChild = wire(PBranch(BitVector.empty, None, Some(leaf7), None))
     val both = wire(PBranch(BitVector.empty, None, Some(leaf7), Some(leaf7)))
     List(
@@ -170,6 +183,11 @@ object TrieVectors {
           )
         )
       ),
+      // a children code no member has, by its sign and bit length (conformance.md section 8): -1, 2^2 and -2^2 (1 and 2
+      // are members, 0 is the row above)
+      unknownChildren("branch-children-minus-1", -1, true, 1),
+      unknownChildren("branch-children-4", 4, false, 3),
+      unknownChildren("branch-children-minus-4", -4, true, 3),
       refusedByDecoder(
         "non-zero-padding",
         variable1,
@@ -229,7 +247,7 @@ object TrieVectors {
     val variable3 = orDie(KeyMode.variable(3))
     Json.obj(
       "spec"      -> "docs/specs/trie.md".asJson,
-      "version"   -> 1.asJson,
+      "version"   -> 2.asJson,
       "hash"      -> "SHA-256".asJson,
       "emptyRoot" -> T.empty.hex.asJson,
       "nodeHashes" -> Json.obj(

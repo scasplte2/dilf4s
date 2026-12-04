@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/zk.md",
-  "version" : 1,
+  "version" : 2,
   "source" : "go-ethereum EIP-196/197 precompile vectors and metakit's SP1 v6.1.0 proofs (docs/test-vectors/zk), with dilf4s's own malformed and invalid inputs (ZkVectors)",
   "add" : [
     {

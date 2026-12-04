@@ -36,7 +36,7 @@ public class ProofVectorsTest {
 
   @Test
   void merkle() throws IOException {
-    final Value.Map m = file("merkle_v1.json");
+    final Value.Map m = file("merkle_v2.json");
     final List<byte[]> leaves = items(get(m, "leaves")).stream().map(v -> hex(text(v))).toList();
     final List<byte[]> hashes = items(get(m, "leafHashes")).stream().map(v -> hex(text(v))).toList();
     final List<Value.Map> trees = rows(m, "trees");
@@ -64,7 +64,7 @@ public class ProofVectorsTest {
         same(hexAt(c, "commitment"), ok(ValueCommitment.bytes(v), "commitment"), "commitment of " + str(c, "cbor"));
         same(hexAt(c, "leafHash"), ok(Merkle.valueLeafHash(SHA256, v), "value leaf"), "leaf hash of " + str(c, "cbor"));
       }),
-      Stream.<Executable>of(() -> assertEquals(12, rows(m, "malformed").size(), "malformed rows")),
+      Stream.<Executable>of(() -> assertEquals(13, rows(m, "malformed").size(), "malformed rows")),
       rows(m, "malformed").stream().map(x -> (Executable) () -> {
         final Value v = cbor(str(x, "cbor"));
         final MerkleError refusal = switch (label(Labels.MerkleProof.values(), str(x, "kind"))) {
@@ -107,12 +107,12 @@ public class ProofVectorsTest {
 
   @Test
   void trie() throws IOException {
-    final Value.Map t = file("trie_v1.json");
+    final Value.Map t = file("trie_v2.json");
     final Trie.KeyMode any = ok(Trie.fixed(2), "fixed");
     same(hexAt(t, "emptyRoot"), ok(Trie.root(SHA256, any, List.of()), "empty"), "the empty root");
     final List<Value.Map> fixtures = rows(t, "fixtures");
     assertEquals(7, fixtures.size());
-    assertEquals(15, rows(t, "malformed").size(), "malformed rows");
+    assertEquals(18, rows(t, "malformed").size(), "malformed rows");
     assertAll(Stream.concat(
       fixtures.stream().map(f -> (Executable) () -> {
         final Trie.KeyMode mode = mode(map(get(f, "mode")));
@@ -158,7 +158,7 @@ public class ProofVectorsTest {
 
   @Test
   void versionedTrie() throws IOException {
-    final Value.Map v = file("versioned_trie_v1.json");
+    final Value.Map v = file("versioned_trie_v2.json");
     final int width = (int) num(v, "width");
     final byte[] root = hexAt(v, "root");
     final Value.Map head = map(get(v, "head"));
@@ -304,10 +304,10 @@ public class ProofVectorsTest {
     };
   }
 
-  /** The version key width of {@code refusals_v1.json}'s versioned trie: a version is a long. */
+  /** The version key width of {@code refusals_v2.json}'s versioned trie: a version is a long. */
   private static final int REFUSAL_WIDTH = Long.BYTES;
 
-  /** Why the binding runs no call for a case of {@code refusals_v1.json}. */
+  /** Why the binding runs no call for a case of {@code refusals_v2.json}. */
   private enum Unbound {
     /** It has no call for the check: the versioned trie's value check, chunk and delta decoding, replica and commit. */
     NO_CALL,
@@ -415,13 +415,13 @@ public class ProofVectorsTest {
   }
 
   /**
-   * {@code refusals_v1.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
+   * {@code refusals_v2.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
    * it has no call for, and the Merkle cases it answers another way ({@link Unbound}, by exact name), are left out and
    * counted; the Scala reference replays each of them whole ({@code RefusalVectors}).
    */
   @Test
   void refusals() throws IOException {
-    final List<Value.Map> cases = rows(file("refusals_v1.json"), "cases");
+    final List<Value.Map> cases = rows(file("refusals_v2.json"), "cases");
     final List<Value.Map> bound = cases.stream().filter(c -> unbound(c).isEmpty()).toList();
     assertAll(Stream.concat(
       Stream.<Executable>of(
@@ -438,7 +438,7 @@ public class ProofVectorsTest {
             Map.entry(Labels.RefusalCheck.MERKLE_INCLUSION, 9L),
             Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY, 5L),
             Map.entry(Labels.RefusalCheck.TRIE_LOOKUP, 8L),
-            Map.entry(Labels.RefusalCheck.POSEIDON_PROOF, 4L),
+            Map.entry(Labels.RefusalCheck.POSEIDON_PROOF, 5L),
             Map.entry(Labels.RefusalCheck.MERKLE_VERIFY, 5L),
             Map.entry(Labels.RefusalCheck.TRIE_VERIFY, 10L),
             Map.entry(Labels.RefusalCheck.TRIE_PREFIX_VERIFY, 5L)
@@ -456,7 +456,7 @@ public class ProofVectorsTest {
           cases.stream().map(c -> str(c, "name")).filter(MERKLE_GAPS::containsKey).collect(Collectors.toSet()),
           "every Merkle case left out names a case"
         ),
-        () -> assertEquals(52, bound.size(), "the cases the binding calls")
+        () -> assertEquals(53, bound.size(), "the cases the binding calls")
       ),
       bound.stream().map(c -> (Executable) () -> assertEquals(ErrorWire.row(c, "outcome"), refusalOutcome(refusalCheck(c), c), str(c, "name")))
     ));
@@ -513,7 +513,7 @@ public class ProofVectorsTest {
 
   @Test
   void zk() throws IOException {
-    final Value.Map z = file("zk_v1.json");
+    final Value.Map z = file("zk_v2.json");
     assertEquals(List.of(21, 24, 22, 18), Stream.of("add", "mul", "pairing", "sp1Groth16").map(s -> rows(z, s).size()).toList());
     assertAll(Stream.of(
       rows(z, "add").stream().map(r -> (Executable) () -> point(r, Zk.add(hexAt(r, "a"), hexAt(r, "b")))),

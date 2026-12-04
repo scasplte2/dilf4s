@@ -79,9 +79,9 @@ object RefusalCoverageSuite extends SimpleIOSuite {
       PoseidonMerkleErrorKind.values.toList,
       kinds[PoseidonMerkleError],
       Map(
-        PoseidonMerkleErrorKind.Depth            -> "building a tree, or a verifier's depth (jlvm_v1.json's pmt_verify rows)",
+        PoseidonMerkleErrorKind.Depth            -> "building a tree, or a verifier's depth (jlvm_v2.json's pmt_verify rows)",
         PoseidonMerkleErrorKind.OccupiedPosition -> "building a tree",
-        PoseidonMerkleErrorKind.DepthMismatch    -> "verifying at the verifier's depth (jlvm_v1.json's pmt_verify rows)"
+        PoseidonMerkleErrorKind.DepthMismatch    -> "verifying at the verifier's depth (jlvm_v2.json's pmt_verify rows)"
       )
     ),
     Family(FamilyName.StateKeys, StateKeyErrorKind.values.toList, kinds[StateKeyError], Map.empty)
@@ -111,7 +111,7 @@ object RefusalCoverageSuite extends SimpleIOSuite {
 
   /** Each refusal row's family (by its key) and kind, and the check's family: the two must agree. */
   val refusals: IO[List[(FamilyName, FamilyName, Kind)]] =
-    load("refusals_v1.json", RefusalVectors.codec).map(_.cases.toList.flatMap { c =>
+    load("refusals_v2.json", RefusalVectors.codec).map(_.cases.toList.flatMap { c =>
       val f = family(c.check)
       c.outcome match {
         case RefusalOutcome.Accepted => Nil
@@ -124,15 +124,15 @@ object RefusalCoverageSuite extends SimpleIOSuite {
 
   /**
    * The kinds each family's rows pin: the refusal rows, a versioned trie's wrapped refusal (`Key`'s state-key kind,
-   * `Trie`'s trie kind), the `malformed` rows of merkle_v1.json and trie_v1.json, and versioned_trie_v1.json's state keys, bytes,
+   * `Trie`'s trie kind), the `malformed` rows of merkle_v2.json and trie_v2.json, and versioned_trie_v2.json's state keys, bytes,
    * namespaces and version errors.
    */
   val pinned: IO[Map[FamilyName, Set[Kind]]] =
     (
-      load("refusals_v1.json", RefusalVectors.codec),
-      load("merkle_v1.json", MerkleVectors.codec),
-      load("trie_v1.json", TrieVectors.codec),
-      load("versioned_trie_v1.json", VersionedTrieVectors.codec),
+      load("refusals_v2.json", RefusalVectors.codec),
+      load("merkle_v2.json", MerkleVectors.codec),
+      load("trie_v2.json", TrieVectors.codec),
+      load("versioned_trie_v2.json", VersionedTrieVectors.codec),
       refusals
     ).mapN { (r, merkle, trie, vt, rows) =>
       val causes = r.cases.toList.flatMap(_.outcome match {

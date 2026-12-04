@@ -1,9 +1,9 @@
-; Schema of shared/vectors/kes_v1.json (conformance vectors for docs/specs/kes.md).
+; Schema of shared/vectors/kes_v2.json (conformance vectors for docs/specs/kes.md).
 ;# import crypto-errors as errors
 
 kes-vectors = {
   "spec": "docs/specs/kes.md",
-  "version": 1,
+  "version": 2,
   "vectors": [* kes-vector],
   "refusals": [* kes-refusal],
 }

@@ -198,7 +198,7 @@ impl c::Model for MerkleVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/merkle.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
             c::field("leaves", &c::VecOf { element: HEX, min: 0, max: None }, &self.leaves, inner)?,
             c::field("leafHashes", &c::VecOf { element: HEX, min: 0, max: None }, &self.leaf_hashes, inner)?,
@@ -211,7 +211,7 @@ impl c::Model for MerkleVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "hash", "leaves", "leafHashes", "trees", "valueCommitments", "malformed"])?;
         fields.required("spec", &c::LiteralText("docs/specs/merkle.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         fields.required("hash", &c::LiteralText("SHA-256"))?;
         let f3 = fields.required("leaves", &c::VecOf { element: HEX, min: 0, max: None })?;
         let f4 = fields.required("leafHashes", &c::VecOf { element: HEX, min: 0, max: None })?;

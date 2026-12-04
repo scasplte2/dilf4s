@@ -11,7 +11,7 @@ import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { built, expected, expectOk, loadVectors, readBindings, refused as refusalOf } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v2.json", models.jlvmVectors.JlvmVectors);
 
 const int = (n: number): V => expectOk(Value.int(BigInt(n)), "an integer");
 
@@ -68,8 +68,8 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
       worst = Math.max(worst, r.steps / Math.max(r.used, 1));
       checked++;
     }
-    expect(checked, "evaluated cases").toBe(3259);
-    expect(refused, "cases refused before evaluation").toBe(225);
+    expect(checked, "evaluated cases").toBe(3263);
+    expect(refused, "cases refused before evaluation").toBe(227);
     expect(checked + refused).toBe(vectors.cases.length);
     expect(worst).toBeLessThan(1);
   });

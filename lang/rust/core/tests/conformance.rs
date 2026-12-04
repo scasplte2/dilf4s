@@ -1,4 +1,4 @@
-//! Every case of `shared/vectors/canonical_encoding_v1.json`, and the value commitments of `merkle_v1.json`.
+//! Every case of `shared/vectors/canonical_encoding_v2.json`, and the value commitments of `merkle_v2.json`.
 
 #![allow(
     clippy::unwrap_used,
@@ -85,7 +85,7 @@ fn same(what: &'static str, case: &str, expected: &str, actual: &str) -> Result<
 }
 
 fn vectors() -> (CanonicalVectors, DomainTag, HashAlgorithm) {
-    let v: CanonicalVectors = load("canonical_encoding_v1.json");
+    let v: CanonicalVectors = load("canonical_encoding_v2.json");
     let tag = DomainTag::new(&v.content_hash_tag).expect("content hash tag");
     let algorithm = HashAlgorithm::from_name(&v.content_hash_algorithm).expect("content hash algorithm");
     (v, tag, algorithm)
@@ -202,7 +202,7 @@ fn cbor_rejections() {
 #[test]
 fn every_canonical_error_kind_has_a_row() {
     let (v, _, _) = vectors();
-    let vt: VersionedTrieVectors = load("versioned_trie_v1.json");
+    let vt: VersionedTrieVectors = load("versioned_trie_v2.json");
     let json = v.json.iter().filter_map(|c| match c {
         CanonicalJsonCase::CanonicalJsonRejected(r) => Some(r.error.kind()),
         CanonicalJsonCase::CanonicalJsonAccepted(_) => None,
@@ -376,7 +376,7 @@ fn every_hash_error_kind_has_a_row() {
 
 #[test]
 fn state_keys() {
-    let vt: VersionedTrieVectors = load("versioned_trie_v1.json");
+    let vt: VersionedTrieVectors = load("versioned_trie_v2.json");
     let n = run(&vt.state_keys, |c| {
         let decoded = STATE_KEY.decode(&dilf4s_core::Value::text(c.key.clone())).is_ok();
         let encoded = match STATE_KEY.encode(&c.key) {
@@ -396,7 +396,7 @@ fn state_keys() {
 
 #[test]
 fn value_commitments() {
-    let m: MerkleVectors = load("merkle_v1.json");
+    let m: MerkleVectors = load("merkle_v2.json");
     let leaf = DomainTag::new("dilf4s/merkle/leaf/v1").expect("leaf tag");
     let n = run(&m.value_commitments, |c| {
         let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| miss(&c.cbor, "CBOR decodes", "a value", e))?;

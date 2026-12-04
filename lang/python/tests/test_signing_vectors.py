@@ -1,4 +1,4 @@
-"""`shared/vectors/signing_v1.json` through the Python API: every scheme signs and verifies byte for byte, every verdict
+"""`shared/vectors/signing_v2.json` through the Python API: every scheme signs and verifies byte for byte, every verdict
 and refusal, key decoding, BIP-39, SLIP-10, BIP-32, Icarus and path strictness."""
 
 from typing import Final, assert_never, get_args
@@ -51,7 +51,7 @@ from tests.support import (
     untyped,
 )
 
-VECTORS: Final = load("signing_v1.json")
+VECTORS: Final = load("signing_v2.json")
 RANDOMISED: Final = {"BIP-340", "secp256k1-tagged-Schnorr", "ristretto255-Schnorr"}
 
 

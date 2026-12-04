@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/sigma.md",
-  "version" : 1,
+  "version" : 2,
   "cases" : [
     {
       "name" : "valid",

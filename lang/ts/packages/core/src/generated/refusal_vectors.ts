@@ -165,7 +165,7 @@ export const RefusalMode: c.Codec<RefusalMode> = c.union<RefusalMode>("RefusalMo
  * field of it normative (conformance.md section 2). A check's family is fixed: "vt-" checks refuse as the versioned
  * trie, "merkle-" checks as the Merkle tree, "trie-" checks as the trie, and "poseidon-proof" as the Poseidon tree. A
  * refusal that wraps another (a versioned trie's Trie and Key) holds the inner one whole (conformance.md section 5).
- * versioned_trie_v1.json's "versionErrors" pin the keys a VersionNotIncreasing or UnknownVersion refusal names at more
+ * versioned_trie_v2.json's "versionErrors" pin the keys a VersionNotIncreasing or UnknownVersion refusal names at more
  * widths.
  */
 export type RefusalOutcome = VtRefusal | MerkleRefusal | TrieRefusal | PoseidonRefusal | "accepted";
@@ -204,14 +204,14 @@ export const RefusalVariableMode: c.Codec<RefusalVariableMode> = c.record<Refusa
 /** `refusal-vectors` (`shared/schemas/refusal-vectors.cddl`). */
 export interface RefusalVectors {
   readonly spec: "docs/specs/conformance.md";
-  readonly version: 1n;
+  readonly version: 2n;
   readonly hash: "SHA-256";
   readonly cases: readonly RefusalCase[];
 }
 
 export const RefusalVectors: c.Codec<RefusalVectors> = c.record<RefusalVectors>({
   spec: c.required("spec", c.literalText("docs/specs/conformance.md")),
-  version: c.required("version", c.literalInt(1n)),
+  version: c.required("version", c.literalInt(2n)),
   hash: c.required("hash", c.literalText("SHA-256")),
   cases: c.required("cases", c.vector(c.defer(() => RefusalCase), 0, null)),
 });

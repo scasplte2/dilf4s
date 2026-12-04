@@ -41,7 +41,7 @@ impl SuiteId {
     /// Every suite.
     pub const ALL: [Self; 3] = [Self::Tai, Self::Ell2, Self::Draft03];
 
-    /// The suite's name, as `vrf_v1.json` spells it.
+    /// The suite's name, as `vrf_v2.json` spells it.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Tai => "ECVRF-EDWARDS25519-SHA512-TAI",

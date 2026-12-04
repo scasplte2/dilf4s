@@ -62,7 +62,7 @@ func same[E any](got any, want E, enc func(E, core.Encoding) (core.Value, error)
 }
 
 func canonical(t testing.TB) canonicalvectors.CanonicalVectors {
-	return load(t, "canonical_encoding_v1.json", canonicalvectors.DecodeCanonicalVectors)
+	return load(t, "canonical_encoding_v2.json", canonicalvectors.DecodeCanonicalVectors)
 }
 
 func knownAlgorithm(t testing.TB, name string) core.HashAlgorithm {
@@ -231,7 +231,7 @@ func TestCanonicalRenderAndCBORRejections(t *testing.T) {
 // generated kinds.
 func TestEveryCanonicalErrorKindHasARow(t *testing.T) {
 	vectors := canonical(t)
-	stateKeys := load(t, "versioned_trie_v1.json", versionedtrievectors.DecodeVersionedTrieVectors)
+	stateKeys := load(t, "versioned_trie_v2.json", versionedtrievectors.DecodeVersionedTrieVectors)
 	if missing := uncoveredCanonical(vectors, stateKeys); len(missing) > 0 {
 		t.Errorf("no row for %v", missing)
 	}
@@ -413,10 +413,10 @@ func TestEveryHashErrorKindHasARow(t *testing.T) {
 	}
 }
 
-// versioned_trie_v1.json's state keys: the schema pattern decides, and the encoder agrees, refusing with the row's
+// versioned_trie_v2.json's state keys: the schema pattern decides, and the encoder agrees, refusing with the row's
 // whole CanonicalError (a TypeMismatch).
 func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
-	vectors := load(t, "versioned_trie_v1.json", versionedtrievectors.DecodeVersionedTrieVectors)
+	vectors := load(t, "versioned_trie_v2.json", versionedtrievectors.DecodeVersionedTrieVectors)
 	refused := 0
 	for _, c := range vectors.StateKeys {
 		text, err := core.Text(c.Key)
@@ -457,9 +457,9 @@ func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
 	}
 }
 
-// merkle_v1.json's value commitments, built and streamed alike.
+// merkle_v2.json's value commitments, built and streamed alike.
 func TestValueCommitments(t *testing.T) {
-	vectors := load(t, "merkle_v1.json", merklevectors.DecodeMerkleVectors)
+	vectors := load(t, "merkle_v2.json", merklevectors.DecodeMerkleVectors)
 	leafTag, _ := core.NewDomainTag("dilf4s/merkle/leaf/v1")
 	leaf, _ := core.NewTaggedHash(core.SHA256, leafTag)
 	for _, c := range vectors.ValueCommitments {

@@ -168,7 +168,10 @@ object Node {
     }
   }
 
-  /** `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with bindings in code-point order of the names. */
+  /**
+   * `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with bindings in code-point order of the names. The
+   * arguments' shape is checked first, then each binding in order, its shape and then its name (jlvm.md section 4.2).
+   */
   private def let(args: Vector[Expr], lets: TreeSet[String])(using kernels: Kernels): Either[JlvmError, Node] = {
     def name(n: String): Either[JlvmError, String] =
       Either.cond(
@@ -176,18 +179,18 @@ object Node {
         n,
         JlvmError.Malformed(MalformedReason.BindingName(Preview.of(n)))
       )
-    val bindings: Either[JlvmError, Vector[(String, Expr)]] = args.headOption match {
-      case scala.Some(Expr.Arr(pairs)) =>
+    def bindings(first: Expr): Either[JlvmError, Vector[(String, Expr)]] = first match {
+      case Expr.Arr(pairs) =>
         pairs.traverse {
           case Expr.Arr(Vector(Expr.Lit(CText(n)), x)) => name(n).map(_ -> x)
           case _                                       => malformed(MalformedReason.BindingShape)
         }
-      case scala.Some(Expr.Obj(fields)) => sorted(fields.toVector).traverse { case (n, x) => name(n).map(_ -> x) }
-      case _                            => malformed(MalformedReason.BindingsShape)
+      case Expr.Obj(fields) => sorted(fields.toVector).traverse { case (n, x) => name(n).map(_ -> x) }
+      case _                => malformed(MalformedReason.BindingsShape)
     }
     args match {
-      case Vector(_, body) =>
-        bindings.flatMap { bs =>
+      case Vector(first, body) =>
+        bindings(first).flatMap { bs =>
           val names = bs.map(_._1).sorted(using kernels.names)
           Either.cond(
             names.zip(names.drop(1)).forall((a, b) => !kernels.names.equiv(a, b)),

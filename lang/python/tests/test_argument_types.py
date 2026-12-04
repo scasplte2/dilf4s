@@ -45,7 +45,7 @@ RELEASED.release()
 
 def verified_state() -> proofs.VerifiedState:
     """A state proof of the vectors, checked."""
-    versioned = load("versioned_trie_v1.json")
+    versioned = load("versioned_trie_v2.json")
     current = next(p for p in versioned["proofs"] if p["kind"] == "state")
     proof = ok(core.cbor_decode(bytes.fromhex(current["cbor"])), "proof")
     return ok(VT.verify_state(bytes.fromhex(versioned["root"]), proof), "state")

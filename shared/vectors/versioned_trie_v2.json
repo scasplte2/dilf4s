@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/versioned-trie.md",
-  "version" : 1,
+  "version" : 2,
   "hash" : "SHA-256",
   "width" : 8,
   "emptyStateRoot" : "fa45c59da4e14bf0042dfeadde89c591e0293e53e657d7eee6d42b6f0ed052a4",

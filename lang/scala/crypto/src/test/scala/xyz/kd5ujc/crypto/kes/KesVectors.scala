@@ -19,7 +19,7 @@ object KesVectors {
   import KesError.{Inconsistency, MalformedReason, Subject}
   import KesOutcome.{Accepted, Rejected}
 
-  val path: Path = Paths.get("shared", "vectors", "kes_v1.json")
+  val path: Path = Paths.get("shared", "vectors", "kes_v2.json")
   val seed: ByteVector = ByteVector((0 until 32).map(_.toByte))
   val message: ByteVector = hex"6b6573"
 
@@ -285,7 +285,7 @@ object KesVectors {
     Json
       .obj(
         "spec"    -> "docs/specs/kes.md".asJson,
-        "version" -> 1.asJson,
+        "version" -> 2.asJson,
         "vectors" -> List(
           periods[sum.Key](
             "dilf4s-sum",

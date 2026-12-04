@@ -3,7 +3,7 @@
 Status: normative. Conformance vectors:
 - `shared/vectors/sigma_v1.json`: proofs made by Ergo's prover.
 - `shared/vectors/sigma_dilf4s_v1.json`: proofs made by ours, each accepted by Ergo's verifier.
-- `shared/vectors/sigma_refusals_v1.json`: malformed calls, each with its refusal kind (§6), and our outcome on every case
+- `shared/vectors/sigma_refusals_v2.json`: malformed calls, each with its refusal kind (§6), and our outcome on every case
   of the two files above.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 

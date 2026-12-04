@@ -25,7 +25,7 @@ import weaver.SimpleIOSuite
  */
 object VersionedTrieVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "versioned_trie_v1.json")
+  val path: Path = Paths.get("shared", "vectors", "versioned_trie_v2.json")
 
   enum Error {
     case Json(cause: io.circe.DecodingFailure)
@@ -482,7 +482,7 @@ object VersionedTrieVectors {
         } yield
           Json.obj(
             "spec"           -> "docs/specs/versioned-trie.md".asJson,
-            "version"        -> 1.asJson,
+            "version"        -> 2.asJson,
             "hash"           -> "SHA-256".asJson,
             "width"          -> VersionKey.long.width.asJson,
             "emptyStateRoot" -> hex(T.empty.bytes),

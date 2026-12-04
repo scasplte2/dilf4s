@@ -20,7 +20,7 @@ import xyz.kd5ujc.models.{codec_errors => wire}
 import weaver.SimpleIOSuite
 
 /**
- * `versioned_trie_v1.json`'s state-key `schema` rows through the Java binding's error adapter: the reference's typed
+ * `versioned_trie_v2.json`'s state-key `schema` rows through the Java binding's error adapter: the reference's typed
  * encoder of the state-key pattern runs on each key, its refusal mapped by `Errors.canonicalError`, and compared whole to
  * the Java record the row's error describes. The Java API has no entry point of its own that encodes a model, so the
  * adapter is what the binding contributes.
@@ -44,7 +44,7 @@ object StateKeySchemaSuite extends SimpleIOSuite {
   }
 
   test("every state-key schema row reaches Java as the whole typed refusal") {
-    IO.blocking(new String(Files.readAllBytes(Paths.get(System.getProperty("dilf4s.vectors"), "versioned_trie_v1.json")), UTF_8))
+    IO.blocking(new String(Files.readAllBytes(Paths.get(System.getProperty("dilf4s.vectors"), "versioned_trie_v2.json")), UTF_8))
       .flatMap(text => CanonicalJson.parse(text).flatMap(VersionedTrieVectors.codec.decoder.decode(_)).leftMap(ReadFailure(_)).liftTo[IO])
       .map { v =>
         val checks = v.stateKeys.map { row =>

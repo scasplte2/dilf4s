@@ -979,7 +979,7 @@ func EncodeCanonicalVectors(x CanonicalVectors, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1047,7 +1047,7 @@ func DecodeCanonicalVectors(v core.Value) (CanonicalVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/canonical-encoding.md")); err != nil {
 		return CanonicalVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return CanonicalVectors{}, err
 	}
 	f2, err := core.Required(f, "contentHashTag", core.DecodeText)

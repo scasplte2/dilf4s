@@ -1,4 +1,4 @@
-//! `shared/vectors/kes_v1.json` (every period of each construction: key encodings, signatures, loading, evolution
+//! `shared/vectors/kes_v2.json` (every period of each construction: key encodings, signatures, loading, evolution
 //! and verification) and the Cardano Sum6 KES reference data in `docs/test-vectors/kes/cardano`.
 
 #![allow(
@@ -117,7 +117,7 @@ const fn keyed(_: &Kes, _: KesCheck, _: &[u8], _: &[u8], _: i64) -> Option<KesOu
 /// integers.
 #[test]
 fn refusals_whole() {
-    let v: KesVectors = load("kes_v1.json");
+    let v: KesVectors = load("kes_v2.json");
     let mut checked = 0;
     let failures: Vec<String> = v
         .refusals
@@ -140,7 +140,7 @@ fn refusals_whole() {
 /// the schema is a variant here, and needs a row.
 #[test]
 fn every_kes_error_kind_has_a_row() {
-    let v: KesVectors = load("kes_v1.json");
+    let v: KesVectors = load("kes_v2.json");
     let kind = |o: &KesOutcome| match o {
         KesOutcome::KesFailure(KesFailure { error }) => Some(error.kind()),
         KesOutcome::Accepted | KesOutcome::Rejected => None,
@@ -176,7 +176,7 @@ fn total(kes: &Kes) -> i64 {
 
 #[test]
 fn every_period_verifies_and_nowhere_else() {
-    let v: KesVectors = load("kes_v1.json");
+    let v: KesVectors = load("kes_v2.json");
     let mut count = 0;
     for vector in &v.vectors {
         let kes = scheme(vector);
@@ -209,7 +209,7 @@ fn every_period_verifies_and_nowhere_else() {
 #[cfg(feature = "sign")]
 #[test]
 fn keys_signatures_loading_and_evolution_byte_for_byte() {
-    let v: KesVectors = load("kes_v1.json");
+    let v: KesVectors = load("kes_v2.json");
     for vector in &v.vectors {
         let (seed, message) = (bytes(&vector.seed), bytes(&vector.message));
         let last = vector.periods.last().unwrap().period;

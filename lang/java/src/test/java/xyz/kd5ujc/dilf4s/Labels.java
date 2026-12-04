@@ -4,7 +4,7 @@ package xyz.kd5ujc.dilf4s;
 final class Labels {
   private Labels() {}
 
-  /** A key-derivation check of {@code signing_v1.json} {@code keyRefusals} ({@code key-check} of signing-vectors.cddl). */
+  /** A key-derivation check of {@code signing_v2.json} {@code keyRefusals} ({@code key-check} of signing-vectors.cddl). */
   enum KeyCheck implements V.Wire {
     BIP39_ENTROPY("bip39-entropy"),
     BIP39_PHRASE("bip39-phrase"),
@@ -28,7 +28,7 @@ final class Labels {
 
   }
 
-  /** A check of {@code kes_v1.json} {@code refusals}. */
+  /** A check of {@code kes_v2.json} {@code refusals}. */
   enum KesCheck implements V.Wire {
     PARAMETERS("parameters"),
     GENERATE("generate"),
@@ -48,7 +48,7 @@ final class Labels {
     }
   }
 
-  /** A KES construction of {@code kes_v1.json}. */
+  /** A KES construction of {@code kes_v2.json}. */
   enum KesConstruction implements V.Wire {
     SUM("dilf4s-sum"),
     PRODUCT("dilf4s-product"),
@@ -66,7 +66,7 @@ final class Labels {
     }
   }
 
-  /** A Merkle proof kind of {@code merkle_v1.json} {@code malformed}. */
+  /** A Merkle proof kind of {@code merkle_v2.json} {@code malformed}. */
   enum MerkleProof implements V.Wire {
     INCLUSION("inclusion"),
     CONSISTENCY("consistency");
@@ -99,7 +99,7 @@ final class Labels {
     }
   }
 
-  /** A check of {@code refusals_v1.json} {@code cases} ({@code refusal-check} of refusal-vectors.cddl). */
+  /** A check of {@code refusals_v2.json} {@code cases} ({@code refusal-check} of refusal-vectors.cddl). */
   enum RefusalCheck implements V.Wire {
     VT_VALUE("vt-value"),
     VT_CHUNK("vt-chunk"),
@@ -129,7 +129,7 @@ final class Labels {
     }
   }
 
-  /** A check of {@code versioned_trie_v1.json} {@code versionErrors}. */
+  /** A check of {@code versioned_trie_v2.json} {@code versionErrors}. */
   enum VtVersionCheck implements V.Wire {
     REPLICA("replica"),
     HISTORICAL("historical");
@@ -146,7 +146,7 @@ final class Labels {
     }
   }
 
-  /** A versioned-trie proof kind of {@code versioned_trie_v1.json} {@code proofs}. */
+  /** A versioned-trie proof kind of {@code versioned_trie_v2.json} {@code proofs}. */
   enum VtProof implements V.Wire {
     STATE("state"),
     HISTORICAL("historical"),
@@ -167,7 +167,7 @@ final class Labels {
     }
   }
 
-  /** A signature's verdict in {@code signing_v1.json} {@code verification}. */
+  /** A signature's verdict in {@code signing_v2.json} {@code verification}. */
   enum Verdict implements V.Wire {
     VALID("valid"),
     INVALID("invalid");
@@ -238,7 +238,7 @@ final class Labels {
   }
 
   /** A Sigma refusal row's outcome: a verdict, or a {@code SigmaError} kind. */
-  /** A {@code kes_v1.json} refusal row's outcome: a verdict ("accepted" also for a key or shape), or a KesError kind. */
+  /** A {@code kes_v2.json} refusal row's outcome: a verdict ("accepted" also for a key or shape), or a KesError kind. */
   sealed interface KesOutcome permits KesOutcome.Verdict, KesOutcome.Refused {
     record Verdict(boolean accepted) implements KesOutcome {}
 
@@ -263,7 +263,7 @@ final class Labels {
     }
   }
 
-  /** A {@code limits} row's encoding in {@code canonical_encoding_v1.json}. */
+  /** A {@code limits} row's encoding in {@code canonical_encoding_v2.json}. */
   enum LimitEncoding implements V.Wire {
     CBOR("cbor"),
     JSON("json");
@@ -280,7 +280,7 @@ final class Labels {
     }
   }
 
-  /** A signature scheme of {@code signing_v1.json}, by the name its rows write. */
+  /** A signature scheme of {@code signing_v2.json}, by the name its rows write. */
   enum Scheme implements V.Wire {
     ED25519("Ed25519"),
     ED25519_STRICT("Ed25519-strict"),
@@ -371,7 +371,7 @@ final class Labels {
     }
   }
 
-  /** A trie lookup's text result in {@code trie_v1.json}; a present value is a map instead. */
+  /** A trie lookup's text result in {@code trie_v2.json}; a present value is a map instead. */
   enum LookupText implements V.Wire {
     ABSENT("absent"),
     NOT_COVERED("notCovered");
@@ -388,7 +388,7 @@ final class Labels {
     }
   }
 
-  /** A trie range listing's text result in {@code trie_v1.json}; an answered range is a map instead. */
+  /** A trie range listing's text result in {@code trie_v2.json}; an answered range is a map instead. */
   enum RangeText implements V.Wire {
     NOT_COVERED("notCovered");
 
