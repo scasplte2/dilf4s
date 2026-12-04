@@ -86,12 +86,6 @@ impl Failure for pmt::PoseidonMerkleError {
     }
 }
 
-/// An index's bit length as the reference's `BigInt.bitLength` gives it: a negative index's is that of `-n - 1`.
-fn bit_length(n: &BigInt) -> u64 {
-    let m = n.magnitude();
-    if n.sign() == Sign::Minus && m.count_ones() == 1 { m.bits().saturating_sub(1) } else { m.bits() }
-}
-
 fn fail(e: impl Failure) -> CryptoFailure {
     CryptoFailure::of(e.cause())
 }
@@ -197,11 +191,16 @@ impl CryptoBackend for Native {
         // depth, before any element is read (conformance.md's decoding order)
         pmt::check_depth(siblings.len(), depth).map_err(fail)?;
         // decided on the borrowed index, before any copy, and never rendered: it may be millions of bits; the cause is
-        // the Poseidon tree's Position, by the index's bit length, as the reference's PoseidonMerkleProof.from gives it
+        // the Poseidon tree's Position, by the index's sign and bit length, as the reference's PoseidonMerkleProof.from
+        // gives it
         let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
         if index.sign() == Sign::Minus || index.bits() > depth_bits {
             return Err(CryptoFailure::of(CryptoCause::PoseidonMerkle {
-                error: pmt::PoseidonMerkleError::Position { position_bits: bit_length(index), depth: depth_bits },
+                error: pmt::PoseidonMerkleError::Position {
+                    negative: index.sign() == Sign::Minus,
+                    position_bits: index.bits(),
+                    depth: depth_bits,
+                },
             }));
         }
         let fr = |b: &[u8]| poseidon::fr_from_be_bytes(b).map_err(fail);

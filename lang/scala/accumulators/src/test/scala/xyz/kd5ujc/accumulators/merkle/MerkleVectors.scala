@@ -64,13 +64,13 @@ object MerkleVectors {
 
   private val sha256 = xyz.kd5ujc.core.hash.Hasher[Sha256].algorithm
 
-  /** A tree index or size outside `0..2^63 - 1`: the schema's refusal, at its field, by the integer's bit length. */
-  private def treeIndex(field: String, bits: Int): MerkleError =
+  /** A tree index or size outside `0..2^63 - 1`: the schema's refusal, at its field, by the integer's sign and bit length. */
+  private def treeIndex(field: String, negative: Boolean, bits: Int): MerkleError =
     MerkleError.Encoding(
       MerkleError.EncodingReason.Decode(
         DecodeFailure(
           List(PathSegment.Key(Preview.of(field))),
-          DecodeReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
+          DecodeReason.IntegerRange(negative, bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
         )
       )
     )
@@ -105,12 +105,12 @@ object MerkleVectors {
       ),
       ("empty-tree", Inclusion, proofValue("index" -> int(0), "size" -> int(0), "path" -> digests()), MerkleError.IndexOutOfRange(0, 0)),
       ("short-digest", Inclusion, proofValue("index" -> int(0), "size" -> int(2), "path" -> digests(31)), pathDigest(0, 31L)),
-      ("negative-index", Inclusion, proofValue("index" -> int(-1), "size" -> int(2), "path" -> digests(32)), treeIndex("index", 0)),
+      ("negative-index", Inclusion, proofValue("index" -> int(-1), "size" -> int(2), "path" -> digests(32)), treeIndex("index", true, 1)),
       (
         "index-2-63",
         Inclusion,
         proofValue("index" -> int(BigInt(2).pow(63)), "size" -> int(2), "path" -> digests(32)),
-        treeIndex("index", 64)
+        treeIndex("index", false, 64)
       ),
       (
         "missing-size",
@@ -121,7 +121,7 @@ object MerkleVectors {
       ("old-above-new", Consistency, proofValue("old" -> int(5), "new" -> int(3), "path" -> digests(32)), MerkleError.InvalidSizes(5, 3)),
       ("old-above-empty", Consistency, proofValue("old" -> int(1), "new" -> int(0), "path" -> digests()), MerkleError.InvalidSizes(1, 0)),
       ("long-digest", Consistency, proofValue("old" -> int(1), "new" -> int(3), "path" -> digests(33)), pathDigest(0, 33L)),
-      ("negative-old", Consistency, proofValue("old" -> int(-1), "new" -> int(3), "path" -> digests(32)), treeIndex("old", 0)),
+      ("negative-old", Consistency, proofValue("old" -> int(-1), "new" -> int(3), "path" -> digests(32)), treeIndex("old", true, 1)),
       (
         "extra-field",
         Consistency,

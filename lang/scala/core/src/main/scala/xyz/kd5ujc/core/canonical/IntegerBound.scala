@@ -1,8 +1,9 @@
 package xyz.kd5ujc.core.canonical
 
 /**
- * An end of a schema's integer range as a refusal holds it: exactly within [[IntegerBound.MaxExactBits]] bits, which
- * covers every CDDL integer type, and a wider end by its sign and bit length. [[IntegerBound.of]] is the only way to
+ * An end of a schema's integer range as a refusal holds it: exactly within [[IntegerBound.MaxExactBits]] bits of
+ * two's complement (-2^128 to 2^128 - 1), which covers every CDDL integer type, and an end past that by its sign and
+ * [[MagnitudeBits]]. [[IntegerBound.of]] is the only way to
  * build an exact one, so a refusal is bounded however wide a range a codec was given (conformance.md §8). The range
  * itself is checked against the ends as given.
  */
@@ -28,5 +29,5 @@ object IntegerBound {
     Option
       .when(end.bitLength <= MaxExactBits)(BigInt(end.toByteArray))
       .filter(_.bitLength <= MaxExactBits)
-      .fold[IntegerBound](Wide(end.signum < 0, end.bitLength))(fresh => new Exact(fresh) {})
+      .fold[IntegerBound](Wide(end.signum < 0, MagnitudeBits.of(end)))(fresh => new Exact(fresh) {})
 }

@@ -247,12 +247,16 @@ func (e JlvmArithmeticReasonExponentRange) Error() string {
 	return fmt.Sprintf("ExponentRange (limit: %v)", e.Limit)
 }
 
-// A rational with no finite decimal form, by its numerator's and denominator's bit lengths.
+// A rational with no finite decimal form, by its sign and its numerator's and denominator's bit lengths
+// (conformance.md section 8).
 type JlvmArithmeticReasonNonTerminatingDecimal struct {
-	// The numerator's bit length.
+	// Whether it is negative.
+	Negative bool
+
+	// The numerator's magnitude's bit length.
 	NumeratorBits uint64
 
-	// The denominator's bit length.
+	// The denominator's bit length (a denominator is positive).
 	DenominatorBits uint64
 }
 
@@ -265,7 +269,7 @@ func (JlvmArithmeticReasonNonTerminatingDecimal) isJlvmArithmeticReason() {}
 
 // Error is the kind and its fields.
 func (e JlvmArithmeticReasonNonTerminatingDecimal) Error() string {
-	return fmt.Sprintf("NonTerminatingDecimal (numeratorBits: %v, denominatorBits: %v)", e.NumeratorBits, e.DenominatorBits)
+	return fmt.Sprintf("NonTerminatingDecimal (negative: %v, numeratorBits: %v, denominatorBits: %v)", e.Negative, e.NumeratorBits, e.DenominatorBits)
 }
 
 // EncodeJlvmArithmeticReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
@@ -297,15 +301,19 @@ func EncodeJlvmArithmeticReason(x JlvmArithmeticReason, at core.Encoding) (core.
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.NumeratorBits, inner)
+		f1, err := core.EncodeBool(e.Negative, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.DenominatorBits, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.NumeratorBits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("numeratorBits", f1), core.Req("denominatorBits", f2))
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.DenominatorBits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("negative", f1), core.Req("numeratorBits", f2), core.Req("denominatorBits", f3))
 	}
 	return core.Value{}, core.NoAlternative("JlvmArithmeticReason")
 }
@@ -333,19 +341,23 @@ func DecodeJlvmArithmeticReason(v core.Value) (JlvmArithmeticReason, error) {
 		}
 		return JlvmArithmeticReasonExponentRange{Limit: f0}, nil
 	default:
-		f, err := core.RecordFields(v, "kind", "numeratorBits", "denominatorBits")
+		f, err := core.RecordFields(v, "kind", "negative", "numeratorBits", "denominatorBits")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "numeratorBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "negative", core.DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "denominatorBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "numeratorBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		return JlvmArithmeticReasonNonTerminatingDecimal{NumeratorBits: f0, DenominatorBits: f1}, nil
+		f2, err := core.Required(f, "denominatorBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmArithmeticReasonNonTerminatingDecimal{Negative: f0, NumeratorBits: f1, DenominatorBits: f2}, nil
 	}
 }
 
@@ -2650,7 +2662,7 @@ func (JlvmLimitReasonNegativeGas) Error() string {
 	return "NegativeGas"
 }
 
-// A gas limit past the largest, by its bit length.
+// A gas limit past the largest, by its bit length (conformance.md section 8): a negative one is NegativeGas.
 type JlvmLimitReasonGasRange struct {
 	// The limit's bit length.
 	Bits uint64

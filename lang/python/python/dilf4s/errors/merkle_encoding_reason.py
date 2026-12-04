@@ -60,12 +60,13 @@ class HeadShape:
 @final
 @dataclass(frozen=True, slots=True)
 class HeadSize:
-    """A head's size outside the tree-index range, 0 to 2^63 - 1.
+    """A head's size outside the tree-index range, 0 to 2^63 - 1, by its sign and bit length (conformance.md section 8),
+    never its digits.
 
     Attributes:
         head: Which head.
         negative: Whether the size is negative.
-        bits: The size's bit length (of its magnitude), never its digits.
+        bits: The size's magnitude's bit length.
     """
 
     head: MerkleHead

@@ -322,9 +322,8 @@ lazy val javaApi = project.in(file("java-api"))
     // a Java artifact: its name carries no Scala version (its Scala dependencies carry theirs)
     crossPaths := false,
     javacOptions ++= Seq("--release", "21", "-encoding", "UTF-8"),
-    // compiling only: publishLocal's javadoc reuses javacOptions and rejects these. -parameters keeps each parameter's
-    // name in the classes: a TypeMismatch names a null argument by it (Argument), which NullArgumentTest checks
-    Compile / compile / javacOptions ++= Seq("-Xlint:all", "-Werror", "-parameters"),
+    // compiling only: publishLocal's javadoc reuses javacOptions and rejects these
+    Compile / compile / javacOptions ++= Seq("-Xlint:all", "-Werror"),
     Test / compile / javacOptions ++= Seq("-Xlint:all", "-Werror"),
     // the docs jar is the Java API's javadoc: its Java sources but internal (scaladoc of a mixed project documents only
     // the Scala bridge), against the compiled classes the sources import

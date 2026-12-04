@@ -166,7 +166,7 @@ object TrieVectors {
         EncodingReason.Decode(
           DecodeFailure(
             List(PathSegment.Index(0), PathSegment.Key(Preview.of("c"))),
-            DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 0)
+            DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), false, 0)
           )
         )
       ),

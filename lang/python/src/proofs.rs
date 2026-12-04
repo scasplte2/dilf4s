@@ -5,6 +5,13 @@
 //! dispatched to the Rust code for that hash ([`with_hasher!`]). A digest argument of the wrong length is refused by the
 //! family's malformed-input kind (`Encoding`), as the JLVM's operations refuse one.
 
+// The Merkle helpers return the generated `MerkleError` by value, as `dilf4s_proofs::merkle`'s verifiers do: a
+// decoder's typed refusal makes it 128 bytes, built only when an input is refused.
+#![allow(
+    clippy::result_large_err,
+    reason = "the generated MerkleError is returned by value, as the verifiers return it"
+)]
+
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -1300,12 +1307,11 @@ fn pmt_err<'py>(py: Python<'py>) -> impl Fn(PoseidonMerkleError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-/// Java's `bitLength` of a Python `int`, through `int`'s own methods: what a refusal of a wide number names.
-fn java_bits<'py>(obj: &Bound<'py, PyAny>) -> Result<u64, Fail<'py>> {
-    let py = obj.py();
-    let int_type = py.get_type::<pyo3::types::PyInt>();
-    let magnitude = if negative(obj)? { int_type.getattr("__invert__")?.call1((obj,))? } else { obj.clone() };
-    Ok(int_type.getattr("bit_length")?.call1((magnitude,))?.extract()?)
+/// The bit length of a Python `int`'s magnitude, by `int`'s own `bit_length`: what a refusal names beside the sign
+/// (conformance.md section 8), so -1 has 1 bit and -2**k has k + 1.
+fn magnitude_bits<'py>(obj: &Bound<'py, PyAny>) -> Result<u64, Fail<'py>> {
+    let int_type = obj.py().get_type::<pyo3::types::PyInt>();
+    Ok(int_type.getattr("bit_length")?.call1((obj,))?.extract()?)
 }
 
 /// Whether an `int` is negative, by `int`'s own comparison, never a subclass's, and without converting it.
@@ -1323,7 +1329,7 @@ fn fr<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Fr, Fail<'py>> {
     }
     match bigint(obj, place, 512)? {
         Some(n) => poseidon::fr_from_int(&n).map_err(poseidon_err(py)),
-        None => Err(PoseidonError::NonCanonical { bits: java_bits(obj)? }.refuse(py)),
+        None => Err(PoseidonError::NonCanonical { negative: negative(obj)?, bits: magnitude_bits(obj)? }.refuse(py)),
     }
 }
 
@@ -1395,10 +1401,10 @@ impl PyPoseidonProof {
             if !is_int(position) || negative(position)? {
                 return Err(at(0).refused(HostType::Natural));
             }
-            let bits = java_bits(position)?;
+            let bits = magnitude_bits(position)?;
             let outside = |depth: usize| {
                 let depth = u64::try_from(depth).unwrap_or(u64::MAX);
-                PoseidonMerkleError::Position { position_bits: bits, depth }.refuse(py)
+                PoseidonMerkleError::Position { negative: false, position_bits: bits, depth }.refuse(py)
             };
             // past MAX_DEPTH siblings Rust refuses the depth whatever they are, so they are refused by their count
             let items = items_within(siblings, at(1), dilf4s_proofs::poseidon::merkle::MAX_DEPTH)?.map_err(outside)?;
@@ -1471,11 +1477,11 @@ fn poseidon_merkle_root(leaf: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> Py
 fn pmt_depth<'py>(depth: &Bound<'py, PyAny>, place: At) -> Result<usize, Fail<'py>> {
     let py = depth.py();
     let d = i64_saturating_arg(depth, place)?;
-    match usize::try_from(d).ok().filter(|n| (1..=dilf4s_proofs::poseidon::merkle::MAX_DEPTH).contains(n)) {
-        Some(n) => Ok(n),
-        None => {
-            Err(PoseidonMerkleError::Depth { negative: negative(depth)?, depth_bits: java_bits(depth)? }.refuse(py))
-        }
+    if let Some(n) = usize::try_from(d).ok().filter(|n| (1..=dilf4s_proofs::poseidon::merkle::MAX_DEPTH).contains(n)) {
+        Ok(n)
+    } else {
+        let (negative, depth_bits) = (negative(depth)?, magnitude_bits(depth)?);
+        Err(PoseidonMerkleError::Depth { negative, depth_bits }.refuse(py))
     }
 }
 

@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
@@ -25,7 +25,7 @@ public final class Cbor {
    * @return the encoding, or the refusal
    */
   public static Result<byte[], EncodeError> encode(Value value) {
-    return Args.of(VALUE, value)
+    return Args.of(0, VALUE, value)
       .then(Wrap::nullEncode, () -> Values.encode(Wrap.scala(value)));
   }
 
@@ -38,7 +38,7 @@ public final class Cbor {
    * @return the encoding, or the refusal
    */
   public static Result<byte[], EncodeError> encodeWithin(Value value, long maxBytes) {
-    return Args.of(VALUE, value)
+    return Args.of(0, VALUE, value)
       .then(Wrap::nullEncode, () -> Values.encodeWithin(Wrap.scala(value), maxBytes));
   }
 
@@ -50,7 +50,7 @@ public final class Cbor {
    * @return the length, or the refusal
    */
   public static Result<Long, EncodeError> encodedLengthWithin(Value value, long maxBytes) {
-    return Args.of(VALUE, value)
+    return Args.of(0, VALUE, value)
       .then(Wrap::nullEncode, () -> Values.encodedLengthWithin(Wrap.scala(value), maxBytes));
   }
 
@@ -73,7 +73,7 @@ public final class Cbor {
    * @return the value, or the refusal
    */
   public static Result<Value, CanonicalError> decode(byte[] bytes, int maxDepth) {
-    return Args.of(BYTES, bytes)
+    return Args.of(0, BYTES, bytes)
       .then(Wrap::nullCanonical, () -> Values.decode(bytes, maxDepth).map(Wrap::of));
   }
 }

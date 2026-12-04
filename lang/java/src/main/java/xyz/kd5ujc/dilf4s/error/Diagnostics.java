@@ -39,6 +39,17 @@ final class Diagnostics {
     };
   }
 
+  /**
+   * A refused integer by its sign and its magnitude's bit length, never its digits.
+   *
+   * @param negative whether it is negative
+   * @param bits its magnitude's bit length
+   * @return the rendering
+   */
+  static String integer(boolean negative, long bits) {
+    return (negative ? "a negative" : "an") + " integer of " + bits + " bits";
+  }
+
   private static String escape(String s) {
     return s.chars().mapToObj(Diagnostics::escape).collect(Collectors.joining());
   }

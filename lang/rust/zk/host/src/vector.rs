@@ -3,36 +3,391 @@
 //! has been made (`README.md`, "Proving a JLVM call"). [`expected`] is what the file must hold, so a changed guest, a
 //! changed statement or a changed row makes the committed file stale.
 
+use core::fmt;
 use std::path::PathBuf;
 
 use dilf4s_core::codec::Model;
-use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmVectors};
+use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmOutcome, ZkJlvmStatement};
 use dilf4s_core::generated::zk_jlvm_vectors::{
     ZkJlvmCall, ZkJlvmOutcomeHex, ZkJlvmResultHex, ZkJlvmStatementHex, ZkJlvmVectors,
 };
-use dilf4s_core::{hex, json};
-use dilf4s_jlvm::{Jlvm, Native};
-use dilf4s_proofs::zk::groth16;
-use dilf4s_zk_cases::call::{Call, decode_statement, public_values, statement};
+use dilf4s_core::hash::HashError;
+use dilf4s_core::json::RenderError;
+use dilf4s_core::{CanonicalError, DecodeFailure, hex, json};
+use dilf4s_jlvm::{CryptoFailure, Jlvm, Native};
+use dilf4s_proofs::zk::groth16::{self, Groth16Error};
+use dilf4s_zk_cases::call::{Call, Rejected, Undecodable, Unparsed, decode_statement, public_values, statement};
+use sp1_sdk::{SP1Proof, SP1ProofMode, SP1ProofWithPublicValues};
 
 use crate::GuestKey;
 
-/// The `jlvm_v1.json` rows the file covers, by name: a success that calls `ecrecover` (the one proved), an error a
-/// cryptographic operation raises, out of gas with a host binding, a sigma threshold, a host binding read, a `Type` and
-/// an `Arithmetic` error, and a `Crypto` error with a cause.
-pub const CALLS: [&str; 8] = [
-    "contract multisig_wallet: 2 of 3 owners sign",
-    "contract multisig_wallet: an unrecoverable signature is an error",
-    "contract erc721: mint with too little gas",
-    "contract threshold_treasury: 2 of 3 sign",
-    "contract vesting: release at 1333",
-    "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)",
-    "metakit JsonLogicSpec: division by zero should throw error for integer division",
-    "metakit gas vector 203",
+/// Why `zk_jlvm_v1.json` could not be computed or read: a file that does not load, a row that is not a call or whose
+/// statement disagrees with it, or a pinned proof that no longer verifies.
+#[derive(Debug)]
+pub enum VectorError {
+    /// A vector file could not be read.
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        cause: std::io::Error,
+    },
+    /// A vector file is not canonical JSON.
+    Json {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        cause: CanonicalError,
+    },
+    /// A vector file does not fit its schema.
+    Schema {
+        /// The file.
+        path: PathBuf,
+        /// Why (boxed, as the next two: these refusals are large and rare).
+        cause: Box<DecodeFailure>,
+    },
+    /// `jlvm_v1.json` has no row of this name, one of [`CALLS`].
+    NoRow(&'static str),
+    /// No call of [`CALLS`] has this name.
+    NoCall(String),
+    /// A row of [`CALLS`] has built bindings, which a call cannot hold.
+    Built {
+        /// The row.
+        row: String,
+    },
+    /// A row's texts are not a call.
+    NotACall {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: Box<Unparsed>,
+    },
+    /// The JLVM's backend did not start.
+    Backend(CryptoFailure),
+    /// A call has no statement.
+    NoStatement {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: Box<Rejected>,
+    },
+    /// A row's value is not hex.
+    ValueHex {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: HashError,
+    },
+    /// A row's value is not canonical CBOR.
+    ValueCbor {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: CanonicalError,
+    },
+    /// A row's value has no result digest.
+    ValueDigest {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: Box<Rejected>,
+    },
+    /// The native statement disagrees with its row: another outcome, or other gas.
+    Disagrees {
+        /// The row.
+        row: String,
+        /// The native statement.
+        statement: Box<ZkJlvmStatement>,
+        /// The row's outcome.
+        outcome: Box<JlvmOutcome>,
+        /// The row's gas.
+        gas_used: u64,
+    },
+    /// A statement that does not encode as public values.
+    PublicValues {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: CanonicalError,
+    },
+    /// A committed proof that is not hex.
+    ProofHex {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: HashError,
+    },
+    /// A call's proof does not verify under the guest's key and its public values: the guest or the statement
+    /// changed, so it must be made again ([`reprove`]).
+    Unverified {
+        /// The row.
+        row: String,
+        /// The guest's key.
+        key: Box<GuestKey>,
+        /// Why.
+        cause: Box<VerifyError>,
+    },
+    /// A call whose proof the file pins ([`Proof::Required`]) has none ([`reprove`]).
+    Unproved {
+        /// The row.
+        row: String,
+    },
+    /// The file has no canonical value.
+    Encode(CanonicalError),
+    /// The file's value has no JSON rendering within the bound.
+    Render(RenderError),
+}
+
+impl fmt::Display for VectorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read { path, cause } => write!(f, "{}: {cause}", path.display()),
+            Self::Json { path, cause } => write!(f, "{} is not canonical JSON: {cause}", path.display()),
+            Self::Schema { path, cause } => write!(f, "{} does not fit its schema: {cause}", path.display()),
+            Self::NoRow(name) => write!(f, "jlvm_v1.json has no row {name}"),
+            Self::NoCall(name) => write!(f, "no call {name}"),
+            Self::Built { row } => write!(f, "{row}: a call has no built bindings"),
+            Self::NotACall { row, cause } => write!(f, "{row}: not a call: {cause}"),
+            Self::Backend(e) => write!(f, "the JLVM backend: {e}"),
+            Self::NoStatement { row, cause } => write!(f, "{row}: no statement: {cause}"),
+            Self::ValueHex { row, cause } => write!(f, "{row}: its value's hex: {cause}"),
+            Self::ValueCbor { row, cause } => write!(f, "{row}: its value is not canonical CBOR: {cause}"),
+            Self::ValueDigest { row, cause } => write!(f, "{row}: its value's digest: {cause}"),
+            Self::Disagrees { row, statement, outcome, gas_used } => write!(
+                f,
+                "{row}: the statement {statement:?} disagrees with jlvm_v1.json's {outcome:?} (gas {gas_used})"
+            ),
+            Self::PublicValues { row, cause } => write!(f, "{row}: the statement's public values: {cause}"),
+            Self::ProofHex { row, cause } => write!(f, "{row}: its proof's hex: {cause}"),
+            Self::Unverified { row, key, cause } => write!(
+                f,
+                "{row}: its proof does not verify under the guest's key {} and its public values ({cause}): the \
+                 guest or the statement changed; {}",
+                key.vkey,
+                reprove()
+            ),
+            Self::Unproved { row } => write!(f, "{row}: the call has no Groth16 proof; {}", reprove()),
+            Self::Encode(e) => write!(f, "the file has no canonical value: {e}"),
+            Self::Render(e) => write!(f, "the file's JSON: {e}"),
+        }
+    }
+}
+
+impl core::error::Error for VectorError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Read { cause, .. } => Some(cause),
+            Self::Json { cause, .. }
+            | Self::ValueCbor { cause, .. }
+            | Self::PublicValues { cause, .. }
+            | Self::Encode(cause) => Some(cause),
+            Self::Schema { cause, .. } => Some(cause.as_ref()),
+            Self::NotACall { cause, .. } => Some(cause.as_ref()),
+            Self::Backend(e) => Some(e),
+            Self::NoStatement { cause, .. } | Self::ValueDigest { cause, .. } => Some(cause.as_ref()),
+            Self::ValueHex { cause, .. } | Self::ProofHex { cause, .. } => Some(cause),
+            Self::Unverified { cause, .. } => Some(cause.as_ref()),
+            Self::Render(e) => Some(e),
+            Self::NoRow(_) | Self::NoCall(_) | Self::Built { .. } | Self::Disagrees { .. } | Self::Unproved { .. } => {
+                None
+            }
+        }
+    }
+}
+
+/// Why a proof does not verify ([`verify`]): the key's hash is not hex, or dilf4s's verifier refuses the proof.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerifyError {
+    /// The key's hash is not hex.
+    KeyHex(HashError),
+    /// The verifier's refusal.
+    Proof(Groth16Error),
+}
+
+impl fmt::Display for VerifyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::KeyHex(e) => write!(f, "the key's hash: {e}"),
+            Self::Proof(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl core::error::Error for VerifyError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::KeyHex(e) => Some(e),
+            Self::Proof(e) => Some(e),
+        }
+    }
+}
+
+/// What is wrong with a committed call's public values ([`check_public_values`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PublicValuesProblem {
+    /// They are not hex.
+    Hex {
+        /// The call.
+        call: String,
+        /// Why.
+        cause: HashError,
+    },
+    /// They are not a statement.
+    Undecodable {
+        /// The call.
+        call: String,
+        /// Why.
+        cause: Box<Undecodable>,
+    },
+    /// They decode to another statement than the file's.
+    Differs {
+        /// The call.
+        call: String,
+        /// The statement they decode to.
+        decoded: Box<ZkJlvmStatement>,
+    },
+}
+
+impl fmt::Display for PublicValuesProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Hex { call, cause } => write!(f, "{call}: the public values are not hex: {cause}"),
+            Self::Undecodable { call, cause } => write!(f, "{call}: the public values are not a statement: {cause}"),
+            Self::Differs { call, decoded } => {
+                write!(f, "{call}: the public values decode to {decoded:?}, not the file's statement")
+            }
+        }
+    }
+}
+
+impl core::error::Error for PublicValuesProblem {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Hex { cause, .. } => Some(cause),
+            Self::Undecodable { cause, .. } => Some(cause.as_ref()),
+            Self::Differs { .. } => None,
+        }
+    }
+}
+
+/// Why a proof SP1 loaded gives no bytes for the file to pin ([`groth16_bytes`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProofBytesError {
+    /// A proof of another mode: the file pins Groth16 proofs.
+    NotGroth16(SP1ProofMode),
+    /// SP1's mock Groth16 proof, an empty one.
+    Mock,
+    /// The frame SP1 would make is not the verifier's width ([`groth16::sp1::PROOF_BYTES`]): the encoded proof's hex
+    /// digits (two a byte, after the 4-byte selector) and the bytes of the TEE proof SP1 puts before them.
+    Width {
+        /// The encoded proof's digits.
+        digits: u64,
+        /// The TEE proof's bytes (0 for none).
+        tee: u64,
+    },
+    /// Its encoded proof, of the frame's width, is not hex.
+    Hex(HashError),
+}
+
+impl fmt::Display for ProofBytesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotGroth16(mode) => {
+                let name = match mode {
+                    SP1ProofMode::Core => "core",
+                    SP1ProofMode::Compressed => "compressed",
+                    SP1ProofMode::Plonk => "Plonk",
+                    SP1ProofMode::Groth16 => "Groth16",
+                };
+                write!(f, "a {name} proof, not a Groth16 one")
+            }
+            Self::Mock => f.write_str("SP1's mock Groth16 proof, not a real one"),
+            Self::Width { digits, tee } => write!(
+                f,
+                "a Groth16 proof of {digits} digits after a {tee}-byte TEE proof, not {FRAMED_DIGITS} digits alone"
+            ),
+            Self::Hex(e) => write!(f, "the Groth16 proof's hex: {e}"),
+        }
+    }
+}
+
+impl core::error::Error for ProofBytesError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Hex(e) => Some(e),
+            Self::NotGroth16(_) | Self::Mock | Self::Width { .. } => None,
+        }
+    }
+}
+
+/// The hex digits of a Groth16 proof SP1 frames at the verifier's width: two a byte, after the selector.
+const FRAMED_DIGITS: usize = (groth16::sp1::PROOF_BYTES - groth16::sp1::SELECTOR.len()) * 2;
+const _: () = assert!(groth16::sp1::SELECTOR.len() == 4, "the frame takes the key hash's first four bytes");
+
+/// A real Groth16 proof's bytes, framed as SP1 frames them ([`SP1ProofWithPublicValues::bytes`]: the first four bytes
+/// of the circuit key's hash, then the decoded proof), cheapest check first: the proof's mode, SP1's mock, the frame's
+/// width from the stored lengths (SP1's `bytes()` would prepend a TEE proof), then one decode of the digits. SP1's own
+/// `bytes()` panics on another mode and on digits it cannot decode.
+pub fn groth16_bytes(proof: &SP1ProofWithPublicValues) -> Result<Vec<u8>, ProofBytesError> {
+    let SP1Proof::Groth16(groth16) = &proof.proof else {
+        return Err(ProofBytesError::NotGroth16(SP1ProofMode::from(&proof.proof)));
+    };
+    let digits = groth16.encoded_proof.len();
+    if digits == 0 {
+        return Err(ProofBytesError::Mock);
+    }
+    let tee = proof.tee_proof.as_deref().map_or(0, <[u8]>::len);
+    if digits != FRAMED_DIGITS || tee != 0 {
+        let size = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+        return Err(ProofBytesError::Width { digits: size(digits), tee: size(tee) });
+    }
+    let decoded = hex::decode(&groth16.encoded_proof).map_err(ProofBytesError::Hex)?;
+    let [s0, s1, s2, s3, ..] = groth16.groth16_vkey_hash;
+    let mut framed = Vec::with_capacity(groth16::sp1::PROOF_BYTES);
+    framed.extend_from_slice(&[s0, s1, s2, s3]);
+    framed.extend_from_slice(&decoded);
+    Ok(framed)
+}
+
+/// Whether the file must hold a call's Groth16 proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proof {
+    /// The file pins the call's proof: none is [`VectorError::Unproved`].
+    Required,
+    /// The call's statement and public values; a proof, when one is given or committed, must still verify.
+    Optional,
+}
+
+/// A `jlvm_v1.json` row the file covers: the row's name, its key in that file, and whether its proof is pinned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Covered {
+    /// The row's name.
+    pub name: &'static str,
+    /// Whether the file must hold its proof.
+    pub proof: Proof,
+}
+
+const fn optional(name: &'static str) -> Covered {
+    Covered { name, proof: Proof::Optional }
+}
+
+/// The `jlvm_v1.json` rows the file covers: a success that calls `ecrecover` (the one proved), an error a cryptographic
+/// operation raises, out of gas with a host binding, a sigma threshold, a host binding read, a `Type` and an
+/// `Arithmetic` error, and a `Crypto` error with a cause.
+pub const CALLS: [Covered; 8] = [
+    Covered { name: PROVED, proof: Proof::Required },
+    optional("contract multisig_wallet: an unrecoverable signature is an error"),
+    optional("contract erc721: mint with too little gas"),
+    optional("contract threshold_treasury: 2 of 3 sign"),
+    optional("contract vesting: release at 1333"),
+    optional("metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)"),
+    optional("metakit JsonLogicSpec: division by zero should throw error for integer division"),
+    optional("metakit gas vector 203"),
 ];
 
-/// The call whose Groth16 proof the file pins.
+/// The call whose Groth16 proof the file pins: the one row of [`CALLS`] with [`Proof::Required`], named here for the
+/// CLI's default and the re-proving instructions.
 pub const PROVED: &str = "contract multisig_wallet: 2 of 3 owners sign";
 
 /// How to make the proof again, on euler (`README.md`, "Proving a JLVM call", "On euler"): GitHub's hosted runners
@@ -62,45 +417,61 @@ pub fn path() -> PathBuf {
     vectors_dir().join("zk_jlvm_v1.json")
 }
 
-fn load<T: Model>(file: &PathBuf) -> Result<T, String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let value = json::parse(&text).map_err(|e| format!("{} is not canonical JSON: {e}", file.display()))?;
-    T::from_value(&value).map_err(|e| format!("{} does not fit its schema: {e}", file.display()))
+fn load<T: Model>(path: PathBuf) -> Result<T, VectorError> {
+    match std::fs::read_to_string(&path) {
+        Ok(text) => parsed(path, &text),
+        Err(cause) => Err(VectorError::Read { path, cause }),
+    }
 }
 
-/// The committed file, if there is one.
-pub fn committed() -> Result<Option<ZkJlvmVectors>, String> {
-    let p = path();
-    if p.exists() { load(&p).map(Some) } else { Ok(None) }
+fn parsed<T: Model>(path: PathBuf, text: &str) -> Result<T, VectorError> {
+    let value = match json::parse(text) {
+        Ok(value) => value,
+        Err(cause) => return Err(VectorError::Json { path, cause }),
+    };
+    T::from_value(&value).map_err(|cause| VectorError::Schema { path, cause: Box::new(cause) })
+}
+
+/// The committed file, if there is one: only an absent file is none, and any other read failure keeps its cause.
+pub fn committed() -> Result<Option<ZkJlvmVectors>, VectorError> {
+    let path = path();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => parsed(path, &text).map(Some),
+        Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(cause) => Err(VectorError::Read { path, cause }),
+    }
 }
 
 /// A row as a call: its texts in canonical form ([`Call::of_surface`]), its bindings in name order, and its gas limit
 /// (the file's when it has none).
-pub fn call_of(row: &JlvmCase, default_limit: u64) -> Result<Call, String> {
+pub fn call_of(row: &JlvmCase, default_limit: u64) -> Result<Call, VectorError> {
     if row.built.is_some() {
-        return Err(format!("{}: a call has no built bindings", row.name));
+        return Err(VectorError::Built { row: row.name.clone() });
     }
     let env: Vec<(String, String)> = row.env.iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
     Call::of_surface(&row.program, &row.data, &env, row.gas_limit.unwrap_or(default_limit))
-        .map_err(|e| format!("{}: not a call: {e:?}", row.name))
+        .map_err(|cause| VectorError::NotACall { row: row.name.clone(), cause: Box::new(cause) })
 }
 
-/// Each of [`CALLS`] as a call, with its row.
-pub fn calls() -> Result<Vec<(JlvmCase, Call)>, String> {
-    let v: JlvmVectors = load(&vectors_dir().join("jlvm_v1.json"))?;
+/// Each of [`CALLS`] as a call, with its row and what the file must hold of it.
+pub fn calls() -> Result<Vec<(Covered, JlvmCase, Call)>, VectorError> {
+    let v: JlvmVectors = load(vectors_dir().join("jlvm_v1.json"))?;
     CALLS
         .iter()
-        .map(|name| {
-            let row =
-                v.cases.iter().find(|c| c.name == *name).ok_or_else(|| format!("jlvm_v1.json has no row {name}"))?;
-            Ok((row.clone(), call_of(row, v.gas_limit)?))
+        .map(|covered| {
+            let row = v.cases.iter().find(|c| c.name == covered.name).ok_or(VectorError::NoRow(covered.name))?;
+            Ok((*covered, row.clone(), call_of(row, v.gas_limit)?))
         })
         .collect()
 }
 
 /// A call by its name in [`CALLS`].
-pub fn call(name: &str) -> Result<Call, String> {
-    calls()?.into_iter().find(|(r, _)| r.name == name).map(|(_, c)| c).ok_or_else(|| format!("no call {name}"))
+pub fn call(name: &str) -> Result<Call, VectorError> {
+    calls()?
+        .into_iter()
+        .find(|(_, r, _)| r.name == name)
+        .map(|(_, _, c)| c)
+        .ok_or_else(|| VectorError::NoCall(name.into()))
 }
 
 /// A statement with its digests as hex, as the file holds it.
@@ -125,71 +496,79 @@ pub fn statement_hex(s: &ZkJlvmStatement) -> ZkJlvmStatementHex {
 /// The statement natively, checked against what its row says: the same outcome (error kind and normative fields, or
 /// a value whose commitment digest is the statement's) and the same gas, so a bug native code shares with the guest
 /// cannot pass.
-pub fn native(jlvm: &Jlvm<Native>, row: &JlvmCase, call: &Call) -> Result<ZkJlvmStatement, String> {
-    use dilf4s_core::generated::jlvm_vectors::JlvmOutcome;
-    let s = statement(jlvm, call).map_err(|e| format!("{}: no statement: {e:?}", row.name))?;
+pub fn native(jlvm: &Jlvm<Native>, row: &JlvmCase, call: &Call) -> Result<ZkJlvmStatement, VectorError> {
+    let s = statement(jlvm, call)
+        .map_err(|cause| VectorError::NoStatement { row: row.name.clone(), cause: Box::new(cause) })?;
     let agrees = match (&row.outcome, &s.outcome) {
         (JlvmOutcome::JlvmValue(v), ZkJlvmOutcome::ZkJlvmResult(r)) => {
-            let value = dilf4s_core::cbor::decode(&hex::decode(&v.cbor).map_err(|e| format!("{e}"))?)
-                .map_err(|e| format!("{e}"))?;
+            let bytes = hex::decode(&v.cbor).map_err(|cause| VectorError::ValueHex { row: row.name.clone(), cause })?;
+            let value = dilf4s_core::cbor::decode(&bytes)
+                .map_err(|cause| VectorError::ValueCbor { row: row.name.clone(), cause })?;
             dilf4s_zk_cases::call::value_digest(dilf4s_zk_cases::call::RESULT_TAG, &value)
-                .map_err(|e| format!("{e:?}"))?
+                .map_err(|cause| VectorError::ValueDigest { row: row.name.clone(), cause: Box::new(cause) })?
                 == r.result
         }
         (JlvmOutcome::JlvmError(want), ZkJlvmOutcome::ZkJlvmError(got)) => {
             dilf4s_zk_cases::vectors::committed(&want.error) == *got
         }
-        _ => false,
+        (JlvmOutcome::JlvmValue(_), ZkJlvmOutcome::ZkJlvmError(_))
+        | (JlvmOutcome::JlvmError(_), ZkJlvmOutcome::ZkJlvmResult(_)) => false,
     };
     if !agrees || s.gas_used != row.gas_used {
-        return Err(format!("{}: the statement {s:?} disagrees with jlvm_v1.json's {:?}", row.name, row.outcome));
+        return Err(VectorError::Disagrees {
+            row: row.name.clone(),
+            statement: Box::new(s),
+            outcome: Box::new(row.outcome.clone()),
+            gas_used: row.gas_used,
+        });
     }
     Ok(s)
 }
 
 /// Whether `proof` is a valid SP1 Groth16 proof of `public` under `key`, by dilf4s's own verifier (zk.md section 2).
-pub fn verify(key: &GuestKey, public: &[u8], proof: &[u8]) -> Result<(), String> {
-    groth16::sp1::verify(&key.vkey_bytes()?, public, proof).map_err(|e| format!("{e:?}"))
+pub fn verify(key: &GuestKey, public: &[u8], proof: &[u8]) -> Result<(), VerifyError> {
+    groth16::sp1::verify(&key.vkey_bytes().map_err(VerifyError::KeyHex)?, public, proof).map_err(VerifyError::Proof)
 }
 
 /// What the file must hold under the guest's `key`: every call's native statement and public values, and, for a call
 /// with a proof, `proofs`' (the CLI's new one) or else the committed file's, if it still verifies against `key` and
-/// these public values. [`PROVED`] must have one. A proof that no longer verifies, or none for [`PROVED`], is an
-/// error: it is never dropped, only made again ([`reprove`]).
+/// these public values. A call with [`Proof::Required`] must have one. A proof that no longer verifies, or none for
+/// such a call, is an error: it is never dropped, only made again ([`reprove`]).
 pub fn expected(
     key: &GuestKey,
     committed: Option<&ZkJlvmVectors>,
     proofs: &[(String, Vec<u8>)],
-) -> Result<ZkJlvmVectors, String> {
-    let jlvm = dilf4s_zk_cases::call::jlvm().map_err(|e| format!("the JLVM backend: {e}"))?;
+) -> Result<ZkJlvmVectors, VectorError> {
+    let jlvm = dilf4s_zk_cases::call::jlvm().map_err(VectorError::Backend)?;
     let calls = calls()?
         .into_iter()
-        .map(|(row, call)| {
+        .map(|(covered, row, call)| {
             let s = native(&jlvm, &row, &call)?;
-            let public = public_values(&s).map_err(|e| format!("{e}"))?;
+            let public =
+                public_values(&s).map_err(|cause| VectorError::PublicValues { row: row.name.clone(), cause })?;
             let old =
                 committed.and_then(|c| c.calls.iter().find(|x| x.name == row.name)).and_then(|x| x.proof_bytes.clone());
             let proof = match proofs.iter().find(|(n, _)| *n == row.name) {
                 Some((_, p)) => Some(p.clone()),
-                None => old.map(|h| hex::decode(&h).map_err(|e| format!("{e}"))).transpose()?,
+                None => old
+                    .map(|h| hex::decode(&h).map_err(|cause| VectorError::ProofHex { row: row.name.clone(), cause }))
+                    .transpose()?,
             };
             let proof = match proof {
                 Some(p) => match verify(key, &public, &p) {
                     Ok(()) => Some(hex::encode(&p)),
-                    Err(e) => {
-                        return Err(format!(
-                            "{}: its proof does not verify under the guest's key {} and its public values ({e}): \
-                             the guest or the statement changed; {}",
-                            row.name,
-                            key.vkey,
-                            reprove()
-                        ));
+                    Err(cause) => {
+                        return Err(VectorError::Unverified {
+                            row: row.name.clone(),
+                            key: Box::new(key.clone()),
+                            cause: Box::new(cause),
+                        });
                     }
                 },
-                None if row.name == PROVED => {
-                    return Err(format!("{}: the call has no Groth16 proof; {}", row.name, reprove()));
-                }
-                None => None,
+                None => match covered.proof {
+                    Proof::Required => return Err(VectorError::Unproved { row: row.name.clone() }),
+                    Proof::Optional => None,
+                },
             };
             Ok(ZkJlvmCall {
                 name: row.name.clone(),
@@ -202,7 +581,7 @@ pub fn expected(
                 proof_bytes: proof,
             })
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, VectorError>>()?;
     Ok(ZkJlvmVectors {
         sp1: SP1.into(),
         circuit: CIRCUIT.into(),
@@ -213,9 +592,9 @@ pub fn expected(
 }
 
 /// The file's text: its canonical JSON, two-space indented, one member or element per line.
-pub fn render(v: &ZkJlvmVectors) -> Result<String, String> {
-    let value = v.to_value().map_err(|e| format!("{e}"))?;
-    let compact = json::render_within(&value, 1 << 26).map_err(|e| format!("{e:?}"))?;
+pub fn render(v: &ZkJlvmVectors) -> Result<String, VectorError> {
+    let value = v.to_value().map_err(VectorError::Encode)?;
+    let compact = json::render_within(&value, 1 << 26).map_err(VectorError::Render)?;
     Ok(indent(&compact))
 }
 
@@ -274,17 +653,21 @@ fn indent(compact: &str) -> String {
 
 /// Each committed call's public values decoded, checked against its statement, and re-encoded: one encoding per
 /// statement, and the file's two forms of it agree.
-pub fn check_public_values(v: &ZkJlvmVectors) -> Vec<String> {
+pub fn check_public_values(v: &ZkJlvmVectors) -> Vec<PublicValuesProblem> {
     v.calls
         .iter()
         .filter_map(|c| {
+            let call = || c.name.clone();
             let decoded = hex::decode(&c.public_values)
-                .map_err(|e| format!("{e}"))
-                .and_then(|b| decode_statement(&b).map_err(|e| format!("{e}")));
+                .map_err(|cause| PublicValuesProblem::Hex { call: call(), cause })
+                .and_then(|b| {
+                    decode_statement(&b)
+                        .map_err(|cause| PublicValuesProblem::Undecodable { call: call(), cause: Box::new(cause) })
+                });
             match decoded {
                 Ok(s) if statement_hex(&s) == c.statement => None,
-                Ok(s) => Some(format!("{}: the public values decode to {s:?}, not the file's statement", c.name)),
-                Err(e) => Some(format!("{}: the public values are not a statement: {e}", c.name)),
+                Ok(s) => Some(PublicValuesProblem::Differs { call: call(), decoded: Box::new(s) }),
+                Err(problem) => Some(problem),
             }
         })
         .collect()

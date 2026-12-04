@@ -86,12 +86,12 @@ object FamilyCodecSuite extends SimpleIOSuite {
   pureTest("an enumeration refuses an integer of any width that is no case as UnknownEnumInteger, by its bit length") {
     expect
       .same(
-        Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 65))),
+        Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), false, 65))),
         xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(int(BigInt(1) << 64))
       )
       .and(
         expect.same(
-          Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 3))),
+          Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), false, 3))),
           xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(int(7))
         )
       )
@@ -132,7 +132,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Left(
             DecodeFailure(
               List(PathSegment.Key(Preview.of("bits"))),
-              DecodeReason.IntegerRange(2, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
+              DecodeReason.IntegerRange(true, 2, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
             )
           ),
           decode(map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(true), "bits" -> int(-3)))
@@ -175,7 +175,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Left(
             DecodeFailure(
               List(PathSegment.Key(Preview.of("length"))),
-              DecodeReason.IntegerRange(54, Some(IntegerBound.of(0)), Some(IntegerBound.of(tooLong - 1)))
+              DecodeReason.IntegerRange(false, 54, Some(IntegerBound.of(0)), Some(IntegerBound.of(tooLong - 1)))
             )
           ),
           Codec.preview.decoder.decode(map("head" -> txt("abc"), "length" -> int(tooLong)))
@@ -241,7 +241,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
         Left(
           DecodeFailure(
             List(PathSegment.Key(Preview.of("bits"))),
-            DecodeReason.IntegerRange(8, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
+            DecodeReason.IntegerRange(false, 8, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
           )
         ),
         wire.IntegerBound.codec.decoder.decode(at128)

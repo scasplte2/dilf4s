@@ -113,7 +113,7 @@ class NegativeGas:
 @final
 @dataclass(frozen=True, slots=True)
 class GasRange:
-    """A gas limit past the largest, by its bit length.
+    """A gas limit past the largest, by its bit length (conformance.md section 8): a negative one is NegativeGas.
 
     Attributes:
         bits: The limit's bit length.

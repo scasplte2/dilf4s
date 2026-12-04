@@ -32,9 +32,10 @@ import xyz.kd5ujc.dilf4s.error.ZkError;
  * The binding's typed refusals as the shared vectors write them (conformance.md section 2): a map of the kind and each
  * field under its schema key, a nested reason the same way, an absent optional field left out. A vector row read
  * through {@link #plain} compares with it whole, so every field of a pinned refusal is checked. The codec families are
- * written as canonical values ({@link #canonical}, {@link #encode}, {@link #render}) and compared with the row's value;
- * Java's {@link SchemaReason.NullArgument} has no wire form (its host case is the schema's position-based one), so no
- * row can hold it.
+ * written as canonical values ({@link #canonical}, {@link #encode}, {@link #render}) and compared with the row's value.
+ * A family's own {@code TypeMismatch} (a null argument, no kind of its family's schema) is written as each SDK's
+ * refusal of an argument not of its host type is: {@code canonical-error}'s {@code TypeMismatch} holding the
+ * {@code ArgumentType} ({@link #argumentMismatch}), which no row holds.
  */
 final class ErrorWire {
   private ErrorWire() {}
@@ -92,7 +93,7 @@ final class ErrorWire {
         case VrfError.HashToCurveReason.Elligator2NoPoint n -> "elligator2NoPoint";
         case VrfError.HashToCurveReason.PointDecode d -> "pointDecode";
       });
-      case VrfError.TypeMismatch t -> kind("TypeMismatch");
+      case VrfError.TypeMismatch t -> plainMap(argumentMismatch(t.reason()));
     };
   }
 
@@ -135,7 +136,7 @@ final class ErrorWire {
         case KesError.Inconsistency.ErasedLeaf l -> kind("ErasedLeaf", "tree", kesTree(l.tree()));
         case KesError.Inconsistency.UncertifiedSubtree u -> kind("UncertifiedSubtree");
       });
-      case KesError.TypeMismatch t -> kind("TypeMismatch");
+      case KesError.TypeMismatch t -> plainMap(argumentMismatch(t.reason()));
     };
   }
 
@@ -168,7 +169,7 @@ final class ErrorWire {
       });
       case SigmaError.ProofLength l -> kind("ProofLength", "expected", l.expected(), "actual", l.actual());
       case SigmaError.ResponseOutOfRange r -> kind("ResponseOutOfRange");
-      case SigmaError.TypeMismatch t -> kind("TypeMismatch");
+      case SigmaError.TypeMismatch t -> plainMap(argumentMismatch(t.reason()));
     };
   }
 
@@ -196,7 +197,7 @@ final class ErrorWire {
     return switch (e) {
       case ZkError.Malformed m -> kind("Malformed", "reason", zkMalformed(m.reason()));
       case ZkError.InvalidPoint p -> kind("InvalidPoint", "reason", zkPoint(p.reason()));
-      case ZkError.TypeMismatch t -> kind("TypeMismatch");
+      case ZkError.TypeMismatch t -> plainMap(argumentMismatch(t.reason()));
     };
   }
 
@@ -216,7 +217,7 @@ final class ErrorWire {
       });
       case Groth16Error.PairingCheckFailed f -> kind("PairingCheckFailed");
       case Groth16Error.Rejected r -> kind("Rejected", "framing", r.framing().wire());
-      case Groth16Error.TypeMismatch t -> kind("TypeMismatch");
+      case Groth16Error.TypeMismatch t -> plainMap(argumentMismatch(t.reason()));
     };
   }
 
@@ -308,13 +309,13 @@ final class ErrorWire {
     };
   }
 
-  /** A schema reason's canonical value; {@link SchemaReason.NullArgument} has none, so a test meeting one fails. */
+  /** A schema reason's canonical value. */
   static Value schemaReason(SchemaReason r) {
     return switch (r) {
       case SchemaReason.ScaleBound x -> new Fields("ScaleBound").put("actual", x.actual()).put("maximum", x.maximum()).value();
       case SchemaReason.JsonDecoderRefusal x -> fail("no vector holds a JSON decoder's refusal: " + x);
       case SchemaReason.IntegerRange x -> {
-        final Fields f = new Fields("IntegerRange").put("bits", x.bits());
+        final Fields f = new Fields("IntegerRange").put("negative", Value.bool(x.negative())).put("bits", x.bits());
         x.lower().ifPresent(b -> f.put("lower", integerBound(b)));
         x.upper().ifPresent(b -> f.put("upper", integerBound(b)));
         yield f.value();
@@ -323,7 +324,11 @@ final class ErrorWire {
       case SchemaReason.TextLength x -> new Fields("TextLength").put("actual", x.actual()).put("lower", x.lower()).optional("upper", x.upper()).value();
       case SchemaReason.ArrayLength x -> new Fields("ArrayLength").put("actual", x.actual()).put("lower", x.lower()).optional("upper", x.upper()).value();
       case SchemaReason.PatternMismatch x -> new Fields("PatternMismatch").put("pattern", text(x.pattern().wire())).put("actual", preview(x.actual())).value();
-      case SchemaReason.NullArgument x -> fail("a null argument has no wire form: " + x);
+      case SchemaReason.ArgumentType x -> new Fields("ArgumentType")
+        .put("expected", text(x.expected().wire()))
+        .put("position", x.position())
+        .optional("element", x.element())
+        .value();
     };
   }
 
@@ -332,6 +337,14 @@ final class ErrorWire {
       case SchemaReason.IntegerBound.Exact x -> new Fields("Exact").put("value", V.ok(Value.integer(x.value()), "an end")).value();
       case SchemaReason.IntegerBound.Wide x -> new Fields("Wide").put("negative", Value.bool(x.negative())).put("bits", x.bits()).value();
     };
+  }
+
+  /**
+   * A family's own {@code TypeMismatch} as its wire form: {@code canonical-error}'s {@code TypeMismatch} holding the
+   * schema's {@code ArgumentType}, as every SDK refuses an argument not of its host type.
+   */
+  static Value.Map argumentMismatch(SchemaReason.ArgumentType reason) {
+    return new Fields("TypeMismatch").put("reason", schemaReason(reason)).value();
   }
 
   static Value encode(EncodeError e) {
@@ -352,7 +365,7 @@ final class ErrorWire {
     return switch (r) {
       case DecodeReason.ExpectedType x -> new Fields("ExpectedType").put("expected", kinds(x.expected())).put("actual", valueKind(x.actual())).value();
       case DecodeReason.IntegerRange x -> {
-        final Fields f = new Fields("IntegerRange").put("bits", x.bits());
+        final Fields f = new Fields("IntegerRange").put("negative", Value.bool(x.negative())).put("bits", x.bits());
         x.lower().ifPresent(b -> f.put("lower", integerBound(b)));
         x.upper().ifPresent(b -> f.put("upper", integerBound(b)));
         yield f.value();
@@ -372,13 +385,18 @@ final class ErrorWire {
       case DecodeReason.UnknownKeys x -> new Fields("UnknownKeys").put("count", x.count()).put("first", preview(x.first())).value();
       case DecodeReason.IntegerLiteral x -> new Fields("IntegerLiteral")
         .put("expected", new Fields("Exact").put("value", x.expected()).value())
+        .put("negative", Value.bool(x.negative()))
         .put("actualBits", x.actualBits())
         .value();
       case DecodeReason.TextLiteral x -> new Fields("TextLiteral").put("expected", preview(x.expected())).put("actual", preview(x.actual())).value();
       case DecodeReason.PatternMismatch x -> new Fields("PatternMismatch").put("pattern", text(x.pattern().wire())).put("actual", preview(x.actual())).value();
       case DecodeReason.UnknownTextAlternative x -> new Fields("UnknownTextAlternative").put("actual", preview(x.actual())).value();
       case DecodeReason.NoMapAlternative x -> new Fields("NoMapAlternative").put("keys", x.keys()).value();
-      case DecodeReason.UnknownEnumInteger x -> new Fields("UnknownEnumInteger").put("enumName", preview(x.enumName())).put("actualBits", x.actualBits()).value();
+      case DecodeReason.UnknownEnumInteger x -> new Fields("UnknownEnumInteger")
+        .put("enumName", preview(x.enumName()))
+        .put("negative", Value.bool(x.negative()))
+        .put("actualBits", x.actualBits())
+        .value();
       case DecodeReason.InvalidPreview x -> new Fields("InvalidPreview").put("refusal", text(x.refusal().wire())).value();
       case DecodeReason.Canonical x -> new Fields("Canonical").put("cause", canonical(x.cause())).value();
       case DecodeReason.Misuse x -> fail("no vector holds a codec's misuse: " + x);
@@ -421,7 +439,7 @@ final class ErrorWire {
 
   /**
    * A JLVM error as {@code jlvm-errors.cddl} writes it, whole, as plain Java ({@link #plain}): a {@code Crypto} error's
-   * cause is its family's whole refusal; {@link JlvmError.TypeMismatch} has no wire form (a null argument).
+   * cause is its family's whole refusal; {@link JlvmError.TypeMismatch} (a null argument) is {@link #argumentMismatch}.
    */
   static Map<String, Object> jlvmWhole(JlvmError e) {
     final Map<String, Object> out = plainMap(jlvm(e));
@@ -457,7 +475,7 @@ final class ErrorWire {
       case JlvmError.Crypto x -> new Fields("Crypto").put("op", text(x.op().wire())).put("reason", jlvmCrypto(x.reason())).value();
       case JlvmError.Limit x -> new Fields("Limit").put("reason", jlvmLimit(x.reason())).value();
       case JlvmError.OutOfGas x -> new Fields("OutOfGas").put("available", x.available()).value();
-      case JlvmError.TypeMismatch x -> fail("a null argument has no wire form: " + x);
+      case JlvmError.TypeMismatch x -> argumentMismatch(x.reason());
     };
   }
 
@@ -575,7 +593,11 @@ final class ErrorWire {
       case JlvmError.ArithmeticReason.DivisionByZero x -> new Fields("DivisionByZero").value();
       case JlvmError.ArithmeticReason.ExponentRange x -> new Fields("ExponentRange").put("limit", x.limit()).value();
       case JlvmError.ArithmeticReason.NonTerminatingDecimal x ->
-        new Fields("NonTerminatingDecimal").put("numeratorBits", x.numeratorBits()).put("denominatorBits", x.denominatorBits()).value();
+        new Fields("NonTerminatingDecimal")
+          .put("negative", Value.bool(x.negative()))
+          .put("numeratorBits", x.numeratorBits())
+          .put("denominatorBits", x.denominatorBits())
+          .value();
     };
   }
 

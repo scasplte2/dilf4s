@@ -100,7 +100,7 @@ func describe(r DecodeReason) string {
 		}
 		return "expected " + strings.Join(names, " or ") + ", got " + string(r.Actual)
 	case DecodeReasonIntegerRange:
-		return "integer of " + strconv.FormatUint(r.Bits, 10) + " bits outside " + showBound(r.Lower) + ".." + showBound(r.Upper)
+		return integer(r.Negative, r.Bits) + " outside " + showBound(r.Lower) + ".." + showBound(r.Upper)
 	case DecodeReasonByteLength:
 		return "byte string of " + strconv.FormatUint(r.Actual, 10) + " bytes, expected " + showSize(r.Lower, r.Upper)
 	case DecodeReasonTextLength:
@@ -116,7 +116,7 @@ func describe(r DecodeReason) string {
 		}
 		return strconv.FormatUint(r.Count, 10) + " unknown " + noun + ", the first " + r.First.String()
 	case DecodeReasonIntegerLiteral:
-		return "expected " + showEnd(r.Expected) + ", got an integer of " + strconv.FormatUint(r.ActualBits, 10) + " bits"
+		return "expected " + showEnd(r.Expected) + ", got " + integer(r.Negative, r.ActualBits)
 	case DecodeReasonTextLiteral:
 		return "expected " + quoted(r.Expected) + ", got " + r.Actual.String()
 	case DecodeReasonPatternMismatch:
@@ -126,7 +126,7 @@ func describe(r DecodeReason) string {
 	case DecodeReasonNoMapAlternative:
 		return "no alternative fits a map of " + strconv.FormatUint(r.Keys, 10) + " keys"
 	case DecodeReasonUnknownEnumInteger:
-		return "an integer of " + strconv.FormatUint(r.ActualBits, 10) + " bits is not a " + r.EnumName.Short()
+		return integer(r.Negative, r.ActualBits) + " is not a " + r.EnumName.Short()
 	case DecodeReasonInvalidPreview:
 		return "not a preview: " + string(r.Refusal)
 	case DecodeReasonOverWeight:
@@ -270,3 +270,11 @@ func typeMismatch(reason SchemaReason) CanonicalError {
 // ceiling (the JVM's largest array). Encode is EncodeWithin at it, and the content hash and value commitments refuse
 // past it as TooLarge, so the Go SDK refuses exactly what the reference refuses (docs/specs/conformance.md section 4).
 const MaxEncodedBytes = 1<<31 - 9
+
+// integer is a refused integer as a message names it: by its sign and its magnitude's bit length, never its digits.
+func integer(negative bool, bits uint64) string {
+	if negative {
+		return "a negative integer of " + strconv.FormatUint(bits, 10) + " bits"
+	}
+	return "an integer of " + strconv.FormatUint(bits, 10) + " bits"
+}

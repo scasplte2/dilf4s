@@ -653,9 +653,11 @@ pub enum DecodeReason {
         /// The value's kind.
         actual: ValueKind,
     },
-    /// An integer outside the schema's range.
+    /// An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
     IntegerRange {
-        /// Its bit length, never its digits.
+        /// Whether it is negative.
+        negative: bool,
+        /// Its magnitude's bit length.
         bits: u64,
         /// The range's lower end, if it has one.
         lower: Option<IntegerBound>,
@@ -703,9 +705,11 @@ pub enum DecodeReason {
     },
     /// An integer other than the schema's literal.
     IntegerLiteral {
-        /// The literal, exactly within 128 bits (a range's end is held the same way).
+        /// The literal, held as a range's end is.
         expected: IntegerBound,
-        /// The integer's bit length.
+        /// Whether the integer is negative (conformance.md section 8).
+        negative: bool,
+        /// The integer's magnitude's bit length.
         actual_bits: u64,
     },
     /// A text other than the schema's literal.
@@ -736,7 +740,9 @@ pub enum DecodeReason {
     UnknownEnumInteger {
         /// The enumeration's type name.
         enum_name: c::Preview,
-        /// The integer's bit length.
+        /// Whether the integer is negative (conformance.md section 8).
+        negative: bool,
+        /// The integer's magnitude's bit length.
         actual_bits: u64,
     },
     /// A canonical value that is not a value of its schema's type: a decoded preview that `Preview.of` could not produce.
@@ -790,18 +796,18 @@ impl core::fmt::Display for DecodeReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::ExpectedType { expected: a0, actual: a1 } => write!(f, "ExpectedType (expected: {a0:?}, actual: {a1})"),
-            Self::IntegerRange { bits: a0, lower: a1, upper: a2 } => write!(f, "IntegerRange (bits: {a0}, lower: {a1:?}, upper: {a2:?})"),
+            Self::IntegerRange { negative: a0, bits: a1, lower: a2, upper: a3 } => write!(f, "IntegerRange (negative: {a0}, bits: {a1}, lower: {a2:?}, upper: {a3:?})"),
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ByteLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::TextLength { actual: a0, lower: a1, upper: a2 } => write!(f, "TextLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ArrayLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::MissingKey { key: a0 } => write!(f, "MissingKey (key: {a0})"),
             Self::UnknownKeys { count: a0, first: a1 } => write!(f, "UnknownKeys (count: {a0}, first: {a1})"),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => write!(f, "IntegerLiteral (expected: {a0}, actualBits: {a1})"),
+            Self::IntegerLiteral { expected: a0, negative: a1, actual_bits: a2 } => write!(f, "IntegerLiteral (expected: {a0}, negative: {a1}, actualBits: {a2})"),
             Self::TextLiteral { expected: a0, actual: a1 } => write!(f, "TextLiteral (expected: {a0}, actual: {a1})"),
             Self::PatternMismatch { pattern: a0, actual: a1 } => write!(f, "PatternMismatch (pattern: {a0}, actual: {a1})"),
             Self::UnknownTextAlternative { actual: a0 } => write!(f, "UnknownTextAlternative (actual: {a0})"),
             Self::NoMapAlternative { keys: a0 } => write!(f, "NoMapAlternative (keys: {a0})"),
-            Self::UnknownEnumInteger { enum_name: a0, actual_bits: a1 } => write!(f, "UnknownEnumInteger (enumName: {a0}, actualBits: {a1})"),
+            Self::UnknownEnumInteger { enum_name: a0, negative: a1, actual_bits: a2 } => write!(f, "UnknownEnumInteger (enumName: {a0}, negative: {a1}, actualBits: {a2})"),
             Self::InvalidPreview { refusal: a0 } => write!(f, "InvalidPreview (refusal: {a0})"),
             Self::OverWeight { limit: a0 } => write!(f, "OverWeight (limit: {a0})"),
             Self::Canonical { cause: a0 } => write!(f, "Canonical (cause: {a0})"),
@@ -821,11 +827,12 @@ impl c::Model for DecodeReason {
                 c::field("expected", &c::VecOf { element: c::ModelOf::<ValueKind>::NEW, min: 1, max: Some(8) }, a0, inner)?,
                 c::field("actual", &c::ModelOf::<ValueKind>::NEW, a1, inner)?,
             ]),
-            Self::IntegerRange { bits: a0, lower: a1, upper: a2 } => c::record([
+            Self::IntegerRange { negative: a0, bits: a1, lower: a2, upper: a3 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerRange"), &(), inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::optional_field("lower", &c::ModelOf::<IntegerBound>::NEW, a1.as_ref(), inner)?,
-                c::optional_field("upper", &c::ModelOf::<IntegerBound>::NEW, a2.as_ref(), inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::optional_field("lower", &c::ModelOf::<IntegerBound>::NEW, a2.as_ref(), inner)?,
+                c::optional_field("upper", &c::ModelOf::<IntegerBound>::NEW, a3.as_ref(), inner)?,
             ]),
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ByteLength"), &(), inner)?,
@@ -854,10 +861,11 @@ impl c::Model for DecodeReason {
                 c::field("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
                 c::field("first", &c::Previewed, a1, inner)?,
             ]),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => c::record([
+            Self::IntegerLiteral { expected: a0, negative: a1, actual_bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerLiteral"), &(), inner)?,
                 c::field("expected", &c::ModelOf::<IntegerBound>::NEW, a0, inner)?,
-                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("negative", &c::Bool, a1, inner)?,
+                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
             ]),
             Self::TextLiteral { expected: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("TextLiteral"), &(), inner)?,
@@ -877,10 +885,11 @@ impl c::Model for DecodeReason {
                 c::field("kind", &c::LiteralText("NoMapAlternative"), &(), inner)?,
                 c::field("keys", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
             ]),
-            Self::UnknownEnumInteger { enum_name: a0, actual_bits: a1 } => c::record([
+            Self::UnknownEnumInteger { enum_name: a0, negative: a1, actual_bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("UnknownEnumInteger"), &(), inner)?,
                 c::field("enumName", &c::Previewed, a0, inner)?,
-                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("negative", &c::Bool, a1, inner)?,
+                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
             ]),
             Self::InvalidPreview { refusal: a0 } => c::record([
                 c::field("kind", &c::LiteralText("InvalidPreview"), &(), inner)?,
@@ -910,11 +919,12 @@ impl c::Model for DecodeReason {
                 Ok(Self::ExpectedType { expected: f0, actual: f1 })
             },
             1 => {
-                let fields = c::Fields::of(value, &["kind", "bits", "lower", "upper"])?;
-                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.optional("lower", &c::ModelOf::<IntegerBound>::NEW)?;
-                let f2 = fields.optional("upper", &c::ModelOf::<IntegerBound>::NEW)?;
-                Ok(Self::IntegerRange { bits: f0, lower: f1, upper: f2 })
+                let fields = c::Fields::of(value, &["kind", "negative", "bits", "lower", "upper"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.optional("lower", &c::ModelOf::<IntegerBound>::NEW)?;
+                let f3 = fields.optional("upper", &c::ModelOf::<IntegerBound>::NEW)?;
+                Ok(Self::IntegerRange { negative: f0, bits: f1, lower: f2, upper: f3 })
             },
             2 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
@@ -949,10 +959,11 @@ impl c::Model for DecodeReason {
                 Ok(Self::UnknownKeys { count: f0, first: f1 })
             },
             7 => {
-                let fields = c::Fields::of(value, &["kind", "expected", "actualBits"])?;
+                let fields = c::Fields::of(value, &["kind", "expected", "negative", "actualBits"])?;
                 let f0 = fields.required("expected", &c::ModelOf::<IntegerBound>::NEW)?;
-                let f1 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                Ok(Self::IntegerLiteral { expected: f0, actual_bits: f1 })
+                let f1 = fields.required("negative", &c::Bool)?;
+                let f2 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::IntegerLiteral { expected: f0, negative: f1, actual_bits: f2 })
             },
             8 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
@@ -977,10 +988,11 @@ impl c::Model for DecodeReason {
                 Ok(Self::NoMapAlternative { keys: f0 })
             },
             12 => {
-                let fields = c::Fields::of(value, &["kind", "enumName", "actualBits"])?;
+                let fields = c::Fields::of(value, &["kind", "enumName", "negative", "actualBits"])?;
                 let f0 = fields.required("enumName", &c::Previewed)?;
-                let f1 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                Ok(Self::UnknownEnumInteger { enum_name: f0, actual_bits: f1 })
+                let f1 = fields.required("negative", &c::Bool)?;
+                let f2 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::UnknownEnumInteger { enum_name: f0, negative: f1, actual_bits: f2 })
             },
             13 => {
                 let fields = c::Fields::of(value, &["kind", "refusal"])?;
@@ -1373,21 +1385,22 @@ impl core::fmt::Display for EncodeErrorKind {
 /// from 0 to 2^64 - 1; text (TypeScript `string`, Python `str`); text without surrogates (which no SDK text holds); one
 /// character; bytes (TypeScript `Uint8Array`, Python `bytes`, `bytearray` or a `memoryview` not released); a function; an
 /// array (Python a `list` or a `tuple`); an iterable; an iterator's step result; an object of named fields; a map (Python
-/// a `dict`); a `\[key, value\]` pair; an options object. The core's types: a canonical value; a rational value; a map
-/// shape; a preview; a hash algorithm's name; a domain tag; a hash state (Go `hash.Hash`); an incremental hash the SDK
-/// started; a tagged hash; a built-value step; a result of the type a caller's function must give. Signing: a signature
+/// a `dict`); a `\[key, value\]` pair; an options object; an optional value (Java `Optional` and `OptionalLong`). The
+/// core's types: a canonical value; a rational value; a map shape; a preview; a hash algorithm's name; a domain tag; a
+/// hash state (Go `hash.Hash`); an incremental hash the SDK started; a tagged hash; a built-value step; a result of the
+/// type a caller's function must give; the native backends the SDK loaded (Java `Backends`). Signing: a signature
 /// scheme's name; a signing scheme's name; a VRF suite's name; a signing key; a BLS12-381-PoP signing key; a verifying
 /// key; a signature; a VRF proof; an extended key; a child index; a secret (bytes, or a secret the SDK made); a source of
-/// randomness and the randomness it gives; no randomness (a deterministic scheme); a mnemonic; a word list; a 32-byte
-/// message; a sum KES construction, a product KES construction, a Cardano sum KES construction, a KES key of its
-/// construction; a sigma proposition; a Groth16 verifying key; a BN254 scalar field element; a pair of curve points'
-/// bytes. Proofs: a Merkle tree's hashing; a Merkle head; an inclusion proof; a consistency proof; a proof of the
-/// hashing's algorithm; a Poseidon Merkle proof; a `\[position, leaf\]` pair; a trie's key mode; a trie's hashing; a trie
-/// key segment; a trie proof; a verified trie proof; a trie record; a trie entry; a `\[key, value\]` trie pair; a `\[key,
-/// valueHash\]` pair; a state key; a state namespace; a version key; a versioned trie; a versioned head; a versioned-trie
-/// proof; a `\[version, root\]` pair; a `\[stateKey, value\]` pair; a verified state; a snapshot chunk; a snapshot reader; a
-/// snapshot; a delta; a replica. JLVM: a program; a program or a compiled program; host bindings; a published gas
-/// schedule.
+/// randomness and the randomness it gives; no randomness (a deterministic scheme); a mnemonic; a word list; a word list's
+/// language (Java `Bip39.Language`); a 32-byte message; a sum KES construction, a product KES construction, a Cardano sum
+/// KES construction, any of the three (Java `Kes.Construction`), a KES key of its construction; a sigma proposition; a
+/// Groth16 verifying key; a BN254 scalar field element; a pair of curve points' bytes. Proofs: a Merkle tree's hashing; a
+/// Merkle head; an inclusion proof; a consistency proof; a proof of the hashing's algorithm; a Poseidon Merkle proof; a
+/// `\[position, leaf\]` pair; a trie's key mode; a trie's hashing; a trie key segment; a trie proof; a verified trie proof;
+/// a trie record; a trie entry; a `\[key, value\]` trie pair; a `\[key, valueHash\]` pair; a state key; a state namespace; a
+/// version key; a versioned trie; a versioned head; a versioned-trie proof; a `\[version, root\]` pair; a `\[stateKey,
+/// value\]` pair; a verified state; a snapshot chunk; a snapshot reader; a snapshot; a delta; a replica. JLVM: a program;
+/// a program or a compiled program; a compiled program; host bindings; a published gas schedule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HostType {
     /// The text `boolean`.
@@ -1432,6 +1445,8 @@ pub enum HostType {
     MapEntry,
     /// The text `options`.
     Options,
+    /// The text `optional`.
+    Optional,
     /// The text `value`.
     Value,
     /// The text `rational`.
@@ -1454,6 +1469,8 @@ pub enum HostType {
     BuildStep,
     /// The text `callerResult`.
     CallerResult,
+    /// The text `backends`.
+    Backends,
     /// The text `signatureScheme`.
     SignatureScheme,
     /// The text `signingScheme`.
@@ -1484,6 +1501,8 @@ pub enum HostType {
     Mnemonic,
     /// The text `wordList`.
     WordList,
+    /// The text `wordListLanguage`.
+    WordListLanguage,
     /// The text `message32`.
     Message32,
     /// The text `kesSum`.
@@ -1492,6 +1511,8 @@ pub enum HostType {
     KesProduct,
     /// The text `cardanoSumKes`.
     CardanoSumKes,
+    /// The text `kesConstruction`.
+    KesConstruction,
     /// The text `kesKey`.
     KesKey,
     /// The text `sigmaProposition`.
@@ -1566,6 +1587,8 @@ pub enum HostType {
     Program,
     /// The text `programOrCompiled`.
     ProgramOrCompiled,
+    /// The text `compiledProgram`.
+    CompiledProgram,
     /// The text `bindings`.
     Bindings,
     /// The text `gasSchedule`.
@@ -1596,6 +1619,7 @@ impl c::Model for HostType {
             Self::Map => Ok(c::Value::text("map")),
             Self::MapEntry => Ok(c::Value::text("mapEntry")),
             Self::Options => Ok(c::Value::text("options")),
+            Self::Optional => Ok(c::Value::text("optional")),
             Self::Value => Ok(c::Value::text("value")),
             Self::Rational => Ok(c::Value::text("rational")),
             Self::MapShape => Ok(c::Value::text("mapShape")),
@@ -1607,6 +1631,7 @@ impl c::Model for HostType {
             Self::TaggedHash => Ok(c::Value::text("taggedHash")),
             Self::BuildStep => Ok(c::Value::text("buildStep")),
             Self::CallerResult => Ok(c::Value::text("callerResult")),
+            Self::Backends => Ok(c::Value::text("backends")),
             Self::SignatureScheme => Ok(c::Value::text("signatureScheme")),
             Self::SigningScheme => Ok(c::Value::text("signingScheme")),
             Self::VrfSuite => Ok(c::Value::text("vrfSuite")),
@@ -1622,10 +1647,12 @@ impl c::Model for HostType {
             Self::NoRandomness => Ok(c::Value::text("noRandomness")),
             Self::Mnemonic => Ok(c::Value::text("mnemonic")),
             Self::WordList => Ok(c::Value::text("wordList")),
+            Self::WordListLanguage => Ok(c::Value::text("wordListLanguage")),
             Self::Message32 => Ok(c::Value::text("message32")),
             Self::KesSum => Ok(c::Value::text("kesSum")),
             Self::KesProduct => Ok(c::Value::text("kesProduct")),
             Self::CardanoSumKes => Ok(c::Value::text("cardanoSumKes")),
+            Self::KesConstruction => Ok(c::Value::text("kesConstruction")),
             Self::KesKey => Ok(c::Value::text("kesKey")),
             Self::SigmaProposition => Ok(c::Value::text("sigmaProposition")),
             Self::Groth16VerifyingKey => Ok(c::Value::text("groth16VerifyingKey")),
@@ -1663,13 +1690,14 @@ impl c::Model for HostType {
             Self::Replica => Ok(c::Value::text("replica")),
             Self::Program => Ok(c::Value::text("program")),
             Self::ProgramOrCompiled => Ok(c::Value::text("programOrCompiled")),
+            Self::CompiledProgram => Ok(c::Value::text("compiledProgram")),
             Self::Bindings => Ok(c::Value::text("bindings")),
             Self::GasSchedule => Ok(c::Value::text("gasSchedule")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["boolean", "integer", "natural", "number", "wholeNumber", "int64", "safeSize", "uint32", "uint64", "text", "scalarText", "character", "bytes", "function", "array", "iterable", "iteratorResult", "record", "map", "mapEntry", "options", "value", "rational", "mapShape", "preview", "hashAlgorithm", "domainTag", "hashState", "hashing", "taggedHash", "buildStep", "callerResult", "signatureScheme", "signingScheme", "vrfSuite", "signingKey", "blsSigningKey", "verifyingKey", "signature", "vrfProof", "extendedKey", "childIndex", "secret", "randomness", "noRandomness", "mnemonic", "wordList", "message32", "kesSum", "kesProduct", "cardanoSumKes", "kesKey", "sigmaProposition", "groth16VerifyingKey", "fr", "pointPair", "merkleHashing", "merkleHead", "inclusionProof", "consistencyProof", "proofOfAlgorithm", "poseidonMerkleProof", "positionedLeaf", "keyMode", "trieHashing", "segment", "trieProof", "verifiedTrieProof", "trieRecord", "trieEntry", "keyValue", "keyValueHash", "stateKey", "stateNamespace", "versionKey", "versionedTrie", "versionedHead", "versionedTrieProof", "versionRoot", "stateEntry", "verifiedState", "snapshotChunk", "snapshotReader", "snapshot", "delta", "replica", "program", "programOrCompiled", "bindings", "gasSchedule"])? {
+        match c::select_alternative(value, &[], &["boolean", "integer", "natural", "number", "wholeNumber", "int64", "safeSize", "uint32", "uint64", "text", "scalarText", "character", "bytes", "function", "array", "iterable", "iteratorResult", "record", "map", "mapEntry", "options", "optional", "value", "rational", "mapShape", "preview", "hashAlgorithm", "domainTag", "hashState", "hashing", "taggedHash", "buildStep", "callerResult", "backends", "signatureScheme", "signingScheme", "vrfSuite", "signingKey", "blsSigningKey", "verifyingKey", "signature", "vrfProof", "extendedKey", "childIndex", "secret", "randomness", "noRandomness", "mnemonic", "wordList", "wordListLanguage", "message32", "kesSum", "kesProduct", "cardanoSumKes", "kesConstruction", "kesKey", "sigmaProposition", "groth16VerifyingKey", "fr", "pointPair", "merkleHashing", "merkleHead", "inclusionProof", "consistencyProof", "proofOfAlgorithm", "poseidonMerkleProof", "positionedLeaf", "keyMode", "trieHashing", "segment", "trieProof", "verifiedTrieProof", "trieRecord", "trieEntry", "keyValue", "keyValueHash", "stateKey", "stateNamespace", "versionKey", "versionedTrie", "versionedHead", "versionedTrieProof", "versionRoot", "stateEntry", "verifiedState", "snapshotChunk", "snapshotReader", "snapshot", "delta", "replica", "program", "programOrCompiled", "compiledProgram", "bindings", "gasSchedule"])? {
             0 => Ok(Self::Boolean),
             1 => Ok(Self::Integer),
             2 => Ok(Self::Natural),
@@ -1691,74 +1719,79 @@ impl c::Model for HostType {
             18 => Ok(Self::Map),
             19 => Ok(Self::MapEntry),
             20 => Ok(Self::Options),
-            21 => Ok(Self::Value),
-            22 => Ok(Self::Rational),
-            23 => Ok(Self::MapShape),
-            24 => Ok(Self::Preview),
-            25 => Ok(Self::HashAlgorithm),
-            26 => Ok(Self::DomainTag),
-            27 => Ok(Self::HashState),
-            28 => Ok(Self::Hashing),
-            29 => Ok(Self::TaggedHash),
-            30 => Ok(Self::BuildStep),
-            31 => Ok(Self::CallerResult),
-            32 => Ok(Self::SignatureScheme),
-            33 => Ok(Self::SigningScheme),
-            34 => Ok(Self::VrfSuite),
-            35 => Ok(Self::SigningKey),
-            36 => Ok(Self::BlsSigningKey),
-            37 => Ok(Self::VerifyingKey),
-            38 => Ok(Self::Signature),
-            39 => Ok(Self::VrfProof),
-            40 => Ok(Self::ExtendedKey),
-            41 => Ok(Self::ChildIndex),
-            42 => Ok(Self::Secret),
-            43 => Ok(Self::Randomness),
-            44 => Ok(Self::NoRandomness),
-            45 => Ok(Self::Mnemonic),
-            46 => Ok(Self::WordList),
-            47 => Ok(Self::Message32),
-            48 => Ok(Self::KesSum),
-            49 => Ok(Self::KesProduct),
-            50 => Ok(Self::CardanoSumKes),
-            51 => Ok(Self::KesKey),
-            52 => Ok(Self::SigmaProposition),
-            53 => Ok(Self::Groth16VerifyingKey),
-            54 => Ok(Self::Fr),
-            55 => Ok(Self::PointPair),
-            56 => Ok(Self::MerkleHashing),
-            57 => Ok(Self::MerkleHead),
-            58 => Ok(Self::InclusionProof),
-            59 => Ok(Self::ConsistencyProof),
-            60 => Ok(Self::ProofOfAlgorithm),
-            61 => Ok(Self::PoseidonMerkleProof),
-            62 => Ok(Self::PositionedLeaf),
-            63 => Ok(Self::KeyMode),
-            64 => Ok(Self::TrieHashing),
-            65 => Ok(Self::Segment),
-            66 => Ok(Self::TrieProof),
-            67 => Ok(Self::VerifiedTrieProof),
-            68 => Ok(Self::TrieRecord),
-            69 => Ok(Self::TrieEntry),
-            70 => Ok(Self::KeyValue),
-            71 => Ok(Self::KeyValueHash),
-            72 => Ok(Self::StateKey),
-            73 => Ok(Self::StateNamespace),
-            74 => Ok(Self::VersionKey),
-            75 => Ok(Self::VersionedTrie),
-            76 => Ok(Self::VersionedHead),
-            77 => Ok(Self::VersionedTrieProof),
-            78 => Ok(Self::VersionRoot),
-            79 => Ok(Self::StateEntry),
-            80 => Ok(Self::VerifiedState),
-            81 => Ok(Self::SnapshotChunk),
-            82 => Ok(Self::SnapshotReader),
-            83 => Ok(Self::Snapshot),
-            84 => Ok(Self::Delta),
-            85 => Ok(Self::Replica),
-            86 => Ok(Self::Program),
-            87 => Ok(Self::ProgramOrCompiled),
-            88 => Ok(Self::Bindings),
+            21 => Ok(Self::Optional),
+            22 => Ok(Self::Value),
+            23 => Ok(Self::Rational),
+            24 => Ok(Self::MapShape),
+            25 => Ok(Self::Preview),
+            26 => Ok(Self::HashAlgorithm),
+            27 => Ok(Self::DomainTag),
+            28 => Ok(Self::HashState),
+            29 => Ok(Self::Hashing),
+            30 => Ok(Self::TaggedHash),
+            31 => Ok(Self::BuildStep),
+            32 => Ok(Self::CallerResult),
+            33 => Ok(Self::Backends),
+            34 => Ok(Self::SignatureScheme),
+            35 => Ok(Self::SigningScheme),
+            36 => Ok(Self::VrfSuite),
+            37 => Ok(Self::SigningKey),
+            38 => Ok(Self::BlsSigningKey),
+            39 => Ok(Self::VerifyingKey),
+            40 => Ok(Self::Signature),
+            41 => Ok(Self::VrfProof),
+            42 => Ok(Self::ExtendedKey),
+            43 => Ok(Self::ChildIndex),
+            44 => Ok(Self::Secret),
+            45 => Ok(Self::Randomness),
+            46 => Ok(Self::NoRandomness),
+            47 => Ok(Self::Mnemonic),
+            48 => Ok(Self::WordList),
+            49 => Ok(Self::WordListLanguage),
+            50 => Ok(Self::Message32),
+            51 => Ok(Self::KesSum),
+            52 => Ok(Self::KesProduct),
+            53 => Ok(Self::CardanoSumKes),
+            54 => Ok(Self::KesConstruction),
+            55 => Ok(Self::KesKey),
+            56 => Ok(Self::SigmaProposition),
+            57 => Ok(Self::Groth16VerifyingKey),
+            58 => Ok(Self::Fr),
+            59 => Ok(Self::PointPair),
+            60 => Ok(Self::MerkleHashing),
+            61 => Ok(Self::MerkleHead),
+            62 => Ok(Self::InclusionProof),
+            63 => Ok(Self::ConsistencyProof),
+            64 => Ok(Self::ProofOfAlgorithm),
+            65 => Ok(Self::PoseidonMerkleProof),
+            66 => Ok(Self::PositionedLeaf),
+            67 => Ok(Self::KeyMode),
+            68 => Ok(Self::TrieHashing),
+            69 => Ok(Self::Segment),
+            70 => Ok(Self::TrieProof),
+            71 => Ok(Self::VerifiedTrieProof),
+            72 => Ok(Self::TrieRecord),
+            73 => Ok(Self::TrieEntry),
+            74 => Ok(Self::KeyValue),
+            75 => Ok(Self::KeyValueHash),
+            76 => Ok(Self::StateKey),
+            77 => Ok(Self::StateNamespace),
+            78 => Ok(Self::VersionKey),
+            79 => Ok(Self::VersionedTrie),
+            80 => Ok(Self::VersionedHead),
+            81 => Ok(Self::VersionedTrieProof),
+            82 => Ok(Self::VersionRoot),
+            83 => Ok(Self::StateEntry),
+            84 => Ok(Self::VerifiedState),
+            85 => Ok(Self::SnapshotChunk),
+            86 => Ok(Self::SnapshotReader),
+            87 => Ok(Self::Snapshot),
+            88 => Ok(Self::Delta),
+            89 => Ok(Self::Replica),
+            90 => Ok(Self::Program),
+            91 => Ok(Self::ProgramOrCompiled),
+            92 => Ok(Self::CompiledProgram),
+            93 => Ok(Self::Bindings),
             _ => Ok(Self::GasSchedule),
         }
     }
@@ -1766,7 +1799,7 @@ impl c::Model for HostType {
 
 impl HostType {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 90] = [Self::Boolean, Self::Integer, Self::Natural, Self::Number, Self::WholeNumber, Self::Int64, Self::SafeSize, Self::Uint32, Self::Uint64, Self::Text, Self::ScalarText, Self::Character, Self::Bytes, Self::Function, Self::Array, Self::Iterable, Self::IteratorResult, Self::Record, Self::Map, Self::MapEntry, Self::Options, Self::Value, Self::Rational, Self::MapShape, Self::Preview, Self::HashAlgorithm, Self::DomainTag, Self::HashState, Self::Hashing, Self::TaggedHash, Self::BuildStep, Self::CallerResult, Self::SignatureScheme, Self::SigningScheme, Self::VrfSuite, Self::SigningKey, Self::BlsSigningKey, Self::VerifyingKey, Self::Signature, Self::VrfProof, Self::ExtendedKey, Self::ChildIndex, Self::Secret, Self::Randomness, Self::NoRandomness, Self::Mnemonic, Self::WordList, Self::Message32, Self::KesSum, Self::KesProduct, Self::CardanoSumKes, Self::KesKey, Self::SigmaProposition, Self::Groth16VerifyingKey, Self::Fr, Self::PointPair, Self::MerkleHashing, Self::MerkleHead, Self::InclusionProof, Self::ConsistencyProof, Self::ProofOfAlgorithm, Self::PoseidonMerkleProof, Self::PositionedLeaf, Self::KeyMode, Self::TrieHashing, Self::Segment, Self::TrieProof, Self::VerifiedTrieProof, Self::TrieRecord, Self::TrieEntry, Self::KeyValue, Self::KeyValueHash, Self::StateKey, Self::StateNamespace, Self::VersionKey, Self::VersionedTrie, Self::VersionedHead, Self::VersionedTrieProof, Self::VersionRoot, Self::StateEntry, Self::VerifiedState, Self::SnapshotChunk, Self::SnapshotReader, Self::Snapshot, Self::Delta, Self::Replica, Self::Program, Self::ProgramOrCompiled, Self::Bindings, Self::GasSchedule];
+    pub const ALL: [Self; 95] = [Self::Boolean, Self::Integer, Self::Natural, Self::Number, Self::WholeNumber, Self::Int64, Self::SafeSize, Self::Uint32, Self::Uint64, Self::Text, Self::ScalarText, Self::Character, Self::Bytes, Self::Function, Self::Array, Self::Iterable, Self::IteratorResult, Self::Record, Self::Map, Self::MapEntry, Self::Options, Self::Optional, Self::Value, Self::Rational, Self::MapShape, Self::Preview, Self::HashAlgorithm, Self::DomainTag, Self::HashState, Self::Hashing, Self::TaggedHash, Self::BuildStep, Self::CallerResult, Self::Backends, Self::SignatureScheme, Self::SigningScheme, Self::VrfSuite, Self::SigningKey, Self::BlsSigningKey, Self::VerifyingKey, Self::Signature, Self::VrfProof, Self::ExtendedKey, Self::ChildIndex, Self::Secret, Self::Randomness, Self::NoRandomness, Self::Mnemonic, Self::WordList, Self::WordListLanguage, Self::Message32, Self::KesSum, Self::KesProduct, Self::CardanoSumKes, Self::KesConstruction, Self::KesKey, Self::SigmaProposition, Self::Groth16VerifyingKey, Self::Fr, Self::PointPair, Self::MerkleHashing, Self::MerkleHead, Self::InclusionProof, Self::ConsistencyProof, Self::ProofOfAlgorithm, Self::PoseidonMerkleProof, Self::PositionedLeaf, Self::KeyMode, Self::TrieHashing, Self::Segment, Self::TrieProof, Self::VerifiedTrieProof, Self::TrieRecord, Self::TrieEntry, Self::KeyValue, Self::KeyValueHash, Self::StateKey, Self::StateNamespace, Self::VersionKey, Self::VersionedTrie, Self::VersionedHead, Self::VersionedTrieProof, Self::VersionRoot, Self::StateEntry, Self::VerifiedState, Self::SnapshotChunk, Self::SnapshotReader, Self::Snapshot, Self::Delta, Self::Replica, Self::Program, Self::ProgramOrCompiled, Self::CompiledProgram, Self::Bindings, Self::GasSchedule];
 }
 
 impl core::fmt::Display for HostType {
@@ -1793,6 +1826,7 @@ impl core::fmt::Display for HostType {
             Self::Map => f.write_str("map"),
             Self::MapEntry => f.write_str("mapEntry"),
             Self::Options => f.write_str("options"),
+            Self::Optional => f.write_str("optional"),
             Self::Value => f.write_str("value"),
             Self::Rational => f.write_str("rational"),
             Self::MapShape => f.write_str("mapShape"),
@@ -1804,6 +1838,7 @@ impl core::fmt::Display for HostType {
             Self::TaggedHash => f.write_str("taggedHash"),
             Self::BuildStep => f.write_str("buildStep"),
             Self::CallerResult => f.write_str("callerResult"),
+            Self::Backends => f.write_str("backends"),
             Self::SignatureScheme => f.write_str("signatureScheme"),
             Self::SigningScheme => f.write_str("signingScheme"),
             Self::VrfSuite => f.write_str("vrfSuite"),
@@ -1819,10 +1854,12 @@ impl core::fmt::Display for HostType {
             Self::NoRandomness => f.write_str("noRandomness"),
             Self::Mnemonic => f.write_str("mnemonic"),
             Self::WordList => f.write_str("wordList"),
+            Self::WordListLanguage => f.write_str("wordListLanguage"),
             Self::Message32 => f.write_str("message32"),
             Self::KesSum => f.write_str("kesSum"),
             Self::KesProduct => f.write_str("kesProduct"),
             Self::CardanoSumKes => f.write_str("cardanoSumKes"),
+            Self::KesConstruction => f.write_str("kesConstruction"),
             Self::KesKey => f.write_str("kesKey"),
             Self::SigmaProposition => f.write_str("sigmaProposition"),
             Self::Groth16VerifyingKey => f.write_str("groth16VerifyingKey"),
@@ -1860,6 +1897,7 @@ impl core::fmt::Display for HostType {
             Self::Replica => f.write_str("replica"),
             Self::Program => f.write_str("program"),
             Self::ProgramOrCompiled => f.write_str("programOrCompiled"),
+            Self::CompiledProgram => f.write_str("compiledProgram"),
             Self::Bindings => f.write_str("bindings"),
             Self::GasSchedule => f.write_str("gasSchedule"),
         }
@@ -1868,20 +1906,20 @@ impl core::fmt::Display for HostType {
 
 /// `integer-bound` (`shared/schemas/codec-errors.cddl`). An error family: its kinds are [`IntegerBoundKind`].
 ///
-/// An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
-/// type, and a wider end by its sign and bit length.
+/// An end of a schema's integer range as a refusal holds it: exactly from -2^128 to 2^128 - 1, which covers every CDDL
+/// integer type, and an end past that by its sign and bit length (conformance.md section 8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IntegerBound {
-    /// An end of at most 128 bits.
+    /// An end from -2^128 to 2^128 - 1.
     Exact {
         /// The end.
         value: c::BigInt,
     },
-    /// An end wider than 128 bits.
+    /// An end past that range.
     Wide {
         /// Whether it is negative.
         negative: bool,
-        /// Its bit length, past 128.
+        /// Its magnitude's bit length, past 128.
         bits: u64,
     },
 }
@@ -3140,9 +3178,11 @@ pub enum SchemaReason {
         /// Where.
         path: JsonDecoderPath,
     },
-    /// An integer outside the schema's range.
+    /// An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
     IntegerRange {
-        /// Its bit length, never its digits.
+        /// Whether it is negative.
+        negative: bool,
+        /// Its magnitude's bit length.
         bits: u64,
         /// The range's lower end, if it has one.
         lower: Option<IntegerBound>,
@@ -3187,7 +3227,9 @@ pub enum SchemaReason {
     IntegerLiteral {
         /// The literal.
         expected: IntegerBound,
-        /// The integer's bit length.
+        /// Whether the integer is negative (conformance.md section 8).
+        negative: bool,
+        /// The integer's magnitude's bit length.
         actual_bits: u64,
     },
     /// A text other than the schema's literal.
@@ -3273,12 +3315,12 @@ impl core::fmt::Display for SchemaReason {
         match self {
             Self::ScaleBound { actual: a0, maximum: a1 } => write!(f, "ScaleBound (actual: {a0}, maximum: {a1})"),
             Self::JsonDecoderRefusal { reason: a0, path: a1 } => write!(f, "JsonDecoderRefusal (reason: {a0}, path: {a1})"),
-            Self::IntegerRange { bits: a0, lower: a1, upper: a2 } => write!(f, "IntegerRange (bits: {a0}, lower: {a1:?}, upper: {a2:?})"),
+            Self::IntegerRange { negative: a0, bits: a1, lower: a2, upper: a3 } => write!(f, "IntegerRange (negative: {a0}, bits: {a1}, lower: {a2:?}, upper: {a3:?})"),
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ByteLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::TextLength { actual: a0, lower: a1, upper: a2 } => write!(f, "TextLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ArrayLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::PatternMismatch { pattern: a0, actual: a1 } => write!(f, "PatternMismatch (pattern: {a0}, actual: {a1})"),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => write!(f, "IntegerLiteral (expected: {a0}, actualBits: {a1})"),
+            Self::IntegerLiteral { expected: a0, negative: a1, actual_bits: a2 } => write!(f, "IntegerLiteral (expected: {a0}, negative: {a1}, actualBits: {a2})"),
             Self::TextLiteral { expected: a0, actual: a1 } => write!(f, "TextLiteral (expected: {a0}, actual: {a1})"),
             Self::UnknownTextAlternative { actual: a0 } => write!(f, "UnknownTextAlternative (actual: {a0})"),
             Self::UnknownEnumCase { enum_name: a0 } => write!(f, "UnknownEnumCase (enumName: {a0})"),
@@ -3308,11 +3350,12 @@ impl c::Model for SchemaReason {
                 c::field("reason", &c::ModelOf::<JsonDecoderReason>::NEW, a0, inner)?,
                 c::field("path", &c::ModelOf::<JsonDecoderPath>::NEW, a1, inner)?,
             ]),
-            Self::IntegerRange { bits: a0, lower: a1, upper: a2 } => c::record([
+            Self::IntegerRange { negative: a0, bits: a1, lower: a2, upper: a3 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerRange"), &(), inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::optional_field("lower", &c::ModelOf::<IntegerBound>::NEW, a1.as_ref(), inner)?,
-                c::optional_field("upper", &c::ModelOf::<IntegerBound>::NEW, a2.as_ref(), inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::optional_field("lower", &c::ModelOf::<IntegerBound>::NEW, a2.as_ref(), inner)?,
+                c::optional_field("upper", &c::ModelOf::<IntegerBound>::NEW, a3.as_ref(), inner)?,
             ]),
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ByteLength"), &(), inner)?,
@@ -3337,10 +3380,11 @@ impl c::Model for SchemaReason {
                 c::field("pattern", &c::ModelOf::<ProfilePattern>::NEW, a0, inner)?,
                 c::field("actual", &c::Previewed, a1, inner)?,
             ]),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => c::record([
+            Self::IntegerLiteral { expected: a0, negative: a1, actual_bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerLiteral"), &(), inner)?,
                 c::field("expected", &c::ModelOf::<IntegerBound>::NEW, a0, inner)?,
-                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("negative", &c::Bool, a1, inner)?,
+                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
             ]),
             Self::TextLiteral { expected: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("TextLiteral"), &(), inner)?,
@@ -3399,11 +3443,12 @@ impl c::Model for SchemaReason {
                 Ok(Self::JsonDecoderRefusal { reason: f0, path: f1 })
             },
             2 => {
-                let fields = c::Fields::of(value, &["kind", "bits", "lower", "upper"])?;
-                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.optional("lower", &c::ModelOf::<IntegerBound>::NEW)?;
-                let f2 = fields.optional("upper", &c::ModelOf::<IntegerBound>::NEW)?;
-                Ok(Self::IntegerRange { bits: f0, lower: f1, upper: f2 })
+                let fields = c::Fields::of(value, &["kind", "negative", "bits", "lower", "upper"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.optional("lower", &c::ModelOf::<IntegerBound>::NEW)?;
+                let f3 = fields.optional("upper", &c::ModelOf::<IntegerBound>::NEW)?;
+                Ok(Self::IntegerRange { negative: f0, bits: f1, lower: f2, upper: f3 })
             },
             3 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
@@ -3433,10 +3478,11 @@ impl c::Model for SchemaReason {
                 Ok(Self::PatternMismatch { pattern: f0, actual: f1 })
             },
             7 => {
-                let fields = c::Fields::of(value, &["kind", "expected", "actualBits"])?;
+                let fields = c::Fields::of(value, &["kind", "expected", "negative", "actualBits"])?;
                 let f0 = fields.required("expected", &c::ModelOf::<IntegerBound>::NEW)?;
-                let f1 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                Ok(Self::IntegerLiteral { expected: f0, actual_bits: f1 })
+                let f1 = fields.required("negative", &c::Bool)?;
+                let f2 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::IntegerLiteral { expected: f0, negative: f1, actual_bits: f2 })
             },
             8 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;

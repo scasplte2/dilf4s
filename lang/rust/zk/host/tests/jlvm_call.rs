@@ -17,24 +17,34 @@
 use dilf4s_core::codec::Model as _;
 use dilf4s_core::generated::codec_errors::{CanonicalError, DecodeReason, NonCanonicalReason, UnsupportedItem};
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram, JlvmSpread, JlvmVar};
+use dilf4s_core::hash::HashError;
 use dilf4s_core::{DecodeFailure, Preview};
 use dilf4s_jlvm::{JlvmError, MalformedReason};
 use dilf4s_zk_cases::call::{Call, Rejected, decode_statement, jlvm, public_values, statement};
-use dilf4s_zk_host::{GuestKey, execute_call, guest_key, vector};
+use dilf4s_zk_host::vector::ProofBytesError;
+use dilf4s_zk_host::{GuestKey, JLVM_CALL, execute_call, guest_key, vector};
 use sp1_core_executor::SyscallCode;
 use sp1_sdk::{SP1Proof, SP1ProofWithPublicValues};
+
+/// The file pins exactly one call's proof, the one the re-proving instructions name.
+#[test]
+fn the_file_pins_one_proof() {
+    let required: Vec<&str> =
+        vector::CALLS.iter().filter(|c| c.proof == vector::Proof::Required).map(|c| c.name).collect();
+    assert_eq!(required, [vector::PROVED]);
+}
 
 #[tokio::test]
 async fn the_guest_commits_the_native_statement_of_each_call() {
     let jlvm = jlvm().unwrap();
-    for (row, call) in vector::calls().unwrap() {
+    for (covered, row, call) in vector::calls().unwrap() {
         let native = vector::native(&jlvm, &row, &call).unwrap();
         let run = execute_call(&call).await.unwrap();
         assert_eq!(run.exit_code, 0, "{}: exit code", row.name);
         assert_eq!(run.public_values, public_values(&native).unwrap(), "{}: guest and native statements", row.name);
         assert_eq!(decode_statement(&run.public_values).unwrap(), native, "{}: the public values decode", row.name);
         println!("{}: {} cycles, gas {:?}, {:?}", row.name, run.cycles(), run.report.gas(), native.outcome);
-        if row.name == vector::PROVED {
+        if covered.proof == vector::Proof::Required {
             for code in [SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE, SyscallCode::KECCAK_PERMUTE] {
                 assert!(run.report.syscall_counts[code] > 0, "{}: no {code:?}: the patched path did not run", row.name);
             }
@@ -177,7 +187,7 @@ async fn the_committed_vector_file_is_current() {
         vector::reprove()
     );
     let problems = vector::check_public_values(file);
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(problems.is_empty(), "{}", problems.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
     // the pinned proof verifies, under the pinned key, by dilf4s's verifier
     let proved = file.calls.iter().find(|c| c.name == vector::PROVED).expect("the proved call");
     let proof =
@@ -196,6 +206,54 @@ async fn the_committed_vector_file_is_current() {
     );
 }
 
+/// SP1 frames a proof's bytes by panicking on a proof of another mode and on hex it cannot decode, and gives none for
+/// its mock: the CLI's `--proof` refuses each, cheapest first (mode, mock, the frame's width from the stored lengths,
+/// then one decode), by its mode, its lengths or the decoder's refusal.
+#[tokio::test]
+async fn a_proof_gives_bytes_only_as_a_real_groth16_proof() {
+    use sp1_sdk::{Prover as _, ProverClient, ProvingKey as _, SP1ProofMode, SP1PublicValues};
+    let client = ProverClient::builder().light().build().await;
+    let pk = client.setup(JLVM_CALL).await.unwrap();
+    let mock = |mode| SP1ProofWithPublicValues::create_mock_proof(pk.verifying_key(), SP1PublicValues::new(), mode, "");
+    let groth16 = |encoded: &str, tee: Option<Vec<u8>>| {
+        let mut proof = mock(SP1ProofMode::Groth16);
+        if let SP1Proof::Groth16(g) = &mut proof.proof {
+            g.encoded_proof = encoded.into();
+            g.groth16_vkey_hash = [7; 32];
+        }
+        proof.tee_proof = tee;
+        proof
+    };
+    // the verifier's frame is 356 bytes: a 4-byte selector, then 352 bytes, 704 digits
+    let digits = |body: &str| format!("{}{body}", "00".repeat(352 - body.len() / 2));
+    let width = |digits: u64, tee: u64| Err(ProofBytesError::Width { digits, tee });
+    assert_eq!(
+        vector::groth16_bytes(&mock(SP1ProofMode::Core)),
+        Err(ProofBytesError::NotGroth16(SP1ProofMode::Core)),
+        "a core proof"
+    );
+    assert_eq!(vector::groth16_bytes(&mock(SP1ProofMode::Groth16)), Err(ProofBytesError::Mock), "SP1's mock");
+    assert_eq!(vector::groth16_bytes(&groth16("0g", None)), width(2, 0), "the width before the digits");
+    assert_eq!(vector::groth16_bytes(&groth16(&"0".repeat(703), None)), width(703, 0), "an odd number of digits");
+    assert_eq!(vector::groth16_bytes(&groth16(&"0".repeat(706), None)), width(706, 0), "a byte too many");
+    assert_eq!(
+        vector::groth16_bytes(&groth16(&digits("fF"), Some(vec![1; 3]))),
+        width(704, 3),
+        "a TEE proof SP1 would put first"
+    );
+    let bad = format!("{}g{}", "0".repeat(5), "0".repeat(698));
+    assert_eq!(
+        vector::groth16_bytes(&groth16(&bad, None)),
+        Err(ProofBytesError::Hex(HashError::InvalidHex { offset: 5 })),
+        "a digit that is not hex, at the frame's width"
+    );
+    let framed = vector::groth16_bytes(&groth16(&digits("fF"), None)).unwrap();
+    assert_eq!(framed.len(), 356, "the verifier's width");
+    assert_eq!(framed.get(..4), Some(&[7u8; 4][..]), "the key hash's first four bytes");
+    assert_eq!(framed.get(4..355), Some(&[0u8; 351][..]), "then the proof's");
+    assert_eq!(framed.last(), Some(&0xff), "to its last byte");
+}
+
 /// A proof `prove` wrote, before it goes into the vectors: `DILF4S_ZK_PROOF` names its `proof-groth16.bin`, and
 /// `DILF4S_ZK_CASE` the call (default: the one the vectors prove).
 #[tokio::test]
@@ -204,19 +262,16 @@ async fn a_proof_fixture_verifies_with_dilf4s_and_states_its_call() {
     let path = std::env::var("DILF4S_ZK_PROOF").expect("DILF4S_ZK_PROOF");
     let name = std::env::var("DILF4S_ZK_CASE").unwrap_or_else(|_| vector::PROVED.into());
     let proof = SP1ProofWithPublicValues::load(&path).unwrap();
-    assert!(
-        matches!(&proof.proof, SP1Proof::Groth16(p) if !p.encoded_proof.is_empty()),
-        "{path}: not a real Groth16 proof"
-    );
+    let bytes = vector::groth16_bytes(&proof).unwrap_or_else(|e| panic!("{path}: {e}"));
     let key = guest_key().await.unwrap();
     let public = proof.public_values.to_vec();
     let call = vector::call(&name).unwrap();
     let native = statement(&jlvm().unwrap(), &call).unwrap();
     assert_eq!(decode_statement(&public).unwrap(), native, "the proof states its call's statement");
-    vector::verify(&key, &public, &proof.bytes()).unwrap();
+    vector::verify(&key, &public, &bytes).unwrap();
     let mut other = public.clone();
     if let Some(b) = other.last_mut() {
         *b ^= 1;
     }
-    assert!(vector::verify(&key, &other, &proof.bytes()).is_err(), "and only that");
+    assert!(matches!(vector::verify(&key, &other, &bytes), Err(vector::VerifyError::Proof(_))), "and only that");
 }

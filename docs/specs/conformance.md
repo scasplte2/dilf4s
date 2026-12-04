@@ -62,7 +62,7 @@ is informative. The normative fields are:
 | versioned trie | `VersionNotIncreasing` | `head` and `next`: the head's and the refused version's keys, each its full lowercase hex (`version-key-hex`, `versioned-trie.md` §2) |
 | versioned trie | `UnknownVersion` | `version`: the version's key, its full lowercase hex |
 | Merkle tree, trie | `TooLarge` | `limit`: `MaxProofWeight` (2^24), for claims (§5) or a trie proof a producer would emit |
-| Poseidon tree | `Position` | `depth`: the number of siblings (or the tree's depth); `positionBits`: the position's bit length, never the position (§8) |
+| Poseidon tree | `Position` | `depth`: the number of siblings (or the tree's depth); `negative` and `positionBits`: the position's sign and bit length, never the position (§8) |
 | Poseidon tree | `DepthMismatch` | `expected`: the verifier's depth; `actual`: the proof's number of siblings |
 | canonical value | `RationalTooWide` | `limit`: `MaxRationalBits` (33219), for a rational part wider than it, from any producer (`canonical-encoding.md` §1); the part's width is not reported |
 | canonical value | `IntegerTooWide` | `limit`: `MaxIntegerBits` (33219), for an integer wider than it, from any producer (`canonical-encoding.md` §1); the integer's width is not reported |
@@ -416,18 +416,20 @@ Each has the same kinds and fields in every language, generated (Rust `dilf4s_co
 `CanonicalError`, Go `core.CanonicalError`, and so on); where a language's static types rule a kind out it may keep a
 narrower native type with a projection onto the family (Rust's and Go's `TooLarge`, the reference's `Cbor.TooLarge`).
 `TypeMismatch`'s `reason` is a `schema-reason`: an encoder's refusal of a value outside its schema, spelled as
-`decode-reason` spells the same fault (`IntegerRange` with its ends exact within 128 bits and a wider end by its sign
-and bit length, `ByteLength`, `TextLength`, `ArrayLength`, `PatternMismatch` naming the profile's pattern, a literal,
-a choice's text or an enumeration's case, `NoAlternative`, `InvalidPreview`, a scale bound, a circe decoder's refusal
+`decode-reason` spells the same fault (`IntegerRange`, the integer by its sign and bit length, with its ends exact from
+-2^128 to 2^128 - 1 and one past that by its sign and bit length, §8, `ByteLength`, `TextLength`, `ArrayLength`,
+`PatternMismatch` naming the profile's pattern, a literal, a choice's text or an enumeration's case, `NoAlternative`,
+`InvalidPreview`, a scale bound, a circe decoder's refusal
 projected to bounded typed details, `JsonDecoderRefusal`, §8), the encoder's side of a misused codec (`Misuse`), or a
 host case: an argument (`ArgumentType`, by its position in the call, from 0, and an array argument's element), a
 method's receiver (`ReceiverType`) or a part of a typed value (`ValueType`) not of the `host-type` the SDK takes there.
 Host types are each SDK's own, and only an SDK whose host types do not rule a wrong one out can be given one
-(TypeScript, Python, a Go zero value or nil), so no vector records a host case. The Java binding, whose only host
-fault is a null, names it by the parameter's role (`SchemaReason.NullArgument`, with an `Argument`) and has no wire form
-for it. Scala's `CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` are native ADTs that project onto
-the generated views (`CanonicalWire`, one exhaustive `WireProjection` each), and its vector generator writes rows
-through them. A canonical refusal's reasons are closed types too: `JsonSyntax`'s `reason` (`json-syntax-reason`),
+(TypeScript, Python, a Go zero value or nil, a Java null), so no vector records a host case. The Java binding's only
+host fault is a null, which it refuses as `ArgumentType` too: the parameter's host type (by its Java type) and its
+position in the method's parameter list, and for a null list element the element's host type and index. Scala's
+`CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` are native ADTs that project onto the generated
+views (`CanonicalWire`, one exhaustive `WireProjection` each), and its vector generator writes rows through them. A
+canonical refusal's reasons are closed types too: `JsonSyntax`'s `reason` (`json-syntax-reason`),
 `NonCanonical`'s (`non-canonical-reason`), `NotJsonRepresentable`'s `what` (`not-json`), and two families nested in it,
 `InvalidNumber`'s `bound` (`number-bound`: the `Digits` counted, or the `Scale` saturated at the 32-bit range, each with
 its `limit`) and `Unsupported`'s `item` (`unsupported-item`: a float or simple value by its additional information, a
@@ -581,6 +583,22 @@ An error built from caller input holds that input as **sizes** (lengths, counts,
 **preview**, never the input itself. What an error holds, and what its message, `toString`, `Display` or `Debug`
 renders, is then bounded by constants, however long the input was.
 
+**A caller's number.** A field that reports a bit length names an integer the caller chose by its sign and the bit
+length of its magnitude, `|v|`'s, never by its digits: 0 has 0 bits, 1 and -1 have 1, `2^k` and `-2^k` have `k + 1`, and
+`2^k - 1` and `-(2^k - 1)` have `k`. Where a negative value can be refused, a `negative` field holds the sign beside the
+bit length; a field naming a number that is never negative where it is refused holds the bit length alone. A caller's
+integer that its argument's fixed width bounds is held exactly instead, as the table below states (Merkle
+`IndexOutOfRange` and `InvalidSizes`). This is not Java's `BigInteger.bitLength` (-1 has 0 bits, `-2^k` has `k`), which
+the data model keeps for its width limits and weights (`canonical-encoding.md` §1). A range's end is a schema constant,
+not the caller's, held exactly from -2^128 to 2^128 - 1 and one past that by the same rule (`integer-bound`'s `Wide`).
+The fields that follow it are `decode-reason`'s and `schema-reason`'s `IntegerRange` (`negative`, `bits`) and
+`IntegerLiteral` (`negative`, `actualBits`), and `decode-reason`'s `UnknownEnumInteger` (`negative`, `actualBits`);
+Merkle `HeadSize` (`negative`, `bits`); Poseidon `NonCanonical` (`negative`, `bits`) and Poseidon Merkle `Position`
+(`negative`, `positionBits`), `Depth` (`negative`, `depthBits`) and `OccupiedPosition` (`positionBits`, a position in
+range); versioned-trie `ValueRange` (`negative`, `bits`) and `EncodedRange` (`bits`, an unsigned version); and JLVM
+`NonTerminatingDecimal` (`negative`, `numeratorBits`, and `denominatorBits`, a positive denominator) and `GasRange`
+(`bits`; a negative limit is `NegativeGas`). Each schema field refers here.
+
 **The preview.** The preview of a text has two normative fields:
 
 - `head`: its first **32 code points**, cut on a code-point boundary, each unpaired surrogate replaced by U+FFFD;
@@ -623,9 +641,9 @@ string) has none, and its encoder refuses it as every preview encoder refuses wh
 | versioned trie `StateKeyError` | `key`, `namespace` | the key or namespace, previewed; none for `Empty`, for `TooLong` (refused by its length before it is read) or for `NotUtf8` |
 | JLVM `Malformed` | `name`, `path` (and a path refusal's `path`) | operation names, var paths and binding names, previewed |
 | JLVM warning `AmbiguousPath` | `path` | the path, previewed: long paths sharing a preview are one warning |
-| JLVM `Arithmetic` (`cat`, `join`) | `numeratorBits`, `denominatorBits` | a rational with no decimal form by its numerator's and denominator's bit lengths |
+| JLVM `Arithmetic` (`cat`, `join`) | `negative`, `numeratorBits`, `denominatorBits` | a rational with no decimal form by its sign and its numerator's and denominator's bit lengths |
 | JLVM `Limit` `GasRange` | `bits` | a caller's gas limit over the maximum, by its bit length |
-| Poseidon `NonCanonical`, `Position`, `OccupiedPosition`, `Depth` | `bits`, `positionBits`, `depthBits` (Rust: `position_bits`, `depth_bits`) | the value's, position's or asked depth's bit length (a depth's sign beside it, `negative`), never the number |
+| Poseidon `NonCanonical`, `Position`, `OccupiedPosition`, `Depth` | `negative`, `bits`, `positionBits`, `depthBits` (Rust: `position_bits`, `depth_bits`) | the value's, position's or asked depth's sign and bit length (an occupied position, in range, by its bit length alone), never the number |
 | versioned-trie messages (`NotCovered`, `TooLarge`, `TooDeep`, `Malformed`) | `what`, `reason` | a state key or namespace previewed, in its path-segment form |
 | Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | the caller's value exactly, bounded by its 64-bit argument type (the reference's `Long`, Rust's and Python's `u64`): TypeScript refuses a bigint outside the signed 64-bit range at its argument (`TypeMismatch`, `int64`), never saturating it |
 | versioned trie `VersionNotIncreasing`, `UnknownVersion`, `CommitRewrite`, `NotRetained`, `VersionConflict` | `head`, `next`, `version`, `expected`, `actual` | a version key's full lowercase hex: at most 2048 characters, the width being the verifier's configuration (below) |
@@ -671,24 +689,25 @@ checked wrapper of a caller's key) before a refusal names it.
 
 - *Free text and raw-string fields.* Messages are not normative (§2). `DecodeFailure.reason` is typed in every SDK
   (`codec-errors.cddl`'s `decode-reason`; Scala's `DecodeReason`), and so is `TypeMismatch.reason` (`schema-reason`;
-  Java's `SchemaReason`, its null argument by its `Argument`); their messages are rendered from them. The other
-  free-text fields, and raw-string fields such as
+  Java's `SchemaReason`, its null argument the schema's `ArgumentType`); their messages are rendered from them. The
+  other free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (the trusted root's hex; Scala's Merkle and trie families hold roots as bytes, in the
   table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
   codec's expected literal is a schema constant, quoted as it is (Scala previews an expected text literal and writes an
-  expected integer literal, an `Int`, as its digits); a refused integer is named by its bit length. Scala
-  holds an integer range's ends exactly within 128 bits and a wider end by its sign and bit length (`IntegerBound`),
+  expected integer literal, an `Int`, as its digits); a refused integer is named by its sign and bit length (above).
+  Scala holds an integer range's ends exactly from -2^128 to 2^128 - 1 and one past that by its sign and bit length
+  (`IntegerBound`),
   names a pattern by its profile case and previews an enumeration's name. The crypto and hash families' error types are
   generated from `crypto-errors.cddl` and `hash-errors.cddl` (§6), which admit text, integers, booleans, kinds and
   previews as fields and never bytes or collections; caller text is a `preview` field, and `what` and `reason` stay
   informative text, written by the implementation from sizes, positions and previews, until each family's lane types
   them. The codec families hold no free text.
-- *Bit lengths in TypeScript.* A refused integer is named by its bit length, never its digits. JavaScript has no
-  constant-time bit length of a `bigint`, so the TypeScript SDK measures one in a single linear pass over the integer
-  (a transient hexadecimal rendering) that the caller already supplied and holds; nothing of it is retained, and the
-  cost is linear, never superlinear. Every SDK reports the same exact bit length: a TypeScript-only saturated value
-  would make the three disagree.
+- *Bit lengths in TypeScript.* A refused integer is named by its sign and bit length, never its digits. JavaScript
+  has no constant-time bit length of a `bigint`, so the TypeScript SDK measures one in a single linear pass over the
+  integer (a transient hexadecimal rendering) that the caller already supplied and holds; nothing of it is retained,
+  and the cost is linear, never superlinear. Every SDK reports the same exact bit length: a TypeScript-only saturated
+  value would make the three disagree.
 - *Operator configuration and library text.* A storage backend's path and the messages its native library raises
   (RocksDB's) come from the operator and the library, not from a caller, and are kept as they are, so an operator
   can diagnose them.

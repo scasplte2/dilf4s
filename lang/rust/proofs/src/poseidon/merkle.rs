@@ -44,6 +44,7 @@ impl PoseidonMerkleProof {
             Ok(Self { position, siblings })
         } else {
             Err(PoseidonMerkleError::Position {
+                negative: false,
                 position_bits: position.bits(),
                 depth: u64::try_from(depth).unwrap_or(u64::MAX),
             })

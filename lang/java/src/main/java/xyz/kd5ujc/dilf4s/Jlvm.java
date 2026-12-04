@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.List;
 import java.util.Map;
@@ -75,7 +75,7 @@ public final class Jlvm {
    * @return the program, or the refusal ({@code Malformed}, {@code Limit})
    */
   public static Result<Program, JlvmError> parse(String text) {
-    return Args.of(TEXT, text)
+    return Args.of(0, TEXT, text)
       .then(JlvmError.TypeMismatch::new, () -> Programs.parse(text).map(Program::new));
   }
 
@@ -87,7 +87,7 @@ public final class Jlvm {
    * @return the text, or {@code Malformed}
    */
   public static Result<String, JlvmError> render(Program program) {
-    return Args.of(PROGRAM, program)
+    return Args.of(0, PROGRAM, program)
       .then(JlvmError.TypeMismatch::new, () -> Programs.render(program.scala));
   }
 
@@ -98,7 +98,7 @@ public final class Jlvm {
    * @return the value, or the refusal
    */
   public static Result<Value, JlvmError> toCanonical(Program program) {
-    return Args.of(PROGRAM, program)
+    return Args.of(0, PROGRAM, program)
       .then(JlvmError.TypeMismatch::new, () -> Programs.canonical(program.scala).map(Wrap::of));
   }
 
@@ -110,7 +110,7 @@ public final class Jlvm {
    * @return the program, or the refusal
    */
   public static Result<Program, JlvmError> fromCanonical(Value value) {
-    return Args.of(VALUE, value)
+    return Args.of(0, VALUE, value)
       .then(JlvmError.TypeMismatch::new, () -> Programs.fromCanonical(Wrap.scala(value)).map(Program::new));
   }
 
@@ -121,7 +121,7 @@ public final class Jlvm {
    * @return the encoding, or the refusal
    */
   public static Result<byte[], JlvmError> encode(Program program) {
-    return Args.of(PROGRAM, program)
+    return Args.of(0, PROGRAM, program)
       .then(JlvmError.TypeMismatch::new, () -> Programs.encode(program.scala));
   }
 
@@ -132,7 +132,7 @@ public final class Jlvm {
    * @return the program, or the refusal
    */
   public static Result<Program, JlvmError> decode(byte[] bytes) {
-    return Args.of(BYTES, bytes)
+    return Args.of(0, BYTES, bytes)
       .then(JlvmError.TypeMismatch::new, () -> Programs.decode(bytes).map(Program::new));
   }
 
@@ -154,7 +154,7 @@ public final class Jlvm {
    * @return the id, or the refusal
    */
   public static Result<Hashing.Digest, JlvmError> id(Program program, Hashing.Algorithm algorithm) {
-    return Args.of(PROGRAM, program).and(ALGORITHM, algorithm)
+    return Args.of(0, PROGRAM, program).and(1, HASH_ALGORITHM, algorithm)
       .then(JlvmError.TypeMismatch::new, () -> Programs.id(program.scala, algorithm).map(b -> Hashing.digestOf(algorithm, b)));
   }
 
@@ -165,7 +165,7 @@ public final class Jlvm {
    * @return the compiled program, or {@code Malformed}
    */
   public static Result<Compiled, JlvmError> compile(Program program) {
-    return Args.of(PROGRAM, program)
+    return Args.of(0, PROGRAM, program)
       .then(JlvmError.TypeMismatch::new, () -> Programs.compile(program.scala).map(Compiled::new));
   }
 
@@ -229,7 +229,7 @@ public final class Jlvm {
    * @return the outcome, or {@code TypeMismatch} for a null argument
    */
   public static Result<Outcome, JlvmError> evaluate(Backends backends, Program program, Value data, Map<String, ? extends Value> env, long gasLimit) {
-    return Args.of(BACKENDS, backends).and(PROGRAM, program).and(DATA, data).and(ENV, env).entries(ENV, env)
+    return Args.of(0, BACKENDS, backends).and(1, PROGRAM, program).and(2, VALUE, data).and(3, MAP, env).entries(3, MAP, env)
       .then(JlvmError.TypeMismatch::new, () -> Result.ok(outcome(Programs.evaluate(backends.jlvm, program.scala, Wrap.scala(data), bindings(env), gasLimit))));
   }
 
@@ -245,11 +245,11 @@ public final class Jlvm {
    * @return the outcome, or {@code TypeMismatch} for a null argument
    */
   public static Result<Outcome, JlvmError> evaluate(Backends backends, Compiled compiled, Value data, Map<String, ? extends Value> env, long gasLimit) {
-    return Args.of(BACKENDS, backends)
-      .and(COMPILED, compiled)
-      .and(DATA, data)
-      .and(ENV, env)
-      .entries(ENV, env)
+    return Args.of(0, BACKENDS, backends)
+      .and(1, COMPILED_PROGRAM, compiled)
+      .and(2, VALUE, data)
+      .and(3, MAP, env)
+      .entries(3, MAP, env)
       .then(JlvmError.TypeMismatch::new, () -> Result.ok(outcome(Programs.evaluateCompiled(backends.jlvm, compiled.scala, Wrap.scala(data), bindings(env), gasLimit))));
   }
 
@@ -261,7 +261,7 @@ public final class Jlvm {
    * @return the value, or {@code Malformed}
    */
   public static Result<Value, JlvmError> parseValue(String text) {
-    return Args.of(TEXT, text)
+    return Args.of(0, TEXT, text)
       .then(JlvmError.TypeMismatch::new, () -> Programs.parseValue(text).map(Wrap::of));
   }
 
@@ -273,7 +273,7 @@ public final class Jlvm {
    * @return the text, or {@code Malformed}
    */
   public static Result<String, JlvmError> renderValue(Value value) {
-    return Args.of(VALUE, value)
+    return Args.of(0, VALUE, value)
       .then(JlvmError.TypeMismatch::new, () -> Programs.renderValue(Wrap.scala(value)));
   }
 }

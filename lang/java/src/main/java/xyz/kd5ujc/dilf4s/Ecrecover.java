@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.Optional;
 
@@ -20,7 +20,7 @@ public final class Ecrecover {
    * @return the address, empty, or the refusal
    */
   public static Result<Optional<byte[]>, CryptoError> recover(byte[] digest, byte[] signature) {
-    return Args.of(DIGEST, digest).and(SIGNATURE, signature)
+    return Args.of(0, BYTES, digest).and(1, BYTES, signature)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.ecrecover(digest, signature));
   }
 
@@ -37,7 +37,7 @@ public final class Ecrecover {
    * @return the address, or {@code InvalidKey} for bytes that are not such an encoding of a curve point
    */
   public static Result<byte[], CryptoError> address(byte[] publicKey) {
-    return Args.of(PUBLIC_KEY, publicKey)
+    return Args.of(0, BYTES, publicKey)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.ethereumAddress(publicKey));
   }
 }

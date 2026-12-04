@@ -1450,6 +1450,15 @@ fn a_gas_limit_past_the_largest_is_named_by_its_bit_length() {
         assert_eq!(o.result, Err(JlvmError::Limit(LimitReason::GasRange { bits, max })), "{requested}");
         assert_eq!(o.gas_used, Gas::ZERO, "{requested}: refused before anything is charged");
     }
+    // a limit asked for as a u64 is named by its own bit length, before a Gas saturates it
+    let two_to_63 = i64::MAX.unsigned_abs().saturating_add(1);
+    for (requested, bits) in
+        [(max.saturating_add(1), 54), (i64::MAX.unsigned_abs(), 63), (two_to_63, 64), (u64::MAX, 64)]
+    {
+        assert_eq!(GasLimit::requested(requested), Err(LimitReason::GasRange { bits, max }), "{requested}");
+    }
+    assert_eq!(GasLimit::requested(max), Ok(GasLimit::MAX));
+    assert_eq!(GasLimit::requested(0), Ok(GasLimit(Gas::ZERO)));
 }
 
 /// A trusted tree head is a map of exactly `root` and `size` (else `TreeHead`), then its root a 32-byte digest (the
@@ -1575,6 +1584,7 @@ fn a_canonical_forms_decode_refusal_has_its_path_from_the_root() {
             path: vec![CodecPathSegment::Key { key: Preview::of("jlvm") }],
             reason: DecodeReason::IntegerLiteral {
                 expected: IntegerBound::Exact { value: dilf4s_core::BigInt::from(1) },
+                negative: false,
                 actual_bits: 2,
             },
         })))
@@ -1608,7 +1618,9 @@ fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
     );
     assert_eq!(pmt(", 0"), refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 0 }, Role::Depth));
     assert_eq!(pmt(", 257"), refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 9 }, Role::Depth));
-    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 0 }, Role::Depth));
+    // by sign and magnitude's bit length (conformance.md section 8): -1 has 1 bit, -2^k has k + 1
+    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 1 }, Role::Depth));
+    assert_eq!(pmt(", -256"), refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 9 }, Role::Depth));
     // a depth of any size is named by its sign and bit length, never saturated: 2^100 and -2^100
     let two_100 = "1267650600228229401496703205376";
     assert_eq!(
@@ -1617,7 +1629,7 @@ fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
     );
     assert_eq!(
         pmt(&format!(", -{two_100}")),
-        refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 100 }, Role::Depth)
+        refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 101 }, Role::Depth)
     );
     assert_eq!(
         pmt(", 2"),
@@ -1634,18 +1646,19 @@ fn pmt_verify_refuses_the_index_against_the_depth_before_any_sibling_is_read() {
         run(&format!(r#"{{"pmt_verify": ["{one}", "{one}", {index}, [{sibling}, "{two}"], 2]}}"#))
     };
     let op = Site::JlvmOp(Op::PmtVerify);
-    let position = |position_bits| JlvmError::Crypto {
+    let position = |negative, position_bits| JlvmError::Crypto {
         op,
         reason: CryptoReason::Refused {
             cause: Box::new(CryptoCause::PoseidonMerkle {
-                error: PoseidonMerkleError::Position { position_bits, depth: 2 },
+                error: PoseidonMerkleError::Position { negative, position_bits, depth: 2 },
             }),
             role: Role::Index,
         },
     };
     for sibling in [not_below_r, r#""x""#] {
-        assert_eq!(pmt("4", sibling), position(3), "4 is outside [0, 4), before {sibling}");
-        assert_eq!(pmt("-1", sibling), position(0), "-1 is outside [0, 4), before {sibling}");
+        assert_eq!(pmt("4", sibling), position(false, 3), "4 is outside [0, 4), before {sibling}");
+        assert_eq!(pmt("-1", sibling), position(true, 1), "-1 is outside [0, 4), before {sibling}");
+        assert_eq!(pmt("-4", sibling), position(true, 3), "-4 is outside [0, 4), before {sibling}");
     }
     // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
     assert_eq!(
@@ -1653,7 +1666,9 @@ fn pmt_verify_refuses_the_index_against_the_depth_before_any_sibling_is_read() {
         JlvmError::Crypto {
             op,
             reason: CryptoReason::Refused {
-                cause: Box::new(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } }),
+                cause: Box::new(CryptoCause::Poseidon {
+                    error: PoseidonError::NonCanonical { negative: false, bits: 254 }
+                }),
                 role: Role::Sibling(0),
             },
         }
@@ -1678,6 +1693,7 @@ fn a_non_terminating_rational_keeps_its_sizes_and_the_renderer_refusal() {
         JlvmError::Arithmetic {
             op: Site::JlvmOp(Op::Cat),
             reason: ArithmeticReason::NonTerminatingDecimal {
+                negative: false,
                 numerator_bits: 1,
                 denominator_bits: 2,
                 cause: NotJson::NonTerminatingRational,
@@ -1715,21 +1731,33 @@ fn the_view_projects_each_kind_onto_its_typed_reason() {
             run(r#"{"cat": [{"/": [1, 3]}]}"#),
             JlvmErrorView::Arithmetic {
                 op: Site::JlvmOp(Op::Cat),
-                reason: views::JlvmArithmeticReason::NonTerminatingDecimal { numerator_bits: 1, denominator_bits: 2 },
+                reason: views::JlvmArithmeticReason::NonTerminatingDecimal {
+                    negative: false,
+                    numerator_bits: 1,
+                    denominator_bits: 2,
+                },
             },
         ),
         (
             run(r#"{"cat": [{"/": [-1, 3]}]}"#),
             JlvmErrorView::Arithmetic {
                 op: Site::JlvmOp(Op::Cat),
-                reason: views::JlvmArithmeticReason::NonTerminatingDecimal { numerator_bits: 0, denominator_bits: 2 },
+                reason: views::JlvmArithmeticReason::NonTerminatingDecimal {
+                    negative: true,
+                    numerator_bits: 1,
+                    denominator_bits: 2,
+                },
             },
         ),
         (
             run(r#"{"cat": [{"/": [-4, 3]}]}"#),
             JlvmErrorView::Arithmetic {
                 op: Site::JlvmOp(Op::Cat),
-                reason: views::JlvmArithmeticReason::NonTerminatingDecimal { numerator_bits: 2, denominator_bits: 2 },
+                reason: views::JlvmArithmeticReason::NonTerminatingDecimal {
+                    negative: true,
+                    numerator_bits: 3,
+                    denominator_bits: 2,
+                },
             },
         ),
         (JlvmError::OutOfGas { required: 10, available: 7 }, JlvmErrorView::OutOfGas { available: 7 }),

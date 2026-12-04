@@ -13,6 +13,7 @@
     clippy::many_single_char_names,
     reason = "tests fail by panicking, and run with std"
 )]
+#![allow(clippy::result_large_err, reason = "helpers return the generated MerkleError by value, as the verifiers do")]
 
 #[path = "../../core/tests/common/mod.rs"]
 mod common;

@@ -17,8 +17,15 @@ public sealed interface PoseidonMerkleError
    */
   Kind kind();
 
-  /** {@code Position}. */
-  record Position(long positionBits, long depth) implements PoseidonMerkleError {
+  /**
+   * {@code Position}: a position outside the tree, by its sign and bit length ({@code docs/specs/conformance.md} section
+   * 8), never its value.
+   *
+   * @param negative whether the position is negative
+   * @param positionBits its magnitude's bit length
+   * @param depth the number of siblings, or the tree's depth
+   */
+  record Position(boolean negative, long positionBits, long depth) implements PoseidonMerkleError {
     @Override
     public Kind kind() {
       return Kind.POSITION;
@@ -27,10 +34,10 @@ public sealed interface PoseidonMerkleError
 
   /**
    * {@code Depth}: a tree depth outside {@code 1..MAX_DEPTH}, by the asked depth's sign and bit length ({@code
-   * BigInteger.bitLength}, a negative depth's that of {@code -d - 1}), never its value.
+   * docs/specs/conformance.md} section 8), never its value.
    *
    * @param negative whether the depth asked for is negative
-   * @param depthBits its bit length
+   * @param depthBits its magnitude's bit length
    */
   record Depth(boolean negative, long depthBits) implements PoseidonMerkleError {
     @Override
@@ -73,11 +80,13 @@ public sealed interface PoseidonMerkleError
   }
 
   /**
-   * {@code TypeMismatch}: a null argument.
+   * {@code TypeMismatch}: a null argument, or a null element or component of one: the schema's {@code ArgumentType}
+   * (its wire form is {@code canonical-error}'s {@code TypeMismatch} holding it, as each SDK refuses an argument not
+   * of its host type).
    *
-   * @param argument the argument that was null
+   * @param reason the argument's host type and position, and the null element's index
    */
-  record TypeMismatch(Argument argument) implements PoseidonMerkleError {
+  record TypeMismatch(SchemaReason.ArgumentType reason) implements PoseidonMerkleError {
     @Override
     public Kind kind() {
       return Kind.TYPE_MISMATCH;
@@ -166,7 +175,7 @@ public sealed interface PoseidonMerkleError
       @Override
       public String message() {
         return switch (cause) {
-          case PoseidonError.NonCanonical c -> subject.label() + " is outside [0, r) (" + c.bits() + " bits)";
+          case PoseidonError.NonCanonical c -> subject.label() + " is outside [0, r) (" + (c.negative() ? "negative, " : "") + c.bits() + " bits)";
           case PoseidonError.InputCount c -> subject.label() + ": " + c.count() + " inputs, not 1.." + c.max();
           case PoseidonError.TypeMismatch c -> subject.label() + ": " + c;
         };
@@ -186,7 +195,7 @@ public sealed interface PoseidonMerkleError
     ENCODING("Encoding"),
     /** {@code DepthMismatch}. */
     DEPTH_MISMATCH("DepthMismatch"),
-    /** {@code TypeMismatch}: a null argument. */
+    /** {@code TypeMismatch}: a null argument ({@link SchemaReason.ArgumentType}). */
     TYPE_MISMATCH("TypeMismatch");
 
     private final String wire;

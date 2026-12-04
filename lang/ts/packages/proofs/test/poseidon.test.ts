@@ -82,7 +82,7 @@ describe("Poseidon Merkle verification binds the verifier's depth", () => {
   });
 
   it("a depth outside 1..MAX_DEPTH is Depth, checked before the proof", () => {
-    for (const [d, negative, depthBits] of [[0, false, 0], [-1, true, 0], [poseidon.MAX_DEPTH + 1, false, 9], [2 ** 53, false, 54]] as const) {
+    for (const [d, negative, depthBits] of [[0, false, 0], [-1, true, 1], [-256, true, 9], [poseidon.MAX_DEPTH + 1, false, 9], [2 ** 53, false, 54], [-(2 ** 53), true, 54]] as const) {
       expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString())).toEqual({ kind: "Depth", negative, depthBits });
       expect(expectErr(poseidon.verifyAbsence(proof2, root, d), d.toString())).toEqual({ kind: "Depth", negative, depthBits });
     }
@@ -97,17 +97,20 @@ describe("Poseidon", () => {
   it("input counts and canonical elements", () => {
     expect(expectErr(poseidon.hash([]), "no inputs")).toEqual({ kind: "InputCount", count: 0, max: 4 });
     expect(expectErr(poseidon.hash([1n, 2n, 3n, 4n, 5n].map(fr)), "five inputs").kind).toBe("InputCount");
-    expect(expectErr(poseidon.Fr.of(poseidon.FR_MODULUS), "r").kind).toBe("NonCanonical");
-    expect(expectErr(poseidon.Fr.of(-1n), "negative").kind).toBe("NonCanonical");
-    // a negative value's bit length is that of -v - 1, as the reference's and Rust's (proofs-errors.cddl)
-    for (const [v, bits] of [[-1n, 0], [-2n, 1], [-256n, 8], [-257n, 9]] as const) expect(expectErr(poseidon.Fr.of(v), v.toString())).toEqual({ kind: "NonCanonical", bits });
+    expect(expectErr(poseidon.Fr.of(poseidon.FR_MODULUS), "r")).toStrictEqual({ kind: "NonCanonical", negative: false, bits: 254 });
+    expect(expectErr(poseidon.Fr.of(1n << 254n), "2^254")).toStrictEqual({ kind: "NonCanonical", negative: false, bits: 255 });
+    // a negative value by its sign and its magnitude's bit length (conformance.md section 8): -1 has 1 bit, -2^k k + 1
+    for (const [v, bits] of [[-1n, 1], [-2n, 2], [-255n, 8], [-256n, 9], [-257n, 9], [-(1n << 300n), 301]] as const) {
+      expect(expectErr(poseidon.Fr.of(v), v.toString())).toStrictEqual({ kind: "NonCanonical", negative: true, bits });
+    }
+    for (const v of [0n, 1n]) expect(expectOk(poseidon.Fr.of(v), v.toString()).value).toBe(v);
     // conformance.md section 8: a refused value or position is held by its bit length, never itself
-    expect(expectErr(poseidon.Fr.of(1n << 1_000_000n), "huge")).toEqual({ kind: "NonCanonical", bits: 1_000_001 });
-    expect(expectErr(poseidon.PoseidonMerkleProof.of(1n << 1_000_000n, []), "huge")).toEqual({ kind: "Position", positionBits: 1_000_001, depth: 0 });
+    expect(expectErr(poseidon.Fr.of(1n << 1_000_000n), "huge")).toEqual({ kind: "NonCanonical", negative: false, bits: 1_000_001 });
+    expect(expectErr(poseidon.PoseidonMerkleProof.of(1n << 1_000_000n, []), "huge")).toEqual({ kind: "Position", negative: false, positionBits: 1_000_001, depth: 0 });
     // a depth past MAX_DEPTH is refused before 2^depth is built, even for a sparse array of 2^32 - 1 slots
     const sparse: poseidon.Fr[] = [];
     sparse.length = 2 ** 32 - 1;
-    expect(expectErr(poseidon.PoseidonMerkleProof.of(0n, sparse), "too deep")).toEqual({ kind: "Position", positionBits: 0, depth: 2 ** 32 - 1 });
+    expect(expectErr(poseidon.PoseidonMerkleProof.of(0n, sparse), "too deep")).toEqual({ kind: "Position", negative: false, positionBits: 0, depth: 2 ** 32 - 1 });
     expect(expectOk(poseidon.Fr.reduce(poseidon.FR_MODULUS + 5n), "Fr.reduce").value).toBe(5n);
     expect(expectOk(poseidon.compress(fr(1n), fr(2n)), "compress").value).toBe(expectOk(poseidon.hash([fr(1n), fr(2n)]), "hash").value);
   });
@@ -120,6 +123,7 @@ describe("Poseidon", () => {
     expect(expectErr(poseidon.zeroHashes(0), "depth 0")).toStrictEqual({ kind: "Depth", negative: false, depthBits: 0 });
     expect(expectErr(poseidon.zeroHashes(257), "depth 257")).toStrictEqual({ kind: "Depth", negative: false, depthBits: 9 });
     expect(expectErr(poseidon.zeroHashes(-3), "depth -3")).toEqual({ kind: "Depth", negative: true, depthBits: 2 });
+    expect(expectErr(poseidon.zeroHashes(-4), "depth -4")).toEqual({ kind: "Depth", negative: true, depthBits: 3 });
     // a depth is a signed 64-bit integer: one within it is Depth, by its sign and bit length, any other number a TypeMismatch
     expect(expectErr(poseidon.zeroHashes(2 ** 53), "2^53")).toEqual({ kind: "Depth", negative: false, depthBits: 54 });
     for (const d of [Number.NaN, Number.POSITIVE_INFINITY, 1.5, 1e30, 2 ** 63]) {
@@ -138,7 +142,9 @@ describe("Poseidon", () => {
       kind: "Encoding",
       reason: { kind: "Value", cause: { kind: "Decode", reason: { kind: "ExpectedType", expected: ["map"], actual: "null" }, path: [], depth: 0 } },
     });
-    expect(expectErr(poseidon.PoseidonMerkleProof.of(-1n, []), "negative").kind).toBe("Position");
+    expect(expectErr(poseidon.PoseidonMerkleProof.of(-1n, []), "negative")).toStrictEqual({ kind: "Position", negative: true, positionBits: 1, depth: 0 });
+    expect(expectErr(poseidon.PoseidonMerkleProof.of(-4n, [fr(0n), fr(0n)]), "-2^2")).toStrictEqual({ kind: "Position", negative: true, positionBits: 3, depth: 2 });
+    expect(expectErr(poseidon.treeRoot(8, new Map([[-256n, fr(1n)]])), "-2^8")).toStrictEqual({ kind: "Position", negative: true, positionBits: 9, depth: 8 });
   });
 
   it("the tables are Scala's checked-in tables", () => {
@@ -231,7 +237,7 @@ describe("treeRoot: caller-chosen positions are compared, never hashed", () => {
     const two = fr(2n);
     expect(expectOk(poseidon.treeRoot(6, [[5n, one], [5n, two]]), "replaced").equals(expectOk(poseidon.treeRoot(6, [[5n, two]]), "two"))).toBe(true);
     expect(expectOk(poseidon.treeRoot(6, [[5n, one], [5n, poseidon.Fr.zero]]), "emptied").equals(expectOk(poseidon.zeroHashes(6), "zeros")[6] ?? one)).toBe(true);
-    expect(expectErr(poseidon.treeRoot(6, [[5n, one], [64n, one]]), "out of range")).toEqual({ kind: "Position", positionBits: 7, depth: 6 });
+    expect(expectErr(poseidon.treeRoot(6, [[5n, one], [64n, one]]), "out of range")).toEqual({ kind: "Position", negative: false, positionBits: 7, depth: 6 });
   });
 
   it("an iterable that yields one tuple again with new contents builds the tree of what it yielded", () => {
@@ -266,7 +272,7 @@ describe("PoseidonMerkleProof.of: the depth is checked before any work in it", (
     const made = vi.spyOn(globalThis, "BigInt");
     const refused = poseidon.PoseidonMerkleProof.of(0n, deep);
     const largest = made.mock.calls.reduce((max, [x]) => (typeof x === "number" && x > max ? x : max), 0);
-    expect(refused).toEqual({ ok: false, error: { kind: "Position", positionBits: 0, depth: 2 ** 31 } });
+    expect(refused).toEqual({ ok: false, error: { kind: "Position", negative: false, positionBits: 0, depth: 2 ** 31 } });
     expect(reads).toEqual([]);
     expect(largest).toBeLessThanOrEqual(poseidon.MAX_DEPTH);
   });
@@ -274,6 +280,6 @@ describe("PoseidonMerkleProof.of: the depth is checked before any work in it", (
   it("depth MAX_DEPTH is accepted, and one more is refused", () => {
     const zeros = (n: number): poseidon.Fr[] => Array.from({ length: n }, () => poseidon.Fr.zero);
     expect(expectOk(poseidon.PoseidonMerkleProof.of((1n << 256n) - 1n, zeros(256)), "depth 256").depth).toBe(256);
-    expect(expectErr(poseidon.PoseidonMerkleProof.of(0n, zeros(257)), "depth 257")).toEqual({ kind: "Position", positionBits: 0, depth: 257 });
+    expect(expectErr(poseidon.PoseidonMerkleProof.of(0n, zeros(257)), "depth 257")).toEqual({ kind: "Position", negative: false, positionBits: 0, depth: 257 });
   });
 });

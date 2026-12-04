@@ -256,7 +256,16 @@ function piece(op: "cat" | "join", v: Value): Out<string> {
       const s = json.decimal(v);
       return s.ok
         ? s
-        : bad(arithmetic(op, { kind: "NonTerminatingDecimal", numeratorBits: v.numeratorBitLength, denominatorBits: v.denominatorBitLength, cause: s.error }));
+        : bad(
+            arithmetic(op, {
+              kind: "NonTerminatingDecimal",
+              // by sign and magnitude's bit length (conformance.md section 8), each cached; the denominator is positive
+              negative: v.numerator < 0n,
+              numeratorBits: v.numeratorMagnitudeBits,
+              denominatorBits: v.denominatorBitLength,
+              cause: s.error,
+            }),
+          );
     }
     case "bytes":
     case "array":

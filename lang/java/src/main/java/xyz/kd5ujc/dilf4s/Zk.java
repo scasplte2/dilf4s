@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.math.BigInteger;
 import java.util.List;
@@ -36,7 +36,7 @@ public final class Zk {
    * @return the sum, or the refusal
    */
   public static Result<byte[], ZkError> add(byte[] left, byte[] right) {
-    return Args.of(LEFT, left).and(RIGHT, right)
+    return Args.of(0, BYTES, left).and(1, BYTES, right)
       .then(ZkError.TypeMismatch::new, () -> Proofs.bn254Add(left, right));
   }
 
@@ -48,7 +48,7 @@ public final class Zk {
    * @return the product, or the refusal
    */
   public static Result<byte[], ZkError> mul(byte[] point, byte[] scalar) {
-    return Args.of(POINT, point).and(SCALAR, scalar)
+    return Args.of(0, BYTES, point).and(1, BYTES, scalar)
       .then(ZkError.TypeMismatch::new, () -> Proofs.bn254Mul(point, scalar));
   }
 
@@ -59,7 +59,7 @@ public final class Zk {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, ZkError> pairing(List<Map.Entry<byte[], byte[]>> pairs) {
-    return Args.of(PAIRS, pairs).entries(PAIRS, pairs)
+    return Args.of(0, ARRAY, pairs).entries(0, POINT_PAIR, pairs)
       .then(ZkError.TypeMismatch::new, () -> Proofs.bn254Pairing(pairs));
   }
 
@@ -72,7 +72,7 @@ public final class Zk {
    * @return {@link Verified}, or the refusal
    */
   public static Result<Verified, Groth16Error> sp1Verify(byte[] programVKey, byte[] publicValues, byte[] proof) {
-    return Args.of(PROGRAM_VKEY, programVKey).and(PUBLIC_VALUES, publicValues).and(PROOF, proof)
+    return Args.of(0, BYTES, programVKey).and(1, BYTES, publicValues).and(2, BYTES, proof)
       .then(Groth16Error.TypeMismatch::new, () -> Proofs.sp1Verify(programVKey, publicValues, proof));
   }
 
@@ -83,7 +83,7 @@ public final class Zk {
    * @return the digest, or {@code TypeMismatch} for null
    */
   public static Result<BigInteger, Groth16Error> sp1PublicValuesHash(byte[] publicValues) {
-    return Args.of(PUBLIC_VALUES, publicValues)
+    return Args.of(0, BYTES, publicValues)
       .then(Groth16Error.TypeMismatch::new, () -> Result.ok(Proofs.sp1HashPublicValues(publicValues)));
   }
 }

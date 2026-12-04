@@ -11,7 +11,7 @@
  * one plain view of its own memory, used for the check and the walk alike, so its own `length` is never believed.
  */
 import { BYTES_TAG, codec, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, bitLengthOf, bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownBytes, ownCopy, ownCopyPrefix, readGuarded, receiverType, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownBytes, ownCopy, ownCopyPrefix, magnitudeBitsOf, readGuarded, receiverType, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
 
 import * as B from "./bits.js";
 import * as L from "./listing.js";
@@ -212,12 +212,12 @@ const MAX_COUNT = (1n << 63n) - 1n;
 
 /**
  * `x`, the call's argument at `position`, if it is a `bigint` count of the wire form's range: a count outside it is no
- * segment's (`TypeMismatch` `IntegerRange`, the count by its bit length and the range's ends).
+ * segment's (`TypeMismatch` `IntegerRange`, the count by its sign and bit length and the range's ends).
  */
 function countArg(x: unknown, position: number): Result<bigint, TypeMismatch> {
   const n = bigintArg(x, position);
   if (!n.ok || (n.value >= 0n && n.value <= MAX_COUNT)) return n;
-  return err(typeMismatch({ kind: "IntegerRange", bits: bitLengthOf(n.value), lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: MAX_COUNT } }));
+  return err(typeMismatch({ kind: "IntegerRange", negative: n.value < 0n, bits: magnitudeBitsOf(n.value), lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: MAX_COUNT } }));
 }
 
 /** A segment of `n` bits in `bytes` bytes, other than `ceil(n / 8)`. */

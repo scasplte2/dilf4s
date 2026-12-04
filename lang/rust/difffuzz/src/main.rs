@@ -267,9 +267,11 @@ fn run(jlvm: &Jlvm<Native>, case: &Case) -> Result<(Option<String>, Outcome), Fa
     for (k, b) in &case.built {
         env.insert(k.clone(), build(k, b)?);
     }
-    let limit = GasLimit(Gas::new(case.gas_limit.unwrap_or(GasLimit::DEFAULT.0.value())));
-    let config = Config { limit, schedule: GasSchedule::LATEST };
-    Ok((form, jlvm.evaluate(&program, &data, &env, &config)))
+    // a limit past the largest is named by its own bit length, before a Gas would saturate it
+    match GasLimit::requested(case.gas_limit.unwrap_or(GasLimit::DEFAULT.0.value())) {
+        Ok(limit) => Ok((form, jlvm.evaluate(&program, &data, &env, &Config { limit, schedule: GasSchedule::LATEST }))),
+        Err(reason) => Ok((form, failed(JlvmError::Limit(reason)))),
+    }
 }
 
 fn record(name: &str, form: Option<String>, o: &Outcome) -> Result<String, Fault> {

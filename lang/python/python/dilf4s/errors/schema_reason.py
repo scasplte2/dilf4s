@@ -37,6 +37,7 @@ HostType: TypeAlias = Literal[
     "map",
     "mapEntry",
     "options",
+    "optional",
     "value",
     "rational",
     "mapShape",
@@ -48,6 +49,7 @@ HostType: TypeAlias = Literal[
     "taggedHash",
     "buildStep",
     "callerResult",
+    "backends",
     "signatureScheme",
     "signingScheme",
     "vrfSuite",
@@ -63,10 +65,12 @@ HostType: TypeAlias = Literal[
     "noRandomness",
     "mnemonic",
     "wordList",
+    "wordListLanguage",
     "message32",
     "kesSum",
     "kesProduct",
     "cardanoSumKes",
+    "kesConstruction",
     "kesKey",
     "sigmaProposition",
     "groth16VerifyingKey",
@@ -104,6 +108,7 @@ HostType: TypeAlias = Literal[
     "replica",
     "program",
     "programOrCompiled",
+    "compiledProgram",
     "bindings",
     "gasSchedule",
 ]
@@ -162,14 +167,16 @@ class JsonDecoderRefusal:
 @final
 @dataclass(frozen=True, slots=True)
 class IntegerRange:
-    """An integer outside the schema's range.
+    """An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
 
     Attributes:
-        bits: Its bit length, never its digits.
+        negative: Whether it is negative.
+        bits: Its magnitude's bit length.
         lower: The range's lower end, if it has one.
         upper: The range's upper end, if it has one.
     """
 
+    negative: bool
     bits: int
     lower: integer_bound.IntegerBound | None
     upper: integer_bound.IntegerBound | None
@@ -249,10 +256,12 @@ class IntegerLiteral:
 
     Attributes:
         expected: The literal.
-        actual_bits: The integer's bit length.
+        negative: Whether the integer is negative (conformance.md section 8).
+        actual_bits: The integer's magnitude's bit length.
     """
 
     expected: integer_bound.IntegerBound
+    negative: bool
     actual_bits: int
     kind: Literal["IntegerLiteral"] = field(default="IntegerLiteral", init=False)
 

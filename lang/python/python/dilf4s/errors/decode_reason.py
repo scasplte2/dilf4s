@@ -84,14 +84,16 @@ class ExpectedType:
 @final
 @dataclass(frozen=True, slots=True)
 class IntegerRange:
-    """An integer outside the schema's range.
+    """An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
 
     Attributes:
-        bits: Its bit length, never its digits.
+        negative: Whether it is negative.
+        bits: Its magnitude's bit length.
         lower: The range's lower end, if it has one.
         upper: The range's upper end, if it has one.
     """
 
+    negative: bool
     bits: int
     lower: integer_bound.IntegerBound | None
     upper: integer_bound.IntegerBound | None
@@ -183,11 +185,13 @@ class IntegerLiteral:
     """An integer other than the schema's literal.
 
     Attributes:
-        expected: The literal, exactly within 128 bits (a range's end is held the same way).
-        actual_bits: The integer's bit length.
+        expected: The literal, held as a range's end is.
+        negative: Whether the integer is negative (conformance.md section 8).
+        actual_bits: The integer's magnitude's bit length.
     """
 
     expected: integer_bound.IntegerBound
+    negative: bool
     actual_bits: int
     kind: Literal["IntegerLiteral"] = field(default="IntegerLiteral", init=False)
 
@@ -255,10 +259,12 @@ class UnknownEnumInteger:
 
     Attributes:
         enum_name: The enumeration's type name.
-        actual_bits: The integer's bit length.
+        negative: Whether the integer is negative (conformance.md section 8).
+        actual_bits: The integer's magnitude's bit length.
     """
 
     enum_name: Preview
+    negative: bool
     actual_bits: int
     kind: Literal["UnknownEnumInteger"] = field(default="UnknownEnumInteger", init=False)
 

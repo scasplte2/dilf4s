@@ -42,6 +42,7 @@ fn an_encoder_refuses_by_the_decoders_reason_and_payload() {
     assert_eq!(
         U64In { lo: 3, hi: 7 }.encode(&8),
         Err(mismatch(SchemaReason::IntegerRange {
+            negative: false,
             bits: 4,
             lower: Some(IntegerBound::Exact { value: BigInt::from(3u8) }),
             upper: Some(IntegerBound::Exact { value: BigInt::from(7u8) }),

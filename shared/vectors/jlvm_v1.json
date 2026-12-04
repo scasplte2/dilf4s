@@ -7726,7 +7726,8 @@
           "cause" : {
             "error" : {
               "bits" : 256,
-              "kind" : "NonCanonical"
+              "kind" : "NonCanonical",
+              "negative" : false
             },
             "kind" : "Poseidon"
           },
@@ -7754,7 +7755,8 @@
           "cause" : {
             "error" : {
               "bits" : 254,
-              "kind" : "NonCanonical"
+              "kind" : "NonCanonical",
+              "negative" : false
             },
             "kind" : "Poseidon"
           },
@@ -7935,6 +7937,7 @@
             "error" : {
               "depth" : 8,
               "kind" : "Position",
+              "negative" : false,
               "positionBits" : 9
             },
             "kind" : "PoseidonMerkle"
@@ -7974,7 +7977,8 @@
           "cause" : {
             "error" : {
               "bits" : 256,
-              "kind" : "NonCanonical"
+              "kind" : "NonCanonical",
+              "negative" : false
             },
             "kind" : "Poseidon"
           },
@@ -58825,7 +58829,7 @@
         "error" : {
           "cause" : {
             "error" : {
-              "depthBits" : 0,
+              "depthBits" : 1,
               "kind" : "Depth",
               "negative" : true
             },
@@ -58966,7 +58970,8 @@
           "cause" : {
             "error" : {
               "bits" : 254,
-              "kind" : "NonCanonical"
+              "kind" : "NonCanonical",
+              "negative" : false
             },
             "kind" : "Poseidon"
           },
@@ -58995,6 +59000,7 @@
             "error" : {
               "depth" : 2,
               "kind" : "Position",
+              "negative" : false,
               "positionBits" : 3
             },
             "kind" : "PoseidonMerkle"
@@ -59023,7 +59029,8 @@
             "error" : {
               "depth" : 2,
               "kind" : "Position",
-              "positionBits" : 0
+              "negative" : true,
+              "positionBits" : 1
             },
             "kind" : "PoseidonMerkle"
           },
@@ -64343,6 +64350,7 @@
           "reason" : {
             "denominatorBits" : 2,
             "kind" : "NonTerminatingDecimal",
+            "negative" : false,
             "numeratorBits" : 1
           }
         }
@@ -64889,7 +64897,8 @@
           "reason" : {
             "denominatorBits" : 2,
             "kind" : "NonTerminatingDecimal",
-            "numeratorBits" : 0
+            "negative" : true,
+            "numeratorBits" : 1
           }
         }
       },
@@ -64908,7 +64917,8 @@
           "reason" : {
             "denominatorBits" : 2,
             "kind" : "NonTerminatingDecimal",
-            "numeratorBits" : 2
+            "negative" : true,
+            "numeratorBits" : 3
           }
         }
       },
@@ -65249,7 +65259,8 @@
                 "kind" : "Exact",
                 "value" : 1
               },
-              "kind" : "IntegerLiteral"
+              "kind" : "IntegerLiteral",
+              "negative" : false
             }
           }
         }

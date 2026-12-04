@@ -437,12 +437,13 @@
               }
             ],
             "reason" : {
-              "bits" : 0,
+              "bits" : 1,
               "kind" : "IntegerRange",
               "lower" : {
                 "kind" : "Exact",
                 "value" : 0
               },
+              "negative" : true,
               "upper" : {
                 "kind" : "Exact",
                 "value" : 9223372036854775807
@@ -479,6 +480,7 @@
                 "kind" : "Exact",
                 "value" : 0
               },
+              "negative" : false,
               "upper" : {
                 "kind" : "Exact",
                 "value" : 9223372036854775807
@@ -574,12 +576,13 @@
               }
             ],
             "reason" : {
-              "bits" : 0,
+              "bits" : 1,
               "kind" : "IntegerRange",
               "lower" : {
                 "kind" : "Exact",
                 "value" : 0
               },
+              "negative" : true,
               "upper" : {
                 "kind" : "Exact",
                 "value" : 9223372036854775807

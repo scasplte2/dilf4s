@@ -497,8 +497,8 @@ public class ProofVectorsTest {
           () -> assertEquals(new PoseidonMerkleError.DepthMismatch(depth, depth - 1), err(Poseidon.verifyAbsence(shorter, root, depth), "a shorter path"), "absence on a shorter path"),
           () -> assertEquals(new PoseidonMerkleError.Depth(false, 0), err(Poseidon.verifyInclusion(leaf, proof, root, 0), "depth 0"), "depth 0"),
           () -> assertEquals(new PoseidonMerkleError.Depth(false, 9), err(Poseidon.verifyAbsence(proof, root, 257), "depth 257"), "depth 257"),
-          () -> assertEquals(new PoseidonMerkleError.Depth(true, 0), err(Poseidon.verifyAbsence(proof, root, -1), "depth -1"), "depth -1"),
-          () -> assertEquals(new PoseidonMerkleError.Depth(true, 31), err(Poseidon.verifyInclusion(leaf, proof, root, Integer.MIN_VALUE), "the least depth"), "the least depth"),
+          () -> assertEquals(new PoseidonMerkleError.Depth(true, 1), err(Poseidon.verifyAbsence(proof, root, -1), "depth -1"), "depth -1"),
+          () -> assertEquals(new PoseidonMerkleError.Depth(true, 32), err(Poseidon.verifyInclusion(leaf, proof, root, Integer.MIN_VALUE), "the least depth"), "the least depth"),
           () -> assertEquals(new PoseidonMerkleError.Depth(false, 0), err(Poseidon.verifyInclusion(leaf, proof, Poseidon.MODULUS, 0), "depth 0 before the root"), "the depth before the root")
         );
         assertEquals(proof, ok(Poseidon.decode(ok(Poseidon.encode(proof), "encode")), "decode"), "its canonical form reads back");

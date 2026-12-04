@@ -46,7 +46,7 @@ export class Fr {
 
   static {
     isFr = (x): x is Fr => FR.has(x);
-    canonicalOf = (value) => (value >= 0n && value < FR_MODULUS ? ok(new Fr(TOKEN, value)) : err({ kind: "NonCanonical", bits: bitsOf(value) }));
+    canonicalOf = (value) => (value >= 0n && value < FR_MODULUS ? ok(new Fr(TOKEN, value)) : err({ kind: "NonCanonical", negative: value < 0n, bits: bitsOf(value) }));
     reduceOf = (value) => {
       const m = value % FR_MODULUS;
       return new Fr(TOKEN, m < 0n ? m + FR_MODULUS : m);
@@ -222,7 +222,7 @@ export class PoseidonMerkleProof {
   static of(position: bigint, siblings: readonly Fr[]): Result<PoseidonMerkleProof, PoseidonMerkleError | TypeMismatch> {
     const p = bigintArg(position, 0);
     if (!p.ok) return p;
-    const xs = frsArg<PoseidonMerkleError>(siblings, 1, MAX_DEPTH, (depth) => ({ kind: "Position", positionBits: bitsOf(p.value), depth }));
+    const xs = frsArg<PoseidonMerkleError>(siblings, 1, MAX_DEPTH, (depth) => ({ kind: "Position", negative: p.value < 0n, positionBits: bitsOf(p.value), depth }));
     return xs.ok ? merkleProofOf(p.value, xs.value) : xs;
   }
 
@@ -257,7 +257,7 @@ Object.freeze(PoseidonMerkleProof.prototype);
 /** {@link PoseidonMerkleProof.of} of a checked position and siblings. */
 const merkleProofOf = (position: bigint, siblings: readonly Fr[]): Result<PoseidonMerkleProof, PoseidonMerkleError> => {
   const depth = siblings.length;
-  return depth <= MAX_DEPTH && position >= 0n && position < 1n << BigInt(depth) ? ok(createMerkleProof(position, siblings)) : err({ kind: "Position", positionBits: bitsOf(position), depth });
+  return depth <= MAX_DEPTH && position >= 0n && position < 1n << BigInt(depth) ? ok(createMerkleProof(position, siblings)) : err({ kind: "Position", negative: position < 0n, positionBits: bitsOf(position), depth });
 };
 
 /** {@link computeRoot} of checked arguments. */
@@ -357,7 +357,7 @@ export function treeRoot(depth: number, leaves: Iterable<Placed>): Result<Fr, Po
     const p: unknown = readGuarded(pair, 0);
     const leaf: unknown = readGuarded(pair, 1);
     if (typeof p !== "bigint" || !isFr(leaf)) return err(argumentType("positionedLeaf", 1, i));
-    return p < 0n || p >= capacity ? err({ kind: "Position", positionBits: bitsOf(p), depth }) : ok([p, leaf] as const);
+    return p < 0n || p >= capacity ? err({ kind: "Position", negative: p < 0n, positionBits: bitsOf(p), depth }) : ok([p, leaf] as const);
   });
   if (!read.ok) return read;
   const entries = read.value;

@@ -268,14 +268,22 @@ fn field_elements_are_canonical() {
         b[32 - rb.len()..].copy_from_slice(&rb);
         b
     };
-    assert_eq!(fr_from_be_bytes(&r_bytes).unwrap_err(), PoseidonError::NonCanonical { bits: 254 });
-    assert_eq!(fr_from_be_bytes(&[0u8; 31]).unwrap_err(), PoseidonError::NonCanonical { bits: 0 });
-    assert_eq!(fr_from_be_bytes(&[0x7f; 40]).unwrap_err(), PoseidonError::NonCanonical { bits: 319 });
-    assert_eq!(fr_from_int(&BigInt::from(-1)).unwrap_err(), PoseidonError::NonCanonical { bits: 0 });
-    assert_eq!(fr_from_int(&BigInt::from(-2)).unwrap_err(), PoseidonError::NonCanonical { bits: 1 });
-    assert_eq!(fr_from_int(&BigInt::from(-256)).unwrap_err(), PoseidonError::NonCanonical { bits: 8 });
-    assert_eq!(fr_from_int(&BigInt::from(-257)).unwrap_err(), PoseidonError::NonCanonical { bits: 9 });
-    assert_eq!(fr_from_int(&BigInt::from(r())).unwrap_err(), PoseidonError::NonCanonical { bits: 254 });
+    let refused = |negative, bits| PoseidonError::NonCanonical { negative, bits };
+    assert_eq!(fr_from_be_bytes(&r_bytes).unwrap_err(), refused(false, 254));
+    assert_eq!(fr_from_be_bytes(&[0u8; 31]).unwrap_err(), refused(false, 0));
+    assert_eq!(fr_from_be_bytes(&[0x7f; 40]).unwrap_err(), refused(false, 319));
+    // by sign and magnitude's bit length (conformance.md section 8): -1 has 1 bit, -2^k has k + 1
+    assert_eq!(fr_from_int(&BigInt::from(-1)).unwrap_err(), refused(true, 1));
+    assert_eq!(fr_from_int(&BigInt::from(-2)).unwrap_err(), refused(true, 2));
+    assert_eq!(fr_from_int(&BigInt::from(-255)).unwrap_err(), refused(true, 8));
+    assert_eq!(fr_from_int(&BigInt::from(-256)).unwrap_err(), refused(true, 9));
+    assert_eq!(fr_from_int(&BigInt::from(-257)).unwrap_err(), refused(true, 9));
+    assert_eq!(fr_from_int(&-(BigInt::from(1u8) << 300u32)).unwrap_err(), refused(true, 301));
+    assert_eq!(fr_from_int(&(BigInt::from(1u8) << 300u32)).unwrap_err(), refused(false, 301));
+    assert_eq!(fr_from_int(&(BigInt::from(1u8) << 254u32)).unwrap_err(), refused(false, 255));
+    assert_eq!(fr_from_int(&BigInt::from(r())).unwrap_err(), refused(false, 254));
+    assert_eq!(fr_from_int(&BigInt::from(0)).map(fr_to_be_bytes), Ok([0u8; 32]));
+    assert_eq!(fr_from_int(&BigInt::from(1)).map(fr_to_be_bytes).map(|b| b[31]), Ok(1));
     let x = fr("123456789");
     assert_eq!(fr_from_be_bytes(&fr_to_be_bytes(x)).unwrap(), x);
 }
@@ -423,7 +431,7 @@ fn key(k: &str) -> PathSegment {
 #[test]
 fn malformed_merkle_proofs() {
     let s = fr("7");
-    let position = |position_bits, depth| Err(PoseidonMerkleError::Position { position_bits, depth });
+    let position = |position_bits, depth| Err(PoseidonMerkleError::Position { negative: false, position_bits, depth });
     assert_eq!(PoseidonMerkleProof::new(BigUint::from(4u32), vec![s, s]), position(3, 2));
     assert!(PoseidonMerkleProof::new(BigUint::from(3u32), vec![s, s]).is_ok());
     assert!(PoseidonMerkleProof::new(BigUint::from(0u32), vec![]).is_ok());
@@ -445,7 +453,20 @@ fn malformed_merkle_proofs() {
         PoseidonMerkleProof::from_value(&wire(BigInt::from(-1), vec![])),
         Err(undecodable(
             DecodeReason::IntegerRange {
-                bits: 0,
+                negative: true,
+                bits: 1,
+                lower: zero(),
+                upper: Some(IntegerBound::Wide { negative: false, bits: 256 })
+            },
+            vec![key("position")]
+        ))
+    );
+    assert_eq!(
+        PoseidonMerkleProof::from_value(&wire(-(BigInt::from(1u8) << 64u32), vec![])),
+        Err(undecodable(
+            DecodeReason::IntegerRange {
+                negative: true,
+                bits: 65,
                 lower: zero(),
                 upper: Some(IntegerBound::Wide { negative: false, bits: 256 })
             },
@@ -456,6 +477,7 @@ fn malformed_merkle_proofs() {
         PoseidonMerkleProof::from_value(&wire(BigInt::from(0), vec![BigInt::from(r())])),
         Err(undecodable(
             DecodeReason::IntegerRange {
+                negative: false,
                 bits: 254,
                 lower: zero(),
                 upper: Some(IntegerBound::Wide { negative: false, bits: 254 })
@@ -478,6 +500,6 @@ fn malformed_merkle_proofs() {
 #[test]
 fn a_refused_position_is_shown_by_its_size_never_its_digits() {
     let e = PoseidonMerkleProof::new(BigUint::from(1u8) << 1_000_000u32, Vec::new()).unwrap_err();
-    assert_eq!(e.to_string(), "Position (positionBits: 1000001, depth: 0)");
-    assert_eq!(format!("{e:?}"), "Position { position_bits: 1000001, depth: 0 }");
+    assert_eq!(e.to_string(), "Position (negative: false, positionBits: 1000001, depth: 0)");
+    assert_eq!(format!("{e:?}"), "Position { negative: false, position_bits: 1000001, depth: 0 }");
 }

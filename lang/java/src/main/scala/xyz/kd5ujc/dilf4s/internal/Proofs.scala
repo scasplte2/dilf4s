@@ -140,7 +140,7 @@ object Proofs {
       treeDepthFits(depth).flatMap { _ =>
         val p = BigInt(position)
         Either
-          .cond(p >= 0 && p < (BigInt(1) << depth), java.lang.Boolean.TRUE, PoseidonMerkleError.Position(p.bitLength.toLong, depth.toLong))
+          .cond(p >= 0 && p < (BigInt(1) << depth), java.lang.Boolean.TRUE, PoseidonMerkleError.position(p, depth.toLong))
       }
     )
 

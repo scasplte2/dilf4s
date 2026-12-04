@@ -47,11 +47,11 @@ class EncodedWidth:
 @final
 @dataclass(frozen=True, slots=True)
 class ValueRange:
-    """A version outside 0 to `maximum`.
+    """A version outside 0 to `maximum`, by its sign and bit length (conformance.md section 8).
 
     Attributes:
         negative: Whether it is negative.
-        bits: Its bit length (of its magnitude).
+        bits: Its magnitude's bit length.
         maximum: The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a
             bigint), up to 2^63 - 1 for the default key.
     """
@@ -68,7 +68,7 @@ class EncodedRange:
     """A key whose version is above `maximum` (for the default key, one whose top bit is set).
 
     Attributes:
-        bits: The bit length of the version the key spells.
+        bits: The bit length of the version the key spells (an unsigned number, conformance.md section 8).
         maximum: The largest version the key decodes, exactly (TypeScript a bigint).
     """
 

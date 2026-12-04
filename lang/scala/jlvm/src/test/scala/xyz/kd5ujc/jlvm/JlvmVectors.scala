@@ -701,7 +701,7 @@ object JlvmVectorsSuite extends IOSuite {
             Left(
               JlvmError.Malformed(
                 JlvmError.MalformedReason.Decode(
-                  DecodeFailure(List(PathSegment.Key(Preview.of("jlvm"))), DecodeReason.IntegerLiteral(1, 2))
+                  DecodeFailure(List(PathSegment.Key(Preview.of("jlvm"))), DecodeReason.IntegerLiteral(1, false, 2))
                 )
               )
             ),

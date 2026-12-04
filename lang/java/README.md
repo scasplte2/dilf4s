@@ -12,16 +12,20 @@ reference's, and the shared vectors in `shared/vectors` hold for it as they do f
   is its own closed `enum Kind`, in the schema's order, so a `switch` over kinds is exhaustive too; `Kind.wire()` is
   the name the schema and the vectors write, for presentation and the wire only.
 - **A null argument is a value.** Each family that a call taking a reference returns has its own `TypeMismatch`
-  record (`HashError.TypeMismatch`, `MerkleError.TypeMismatch`, ...), naming the argument by its role: `Argument`,
-  the parameter's name as a closed enum (`Argument.VERIFYING_KEY`). A call checks each argument for null in O(1), in
-  parameter order, then the parts of each argument (a list's elements, a record's components), and names the first
-  argument found absent. These calls run the reference's checks on sizes and fixed-width inputs alone (a count, a
-  range, a width, a depth) between the two, so they read no element before them: `Merkle.inclusionProof`, `consistencyProof`, `verifyInclusion` and `verifyConsistency`;
+  record (`HashError.TypeMismatch`, `MerkleError.TypeMismatch`, ...), holding the schema's `ArgumentType`
+  (`SchemaReason.ArgumentType`), as every SDK names an argument not of its host type: the parameter's `HostType` (the
+  schema's `host-type`, by the parameter's Java type: `byte[]` is `BYTES`, `String` `TEXT`, a `List` `ARRAY`, a `Map`
+  `MAP`, `Optional` `OPTIONAL`, a type of this API its own member) and its position in the method's parameter list,
+  from 0 (primitives counted, the receiver not). A call checks each argument for null in O(1), in parameter order,
+  then the parts of each argument, and names the first found absent: a null list element by the element's host type
+  and its index (`element`), a null component of a record or a null key or value of a map by the argument's own type.
+  These calls run the reference's checks on sizes and fixed-width inputs alone (a count, a range, a width, a depth)
+  between the two, so they read no element before them: `Merkle.inclusionProof`, `consistencyProof`, `verifyInclusion` and `verifyConsistency`;
   `Poseidon.hash`, `verifyInclusion`, `verifyAbsence`, `treeRoot` and `treeProof`; `VersionedTrie.verifyVersions`;
   `Bip39.wordList`
   (`docs/specs/conformance.md` section 4). `CanonicalError.TypeMismatch` holds a `SchemaReason`, named and shaped as the
   schema's `schema-reason`: the reference's typed refusal (a scale bound outside `0..Json.MAX_SCALE`, a size, a range, a
-  pattern), or a null argument by its role (`SchemaReason.NullArgument`). A null value to render is
+  pattern), or a null argument (`SchemaReason.ArgumentType`). A null value to render is
   `RenderError.Canonical` holding that `TypeMismatch`; `Value.number` refuses as `NumberError` (`DivisionByZero` for a
   zero denominator).
 - **Records** for data, **sealed interfaces** for choices, `Optional` for absence, unmodifiable `List`s and `Map`s.

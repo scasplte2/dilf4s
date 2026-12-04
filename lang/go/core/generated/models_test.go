@@ -480,15 +480,17 @@ func TestAnEnumerationRefusesAnUnknownIntegerByItsWidth(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		what  string
-		value core.Value
-		bits  uint64
+		what     string
+		value    core.Value
+		negative bool
+		bits     uint64
 	}{
-		{"2^64", core.IntValue(wide), 65},
-		{"7", core.Int64(7), 3},
-		{"4", core.Int64(4), 3},
-		{"0", core.Int64(0), 0},
-		{"-1", core.Int64(-1), 0},
+		{"2^64", core.IntValue(wide), false, 65},
+		{"7", core.Int64(7), false, 3},
+		{"4", core.Int64(4), false, 3},
+		{"0", core.Int64(0), false, 0},
+		{"-1", core.Int64(-1), true, 1},
+		{"-4", core.Int64(-4), true, 3},
 	}
 	for _, c := range cases {
 		_, err := trie.DecodeTrieChildren(c.value)
@@ -496,7 +498,7 @@ func TestAnEnumerationRefusesAnUnknownIntegerByItsWidth(t *testing.T) {
 		if !errors.As(err, &failure) || len(failure.Path()) != 0 {
 			t.Fatalf("%s: %v", c.what, err)
 		}
-		want := core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("TrieChildren"), ActualBits: c.bits}
+		want := core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("TrieChildren"), Negative: c.negative, ActualBits: c.bits}
 		if failure.Reason() != core.DecodeReason(want) {
 			t.Errorf("%s refused with %#v, want %#v", c.what, failure.Reason(), want)
 		}

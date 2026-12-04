@@ -1433,6 +1433,7 @@
         "poseidonMerkle" : {
           "depth" : 2,
           "kind" : "Position",
+          "negative" : false,
           "positionBits" : 3
         }
       },
@@ -1470,6 +1471,7 @@
                   "kind" : "Exact",
                   "value" : 0
                 },
+                "negative" : false,
                 "upper" : {
                   "bits" : 254,
                   "kind" : "Wide",

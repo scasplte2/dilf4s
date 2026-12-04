@@ -411,7 +411,7 @@ describe("metering", { timeout: 120_000 }, () => {
       const e = o.result.ok ? expect.unreachable("no decimal form") : o.result.error;
       expect(JSON.stringify(e)).not.toContain("0000000000");
       expect(messageOf(e)).toContain("a rational of 3322/2 bits");
-      expect(toWire(e)).toStrictEqual({ kind: "Arithmetic", op: siteOf(e), reason: { kind: "NonTerminatingDecimal", numeratorBits: 3322, denominatorBits: 2 } });
+      expect(toWire(e)).toStrictEqual({ kind: "Arithmetic", op: siteOf(e), reason: { kind: "NonTerminatingDecimal", negative: false, numeratorBits: 3322, denominatorBits: 2 } });
     }
   });
 
