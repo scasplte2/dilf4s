@@ -607,13 +607,19 @@ def test_poseidon_verifier_depth_binds_the_proof() -> None:
     # the zero hashes' depth, a uint64, by its bit length too, never saturated at 2**63 - 1
     assert err(poseidon_zero_hashes(257), "zeros 257") == pmt_errors.Depth(negative=False, depth_bits=9)
     assert err(poseidon_zero_hashes(2**63), "zeros 2**63") == pmt_errors.Depth(negative=False, depth_bits=64)
-    assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(negative=True, depth_bits=100)
+    assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(
+        negative=True, depth_bits=100
+    )
     assert poseidon_verify_absence(full, root, untyped("2")) == mismatch(argument("integer", 2)), "the depth: an int"
     assert poseidon_verify_inclusion(0, full, root, untyped(2.0)) == mismatch(argument("integer", 3)), "nor a float"
     # the depth is checked before the leaf, the proof or the root is read
     not_a_proof = untyped("a proof")
-    assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(negative=False, depth_bits=0)
-    assert err(poseidon_verify_absence(not_a_proof, FR_MODULUS, 257), "first") == pmt_errors.Depth(negative=False, depth_bits=9)
+    assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(
+        negative=False, depth_bits=0
+    )
+    assert err(poseidon_verify_absence(not_a_proof, FR_MODULUS, 257), "first") == pmt_errors.Depth(
+        negative=False, depth_bits=9
+    )
     # the path's length comes before the leaf and the root are read
     length_first = err(poseidon_verify_inclusion(FR_MODULUS, short, FR_MODULUS, 2), "length first")
     assert length_first == pmt_errors.DepthMismatch(expected=2, actual=1)
