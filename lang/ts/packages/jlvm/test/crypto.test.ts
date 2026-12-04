@@ -121,9 +121,10 @@ describe("pmt_verify binds the program's depth", () => {
   it("an index outside [0, 2^depth) is Position, about the index, before any sibling is decoded", () => {
     const notBelowR = `"0x${poseidon.FR_MODULUS.toString(16).padStart(64, "0")}"`;
     for (const sibling of [notBelowR, '"x"']) {
-      for (const [index, positionBits] of [["4", 3], ["-1", 0]] as const) {
+      // by sign and magnitude's bit length (conformance.md section 8): -1 has 1 bit, -4 has 3
+      for (const [index, negative, positionBits] of [["4", false, 3], ["-1", true, 1], ["-4", true, 3]] as const) {
         const e = expectErr(pmt(`${lit(root)}, ${lit(leaf)}, ${index}, [${sibling}, ${lit(right)}], 2`).result, `index ${index} before ${sibling}`);
-        const cause = { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth: 2 } } as const;
+        const cause = { kind: "PoseidonMerkle", error: { kind: "Position", negative, positionBits, depth: 2 } } as const;
         expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Index" } }, cause });
       }
     }
@@ -136,12 +137,13 @@ describe("pmt_verify binds the program's depth", () => {
   it("a depth outside 1..256 is Depth, named by its sign and bit length, before the siblings are counted", () => {
     const depths = [
       ["0", false, 0],
-      ["-1", true, 0],
+      ["-1", true, 1],
+      ["-256", true, 9],
       ["257", false, 9],
       ["18446744073709551616", false, 65],
-      ["-18446744073709551616", true, 64],
+      ["-18446744073709551616", true, 65],
       [(1n << 100n).toString(), false, 101],
-      [(-(1n << 100n)).toString(), true, 100],
+      [(-(1n << 100n)).toString(), true, 101],
     ] as const;
     for (const [d, negative, depthBits] of depths) {
       const out = pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}], ${d}`);

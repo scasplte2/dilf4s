@@ -172,6 +172,7 @@ fn the_preview_codec_holds_its_normative_fields() {
         Previewed.decode(&past).unwrap_err(),
         failure(
             DecodeReason::IntegerRange {
+                negative: false,
                 bits: 54,
                 lower: Some(IntegerBound::Exact { value: BigInt::from(0u8) }),
                 upper: Some(IntegerBound::Exact { value: BigInt::from(MAX_DECODED_LENGTH) }),
@@ -188,28 +189,36 @@ fn the_preview_codec_holds_its_normative_fields() {
 
 #[test]
 fn an_unknown_enumeration_integer_is_named_by_its_type_and_bit_length() {
-    let unknown = |bits: u64| {
-        failure(DecodeReason::UnknownEnumInteger { enum_name: Preview::of("TrieChildren"), actual_bits: bits }, &[])
+    let unknown = |negative: bool, bits: u64| {
+        failure(
+            DecodeReason::UnknownEnumInteger { enum_name: Preview::of("TrieChildren"), negative, actual_bits: bits },
+            &[],
+        )
     };
     assert_eq!(TrieChildren::from_value(&Value::int(3)), Ok(TrieChildren::Both), "the last case");
-    assert_eq!(TrieChildren::from_value(&Value::int(4)).unwrap_err(), unknown(3));
-    assert_eq!(TrieChildren::from_value(&Value::int(7)).unwrap_err(), unknown(3));
-    assert_eq!(TrieChildren::from_value(&Value::int(0)).unwrap_err(), unknown(0));
-    assert_eq!(TrieChildren::from_value(&Value::int(-1)).unwrap_err(), unknown(0));
+    assert_eq!(TrieChildren::from_value(&Value::int(4)).unwrap_err(), unknown(false, 3));
+    assert_eq!(TrieChildren::from_value(&Value::int(7)).unwrap_err(), unknown(false, 3));
+    assert_eq!(TrieChildren::from_value(&Value::int(0)).unwrap_err(), unknown(false, 0));
+    assert_eq!(TrieChildren::from_value(&Value::int(-1)).unwrap_err(), unknown(true, 1));
+    assert_eq!(TrieChildren::from_value(&Value::int(-4)).unwrap_err(), unknown(true, 3));
     let wide = Value::integer(BigInt::from(1u8) << 64u32).unwrap();
     assert_eq!(
         TrieChildren::from_value(&wide).unwrap_err(),
-        unknown(65),
+        unknown(false, 65),
         "past 64 bits, compared, never range-checked"
     );
     let wider = Value::integer(-(BigInt::from(1u8) << 200u32)).unwrap();
-    assert_eq!(TrieChildren::from_value(&wider).unwrap_err(), unknown(200), "Java's bitLength of -2^200");
+    assert_eq!(
+        TrieChildren::from_value(&wider).unwrap_err(),
+        unknown(true, 201),
+        "the magnitude's bit length of -2^200"
+    );
     assert_eq!(
         TrieChildren::from_value(&Value::text("both")).unwrap_err(),
         failure(DecodeReason::ExpectedType { expected: vec![ValueKind::Int], actual: ValueKind::Text }, &[])
     );
     let f = TrieChildren::from_value(&Value::int(1_000_000)).unwrap_err();
-    assert_eq!(f, unknown(20));
+    assert_eq!(f, unknown(false, 20));
     assert_eq!(f.to_string(), "<root>: an integer of 20 bits is not a TrieChildren");
     assert_eq!(enum_case(&Value::int(-5), &[7, -5], "E"), Ok(1), "any wire, by its index");
 }
@@ -319,6 +328,7 @@ fn a_wide_bound_is_wider_than_any_exact_one() {
         IntegerBound::from_value(&wide(128)),
         Err(failure(
             DecodeReason::IntegerRange {
+                negative: false,
                 bits: 8,
                 lower: Some(IntegerBound::Exact { value: BigInt::from(129u8) }),
                 upper: Some(IntegerBound::Exact { value: BigInt::from(i64::MAX) }),

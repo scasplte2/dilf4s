@@ -37,7 +37,7 @@ Go independently implements the canonical core. The inventory below is not a cla
 | Not regenerated | `sigma_v1.json` is Ergo's: each case is verified (`lang/scala/crypto/t/sigma/SigmaVectorsSuite.scala:23`). `sigma_dilf4s_v1.json` is our prover's: each verdict is checked, and its 20 valid proofs are re-proved from their seeds (`:32`). `zk_jlvm_v1.json` is the SP1 guest's: each statement is recomputed (`lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:195`). `diagnostics_v1.json` is loaded and each of its 11 previews checked (`lang/scala/core/t/canonical/DiagnosticsSuite.scala:43`). | | |
 
 **Native Scala errors.** `CanonicalError.TypeMismatch` carries a typed `SchemaReason` with sizes and bounds (a range's
-ends exact within 128 bits, a wider end by its sign and bit length), the profile's pattern by its case (`TextPattern`),
+ends exact from -2^128 to 2^128 - 1, one past that by its sign and bit length), the profile's pattern by its case (`TextPattern`),
 or a circe decoder refusal projected to bounded typed details (`JsonDecoderRefusal`; circe's own `DecodingFailure` is
 not retained, `conformance.md` §8). Every SDK now holds the generated `schema-reason` (`codec-errors.cddl`): Scala's
 native `CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` project onto the generated views through
@@ -303,6 +303,19 @@ Scala native ecrecover now exposes structured refusal cases. Java `Ecrecover.add
 
 Java's `KesError` (`Malformed`, `InconsistentKey`), `VrfError`, `SigmaError`, `ZkError`, `Groth16Error`, `CryptoError` (`InvalidEncoding`, `InvalidKey`, `BackendFailure`), `KeyError` (every kind), `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` and `StoreError` records hold typed reasons that mirror Scala's case by case, with `what()`, `label()` and `message()` for presentation only where they have them; a `wire()` on each closed enum gives the schema's text, a decoder's refusal inside them is the Java `DecodeFailure` (`DecodeReason`, its path the reference's typed `PathSegment`s), and `StoreError.InvalidConfig` reports its own kind, `INVALID_CONFIG`. A backend failure keeps the backend's `Throwable` as its cause, a key derivation the scheme's `CryptoError` or the decoder's `Throwable`, and `LoadError` (`Failed`, `Unlinked`) the throwable the load raised. Java's signing vector tests compare each refusal whole with its row through a test-side wire view (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/WireViews.java`). The other Java records still hold rendered text. Every Java family's `kind()` is its own closed `enum Kind` (the schema's kinds in the schema's order, then `TYPE_MISMATCH` where the schema has none), and `Kind.wire()` is the kind's wire text, for presentation and the wire only (`lang/java/src/test/scala/xyz/kd5ujc/dilf4s/internal/KindSuite.scala` pins each list to the generated kinds). Each of the fifteen families a call taking a reference can return that has no `TypeMismatch` in its schema has its own `TypeMismatch(SchemaReason.ArgumentType)` record, naming a null argument as every SDK names an argument not of its host type: the parameter's `HostType` (the schema's `host-type`, by the parameter's Java type: `byte[]` is `bytes`, a `List` `array`, `Optional` `optional`, `Backends` `backends`, ...), its position in the method's parameter list (primitives counted, a receiver not), and for a null list element the element's host type and index (a null component of a record, or a null key or value of a map, names the argument's own type); its wire form is `canonical-error`'s `TypeMismatch` holding that reason. `CanonicalError.TypeMismatch`, `EncodeError.TypeMismatch` and `NumberError.TypeMismatch` hold the same `SchemaReason.ArgumentType`, and a null value to render is `RenderError.Canonical` holding that refusal. `LoadError`, `StoreError`, `CryptoCause`, `NumberBound` and `UnsupportedItem` have no `TypeMismatch`: no call that takes a reference returns them. `NeverThrowsTest` calls every public static method, and every instance method of a sample of each class that has them, once per reference parameter, with that argument null and those before it present; each call whose result is a `Result` must be exactly `Err` of its family's refusal naming that parameter's host type and position, and the families those calls return must be exactly the ones it knows.
 
+**A caller's number by sign and bit length** (lane L5b, 2026-12-03; `conformance.md` §8). Every SDK names a refused
+integer the caller chose by its sign and its magnitude's bit length (-1 has 1 bit, `-2^k` has `k + 1`), with a
+`negative` field wherever a negative value can be refused. Before, Poseidon `NonCanonical` (no sign), Poseidon Merkle
+`Depth` and `Position`, `decode-reason`'s and `schema-reason`'s `IntegerRange`, `IntegerLiteral` and
+`UnknownEnumInteger`, and the JLVM's `NonTerminatingDecimal` used Java's `bitLength` (-1 has 0 bits, `-2^k` has `k`)
+with no sign, while `HeadSize` and `ValueRange` already followed the rule; `NonCanonical`, `Position`, the three codec
+reasons and `NonTerminatingDecimal` gain `negative`. A range end past 128 bits (`integer-bound`'s `Wide`) is a schema
+constant, not the caller's, and is held by the same rule. The data model's width limits and weights keep Java's
+`bitLength` (`canonical-encoding.md` §1). Every producer changed (Scala, Java, Rust, Python, TypeScript and Go, and
+the three JLVMs' `pmt_verify` and `cat`/`join`), each SDK's tests pin -1, 0, 1, `2^k` and `-2^k`, and the rows holding
+these errors were regenerated (`jlvm_v1.json`, `merkle_v1.json`, `refusals_v1.json`, `trie_v1.json`); no proved
+statement changes, as a statement commits kinds alone.
+
 ### 3.3 Signatures and key derivation (`signing.md`)
 
 | Capability | Scala | Rust | TS |
@@ -443,7 +456,7 @@ Reconciled on 2026-12-03 (lane L3b):
 - a Poseidon tree depth outside `1..256` (`Depth`) held the asked depth as a signed 64-bit value, so the JLVM's
   `pmt_verify` (Scala, Rust, TypeScript) and Python's `pmt_depth` saturated a wider caller integer, and Rust's and
   Python's `usize` depths saturated past `i64`; every SDK now names the depth by its sign and bit length (`negative`,
-  `depthBits`, Java's `bitLength`, as `NonCanonical`'s `bits`), from the caller's own integer;
+  `depthBits`; the magnitude's bit length since lane L5b, below), from the caller's own integer;
 - TypeScript's `InclusionProof.of` and `ConsistencyProof.of` held a caller's bigint index or size saturated at the
   signed 64-bit range in `IndexOutOfRange` and `InvalidSizes`; they now refuse a bigint outside that range at its
   argument (`TypeMismatch`, `int64`, naming the argument's position and no value), as the reference's `Long` parameter
@@ -547,8 +560,8 @@ The rows exposed these divergences, each reconciled to the reference or to the s
   `DecodeFailure`, its path from the form's root, the first 16 steps kept beside the depth; path refusals are
   `VarPath` when parsing and `ComputedPath` when computed; `set` and `unset`'s key is role `Argument`; `OutOfGas`'s
   `required` stays native, the view holding `available`; a trie key's width (`trie_verify`'s key, a
-  `trie_prefix_verify` entry's) is role `Argument`, not `Key`; a negative rational's bit lengths are Java's
-  `bitLength`, as the reference's (-1/3's numerator 0 bits, -4/3's 2); the canonical reader checks every node's shape
+  `trie_prefix_verify` entry's) is role `Argument`, not `Key`; a negative rational is named by its sign and its
+  numerator's magnitude's bit length (-1/3's numerator 1 bit, -4/3's 3; lane L5b, section 3.2); the canonical reader checks every node's shape
   before any var path, as `jlvm.md` §1 orders them. Python, which binds Rust, follows each.
 - Python: an unpaired surrogate in JLVM text is `Malformed` `Canonical` (`UnpairedSurrogate` in a string, `JsonSyntax`
   elsewhere), as the reference's parser refuses it; a backend failure is a typed fault, rendered only when raised.
@@ -580,7 +593,10 @@ The rows exposed these divergences, each reconciled to the reference or to the s
 Some reasons only one implementation can raise, each in the list of reasons no row pins (`jlvm.md` §3): `Render`,
 `HexTextSurface`, `ProgramEncoding` and `ResultText` are the reference's alone (Rust has no renderer, and its text
 holds no surrogate); `IndexFault` is Rust's alone, an inconsistent deduplicating index in its evaluator (`rs/jlvm/src/values.rs:408`).
-The Lean model checks the kind and `op` of each error row in its scope, not its typed reason.
+The Lean model checks the kind and `op` of each error row in its scope, not its typed reason. Its operations are a
+closed type (`formal/Jlvm/Program.lean`'s `Op`, the 94 wire names of `jlvm-op` in schema order, each with its `wire`
+text and `Op.ofWire` proved its inverse), and its errors name their site as an operation or `var` (`Site`), never as
+text; `VectorCheck` reads a row's `op` into the same type at its boundary.
 
 `conformance.md` §6's JLVM-gate paragraph now describes every harness's whole compare and alias check (the §6 part of
 **GAP-15**, closed).

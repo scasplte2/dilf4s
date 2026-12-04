@@ -134,12 +134,14 @@ object JlvmArithmeticReason {
   }
 
   /**
-   * A rational with no finite decimal form, by its numerator's and denominator's bit lengths.
+   * A rational with no finite decimal form, by its sign and its numerator's and denominator's bit lengths
+   * (conformance.md section 8).
    *
-   * @param numeratorBits The numerator's bit length.
-   * @param denominatorBits The denominator's bit length.
+   * @param negative Whether it is negative.
+   * @param numeratorBits The numerator's magnitude's bit length.
+   * @param denominatorBits The denominator's bit length (a denominator is positive).
    */
-  final case class NonTerminatingDecimal(numeratorBits: Long, denominatorBits: Long) extends JlvmArithmeticReason {
+  final case class NonTerminatingDecimal(negative: Boolean, numeratorBits: Long, denominatorBits: Long) extends JlvmArithmeticReason {
     def kind: JlvmArithmeticReasonKind = JlvmArithmeticReasonKind.NonTerminatingDecimal
   }
 
@@ -157,6 +159,7 @@ object JlvmArithmeticReason {
       case a: JlvmArithmeticReason.NonTerminatingDecimal =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "NonTerminatingDecimal"),
+          Codec.field("negative", Codec.bool, a.negative),
           Codec.field("numeratorBits", Codec.longIn(0L, 9223372036854775807L), a.numeratorBits),
           Codec.field("denominatorBits", Codec.longIn(0L, 9223372036854775807L), a.denominatorBits)
         ))
@@ -168,11 +171,12 @@ object JlvmArithmeticReason {
             limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield JlvmArithmeticReason.ExponentRange(limit)
         },
-      "NonTerminatingDecimal" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmArithmeticReason](Set("kind", "numeratorBits", "denominatorBits")) { fields$ =>
+      "NonTerminatingDecimal" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmArithmeticReason](Set("kind", "negative", "numeratorBits", "denominatorBits")) { fields$ =>
           for {
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
             numeratorBits <- fields$.required("numeratorBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
             denominatorBits <- fields$.required("denominatorBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-          } yield JlvmArithmeticReason.NonTerminatingDecimal(numeratorBits, denominatorBits)
+          } yield JlvmArithmeticReason.NonTerminatingDecimal(negative, numeratorBits, denominatorBits)
         }
     )
   )
@@ -1306,7 +1310,7 @@ object JlvmLimitReason {
   }
 
   /**
-   * A gas limit past the largest, by its bit length.
+   * A gas limit past the largest, by its bit length (conformance.md section 8): a negative one is NegativeGas.
    *
    * @param bits The limit's bit length.
    * @param max The largest limit.

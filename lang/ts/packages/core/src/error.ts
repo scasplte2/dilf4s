@@ -286,13 +286,16 @@ const bound = (b: IntegerBound | undefined): string =>
 
 const upTo = (n: number | undefined): string => (n === undefined ? "" : n.toString());
 
+/** A refused integer as a message names it: by its sign and its magnitude's bit length, never its digits. */
+const integer = (negative: boolean, bits: number): string => `${negative ? "a negative" : "an"} integer of ${bits.toString()} bits`;
+
 /** `reason` as text, the presentation of a decode reason: nothing reads it back. */
 export function describeReason(reason: DecodeReason): string {
   switch (reason.kind) {
     case "ExpectedType":
       return `expected ${reason.expected.join(" or ")}, got ${reason.actual}`;
     case "IntegerRange":
-      return `integer of ${reason.bits.toString()} bits outside ${bound(reason.lower)}..${bound(reason.upper)}`;
+      return `${integer(reason.negative, reason.bits)} outside ${bound(reason.lower)}..${bound(reason.upper)}`;
     case "ByteLength":
       return `byte string of ${reason.actual.toString()} bytes, expected ${reason.lower.toString()}..${upTo(reason.upper)}`;
     case "TextLength":
@@ -304,7 +307,7 @@ export function describeReason(reason: DecodeReason): string {
     case "UnknownKeys":
       return `${reason.count.toString()} unknown ${reason.count === 1 ? "key" : "keys"}, the first ${reason.first.toString()}`;
     case "IntegerLiteral":
-      return `expected ${bound(reason.expected)}, got an integer of ${reason.actualBits.toString()} bits`;
+      return `expected ${bound(reason.expected)}, got ${integer(reason.negative, reason.actualBits)}`;
     case "TextLiteral":
       return `expected ${JSON.stringify(reason.expected.head)}${reason.expected.truncated ? "…" : ""}, got ${reason.actual.toString()}`;
     case "PatternMismatch":
@@ -314,7 +317,7 @@ export function describeReason(reason: DecodeReason): string {
     case "NoMapAlternative":
       return `no alternative fits a map of ${reason.keys.toString()} keys`;
     case "UnknownEnumInteger":
-      return `an integer of ${reason.actualBits.toString()} bits is not a ${reason.enumName.short()}`;
+      return `${integer(reason.negative, reason.actualBits)} is not a ${reason.enumName.short()}`;
     case "InvalidPreview":
       return `not a preview: ${reason.refusal}`;
     case "OverWeight":
@@ -356,7 +359,7 @@ export function describeSchemaReason(reason: SchemaReason): string {
     case "JsonDecoderRefusal":
       return `JSON decoder refusal: ${describeJsonDecoderReason(reason.reason)}${describeJsonDecoderPath(reason.path)}`;
     case "IntegerRange":
-      return `integer of ${reason.bits.toString()} bits outside ${bound(reason.lower)}..${bound(reason.upper)}`;
+      return `${integer(reason.negative, reason.bits)} outside ${bound(reason.lower)}..${bound(reason.upper)}`;
     case "ByteLength":
       return `byte string of ${reason.actual.toString()} bytes, expected ${reason.lower.toString()}..${upTo(reason.upper)}`;
     case "TextLength":
@@ -366,7 +369,7 @@ export function describeSchemaReason(reason: SchemaReason): string {
     case "PatternMismatch":
       return `${reason.actual.toString()} does not match ${reason.pattern}`;
     case "IntegerLiteral":
-      return `expected ${bound(reason.expected)}, got an integer of ${reason.actualBits.toString()} bits`;
+      return `expected ${bound(reason.expected)}, got ${integer(reason.negative, reason.actualBits)}`;
     case "TextLiteral":
       return `expected ${reason.expected.toString()}, got ${reason.actual.toString()}`;
     case "UnknownTextAlternative":
@@ -557,8 +560,8 @@ const isInt32 = (x: unknown): x is number => typeof x === "number" && Number.isS
 const sizeOf = (x: unknown): number | undefined => (isSize(x) ? x : undefined);
 
 /**
- * An integer bound, as a fresh copy, or `undefined` for anything else: an `Exact` end of at most 128 bits, or a `Wide`
- * one of more, as a refusal holds an end (Java's bit length, as everywhere).
+ * An integer bound, as a fresh copy, or `undefined` for anything else: an `Exact` end from -2^128 to 2^128 - 1, or a
+ * `Wide` one past that, by its sign and its magnitude's bit length (more than 128), as a refusal holds an end.
  */
 function readBound(x: unknown): IntegerBound | undefined {
   if (!isObjectToRead(x)) return undefined;
@@ -758,13 +761,15 @@ const SCHEMA_REASON: Readonly<Record<SchemaReasonKind, (x: object) => SchemaReas
     return path === undefined ? undefined : { kind: "JsonDecoderRefusal", reason, path };
   },
   IntegerRange: (x: object) => {
+    const negative = field(x, "negative");
+    if (typeof negative !== "boolean") return undefined;
     const bits = field(x, "bits");
     if (!isSize(bits)) return undefined;
     const lower = optionalField(x, "lower", readBound);
     if (lower === null) return undefined;
     const upper = optionalField(x, "upper", readBound);
     if (upper === null) return undefined;
-    return { kind: "IntegerRange", bits, ...(lower === undefined ? {} : { lower }), ...(upper === undefined ? {} : { upper }) };
+    return { kind: "IntegerRange", negative, bits, ...(lower === undefined ? {} : { lower }), ...(upper === undefined ? {} : { upper }) };
   },
   ByteLength: (x: object) => {
     const f = lengthFields(x);
@@ -787,8 +792,10 @@ const SCHEMA_REASON: Readonly<Record<SchemaReasonKind, (x: object) => SchemaReas
   IntegerLiteral: (x: object) => {
     const expected = readBound(field(x, "expected"));
     if (expected === undefined) return undefined;
+    const negative = field(x, "negative");
+    if (typeof negative !== "boolean") return undefined;
     const actualBits = field(x, "actualBits");
-    return isSize(actualBits) ? { kind: "IntegerLiteral", expected, actualBits } : undefined;
+    return isSize(actualBits) ? { kind: "IntegerLiteral", expected, negative, actualBits } : undefined;
   },
   TextLiteral: (x: object) => {
     const expected = field(x, "expected");
@@ -952,13 +959,15 @@ export function readReasonGiven(x: unknown): { readonly reason: DecodeReason; re
       return member(actual, VALUE_KINDS) ? { reason: { kind, expected, actual: actual as ValueKind } } : undefined;
     }
     case "IntegerRange": {
+      const negative = field(x, "negative");
+      if (typeof negative !== "boolean") return undefined;
       const bits = field(x, "bits");
       if (!isSize(bits)) return undefined;
       const lower = optionalField(x, "lower", readBound);
       if (lower === null) return undefined;
       const upper = optionalField(x, "upper", readBound);
       if (upper === null) return undefined;
-      return { reason: { kind, bits, ...(lower === undefined ? {} : { lower }), ...(upper === undefined ? {} : { upper }) } };
+      return { reason: { kind, negative, bits, ...(lower === undefined ? {} : { lower }), ...(upper === undefined ? {} : { upper }) } };
     }
     case "ByteLength":
     case "TextLength":
@@ -984,8 +993,10 @@ export function readReasonGiven(x: unknown): { readonly reason: DecodeReason; re
     case "IntegerLiteral": {
       const expected = readBound(field(x, "expected"));
       if (expected === undefined) return undefined;
+      const negative = field(x, "negative");
+      if (typeof negative !== "boolean") return undefined;
       const actualBits = field(x, "actualBits");
-      return only(isSize(actualBits) ? { kind, expected, actualBits } : undefined);
+      return only(isSize(actualBits) ? { kind, expected, negative, actualBits } : undefined);
     }
     case "TextLiteral": {
       const expected = field(x, "expected");
@@ -1010,8 +1021,10 @@ export function readReasonGiven(x: unknown): { readonly reason: DecodeReason; re
     case "UnknownEnumInteger": {
       const enumName = field(x, "enumName");
       if (!isWirePreview(enumName)) return undefined;
+      const negative = field(x, "negative");
+      if (typeof negative !== "boolean") return undefined;
       const actualBits = field(x, "actualBits");
-      return only(isSize(actualBits) ? { kind, enumName, actualBits } : undefined);
+      return only(isSize(actualBits) ? { kind, enumName, negative, actualBits } : undefined);
     }
     case "InvalidPreview": {
       const refusal = field(x, "refusal");

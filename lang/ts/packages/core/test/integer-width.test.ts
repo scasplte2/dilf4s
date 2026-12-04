@@ -46,7 +46,7 @@ describe("integer width", () => {
     // outside the schema's range, named by its bit length and the range's exact ends
     expect(codec.intRange(0n, 1n).encode(edge)).toStrictEqual({
       ok: false,
-      error: { kind: "TypeMismatch", reason: { kind: "IntegerRange", bits: max + 1, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 1n } } },
+      error: { kind: "TypeMismatch", reason: { kind: "IntegerRange", negative: false, bits: max + 1, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 1n } } },
     });
   });
 

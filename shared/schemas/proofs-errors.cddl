@@ -15,10 +15,10 @@
 ; Every reason is typed: which check failed, which part of the input, and the sizes and bounds involved, in the order
 ; each spec checks them (conformance.md section 5, "Decoding order"). Sizes, depths and limits are
 ; `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`). Caller input is described by its
-; size, position or sign and bit length, or held as a preview, never as itself (conformance.md section 8). A version is named by
-; its version key's full hex (`version-key-hex`), digests by their hex (`hash.digest-hex`). A value that does not decode
-; as its schema's model keeps the decoder's refusal (`codec.decode-refusal`): a proof over MaxProofWeight is one, its
-; reason `OverWeight` at the root.
+; size, position or sign and bit length, or held as a preview, never as itself (conformance.md section 8). A version is
+; named by its version key's full hex (`version-key-hex`), digests by their hex (`hash.digest-hex`). A value that does
+; not decode as its schema's model keeps the decoder's refusal (`codec.decode-refusal`): a proof over MaxProofWeight is
+; one, its reason `OverWeight` at the root.
 
 ; A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
 ; and 2^63 or above in Rust (a `u64`), so every SDK holds it whole (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).

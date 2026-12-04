@@ -479,21 +479,27 @@ def test_a_count_refused_alone_is_refused_before_any_item_is_read() -> None:
     refusal shows they were never read."""
     assert proofs.poseidon_hash([R] * 5) == Err(poseidon_errors.InputCount(count=5, max=4))
     assert proofs.poseidon_hash([0] * 10_000_000) == Err(poseidon_errors.InputCount(count=10_000_000, max=4))
-    assert proofs.poseidon_hash([R]) == Err(poseidon_errors.NonCanonical(bits=254)), "within the count, read"
+    assert proofs.poseidon_hash([R]) == Err(poseidon_errors.NonCanonical(negative=False, bits=254)), (
+        "within the count, read"
+    )
     of = proofs.PoseidonMerkleProof.of
-    assert of(0, [R] * 257) == Err(pmt_errors.Position(position_bits=0, depth=257))
-    assert of(2**300, [R] * 10_000_000) == Err(pmt_errors.Position(position_bits=301, depth=10_000_000))
-    assert of(0, [R] * 256) == Err(poseidon_errors.NonCanonical(bits=254)), "within the depth, read"
+    assert of(0, [R] * 257) == Err(pmt_errors.Position(negative=False, position_bits=0, depth=257))
+    assert of(2**300, [R] * 10_000_000) == Err(pmt_errors.Position(negative=False, position_bits=301, depth=10_000_000))
+    assert of(0, [R] * 256) == Err(poseidon_errors.NonCanonical(negative=False, bits=254)), "within the depth, read"
 
 
 def test_a_proofs_position_is_refused_against_its_depth_before_any_sibling_is_read_as_a_field_element() -> None:
     """The position against the number of siblings is an O(1) check, so it comes before each sibling's range
     (conformance.md's decoding order); a sibling that is no `int` at all is the boundary's type check, first."""
     of = proofs.PoseidonMerkleProof.of
-    assert of(4, [R, R]) == Err(pmt_errors.Position(position_bits=3, depth=2))
-    assert of(2**300, [R, R]) == Err(pmt_errors.Position(position_bits=301, depth=2))
-    assert of(3, [R, R]) == Err(poseidon_errors.NonCanonical(bits=254)), "within [0, 4), the siblings are read"
-    assert of(4, [0, R]) == Err(pmt_errors.Position(position_bits=3, depth=2)), "the first sibling in range"
+    assert of(4, [R, R]) == Err(pmt_errors.Position(negative=False, position_bits=3, depth=2))
+    assert of(2**300, [R, R]) == Err(pmt_errors.Position(negative=False, position_bits=301, depth=2))
+    assert of(3, [R, R]) == Err(poseidon_errors.NonCanonical(negative=False, bits=254)), (
+        "within [0, 4), the siblings are read"
+    )
+    assert of(4, [0, R]) == Err(pmt_errors.Position(negative=False, position_bits=3, depth=2)), (
+        "the first sibling in range"
+    )
     assert of(4, untyped(["x", R])) == mismatch(argument("fr", 1, 0)), "a sibling that is no int, by its place"
     assert of(4, untyped([R, "x"])) == mismatch(argument("fr", 1, 1))
     wrong_pairs = [
@@ -764,9 +770,10 @@ def test_json_text_with_a_surrogate_is_refused_where_it_stands() -> None:
 
 def test_a_wide_int_subclass_is_read_with_ints_own_methods() -> None:
     wide = HostileInt(1 << 600)
-    assert proofs.poseidon_hash([wide]) == Err(poseidon_errors.NonCanonical(bits=601))
-    assert proofs.fr_to_bytes(wide) == Err(poseidon_errors.NonCanonical(bits=601))
-    assert proofs.fr_to_bytes(HostileInt(-(1 << 600))) == Err(poseidon_errors.NonCanonical(bits=600))
+    assert proofs.poseidon_hash([wide]) == Err(poseidon_errors.NonCanonical(negative=False, bits=601))
+    assert proofs.fr_to_bytes(wide) == Err(poseidon_errors.NonCanonical(negative=False, bits=601))
+    # by its sign and its magnitude's bit length (conformance.md section 8): -2**600 has 601 bits
+    assert proofs.fr_to_bytes(HostileInt(-(1 << 600))) == Err(poseidon_errors.NonCanonical(negative=True, bits=601))
     assert Value.int(HostileInt(7)) == Value.int(7)
     assert Value.int(HostileInt(1 << 40_000)) == Err(canonical.IntegerTooWide(limit=MAX_INTEGER_BITS))
 

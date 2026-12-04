@@ -2,17 +2,25 @@ import { argumentType, type TypeMismatch } from "./error.js";
 import { err, ok, type Result } from "./result.js";
 
 /**
- * Java's `BigInteger.bitLength`, as the weight counts it. A refusal names an integer by this, never by its digits:
- * decimal rendering is superlinear, and nothing pays for it. Linear in the integer's size (its hexadecimal form). A
- * value that is not a `bigint` (from a JavaScript caller, or a cast) is a `TypeMismatch`, never converted.
+ * Java's `BigInteger.bitLength`, as the weight and the data model's width bounds count it. A refusal names an integer
+ * by its sign and its magnitude's bit length instead (docs/specs/conformance.md section 8), never by its digits: decimal
+ * rendering is superlinear, and nothing pays for it. Linear in the integer's size (its hexadecimal form). A value that
+ * is not a `bigint` (from a JavaScript caller, or a cast) is a `TypeMismatch`, never converted.
  */
 export function bitLength(n: bigint): Result<number, TypeMismatch> {
   return typeof (n as unknown) === "bigint" ? ok(bitLengthOf(n)) : err(argumentType("integer", 0));
 }
 
 /** {@link bitLength} of a bigint this package holds, unchecked. Internal to this package. */
-export const bitLengthOf = (n: bigint): number => {
-  const m = n < 0n ? -n - 1n : n;
+export const bitLengthOf = (n: bigint): number => unsignedBits(n < 0n ? -n - 1n : n);
+
+/**
+ * The bit length of `|n|`, beside its sign the way a refusal names a caller's integer (docs/specs/conformance.md
+ * section 8): 0 has 0 bits, 1 and -1 have 1, and `2^k` and `-2^k` have `k + 1`. Unchecked; internal to the SDK.
+ */
+export const magnitudeBitsOf = (n: bigint): number => unsignedBits(n < 0n ? -n : n);
+
+const unsignedBits = (m: bigint): number => {
   if (m < 0x100000000n) return 32 - Math.clz32(Number(m));
   const hex = m.toString(16);
   return (hex.length - 1) * 4 + 32 - Math.clz32(Number.parseInt(hex.charAt(0), 16));

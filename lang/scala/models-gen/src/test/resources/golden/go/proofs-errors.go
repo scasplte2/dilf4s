@@ -341,7 +341,8 @@ func (e MerkleEncodingReasonHeadShape) Error() string {
 	return fmt.Sprintf("HeadShape (head: %v)", e.Head)
 }
 
-// A head's size outside the tree-index range, 0 to 2^63 - 1.
+// A head's size outside the tree-index range, 0 to 2^63 - 1, by its sign and bit length (conformance.md section 8),
+// never its digits.
 type MerkleEncodingReasonHeadSize struct {
 	// Which head.
 	Head MerkleHead
@@ -349,7 +350,7 @@ type MerkleEncodingReasonHeadSize struct {
 	// Whether the size is negative.
 	Negative bool
 
-	// The size's bit length (of its magnitude), never its digits.
+	// The size's magnitude's bit length.
 	Bits uint64
 }
 
@@ -1423,7 +1424,7 @@ type PoseidonEncodingReasonElement struct {
 	// Which element.
 	Subject PoseidonElementSubject
 
-	// The Poseidon refusal (NonCanonical, by the value's bit length).
+	// The Poseidon refusal (NonCanonical, by the value's sign and bit length).
 	Err PoseidonError
 }
 
@@ -1578,10 +1579,13 @@ func (e PoseidonErrorInputCount) Error() string {
 	return fmt.Sprintf("InputCount (count: %v, max: %v)", e.Count, e.Max)
 }
 
-// A value outside `[0, r)`: malformed, never reduced.
+// A value outside `[0, r)`: malformed, never reduced. By its sign and bit length (conformance.md section 8), never
+// its digits, whose size the caller chose.
 type PoseidonErrorNonCanonical struct {
-	// The value's bit length, never its digits, whose size the caller chose; a negative value's is that of -v - 1 (Java's
-	// BigInteger.bitLength), so -1 has 0 bits and -2^k has k.
+	// Whether the value is negative.
+	Negative bool
+
+	// The value's magnitude's bit length.
 	Bits uint64
 }
 
@@ -1594,7 +1598,7 @@ func (PoseidonErrorNonCanonical) isPoseidonError() {}
 
 // Error is the kind and its fields.
 func (e PoseidonErrorNonCanonical) Error() string {
-	return fmt.Sprintf("NonCanonical (bits: %v)", e.Bits)
+	return fmt.Sprintf("NonCanonical (negative: %v, bits: %v)", e.Negative, e.Bits)
 }
 
 // EncodePoseidonError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
@@ -1624,11 +1628,15 @@ func EncodePoseidonError(x PoseidonError, at core.Encoding) (core.Value, error) 
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f1, err := core.EncodeBool(e.Negative, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("bits", f1))
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("negative", f1), core.Req("bits", f2))
 	}
 	return core.Value{}, core.NoAlternative("PoseidonError")
 }
@@ -1655,15 +1663,19 @@ func DecodePoseidonError(v core.Value) (PoseidonError, error) {
 		}
 		return PoseidonErrorInputCount{Count: f0, Max: f1}, nil
 	default:
-		f, err := core.RecordFields(v, "kind", "bits")
+		f, err := core.RecordFields(v, "kind", "negative", "bits")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "negative", core.DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		return PoseidonErrorNonCanonical{Bits: f0}, nil
+		f1, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonErrorNonCanonical{Negative: f0, Bits: f1}, nil
 	}
 }
 
@@ -1712,9 +1724,13 @@ type PoseidonMerkleError interface {
 	isPoseidonMerkleError()
 }
 
-// A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
+// A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth. The position by its sign and bit length
+// (conformance.md section 8), never by its value, whose size the caller chose.
 type PoseidonMerkleErrorPosition struct {
-	// The position's bit length, never the position, whose size the caller chose.
+	// Whether the position is negative.
+	Negative bool
+
+	// The position's magnitude's bit length.
 	PositionBits uint64
 
 	// The depth: the number of siblings, or the tree's depth.
@@ -1730,7 +1746,7 @@ func (PoseidonMerkleErrorPosition) isPoseidonMerkleError() {}
 
 // Error is the kind and its fields.
 func (e PoseidonMerkleErrorPosition) Error() string {
-	return fmt.Sprintf("Position (positionBits: %v, depth: %v)", e.PositionBits, e.Depth)
+	return fmt.Sprintf("Position (negative: %v, positionBits: %v, depth: %v)", e.Negative, e.PositionBits, e.Depth)
 }
 
 // A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never by
@@ -1739,8 +1755,8 @@ type PoseidonMerkleErrorDepth struct {
 	// Whether the depth asked for is negative.
 	Negative bool
 
-	// The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
-	// BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+	// The depth's magnitude's bit length, from the caller's integer before any bound: 0 has 0 bits, -1 and 1 have 1, 257
+	// has 9, and 2^100 and -2^100 have 101.
 	DepthBits uint64
 }
 
@@ -1756,9 +1772,10 @@ func (e PoseidonMerkleErrorDepth) Error() string {
 	return fmt.Sprintf("Depth (negative: %v, depthBits: %v)", e.Negative, e.DepthBits)
 }
 
-// A position that already holds a leaf, where an insertion needs an empty one.
+// A position that already holds a leaf, where an insertion needs an empty one: a position in range, so never
+// negative.
 type PoseidonMerkleErrorOccupiedPosition struct {
-	// The position's bit length.
+	// The position's bit length (conformance.md section 8).
 	PositionBits uint64
 }
 
@@ -1826,15 +1843,19 @@ func EncodePoseidonMerkleError(x PoseidonMerkleError, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.PositionBits, inner)
+		f1, err := core.EncodeBool(e.Negative, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.PositionBits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("positionBits", f1), core.Req("depth", f2))
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("negative", f1), core.Req("positionBits", f2), core.Req("depth", f3))
 	case PoseidonMerkleErrorDepth:
 		f0, err := core.EncodeLiteralText("Depth", inner)
 		if err != nil {
@@ -1895,19 +1916,23 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 	}
 	switch i {
 	case 0:
-		f, err := core.RecordFields(v, "kind", "positionBits", "depth")
+		f, err := core.RecordFields(v, "kind", "negative", "positionBits", "depth")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "negative", core.DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		return PoseidonMerkleErrorPosition{PositionBits: f0, Depth: f1}, nil
+		f2, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonMerkleErrorPosition{Negative: f0, PositionBits: f1, Depth: f2}, nil
 	case 1:
 		f, err := core.RecordFields(v, "kind", "negative", "depthBits")
 		if err != nil {
@@ -4083,12 +4108,12 @@ func (e VersionRefusalEncodedWidth) Error() string {
 	return fmt.Sprintf("EncodedWidth (expected: %v, actual: %v)", e.Expected, e.Actual)
 }
 
-// A version outside 0 to `maximum`.
+// A version outside 0 to `maximum`, by its sign and bit length (conformance.md section 8).
 type VersionRefusalValueRange struct {
 	// Whether it is negative.
 	Negative bool
 
-	// Its bit length (of its magnitude).
+	// Its magnitude's bit length.
 	Bits uint64
 
 	// The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a bigint), up
@@ -4110,7 +4135,7 @@ func (e VersionRefusalValueRange) Error() string {
 
 // A key whose version is above `maximum` (for the default key, one whose top bit is set).
 type VersionRefusalEncodedRange struct {
-	// The bit length of the version the key spells.
+	// The bit length of the version the key spells (an unsigned number, conformance.md section 8).
 	Bits uint64
 
 	// The largest version the key decodes, exactly (TypeScript a bigint).

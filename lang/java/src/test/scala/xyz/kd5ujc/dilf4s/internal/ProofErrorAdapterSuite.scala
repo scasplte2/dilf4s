@@ -247,8 +247,8 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
   pureTest("every Poseidon Merkle case maps to its exact Java record") {
     val cases: Vector[(PoseidonMerkleError, JPoseidonMerkle)] = Vector(
       PoseidonMerkleError.Position(true, 9L, 8L) -> new JPoseidonMerkle.Position(true, 9L, 8L),
-      PoseidonMerkleError.Depth(false, 0L)     -> new JPoseidonMerkle.Depth(false, 0L),
-      PoseidonMerkleError.OccupiedPosition(3L) -> new JPoseidonMerkle.OccupiedPosition(3L),
+      PoseidonMerkleError.Depth(false, 0L)       -> new JPoseidonMerkle.Depth(false, 0L),
+      PoseidonMerkleError.OccupiedPosition(3L)   -> new JPoseidonMerkle.OccupiedPosition(3L),
       PoseidonMerkleError.Encoding(
         PoseidonMerkleError.EncodingReason.Element(PoseidonMerkleError.ElementSubject.Root, PoseidonError.NonCanonical(false, 254L))
       ) -> new JPoseidonMerkle.Encoding(
@@ -275,7 +275,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     val causes: Vector[(PoseidonError, JPoseidon)] = Vector(
       PoseidonError.NonCanonical(false, 255L) -> new JPoseidon.NonCanonical(false, 255L),
       PoseidonError.NonCanonical(true, 1L)    -> new JPoseidon.NonCanonical(true, 1L),
-      PoseidonError.InputCount(17L, 16L) -> new JPoseidon.InputCount(17L, 16L)
+      PoseidonError.InputCount(17L, 16L)      -> new JPoseidon.InputCount(17L, 16L)
     )
     val elements = for {
       s <- subjects
@@ -363,6 +363,38 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     expect
       .same(merkleDigest(new JMerkle.DigestSubject.Root(), 31L), verify(new Array[Byte](31)))
       .and(expect.same(merkleDigest(new JMerkle.DigestSubject.Root(), 33L), verify(new Array[Byte](33))))
+  }
+
+  pureTest("a Java caller's number is named by its sign and its magnitude's bit length") {
+    val two = BigInteger.TWO
+    val elements: Vector[(BigInteger, Option[JPoseidon])] = Vector(
+      BigInteger.valueOf(-1)                  -> Some(new JPoseidon.NonCanonical(true, 1L)),
+      BigInteger.ZERO                         -> None,
+      BigInteger.ONE                          -> None,
+      two.pow(254)                            -> Some(new JPoseidon.NonCanonical(false, 255L)),
+      two.pow(254).negate                     -> Some(new JPoseidon.NonCanonical(true, 255L)),
+      two.pow(254).negate.add(BigInteger.ONE) -> Some(new JPoseidon.NonCanonical(true, 254L))
+    )
+    val depths: Vector[(Int, Option[JPoseidonMerkle])] = Vector(
+      -1           -> Some(new JPoseidonMerkle.Depth(true, 1L)),
+      0            -> Some(new JPoseidonMerkle.Depth(false, 0L)),
+      1            -> None,
+      257          -> Some(new JPoseidonMerkle.Depth(false, 9L)),
+      -256         -> Some(new JPoseidonMerkle.Depth(true, 9L)),
+      Int.MinValue -> Some(new JPoseidonMerkle.Depth(true, 32L))
+    )
+    val positions: Vector[(BigInteger, Option[JPoseidonMerkle])] = Vector(
+      BigInteger.valueOf(-1)  -> Some(new JPoseidonMerkle.Position(true, 1L, 8L)),
+      BigInteger.ZERO         -> None,
+      BigInteger.ONE          -> None,
+      two.pow(8)              -> Some(new JPoseidonMerkle.Position(false, 9L, 8L)),
+      two.pow(8).negate       -> Some(new JPoseidonMerkle.Position(true, 9L, 8L)),
+      BigInteger.valueOf(255) -> None
+    )
+    expect
+      .same(elements, elements.map { case (v, _) => v -> err(Proofs.frCheck(v)) })
+      .and(expect.same(depths, depths.map { case (d, _) => d -> err(Proofs.poseidonTreeDepthFits(d)) }))
+      .and(expect.same(positions, positions.map { case (p, _) => p -> err(Proofs.poseidonTreePositionFits(8, p)) }))
   }
 
   pureTest("the Java API's own arguments are named by their typed subjects") {

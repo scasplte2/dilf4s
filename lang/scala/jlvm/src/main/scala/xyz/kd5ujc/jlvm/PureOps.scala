@@ -266,7 +266,10 @@ object PureOps {
   /** Exact decimal text of a number; a non-terminating rational has none, and is named by its size, never its digits. */
   private def render(op: Op, r: Ratio): Either[JlvmError, String] =
     r.toDecimalString.toRight(
-      JlvmError.Arithmetic(op, ArithmeticReason.NonTerminatingDecimal(r.numerator.signum < 0, MagnitudeBits.of(r.numerator), r.denominator.bitLength))
+      JlvmError.Arithmetic(
+        op,
+        ArithmeticReason.NonTerminatingDecimal(r.numerator.signum < 0, MagnitudeBits.of(r.numerator), r.denominator.bitLength)
+      )
     )
 
   /**

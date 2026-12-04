@@ -34,9 +34,19 @@ object DecodeFailureAdapterSuite extends SimpleIOSuite {
       DecodeReason.IntegerRange(false, 9, Some(IntegerBound.of(0)), Some(IntegerBound.of(255))) ->
       new JDecodeReason.IntegerRange(false, 9, exact(0L), exact(255L)),
       DecodeReason.IntegerRange(true, 202, Some(IntegerBound.Wide(true, 201)), None) ->
-      new JDecodeReason.IntegerRange(true, 202, java.util.Optional.of(new JSchema.IntegerBound.Wide(true, 201)), java.util.Optional.empty()),
+      new JDecodeReason.IntegerRange(
+        true,
+        202,
+        java.util.Optional.of(new JSchema.IntegerBound.Wide(true, 201)),
+        java.util.Optional.empty()
+      ),
       DecodeReason.IntegerRange(false, 202, None, Some(IntegerBound.of(BigInt(1) << 200))) ->
-      new JDecodeReason.IntegerRange(false, 202, java.util.Optional.empty(), java.util.Optional.of(new JSchema.IntegerBound.Wide(false, 201))),
+      new JDecodeReason.IntegerRange(
+        false,
+        202,
+        java.util.Optional.empty(),
+        java.util.Optional.of(new JSchema.IntegerBound.Wide(false, 201))
+      ),
       DecodeReason.ByteLength(33L, 32L, Some(32L))               -> new JDecodeReason.ByteLength(33L, 32L, java.util.OptionalLong.of(32L)),
       DecodeReason.ByteLength(0L, 1L, None)                      -> new JDecodeReason.ByteLength(0L, 1L, java.util.OptionalLong.empty()),
       DecodeReason.TextLength(5L, 0, Some(4))                    -> new JDecodeReason.TextLength(5L, 0, java.util.OptionalInt.of(4)),

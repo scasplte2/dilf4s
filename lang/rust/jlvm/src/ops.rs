@@ -352,9 +352,10 @@ fn piece(op: Op, v: Value) -> Result<(Text, u64)> {
             // the exact decimal text, when it terminates (and is within JSON's bounds, which a JLVM number always is)
             let s = decimal(q).map_err(|cause| {
                 let reason = ArithmeticReason::NonTerminatingDecimal {
-                    // the reference's bit lengths (Java's `bitLength`): -1's numerator has none
-                    numerator_bits: q.numerator_bit_length(),
-                    denominator_bits: q.denominator_bit_length(),
+                    // by sign and magnitude's bit length (conformance.md section 8); the denominator is positive
+                    negative: q.numerator().sign() == Sign::Minus,
+                    numerator_bits: q.numerator().bits(),
+                    denominator_bits: q.denominator().bits(),
                     cause,
                 };
                 JlvmError::arithmetic(op, reason)

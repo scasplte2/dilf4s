@@ -495,13 +495,14 @@ object DecodeReason {
   }
 
   /**
-   * An integer outside the schema's range.
+   * An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
    *
-   * @param bits Its bit length, never its digits.
+   * @param negative Whether it is negative.
+   * @param bits Its magnitude's bit length.
    * @param lower The range's lower end, if it has one.
    * @param upper The range's upper end, if it has one.
    */
-  final case class IntegerRange(bits: Long, lower: Option[xyz.kd5ujc.models.codec_errors.IntegerBound], upper: Option[xyz.kd5ujc.models.codec_errors.IntegerBound]) extends DecodeReason {
+  final case class IntegerRange(negative: Boolean, bits: Long, lower: Option[xyz.kd5ujc.models.codec_errors.IntegerBound], upper: Option[xyz.kd5ujc.models.codec_errors.IntegerBound]) extends DecodeReason {
     def kind: DecodeReasonKind = DecodeReasonKind.IntegerRange
   }
 
@@ -560,10 +561,11 @@ object DecodeReason {
   /**
    * An integer other than the schema's literal.
    *
-   * @param expected The literal, exactly within 128 bits (a range's end is held the same way).
-   * @param actualBits The integer's bit length.
+   * @param expected The literal, held as a range's end is.
+   * @param negative Whether the integer is negative (conformance.md section 8).
+   * @param actualBits The integer's magnitude's bit length.
    */
-  final case class IntegerLiteral(expected: xyz.kd5ujc.models.codec_errors.IntegerBound, actualBits: Long) extends DecodeReason {
+  final case class IntegerLiteral(expected: xyz.kd5ujc.models.codec_errors.IntegerBound, negative: Boolean, actualBits: Long) extends DecodeReason {
     def kind: DecodeReasonKind = DecodeReasonKind.IntegerLiteral
   }
 
@@ -609,9 +611,10 @@ object DecodeReason {
    * An integer that is none of an enumeration's cases.
    *
    * @param enumName The enumeration's type name.
-   * @param actualBits The integer's bit length.
+   * @param negative Whether the integer is negative (conformance.md section 8).
+   * @param actualBits The integer's magnitude's bit length.
    */
-  final case class UnknownEnumInteger(enumName: xyz.kd5ujc.core.canonical.Preview, actualBits: Long) extends DecodeReason {
+  final case class UnknownEnumInteger(enumName: xyz.kd5ujc.core.canonical.Preview, negative: Boolean, actualBits: Long) extends DecodeReason {
     def kind: DecodeReasonKind = DecodeReasonKind.UnknownEnumInteger
   }
 
@@ -662,6 +665,7 @@ object DecodeReason {
       case a: DecodeReason.IntegerRange =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "IntegerRange"),
+          Codec.field("negative", Codec.bool, a.negative),
           Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits),
           Codec.optionalField("lower", Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec), a.lower),
           Codec.optionalField("upper", Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec), a.upper)
@@ -702,6 +706,7 @@ object DecodeReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "IntegerLiteral"),
           Codec.field("expected", Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec), a.expected),
+          Codec.field("negative", Codec.bool, a.negative),
           Codec.field("actualBits", Codec.longIn(0L, 9223372036854775807L), a.actualBits)
         ))
       case a: DecodeReason.TextLiteral =>
@@ -730,6 +735,7 @@ object DecodeReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "UnknownEnumInteger"),
           Codec.field("enumName", Codec.preview, a.enumName),
+          Codec.field("negative", Codec.bool, a.negative),
           Codec.field("actualBits", Codec.longIn(0L, 9223372036854775807L), a.actualBits)
         ))
       case a: DecodeReason.InvalidPreview =>
@@ -760,12 +766,13 @@ object DecodeReason {
             actual <- fields$.required("actual")(using Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec).decoder)
           } yield DecodeReason.ExpectedType(expected, actual)
         },
-      "IntegerRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "bits", "lower", "upper")) { fields$ =>
+      "IntegerRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "negative", "bits", "lower", "upper")) { fields$ =>
           for {
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
             bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
             lower <- fields$.optional("lower")(using Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec).decoder)
             upper <- fields$.optional("upper")(using Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec).decoder)
-          } yield DecodeReason.IntegerRange(bits, lower, upper)
+          } yield DecodeReason.IntegerRange(negative, bits, lower, upper)
         },
       "ByteLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
@@ -799,11 +806,12 @@ object DecodeReason {
             first <- fields$.required("first")(using Codec.preview.decoder)
           } yield DecodeReason.UnknownKeys(count, first)
         },
-      "IntegerLiteral" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "expected", "actualBits")) { fields$ =>
+      "IntegerLiteral" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "expected", "negative", "actualBits")) { fields$ =>
           for {
             expected <- fields$.required("expected")(using Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec).decoder)
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
             actualBits <- fields$.required("actualBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-          } yield DecodeReason.IntegerLiteral(expected, actualBits)
+          } yield DecodeReason.IntegerLiteral(expected, negative, actualBits)
         },
       "TextLiteral" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "expected", "actual")) { fields$ =>
           for {
@@ -827,11 +835,12 @@ object DecodeReason {
             keys <- fields$.required("keys")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield DecodeReason.NoMapAlternative(keys)
         },
-      "UnknownEnumInteger" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "enumName", "actualBits")) { fields$ =>
+      "UnknownEnumInteger" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "enumName", "negative", "actualBits")) { fields$ =>
           for {
             enumName <- fields$.required("enumName")(using Codec.preview.decoder)
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
             actualBits <- fields$.required("actualBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-          } yield DecodeReason.UnknownEnumInteger(enumName, actualBits)
+          } yield DecodeReason.UnknownEnumInteger(enumName, negative, actualBits)
         },
       "InvalidPreview" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "refusal")) { fields$ =>
           for {
@@ -1207,8 +1216,8 @@ object HostType {
 /**
  * `integer-bound` (`shared/schemas/codec-errors.cddl`): an error family, by kind ([[IntegerBoundKind]]).
  *
- * An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
- * type, and a wider end by its sign and bit length.
+ * An end of a schema's integer range as a refusal holds it: exactly from -2^128 to 2^128 - 1, which covers every CDDL
+ * integer type, and an end past that by its sign and bit length (conformance.md section 8).
  */
 sealed trait IntegerBound extends Product with Serializable {
 
@@ -1218,7 +1227,7 @@ sealed trait IntegerBound extends Product with Serializable {
 
 object IntegerBound {
   /**
-   * An end of at most 128 bits.
+   * An end from -2^128 to 2^128 - 1.
    *
    * @param value The end.
    */
@@ -1227,10 +1236,10 @@ object IntegerBound {
   }
 
   /**
-   * An end wider than 128 bits.
+   * An end past that range.
    *
    * @param negative Whether it is negative.
-   * @param bits Its bit length, past 128.
+   * @param bits Its magnitude's bit length, past 128.
    */
   final case class Wide(negative: Boolean, bits: Long) extends IntegerBound {
     def kind: IntegerBoundKind = IntegerBoundKind.Wide
@@ -2062,13 +2071,14 @@ object SchemaReason {
   }
 
   /**
-   * An integer outside the schema's range.
+   * An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
    *
-   * @param bits Its bit length, never its digits.
+   * @param negative Whether it is negative.
+   * @param bits Its magnitude's bit length.
    * @param lower The range's lower end, if it has one.
    * @param upper The range's upper end, if it has one.
    */
-  final case class IntegerRange(bits: Long, lower: Option[xyz.kd5ujc.models.codec_errors.IntegerBound], upper: Option[xyz.kd5ujc.models.codec_errors.IntegerBound]) extends SchemaReason {
+  final case class IntegerRange(negative: Boolean, bits: Long, lower: Option[xyz.kd5ujc.models.codec_errors.IntegerBound], upper: Option[xyz.kd5ujc.models.codec_errors.IntegerBound]) extends SchemaReason {
     def kind: SchemaReasonKind = SchemaReasonKind.IntegerRange
   }
 
@@ -2119,9 +2129,10 @@ object SchemaReason {
    * An integer other than the schema's literal.
    *
    * @param expected The literal.
-   * @param actualBits The integer's bit length.
+   * @param negative Whether the integer is negative (conformance.md section 8).
+   * @param actualBits The integer's magnitude's bit length.
    */
-  final case class IntegerLiteral(expected: xyz.kd5ujc.models.codec_errors.IntegerBound, actualBits: Long) extends SchemaReason {
+  final case class IntegerLiteral(expected: xyz.kd5ujc.models.codec_errors.IntegerBound, negative: Boolean, actualBits: Long) extends SchemaReason {
     def kind: SchemaReasonKind = SchemaReasonKind.IntegerLiteral
   }
 
@@ -2226,6 +2237,7 @@ object SchemaReason {
       case a: SchemaReason.IntegerRange =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "IntegerRange"),
+          Codec.field("negative", Codec.bool, a.negative),
           Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits),
           Codec.optionalField("lower", Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec), a.lower),
           Codec.optionalField("upper", Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec), a.upper)
@@ -2261,6 +2273,7 @@ object SchemaReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "IntegerLiteral"),
           Codec.field("expected", Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec), a.expected),
+          Codec.field("negative", Codec.bool, a.negative),
           Codec.field("actualBits", Codec.longIn(0L, 9223372036854775807L), a.actualBits)
         ))
       case a: SchemaReason.TextLiteral =>
@@ -2325,12 +2338,13 @@ object SchemaReason {
             path <- fields$.required("path")(using Codec.defer(xyz.kd5ujc.models.codec_errors.JsonDecoderPath.codec).decoder)
           } yield SchemaReason.JsonDecoderRefusal(reason, path)
         },
-      "IntegerRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "bits", "lower", "upper")) { fields$ =>
+      "IntegerRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "negative", "bits", "lower", "upper")) { fields$ =>
           for {
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
             bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
             lower <- fields$.optional("lower")(using Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec).decoder)
             upper <- fields$.optional("upper")(using Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec).decoder)
-          } yield SchemaReason.IntegerRange(bits, lower, upper)
+          } yield SchemaReason.IntegerRange(negative, bits, lower, upper)
         },
       "ByteLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
@@ -2359,11 +2373,12 @@ object SchemaReason {
             actual <- fields$.required("actual")(using Codec.preview.decoder)
           } yield SchemaReason.PatternMismatch(pattern, actual)
         },
-      "IntegerLiteral" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "expected", "actualBits")) { fields$ =>
+      "IntegerLiteral" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "expected", "negative", "actualBits")) { fields$ =>
           for {
             expected <- fields$.required("expected")(using Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec).decoder)
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
             actualBits <- fields$.required("actualBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-          } yield SchemaReason.IntegerLiteral(expected, actualBits)
+          } yield SchemaReason.IntegerLiteral(expected, negative, actualBits)
         },
       "TextLiteral" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "expected", "actual")) { fields$ =>
           for {

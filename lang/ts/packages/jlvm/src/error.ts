@@ -94,7 +94,7 @@ export type TypeReason = models.jlvmErrors.JlvmTypeReason;
 /** Why arithmetic has no result: the wire's reasons, a non-terminating decimal with core's refusal kept. */
 export type ArithmeticReason =
   | Exclude<models.jlvmErrors.JlvmArithmeticReason, { readonly kind: "NonTerminatingDecimal" }>
-  | { readonly kind: "NonTerminatingDecimal"; readonly numeratorBits: number; readonly denominatorBits: number; readonly cause: json.DecimalError };
+  | { readonly kind: "NonTerminatingDecimal"; readonly negative: boolean; readonly numeratorBits: number; readonly denominatorBits: number; readonly cause: json.DecimalError };
 
 /** Why a value of the right kind is outside an operation's domain: the wire's reasons, a negative magnitude's refusal kept. */
 export type DomainReason = Exclude<models.jlvmErrors.JlvmDomainReason, { readonly kind: "NegativeInteger" }> | { readonly kind: "NegativeInteger"; readonly cause: TypeMismatch };
@@ -200,7 +200,7 @@ function malformedWire(r: MalformedReason): models.jlvmErrors.JlvmMalformedReaso
 }
 
 const arithmeticWire = (r: ArithmeticReason): models.jlvmErrors.JlvmArithmeticReason =>
-  r.kind === "NonTerminatingDecimal" ? { kind: "NonTerminatingDecimal", numeratorBits: r.numeratorBits, denominatorBits: r.denominatorBits } : r;
+  r.kind === "NonTerminatingDecimal" ? { kind: "NonTerminatingDecimal", negative: r.negative, numeratorBits: r.numeratorBits, denominatorBits: r.denominatorBits } : r;
 
 const domainWire = (r: DomainReason): models.jlvmErrors.JlvmDomainReason => (r.kind === "NegativeInteger" ? { kind: "NegativeInteger" } : r);
 
@@ -529,7 +529,7 @@ function arithmeticMessage(r: ArithmeticReason): string {
     case "ExponentRange":
       return `the exponent must be an integer in -${r.limit.toString()}..${r.limit.toString()}`;
     case "NonTerminatingDecimal":
-      return `a rational of ${r.numeratorBits.toString()}/${r.denominatorBits.toString()} bits has no finite decimal form (${r.cause.kind})`;
+      return `a ${r.negative ? "negative " : ""}rational of ${r.numeratorBits.toString()}/${r.denominatorBits.toString()} bits has no finite decimal form (${r.cause.kind})`;
   }
 }
 

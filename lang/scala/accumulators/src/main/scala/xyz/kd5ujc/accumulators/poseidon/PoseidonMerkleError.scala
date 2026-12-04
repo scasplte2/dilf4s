@@ -80,8 +80,8 @@ object PoseidonMerkleError {
 
   given WireProjection[PoseidonMerkleError, wire.PoseidonMerkleError] = {
     case Position(negative, bits, depth) => wire.PoseidonMerkleError.Position(negative, bits, depth)
-    case Depth(negative, depthBits)     => wire.PoseidonMerkleError.Depth(negative, depthBits)
-    case OccupiedPosition(positionBits) => wire.PoseidonMerkleError.OccupiedPosition(positionBits)
+    case Depth(negative, depthBits)      => wire.PoseidonMerkleError.Depth(negative, depthBits)
+    case OccupiedPosition(positionBits)  => wire.PoseidonMerkleError.OccupiedPosition(positionBits)
     case Encoding(reason) => wire.PoseidonMerkleError.Encoding(WireProjection[EncodingReason, wire.PoseidonEncodingReason].wire(reason))
     case DepthMismatch(expected, actual) => wire.PoseidonMerkleError.DepthMismatch(expected, actual)
   }
@@ -119,9 +119,9 @@ object PoseidonMerkleError {
     case Element(subject: ElementSubject, cause: PoseidonError)
 
     def message: String = this match {
-      case Canonical(cause)                                       => s"the proof does not encode: $cause"
-      case Decode(cause)                                          => cause.message
-      case ProofWeight(limit)                                     => s"the input weighs over $limit"
+      case Canonical(cause)   => s"the proof does not encode: $cause"
+      case Decode(cause)      => cause.message
+      case ProofWeight(limit) => s"the input weighs over $limit"
       case Element(subject, PoseidonError.NonCanonical(negative, bits)) =>
         s"${subject.label} is outside [0, r) (${if (negative) "negative, " else ""}$bits bits)"
       case Element(subject, PoseidonError.InputCount(count, max)) => s"${subject.label}: $count inputs, not 1..$max"

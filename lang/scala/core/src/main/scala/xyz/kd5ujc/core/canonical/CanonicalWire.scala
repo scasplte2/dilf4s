@@ -66,9 +66,9 @@ object CanonicalWire {
     case SchemaReason.JsonDecoderRefusal(r, path) => wire.SchemaReason.JsonDecoderRefusal(project(r), project(path))
     case SchemaReason.IntegerRange(neg, bits, lo, hi) =>
       wire.SchemaReason.IntegerRange(neg, bits.toLong, lo.map(project(_)), hi.map(project(_)))
-    case SchemaReason.ByteLength(actual, lo, hi)  => wire.SchemaReason.ByteLength(actual, lo, hi)
-    case SchemaReason.TextLength(actual, lo, hi)  => wire.SchemaReason.TextLength(actual, lo, hi)
-    case SchemaReason.ArrayLength(actual, lo, hi) => wire.SchemaReason.ArrayLength(actual, lo, hi)
+    case SchemaReason.ByteLength(actual, lo, hi)       => wire.SchemaReason.ByteLength(actual, lo, hi)
+    case SchemaReason.TextLength(actual, lo, hi)       => wire.SchemaReason.TextLength(actual, lo, hi)
+    case SchemaReason.ArrayLength(actual, lo, hi)      => wire.SchemaReason.ArrayLength(actual, lo, hi)
     case SchemaReason.PatternMismatch(pattern, actual) => wire.SchemaReason.PatternMismatch(project(pattern), actual)
   }
 
@@ -93,21 +93,21 @@ object CanonicalWire {
     case DecodeReason.ExpectedType(expected, actual) => wire.DecodeReason.ExpectedType(expected.map(project(_)), project(actual))
     case DecodeReason.IntegerRange(neg, bits, lo, hi) =>
       wire.DecodeReason.IntegerRange(neg, bits.toLong, lo.map(project(_)), hi.map(project(_)))
-    case DecodeReason.ByteLength(actual, lo, hi)     => wire.DecodeReason.ByteLength(actual, lo, hi)
-    case DecodeReason.TextLength(actual, lo, hi)     => wire.DecodeReason.TextLength(actual, lo.toLong, hi.map(_.toLong))
-    case DecodeReason.ArrayLength(actual, lo, hi)    => wire.DecodeReason.ArrayLength(actual.toLong, lo.toLong, hi.map(_.toLong))
-    case DecodeReason.MissingKey(key)                => wire.DecodeReason.MissingKey(key)
-    case DecodeReason.UnknownKeys(count, first)      => wire.DecodeReason.UnknownKeys(count.toLong, first)
+    case DecodeReason.ByteLength(actual, lo, hi)  => wire.DecodeReason.ByteLength(actual, lo, hi)
+    case DecodeReason.TextLength(actual, lo, hi)  => wire.DecodeReason.TextLength(actual, lo.toLong, hi.map(_.toLong))
+    case DecodeReason.ArrayLength(actual, lo, hi) => wire.DecodeReason.ArrayLength(actual.toLong, lo.toLong, hi.map(_.toLong))
+    case DecodeReason.MissingKey(key)             => wire.DecodeReason.MissingKey(key)
+    case DecodeReason.UnknownKeys(count, first)   => wire.DecodeReason.UnknownKeys(count.toLong, first)
     case DecodeReason.IntegerLiteral(expected, neg, bits) =>
       wire.DecodeReason.IntegerLiteral(project(IntegerBound.of(BigInt(expected))), neg, bits.toLong)
-    case DecodeReason.TextLiteral(expected, actual)    => wire.DecodeReason.TextLiteral(expected, actual)
-    case DecodeReason.PatternMismatch(pattern, actual) => wire.DecodeReason.PatternMismatch(project(pattern), actual)
-    case DecodeReason.UnknownTextAlternative(actual)   => wire.DecodeReason.UnknownTextAlternative(actual)
-    case DecodeReason.NoMapAlternative(keys)           => wire.DecodeReason.NoMapAlternative(keys.toLong)
+    case DecodeReason.TextLiteral(expected, actual)       => wire.DecodeReason.TextLiteral(expected, actual)
+    case DecodeReason.PatternMismatch(pattern, actual)    => wire.DecodeReason.PatternMismatch(project(pattern), actual)
+    case DecodeReason.UnknownTextAlternative(actual)      => wire.DecodeReason.UnknownTextAlternative(actual)
+    case DecodeReason.NoMapAlternative(keys)              => wire.DecodeReason.NoMapAlternative(keys.toLong)
     case DecodeReason.UnknownEnumInteger(name, neg, bits) => wire.DecodeReason.UnknownEnumInteger(name, neg, bits.toLong)
-    case DecodeReason.InvalidPreview(refusal)          => wire.DecodeReason.InvalidPreview(refusal)
-    case DecodeReason.Canonical(cause)                 => wire.DecodeReason.Canonical(project(cause))
-    case DecodeReason.Misuse(misuse)                   => wire.DecodeReason.Misuse(misuse)
+    case DecodeReason.InvalidPreview(refusal)             => wire.DecodeReason.InvalidPreview(refusal)
+    case DecodeReason.Canonical(cause)                    => wire.DecodeReason.Canonical(project(cause))
+    case DecodeReason.Misuse(misuse)                      => wire.DecodeReason.Misuse(misuse)
   }
 
   /** A decode failure's wire form: its reason, its path's first [[DecodeFailure.MaxWirePath]] steps, its whole depth. */

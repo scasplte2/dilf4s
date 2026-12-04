@@ -965,9 +965,12 @@ func (e DecodeReasonExpectedType) Error() string {
 	return fmt.Sprintf("ExpectedType (expected: %v, actual: %v)", e.Expected, e.Actual)
 }
 
-// An integer outside the schema's range.
+// An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
 type DecodeReasonIntegerRange struct {
-	// Its bit length, never its digits.
+	// Whether it is negative.
+	Negative bool
+
+	// Its magnitude's bit length.
 	Bits uint64
 
 	// The range's lower end, if it has one.
@@ -986,7 +989,7 @@ func (DecodeReasonIntegerRange) isDecodeReason() {}
 
 // Error is the kind and its fields.
 func (e DecodeReasonIntegerRange) Error() string {
-	return fmt.Sprintf("IntegerRange (bits: %v, lower: %v, upper: %v)", e.Bits, e.Lower, e.Upper)
+	return fmt.Sprintf("IntegerRange (negative: %v, bits: %v, lower: %v, upper: %v)", e.Negative, e.Bits, e.Lower, e.Upper)
 }
 
 // A byte string outside the schema's size.
@@ -1102,10 +1105,13 @@ func (e DecodeReasonUnknownKeys) Error() string {
 
 // An integer other than the schema's literal.
 type DecodeReasonIntegerLiteral struct {
-	// The literal, exactly within 128 bits (a range's end is held the same way).
+	// The literal, held as a range's end is.
 	Expected IntegerBound
 
-	// The integer's bit length.
+	// Whether the integer is negative (conformance.md section 8).
+	Negative bool
+
+	// The integer's magnitude's bit length.
 	ActualBits uint64
 }
 
@@ -1118,7 +1124,7 @@ func (DecodeReasonIntegerLiteral) isDecodeReason() {}
 
 // Error is the kind and its fields.
 func (e DecodeReasonIntegerLiteral) Error() string {
-	return fmt.Sprintf("IntegerLiteral (expected: %v, actualBits: %v)", e.Expected, e.ActualBits)
+	return fmt.Sprintf("IntegerLiteral (expected: %v, negative: %v, actualBits: %v)", e.Expected, e.Negative, e.ActualBits)
 }
 
 // A text other than the schema's literal.
@@ -1204,7 +1210,10 @@ type DecodeReasonUnknownEnumInteger struct {
 	// The enumeration's type name.
 	EnumName Preview
 
-	// The integer's bit length.
+	// Whether the integer is negative (conformance.md section 8).
+	Negative bool
+
+	// The integer's magnitude's bit length.
 	ActualBits uint64
 }
 
@@ -1217,7 +1226,7 @@ func (DecodeReasonUnknownEnumInteger) isDecodeReason() {}
 
 // Error is the kind and its fields.
 func (e DecodeReasonUnknownEnumInteger) Error() string {
-	return fmt.Sprintf("UnknownEnumInteger (enumName: %v, actualBits: %v)", e.EnumName, e.ActualBits)
+	return fmt.Sprintf("UnknownEnumInteger (enumName: %v, negative: %v, actualBits: %v)", e.EnumName, e.Negative, e.ActualBits)
 }
 
 // A canonical value that is not a value of its schema's type: a decoded preview that `Preview.of` could not produce.
@@ -1319,19 +1328,23 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f1, err := EncodeBool(e.Negative, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := EncodeOptional(e.Lower, inner, EncodeIntegerBound)
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, EncodeIntegerBound)
+		f3, err := EncodeOptional(e.Lower, inner, EncodeIntegerBound)
 		if err != nil {
 			return Value{}, err
 		}
-		return inner.Record(Req("kind", f0), Req("bits", f1), Opt("lower", f2), Opt("upper", f3))
+		f4, err := EncodeOptional(e.Upper, inner, EncodeIntegerBound)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("negative", f1), Req("bits", f2), Opt("lower", f3), Opt("upper", f4))
 	case DecodeReasonByteLength:
 		f0, err := EncodeLiteralText("ByteLength", inner)
 		if err != nil {
@@ -1419,11 +1432,15 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		f2, err := EncodeBool(e.Negative, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		return inner.Record(Req("kind", f0), Req("expected", f1), Req("actualBits", f2))
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("negative", f2), Req("actualBits", f3))
 	case DecodeReasonTextLiteral:
 		f0, err := EncodeLiteralText("TextLiteral", inner)
 		if err != nil {
@@ -1481,11 +1498,15 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		f2, err := EncodeBool(e.Negative, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		return inner.Record(Req("kind", f0), Req("enumName", f1), Req("actualBits", f2))
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("enumName", f1), Req("negative", f2), Req("actualBits", f3))
 	case DecodeReasonInvalidPreview:
 		f0, err := EncodeLiteralText("InvalidPreview", inner)
 		if err != nil {
@@ -1552,23 +1573,27 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		}
 		return DecodeReasonExpectedType{Expected: f0, Actual: f1}, nil
 	case 1:
-		f, err := RecordFields(v, "kind", "bits", "lower", "upper")
+		f, err := RecordFields(v, "kind", "negative", "bits", "lower", "upper")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "negative", DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := OptionalField(f, "lower", DecodeIntegerBound)
+		f1, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", DecodeIntegerBound)
+		f2, err := OptionalField(f, "lower", DecodeIntegerBound)
 		if err != nil {
 			return nil, err
 		}
-		return DecodeReasonIntegerRange{Bits: f0, Lower: f1, Upper: f2}, nil
+		f3, err := OptionalField(f, "upper", DecodeIntegerBound)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonIntegerRange{Negative: f0, Bits: f1, Lower: f2, Upper: f3}, nil
 	case 2:
 		f, err := RecordFields(v, "kind", "actual", "lower", "upper")
 		if err != nil {
@@ -1648,7 +1673,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		}
 		return DecodeReasonUnknownKeys{Count: f0, First: f1}, nil
 	case 7:
-		f, err := RecordFields(v, "kind", "expected", "actualBits")
+		f, err := RecordFields(v, "kind", "expected", "negative", "actualBits")
 		if err != nil {
 			return nil, err
 		}
@@ -1656,11 +1681,15 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "negative", DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		return DecodeReasonIntegerLiteral{Expected: f0, ActualBits: f1}, nil
+		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonIntegerLiteral{Expected: f0, Negative: f1, ActualBits: f2}, nil
 	case 8:
 		f, err := RecordFields(v, "kind", "expected", "actual")
 		if err != nil {
@@ -1710,7 +1739,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		}
 		return DecodeReasonNoMapAlternative{Keys: f0}, nil
 	case 12:
-		f, err := RecordFields(v, "kind", "enumName", "actualBits")
+		f, err := RecordFields(v, "kind", "enumName", "negative", "actualBits")
 		if err != nil {
 			return nil, err
 		}
@@ -1718,11 +1747,15 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "negative", DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		return DecodeReasonUnknownEnumInteger{EnumName: f0, ActualBits: f1}, nil
+		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonUnknownEnumInteger{EnumName: f0, Negative: f1, ActualBits: f2}, nil
 	case 13:
 		f, err := RecordFields(v, "kind", "refusal")
 		if err != nil {
@@ -2488,8 +2521,8 @@ func DecodeHostType(v Value) (HostType, error) {
 
 // IntegerBound is `integer-bound` (shared/schemas/codec-errors.cddl): an error family, by kind (IntegerBoundKind).
 //
-// An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
-// type, and a wider end by its sign and bit length.
+// An end of a schema's integer range as a refusal holds it: exactly from -2^128 to 2^128 - 1, which covers every CDDL
+// integer type, and an end past that by its sign and bit length (conformance.md section 8).
 type IntegerBound interface {
 	error
 	// Kind is the error's kind.
@@ -2497,7 +2530,7 @@ type IntegerBound interface {
 	isIntegerBound()
 }
 
-// An end of at most 128 bits.
+// An end from -2^128 to 2^128 - 1.
 type IntegerBoundExact struct {
 	// The end.
 	Value Int
@@ -2515,12 +2548,12 @@ func (e IntegerBoundExact) Error() string {
 	return fmt.Sprintf("Exact (value: %v)", e.Value)
 }
 
-// An end wider than 128 bits.
+// An end past that range.
 type IntegerBoundWide struct {
 	// Whether it is negative.
 	Negative bool
 
-	// Its bit length, past 128.
+	// Its magnitude's bit length, past 128.
 	Bits uint64
 }
 
@@ -4018,9 +4051,12 @@ func (e SchemaReasonJsonDecoderRefusal) Error() string {
 	return fmt.Sprintf("JsonDecoderRefusal (reason: %v, path: %v)", e.Reason, e.Path)
 }
 
-// An integer outside the schema's range.
+// An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
 type SchemaReasonIntegerRange struct {
-	// Its bit length, never its digits.
+	// Whether it is negative.
+	Negative bool
+
+	// Its magnitude's bit length.
 	Bits uint64
 
 	// The range's lower end, if it has one.
@@ -4039,7 +4075,7 @@ func (SchemaReasonIntegerRange) isSchemaReason() {}
 
 // Error is the kind and its fields.
 func (e SchemaReasonIntegerRange) Error() string {
-	return fmt.Sprintf("IntegerRange (bits: %v, lower: %v, upper: %v)", e.Bits, e.Lower, e.Upper)
+	return fmt.Sprintf("IntegerRange (negative: %v, bits: %v, lower: %v, upper: %v)", e.Negative, e.Bits, e.Lower, e.Upper)
 }
 
 // A byte string outside the schema's size.
@@ -4140,7 +4176,10 @@ type SchemaReasonIntegerLiteral struct {
 	// The literal.
 	Expected IntegerBound
 
-	// The integer's bit length.
+	// Whether the integer is negative (conformance.md section 8).
+	Negative bool
+
+	// The integer's magnitude's bit length.
 	ActualBits uint64
 }
 
@@ -4153,7 +4192,7 @@ func (SchemaReasonIntegerLiteral) isSchemaReason() {}
 
 // Error is the kind and its fields.
 func (e SchemaReasonIntegerLiteral) Error() string {
-	return fmt.Sprintf("IntegerLiteral (expected: %v, actualBits: %v)", e.Expected, e.ActualBits)
+	return fmt.Sprintf("IntegerLiteral (expected: %v, negative: %v, actualBits: %v)", e.Expected, e.Negative, e.ActualBits)
 }
 
 // A text other than the schema's literal.
@@ -4368,19 +4407,23 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f1, err := EncodeBool(e.Negative, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := EncodeOptional(e.Lower, inner, EncodeIntegerBound)
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, EncodeIntegerBound)
+		f3, err := EncodeOptional(e.Lower, inner, EncodeIntegerBound)
 		if err != nil {
 			return Value{}, err
 		}
-		return inner.Record(Req("kind", f0), Req("bits", f1), Opt("lower", f2), Opt("upper", f3))
+		f4, err := EncodeOptional(e.Upper, inner, EncodeIntegerBound)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("negative", f1), Req("bits", f2), Opt("lower", f3), Opt("upper", f4))
 	case SchemaReasonByteLength:
 		f0, err := EncodeLiteralText("ByteLength", inner)
 		if err != nil {
@@ -4458,11 +4501,15 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		f2, err := EncodeBool(e.Negative, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		return inner.Record(Req("kind", f0), Req("expected", f1), Req("actualBits", f2))
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("negative", f2), Req("actualBits", f3))
 	case SchemaReasonTextLiteral:
 		f0, err := EncodeLiteralText("TextLiteral", inner)
 		if err != nil {
@@ -4605,23 +4652,27 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		}
 		return SchemaReasonJsonDecoderRefusal{Reason: f0, Path: f1}, nil
 	case 2:
-		f, err := RecordFields(v, "kind", "bits", "lower", "upper")
+		f, err := RecordFields(v, "kind", "negative", "bits", "lower", "upper")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "negative", DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := OptionalField(f, "lower", DecodeIntegerBound)
+		f1, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", DecodeIntegerBound)
+		f2, err := OptionalField(f, "lower", DecodeIntegerBound)
 		if err != nil {
 			return nil, err
 		}
-		return SchemaReasonIntegerRange{Bits: f0, Lower: f1, Upper: f2}, nil
+		f3, err := OptionalField(f, "upper", DecodeIntegerBound)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonIntegerRange{Negative: f0, Bits: f1, Lower: f2, Upper: f3}, nil
 	case 3:
 		f, err := RecordFields(v, "kind", "actual", "lower", "upper")
 		if err != nil {
@@ -4691,7 +4742,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		}
 		return SchemaReasonPatternMismatch{Pattern: f0, Actual: f1}, nil
 	case 7:
-		f, err := RecordFields(v, "kind", "expected", "actualBits")
+		f, err := RecordFields(v, "kind", "expected", "negative", "actualBits")
 		if err != nil {
 			return nil, err
 		}
@@ -4699,11 +4750,15 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "negative", DecodeBool)
 		if err != nil {
 			return nil, err
 		}
-		return SchemaReasonIntegerLiteral{Expected: f0, ActualBits: f1}, nil
+		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonIntegerLiteral{Expected: f0, Negative: f1, ActualBits: f2}, nil
 	case 8:
 		f, err := RecordFields(v, "kind", "expected", "actual")
 		if err != nil {

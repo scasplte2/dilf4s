@@ -469,6 +469,11 @@ impl Int {
     pub const fn bit_length(&self) -> u64 {
         self.bit_length
     }
+
+    /// The bit length a refusal names beside the sign ([`magnitude_bits`]): `|n|`'s. O(1).
+    pub fn magnitude_bits(&self) -> u64 {
+        magnitude_bits(&self.value)
+    }
 }
 
 /// Every primitive integer is at most 128 bits wide, so converting one is total.

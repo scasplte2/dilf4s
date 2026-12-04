@@ -65,7 +65,9 @@ object IntegerWidthSuite extends SimpleIOSuite {
       .and(expect.same(Left(tooWide), Canonical[BigInt].canonical(Edge)))
       .and(
         expect.same(
-          Left(TypeMismatch(SchemaReason.IntegerRange(false, 33220, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Codec.UintMax))))),
+          Left(
+            TypeMismatch(SchemaReason.IntegerRange(false, 33220, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Codec.UintMax))))
+          ),
           Codec.uint.encode(Edge)
         )
       )

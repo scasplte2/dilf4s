@@ -23,7 +23,7 @@ object MagnitudeBitsSuite extends SimpleIOSuite {
   pureTest("Java's bit length differs only for a negative power of two") {
     expect
       .same(0, BigInt(-1).bitLength)
-      .and(expect.same(100, (-(BigInt(1) << 100)).bitLength))
+      .and(expect.same(100, -(BigInt(1) << 100).bitLength))
       .and(expect.same(MagnitudeBits.of(BigInt(-3)), BigInt(-3).bitLength))
   }
 }

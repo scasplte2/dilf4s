@@ -312,7 +312,10 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
     val huge = xyz.kd5ujc.core.canonical.CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     expect.same(
       // the cause names the index by its bit length, never its digits
-      pmtRefusal(Role.Index, xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(false, CanonicalValue.MaxIntegerBits.toLong, 1L)),
+      pmtRefusal(
+        Role.Index,
+        xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(false, CanonicalValue.MaxIntegerBits.toLong, 1L)
+      ),
       run(Op.PmtVerify, one, one, huge, a(one), CInt(1))
     )
   }

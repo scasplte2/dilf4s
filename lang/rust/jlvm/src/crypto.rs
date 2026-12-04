@@ -444,7 +444,7 @@ fn fr(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
     if x < r {
         Ok(b)
     } else {
-        let cause = CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: x.bits() } };
+        let cause = CryptoCause::Poseidon { error: PoseidonError::NonCanonical { negative: false, bits: x.bits() } };
         Err(JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(cause), role }))
     }
 }
@@ -498,7 +498,7 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
         Some(d) if (1..=MAX_PMT_DEPTH).contains(&d) => d,
         _ => {
             let error =
-                PoseidonMerkleError::Depth { negative: depth_i.is_negative(), depth_bits: depth_i.bit_length() };
+                PoseidonMerkleError::Depth { negative: depth_i.is_negative(), depth_bits: depth_i.magnitude_bits() };
             return Err(refused(error, Role::Depth));
         }
     };
@@ -513,11 +513,15 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
         ));
     }
     // the index against the program's depth, an argument's O(1) check, before any sibling is decoded; by its cached
-    // bit length, never its digits
+    // sign and bit length, never its digits
     let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
-    if index.is_negative() || index.bit_length() > depth_bits {
+    if index.is_negative() || index.magnitude_bits() > depth_bits {
         return Err(refused(
-            PoseidonMerkleError::Position { position_bits: index.bit_length(), depth: depth_bits },
+            PoseidonMerkleError::Position {
+                negative: index.is_negative(),
+                position_bits: index.magnitude_bits(),
+                depth: depth_bits,
+            },
             Role::Index,
         ));
     }

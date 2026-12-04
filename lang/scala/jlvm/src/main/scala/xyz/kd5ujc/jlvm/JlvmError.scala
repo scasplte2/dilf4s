@@ -260,8 +260,8 @@ object JlvmError {
     /** A rational with no finite decimal form, by its sign and its parts' bit lengths (the numerator's magnitude's). */
     case NonTerminatingDecimal(negative: Boolean, numeratorBits: Int, denominatorBits: Int)
     def message: String = this match {
-      case DivisionByZero                   => "division by zero"
-      case ExponentRange(n)                 => s"the exponent must be an integer in -$n..$n"
+      case DivisionByZero   => "division by zero"
+      case ExponentRange(n) => s"the exponent must be an integer in -$n..$n"
       case NonTerminatingDecimal(neg, n, d) =>
         s"a ${if (neg) "negative " else ""}rational of $n/$d bits has no finite decimal form"
     }
@@ -495,8 +495,8 @@ object JlvmError {
   }
 
   given WireProjection[ArithmeticReason, views.JlvmArithmeticReason] = {
-    case ArithmeticReason.DivisionByZero              => views.JlvmArithmeticReason.DivisionByZero
-    case ArithmeticReason.ExponentRange(n)            => views.JlvmArithmeticReason.ExponentRange(n.toLong)
+    case ArithmeticReason.DivisionByZero   => views.JlvmArithmeticReason.DivisionByZero
+    case ArithmeticReason.ExponentRange(n) => views.JlvmArithmeticReason.ExponentRange(n.toLong)
     case ArithmeticReason.NonTerminatingDecimal(neg, n, d) =>
       views.JlvmArithmeticReason.NonTerminatingDecimal(neg, n.toLong, d.toLong)
   }

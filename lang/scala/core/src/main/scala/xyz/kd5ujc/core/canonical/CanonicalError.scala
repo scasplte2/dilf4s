@@ -92,6 +92,7 @@ enum SchemaReason {
    * names no path from the root.
    */
   case JsonDecoderRefusal(reason: JsonDecoderReason, path: Option[JsonDecoderPath])
+
   /** An integer outside the range, by its sign and [[MagnitudeBits]]. */
   case IntegerRange(negative: Boolean, bits: Int, lower: Option[IntegerBound], upper: Option[IntegerBound])
   case ByteLength(actual: Long, lower: Long, upper: Option[Long])

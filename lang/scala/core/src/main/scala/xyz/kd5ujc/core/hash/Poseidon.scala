@@ -1,9 +1,10 @@
 package xyz.kd5ujc.core.hash
 
 import cats.{Eq, Show}
-import xyz.kd5ujc.core.canonical.MagnitudeBits
 
 import scala.annotation.tailrec
+
+import xyz.kd5ujc.core.canonical.MagnitudeBits
 
 /**
  * Why Poseidon hashing or a field element was refused: generated from `shared/schemas/proofs-errors.cddl`, with the
