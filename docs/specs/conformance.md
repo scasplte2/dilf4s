@@ -516,15 +516,17 @@ render or trie-key refusal its own family's error. A `Crypto` error's `cause` is
 project onto their views (`WireProjection`); Rust's `JlvmError::view()`, TypeScript's `toWire`, the Java binding's
 records and the Python binding's refusals give the same value. The rows of `jlvm_v1.json` record each error whole:
 the reference, Rust, TypeScript, the Java binding and the Python binding compare every case's outcome, each refused
-`decodings` row and each parse refusal whole. The rows are the reference's with the pure BN254 engine, as
+`decodings` row and each parse refusal whole. Every harness reads a case's texts in one order: the program, then the
+data, then each binding in code-point order of its name, none after the first refusal, which is the outcome, with no
+gas (`jlvm-vectors.cddl`); a row with two bindings that do not parse pins it. The rows are the reference's with the pure BN254 engine, as
 `zk_v1.json`'s are: the reference's production engine, gnark, gives every row but one, a pairing's off-curve G1 point,
 which it refuses as zk `Backend` (status 4, 192 input bytes); the reference's suite and the Java binding's, which runs
 gnark, name that row and check gnark's refusal whole. The reference's `JlvmErrorCoverageSuite` checks every kind of
 the generated `JlvmErrorKind`, both kinds of site and every recorded cause family have a row, that a cause appears on
 `Refused` rows only, and that the reasons, roles, constructs, path refusals, call names and argument counts no row
-pins are exactly the fourteen reasons `jlvm.md` §3 lists, each generated kind enum read whole. The SP1 guest runs, besides its sample, the first case of each kind, of the `var` site and of each
-recorded cause, and compares what a statement commits: kind, `op` and the cause's family and kind
-(`zk-jlvm.md` §2). The `aliases` rows pin the surface's aliases: the reference, Rust, TypeScript, the Java binding and
+pins are exactly the fourteen reasons `jlvm.md` §3 lists, each generated kind enum read whole. The SP1 guest runs,
+besides its sample, the first case of each kind, of the `var` site and of each recorded cause, and compares what a
+statement commits: kind, `op` and the cause's family and kind (`zk-jlvm.md` §2). The `aliases` rows pin the surface's aliases: the reference, Rust, TypeScript, the Java binding and
 the Python binding parse each row's program and its own-name form to one program and check its canonical form and
 identity.
 

@@ -195,13 +195,14 @@ describe("committedError", () => {
     expect(committedError({ kind: "Limit", reason: { kind: "NegativeGas", requested: -1n } })).toStrictEqual({ error: "Limit" });
     expect(committedError({ kind: "Type", op: "+", reason: { kind: "Entry" } } as never)).toStrictEqual({ error: "Type", op: "+" });
     expect(committedError({ kind: "Crypto", op: "sha256", reason: { kind: "Unavailable" } } as never)).toStrictEqual({ error: "Crypto", op: "sha256" });
-    expect(committedError({ kind: "Crypto", op: "pmt_verify", cause: { kind: "PoseidonMerkle", error: { kind: "Depth" } } } as never)).toStrictEqual({
+    expect(committedError({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused" }, cause: { kind: "PoseidonMerkle", error: { kind: "Depth" } } } as never)).toStrictEqual({
       error: "Crypto",
       op: "pmt_verify",
       cause: { poseidonMerkle: "Depth" },
     });
     const revoked = Proxy.revocable({ kind: "Limit" }, {});
     revoked.revoke();
+    const refused = { kind: "Refused" };
     const notErrors: unknown[] = [
       revoked.proxy,
       null,
@@ -211,20 +212,26 @@ describe("committedError", () => {
       { kind: "Nope" },
       { kind: "Type", op: "getKey" },
       { kind: "Arity" },
-      { kind: "Crypto", op: "sha256", cause: null },
-      { kind: "Crypto", op: "sha256", cause: { kind: "Nope", error: { kind: "Depth" } } },
-      { kind: "Crypto", op: "sha256", cause: { kind: "PoseidonMerkle", error: { kind: "Nope" } } },
-      { kind: "Crypto", op: "sha256", cause: { kind: "PoseidonMerkle", error: { kind: 5 } } },
-      { kind: "Crypto", op: "sha256", cause: { kind: "PoseidonMerkle" } },
+      // a Crypto error's reason is one of its kinds, and its cause is there exactly when that reason is Refused
+      { kind: "Crypto", op: "sha256" },
+      { kind: "Crypto", op: "sha256", reason: { kind: "Nope" } },
+      { kind: "Crypto", op: "pmt_verify", reason: refused },
+      { kind: "Crypto", op: "sha256", reason: { kind: "Unavailable" }, cause: { kind: "Hash", error: { kind: "InvalidLength" } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: null },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "Nope", error: { kind: "Depth" } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "PoseidonMerkle", error: { kind: "Nope" } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "PoseidonMerkle", error: { kind: "x".repeat(1 << 20) } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "PoseidonMerkle", error: { kind: 5 } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "PoseidonMerkle" } },
     ];
     notErrors.forEach((x, i) => {
       expect(committedError(x as never), `not a JLVM error ${i.toString()}`).toBe(NOT_A_JLVM_ERROR);
     });
-    // each field is read once, and the cause's only once it is a Crypto error's
+    // each field is read once, cheapest first, and the cause's only once the reason says there is one
     const reads: PropertyKey[] = [];
     const counting = <T extends object>(o: T): T => new Proxy(o, { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
-    const e = counting({ kind: "Crypto", op: "merkle_verify", cause: counting({ kind: "Merkle", error: counting({ kind: "RootMismatch" }) }) });
+    const e = counting({ kind: "Crypto", op: "merkle_verify", reason: counting({ kind: "Refused" }), cause: counting({ kind: "Merkle", error: counting({ kind: "RootMismatch" }) }) });
     expect(committedError(e as never)).toStrictEqual({ error: "Crypto", op: "merkle_verify", cause: { merkle: "RootMismatch" } });
-    expect(reads).toEqual(["kind", "op", "cause", "kind", "error", "kind"]);
+    expect(reads).toEqual(["kind", "op", "reason", "kind", "cause", "kind", "error", "kind"]);
   });
 });

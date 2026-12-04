@@ -7,7 +7,7 @@
  * limit as given, the gas an evaluation needed, and an evaluator's own fault. None is rendered into the error: a message
  * is {@link messageOf}'s presentation, made here and nowhere else.
  */
-import { describeFailure, err, models, refusalOf, type CanonicalError, type cbor, type DecodeFailure, type Err, type json, type Preview, type TypeMismatch, Value } from "@kd5ujc/dilf4s-core";
+import { describeFailure, err, models, refusalOf, type CanonicalError, type cbor, type codec, type DecodeFailure, type Err, type json, type Preview, type TypeMismatch, Value } from "@kd5ujc/dilf4s-core";
 import { bitLengthOf, isResult, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
 import { opFromWire, type JlvmOp } from "./op.js";
@@ -643,9 +643,10 @@ function isSite(x: unknown): x is JlvmSite {
 /**
  * What a zk-JLVM statement commits to of `e` (`zk-jlvm.cddl` `zk-jlvm-error`): its kind, its site, and its cause's
  * family and kind. What a caller passes past the types is read as {@link siteOf} reads it, once per field and guarded,
- * and something that is not a JLVM error (not an object, a revoked Proxy, an unknown kind, an `op` that is no site, or
- * a cause that is no family's refusal) is {@link NOT_A_JLVM_ERROR}. An exception the caller's own code raises (a
- * getter, a trap) propagates.
+ * cheapest first, and something that is not a JLVM error is {@link NOT_A_JLVM_ERROR}: not an object, a revoked Proxy,
+ * an unknown kind, an `op` that is no site, or a `Crypto` error whose reason is not one of its kinds, whose cause is
+ * not present exactly when that reason is `Refused`, or whose cause is no family's refusal. An exception the caller's
+ * own code raises (a getter, a trap) propagates.
  */
 export function committedError(e: JlvmError): models.zkJlvm.ZkJlvmError | typeof NOT_A_JLVM_ERROR {
   const given: unknown = e;
@@ -666,7 +667,12 @@ export function committedError(e: JlvmError): models.zkJlvm.ZkJlvmError | typeof
     case "Crypto": {
       const op: unknown = readGuarded(given, "op");
       if (!isSite(op)) return NOT_A_JLVM_ERROR;
+      const reason: unknown = readGuarded(given, "reason");
+      const reasonKind: unknown = isResult(reason) ? readGuarded(reason, "kind") : undefined;
+      if (!isTextOf(models.jlvmErrors.JlvmCryptoReasonKind, reasonKind)) return NOT_A_JLVM_ERROR;
       const cause: unknown = readGuarded(given, "cause");
+      // jlvm-errors.cddl: a cause exactly when the reason is Refused
+      if ((reasonKind === "Refused") !== (cause !== undefined)) return NOT_A_JLVM_ERROR;
       if (cause === undefined) return { error: kind, op };
       const committed = committedCause(cause);
       return committed === NOT_A_JLVM_ERROR ? NOT_A_JLVM_ERROR : { error: kind, op, cause: committed };
@@ -677,48 +683,58 @@ export function committedError(e: JlvmError): models.zkJlvm.ZkJlvmError | typeof
 }
 
 /**
- * A cause as a statement commits it: its family's key and its family's kind, read by the generated `zk-jlvm-cause`
- * decoder, which holds each family's kinds, so a kind its family does not have is never committed.
+ * A cause as a statement commits it: its family's key and its family's kind. The kind is first found among the
+ * family's own kinds (its generated kind codec's), comparing text with a handful of short names, and only then read
+ * into the committed form by the generated `zk-jlvm-cause` decoder.
  */
 function committedCause(cause: unknown): models.zkJlvm.ZkJlvmCause | typeof NOT_A_JLVM_ERROR {
   if (!isResult(cause)) return NOT_A_JLVM_ERROR;
-  const key = causeKey(readGuarded(cause, "kind"));
-  if (key === undefined) return NOT_A_JLVM_ERROR;
+  const family = causeFamily(readGuarded(cause, "kind"));
+  if (family === undefined) return NOT_A_JLVM_ERROR;
   const error: unknown = readGuarded(cause, "error");
   const kind: unknown = isResult(error) ? readGuarded(error, "kind") : undefined;
-  if (typeof kind !== "string") return NOT_A_JLVM_ERROR;
+  if (!isTextOf(family.kinds, kind)) return NOT_A_JLVM_ERROR;
   const text = Value.text(kind);
-  const form = text.ok ? Value.map([[key, text.value]]) : undefined;
+  const form = text.ok ? Value.map([[family.key, text.value]]) : undefined;
   const committed = form?.ok === true ? models.zkJlvm.ZkJlvmCause.decode(form.value) : undefined;
   return committed?.ok === true ? committed.value : NOT_A_JLVM_ERROR;
 }
 
-/** The key a statement gives a cause's family (`zk-jlvm.cddl` `zk-jlvm-cause`). */
-type CauseKey = "signing" | "sigma" | "zk" | "groth16" | "vrf" | "hash" | "merkle" | "trie" | "poseidon" | "poseidonMerkle";
+/** Whether `x` is one of the texts a generated text-choice codec (a kind enum) holds. */
+function isTextOf(kinds: codec.Codec<string>, x: unknown): x is string {
+  const shape = kinds.shape;
+  return typeof x === "string" && shape.kind === "union" && shape.texts.includes(x);
+}
 
-/** A cause's family's key, or `undefined` for what names no family (`jlvm-crypto-cause-kind`). */
-function causeKey(family: unknown): CauseKey | undefined {
+/** A cause family's statement key (`zk-jlvm.cddl` `zk-jlvm-cause`) and its generated kind codec. */
+interface CauseFamily {
+  readonly key: "signing" | "sigma" | "zk" | "groth16" | "vrf" | "hash" | "merkle" | "trie" | "poseidon" | "poseidonMerkle";
+  readonly kinds: codec.Codec<string>;
+}
+
+/** A cause's family, or `undefined` for what names no family (`jlvm-crypto-cause-kind`). */
+function causeFamily(family: unknown): CauseFamily | undefined {
   switch (family) {
     case "Signing":
-      return "signing";
+      return { key: "signing", kinds: models.cryptoErrors.CryptoErrorKind };
     case "Sigma":
-      return "sigma";
+      return { key: "sigma", kinds: models.cryptoErrors.SigmaErrorKind };
     case "Zk":
-      return "zk";
+      return { key: "zk", kinds: models.cryptoErrors.ZkErrorKind };
     case "Groth16":
-      return "groth16";
+      return { key: "groth16", kinds: models.cryptoErrors.Groth16ErrorKind };
     case "Vrf":
-      return "vrf";
+      return { key: "vrf", kinds: models.cryptoErrors.VrfErrorKind };
     case "Hash":
-      return "hash";
+      return { key: "hash", kinds: models.hashErrors.HashErrorKind };
     case "Merkle":
-      return "merkle";
+      return { key: "merkle", kinds: models.proofsErrors.MerkleErrorKind };
     case "Trie":
-      return "trie";
+      return { key: "trie", kinds: models.proofsErrors.TrieErrorKind };
     case "Poseidon":
-      return "poseidon";
+      return { key: "poseidon", kinds: models.proofsErrors.PoseidonErrorKind };
     case "PoseidonMerkle":
-      return "poseidonMerkle";
+      return { key: "poseidonMerkle", kinds: models.proofsErrors.PoseidonMerkleErrorKind };
     default:
       return undefined;
   }
