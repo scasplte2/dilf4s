@@ -149,7 +149,9 @@ def test_the_generator_reads_a_family_of_one_kind_only_beside_its_kind_rule(
     gen = importlib.util.module_from_spec(spec)
     sys.modules["gen_errors"] = gen
     spec.loader.exec_module(gen)
+    (tmp_path / "hash-errors.cddl").write_text("max-safe-integer = 9007199254740991\n", encoding="utf-8")
     (tmp_path / "x-errors.cddl").write_text(
+        ";# import hash-errors as hash\n\n"
         'x-warning = {\n  "kind": "Only",\n  "n": uint .le 9,\n  "m": 129..hash.max-safe-integer\n}\n\nx-warning-kind = "Only"\n\n'
         'x-record = { "kind": "Plain", "n": uint }\n\n'
         'x-error = {\n  "kind": "A" //\n  "kind": "B"\n}\n\nx-error-kind = "A" / "B"\n',
@@ -425,6 +427,22 @@ def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monk
     other_control = two + 'names = [0*2 name]\n\nname = (text .cbor uint) .regexp "0|[1-9][0-9]*"\n'
     untyped = gen.UntypedField("x-errors", '(text .cbor uint) .regexp "0|[1-9][0-9]*"')
     assert outcome(field + other_control) == untyped, "a text with a control the shared generator does not type"
+    # an operand is read as the shared parser reads one: a choice is no operand, and an array is no size
+    pattern_on = two + 'names = [0*2 name]\n\nname = {t} .regexp "0|[1-9][0-9]*"\n'
+    on_choice = '(text .default 0/bool) .regexp "0|[1-9][0-9]*"'
+    choice_refused = gen.UntypedField("x-errors", on_choice)
+    assert outcome(field + pattern_on.format(t="(text .default 0/bool)")) == choice_refused, "a pattern on a choice"
+    on_pattern = '(text .regexp "bad") .regexp "0|[1-9][0-9]*"'
+    pattern_refused = gen.UntypedField("x-errors", on_pattern)
+    assert outcome(field + pattern_on.format(t='(text .regexp "bad")')) == pattern_refused, "typed before the profile"
+    assert outcome(field + bounded.format(b="[0]", c="8")) == gen.SizeBound("x-errors", "[0]"), "an array bound"
+    assert outcome(field + bounded.format(b="(1/2)", c="8")) == gen.SizeBound("x-errors", "(1/2)"), "a choice bound"
+    array_end = gen.NonLiteralBound("x-errors", "[0]")
+    assert outcome(field + bounded.format(b="([0]..8)", c="8")) == array_end, "an array as a range's end"
+    in_choice = family.format(a='"kind": "A", "n": tstr .size "bogus" / bool') + two
+    assert outcome(in_choice) == non_literal, "each alternative of a choice is typed"
+    text_range = family.format(a='"kind": "A", "n": text..8') + two
+    assert outcome(text_range) == gen.NonLiteralBound("x-errors", "text"), "a range's end that names no integer"
     empty = gen.UntypedField("x-errors", "()")
     assert outcome(family.format(a='"kind": "A", "n": nothing') + two + "nothing = ()\n") == empty, "an empty group"
     commented = two + "names = [0*2 name]\n\nname = text ; .regexp appears only in this comment\n"
