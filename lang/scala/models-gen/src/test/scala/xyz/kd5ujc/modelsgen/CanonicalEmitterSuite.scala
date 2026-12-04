@@ -175,7 +175,9 @@ object CanonicalEmitterSuite extends FunSuite {
           view.map(identity).fixtureAt("a native family's view, its projection pending")
         )
       )
-      .and(expect(view.exists(_.contains("  lazy val codec: Codec[JlvmCryptoCause] = Codec(")), "a native family's view has its codec (G4)"))
+      .and(
+        expect(view.exists(_.contains("  lazy val codec: Codec[JlvmCryptoCause] = Codec(")), "a native family's view has its codec (G4)")
+      )
       .and(
         expect(
           textual.exists(s => !s.contains("sealed trait StoreError") && s.contains("enum StoreErrorKind")),
