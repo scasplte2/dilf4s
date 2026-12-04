@@ -24,7 +24,7 @@ use dilf4s_zk_cases::call::{Call, Undecodable, Unparsed, decode_statement};
 use dilf4s_zk_host::prove::{self, Backend, Mode, ProveError, WriteError};
 use dilf4s_zk_host::vector::VectorError;
 use dilf4s_zk_host::{Foreign, GuestError, execute_call, guest_key, vector};
-use sp1_sdk::{SP1Proof, SP1ProofWithPublicValues};
+use sp1_sdk::SP1ProofWithPublicValues;
 
 /// A flag that takes a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,8 +161,13 @@ enum Failed {
         /// SP1's error.
         cause: Foreign,
     },
-    /// A `--proof` file that is not a real Groth16 proof (an empty one is SP1's mock).
-    NotGroth16(String),
+    /// A `--proof` file that gives no Groth16 proof's bytes.
+    ProofBytes {
+        /// The file.
+        file: String,
+        /// Why.
+        cause: vector::ProofBytesError,
+    },
     /// `--check`: the committed file is not what it must be.
     Stale(PathBuf),
     /// The vector file could not be written.
@@ -193,7 +198,7 @@ impl fmt::Display for Failed {
             Self::Statement(e) => write!(f, "{e}"),
             Self::PublicValues => f.write_str("the proof's public values differ from the execution's"),
             Self::Load { file, cause } => write!(f, "{file}: {cause}"),
-            Self::NotGroth16(file) => write!(f, "{file}: not a real Groth16 proof"),
+            Self::ProofBytes { file, cause } => write!(f, "{file}: {cause}"),
             Self::Stale(path) => write!(f, "{} is stale", path.display()),
             Self::WriteVector { path, cause } => write!(f, "{}: {cause}", path.display()),
         }
@@ -301,12 +306,8 @@ async fn write_vector(args: &[String]) -> Result<(), Failed> {
         let (name, file) = spec.split_once('=').ok_or(Failed::Usage(Usage::Value(Flag::Proof)))?;
         let proof =
             SP1ProofWithPublicValues::load(file).map_err(|e| Failed::Load { file: file.into(), cause: e.into() })?;
-        // bytes() panics on any other kind of proof, and an empty Groth16 proof is SP1's mock
-        let real = matches!(&proof.proof, SP1Proof::Groth16(p) if !p.encoded_proof.is_empty());
-        if !real {
-            return Err(Failed::NotGroth16(file.into()));
-        }
-        proofs.push((name.to_string(), proof.bytes()));
+        let bytes = vector::groth16_bytes(&proof).map_err(|cause| Failed::ProofBytes { file: file.into(), cause })?;
+        proofs.push((name.to_string(), bytes));
     }
     let committed = vector::committed()?;
     let expected = vector::expected(&key, committed.as_ref(), &proofs)?;

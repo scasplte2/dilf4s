@@ -303,22 +303,23 @@ Scala native ecrecover now exposes structured refusal cases. Java `Ecrecover.add
 
 Java's `KesError` (`Malformed`, `InconsistentKey`), `VrfError`, `SigmaError`, `ZkError`, `Groth16Error`, `CryptoError` (`InvalidEncoding`, `InvalidKey`, `BackendFailure`), `KeyError` (every kind), `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` and `StoreError` records hold typed reasons that mirror Scala's case by case, with `what()`, `label()` and `message()` for presentation only where they have them; a `wire()` on each closed enum gives the schema's text, a decoder's refusal inside them is the Java `DecodeFailure` (`DecodeReason`, its path the reference's typed `PathSegment`s), and `StoreError.InvalidConfig` reports its own kind, `INVALID_CONFIG`. A backend failure keeps the backend's `Throwable` as its cause, a key derivation the scheme's `CryptoError` or the decoder's `Throwable`, and `LoadError` (`Failed`, `Unlinked`) the throwable the load raised. Java's signing vector tests compare each refusal whole with its row through a test-side wire view (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/WireViews.java`). The other Java records still hold rendered text. Every Java family's `kind()` is its own closed `enum Kind` (the schema's kinds in the schema's order, then `TYPE_MISMATCH` where the schema has none), and `Kind.wire()` is the kind's wire text, for presentation and the wire only (`lang/java/src/test/scala/xyz/kd5ujc/dilf4s/internal/KindSuite.scala` pins each list to the generated kinds). Each of the fifteen families a call taking a reference can return that has no `TypeMismatch` in its schema has its own `TypeMismatch(SchemaReason.ArgumentType)` record, naming a null argument as every SDK names an argument not of its host type: the parameter's `HostType` (the schema's `host-type`, by the parameter's Java type: `byte[]` is `bytes`, a `List` `array`, `Optional` `optional`, `Backends` `backends`, ...), its position in the method's parameter list (primitives counted, a receiver not), and for a null list element the element's host type and index (a null component of a record, or a null key or value of a map, names the argument's own type); its wire form is `canonical-error`'s `TypeMismatch` holding that reason. `CanonicalError.TypeMismatch`, `EncodeError.TypeMismatch` and `NumberError.TypeMismatch` hold the same `SchemaReason.ArgumentType`, and a null value to render is `RenderError.Canonical` holding that refusal. `LoadError`, `StoreError`, `CryptoCause`, `NumberBound` and `UnsupportedItem` have no `TypeMismatch`: no call that takes a reference returns them. `NeverThrowsTest` calls every public static method, and every instance method of a sample of each class that has them, once per reference parameter, with that argument null and those before it present; each call whose result is a `Result` must be exactly `Err` of its family's refusal naming that parameter's host type and position, and the families those calls return must be exactly the ones it knows.
 
-**A caller's number by sign and bit length** (lane L5b, 2026-12-03; `conformance.md` §8). Every SDK names a refused
-integer the caller chose by its sign and its magnitude's bit length (-1 has 1 bit, `-2^k` has `k + 1`), with a
-`negative` field wherever a negative value can be refused. Before, Poseidon `NonCanonical` (no sign), Poseidon Merkle
-`Depth` and `Position`, `decode-reason`'s and `schema-reason`'s `IntegerRange` and `IntegerLiteral`, `decode-reason`'s
-`UnknownEnumInteger`, and the JLVM's `NonTerminatingDecimal` used Java's `bitLength` (-1 has 0 bits, `-2^k` has `k`)
-with no sign, while `HeadSize` and `ValueRange` already followed the rule; `NonCanonical`, `Position`, the three codec
-reasons and `NonTerminatingDecimal` gain `negative`. A range end past 128 bits (`integer-bound`'s `Wide`) is a schema
-constant, not the caller's, and is held by the same rule. The data model's width limits and weights keep Java's
-`bitLength` (`canonical-encoding.md` §1). Every producer changed (Scala, Java, Rust, Python, TypeScript and Go, and
-the three JLVMs' `pmt_verify` and `cat`/`join`), each SDK's tests pin -1, 0, 1, `2^k` and `-2^k`, and the rows holding
-these errors were regenerated (`jlvm_v1.json`, `merkle_v1.json`, `refusals_v1.json`, `trie_v1.json`); no proved
-statement changes, as a statement commits kinds alone. TypeScript's `IntValue` and `RationalValue` cache the
-magnitude's bit length as they are built (`magnitudeBits`, `numeratorMagnitudeBits`), so `pmt_verify`, `cat` and `join`
-name a refused integer without measuring it again. Rust's `GasLimit::requested` names a gas limit past 2^53 - 1 by the
-caller's own `u64` before a `Gas` saturates it at 2^63 - 1 (2^63 is 64 bits, not 63); the Rust vector harness, the SP1
-harness and the DiffFuzz runner read a row's limit through it.
+**A caller's number by sign and bit length** (lane L5b, 2026-12-03; `conformance.md` §8). Where a refusal reports a bit
+length, every SDK names the integer the caller chose by its sign and its magnitude's bit length (-1 has 1 bit, `-2^k`
+has `k + 1`), with a `negative` field wherever a negative value can be refused; a value its argument's fixed width
+bounds (Merkle `IndexOutOfRange`, `InvalidSizes`) stays exact. Before, Poseidon `NonCanonical` (no sign), Poseidon
+Merkle `Depth` and `Position`, `decode-reason`'s and `schema-reason`'s `IntegerRange` and `IntegerLiteral`,
+`decode-reason`'s `UnknownEnumInteger`, and the JLVM's `NonTerminatingDecimal` used Java's `bitLength` (-1 has 0 bits,
+`-2^k` has `k`) with no sign, while `HeadSize` and `ValueRange` already followed the rule; `NonCanonical`, `Position`,
+the three codec reasons and `NonTerminatingDecimal` gain `negative`. A range end past 128 bits (`integer-bound`'s
+`Wide`) is a schema constant, not the caller's, and is held by the same rule. The data model's width limits and weights
+keep Java's `bitLength` (`canonical-encoding.md` §1). Every producer changed (Scala, Java, Rust, Python, TypeScript and
+Go, and the three JLVMs' `pmt_verify` and `cat`/`join`), each SDK's tests pin -1, 0, 1, `2^k` and `-2^k`, and the rows
+holding these errors were regenerated (`jlvm_v1.json`, `merkle_v1.json`, `refusals_v1.json`, `trie_v1.json`); no proved
+statement changes, as a statement commits kinds alone. TypeScript's `IntValue` and `RationalValue` cache the magnitude's
+bit length as they are built (`magnitudeBits`, `numeratorMagnitudeBits`), so `pmt_verify`, `cat` and `join` name a
+refused integer without measuring it again. Rust's `GasLimit::requested` names a gas limit past 2^53 - 1 by the caller's
+own `u64` before a `Gas` saturates it at 2^63 - 1 (2^63 is 64 bits, not 63); the Rust vector harness, the SP1 harness
+and the DiffFuzz runner read a row's limit through it.
 
 ### 3.3 Signatures and key derivation (`signing.md`)
 

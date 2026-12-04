@@ -18,6 +18,7 @@ use dilf4s_core::{CanonicalError, DecodeFailure, hex, json};
 use dilf4s_jlvm::{CryptoFailure, Jlvm, Native};
 use dilf4s_proofs::zk::groth16::{self, Groth16Error};
 use dilf4s_zk_cases::call::{Call, Rejected, Undecodable, Unparsed, decode_statement, public_values, statement};
+use sp1_sdk::{SP1Proof, SP1ProofMode, SP1ProofWithPublicValues};
 
 use crate::GuestKey;
 
@@ -268,6 +269,58 @@ impl core::error::Error for PublicValuesProblem {
             Self::Differs { .. } => None,
         }
     }
+}
+
+/// Why a proof SP1 loaded gives no bytes for the file to pin ([`groth16_bytes`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProofBytesError {
+    /// A proof of another mode: the file pins Groth16 proofs.
+    NotGroth16(SP1ProofMode),
+    /// SP1's mock Groth16 proof, an empty one.
+    Mock,
+    /// Its encoded proof is not hex.
+    Hex(HashError),
+}
+
+impl fmt::Display for ProofBytesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotGroth16(mode) => {
+                let name = match mode {
+                    SP1ProofMode::Core => "core",
+                    SP1ProofMode::Compressed => "compressed",
+                    SP1ProofMode::Plonk => "Plonk",
+                    SP1ProofMode::Groth16 => "Groth16",
+                };
+                write!(f, "a {name} proof, not a Groth16 one")
+            }
+            Self::Mock => f.write_str("SP1's mock Groth16 proof, not a real one"),
+            Self::Hex(e) => write!(f, "the Groth16 proof's hex: {e}"),
+        }
+    }
+}
+
+impl core::error::Error for ProofBytesError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Hex(e) => Some(e),
+            Self::NotGroth16(_) | Self::Mock => None,
+        }
+    }
+}
+
+/// A real Groth16 proof's bytes, as SP1 makes them ([`SP1ProofWithPublicValues::bytes`]). SP1 panics on a proof of
+/// another mode and on an encoded proof that is not hex, and gives no bytes for its mock, so each is refused first.
+pub fn groth16_bytes(proof: &SP1ProofWithPublicValues) -> Result<Vec<u8>, ProofBytesError> {
+    let SP1Proof::Groth16(groth16) = &proof.proof else {
+        return Err(ProofBytesError::NotGroth16(SP1ProofMode::from(&proof.proof)));
+    };
+    if groth16.encoded_proof.is_empty() {
+        return Err(ProofBytesError::Mock);
+    }
+    // the same digits SP1's decoder accepts: ASCII hex, two per byte
+    hex::decode(&groth16.encoded_proof).map_err(ProofBytesError::Hex)?;
+    Ok(proof.bytes())
 }
 
 /// Whether the file must hold a call's Groth16 proof.

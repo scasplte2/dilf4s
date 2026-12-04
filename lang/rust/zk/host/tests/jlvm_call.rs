@@ -17,10 +17,12 @@
 use dilf4s_core::codec::Model as _;
 use dilf4s_core::generated::codec_errors::{CanonicalError, DecodeReason, NonCanonicalReason, UnsupportedItem};
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram, JlvmSpread, JlvmVar};
+use dilf4s_core::hash::HashError;
 use dilf4s_core::{DecodeFailure, Preview};
 use dilf4s_jlvm::{JlvmError, MalformedReason};
 use dilf4s_zk_cases::call::{Call, Rejected, decode_statement, jlvm, public_values, statement};
-use dilf4s_zk_host::{GuestKey, execute_call, guest_key, vector};
+use dilf4s_zk_host::vector::ProofBytesError;
+use dilf4s_zk_host::{GuestKey, JLVM_CALL, execute_call, guest_key, vector};
 use sp1_core_executor::SyscallCode;
 use sp1_sdk::{SP1Proof, SP1ProofWithPublicValues};
 
@@ -204,6 +206,45 @@ async fn the_committed_vector_file_is_current() {
     );
 }
 
+/// SP1 makes a proof's bytes by panicking on a proof of another mode and on hex it cannot decode, and gives none for
+/// its mock: the CLI's `--proof` refuses each first, by its mode or with the decoder's refusal.
+#[tokio::test]
+async fn a_proof_gives_bytes_only_as_a_real_groth16_proof() {
+    use sp1_sdk::{Prover as _, ProverClient, ProvingKey as _, SP1ProofMode, SP1PublicValues};
+    let client = ProverClient::builder().light().build().await;
+    let pk = client.setup(JLVM_CALL).await.unwrap();
+    let mock = |mode| SP1ProofWithPublicValues::create_mock_proof(pk.verifying_key(), SP1PublicValues::new(), mode, "");
+    let groth16 = |encoded: &str| {
+        let mut proof = mock(SP1ProofMode::Groth16);
+        if let SP1Proof::Groth16(g) = &mut proof.proof {
+            g.encoded_proof = encoded.into();
+            g.groth16_vkey_hash = [7; 32];
+        }
+        proof
+    };
+    assert_eq!(
+        vector::groth16_bytes(&mock(SP1ProofMode::Core)),
+        Err(ProofBytesError::NotGroth16(SP1ProofMode::Core)),
+        "a core proof"
+    );
+    assert_eq!(vector::groth16_bytes(&mock(SP1ProofMode::Groth16)), Err(ProofBytesError::Mock), "SP1's mock");
+    assert_eq!(
+        vector::groth16_bytes(&groth16("0g")),
+        Err(ProofBytesError::Hex(HashError::InvalidHex { offset: 1 })),
+        "a digit that is not hex"
+    );
+    assert_eq!(
+        vector::groth16_bytes(&groth16("abc")),
+        Err(ProofBytesError::Hex(HashError::InvalidHex { offset: 3 })),
+        "an odd number of digits"
+    );
+    assert_eq!(
+        vector::groth16_bytes(&groth16("00fF")),
+        Ok(vec![7, 7, 7, 7, 0x00, 0xff]),
+        "the key hash's first four bytes, then the proof's"
+    );
+}
+
 /// A proof `prove` wrote, before it goes into the vectors: `DILF4S_ZK_PROOF` names its `proof-groth16.bin`, and
 /// `DILF4S_ZK_CASE` the call (default: the one the vectors prove).
 #[tokio::test]
@@ -212,22 +253,16 @@ async fn a_proof_fixture_verifies_with_dilf4s_and_states_its_call() {
     let path = std::env::var("DILF4S_ZK_PROOF").expect("DILF4S_ZK_PROOF");
     let name = std::env::var("DILF4S_ZK_CASE").unwrap_or_else(|_| vector::PROVED.into());
     let proof = SP1ProofWithPublicValues::load(&path).unwrap();
-    assert!(
-        matches!(&proof.proof, SP1Proof::Groth16(p) if !p.encoded_proof.is_empty()),
-        "{path}: not a real Groth16 proof"
-    );
+    let bytes = vector::groth16_bytes(&proof).unwrap_or_else(|e| panic!("{path}: {e}"));
     let key = guest_key().await.unwrap();
     let public = proof.public_values.to_vec();
     let call = vector::call(&name).unwrap();
     let native = statement(&jlvm().unwrap(), &call).unwrap();
     assert_eq!(decode_statement(&public).unwrap(), native, "the proof states its call's statement");
-    vector::verify(&key, &public, &proof.bytes()).unwrap();
+    vector::verify(&key, &public, &bytes).unwrap();
     let mut other = public.clone();
     if let Some(b) = other.last_mut() {
         *b ^= 1;
     }
-    assert!(
-        matches!(vector::verify(&key, &other, &proof.bytes()), Err(vector::VerifyError::Proof(_))),
-        "and only that"
-    );
+    assert!(matches!(vector::verify(&key, &other, &bytes), Err(vector::VerifyError::Proof(_))), "and only that");
 }

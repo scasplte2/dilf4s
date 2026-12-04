@@ -14,7 +14,7 @@
     reason = "tests fail by panicking and report by printing"
 )]
 
-use dilf4s_zk_cases::leaves::{Form, Leaf, commit};
+use dilf4s_zk_cases::leaves::{Form, Leaf, LeafError, LeafPoint, commit};
 use dilf4s_zk_cases::vectors::leaves;
 use dilf4s_zk_cases::{Body, Request};
 use dilf4s_zk_host::execute;
@@ -60,5 +60,41 @@ async fn leaf_commitments_in_both_forms() {
             bc / ac,
             bg / ag
         );
+    }
+}
+
+/// A leaf that does not decode is refused by its part and how, natively and in the guest alike: a base or point that is
+/// not a compressed SEC1 point (k256's refusal says no more), a response of another length or not below the group's
+/// order, a challenge of another length. The base is read first.
+#[tokio::test]
+async fn a_leaf_that_does_not_decode_is_refused_by_its_part() {
+    let (generator, _) = leaves().unwrap();
+    let good = generator.first().unwrap().clone();
+    let with = |change: &dyn Fn(&mut Leaf)| {
+        let mut leaf = good.clone();
+        change(&mut leaf);
+        vec![leaf]
+    };
+    let past_p = [&[2u8][..], &[0xff; 32]].concat();
+    let cases = [
+        (with(&|l| l.base = Some(vec![5; 33])), LeafError::NotAPoint(LeafPoint::Base), "a base of an unknown tag"),
+        (with(&|l| l.point = past_p.clone()), LeafError::NotAPoint(LeafPoint::Point), "a point with x past p"),
+        (
+            with(&|l| {
+                l.base = Some(vec![5; 33]);
+                l.point = past_p.clone();
+            }),
+            LeafError::NotAPoint(LeafPoint::Base),
+            "the base before the point",
+        ),
+        (with(&|l| l.response = vec![1; 31]), LeafError::ResponseLength(31), "a 31-byte response"),
+        (with(&|l| l.response = vec![0xff; 32]), LeafError::ResponseRange, "a response past the order"),
+        (with(&|l| l.challenge = vec![1; 23]), LeafError::ChallengeLength(23), "a 23-byte challenge"),
+    ];
+    for (leaves, refusal, label) in cases {
+        assert_eq!(commit(None, &leaves), Err(refusal.clone()), "{label}: natively");
+        let (response, _) = execute(&Request::Leaves { form: None, leaves }).await.unwrap();
+        let Body::Leaves(got) = response.body else { panic!("the guest answered another request") };
+        assert_eq!(got, Err(refusal), "{label}: in the guest");
     }
 }

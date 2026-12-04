@@ -583,20 +583,21 @@ An error built from caller input holds that input as **sizes** (lengths, counts,
 **preview**, never the input itself. What an error holds, and what its message, `toString`, `Display` or `Debug`
 renders, is then bounded by constants, however long the input was.
 
-**A caller's number.** An error names an integer the caller chose by its sign and the bit length of its magnitude,
-`|v|`'s, never by its digits: 0 has 0 bits, 1 and -1 have 1, `2^k` and `-2^k` have `k + 1`, and `2^k - 1` and
-`-(2^k - 1)` have `k`. Where a negative value can be refused, a `negative` field holds the sign beside the bit length;
-a field naming a number that is never negative where it is refused holds the bit length alone. This is not Java's
-`BigInteger.bitLength` (-1 has 0 bits, `-2^k` has `k`), which the data model keeps for its width limits and weights
-(`canonical-encoding.md` §1). A range's end is a schema constant, not the caller's, held exactly from -2^128 to
-2^128 - 1 and one past that by the same rule (`integer-bound`'s `Wide`). The fields that follow it are
-`decode-reason`'s and `schema-reason`'s `IntegerRange` (`negative`, `bits`) and `IntegerLiteral` (`negative`,
-`actualBits`), and `decode-reason`'s `UnknownEnumInteger` (`negative`, `actualBits`); Merkle `HeadSize` (`negative`,
-`bits`); Poseidon `NonCanonical` (`negative`, `bits`) and Poseidon Merkle `Position` (`negative`, `positionBits`),
-`Depth` (`negative`, `depthBits`) and `OccupiedPosition` (`positionBits`, a position in range); versioned-trie
-`ValueRange` (`negative`, `bits`) and `EncodedRange` (`bits`, an unsigned version); and JLVM `NonTerminatingDecimal`
-(`negative`, `numeratorBits`, and `denominatorBits`, a positive denominator) and `GasRange` (`bits`; a negative limit is
-`NegativeGas`). Each schema field refers here.
+**A caller's number.** A field that reports a bit length names an integer the caller chose by its sign and the bit
+length of its magnitude, `|v|`'s, never by its digits: 0 has 0 bits, 1 and -1 have 1, `2^k` and `-2^k` have `k + 1`, and
+`2^k - 1` and `-(2^k - 1)` have `k`. Where a negative value can be refused, a `negative` field holds the sign beside the
+bit length; a field naming a number that is never negative where it is refused holds the bit length alone. A caller's
+integer that its argument's fixed width bounds is held exactly instead, as the table below states (Merkle
+`IndexOutOfRange` and `InvalidSizes`). This is not Java's `BigInteger.bitLength` (-1 has 0 bits, `-2^k` has `k`), which
+the data model keeps for its width limits and weights (`canonical-encoding.md` §1). A range's end is a schema constant,
+not the caller's, held exactly from -2^128 to 2^128 - 1 and one past that by the same rule (`integer-bound`'s `Wide`).
+The fields that follow it are `decode-reason`'s and `schema-reason`'s `IntegerRange` (`negative`, `bits`) and
+`IntegerLiteral` (`negative`, `actualBits`), and `decode-reason`'s `UnknownEnumInteger` (`negative`, `actualBits`);
+Merkle `HeadSize` (`negative`, `bits`); Poseidon `NonCanonical` (`negative`, `bits`) and Poseidon Merkle `Position`
+(`negative`, `positionBits`), `Depth` (`negative`, `depthBits`) and `OccupiedPosition` (`positionBits`, a position in
+range); versioned-trie `ValueRange` (`negative`, `bits`) and `EncodedRange` (`bits`, an unsigned version); and JLVM
+`NonTerminatingDecimal` (`negative`, `numeratorBits`, and `denominatorBits`, a positive denominator) and `GasRange`
+(`bits`; a negative limit is `NegativeGas`). Each schema field refers here.
 
 **The preview.** The preview of a text has two normative fields:
 
