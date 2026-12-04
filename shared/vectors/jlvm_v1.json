@@ -65436,6 +65436,84 @@
           }
         }
       }
+    },
+    {
+      "name" : "two map fields whose var paths do not parse are refused for the first in the form's key order, the shorter key first",
+      "form" : {
+        "leaf" : "a26465787072a1636d6170a2617aa1637661726124626161a16376617264612e2e62646a6c766d01"
+      },
+      "outcome" : {
+        "error" : {
+          "kind" : "Malformed",
+          "reason" : {
+            "kind" : "VarPath",
+            "refusal" : {
+              "kind" : "EmptyBindingName",
+              "path" : {
+                "head" : "$",
+                "length" : 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "two map fields of no program's shape are refused for the first in the form's key order, the shorter key first",
+      "form" : {
+        "leaf" : "a26465787072a1636d6170a2617aa1646e6f706501626161a2626f70646e6f7065646172677380646a6c766d01"
+      },
+      "outcome" : {
+        "error" : {
+          "kind" : "Malformed",
+          "reason" : {
+            "depth" : 3,
+            "kind" : "Decode",
+            "path" : [
+              {
+                "key" : {
+                  "head" : "expr",
+                  "length" : 4
+                },
+                "kind" : "Key"
+              },
+              {
+                "key" : {
+                  "head" : "map",
+                  "length" : 3
+                },
+                "kind" : "Key"
+              },
+              {
+                "key" : {
+                  "head" : "z",
+                  "length" : 1
+                },
+                "kind" : "Key"
+              }
+            ],
+            "reason" : {
+              "keys" : 1,
+              "kind" : "NoMapAlternative"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "two map fields of shapes the form rejects are refused for the first in evaluation order, by code points",
+      "form" : {
+        "leaf" : "a26465787072a1636d6170a2617aa263617267a1636172728066737072656164612b626161a263617267a1637661726161667370726561646121646a6c766d01"
+      },
+      "outcome" : {
+        "error" : {
+          "kind" : "Malformed",
+          "reason" : {
+            "kind" : "SpreadUnsupported",
+            "op" : "!"
+          }
+        }
+      }
     }
   ]
 }

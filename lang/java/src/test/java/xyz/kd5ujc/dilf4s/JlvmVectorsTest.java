@@ -59,8 +59,8 @@ public class JlvmVectorsTest {
   @Test
   void decodings() {
     final List<Value.Map> rows = rows(vectors, "decodings");
-    assertEquals(12, rows.size());
-    assertEquals(10L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
+    assertEquals(15, rows.size());
+    assertEquals(13L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
     assertAll(rows.stream().map(r -> () -> {
       final Value form = built(get(r, "form"));
       final Value.Map outcome = map(get(r, "outcome"));

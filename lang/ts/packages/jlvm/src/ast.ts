@@ -5,7 +5,7 @@
  * one surface and canonical form (jlvm.md section 1).
  */
 import { cbor, models, NullValue, Preview, type CanonicalError, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, compareCodePoints, digestOf, hashPartsOf, isAlgorithm, receiverType } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, compareCodePoints, digestOf, hashPartsOf, isAlgorithm, receiverType, utf8LengthOf } from "@kd5ujc/dilf4s-core/internal";
 
 import { limit, malformed, type JlvmError, type PathRefusal } from "./error.js";
 import { amount } from "./gas.js";
@@ -209,15 +209,21 @@ function measure(root: Expr): JlvmError | undefined {
   return undefined;
 }
 
-/** A map expression's fields in UTF-16 code unit order of their keys, the order the reference holds a decoded form's map in. */
-const utf16Fields = (fields: ReadonlyMap<string, Expr>): readonly Expr[] =>
-  [...fields.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([, x]) => x);
+/**
+ * A map expression's fields in the canonical order of their encoded keys (the shorter UTF-8 first, then code-point
+ * order): the order the canonical encoding writes them in, whatever order the map was built in. Each key is measured once.
+ */
+const canonicalFields = (fields: ReadonlyMap<string, Expr>): readonly Expr[] =>
+  [...fields.entries()]
+    .map(([k, x]) => ({ k, n: utf8LengthOf(k), x }))
+    .sort((a, b) => a.n - b.n || compareCodePoints(a.k, b.k))
+    .map(({ x }) => x);
 
 /**
  * The first `var` path that does not parse, as `Parser.fromWire` finds it: before the size and depth bounds, reading
- * the tree left to right (an operation's arguments and an array's items in order, a map's fields in its keys' UTF-16
- * code unit order). The tree is bounded already, by the text it was parsed from or by the weight of the form it was
- * decoded from. An explicit stack, each node's sub-expressions pushed last first.
+ * the tree left to right (an operation's arguments and an array's items in order, a map's fields in the canonical order
+ * of their encoded keys, jlvm.md section 1). The tree is bounded already, by the text it was parsed from or by the
+ * weight of the form it was decoded from. An explicit stack, each node's sub-expressions pushed last first.
  */
 function paths(root: Expr): JlvmError | undefined {
   const todo: Expr[] = [root];
@@ -227,7 +233,7 @@ function paths(root: Expr): JlvmError | undefined {
       const r = parseVar(v.path);
       if (!r.ok) return malformed({ kind: "VarPath", refusal: r.error });
     }
-    const kids = v.t === "map" ? utf16Fields(v.fields) : children(e);
+    const kids = v.t === "map" ? canonicalFields(v.fields) : children(e);
     for (let i = kids.length - 1; i >= 0; i--) {
       const k = kids[i];
       if (k !== undefined) todo.push(k);

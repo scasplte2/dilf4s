@@ -233,7 +233,7 @@ fn every_jlvm_error_kind_has_a_row() {
     let vectors = load();
     let (cases, decodings) = error_rows(&vectors);
     assert_eq!(cases.len(), 2324, "case error rows");
-    assert_eq!(decodings.len(), 10, "decoding error rows");
+    assert_eq!(decodings.len(), 13, "decoding error rows");
     for k in JlvmErrorKind::ALL {
         assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v1.json row has error {k:?}");
     }
@@ -271,7 +271,7 @@ fn read_as(r: Result<dilf4s_jlvm::Program, JlvmError>) -> Seen {
 #[test]
 fn every_canonical_form_is_read_as_its_row_says() {
     let vectors = load();
-    assert_eq!(vectors.decodings.len(), 12, "decodings rows");
+    assert_eq!(vectors.decodings.len(), 15, "decodings rows");
     let mut unwritten = Vec::new();
     let mut written = 0usize;
     for row in &vectors.decodings {
@@ -296,7 +296,7 @@ fn every_canonical_form_is_read_as_its_row_says() {
         ],
         "the forms too heavy to write out as CBOR, each refused from its weight"
     );
-    assert_eq!(written, 10, "decodings rows also read from their CBOR");
+    assert_eq!(written, 13, "decodings rows also read from their CBOR");
 }
 
 /// Every program the vectors hold (each case that parses, and each alias row's two texts) round-trips through its

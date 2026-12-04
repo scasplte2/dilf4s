@@ -90,6 +90,7 @@ lang/scala/project/project/
 package-lock.json
 yarn.lock
 dist/
+*.tsbuildinfo
 
 # Local Environment Specific
 .env.local

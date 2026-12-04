@@ -51,6 +51,13 @@ describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
     expect(caused.length, "rows with a cause").toBe(111);
   });
 
+  it("a Crypto row holds a cause exactly when its reason is Refused (conformance.md section 3)", () => {
+    const crypto = errors.flatMap((e) => (e.error.kind === "Crypto" ? [{ name: e.name, error: e.error }] : []));
+    const mismatched = crypto.filter((e) => (e.error.reason.kind === "Refused") !== (e.error.cause !== undefined)).map((e) => e.name);
+    expect(mismatched).toEqual([]);
+    expect(crypto.filter((e) => e.error.reason.kind === "Refused").length, "Refused rows").toBe(111);
+  });
+
   /**
    * This SDK has no parser, so it checks each alias row's canonical side (jlvm.md section 1): the recorded form decodes
    * as a program applying the row's own name, never the alias, and its identity is the tagged hash of that form.

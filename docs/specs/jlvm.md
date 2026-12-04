@@ -104,13 +104,14 @@ that form's CBOR (`Parser.decode`). The refusals come in this order, which is no
    heaviest, writes 38 besides its arguments), so 64 per unit of `Program.MaxSize` is past every program's form. A
    value built with shared parts can weigh far more than it occupies, and reading it would expand it.
 3. A value that is not a `jlvm-program` of `jlvm.cddl`, anywhere in it (a root that is not a map, a version other
-   than 1, an unknown operation), is `Malformed`.
-4. A `var` path that does not parse is `Malformed`: of several, the first reading the form left to right (each node's
-   arguments in order, a map's entries in its canonical key order).
+   than 1, an unknown operation), is `Malformed`: of several, the first reading the form in its encoded order (a
+   node, then each of its arguments in order, a map's entries in its canonical key order, the shorter UTF-8 key first).
+4. A `var` path that does not parse is `Malformed`: of several, the first in the same order.
 5. The depth and size bounds (above) are `Limit`.
 6. The shapes the canonical form rejects (a spread of a non-variadic operation, or of an array expression) are
-   `Malformed`. A null default cannot occur: the canonical form drops a null entry, so `{"var": "a", "default": null}`
-   reads as `{"var": "a"}`.
+   `Malformed`: of several, the first in evaluation order (a map's fields in code-point order of their keys). A null
+   default cannot occur: the canonical form drops a null entry, so `{"var": "a", "default": null}` reads as
+   `{"var": "a"}`.
 7. The rendered surface's depth, and the canonical form itself, as for every program.
 
 `jlvm_v1.json`'s `decodings` pin the order, each a form built with shared parts.

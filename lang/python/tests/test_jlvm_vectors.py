@@ -131,7 +131,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
     assert len(cases) == 2324, f"{len(cases)} case error rows"
-    assert len(decodings) == 10, f"{len(decodings)} decoding error rows"
+    assert len(decodings) == 13, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
     families = {e.cause.kind for e in cases if isinstance(e, jlvm_errors.Crypto) and e.cause is not None}
@@ -169,7 +169,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
     Every form but the two too heavy to write out is read from its CBOR alike; those two are refused from their
     weight, before anything reads them."""
     rows = VECTORS["decodings"]
-    assert len(rows) == 12, f"{len(rows)} decodings rows"
+    assert len(rows) == 15, f"{len(rows)} decodings rows"
     unwritten: list[tuple[str, Recorded]] = []
     written = 0
     for row in rows:
@@ -188,7 +188,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
         ("an overweight form that is not a map is Limit, before its shape is read", overweight),
         ("an overweight map with a wrong version is Limit, before its version is read", overweight),
     ], "the forms too heavy to write out as CBOR, each refused from its weight"
-    assert written == 10, f"{written} decodings rows also read from their CBOR"
+    assert written == 13, f"{written} decodings rows also read from their CBOR"
 
 
 def test_every_program_round_trips_through_its_canonical_form() -> None:

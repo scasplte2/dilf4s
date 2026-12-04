@@ -236,7 +236,15 @@ object JlvmVectors {
       "two var paths that do not parse are refused for the first, reading the form left to right" ->
       BuiltValues.of(surface("""{"jlvm": 1, "expr": {"arr": [{"var": "a..b"}, {"var": "$"}]}}""")),
       "a var path that does not parse before a node of no program's shape is refused for the shape: shapes come before paths" ->
-      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"arr": [{"var": "a..b"}, {"op": "nope", "args": []}]}}"""))
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"arr": [{"var": "a..b"}, {"op": "nope", "args": []}]}}""")),
+      "two map fields whose var paths do not parse are refused for the first in the form's key order, the shorter key first" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"map": {"aa": {"var": "a..b"}, "z": {"var": "$"}}}}""")),
+      "two map fields of no program's shape are refused for the first in the form's key order, the shorter key first" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"map": {"aa": {"op": "nope", "args": []}, "z": {"nope": 1}}}}""")),
+      "two map fields of shapes the form rejects are refused for the first in evaluation order, by code points" ->
+      BuiltValues.of(
+        surface("""{"jlvm": 1, "expr": {"map": {"aa": {"spread": "!", "arg": {"var": "a"}}, "z": {"spread": "+", "arg": {"arr": []}}}}}""")
+      )
     )
   }
 
@@ -708,7 +716,18 @@ object JlvmVectorsSuite extends IOSuite {
                   )
                 )
               )
-            )
+            ),
+            // of a map's entries, the shorter key first ("z" before "aa"): the form's encoded order, for paths and shapes
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.VarPath(JlvmError.PathRefusal.EmptyBindingName(Preview.of("$"))))),
+            Left(
+              JlvmError.Malformed(
+                JlvmError.MalformedReason.Decode(
+                  DecodeFailure(List("expr", "map", "z").map(k => PathSegment.Key(Preview.of(k))), DecodeReason.NoMapAlternative(1))
+                )
+              )
+            ),
+            // and the spreads it rejects in evaluation order, by code points ("aa" before "z")
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadUnsupported(Op.Not)))
           ),
           kinds.map(_._2)
         )

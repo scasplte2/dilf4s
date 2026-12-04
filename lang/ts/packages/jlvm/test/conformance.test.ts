@@ -80,8 +80,8 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   });
 
   it("every canonical form is read as its row says, its refusals whole and in the normative order (jlvm.md section 1)", () => {
-    expect(vectors.decodings.length).toBe(12);
-    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(10);
+    expect(vectors.decodings.length).toBe(15);
+    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(13);
     for (const row of vectors.decodings) {
       const r = fromCanonical(built(row.form));
       const got = r.ok ? `value ${hex(expectOk(r.value.encode(), "encodes"))}` : `error ${JSON.stringify(errorJson(jlvmError(r.error)))}`;

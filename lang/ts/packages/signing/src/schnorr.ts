@@ -28,6 +28,7 @@ import { literalTaggedHash, TAGS } from "./internal/tags.js";
 import {
   checkedPublicKey,
   checkedVerify,
+  encodingOf,
   encodingsOf,
   seedIsKey,
   signatureOf,
@@ -98,7 +99,7 @@ const message32s: SignedMessages = Object.freeze({
  */
 const rawMessage32s: RawMessages = Object.freeze({
   ...verifiedMessage,
-  encoding: Object.freeze({ subject: Object.freeze({ kind: "Bip340Message" } as const), width: 32 }),
+  encoding: encodingOf(Object.freeze({ kind: "Bip340Message" } as const), 32),
 });
 
 /**

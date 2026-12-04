@@ -475,7 +475,7 @@ object Parser {
         case W.JlvmApply(op, _)  => Expr.Apply(op, es).asRight
         case W.JlvmSpread(op, _) => one(Expr.Spread(op, _))
         case W.JlvmArray(_)      => Expr.Arr(es).asRight
-        case W.JlvmMap(fields)   => Expr.Obj(TreeMap.from(fields.keys.zip(es))(using Kernels.CodePoints)).asRight
+        case W.JlvmMap(fields)   => Expr.Obj(TreeMap.from(CanonicalForm.keysOf(fields).zip(es))(using Kernels.CodePoints)).asRight
       }
     }
 

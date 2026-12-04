@@ -82,6 +82,19 @@ object JlvmErrorCoverageSuite extends SimpleIOSuite {
     }
   }
 
+  test("a Crypto row holds a cause exactly when its reason is Refused (conformance.md section 3)") {
+    def refusal(r: views.JlvmCryptoReason): Boolean = r match {
+      case _: views.JlvmCryptoReason.Refused => true
+      case _                                 => false
+    }
+    errors.map { es =>
+      val crypto = es.collect { case e: views.JlvmError.Crypto => e }
+      expect
+        .same(Vector.empty, crypto.filter(e => refusal(e.reason) != e.cause.isDefined))
+        .and(expect.same(111, crypto.count(e => refusal(e.reason))))
+    }
+  }
+
   enum SiteKind { case Operation, Variable }
 
   def category(s: Site): SiteKind = s match {

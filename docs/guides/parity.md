@@ -135,7 +135,7 @@ reading the proved-call guest's canonical CBOR input).
 | `cases` (3483): outcome (value CBOR, or the whole `jlvm-error`: kind, `op`, typed reason and a `Crypto` refusal's whole cause), gas and warnings (kind and path preview, in order) | gated, whole, `lang/scala/jlvm/t/JlvmVectors.scala:373`; the rows are the pure BN254 engine's (`Jlvm.reference`), and the production evaluator, with gnark's engine, gives every row but `metakit zk_opcode vector 289`, which it refuses as gnark's own zk `Backend` (`:383`). Exact warning contents at `:317`. All three drivers agree on every case (`:594`). Kind coverage: `lang/scala/jlvm/t/JlvmErrorCoverageSuite.scala:96`; every reason, role, construct, path refusal, call name and argument count a vector input can reach has a row, and the 14 none can reach are named (`:217`). The Java binding compares every row whole, row 289 with gnark's refusal (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:146`) | gated, whole, `rs/jlvm/tests/vectors.rs:163`, comparing the error's `view()`, gas and the ordered warnings with their previews. Kind coverage: `:232`. The Python binding compares every row whole (`lang/python/tests/test_jlvm_vectors.py:118`). Guest: rows chosen by operation from the closed list (`rs/zk/cases/src/vectors.rs:690`): for each operation and each outcome a row shows of it, the first two rows (real inputs first, then host-built values, then sweeps), and for an operation reaching an SP1 patch up to eight real-input rows per outcome (`rs/zk/host/tests/guest_matches_native.rs:524`), a row picked by both counted once; every 50th row; every row with warnings; and the first row of each committed error (`rs/zk/cases/src/vectors.rs:541`). Each run compares the value, or what a statement commits of the error (kind, `op`, the cause's family and kind: `committed`, `rs/zk/cases/src/vectors.rs:515`), gas and warnings (`rs/zk/host/tests/guest_matches_native.rs:532`); every operation must return a value there, and a negative verdict and a refusal where it gives one (`:562`; GAP-17 closed, see section 8) | gated, whole, `ts/jlvm/test/conformance.test.ts:43`, comparing the same. Kind coverage: `ts/core/test/jlvm-errors.test.ts:36`, `ts/jlvm/test/conformance.test.ts:106` |
 | `aliases` (4) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:412` | gated, `rs/jlvm/tests/vectors.rs:109`; also every program that parses (3,409 case rows and both spellings of each alias, 3,417 programs) round-trips with its id, and the 74 that do not are exactly `jlvm_parse_refusals_v1.tsv`'s (`:306`, `rs/jlvm/tests/common/programs.rs:4`). Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:92`; `ts/core/test/jlvm-errors.test.ts:58` |
 | `jlvm_parse_refusals_v1.tsv` (74): the cases whose program the parser refuses, and the kind; each refusal is its case row's whole error | gated, regenerated and compared at `lang/scala/jlvm/t/JlvmVectors.scala:405` | gated, `rs/jlvm/tests/common/programs.rs:4`; each refusal whole, `rs/jlvm/tests/vectors.rs:249` | gated, `ts/jlvm/test/render.test.ts:14`; each refusal whole, `ts/jlvm/test/conformance.test.ts:70` |
-| `decodings` (12, 10 refused): refusal order of a canonical form (competing faults included), each refusal whole | gated, `lang/scala/jlvm/t/JlvmVectors.scala:675`; the Java binding, `lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:60` | gated, `rs/jlvm/tests/vectors.rs:272`; the Python binding, `lang/python/tests/test_jlvm_vectors.py:167`. Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:82` |
+| `decodings` (15, 13 refused): refusal order of a canonical form (competing faults included), each refusal whole | gated, `lang/scala/jlvm/t/JlvmVectors.scala:675`; the Java binding, `lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:60` | gated, `rs/jlvm/tests/vectors.rs:272`; the Python binding, `lang/python/tests/test_jlvm_vectors.py:167`. Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:82` |
 
 Every one of the 94 operations has at least 28 case rows (counted 2026-11-30). The SP1 guest's coverage test
 (`rs/zk/host/tests/guest_matches_native.rs:464`) fails when any operation of the closed list has no row returning a
@@ -560,14 +560,21 @@ The rows exposed these divergences, each reconciled to the reference or to the s
   canonical depth onto `CanonicalDepth`, a crypto input it could not read onto `Unavailable`, a trie key mode onto
   `TrieMode`); states no input reaches map onto `MissingSubexpression` and `UnknownOperation`, and its null-literal and
   program-tag checks are gone. Of several var paths that do not parse, it refuses the first reading the form left to
-  right, as `jlvm.md` §1 says. A gas limit may be a bigint, and `GasRange` names the exact integer given: 2^54 - 1 is
-  54 bits (as a number it rounds to 2^54, 55 bits). Its `bits` can reach 1024 (a JavaScript number), the reference's
-  63.
+  right, a map's entries in canonical key order (it read them in UTF-16 order), as `jlvm.md` §1 says. A gas limit may be a bigint, and `GasRange` names the exact integer given: 2^54 - 1 is
+  54 bits (as a number it rounds to 2^54, 55 bits).
+- `GasRange`'s `bits` is as wide as the host's own integer for a gas limit, so it is not bounded by one implementation:
+  the reference's `long` reaches 63 bits and Rust's `u64` 64; a JavaScript number reaches 1024 (every finite number is
+  under 2^1024); the exact integer paths, a TypeScript bigint and a Python `int`, name any width (2^1024 is 1025 bits).
+  The schema bounds it only as a `uint`.
 - All three: `bls_aggregate_verify` decoded each key in turn and then the signature; now every key's width and the
   signature's, in argument order, come before any point (`conformance.md` §5, `jlvm.md` §6), with three two-fault
   rows (**GAP-27**'s JLVM half).
 - The reference: `trie_range_verify`'s upper bound, which may be null, expects `[bytes, null]` (Rust's), not `[bytes]`;
-  and its rows are the pure BN254 engine's, as `zk_v1.json`'s are (gnark's `Backend` is the reference's only).
+  its rows are the pure BN254 engine's, as `zk_v1.json`'s are (gnark's `Backend` is the reference's only); and it read
+  a canonical form's map entries in UTF-16 order, so of two faults in one map's entries it could refuse the other one.
+  A form's shapes and var paths are read in its encoded order, a map's entries in canonical key order (the shorter
+  UTF-8 key first), and the shapes it rejects in evaluation order, by code points, in every JLVM (`jlvm.md` §1, which
+  now states both orders; three `decodings` rows).
 
 Some reasons only one implementation can raise, each in the list of reasons no row pins (`jlvm.md` §3): `Render`,
 `HexTextSurface`, `ProgramEncoding` and `ResultText` are the reference's alone (Rust has no renderer, and its text
