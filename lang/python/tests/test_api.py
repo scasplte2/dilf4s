@@ -390,7 +390,9 @@ def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monk
     sized = two + 'names = [0*2 name]\n\nname = ((text .size (1..8)) .regexp "0|[1-9][0-9]*")\n'
     assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + sized), "sized, grouped"
     operand = two + 'names = [0*2 name]\n\nname = text .regexp ("0|[1-9][0-9]*")\n'
-    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + operand), "grouped operand"
+    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + operand), (
+        "grouped operand"
+    )
     empty = gen.UntypedField("x-errors", "()")
     assert outcome(family.format(a='"kind": "A", "n": nothing') + two + "nothing = ()\n") == empty, "an empty group"
     commented = two + "names = [0*2 name]\n\nname = text ; .regexp appears only in this comment\n"
