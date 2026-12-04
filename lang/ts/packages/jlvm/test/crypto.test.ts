@@ -7,16 +7,16 @@
  * one it was decoded with). The outcome (the value, or the whole error) must be the vector's; the gas differs, since
  * rebuilding costs.
  */
-import { cbor, type models } from "@kd5ujc/dilf4s-core";
+import { models } from "@kd5ujc/dilf4s-core";
 import { poseidon } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, toWire, type Outcome } from "../src/index.js";
-import { built, expectErr, expectOk, loadJlvmVectors, rendered, renderedOutcome, UNREPRESENTABLE } from "./vectors.js";
+import { built, expectErr, expectOk, loadVectors, rendered, renderedOutcome } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
-const { vectors, excluded } = loadJlvmVectors();
+const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
 
 /** The operations whose arguments are, or hold, maps and arrays. */
 const CONTAINERS = ["merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify", "bls_aggregate_verify", "bn254_pairing", "pmt_verify", "poseidon", "ecvrf_verify", "sigma_verify"] as const;
@@ -48,10 +48,7 @@ const outcome = renderedOutcome;
 
 const expected = (c: Case): string => rendered(c.outcome);
 
-/** An outcome as this SDK holds it: a value's CBOR, or the error's wire form, for a case whose row it cannot hold. */
-const held = (o: Outcome): unknown => (o.result.ok ? expectOk(cbor.encode(o.result.value), "encodes") : toWire(o.result.error));
-
-function run(c: Omit<Case, "outcome">, program: string): Outcome {
+function run(c: Case, program: string): Outcome {
   const p = expectOk(parse(program), `${c.name}: program`);
   const d = expectOk(parseValue(c.data), `${c.name}: data`);
   const env: [string, models.jlvmVectors.BuiltValue | string][] = [...(c.env ?? []), ...(c.built ?? [])];
@@ -61,7 +58,7 @@ function run(c: Omit<Case, "outcome">, program: string): Outcome {
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3467);
+    expect(vectors.cases).toHaveLength(3468);
     const skipped = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];
@@ -89,16 +86,7 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
     }
     expect(failures).toEqual([]);
     expect(skipped).toEqual({ refusal: 250, scope: 2765, longNumber: 49 });
-    expect(checked, "cases rerun on machine-built arguments").toBe(403);
-  });
-
-  it("give UNREPRESENTABLE's case the outcome it gives as decoded, whole", () => {
-    const c = excluded.case;
-    expect(c.name).toBe(UNREPRESENTABLE.name);
-    expect(CONTAINERS.some((op) => c.program.includes(`"${op}"`)) && c.gasLimit === undefined && !/\d{16,}/.test(c.program), "in scope").toBe(true);
-    const original = run(c, c.program);
-    expect(original.result.ok, "refused").toBe(false);
-    expect(held(run(c, JSON.stringify(rewrite(JSON.parse(c.program) as Json))))).toStrictEqual(held(original));
+    expect(checked, "cases rerun on machine-built arguments").toBe(404);
   });
 });
 

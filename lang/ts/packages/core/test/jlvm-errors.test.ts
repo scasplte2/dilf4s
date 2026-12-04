@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { codec, DomainTag, fromHex, models, taggedHash } from "../src/index.js";
-import { expectOk, hexOf, loadJlvmVectors } from "./vectors.js";
+import { expectOk, hexOf, loadVectors } from "./vectors.js";
 
 type JlvmErrorKind = models.jlvmErrors.JlvmErrorKind;
 
@@ -27,16 +27,15 @@ const hasSite: Sited = {
 /**
  * The coverage gate (conformance.md section 6) for the JLVM's errors. This SDK has no JLVM evaluator, so it checks the
  * schema's side: every kind has a row of jlvm_v1.json, each row's error whole, and its `op` is present exactly for the
- * kinds that carry one, with rows for the `var` site. The one row this SDK cannot hold (`UNREPRESENTABLE`, a Crypto
- * error with a cause) is accounted for by name in the loader.
+ * kinds that carry one, with rows for the `var` site.
  */
 describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
-  const { vectors } = loadJlvmVectors();
+  const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
   const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [{ name: c.name, error: c.outcome.error }] : []));
 
   it("every kind the schema names has a row", () => {
-    expect(vectors.cases).toHaveLength(3467);
-    expect(errors).toHaveLength(2311);
+    expect(vectors.cases).toHaveLength(3468);
+    expect(errors).toHaveLength(2312);
     const pinned = new Set<string>(errors.map((e) => e.error.kind));
     expect(Object.keys(hasSite).filter((k) => !pinned.has(k))).toEqual([]);
   });
@@ -49,7 +48,7 @@ describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
   it("a row's cause is present only for Crypto, and some Crypto rows record one", () => {
     const caused = errors.filter((e) => "cause" in e.error && e.error.cause !== undefined);
     expect(caused.filter((e) => e.error.kind !== "Crypto").map((e) => e.name)).toEqual([]);
-    expect(caused.length, "rows with a cause").toBe(105);
+    expect(caused.length, "rows with a cause").toBe(106);
   });
 
   /**

@@ -2,16 +2,16 @@
  * Evaluation work is linear in the gas charged, counted, never timed: the machine's steps against the gas of every
  * conformance case and of loops that grow, and an update's work on core's persistent map against the map's size.
  */
-import { ArrayValue, MapValue, type models, Value, type Value as V } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, MapValue, models, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { treeStats, unsharedNodes } from "@kd5ujc/dilf4s-core/internal";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, DEFAULT_GAS_LIMIT, evaluate, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
-import { built, errorJson, expectOk, loadJlvmVectors, rendered } from "./vectors.js";
+import { built, errorJson, expectOk, loadVectors, rendered } from "./vectors.js";
 
-const { vectors, excluded } = loadJlvmVectors();
+const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
 
 const int = (n: number): V => expectOk(Value.int(BigInt(n)), "an integer");
 
@@ -34,17 +34,15 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
     let checked = 0;
     let refused = 0;
     // a case refused before evaluation is not measured, and must expect that refusal, whole
-    const refusal = (c: models.jlvmVectors.JlvmCase | Omit<models.jlvmVectors.JlvmCase, "outcome">, e: JlvmError | { readonly kind: "TypeMismatch" }): void => {
+    const refusal = (c: models.jlvmVectors.JlvmCase, e: JlvmError | { readonly kind: "TypeMismatch" }): void => {
       const error = e.kind === "TypeMismatch" ? expect.unreachable(`${c.name}: a vector's text is text`) : e;
-      const want = "outcome" in c ? rendered(c.outcome) : expect.unreachable(`${c.name}: evaluated`);
-      expect(`error ${JSON.stringify(errorJson(error))}`, `${c.name}: the excluded case must expect this refusal`).toBe(want);
+      expect(`error ${JSON.stringify(errorJson(error))}`, `${c.name}: the refused case must expect this refusal`).toBe(rendered(c.outcome));
       expect(c.gasUsed, `${c.name}: refused before evaluation`).toBe(0n);
       expect(c.warnings, `${c.name}: refused before warnings`).toEqual([]);
       refused++;
     };
     let worst = 0;
-    // every case, UNREPRESENTABLE's too: only its outcome is out of this SDK's reach, and it is evaluated
-    for (const c of [...vectors.cases, excluded.case]) {
+    for (const c of vectors.cases) {
       const p = parse(c.program);
       const d = parseValue(c.data);
       if (!p.ok) { refusal(c, p.error); continue; }
@@ -73,7 +71,7 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
     }
     expect(checked, "evaluated cases").toBe(3246);
     expect(refused, "cases refused before evaluation").toBe(222);
-    expect(checked + refused).toBe(vectors.cases.length + 1);
+    expect(checked + refused).toBe(vectors.cases.length);
     expect(worst).toBeLessThan(1);
   });
 

@@ -6,14 +6,13 @@ import { ArrayValue, json, models, Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { fromCanonical, parse, render } from "../src/index.js";
-import { expectErr, expectOk, hex, loadJlvmVectors, readRepoFile } from "./vectors.js";
+import { expectErr, expectOk, hex, loadVectors, readRepoFile } from "./vectors.js";
 
-const { vectors, excluded } = loadJlvmVectors();
+const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
 
 describe("rendering", { timeout: 120_000 }, () => {
   it("reads back as the same program, for every program of the vectors that parses", () => {
-    // every case's program, the one whose outcome this SDK cannot hold (UNREPRESENTABLE) included
-    const cases = [...vectors.cases, excluded.case];
+    const cases = vectors.cases;
     expect(cases).toHaveLength(3468);
     expect(vectors.aliases).toHaveLength(4);
     const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v1.tsv").trimEnd().split("\n").map(line => line.split("\t"));

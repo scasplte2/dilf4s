@@ -3,27 +3,19 @@
  * program, the data and the host bindings (the first failure is the outcome, with no gas), add the bindings built with
  * shared parts, then evaluate with the case's gas limit (the file's when absent) and the latest schedule. Every case
  * must give the same value (canonical CBOR) or the same whole error (its wire form, `jlvm-errors.cddl`, every field
- * of which is normative), the same gas and the same warnings in order. Every case runs, and every one is compared but
- * the one this SDK's generated codec cannot hold (`UNREPRESENTABLE`), which is accounted for by name.
+ * of which is normative), the same gas and the same warnings in order. Every case runs, and every one is compared.
  *
  * `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
  */
-import { json, type models, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { models, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
-import { built, errorJson, expectOk, hex, loadJlvmVectors, readRepoFile, rendered, renderedOutcome, UNREPRESENTABLE } from "./vectors.js";
+import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, type JlvmError, type Outcome } from "../src/index.js";
+import { built, errorJson, expectOk, hex, loadVectors, readRepoFile, rendered, renderedOutcome } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
-const { vectors, excluded } = loadJlvmVectors();
-
-/** {@link UNREPRESENTABLE}'s outcome as the file records it. */
-const EXCLUDED_OUTCOME =
-  '{"error":{"cause":{"error":{"depth":9223372036854775807,"kind":"Depth"},"kind":"PoseidonMerkle"},"kind":"Crypto","op":"pmt_verify","reason":{"kind":"Refused","role":{"kind":"Depth"}}}}';
-
-/** The refusal of encoding this SDK's error for {@link UNREPRESENTABLE}'s case: its depth is no safe integer. */
-const EXCLUDED_REFUSAL = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "wholeNumber" } } };
+const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
 
 /** A text input's refusal: a JLVM error, never a TypeMismatch (a vector's text is text). */
 const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : e);
@@ -31,7 +23,7 @@ const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind === "TypeM
 const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) }, warnings: [] });
 
 /** `JlvmVectors.run`: the first parse failure (program, then data, then bindings) is the outcome, with no gas. */
-export function run(c: Omit<Case, "outcome">, defaultLimit: bigint): Outcome {
+export function run(c: Case, defaultLimit: bigint): Outcome {
   const program = parse(c.program);
   if (!program.ok) return failed(program.error);
   const data = parseValue(c.data);
@@ -49,9 +41,8 @@ export function run(c: Omit<Case, "outcome">, defaultLimit: bigint): Outcome {
 
 describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
-    // with UNREPRESENTABLE's, 3468 cases and 2312 errors
-    expect(vectors.cases).toHaveLength(3467);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2311);
+    expect(vectors.cases).toHaveLength(3468);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2312);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];
@@ -74,28 +65,6 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
     const selected = vectors.cases.filter(c => filter === undefined || c.name.includes(filter)).length;
     expect(selected, "JLVM_CASE matched no cases").not.toBe(0);
     expect(passed).toBe(selected);
-  });
-
-  it("the one case this SDK cannot hold is refused by its name and exact reason, and gives the reference's error but that depth", () => {
-    // the row's outcome, which is what the codec refuses, as the file has it
-    const outcome = excluded.row.get("outcome") ?? expect.unreachable("the row has an outcome");
-    expect(expectOk(json.renderWithin(outcome, json.MAX_RENDER_BYTES), "renders")).toBe(EXCLUDED_OUTCOME);
-    // the rest of the row, read without that outcome
-    const c = excluded.case;
-    expect(c.name).toBe(UNREPRESENTABLE.name);
-    const o = run(c, vectors.gasLimit);
-    expect(BigInt(o.gasUsed), "its gas").toBe(c.gasUsed);
-    expect(o.warnings, "its warnings").toEqual(c.warnings);
-    const e = o.result.ok ? expect.unreachable("pmt_verify refuses a 2^100 depth") : o.result.error;
-    // the reference's error, Refused with role Depth and the PoseidonMerkle Depth cause, whose depth this SDK holds as
-    // the number nearest 2^63 - 1, 2^63, which is no safe integer and which the codec refuses to encode
-    expect(toWire(e)).toStrictEqual({
-      kind: "Crypto",
-      op: "pmt_verify",
-      reason: { kind: "Refused", role: { kind: "Depth" } },
-      cause: { kind: "PoseidonMerkle", error: { kind: "Depth", depth: 2 ** 63 } },
-    });
-    expect(errorJson(e)).toStrictEqual(EXCLUDED_REFUSAL);
   });
 
   it("every program the parser refuses is refused with its case row's whole error", () => {

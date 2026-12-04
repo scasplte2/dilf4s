@@ -3,11 +3,12 @@
  * unknown arguments, each JLVM error's typed reason beside its message, the size and gas caps (by counts, never by
  * time), and the same result for the same call.
  */
-import type { Result, TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { compile, DEFAULT_GAS_LIMIT, evaluate as evaluateProgram, MAX_GAS_LIMIT, messageOf, parse, parseValue, type JlvmError } from "@kd5ujc/dilf4s-jlvm";
+import { models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { compile, DEFAULT_GAS_LIMIT, evaluate as evaluateProgram, MAX_GAS_LIMIT, messageOf, parse, parseValue, toWire, type JlvmError } from "@kd5ujc/dilf4s-jlvm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createServer, DEFAULT_GAS_CAP, EXPONENT_CEILING, GAS_CAP_CEILING, MAX_BINDINGS, MAX_BINDINGS_BYTES, MAX_TEXT_BYTES, measure, TOOL_NAMES, TOOLS } from "../src/index.js";
+import { reasonOf } from "../src/tools.js";
 import { connected, expectOk, refusalKind, type Called } from "./support.js";
 
 let session: Awaited<ReturnType<typeof connected>>;
@@ -229,5 +230,14 @@ describe("the size caps", { timeout: 120_000 }, () => {
     const half = textOf(MAX_BINDINGS_BYTES / 2);
     expect(refusalKind(await evaluate({ program: "1", bindings: { a: half, b: half } })), "two halves and their names").toBe("InputTooLarge");
     expect((await evaluate({ program: "1", bindings: { a: half } })).structured["ok"]).toBe(true);
+  });
+});
+
+describe("a typed reason the wire cannot hold", () => {
+  it("is left out and said to be NotEncodable: a count past the safe integers, which the generated codec refuses", () => {
+    // no input reaches this: every reason the JLVM gives encodes, as jlvm_v1.json's rows show (conformance.test.ts)
+    const e: JlvmError = { kind: "Arity", op: "abs", expected: { kind: "Exactly", count: 1 }, actual: 2 ** 53 };
+    expect(models.jlvmErrors.JlvmError.encode(toWire(e)), "the codec's refusal").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "wholeNumber" } } });
+    expect(reasonOf(e)).toStrictEqual({ omitted: { reason: "NotEncodable" } });
   });
 });

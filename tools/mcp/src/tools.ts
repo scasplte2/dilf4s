@@ -49,7 +49,7 @@ export interface Where {
 export type ReasonOmission = "NotEncodable" | "TooLarge";
 
 /** A JLVM error's typed reason ({@link reasonOf}), or why it is left out. */
-type Reasoned = { readonly reason: unknown } | { readonly omitted: { readonly reason: ReasonOmission } };
+export type Reasoned = { readonly reason: unknown } | { readonly omitted: { readonly reason: ReasonOmission } };
 
 /**
  * A refusal: its kind, where it arose, and its message, which is presentation only. A JLVM refusal (`Malformed`,
@@ -177,9 +177,9 @@ function gasLimitOf(args: Args, cap: number): Result<number, Refused> {
 /**
  * `e`'s wire form (`shared/schemas/jlvm-errors.cddl` `jlvm-error`) as its canonical JSON: the typed reason a client
  * reads, beside the message it shows. One that does not encode, or renders past the output bound, is left out and
- * said to be, as a value's renderings are.
+ * said to be, as a value's renderings are. Exported for the server's tests, not by the package.
  */
-function reasonOf(e: JlvmError): Reasoned {
+export function reasonOf(e: JlvmError): Reasoned {
   const encoded = models.jlvmErrors.JlvmError.encode(toWire(e));
   if (!encoded.ok) return { omitted: { reason: "NotEncodable" } };
   const rendered = json.renderWithin(encoded.value, MAX_OUTPUT_BYTES);
