@@ -1042,7 +1042,7 @@ public sealed interface JlvmError
   }
 
   /** Which bound of the evaluator was exceeded (the schema's {@code jlvm-limit-reason}). */
-  sealed interface LimitReason permits LimitReason.NumberBits, LimitReason.ValueWeight, LimitReason.Canonical, LimitReason.ValueEncoding, LimitReason.NegativeGas, LimitReason.GasRange, LimitReason.SurfaceDepth, LimitReason.ProgramSize, LimitReason.ProgramDepth, LimitReason.CanonicalDepth, LimitReason.CanonicalWeight, LimitReason.ProgramEncoding {
+  sealed interface LimitReason permits LimitReason.NumberBits, LimitReason.ValueWeight, LimitReason.Canonical, LimitReason.ValueEncoding, LimitReason.DedupElements, LimitReason.NegativeGas, LimitReason.GasRange, LimitReason.SurfaceDepth, LimitReason.ProgramSize, LimitReason.ProgramDepth, LimitReason.CanonicalDepth, LimitReason.CanonicalWeight, LimitReason.ProgramEncoding {
     /**
      * A number wider than an operation takes or gives.
      *
@@ -1074,6 +1074,14 @@ public sealed interface JlvmError
      * @param max the bound, in bytes
      */
     record ValueEncoding(Op op, long max) implements LimitReason {}
+
+    /**
+     * An array past the elements {@code unique} reads, or {@code intersect} reads in each of its arrays.
+     *
+     * @param op the operation
+     * @param max the bound, in elements
+     */
+    record DedupElements(Op op, long max) implements LimitReason {}
 
     /** A negative gas limit. */
     record NegativeGas() implements LimitReason {}

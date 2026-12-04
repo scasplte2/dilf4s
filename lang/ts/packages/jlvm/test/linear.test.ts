@@ -69,7 +69,7 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
       worst = Math.max(worst, r.steps / Math.max(r.used, 1));
       checked++;
     }
-    expect(checked, "evaluated cases").toBe(3253);
+    expect(checked, "evaluated cases").toBe(3259);
     expect(refused, "cases refused before evaluation").toBe(224);
     expect(checked + refused).toBe(vectors.cases.length);
     expect(worst).toBeLessThan(1);

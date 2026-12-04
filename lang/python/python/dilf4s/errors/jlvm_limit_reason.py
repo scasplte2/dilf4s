@@ -15,6 +15,7 @@ JlvmLimitReasonKind: TypeAlias = Literal[
     "ValueWeight",
     "Canonical",
     "ValueEncoding",
+    "DedupElements",
     "NegativeGas",
     "GasRange",
     "SurfaceDepth",
@@ -84,6 +85,21 @@ class ValueEncoding:
     op: jlvm_malformed_reason.JlvmOp
     max: int
     kind: Literal["ValueEncoding"] = field(default="ValueEncoding", init=False)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class DedupElements:
+    """An array past the elements `unique` reads, or `intersect` reads in each of its arrays (jlvm-max-dedup-elements).
+
+    Attributes:
+        op: The operation.
+        max: The bound, in elements.
+    """
+
+    op: jlvm_malformed_reason.JlvmOp
+    max: int
+    kind: Literal["DedupElements"] = field(default="DedupElements", init=False)
 
 
 @final
@@ -194,6 +210,7 @@ JlvmLimitReason: TypeAlias = (
     | ValueWeight
     | Canonical
     | ValueEncoding
+    | DedupElements
     | NegativeGas
     | GasRange
     | SurfaceDepth

@@ -500,6 +500,14 @@ export type JlvmLimitReason =
       /** The bound, in bytes. */
       readonly max: number;
     }
+  /** An array past the elements `unique` reads, or `intersect` reads in each of its arrays (jlvm-max-dedup-elements). */
+  | {
+      readonly kind: "DedupElements";
+      /** The operation. */
+      readonly op: jlvm.JlvmOp;
+      /** The bound, in elements. */
+      readonly max: number;
+    }
   /** A negative gas limit (a binding's caller can write one). */
   | { readonly kind: "NegativeGas" }
   /** A gas limit past the largest, by its bit length. */
@@ -554,6 +562,7 @@ export const JlvmLimitReason: c.Codec<JlvmLimitReason> = c.family<JlvmLimitReaso
   ValueWeight: c.record<Extract<JlvmLimitReason, { readonly kind: "ValueWeight" }>>({ kind: c.required("kind", c.literalText("ValueWeight")), construct: c.required("construct", c.defer(() => JlvmConstruct)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
   Canonical: c.record<Extract<JlvmLimitReason, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), construct: c.required("construct", c.defer(() => JlvmConstruct)), cause: c.required("cause", c.defer(() => codecErrors.CanonicalError)) }),
   ValueEncoding: c.record<Extract<JlvmLimitReason, { readonly kind: "ValueEncoding" }>>({ kind: c.required("kind", c.literalText("ValueEncoding")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
+  DedupElements: c.record<Extract<JlvmLimitReason, { readonly kind: "DedupElements" }>>({ kind: c.required("kind", c.literalText("DedupElements")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
   NegativeGas: c.record<Extract<JlvmLimitReason, { readonly kind: "NegativeGas" }>>({ kind: c.required("kind", c.literalText("NegativeGas")) }),
   GasRange: c.record<Extract<JlvmLimitReason, { readonly kind: "GasRange" }>>({ kind: c.required("kind", c.literalText("GasRange")), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
   SurfaceDepth: c.record<Extract<JlvmLimitReason, { readonly kind: "SurfaceDepth" }>>({ kind: c.required("kind", c.literalText("SurfaceDepth")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
@@ -565,9 +574,9 @@ export const JlvmLimitReason: c.Codec<JlvmLimitReason> = c.family<JlvmLimitReaso
 });
 
 /** `jlvm-limit-reason-kind` (`shared/schemas/jlvm-errors.cddl`). */
-export type JlvmLimitReasonKind = "NumberBits" | "ValueWeight" | "Canonical" | "ValueEncoding" | "NegativeGas" | "GasRange" | "SurfaceDepth" | "ProgramSize" | "ProgramDepth" | "CanonicalDepth" | "CanonicalWeight" | "ProgramEncoding";
+export type JlvmLimitReasonKind = "NumberBits" | "ValueWeight" | "Canonical" | "ValueEncoding" | "DedupElements" | "NegativeGas" | "GasRange" | "SurfaceDepth" | "ProgramSize" | "ProgramDepth" | "CanonicalDepth" | "CanonicalWeight" | "ProgramEncoding";
 
-export const JlvmLimitReasonKind: c.Codec<JlvmLimitReasonKind> = c.union<JlvmLimitReasonKind>("JlvmLimitReasonKind", [], ["NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"]);
+export const JlvmLimitReasonKind: c.Codec<JlvmLimitReasonKind> = c.union<JlvmLimitReasonKind>("JlvmLimitReasonKind", [], ["NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "DedupElements", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"]);
 
 /**
  * `jlvm-malformed-reason` (`shared/schemas/jlvm-errors.cddl`): an error family, by `kind` (`JlvmMalformedReasonKind`).

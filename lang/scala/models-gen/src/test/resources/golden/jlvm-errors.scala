@@ -1290,6 +1290,16 @@ object JlvmLimitReason {
     def kind: JlvmLimitReasonKind = JlvmLimitReasonKind.ValueEncoding
   }
 
+  /**
+   * An array past the elements `unique` reads, or `intersect` reads in each of its arrays (jlvm-max-dedup-elements).
+   *
+   * @param op The operation.
+   * @param max The bound, in elements.
+   */
+  final case class DedupElements(op: xyz.kd5ujc.models.jlvm.JlvmOp, max: Long) extends JlvmLimitReason {
+    def kind: JlvmLimitReasonKind = JlvmLimitReasonKind.DedupElements
+  }
+
   /** A negative gas limit (a binding's caller can write one). */
   case object NegativeGas extends JlvmLimitReason {
     def kind: JlvmLimitReasonKind = JlvmLimitReasonKind.NegativeGas
@@ -1386,6 +1396,12 @@ object JlvmLimitReason {
           Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
           Codec.field("max", Codec.longIn(0L, 9223372036854775807L), a.max)
         ))
+      case a: JlvmLimitReason.DedupElements =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "DedupElements"),
+          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
+          Codec.field("max", Codec.longIn(0L, 9223372036854775807L), a.max)
+        ))
       case JlvmLimitReason.NegativeGas =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "NegativeGas")
@@ -1453,6 +1469,12 @@ object JlvmLimitReason {
             max <- fields$.required("max")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield JlvmLimitReason.ValueEncoding(op, max)
         },
+      "DedupElements" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmLimitReason](Set("kind", "op", "max")) { fields$ =>
+          for {
+            op <- fields$.required("op")(using Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec).decoder)
+            max <- fields$.required("max")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield JlvmLimitReason.DedupElements(op, max)
+        },
       "NegativeGas" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmLimitReason](Set("kind")) { _ => scala.util.Right(JlvmLimitReason.NegativeGas) },
       "GasRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmLimitReason](Set("kind", "bits", "max")) { fields$ =>
           for {
@@ -1502,6 +1524,7 @@ enum JlvmLimitReasonKind(val wire: String) {
   case ValueWeight extends JlvmLimitReasonKind("ValueWeight")
   case Canonical extends JlvmLimitReasonKind("Canonical")
   case ValueEncoding extends JlvmLimitReasonKind("ValueEncoding")
+  case DedupElements extends JlvmLimitReasonKind("DedupElements")
   case NegativeGas extends JlvmLimitReasonKind("NegativeGas")
   case GasRange extends JlvmLimitReasonKind("GasRange")
   case SurfaceDepth extends JlvmLimitReasonKind("SurfaceDepth")
@@ -1524,7 +1547,7 @@ object JlvmLimitReasonKind {
 
   lazy val codec: Codec[JlvmLimitReasonKind] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[JlvmLimitReasonKind](v, List(), List(("NumberBits", JlvmLimitReasonKind.NumberBits), ("ValueWeight", JlvmLimitReasonKind.ValueWeight), ("Canonical", JlvmLimitReasonKind.Canonical), ("ValueEncoding", JlvmLimitReasonKind.ValueEncoding), ("NegativeGas", JlvmLimitReasonKind.NegativeGas), ("GasRange", JlvmLimitReasonKind.GasRange), ("SurfaceDepth", JlvmLimitReasonKind.SurfaceDepth), ("ProgramSize", JlvmLimitReasonKind.ProgramSize), ("ProgramDepth", JlvmLimitReasonKind.ProgramDepth), ("CanonicalDepth", JlvmLimitReasonKind.CanonicalDepth), ("CanonicalWeight", JlvmLimitReasonKind.CanonicalWeight), ("ProgramEncoding", JlvmLimitReasonKind.ProgramEncoding)))
+    (v: CanonicalValue) => Codec.selectAlternative[JlvmLimitReasonKind](v, List(), List(("NumberBits", JlvmLimitReasonKind.NumberBits), ("ValueWeight", JlvmLimitReasonKind.ValueWeight), ("Canonical", JlvmLimitReasonKind.Canonical), ("ValueEncoding", JlvmLimitReasonKind.ValueEncoding), ("DedupElements", JlvmLimitReasonKind.DedupElements), ("NegativeGas", JlvmLimitReasonKind.NegativeGas), ("GasRange", JlvmLimitReasonKind.GasRange), ("SurfaceDepth", JlvmLimitReasonKind.SurfaceDepth), ("ProgramSize", JlvmLimitReasonKind.ProgramSize), ("ProgramDepth", JlvmLimitReasonKind.ProgramDepth), ("CanonicalDepth", JlvmLimitReasonKind.CanonicalDepth), ("CanonicalWeight", JlvmLimitReasonKind.CanonicalWeight), ("ProgramEncoding", JlvmLimitReasonKind.ProgramEncoding)))
   )
 }
 

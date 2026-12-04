@@ -1631,6 +1631,13 @@ pub enum JlvmLimitReason {
         /// The bound, in bytes.
         max: u64,
     },
+    /// An array past the elements `unique` reads, or `intersect` reads in each of its arrays (jlvm-max-dedup-elements).
+    DedupElements {
+        /// The operation.
+        op: super::jlvm::JlvmOp,
+        /// The bound, in elements.
+        max: u64,
+    },
     /// A negative gas limit (a binding's caller can write one).
     NegativeGas,
     /// A gas limit past the largest, by its bit length.
@@ -1682,6 +1689,7 @@ impl JlvmLimitReason {
             Self::ValueWeight { .. } => JlvmLimitReasonKind::ValueWeight,
             Self::Canonical { .. } => JlvmLimitReasonKind::Canonical,
             Self::ValueEncoding { .. } => JlvmLimitReasonKind::ValueEncoding,
+            Self::DedupElements { .. } => JlvmLimitReasonKind::DedupElements,
             Self::NegativeGas => JlvmLimitReasonKind::NegativeGas,
             Self::GasRange { .. } => JlvmLimitReasonKind::GasRange,
             Self::SurfaceDepth { .. } => JlvmLimitReasonKind::SurfaceDepth,
@@ -1701,6 +1709,7 @@ impl core::fmt::Display for JlvmLimitReason {
             Self::ValueWeight { construct: a0, max: a1 } => write!(f, "ValueWeight (construct: {a0}, max: {a1})"),
             Self::Canonical { construct: a0, cause: a1 } => write!(f, "Canonical (construct: {a0}, cause: {a1})"),
             Self::ValueEncoding { op: a0, max: a1 } => write!(f, "ValueEncoding (op: {a0}, max: {a1})"),
+            Self::DedupElements { op: a0, max: a1 } => write!(f, "DedupElements (op: {a0}, max: {a1})"),
             Self::NegativeGas => f.write_str("NegativeGas"),
             Self::GasRange { bits: a0, max: a1 } => write!(f, "GasRange (bits: {a0}, max: {a1})"),
             Self::SurfaceDepth { actual: a0, max: a1 } => write!(f, "SurfaceDepth (actual: {a0}, max: {a1})"),
@@ -1736,6 +1745,11 @@ impl c::Model for JlvmLimitReason {
             ]),
             Self::ValueEncoding { op: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("ValueEncoding"), &(), inner)?,
+                c::field("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::DedupElements { op: a0, max: a1 } => c::record([
+                c::field("kind", &c::LiteralText("DedupElements"), &(), inner)?,
                 c::field("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW, a0, inner)?,
                 c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
@@ -1776,7 +1790,7 @@ impl c::Model for JlvmLimitReason {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"])? {
+        match c::kind_of(value, &["NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "DedupElements", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "op", "max"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
@@ -1801,35 +1815,41 @@ impl c::Model for JlvmLimitReason {
                 let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::ValueEncoding { op: f0, max: f1 })
             },
-            4 => c::Fields::of(value, &["kind"]).map(|_| Self::NegativeGas),
-            5 => {
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "op", "max"])?;
+                let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::DedupElements { op: f0, max: f1 })
+            },
+            5 => c::Fields::of(value, &["kind"]).map(|_| Self::NegativeGas),
+            6 => {
                 let fields = c::Fields::of(value, &["kind", "bits", "max"])?;
                 let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::GasRange { bits: f0, max: f1 })
             },
-            6 => {
+            7 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "max"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::SurfaceDepth { actual: f0, max: f1 })
             },
-            7 => {
+            8 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
                 let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::ProgramSize { max: f0 })
             },
-            8 => {
+            9 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
                 let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::ProgramDepth { max: f0 })
             },
-            9 => {
+            10 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
                 let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::CanonicalDepth { max: f0 })
             },
-            10 => {
+            11 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
                 let f0 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::CanonicalWeight { max: f0 })
@@ -1854,6 +1874,8 @@ pub enum JlvmLimitReasonKind {
     Canonical,
     /// The text `ValueEncoding`.
     ValueEncoding,
+    /// The text `DedupElements`.
+    DedupElements,
     /// The text `NegativeGas`.
     NegativeGas,
     /// The text `GasRange`.
@@ -1879,6 +1901,7 @@ impl c::Model for JlvmLimitReasonKind {
             Self::ValueWeight => Ok(c::Value::text("ValueWeight")),
             Self::Canonical => Ok(c::Value::text("Canonical")),
             Self::ValueEncoding => Ok(c::Value::text("ValueEncoding")),
+            Self::DedupElements => Ok(c::Value::text("DedupElements")),
             Self::NegativeGas => Ok(c::Value::text("NegativeGas")),
             Self::GasRange => Ok(c::Value::text("GasRange")),
             Self::SurfaceDepth => Ok(c::Value::text("SurfaceDepth")),
@@ -1891,18 +1914,19 @@ impl c::Model for JlvmLimitReasonKind {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"])? {
+        match c::select_alternative(value, &[], &["NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "DedupElements", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"])? {
             0 => Ok(Self::NumberBits),
             1 => Ok(Self::ValueWeight),
             2 => Ok(Self::Canonical),
             3 => Ok(Self::ValueEncoding),
-            4 => Ok(Self::NegativeGas),
-            5 => Ok(Self::GasRange),
-            6 => Ok(Self::SurfaceDepth),
-            7 => Ok(Self::ProgramSize),
-            8 => Ok(Self::ProgramDepth),
-            9 => Ok(Self::CanonicalDepth),
-            10 => Ok(Self::CanonicalWeight),
+            4 => Ok(Self::DedupElements),
+            5 => Ok(Self::NegativeGas),
+            6 => Ok(Self::GasRange),
+            7 => Ok(Self::SurfaceDepth),
+            8 => Ok(Self::ProgramSize),
+            9 => Ok(Self::ProgramDepth),
+            10 => Ok(Self::CanonicalDepth),
+            11 => Ok(Self::CanonicalWeight),
             _ => Ok(Self::ProgramEncoding),
         }
     }
@@ -1910,7 +1934,7 @@ impl c::Model for JlvmLimitReasonKind {
 
 impl JlvmLimitReasonKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 12] = [Self::NumberBits, Self::ValueWeight, Self::Canonical, Self::ValueEncoding, Self::NegativeGas, Self::GasRange, Self::SurfaceDepth, Self::ProgramSize, Self::ProgramDepth, Self::CanonicalDepth, Self::CanonicalWeight, Self::ProgramEncoding];
+    pub const ALL: [Self; 13] = [Self::NumberBits, Self::ValueWeight, Self::Canonical, Self::ValueEncoding, Self::DedupElements, Self::NegativeGas, Self::GasRange, Self::SurfaceDepth, Self::ProgramSize, Self::ProgramDepth, Self::CanonicalDepth, Self::CanonicalWeight, Self::ProgramEncoding];
 }
 
 impl core::fmt::Display for JlvmLimitReasonKind {
@@ -1920,6 +1944,7 @@ impl core::fmt::Display for JlvmLimitReasonKind {
             Self::ValueWeight => f.write_str("ValueWeight"),
             Self::Canonical => f.write_str("Canonical"),
             Self::ValueEncoding => f.write_str("ValueEncoding"),
+            Self::DedupElements => f.write_str("DedupElements"),
             Self::NegativeGas => f.write_str("NegativeGas"),
             Self::GasRange => f.write_str("GasRange"),
             Self::SurfaceDepth => f.write_str("SurfaceDepth"),

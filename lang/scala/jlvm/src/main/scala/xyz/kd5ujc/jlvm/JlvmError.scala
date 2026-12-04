@@ -309,6 +309,7 @@ object JlvmError {
     case ValueWeight(where: Construct, max: Long)
     case Canonical(where: Construct, cause: CanonicalError)
     case ValueEncoding(op: Op, cause: Cbor.TooLarge)
+    case DedupElements(op: Op, max: Int)
     case NegativeGas(requested: Long)
     case GasRange(requested: Long, max: Long)
     case SurfaceDepth(actual: Int, max: Int)
@@ -322,6 +323,7 @@ object JlvmError {
       case ValueWeight(at, n)   => s"${at.message}: the result exceeds weight $n"
       case Canonical(at, e)     => s"${at.message}: $e"
       case ValueEncoding(op, e) => s"${op.wire}: a value's encoding is over ${e.limit} bytes"
+      case DedupElements(op, n) => s"${op.wire}: an array has more than $n elements"
       case NegativeGas(_)       => "a gas limit is negative"
       case GasRange(n, _)       => s"a gas limit of ${bitLength(n)} bits is over 2^53 - 1"
       case SurfaceDepth(n, max) => s"the program's JSON surface nests $n deep, deeper than $max"
@@ -528,6 +530,7 @@ object JlvmError {
     case LimitReason.ValueWeight(at, max)      => views.JlvmLimitReason.ValueWeight(construct(at), max)
     case LimitReason.Canonical(at, e)          => views.JlvmLimitReason.Canonical(construct(at), canonical(e))
     case LimitReason.ValueEncoding(op, e)      => views.JlvmLimitReason.ValueEncoding(op, e.limit)
+    case LimitReason.DedupElements(op, max)    => views.JlvmLimitReason.DedupElements(op, max.toLong)
     case LimitReason.NegativeGas(_)            => views.JlvmLimitReason.NegativeGas
     case LimitReason.GasRange(requested, max)  => views.JlvmLimitReason.GasRange(bitLength(requested), max)
     case LimitReason.SurfaceDepth(actual, max) => views.JlvmLimitReason.SurfaceDepth(actual.toLong, max.toLong)

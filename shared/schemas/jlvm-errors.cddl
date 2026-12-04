@@ -529,6 +529,12 @@ jlvm-limit-reason = {
   "op": jlvm.jlvm-op,
   ; The bound, in bytes.
   "max": uint .le 9223372036854775807 //
+  ; An array past the elements `unique` reads, or `intersect` reads in each of its arrays (jlvm-max-dedup-elements).
+  "kind": "DedupElements",
+  ; The operation.
+  "op": jlvm.jlvm-op,
+  ; The bound, in elements.
+  "max": uint .le 9223372036854775807 //
   ; A negative gas limit (a binding's caller can write one).
   "kind": "NegativeGas" //
   ; A gas limit past the largest, by its bit length.
@@ -566,8 +572,8 @@ jlvm-limit-reason = {
 }
 
 jlvm-limit-reason-kind =
-  "NumberBits" / "ValueWeight" / "Canonical" / "ValueEncoding" / "NegativeGas" / "GasRange" / "SurfaceDepth" /
-  "ProgramSize" / "ProgramDepth" / "CanonicalDepth" / "CanonicalWeight" / "ProgramEncoding"
+  "NumberBits" / "ValueWeight" / "Canonical" / "ValueEncoding" / "DedupElements" / "NegativeGas" / "GasRange" /
+  "SurfaceDepth" / "ProgramSize" / "ProgramDepth" / "CanonicalDepth" / "CanonicalWeight" / "ProgramEncoding"
 
 ; The refusal a Crypto error wraps (conformance.md section 1): the family that refused, and its typed error.
 jlvm-crypto-cause = {

@@ -61,6 +61,9 @@ final val CardanoKesMaxDepth = 7
 /** `jlvm-max-canonical-weight` (`shared/schemas/limits.cddl`). */
 final val JlvmMaxCanonicalWeight = 16777216
 
+/** `jlvm-max-dedup-elements` (`shared/schemas/limits.cddl`). */
+final val JlvmMaxDedupElements = 4194304
+
 /** `jlvm-max-exponent` (`shared/schemas/limits.cddl`). */
 final val JlvmMaxExponent = 999
 

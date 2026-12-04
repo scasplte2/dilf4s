@@ -132,10 +132,10 @@ reading the proved-call guest's canonical CBOR input).
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (3477): outcome (value CBOR, or the whole `jlvm-error`: kind, `op`, typed reason and a `Crypto` refusal's whole cause), gas and warnings (kind and path preview, in order) | gated, whole, `lang/scala/jlvm/t/JlvmVectors.scala:373`; the rows are the pure BN254 engine's (`Jlvm.reference`), and the production evaluator, with gnark's engine, gives every row but `metakit zk_opcode vector 289`, which it refuses as gnark's own zk `Backend` (`:383`). Exact warning contents at `:317`. All three drivers agree on every case (`:594`). Kind coverage: `lang/scala/jlvm/t/JlvmErrorCoverageSuite.scala:96`; every reason, role, construct, path refusal, call name and argument count a vector input can reach has a row, and the 14 none can reach are named (`:217`). The Java binding compares every row whole, row 289 with gnark's refusal (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:146`) | gated, whole, `rs/jlvm/tests/vectors.rs:162`, comparing the error's `view()`, gas and the ordered warnings with their previews. Kind coverage: `:232`. The Python binding compares every row whole (`lang/python/tests/test_jlvm_vectors.py:118`). Guest: rows chosen by operation from the closed list (`rs/zk/cases/src/vectors.rs:690`): for each operation and each outcome a row shows of it, the first two rows (real inputs first, then host-built values, then sweeps), and for an operation reaching an SP1 patch up to eight real-input rows per outcome (`rs/zk/host/tests/guest_matches_native.rs:524`), a row picked by both counted once; every 50th row; every row with warnings; and the first row of each committed error (`rs/zk/cases/src/vectors.rs:541`). Each run compares the value, or what a statement commits of the error (kind, `op`, the cause's family and kind: `committed`, `rs/zk/cases/src/vectors.rs:515`), gas and warnings (`rs/zk/host/tests/guest_matches_native.rs:532`); every operation must return a value there, and a negative verdict and a refusal where it gives one (`:562`; GAP-17 closed, see section 8) | gated, whole, `ts/jlvm/test/conformance.test.ts:43`, comparing the same. Kind coverage: `ts/core/test/jlvm-errors.test.ts:36`, `ts/jlvm/test/conformance.test.ts:106` |
-| `aliases` (4) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:412` | gated, `rs/jlvm/tests/vectors.rs:108`; also every program that parses (3,403 case rows and both spellings of each alias, 3,411 programs) round-trips with its id, and the 74 that do not are exactly `jlvm_parse_refusals_v1.tsv`'s (`:288`, `rs/jlvm/tests/common/programs.rs:4`). Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:92`; `ts/core/test/jlvm-errors.test.ts:58` |
+| `cases` (3483): outcome (value CBOR, or the whole `jlvm-error`: kind, `op`, typed reason and a `Crypto` refusal's whole cause), gas and warnings (kind and path preview, in order) | gated, whole, `lang/scala/jlvm/t/JlvmVectors.scala:373`; the rows are the pure BN254 engine's (`Jlvm.reference`), and the production evaluator, with gnark's engine, gives every row but `metakit zk_opcode vector 289`, which it refuses as gnark's own zk `Backend` (`:383`). Exact warning contents at `:317`. All three drivers agree on every case (`:594`). Kind coverage: `lang/scala/jlvm/t/JlvmErrorCoverageSuite.scala:96`; every reason, role, construct, path refusal, call name and argument count a vector input can reach has a row, and the 14 none can reach are named (`:217`). The Java binding compares every row whole, row 289 with gnark's refusal (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:146`) | gated, whole, `rs/jlvm/tests/vectors.rs:163`, comparing the error's `view()`, gas and the ordered warnings with their previews. Kind coverage: `:232`. The Python binding compares every row whole (`lang/python/tests/test_jlvm_vectors.py:118`). Guest: rows chosen by operation from the closed list (`rs/zk/cases/src/vectors.rs:690`): for each operation and each outcome a row shows of it, the first two rows (real inputs first, then host-built values, then sweeps), and for an operation reaching an SP1 patch up to eight real-input rows per outcome (`rs/zk/host/tests/guest_matches_native.rs:524`), a row picked by both counted once; every 50th row; every row with warnings; and the first row of each committed error (`rs/zk/cases/src/vectors.rs:541`). Each run compares the value, or what a statement commits of the error (kind, `op`, the cause's family and kind: `committed`, `rs/zk/cases/src/vectors.rs:515`), gas and warnings (`rs/zk/host/tests/guest_matches_native.rs:532`); every operation must return a value there, and a negative verdict and a refusal where it gives one (`:562`; GAP-17 closed, see section 8) | gated, whole, `ts/jlvm/test/conformance.test.ts:43`, comparing the same. Kind coverage: `ts/core/test/jlvm-errors.test.ts:36`, `ts/jlvm/test/conformance.test.ts:106` |
+| `aliases` (4) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:412` | gated, `rs/jlvm/tests/vectors.rs:109`; also every program that parses (3,409 case rows and both spellings of each alias, 3,417 programs) round-trips with its id, and the 74 that do not are exactly `jlvm_parse_refusals_v1.tsv`'s (`:306`, `rs/jlvm/tests/common/programs.rs:4`). Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:92`; `ts/core/test/jlvm-errors.test.ts:58` |
 | `jlvm_parse_refusals_v1.tsv` (74): the cases whose program the parser refuses, and the kind; each refusal is its case row's whole error | gated, regenerated and compared at `lang/scala/jlvm/t/JlvmVectors.scala:405` | gated, `rs/jlvm/tests/common/programs.rs:4`; each refusal whole, `rs/jlvm/tests/vectors.rs:249` | gated, `ts/jlvm/test/render.test.ts:14`; each refusal whole, `ts/jlvm/test/conformance.test.ts:70` |
-| `decodings` (12, 10 refused): refusal order of a canonical form (competing faults included), each refusal whole | gated, `lang/scala/jlvm/t/JlvmVectors.scala:675`; the Java binding, `lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:60` | gated, `rs/jlvm/tests/vectors.rs:271`; the Python binding, `lang/python/tests/test_jlvm_vectors.py:163`. Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:82` |
+| `decodings` (12, 10 refused): refusal order of a canonical form (competing faults included), each refusal whole | gated, `lang/scala/jlvm/t/JlvmVectors.scala:675`; the Java binding, `lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:60` | gated, `rs/jlvm/tests/vectors.rs:272`; the Python binding, `lang/python/tests/test_jlvm_vectors.py:167`. Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:82` |
 
 Every one of the 94 operations has at least 28 case rows (counted 2026-11-30). The SP1 guest's coverage test
 (`rs/zk/host/tests/guest_matches_native.rs:464`) fails when any operation of the closed list has no row returning a
@@ -503,17 +503,17 @@ the SP1 host reuses the guest's `cases` crate (`rs/zk/host/src/vector.rs:128`)
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §1 Parse the surface (aliases included) | `lang/scala/jlvm/m/Parser.scala:59` | `rs/jlvm/src/surface.rs:154` | `ts/jlvm/src/index.ts:45` |
-| §1 Render a program's surface exactly | `lang/scala/jlvm/m/Parser.scala:262` | **missing**: the only `render` is crate-private, for `var` paths (`rs/jlvm/src/ast.rs:27`) (**GAP-7**) | `ts/jlvm/src/index.ts:62`; round trip over every vector program that parses, the refused ones exactly `jlvm_parse_refusals_v1.tsv`'s, at `ts/jlvm/test/render.test.ts:14` |
-| §1 Canonical form, CBOR and identity | `lang/scala/jlvm/m/Parser.scala:482`, `:511`, `:518` | `rs/jlvm/src/ast.rs:175`, `:180`, `:185` | `Program`, `id()` at `ts/jlvm/src/ast.ts:419` |
-| §1 Reading a canonical form, in its order | `lang/scala/jlvm/m/Parser.scala:502`, `:514` | `rs/jlvm/src/canonical.rs:33`, `:45` | `ts/jlvm/src/index.ts:67`, `:72` |
-| §1 Compilation (`Malformed`, no gas) | `lang/scala/jlvm/m/Jlvm.scala:25` (`Compiled`) | `rs/jlvm/src/lib.rs:97` | `ts/jlvm/src/index.ts:118` |
-| §2 to §5 Evaluation, bounds, host bindings (null is a binding) | `lang/scala/jlvm/m/Jlvm.scala:76` (`evaluate`), direct driver `lang/scala/jlvm/m/Machine.scala:469` | `rs/jlvm/src/lib.rs:126`, `:143` | `ts/jlvm/src/index.ts:157` |
-| §3 `JlvmError`, its site, typed reason and `Crypto` cause | native error/cause ADTs, projected onto the generated views (`lang/scala/jlvm/m/JlvmError.scala:343`, `lang/scala/jlvm/m/CryptoCause.scala:52`) | `JlvmError::view()`, `rs/jlvm/src/error.rs:151` | `toWire`, `ts/jlvm/src/error.ts:174` |
-| §3 Reasons one implementation alone raises (`jlvm.md` §3: no row pins them) | `Malformed` `Render` and `HexTextSurface`, `Limit` `ProgramEncoding`, `Type` `ResultText` (`lang/scala/jlvm/m/JlvmError.scala:174`, `:176`, `:319`, `:243`) | `Malformed` `IndexFault`, an inconsistent deduplicating index (`rs/jlvm/src/error.rs:672`) | none |
-| §6 Cryptographic backends, loaded once | `lang/scala/jlvm/m/Jlvm.scala:117` (`Jlvm.load[F: Sync]`) | `rs/jlvm/src/native.rs:110` (`Native::new`, once per backend), handed to `rs/jlvm/src/lib.rs:115` (`Jlvm::new`) | built in; the SP1 verifying key is decoded once (`ts/jlvm/src/crypto.ts:324`) and reused (`:341`) |
-| §7 Gas schedule v1, equal to the spec's table | `lang/scala/jlvm/m/Gas.scala:229`; table check `lang/scala/jlvm/t/GasTable.scala:78` | `rs/jlvm/src/gas.rs:237`; table check `rs/jlvm/tests/gas_table.rs:74` | `ts/jlvm/src/gas.ts:275`; table check `ts/jlvm/test/dispatch.test.ts:107` |
-| §7 Drivers: direct, stack machine, recursive, agreeing | all three (`lang/scala/jlvm/m/Machine.scala:469`, `:500`, `:511`); `lang/scala/jlvm/t/JlvmVectors.scala:535` | direct only (`rs/jlvm/src/machine.rs:386`) | direct only (`ts/jlvm/src/machine.ts:821`) |
+| §1 Parse the surface (aliases included) | `lang/scala/jlvm/m/Parser.scala:59` | `rs/jlvm/src/surface.rs:154` | `ts/jlvm/src/index.ts:73` |
+| §1 Render a program's surface exactly | `lang/scala/jlvm/m/Parser.scala:262` | **missing**: the only `render` is crate-private, for `var` paths (`rs/jlvm/src/ast.rs:27`) (**GAP-7**) | `ts/jlvm/src/index.ts:90`; round trip over every vector program that parses, the refused ones exactly `jlvm_parse_refusals_v1.tsv`'s, at `ts/jlvm/test/render.test.ts:14` |
+| §1 Canonical form, CBOR and identity | `lang/scala/jlvm/m/Parser.scala:482`, `:511`, `:518` | `rs/jlvm/src/ast.rs:179`, `:184`, `:189` | `Program`, `id()` at `ts/jlvm/src/ast.ts:399`, `:436` |
+| §1 Reading a canonical form, in its order | `lang/scala/jlvm/m/Parser.scala:502`, `:514` | `rs/jlvm/src/canonical.rs:34`, `:44` | `ts/jlvm/src/index.ts:95`, `:100` |
+| §1 Compilation (`Malformed`, no gas) | `lang/scala/jlvm/m/Jlvm.scala:25` (`Compiled`) | `rs/jlvm/src/lib.rs:105` | `ts/jlvm/src/index.ts:146` |
+| §2 to §5 Evaluation, bounds, host bindings (null is a binding) | `lang/scala/jlvm/m/Jlvm.scala:76` (`evaluate`), direct driver `lang/scala/jlvm/m/Machine.scala:556` | `rs/jlvm/src/lib.rs:134`, `:152` | `ts/jlvm/src/index.ts:205` |
+| §3 `JlvmError`, its site, typed reason and `Crypto` cause | native error/cause ADTs, projected onto the generated views (`lang/scala/jlvm/m/JlvmError.scala:345`, `lang/scala/jlvm/m/CryptoCause.scala:52`) | `JlvmError::view()`, `rs/jlvm/src/error.rs:152` | `toWire`, `ts/jlvm/src/error.ts:174` |
+| §3 Reasons one implementation alone raises (`jlvm.md` §3: no row pins them) | `Malformed` `Render` and `HexTextSurface`, `Limit` `ProgramEncoding`, `Type` `ResultText` (`lang/scala/jlvm/m/JlvmError.scala:174`, `:176`, `:320`, `:243`) | `Malformed` `IndexFault`, an inconsistent deduplicating index (`rs/jlvm/src/error.rs:673`) | none |
+| §6 Cryptographic backends, loaded once | `lang/scala/jlvm/m/Jlvm.scala:134` (`Jlvm.load[F: Sync]`) | `rs/jlvm/src/native.rs:109` (`Native::new`, once per backend), handed to `rs/jlvm/src/lib.rs:123` (`Jlvm::new`) | built in; the SP1 verifying key is decoded once (`ts/jlvm/src/crypto.ts:315`) and reused (`:332`) |
+| §7 Gas schedule v1, equal to the spec's table | `lang/scala/jlvm/m/Gas.scala:268`; table check `lang/scala/jlvm/t/GasTable.scala:78` | `rs/jlvm/src/gas.rs:240`; table check `rs/jlvm/tests/gas_table.rs:74` | `ts/jlvm/src/gas.ts:282`; table check `ts/jlvm/test/dispatch.test.ts:107` |
+| §7 Drivers: direct, stack machine, recursive, agreeing | all three (`lang/scala/jlvm/m/Machine.scala:556`, `:588`, `:601`); `lang/scala/jlvm/t/JlvmVectors.scala:594` | direct only (`rs/jlvm/src/machine.rs:403`) | direct only (`ts/jlvm/src/machine.ts:883`) |
 | DoS regressions by count | `lang/scala/jlvm/t/MeteringSuite.scala` | `rs/jlvm/tests/metering.rs` | `ts/jlvm/test/metering.test.ts`, `ts/jlvm/test/linear.test.ts` |
 
 **Typed wire reasons: the JLVM.** `jlvm-errors.cddl` holds no free text. Each kind's reason is a closed family
@@ -527,7 +527,7 @@ WireProjection` (all nineteen native families now do, and the generator no longe
 binding's refusals (mapped from Rust's, `lang/python/src/errors.rs`) give the same value, and every harness compares
 each row whole (`conformance.md` §6). A statement still commits only the kind, `op` and the cause's family and kind
 (`zk-jlvm-error`, `zk-jlvm.md` §2), so no proved statement changed; Rust's `committed` and TypeScript's
-`committedError` (`ts/jlvm/src/error.ts:603`) project an error onto it.
+`committedError` (`ts/jlvm/src/error.ts:606`) project an error onto it.
 
 The role taxonomies differed: Scala had bare `Head`, `OldHead` and `NewHead`, `Product`, and `HeadRoot` of any role,
 but no `Path`, `Segment` or `Spread`; Rust had `Head` and `HeadRoot` of a tree head, `Sum`, `Pairing`, `Path`,
@@ -545,7 +545,10 @@ The rows exposed these divergences, each reconciled to the reference or to the s
   `EmptyForm` and `SubexpressionCount` are `MissingSubexpression`; a form's key or kind is the generated decoder's
   `DecodeFailure`, its path from the form's root, the first 16 steps kept beside the depth; path refusals are
   `VarPath` when parsing and `ComputedPath` when computed; `set` and `unset`'s key is role `Argument`; `OutOfGas`'s
-  `required` stays native, the view holding `available`.
+  `required` stays native, the view holding `available`; a trie key's width (`trie_verify`'s key, a
+  `trie_prefix_verify` entry's) is role `Argument`, not `Key`; a negative rational's bit lengths are Java's
+  `bitLength`, as the reference's (-1/3's numerator 0 bits, -4/3's 2); the canonical reader checks every node's shape
+  before any var path, as `jlvm.md` §1 orders them. Python, which binds Rust, follows each.
 - Python: an unpaired surrogate in JLVM text is `Malformed` `Canonical` (`UnpairedSurrogate` in a string, `JsonSyntax`
   elsewhere), as the reference's parser refuses it; a backend failure is a typed fault, rendered only when raised.
 - TypeScript: `bn254_add`'s, `bn254_mul`'s and `bn254_pairing`'s refusals name roles `Sum`, `Point` and `Pairing`, not
@@ -556,13 +559,19 @@ The rows exposed these divergences, each reconciled to the reference or to the s
   encoding onto `Limit` `Canonical`, `ResultBits` onto `NumberBits`, a key's bytes and encoding onto `ValueEncoding`,
   canonical depth onto `CanonicalDepth`, a crypto input it could not read onto `Unavailable`, a trie key mode onto
   `TrieMode`); states no input reaches map onto `MissingSubexpression` and `UnknownOperation`, and its null-literal and
-  program-tag checks are gone. Its `GasRange` `bits` can reach 1024 (a JavaScript number), the reference's 63.
+  program-tag checks are gone. Of several var paths that do not parse, it refuses the first reading the form left to
+  right, as `jlvm.md` §1 says. A gas limit may be a bigint, and `GasRange` names the exact integer given: 2^54 - 1 is
+  54 bits (as a number it rounds to 2^54, 55 bits). Its `bits` can reach 1024 (a JavaScript number), the reference's
+  63.
+- All three: `bls_aggregate_verify` decoded each key in turn and then the signature; now every key's width and the
+  signature's, in argument order, come before any point (`conformance.md` §5, `jlvm.md` §6), with three two-fault
+  rows (**GAP-27**'s JLVM half).
 - The reference: `trie_range_verify`'s upper bound, which may be null, expects `[bytes, null]` (Rust's), not `[bytes]`;
   and its rows are the pure BN254 engine's, as `zk_v1.json`'s are (gnark's `Backend` is the reference's only).
 
 Some reasons only one implementation can raise, each in the list of reasons no row pins (`jlvm.md` §3): `Render`,
 `HexTextSurface`, `ProgramEncoding` and `ResultText` are the reference's alone (Rust has no renderer, and its text
-holds no surrogate); `IndexFault` is Rust's alone, an inconsistent deduplicating index in its evaluator (`rs/jlvm/src/values.rs:404`).
+holds no surrogate); `IndexFault` is Rust's alone, an inconsistent deduplicating index in its evaluator (`rs/jlvm/src/values.rs:408`).
 The Lean model checks the kind and `op` of each error row in its scope, not its typed reason.
 
 `conformance.md` §6's JLVM-gate paragraph now describes every harness's whole compare and alias check (the §6 part of
@@ -579,15 +588,15 @@ list: `lang/scala/jlvm/t/OpDispatchSuite.scala:33`, `ts/jlvm/test/dispatch.test.
 | §4.2 | lazy forms | 5 | `if`, `and`, `or`, `default`, `let` | `lang/scala/jlvm/m/Node.scala:84` (compile), `lang/scala/jlvm/m/Machine.scala` | `rs/jlvm/src/node.rs:169`, `rs/jlvm/src/machine.rs` | `ts/jlvm/src/node.ts:101`, `ts/jlvm/src/machine.ts` |
 | §4.3 | callbacks | 8 | `map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count` (`count [array]` is §5.3's length) | the same | the same | the same |
 | §4.4 | lookups | 2 | `missing`, `missing_some` | `lang/scala/jlvm/m/Lookups.scala:15` | `rs/jlvm/src/machine.rs:1043` | `ts/jlvm/src/node.ts:222`, `ts/jlvm/src/machine.ts` |
-| §5.1 | logic, comparison, arithmetic | 23 | `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `min`, `max`, `abs`, `round`, `round_half_up`, `floor`, `ceil`, `pow` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
-| §5.2 | text | 10 | `cat`, `substr`, `lower`, `upper`, `join`, `split`, `trim`, `startsWith`, `endsWith`, `length` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
-| §5.3 | arrays | 8 | `merge`, `in`, `intersect`, `unique`, `slice`, `reverse`, `flatten`, `exists` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
-| §5.4 | objects | 8 | `keys`, `values`, `entries`, `get`, `has`, `set`, `unset`, `typeof` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
-| §5.5 | bytes and hashing | 9 | `hex`, `unhex`, `hex_to_int`, `bytes_to_int`, `int_to_bytes`, `sha256`, `sha3_256`, `keccak256`, `blake2b256` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
-| §6 | signatures | 7 | `ed25519_verify`, `ed25519_verify_strict`, `secp256k1_verify`, `bip340_verify`, `ecrecover`, `bls_verify`, `bls_aggregate_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:632` |
-| §6 | BN254, Poseidon, Groth16, ECVRF | 7 | `poseidon`, `pmt_verify`, `groth16_verify`, `ecvrf_verify`, `bn254_add`, `bn254_mul`, `bn254_pairing` | `lang/scala/jlvm/m/ZkOps.scala:32` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:632` |
-| §6 | sigma | 2 | `sigma_verify`, `schnorr_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:632` |
-| §6 | authenticated structures | 5 | `merkle_verify`, `merkle_consistency_verify`, `trie_verify`, `trie_prefix_verify`, `trie_range_verify` | `lang/scala/jlvm/m/ProofOps.scala:33` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:632` |
+| §5.1 | logic, comparison, arithmetic | 23 | `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `min`, `max`, `abs`, `round`, `round_half_up`, `floor`, `ceil`, `pow` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:46` | `ts/jlvm/src/ops.ts:607` |
+| §5.2 | text | 10 | `cat`, `substr`, `lower`, `upper`, `join`, `split`, `trim`, `startsWith`, `endsWith`, `length` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:46` | `ts/jlvm/src/ops.ts:607` |
+| §5.3 | arrays | 8 | `merge`, `in`, `intersect`, `unique`, `slice`, `reverse`, `flatten`, `exists` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:46` | `ts/jlvm/src/ops.ts:607` |
+| §5.4 | objects | 8 | `keys`, `values`, `entries`, `get`, `has`, `set`, `unset`, `typeof` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:46` | `ts/jlvm/src/ops.ts:607` |
+| §5.5 | bytes and hashing | 9 | `hex`, `unhex`, `hex_to_int`, `bytes_to_int`, `int_to_bytes`, `sha256`, `sha3_256`, `keccak256`, `blake2b256` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:46` | `ts/jlvm/src/ops.ts:607` |
+| §6 | signatures | 7 | `ed25519_verify`, `ed25519_verify_strict`, `secp256k1_verify`, `bip340_verify`, `ecrecover`, `bls_verify`, `bls_aggregate_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:310` | `ts/jlvm/src/crypto.ts:628` |
+| §6 | BN254, Poseidon, Groth16, ECVRF | 7 | `poseidon`, `pmt_verify`, `groth16_verify`, `ecvrf_verify`, `bn254_add`, `bn254_mul`, `bn254_pairing` | `lang/scala/jlvm/m/ZkOps.scala:32` | `rs/jlvm/src/crypto.rs:310` | `ts/jlvm/src/crypto.ts:628` |
+| §6 | sigma | 2 | `sigma_verify`, `schnorr_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:310` | `ts/jlvm/src/crypto.ts:628` |
+| §6 | authenticated structures | 5 | `merkle_verify`, `merkle_consistency_verify`, `trie_verify`, `trie_prefix_verify`, `trie_range_verify` | `lang/scala/jlvm/m/ProofOps.scala:33` | `rs/jlvm/src/crypto.rs:310` | `ts/jlvm/src/crypto.ts:628` |
 
 All 94 pass every vector case in all three languages. The Rust backend in the SP1 guest runs the sample described in
 section 2.
@@ -633,16 +642,17 @@ decoder enforces the range that the schema states with the limit.
 | `sigma-max-leaves` | 4096 | `lang/scala/crypto/m/sigma/SigmaProp.scala:60` | `rs/signing/src/sigma.rs:49` | `ts/signing/src/sigma.ts:46` |
 | `sigma-max-children` | 255 | `lang/scala/crypto/m/sigma/Gf2Byte.scala:45` | `rs/signing/src/sigma.rs:52` | `ts/signing/src/sigma.ts:49` |
 | `sigma-max-weight` | 7900416 | `lang/scala/crypto/m/sigma/SigmaProp.scala:149` | `rs/signing/src/sigma.rs:57` | `ts/signing/src/sigma.ts:56` |
-| `jlvm-max-program-depth` | 256 | `lang/scala/jlvm/m/Ast.scala:137` | `rs/jlvm/src/ast.rs:119` | `ts/jlvm/src/ast.ts:21` |
-| `jlvm-max-program-size` | 2^18 | `lang/scala/jlvm/m/Ast.scala:179` | `rs/jlvm/src/ast.rs:126` | `ts/jlvm/src/ast.ts:30` |
-| `jlvm-max-canonical-weight` | 2^24 | `lang/scala/jlvm/m/Parser.scala:494` | `rs/jlvm/src/ast.rs:130` | `ts/jlvm/src/ast.ts:33` |
-| `jlvm-max-number-bits` | 4096 | `lang/scala/jlvm/m/Values.scala:34` | `rs/jlvm/src/values.rs:17` | `ts/jlvm/src/values.ts:13` |
-| `jlvm-max-value-weight` | 2^24 | `lang/scala/jlvm/m/Values.scala:37` | `rs/jlvm/src/values.rs:20` | `ts/jlvm/src/values.ts:16` |
-| `jlvm-max-pairs` | 64 | `lang/scala/jlvm/m/ZkOps.scala:241` | `rs/jlvm/src/crypto.rs:265` | `ts/jlvm/src/crypto.ts:37` |
-| `jlvm-max-exponent` | 999 | `lang/scala/jlvm/m/PureOps.scala:33` | `rs/jlvm/src/ops.rs:32` | `ts/jlvm/src/ops.ts:55` |
-| `jlvm-max-int-bytes` | 1024 | `lang/scala/jlvm/m/PureOps.scala:36` | `rs/jlvm/src/ops.rs:35` | `ts/jlvm/src/ops.ts:58` |
+| `jlvm-max-program-depth` | 256 | `lang/scala/jlvm/m/Ast.scala:140` | `rs/jlvm/src/ast.rs:125` | `ts/jlvm/src/ast.ts:21` |
+| `jlvm-max-program-size` | 2^18 | `lang/scala/jlvm/m/Ast.scala:182` | `rs/jlvm/src/ast.rs:132` | `ts/jlvm/src/ast.ts:30` |
+| `jlvm-max-canonical-weight` | 2^24 | `lang/scala/jlvm/m/Parser.scala:494` | `rs/jlvm/src/ast.rs:136` | `ts/jlvm/src/ast.ts:33` |
+| `jlvm-max-number-bits` | 4096 | `lang/scala/jlvm/m/Values.scala:34` | `rs/jlvm/src/values.rs:19` | `ts/jlvm/src/values.ts:13` |
+| `jlvm-max-value-weight` | 2^24 | `lang/scala/jlvm/m/Values.scala:37` | `rs/jlvm/src/values.rs:22` | `ts/jlvm/src/values.ts:16` |
+| `jlvm-max-dedup-elements` | 2^22 | `lang/scala/jlvm/m/Values.scala:43` | `rs/jlvm/src/values.rs:26` | `ts/jlvm/src/values.ts:22` |
+| `jlvm-max-pairs` | 64 | `lang/scala/jlvm/m/ZkOps.scala:241` | `rs/jlvm/src/crypto.rs:297` | `ts/jlvm/src/crypto.ts:37` |
+| `jlvm-max-exponent` | 999 | `lang/scala/jlvm/m/PureOps.scala:33` | `rs/jlvm/src/ops.rs:35` | `ts/jlvm/src/ops.ts:57` |
+| `jlvm-max-int-bytes` | 1024 | `lang/scala/jlvm/m/PureOps.scala:36` | `rs/jlvm/src/ops.rs:35` | `ts/jlvm/src/ops.ts:59` |
 | `jlvm-max-warnings` | 64 | `lang/scala/jlvm/m/Warning.scala:22` | `rs/jlvm/src/machine.rs:38` | `ts/jlvm/src/machine.ts:43` |
-| `jlvm-max-gas-limit` | 2^53 − 1 | `lang/scala/jlvm/m/Gas.scala:384` | `rs/jlvm/src/gas.rs:470` | `ts/jlvm/src/gas.ts:20` |
+| `jlvm-max-gas-limit` | 2^53 − 1 | `lang/scala/jlvm/m/Gas.scala:386` | `rs/jlvm/src/gas.rs:470` | `ts/jlvm/src/gas.ts:20` |
 
 Implementation ceilings (`MaxEncodedBytes`, `MaxRenderBytes`) are not spec limits and are not in `limits.cddl`
 (`conformance.md` §4). Rust has neither (**GAP-1**).

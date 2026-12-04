@@ -117,7 +117,7 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3477
+    assert n == len(VECTORS["cases"]) == 3483
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
@@ -130,7 +130,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2321, f"{len(cases)} case error rows"
+    assert len(cases) == 2324, f"{len(cases)} case error rows"
     assert len(decodings) == 10, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
@@ -194,7 +194,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
 def test_every_program_round_trips_through_its_canonical_form() -> None:
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v1.tsv").read_text().splitlines())
     assert len(expected) == 74, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3477
+    assert len(VECTORS["cases"]) == 3483
     assert len(VECTORS["aliases"]) == 4
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
@@ -214,7 +214,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3411, f"{programs} programs round-trip"
+    assert programs == 3417, f"{programs} programs round-trip"
 
 
 def test_compiled_programs_evaluate_alike() -> None:

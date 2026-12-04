@@ -178,9 +178,9 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   merge: mergingMaps(c(210, 8, "Weight"), 12, 2),
   in: and(c(70, 1, "Weight"), 1, "Elements"),
   // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the keys'
-  // bytes); both arrays for intersect. Provisional: the cost per element grows with the array's size
-  intersect: and(c(50, 450, "Elements"), 2, "Weight"),
-  unique: and(c(60, 540, "Elements"), 2, "Weight"),
+  // bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold
+  intersect: and(c(50, 462, "Elements"), 2, "Weight"),
+  unique: and(c(60, 711, "Elements"), 2, "Weight"),
   slice: c(120, 7, "Elements"),
   reverse: c(55, 12, "Elements"),
   flatten: c(70, 7, "Weight"),

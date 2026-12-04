@@ -339,7 +339,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3477, in.cases.size))
+        }.and(expect.same(3483, in.cases.size))
       }
   }
 
@@ -702,7 +702,8 @@ object JlvmVectorsSuite extends IOSuite {
               JlvmError.Malformed(
                 JlvmError.MalformedReason.Decode(
                   DecodeFailure(
-                    List("expr", "arr").map(k => PathSegment.Key(Preview.of(k))) ++ List(PathSegment.Index(1), PathSegment.Key(Preview.of("op"))),
+                    List("expr", "arr")
+                      .map(k => PathSegment.Key(Preview.of(k))) ++ List(PathSegment.Index(1), PathSegment.Key(Preview.of("op"))),
                     DecodeReason.UnknownTextAlternative(Preview.of("nope"))
                   )
                 )

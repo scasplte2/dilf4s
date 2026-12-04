@@ -621,6 +621,7 @@ final class ErrorWire {
       case JlvmError.LimitReason.ValueWeight x -> new Fields("ValueWeight").put("construct", construct(x.construct())).put("max", x.max()).value();
       case JlvmError.LimitReason.Canonical x -> new Fields("Canonical").put("construct", construct(x.construct())).put("cause", canonical(x.cause())).value();
       case JlvmError.LimitReason.ValueEncoding x -> new Fields("ValueEncoding").put("op", text(x.op().wire())).put("max", x.max()).value();
+      case JlvmError.LimitReason.DedupElements x -> new Fields("DedupElements").put("op", text(x.op().wire())).put("max", x.max()).value();
       case JlvmError.LimitReason.NegativeGas x -> new Fields("NegativeGas").value();
       case JlvmError.LimitReason.GasRange x -> new Fields("GasRange").put("bits", x.bits()).put("max", x.max()).value();
       case JlvmError.LimitReason.SurfaceDepth x -> new Fields("SurfaceDepth").put("actual", x.actual()).put("max", x.max()).value();

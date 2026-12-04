@@ -74,5 +74,5 @@ never its expected outcome. A program whose text is not JSON is in scope, since 
 
 Current shared-corpus checks:
 - encoding: 271 of 271 checks pass;
-- `jlvm_v1.json`: 3477 cases, 875 in scope, 2602 excluded by the operation/binding scope filter. Of those, 468 expect a value and 407 an error, 10 of them `OutOfGas`.
+- `jlvm_v1.json`: 3483 cases, 875 in scope, 2608 excluded by the operation/binding scope filter. Of those, 468 expect a value and 407 an error, 10 of them `OutOfGas`.
   All 875 pass.

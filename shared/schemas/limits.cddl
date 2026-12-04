@@ -67,6 +67,7 @@ jlvm-max-program-size = 262144               ; 2^18
 jlvm-max-canonical-weight = 16777216         ; 2^24, 64 per unit of the largest program's size (a form needs at most 40)
 jlvm-max-number-bits = 4096                  ; of a numerator or a denominator
 jlvm-max-value-weight = 16777216             ; 2^24, the heaviest value an operation may produce
+jlvm-max-dedup-elements = 4194304            ; 2^22, unique's array and each of intersect's (section 2)
 jlvm-max-pairs = 64                          ; bn254_pairing
 jlvm-max-exponent = 999                      ; pow
 jlvm-max-int-bytes = 1024                    ; int_to_bytes

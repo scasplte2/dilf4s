@@ -5,12 +5,12 @@
       "gasLimit": 16777216,
       "name": "contract multisig_wallet: 2 of 3 owners sign",
       "program": "{\"let\":[[[\"s\",{\"var\":\"state\"}],[\"c\",{\"var\":\"call\"}]],{\"if\":[{\"!=\":[{\"var\":\"$c.method\"},\"execute\"]},{\"object\":{\"reject\":\"unknown method\"}},{\"!=\":[{\"typeof\":{\"var\":\"$s.wallet\"}},\"bytes\"]},{\"object\":{\"reject\":\"the wallet id is not bytes\"}},{\"or\":[{\"!=\":[{\"typeof\":{\"var\":\"$c.to\"}},\"bytes\"]},{\"!=\":[{\"length\":{\"var\":\"$c.to\"}},20]}]},{\"object\":{\"reject\":\"the destination is not a 20-byte address\"}},{\"!=\":[{\"typeof\":{\"var\":\"$c.data\"}},\"bytes\"]},{\"object\":{\"reject\":\"the call data is not bytes\"}},{\"let\":[[[\"payload\",{\"keccak256\":{\"cat\":[{\"keccak256\":\"dilf4s/example/multisig_wallet/execute/v1\"},{\"keccak256\":{\"var\":\"$s.wallet\"}},{\"int_to_bytes\":[{\"var\":\"$s.nonce\"},32]},{\"var\":\"$c.to\"},{\"int_to_bytes\":[{\"var\":\"$c.value\"},32]},{\"keccak256\":{\"var\":\"$c.data\"}}]}}],[\"digest\",{\"keccak256\":{\"cat\":[\"0x19457468657265756d205369676e6564204d6573736167653a0a3332\",{\"var\":\"$payload\"}]}}],[\"signers\",{\"unique\":{\"filter\":[{\"map\":[{\"var\":\"$c.signatures\"},{\"ecrecover\":[{\"var\":\"$digest\"},{\"var\":\"$current\"}]}]},{\"in\":[{\"var\":\"$current\"},{\"var\":\"$s.owners\"}]}]}}]],{\"if\":[{\">=\":[{\"count\":{\"var\":\"$signers\"}},{\"var\":\"$s.threshold\"}]},{\"state\":{\"set\":[{\"var\":\"$s\"},\"nonce\",{\"+\":[{\"var\":\"$s.nonce\"},1]}]},\"effects\":[{\"kind\":\"call\",\"to\":{\"var\":\"$c.to\"},\"value\":{\"var\":\"$c.value\"},\"data\":{\"var\":\"$c.data\"}}]},{\"object\":{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}}]}]}]}]}",
-      "proofBytes": "4388a21c0000000000000000000000000000000000000000000000000000000000000000002f850ee998974d6cc00e50cd0814b098c05bfade466d28573240d057f25352000000000000000000000000000000000000000000000000000000000000000001fd735bca8049f877f3d7aec261c30c84e07cfbadb469d06bc4f548a6c329750ca9d58c333c0f8ca10f853f28f59a1f054bbaa4fe77e5bc76eb82047e3965b61834d7d26c4b826666804896f6d177b2f3bdd1f3ae60dd97c1e349185f7e1f851d931d4b2b0149fd10921fb11b52b3d2324fa5d54052241ea9a2c39dd255f1640cb9a478c81f24ddefdf6fe80a5519bdc3a300f2411ced4ebcf74758916276550dc7aeec1b55a8b663487447e8cb308d12f5d70e6568bafb4b5fede2c758980a25c68f8d5234372bb362f5aca79e212a37c98cf80382628d177abd87c5f5fbe32220f2d6d9e045faa6691a9ffed848579ed2615d78403ba16d96521fa8f4e81b",
-      "publicValues": "a965696e7075745820bee109701d176165a4d8ddee2bfe239098d6ccf6f54c14cc6788313d09c78fd567676173557365641a00011994676f7574636f6d65a166726573756c745820bd3fa270960aaeb44a7c661e8866595dacbd7ef3b497f5af4687cead48404b086770726f6772616d5820d693070b54ec7f86af66cf066875c46f67dd1ddecfaf81ca7df99286c38c70156776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6501",
+      "proofBytes": "4388a21c0000000000000000000000000000000000000000000000000000000000000000002f850ee998974d6cc00e50cd0814b098c05bfade466d28573240d057f2535200000000000000000000000000000000000000000000000000000000000000000f8bd31c20aa539187eacbf0d768fdb7f84fb8164d11bd9983db8e89d1933ad71d94c4a2670669b45550e8ed2f1dd5f1df6f4ff312171e8133de518e53ce17de145e678c5f3dafeafbd00b5d32db37aaedd2371c999315ea03290ba5f75b7f3712d5565f618e4cd71cc90b505e88d908100453c6c71f15cd8a41c04aa721cb2c122af57cd83102d51410809fd172fc92fa456561ace9e20e0db2ee2da8b7c4fc299c288b36dc8910d1b89c12b4d466d5dc5acca2d93d5eb03f3f8f82908abb93028c140cf6d08ec62a700b97d39611b3d9d947716bdace8280bde5e03d81672820178c6e8fc375be3cf768b0fac43730f4eef2ee167b29f894b150a10cd40e72",
+      "publicValues": "a965696e7075745820bee109701d176165a4d8ddee2bfe239098d6ccf6f54c14cc6788313d09c78fd567676173557365641a00011aea676f7574636f6d65a166726573756c745820bd3fa270960aaeb44a7c661e8866595dacbd7ef3b497f5af4687cead48404b086770726f6772616d5820d693070b54ec7f86af66cf066875c46f67dd1ddecfaf81ca7df99286c38c70156776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6501",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 16777216,
-        "gasUsed": 72084,
+        "gasUsed": 72426,
         "input": "bee109701d176165a4d8ddee2bfe239098d6ccf6f54c14cc6788313d09c78fd5",
         "language": 1,
         "outcome": {
@@ -168,8 +168,8 @@
     }
   ],
   "circuit": "v6.1.0",
-  "elfSha256": "8a9d1c2dbd89230558ce5cb1c9253a15845db92c338ffaa58d2ad3c23dbd9038",
-  "programVKey": "007710475687fa77afb8c837c5c05ae1d7753b2e225b50a22794ac51a7fe81aa",
+  "elfSha256": "102b3a1a7e0329d237f702f7fab6349a352bc2c23a06e4ee9cb167a1b4f41686",
+  "programVKey": "000bc3ced46c3826479d38d6fca9f6106d4458e236cef1d648d2c56c67378939",
   "sp1": "v6.10.0",
   "spec": "docs/specs/zk-jlvm.md",
   "version": 1

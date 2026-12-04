@@ -309,10 +309,12 @@ object GasSchedule {
       Merge  -> c(210, 8, Weight).mergingMaps(12, 2),
       In     -> c(70, 1, Weight).plus(1, Elements),
       // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
-      // keys' bytes); both arrays for intersect. Provisional: the highest JVM process at 1,048,575 integers (calibration,
-      // 2026-12-02), unique 539.6 and intersect 446 an element; the cost per element grows with the array's size
-      Intersect -> c(50, 450, Elements).plus(2, Weight),
-      Unique    -> c(60, 540, Elements).plus(2, Weight),
+      // keys' bytes); both arrays for intersect. The cost per element grows with the array's size, so each array holds
+      // at most 2^22 elements (Values.MaxDedupElements) and the rate covers that bound: the highest JVM process at 2^22
+      // permuted integers (the calibration's dedup follow-up, 2026-12-03), unique 710.1 and intersect 461.9 an element,
+      // rounded up
+      Intersect -> c(50, 462, Elements).plus(2, Weight),
+      Unique    -> c(60, 711, Elements).plus(2, Weight),
       Slice     -> c(120, 7, Elements),
       Reverse   -> c(55, 12, Elements),
       Flatten   -> c(70, 7, Weight),

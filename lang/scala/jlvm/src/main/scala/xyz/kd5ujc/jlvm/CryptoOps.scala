@@ -130,10 +130,12 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
           case (keys, msg, sig) =>
             // conformance.md section 5: every key's width and the signature's, in argument order, then each key's
             // point, then the signature's rules
-            (keys.traverse_(bls.codec.verifyingKeyWidth) *> bls.codec.signatureWidth(sig) *>
-              (keys.traverse(bls.codec.verifyingKey), bls.codec.signature(sig)).tupled)
-              .leftMap(crypto(op))
-              .map { case (vks, signature) => Values.bool(bls.fastAggregateVerify(vks.toList, msg, signature)) }
+            (for {
+              _         <- keys.traverse_(bls.codec.verifyingKeyWidth)
+              _         <- bls.codec.signatureWidth(sig)
+              vks       <- keys.traverse(bls.codec.verifyingKey)
+              signature <- bls.codec.signature(sig)
+            } yield Values.bool(bls.fastAggregateVerify(vks.toList, msg, signature))).leftMap(crypto(op))
         }
       case Vector(other, _, _) => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.of(other), Role.Keys)).asLeft
       case _                   => JlvmError.Arity(op, ArgumentCount.Exactly(3), args.size).asLeft

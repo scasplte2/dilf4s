@@ -64,7 +64,7 @@ export { dataCharge, exponentCharge, IO_CHARGES_V2, programCharge, rationalCharg
 export { MAX_WARNINGS, type Warning } from "./machine.js";
 export { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed, type CryptoOp, type FormOp, type JlvmOp, type StrictOp, type VariadicOp } from "./op.js";
 export { MAX_EXPONENT, MAX_INT_BYTES } from "./ops.js";
-export { MAX_NUMBER_BITS, MAX_RESULT_WEIGHT } from "./values.js";
+export { MAX_DEDUP_ELEMENTS, MAX_NUMBER_BITS, MAX_RESULT_WEIGHT } from "./values.js";
 
 /** The refusal of the argument at `position` that is not `what`. */
 const notA = (what: HostType, position: number): { readonly ok: false; readonly error: TypeMismatch } => ({ ok: false, error: argumentType(what, position) });

@@ -1676,6 +1676,7 @@ object Errors {
       case S.ValueWeight(at, max)      => new J.ValueWeight(construct(at), max)
       case S.Canonical(at, cause)      => new J.Canonical(construct(at), canonicalError(cause))
       case S.ValueEncoding(op, e)      => new J.ValueEncoding(jlvmOp(op), e.limit)
+      case S.DedupElements(op, max)    => new J.DedupElements(jlvmOp(op), max.toLong)
       case S.NegativeGas(_)            => new J.NegativeGas()
       case S.GasRange(requested, max)  => new J.GasRange(xyz.kd5ujc.jlvm.JlvmError.bitLength(requested), max)
       case S.SurfaceDepth(actual, max) => new J.SurfaceDepth(actual.toLong, max.toLong)

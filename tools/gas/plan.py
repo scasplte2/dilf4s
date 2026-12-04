@@ -56,8 +56,9 @@ class TooManyJobs(PlanError):
 
 
 MAX_JOBS = 256
-# the largest array of each kind within the canonical weight cap (README.md)
-MAX_COUNT = {Kind.INT: 16777215, Kind.SHORT: 1864135, Kind.PREFIX: 16241}
+# the largest array of each kind unique and intersect read: within the canonical weight cap, and for integers the
+# 2^22 elements past which both refuse (jlvm-max-dedup-elements; README.md)
+MAX_COUNT = {Kind.INT: 4194304, Kind.SHORT: 1864135, Kind.PREFIX: 16241}
 
 
 def positive(group, g, name, upper):
@@ -177,7 +178,7 @@ def selftest():
     group = dict(backends=['jvm', 'rust'], kinds=['int'], counts=[65536], orders=['permuted', 'repeated'], ops=['unique'],
                  jobs=2, processes=3, rounds=31, heap=4)
     jobs = matrix(dict(measure=[group, dict(group, backends=['rust'], orders=['permuted'], jobs=1, runner='ubuntu-24.04')],
-                       capacity=[dict(kinds=['int'], counts=[16777215], orders=['permuted'], ops=['unique', 'intersect'],
+                       capacity=[dict(kinds=['int'], counts=[4194304], orders=['permuted'], ops=['unique', 'intersect'],
                                       heaps=[4, 12])]))
     ids = [j['id'] for j in jobs]
     assert ids == ['001-measure-jvm-int-65536-permuted-unique-h4-j1', '002-measure-jvm-int-65536-permuted-unique-h4-j2',
@@ -185,13 +186,13 @@ def selftest():
                    '005-measure-jvm-int-65536-repeated-unique-h4-j1', '006-measure-jvm-int-65536-repeated-unique-h4-j2',
                    '007-measure-rust-int-65536-repeated-unique-h4-j1', '008-measure-rust-int-65536-repeated-unique-h4-j2',
                    '009-measure-rust-int-65536-permuted-unique-h4-j1-ubuntu-24.04',
-                   '010-capacity-jvm-int-16777215-permuted-unique-h4-j1',
-                   '011-capacity-jvm-int-16777215-permuted-unique-h12-j1',
-                   '012-capacity-jvm-int-16777215-permuted-intersect-h4-j1',
-                   '013-capacity-jvm-int-16777215-permuted-intersect-h12-j1'], ids
+                   '010-capacity-jvm-int-4194304-permuted-unique-h4-j1',
+                   '011-capacity-jvm-int-4194304-permuted-unique-h12-j1',
+                   '012-capacity-jvm-int-4194304-permuted-intersect-h4-j1',
+                   '013-capacity-jvm-int-4194304-permuted-intersect-h12-j1'], ids
     assert jobs[0] == dict(mode='measure', backend='jvm', shape='dedup:int:65536:permuted:unique', rounds=31, processes=3,
                            heap=4, job=1, runner='ubuntu-latest', id=ids[0]), jobs[0]
-    assert jobs[9] == dict(mode='capacity', backend='jvm', shape='dedup:int:16777215:permuted:unique', rounds=0, processes=0,
+    assert jobs[9] == dict(mode='capacity', backend='jvm', shape='dedup:int:4194304:permuted:unique', rounds=0, processes=0,
                            heap=4, job=1, runner='ubuntu-latest', id=ids[9]), jobs[9]
     # suites between the deduplication groups and the capacity checks, in group order
     named = dict(backends=['rust', 'jvm'], suites=['io-result', 'ed25519'], jobs=2, processes=2, rounds=51, heap=4)
@@ -208,6 +209,7 @@ def selftest():
                            runner='ubuntu-latest', id='002-measure-rust-suite-io-result-h4-j1'), jobs[1]
     refusals = [
         (dict(measure=[dict(group, kinds=['prefix'], counts=[16242])]), InvalidField(0, 'counts')),
+        (dict(measure=[dict(group, counts=[4194305])]), InvalidField(0, 'counts')),
         (dict(measure=[dict(group, counts=[104729])]), InvalidField(0, 'counts')),
         (dict(measure=[dict(group, orders=['sorted'])]), InvalidField(0, 'orders')),
         (dict(measure=[dict(group, rounds=0)]), InvalidField(0, 'rounds')),

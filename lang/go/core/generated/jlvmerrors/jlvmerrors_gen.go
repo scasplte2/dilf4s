@@ -2614,6 +2614,27 @@ func (e JlvmLimitReasonValueEncoding) Error() string {
 	return fmt.Sprintf("ValueEncoding (op: %v, max: %v)", e.Op, e.Max)
 }
 
+// An array past the elements `unique` reads, or `intersect` reads in each of its arrays (jlvm-max-dedup-elements).
+type JlvmLimitReasonDedupElements struct {
+	// The operation.
+	Op jlvm.JlvmOp
+
+	// The bound, in elements.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindDedupElements.
+func (JlvmLimitReasonDedupElements) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindDedupElements
+}
+
+func (JlvmLimitReasonDedupElements) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonDedupElements) Error() string {
+	return fmt.Sprintf("DedupElements (op: %v, max: %v)", e.Op, e.Max)
+}
+
 // A negative gas limit (a binding's caller can write one).
 type JlvmLimitReasonNegativeGas struct{}
 
@@ -2825,6 +2846,20 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 			return core.Value{}, err
 		}
 		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("max", f2))
+	case JlvmLimitReasonDedupElements:
+		f0, err := core.EncodeLiteralText("DedupElements", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("max", f2))
 	case JlvmLimitReasonNegativeGas:
 		f0, err := core.EncodeLiteralText("NegativeGas", inner)
 		if err != nil {
@@ -2915,7 +2950,7 @@ func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, err
 
 // DecodeJlvmLimitReason is the JlvmLimitReason that v is, by its "kind" first.
 func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
-	i, err := core.KindOf(v, []string{"NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"})
+	i, err := core.KindOf(v, []string{"NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "DedupElements", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"})
 	if err != nil {
 		return nil, err
 	}
@@ -2977,11 +3012,25 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		}
 		return JlvmLimitReasonValueEncoding{Op: f0, Max: f1}, nil
 	case 4:
+		f, err := core.RecordFields(v, "kind", "op", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonDedupElements{Op: f0, Max: f1}, nil
+	case 5:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmLimitReasonNegativeGas{}, nil
-	case 5:
+	case 6:
 		f, err := core.RecordFields(v, "kind", "bits", "max")
 		if err != nil {
 			return nil, err
@@ -2995,7 +3044,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 			return nil, err
 		}
 		return JlvmLimitReasonGasRange{Bits: f0, Max: f1}, nil
-	case 6:
+	case 7:
 		f, err := core.RecordFields(v, "kind", "actual", "max")
 		if err != nil {
 			return nil, err
@@ -3009,16 +3058,6 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 			return nil, err
 		}
 		return JlvmLimitReasonSurfaceDepth{Actual: f0, Max: f1}, nil
-	case 7:
-		f, err := core.RecordFields(v, "kind", "max")
-		if err != nil {
-			return nil, err
-		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
-		if err != nil {
-			return nil, err
-		}
-		return JlvmLimitReasonProgramSize{Max: f0}, nil
 	case 8:
 		f, err := core.RecordFields(v, "kind", "max")
 		if err != nil {
@@ -3028,7 +3067,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		return JlvmLimitReasonProgramDepth{Max: f0}, nil
+		return JlvmLimitReasonProgramSize{Max: f0}, nil
 	case 9:
 		f, err := core.RecordFields(v, "kind", "max")
 		if err != nil {
@@ -3038,8 +3077,18 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		return JlvmLimitReasonCanonicalDepth{Max: f0}, nil
+		return JlvmLimitReasonProgramDepth{Max: f0}, nil
 	case 10:
+		f, err := core.RecordFields(v, "kind", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonCanonicalDepth{Max: f0}, nil
+	case 11:
 		f, err := core.RecordFields(v, "kind", "max")
 		if err != nil {
 			return nil, err
@@ -3077,6 +3126,9 @@ const JlvmLimitReasonKindCanonical JlvmLimitReasonKind = "Canonical"
 // JlvmLimitReasonKindValueEncoding is the text "ValueEncoding".
 const JlvmLimitReasonKindValueEncoding JlvmLimitReasonKind = "ValueEncoding"
 
+// JlvmLimitReasonKindDedupElements is the text "DedupElements".
+const JlvmLimitReasonKindDedupElements JlvmLimitReasonKind = "DedupElements"
+
 // JlvmLimitReasonKindNegativeGas is the text "NegativeGas".
 const JlvmLimitReasonKindNegativeGas JlvmLimitReasonKind = "NegativeGas"
 
@@ -3104,7 +3156,7 @@ const JlvmLimitReasonKindProgramEncoding JlvmLimitReasonKind = "ProgramEncoding"
 // Valid reports whether x is a member of JlvmLimitReasonKind.
 func (x JlvmLimitReasonKind) Valid() bool {
 	switch x {
-	case JlvmLimitReasonKindNumberBits, JlvmLimitReasonKindValueWeight, JlvmLimitReasonKindCanonical, JlvmLimitReasonKindValueEncoding, JlvmLimitReasonKindNegativeGas, JlvmLimitReasonKindGasRange, JlvmLimitReasonKindSurfaceDepth, JlvmLimitReasonKindProgramSize, JlvmLimitReasonKindProgramDepth, JlvmLimitReasonKindCanonicalDepth, JlvmLimitReasonKindCanonicalWeight, JlvmLimitReasonKindProgramEncoding:
+	case JlvmLimitReasonKindNumberBits, JlvmLimitReasonKindValueWeight, JlvmLimitReasonKindCanonical, JlvmLimitReasonKindValueEncoding, JlvmLimitReasonKindDedupElements, JlvmLimitReasonKindNegativeGas, JlvmLimitReasonKindGasRange, JlvmLimitReasonKindSurfaceDepth, JlvmLimitReasonKindProgramSize, JlvmLimitReasonKindProgramDepth, JlvmLimitReasonKindCanonicalDepth, JlvmLimitReasonKindCanonicalWeight, JlvmLimitReasonKindProgramEncoding:
 		return true
 	}
 	return false
@@ -3112,7 +3164,7 @@ func (x JlvmLimitReasonKind) Valid() bool {
 
 // AllJlvmLimitReasonKind is every member of JlvmLimitReasonKind, in schema order: a fresh slice.
 func AllJlvmLimitReasonKind() []JlvmLimitReasonKind {
-	return []JlvmLimitReasonKind{JlvmLimitReasonKindNumberBits, JlvmLimitReasonKindValueWeight, JlvmLimitReasonKindCanonical, JlvmLimitReasonKindValueEncoding, JlvmLimitReasonKindNegativeGas, JlvmLimitReasonKindGasRange, JlvmLimitReasonKindSurfaceDepth, JlvmLimitReasonKindProgramSize, JlvmLimitReasonKindProgramDepth, JlvmLimitReasonKindCanonicalDepth, JlvmLimitReasonKindCanonicalWeight, JlvmLimitReasonKindProgramEncoding}
+	return []JlvmLimitReasonKind{JlvmLimitReasonKindNumberBits, JlvmLimitReasonKindValueWeight, JlvmLimitReasonKindCanonical, JlvmLimitReasonKindValueEncoding, JlvmLimitReasonKindDedupElements, JlvmLimitReasonKindNegativeGas, JlvmLimitReasonKindGasRange, JlvmLimitReasonKindSurfaceDepth, JlvmLimitReasonKindProgramSize, JlvmLimitReasonKindProgramDepth, JlvmLimitReasonKindCanonicalDepth, JlvmLimitReasonKindCanonicalWeight, JlvmLimitReasonKindProgramEncoding}
 }
 
 // EncodeJlvmLimitReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.

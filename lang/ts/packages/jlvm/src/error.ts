@@ -222,6 +222,7 @@ function limitWire(r: LimitReason): models.jlvmErrors.JlvmLimitReason {
     case "NumberBits":
     case "ValueWeight":
     case "Canonical":
+    case "DedupElements":
     case "SurfaceDepth":
     case "ProgramSize":
     case "ProgramDepth":
@@ -578,6 +579,8 @@ function limitMessage(r: LimitReason): string {
       return r.cause.kind === "DepthExceeded" ? `${constructMessage(r.construct)}: nests deeper than ${r.cause.limit.toString()}` : `${constructMessage(r.construct)}: ${r.cause.kind}`;
     case "ValueEncoding":
       return `${r.op}: a value's encoding is over ${r.max.toString()} bytes`;
+    case "DedupElements":
+      return `${r.op}: an array has more than ${r.max.toString()} elements`;
     case "SurfaceDepth":
       return `the program's JSON surface nests ${r.actual.toString()} deep, deeper than ${r.max.toString()}`;
     case "ProgramSize":

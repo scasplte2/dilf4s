@@ -27,6 +27,7 @@ import {
   containsBytes,
   containsText,
   count,
+  dedupBounded,
   distinct,
   equal,
   FALSE,
@@ -458,6 +459,10 @@ function intersect(a: Value, b: Value): Out {
   if (!xs.ok) return xs;
   const ys = arr(op, b);
   if (!ys.ok) return ys;
+  const xn = dedupBounded(op, xs.value);
+  if (!xn.ok) return xn;
+  const yn = dedupBounded(op, ys.value);
+  if (!yn.ok) return yn;
   const r = subset(op, xs.value, ys.value);
   return r.ok ? good(bool(r.value)) : r;
 }
@@ -655,6 +660,8 @@ export const STRICT: Readonly<Record<StrictOp, Handler>> = Object.freeze({
     unary("unique", args, (v) => {
       const vs = arr("unique", v);
       if (!vs.ok) return vs;
+      const n = dedupBounded("unique", vs.value);
+      if (!n.ok) return n;
       const d = distinct("unique", vs.value);
       return d.ok ? array("unique", d.value) : d;
     }),

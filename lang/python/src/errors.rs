@@ -1366,7 +1366,9 @@ impl Refusal for JlvmLimitReason {
         let k = self.kind().to_string();
         let m = Module::JlvmLimitReason;
         match self {
-            Self::NumberBits { op, max } | Self::ValueEncoding { op, max } => kind!(py, m, &k, op, max),
+            Self::NumberBits { op, max } | Self::ValueEncoding { op, max } | Self::DedupElements { op, max } => {
+                kind!(py, m, &k, op, max)
+            }
             Self::ValueWeight { construct, max } => kind!(py, m, &k, construct, max),
             Self::Canonical { construct, cause } => kind!(py, m, &k, construct, cause),
             Self::NegativeGas => kind!(py, m, &k),

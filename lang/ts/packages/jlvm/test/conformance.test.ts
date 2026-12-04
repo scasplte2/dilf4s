@@ -41,8 +41,8 @@ export function run(c: Case, defaultLimit: bigint): Outcome {
 
 describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
-    expect(vectors.cases).toHaveLength(3477);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2321);
+    expect(vectors.cases).toHaveLength(3483);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2324);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];

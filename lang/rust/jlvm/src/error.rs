@@ -1159,6 +1159,13 @@ pub enum LimitReason {
         /// The encoder's refusal, which holds the bound.
         cause: TooLarge,
     },
+    /// An array past the elements `unique` reads, or `intersect` reads in each of its arrays.
+    DedupElements {
+        /// The operation.
+        op: Op,
+        /// The bound.
+        max: u64,
+    },
     /// A negative gas limit (a binding's caller can write one).
     NegativeGas,
     /// A gas limit past the largest, by its bit length (a caller's number is described by its size).
@@ -1194,6 +1201,7 @@ impl LimitReason {
             Self::ValueWeight { at, max } => W::ValueWeight { construct: at.view(), max: *max },
             Self::Canonical { at, cause } => W::Canonical { construct: at.view(), cause: cause.clone() },
             Self::ValueEncoding { op, cause } => W::ValueEncoding { op: *op, max: size(cause.limit) },
+            Self::DedupElements { op, max } => W::DedupElements { op: *op, max: *max },
             Self::NegativeGas => W::NegativeGas,
             Self::GasRange { bits, max } => W::GasRange { bits: *bits, max: *max },
             Self::SurfaceDepth { actual, max } => W::SurfaceDepth { actual: *actual, max: *max },
@@ -1210,6 +1218,7 @@ impl LimitReason {
             Self::ValueEncoding { cause, .. } => Some(cause),
             Self::NumberBits { .. }
             | Self::ValueWeight { .. }
+            | Self::DedupElements { .. }
             | Self::NegativeGas
             | Self::GasRange { .. }
             | Self::SurfaceDepth { .. }
@@ -1228,6 +1237,7 @@ impl fmt::Display for LimitReason {
             Self::ValueWeight { at, max } => write!(f, "{at}: the result exceeds weight {max}"),
             Self::Canonical { at, cause } => write!(f, "{at}: {cause}"),
             Self::ValueEncoding { op, cause } => write!(f, "{}: {cause}", op.wire()),
+            Self::DedupElements { op, max } => write!(f, "{}: an array has more than {max} elements", op.wire()),
             Self::NegativeGas => f.write_str("a gas limit is negative"),
             Self::GasRange { bits, .. } => write!(f, "a gas limit of {bits} bits is over 2^53 - 1"),
             Self::SurfaceDepth { actual, max } => {
