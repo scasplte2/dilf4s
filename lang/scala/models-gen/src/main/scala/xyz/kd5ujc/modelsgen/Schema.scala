@@ -62,8 +62,11 @@ enum RuleBody:
 
 final case class RuleDef(name: QName, body: RuleBody)
 
-/** The rules of one module: the files configured for it, later files overriding earlier ones. */
-final case class Module(name: String, rules: Map[String, (Vector[Ast.Rule], Scope)])
+/**
+ * The rules of one module: the files configured for it, later files overriding earlier ones. `order` names each rule
+ * once, where its files first define it, in their order.
+ */
+final case class Module(name: String, rules: Map[String, (Vector[Ast.Rule], Scope)], order: Vector[String])
 
 /** Name resolution scope: the module of the defining file and its `;# import … as alias` table. */
 final case class Scope(module: String, aliases: Map[String, String])
@@ -75,6 +78,10 @@ final class Schema(val modules: Map[String, Module]):
 
   def lookup(q: QName): Option[(Vector[Ast.Rule], Scope)] =
     modules.get(q.module).flatMap(_.rules.get(q.name))
+
+  /** The rules of `module` in schema order: where its files first define each, in their order. */
+  def declared(module: String): Vector[QName] =
+    modules.get(module).fold(Vector.empty[QName])(_.order.map(QName(module, _)))
 
   def rule(q: QName): Either[GenError, RuleDef] = resolveRule(q).value.value
 
@@ -439,6 +446,6 @@ object Schema:
             acc.updated(n, (merged, scope))
         }
       }
-      name -> Module(name, rules)
+      name -> Module(name, rules, files.flatMap(_.rules.map(_.name)).distinct)
     }
     new Schema(built.toMap)

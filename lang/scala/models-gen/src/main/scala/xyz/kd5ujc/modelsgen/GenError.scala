@@ -82,7 +82,7 @@ object GenError {
 
 /** A language the generator emits. */
 enum Language:
-  case Scala, Rust, TypeScript, Go
+  case Scala, Rust, TypeScript, Go, Python
 
 enum ConfigProblem:
   case QualifiedName(value: String)

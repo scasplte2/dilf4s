@@ -10,12 +10,14 @@ import scala.jdk.CollectionConverters._
 
 /**
  * The generated SDK sources: file name to content, for each language's `generated` directory; for Go, path under
- * `lang/go` to content (a package per module, [[GoEmitter.pathOf]]).
+ * `lang/go` to content (a package per module, [[GoEmitter.pathOf]]); for Python, file name to content in the package
+ * `dilf4s.errors` (the error families alone, [[PythonEmitter]]).
  */
 final case class SdkSources(
   typescript: Vector[(String, String)],
   rust:       Vector[(String, String)],
-  go:         Vector[(String, String)] = Vector.empty
+  go:         Vector[(String, String)] = Vector.empty,
+  python:     Vector[(String, String)] = Vector.empty
 )
 
 object SdkSources {
@@ -24,6 +26,7 @@ object SdkSources {
   val TypeScriptDir: Path = Paths.get("lang", "ts", "packages", "core", "src", "generated")
   val RustDir: Path = Paths.get("lang", "rust", "core", "src", "generated")
   val GoDir: Path = Paths.get("lang", "go")
+  val PythonDir: Path = Paths.get("lang", "python", "python", "dilf4s", "errors")
 
   /** Fixture schemas for the Rust emitter, and the crate that compiles their models (`lang/rust/fixtures`). */
   val RustFixtureSchemas: Path = Paths.get("lang", "rust", "fixtures", "schemas")
@@ -43,12 +46,15 @@ object SdkSources {
 
   /** The command that rewrites the committed output. */
   val Regenerate: String =
-    "tools/sbt \"modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated lang/go\""
+    "tools/sbt \"modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated lang/go lang/python/python/dilf4s/errors\""
 
   /** The file each language's generated directory keeps for its module list, which no module may be written to. */
   private val IndexFiles: Map[String, Language] = Map("index.ts" -> Language.TypeScript, "mod.rs" -> Language.Rust)
 
-  /** Parses `files` (module = file name without `.cddl`) and emits every module in TypeScript, Rust and Go. */
+  /**
+   * Parses `files` (module = file name without `.cddl`) and emits every module in TypeScript, Rust and Go, and every
+   * error family in Python.
+   */
   def generate(files: Vector[(String, String)]): Either[GenError, SdkSources] =
     files.traverse { case (module, text) => CddlParser.parse(text).leftMap(GenError.Parse(module, _)).map(module -> Vector(_)) }.flatMap {
       parsed =>
@@ -77,6 +83,9 @@ object SdkSources {
           }.flatMap { out =>
             // Go last, so the TypeScript and Rust refusals of a schema stay what they were
             go(models, profile.schema.doc, modules, GoEmitter.DefaultRoot).map(g => out.copy(go = g))
+          }.flatMap { out =>
+            // then Python, whose families the others have already accepted, in schema order (its aliases' homes)
+            new PythonEmitter(models, profile.schema.doc, modules.flatMap(profile.schema.declared)).files.map(p => out.copy(python = p))
           }
         }
     }
@@ -165,9 +174,10 @@ object SdkSources {
 }
 
 /**
- * `SdkMain <schemaDir> <tsOutDir> <rustOutDir> [<goDir>]`: writes the TypeScript and Rust models of every
- * `<module>.cddl` in `schemaDir` and, given `goDir` (`lang/go`), the Go models under it; and removes generated files of
- * modules that no longer exist. A `tsOutDir` of `-` writes Rust only (the Rust emitter fixtures).
+ * `SdkMain <schemaDir> <tsOutDir> <rustOutDir> [<goDir> [<pythonDir>]]`: writes the TypeScript and Rust models of every
+ * `<module>.cddl` in `schemaDir`, given `goDir` (`lang/go`) the Go models under it, and given `pythonDir`
+ * (`lang/python/python/dilf4s/errors`) the Python error modules there; and removes generated files of modules that no
+ * longer exist. A `tsOutDir` of `-` writes Rust only (the Rust emitter fixtures).
  * `SdkMain <schemaDir> - - <goDir> <goRoot>` writes Go only, its packages under `goDir/goRoot` (the Go emitter
  * fixtures). Any parse error or profile violation fails.
  */
@@ -211,16 +221,18 @@ object SdkMain extends IOApp {
           out     <- IO.fromEither(SdkSources.generateGo(schemas, goRoot, schemaDir.stripSuffix("/")).leftMap(failed))
           _       <- writeGo(Paths.get(goDir), goRoot, out)
         } yield ExitCode.Success
-      case schemaDir :: tsDir :: rustDir :: goDir if goDir.size <= 1 =>
+      case schemaDir :: tsDir :: rustDir :: more if more.size <= 2 =>
         for {
           schemas <- SdkSources.readSchemas(Paths.get(schemaDir))
           out     <- IO.fromEither(SdkSources.generate(schemas).leftMap(failed))
           _       <- write(Paths.get(tsDir), ".ts", out.typescript).unlessA(tsDir == "-")
           _       <- write(Paths.get(rustDir), ".rs", out.rust)
-          _       <- goDir.traverse_(d => writeGo(Paths.get(d), GoEmitter.DefaultRoot, out.go))
+          _       <- more.headOption.traverse_(d => writeGo(Paths.get(d), GoEmitter.DefaultRoot, out.go))
+          _       <- more.drop(1).traverse_(d => write(Paths.get(d), ".py", out.python))
         } yield ExitCode.Success
       case _ =>
-        IO.println("usage: SdkMain <schemaDir> <tsOutDir | -> <rustOutDir> [<goDir>], or SdkMain <schemaDir> - - <goDir> <goRoot>")
-          .as(ExitCode.Error)
+        IO.println(
+          "usage: SdkMain <schemaDir> <tsOutDir | -> <rustOutDir> [<goDir> [<pythonDir>]], or SdkMain <schemaDir> - - <goDir> <goRoot>"
+        ).as(ExitCode.Error)
     }
 }

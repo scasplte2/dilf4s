@@ -5,8 +5,9 @@ import cats.syntax.all._
 import xyz.kd5ujc.modelsgen.Ast.Occ
 
 /**
- * The **dilf4s canonical profile** of CDDL as a language-neutral model: every emitter (Scala, TypeScript, Rust) reads
- * its rules through here, so all of them accept exactly the same schemas and check exactly the same shapes.
+ * The **dilf4s canonical profile** of CDDL as a language-neutral model: every emitter (Scala, TypeScript, Rust, Go and
+ * Python) reads its rules through here, so all of them accept exactly the same schemas and check exactly the same
+ * shapes.
  *
  *   - a map of text-literal keys (each required or `?` optional) is a [[ModelRule.Record]]
  *   - a labelled integer enumeration `&(a: 1, b: 2)` is a [[ModelRule.Enumeration]]

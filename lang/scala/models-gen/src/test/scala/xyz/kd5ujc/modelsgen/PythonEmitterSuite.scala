@@ -1,0 +1,274 @@
+package xyz.kd5ujc.modelsgen
+
+import cats.syntax.all._
+
+import xyz.kd5ujc.test.fixtureAt
+
+import weaver.FunSuite
+
+/**
+ * The Python emitter: the shapes the binding and the package rely on (a module per family, `CLASSES` in the kinds'
+ * order, Rust's field names, a closed type's `Literal` in the first family's module), the names it refuses, and
+ * Python's `textwrap`, which wraps its prose. `SdkSourcesSuite` compares the committed modules.
+ */
+object PythonEmitterSuite extends FunSuite {
+
+  /** The Python files of `modules` (name and CDDL), as `SdkSources.generate` emits them, by file name. */
+  private def emit(modules: (String, String)*): Either[GenError, Map[String, String]] =
+    modules.toVector.traverse { case (m, cddl) => CddlParser.parse(cddl).leftMap(GenError.Parse(m, _)).map(m -> Vector(_)) }.flatMap {
+      parsed =>
+        val profile = new Profile(Schema.build(parsed))
+        val names = parsed.map(_._1)
+        names
+          .flatTraverse(profile.module)
+          .flatMap(rules => new PythonEmitter(rules.toMap, profile.schema.doc, names.flatMap(profile.schema.declared)).files)
+          .map(_.toMap)
+    }
+
+  /** Module `file` of one schema module `x-errors` holding `cddl`. */
+  private def module(cddl: String, file: String = "x.py"): Either[GenError, String] =
+    emit("x-errors" -> cddl).flatMap(_.get(file).toRight(GenError.UnknownModule(file, "the Python files")))
+
+  private def holds(out: Either[GenError, String], line: String, what: String) =
+    expect(out.exists(_.contains(line)), out.map(identity).fixtureAt(what))
+
+  private val kinds = "x-error-kind = \"A\" / \"B\"\n"
+
+  /** A family `x-error` whose kind `A` holds `fields`, beside its kind rule and `rest`. */
+  private def family(fields: String, rest: String = ""): String = s"x-error = { \"kind\": \"A\", $fields // \"kind\": \"B\" }\n$kinds$rest"
+
+  private def python(rule: String, reason: ProfileRefusal): Either[GenError, Nothing] =
+    Left(GenError.Unsupported(rule, UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Python, reason))))
+
+  test("a bounded array is a tuple of its element, from its own module or another's, at any depth; an unbounded one is refused") {
+    val b = "seg-kind = \"Key\" / \"Index\"\nseg = { \"kind\": \"Key\", \"n\": uint // \"kind\": \"Index\", \"i\": uint }\n"
+    val a = ";# import b-errors as b\n" + family(
+      "\"segments\": [0*16 b.seg], \"kinds\": [1*8 value-kind], \"small\": [0*2 uint .le 7], \"nested\": [0*2 [0*3 uint]]",
+      "value-kind = \"null\" / \"bool\"\n"
+    )
+    val out = emit("a-errors" -> a, "b-errors" -> b).flatMap(_.get("x.py").toRight(GenError.UnknownModule("x.py", "the Python files")))
+    def unbounded(array: String) =
+      expect.same(
+        Left(GenError.Unsupported("x-errors:x-error", UnsupportedFeature.OutsideProfile(ProfileRefusal.UnboundedErrorArray))),
+        module(family(s"\"n\": $array")).map(_ => ())
+      )
+    holds(out, "    segments: tuple[seg.Seg, ...]\n", "another module's family")
+      .and(holds(out, "\nfrom dilf4s.errors import seg\n", "imported"))
+      .and(holds(out, "    kinds: tuple[ValueKind, ...]\n", "a closed type of this module"))
+      .and(holds(out, "\nValueKind: TypeAlias = Literal[\"null\", \"bool\"]\n", "its Literal"))
+      .and(holds(out, "    small: tuple[int, ...]\n", "an element written with a control"))
+      .and(holds(out, "    nested: tuple[tuple[int, ...], ...]\n", "an array of arrays"))
+      .and(Vector("[* uint]", "[1* uint]", "[+ uint]", "[0*2 [* uint]]", "[0*2 [+ uint]]").foldMap(unbounded))
+  }
+
+  test("a family of one kind is a module; a kind-led record without its kind rule is none; CLASSES lists the kinds in order") {
+    val x = ";# import hash-errors as hash\n" +
+      "x-warning = { \"kind\": \"Only\", \"n\": uint .le 9, \"m\": 129..hash.max-safe-integer }\nx-warning-kind = \"Only\"\n" +
+      "x-record = { \"kind\": \"Plain\", \"n\": uint }\n" +
+      "x-error = { \"kind\": \"A\" // \"kind\": \"B\" }\n" + kinds
+    val out = emit("x-errors" -> x, "hash-errors" -> "max-safe-integer = 9007199254740991\n")
+    val one = out.map(_.getOrElse("x_warning.py", ""))
+    val several = out.map(_.getOrElse("x.py", ""))
+    expect
+      .same(Right(Set("x_warning.py", "x.py", "__init__.py")), out.map(_.keySet))
+      .and(holds(one, "\nXWarningKind: TypeAlias = Literal[\"Only\"]\n", "its kinds, a closed choice of one"))
+      .and(holds(one, "\nclass Only:\n", "its one class"))
+      .and(holds(one, "\nXWarning: TypeAlias = Only\n", "the family, its one class"))
+      .and(holds(one, "\nCLASSES: Final = (Only,)\n", "its classes, a tuple of one"))
+      .and(holds(one, "    m: int\n", "a range whose end names another schema's constant is an integer"))
+      .and(holds(several, "\nCLASSES: Final = (A, B)\n", "every kind's class, in the family's order"))
+      .and(
+        holds(
+          several,
+          "\nclass A:\n    \"\"\"No description.\"\"\"\n\n    kind: Literal[\"A\"] = field(default=\"A\", init=False)\n",
+          "a kind"
+        )
+      )
+      .and(
+        holds(
+          several,
+          "\"\"\"GENERATED by models-gen from shared/schemas/x-errors.cddl (`x-error`). Do not edit.\n\nAn error family.\n\"\"\"",
+          "its header"
+        )
+      )
+  }
+
+  test("the package lists every family's module, imported, and FAMILIES by the family's schema name") {
+    val cddl = "b-error = { \"kind\": \"A\" // \"kind\": \"B\" }\nb-error-kind = \"A\" / \"B\"\n" +
+      "a-b = { \"kind\": \"C\" // \"kind\": \"D\" }\na-b-kind = \"C\" / \"D\"\n"
+    val init = emit("x-errors" -> cddl).map(_.getOrElse("__init__.py", ""))
+    holds(init, "from dilf4s.errors import (\n    a_b,\n    b,\n)\n", "the modules, by name")
+      .and(holds(init, "FAMILIES: Final[dict[str, ModuleType]] = {\n    \"a-b\": a_b,\n    \"b-error\": b,\n}\n", "by family"))
+      .and(holds(init, "__all__ = [\n    \"FAMILIES\",\n    \"a_b\",\n    \"b\",\n]\n", "__all__"))
+  }
+
+  test("a field's annotation: an integer of any width, a boolean, a pattern, a preview, an optional field, another family") {
+    val preview = "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
+    val inner = "y-error = { \"kind\": \"C\" // \"kind\": \"D\" }\ny-error-kind = \"C\" / \"D\"\n"
+    val out = module(
+      family(
+        "\"wide\": int, \"neg\": nint, \"flag\": bool, \"hex\": text .regexp \"([0-9a-f]{2})*\", \"p\": preview, ? \"count\": uint, \"why\": y-error",
+        preview + inner
+      )
+    )
+    holds(
+      out,
+      "    wide: int\n    neg: int\n    flag: bool\n    hex: str\n    p: Preview\n    count: int | None\n    why: y.YError\n",
+      "fields"
+    )
+      .and(holds(out, "\nfrom dilf4s._preview import Preview\nfrom dilf4s.errors import y\n", "the preview, then the modules, imported"))
+  }
+
+  test("a closed type is declared in the module of the first family, in schema order, that names it; others name its module") {
+    val cddl = "b-error = { \"kind\": \"B1\", \"s\": scheme // \"kind\": \"B2\" }\nb-error-kind = \"B1\" / \"B2\"\n" +
+      "a-error = { \"kind\": \"A1\", \"s\": scheme // \"kind\": \"A2\" }\na-error-kind = \"A1\" / \"A2\"\nscheme = \"x\" / \"y\"\n"
+    val out = emit("x-errors" -> cddl)
+    val a = out.map(_.getOrElse("a.py", ""))
+    val b = out.map(_.getOrElse("b.py", ""))
+    holds(b, "\nScheme: TypeAlias = Literal[\"x\", \"y\"]\n", "in b, written first")
+      .and(holds(b, "    s: Scheme\n", "named there"))
+      .and(holds(a, "    s: b.Scheme\n", "named by its module elsewhere"))
+      .and(holds(a, "\nfrom dilf4s.errors import b\n", "which is imported"))
+      .and(expect(a.exists(!_.contains("Scheme: TypeAlias")), "declared once"))
+  }
+
+  test("a choice naming a choice of texts lists its own texts, then the named choice's, as Rust's ALL does") {
+    val out = module(family("\"site\": site", "site = op / \"var\"\nop = \"if\" / \"and\"\n"))
+    holds(out, "\nSite: TypeAlias = Literal[\"var\", \"if\", \"and\"]\n", "the texts, then the named choice's")
+      .and(holds(out, "    site: Site\n", "the field"))
+  }
+
+  test("a kind rule of named texts lists the kinds; an escaped kind is its text") {
+    val named = "x-error = { \"kind\": \"A\" // \"kind\": \"B\" }\nx-error-kind = x-a / x-b\nx-a = \"A\"\nx-b = \"B\"\n"
+    val escaped = "x-error = { \"kind\": \"\\A\" // \"kind\": \"B\" }\nx-error-kind = \"\\A\" / \"B\"\n"
+    holds(module(named), "\nCLASSES: Final = (A, B)\n", "named texts, in the kind rule's order (Rust's index())")
+      .and(holds(module(named), "\nXErrorKind: TypeAlias = Literal[\"A\", \"B\"]\n", "the kinds"))
+      .and(holds(module(escaped), "\nCLASSES: Final = (A, B)\n", "an escaped kind, in its schema order"))
+  }
+
+  test("a choice of texts behind an alias and an array, and an enumeration by its labels, a field written over lines") {
+    val flags = module(family("\"flags\": flag-list", "flag-list = [0*2 flag]\nflag = \"on\" / \"off\"\n"))
+    val modes = module(
+      "x-error = {\n  \"kind\": \"A\", \"modes\": ; the modes, on the next line\n    [\n    0*2 mode\n  ] //\n  \"kind\": \"B\"\n}\n" + kinds +
+      "mode = &(left: -1, right: 0x2, up: 0b11, down: -0x4, back: -0b101,)\n"
+    )
+    holds(flags, "\nFlag: TypeAlias = Literal[\"on\", \"off\"]\n", "the choice behind the alias and the array")
+      .and(holds(flags, "    flags: tuple[Flag, ...]\n", "the field, a tuple of the choice"))
+      .and(holds(modes, "\nMode: TypeAlias = Literal[\"left\", \"right\", \"up\", \"down\", \"back\"]\n", "the profile's integer syntax"))
+      .and(holds(modes, "    modes: tuple[Mode, ...]\n", "read over lines"))
+  }
+
+  test("a field is named as Rust names it, a Python keyword escaped and documented by its wire key; a field named field") {
+    val from = module(family("\n  ; The start.\n  \"from\": uint"))
+    val field = module(family("\"field\": uint"))
+    expect
+      .same(
+        Vector("from_", "class_", "key_bytes", "from_key", "self_", "x25519_public_key"),
+        Vector("from", "class", "keyBytes", "fromKey", "self", "x25519PublicKey").map(PythonEmitter.attribute)
+      )
+      .and(holds(from, "    from_: int\n", "the attribute, escaped"))
+      .and(holds(from, "        from_: The start (wire key `from`).\n", "its docstring keeps the wire key"))
+      .and(
+        holds(field, "\nfrom dataclasses import dataclass\nfrom dataclasses import field as dataclass_field\n", "imported by another name")
+      )
+      .and(holds(field, "    field: int\n    kind: Literal[\"A\"] = dataclass_field(default=\"A\", init=False)\n", "the kind's default"))
+  }
+
+  test("an import past the width is one name per line") {
+    val names = Vector.tabulate(12)(i => s"module_$i")
+    expect
+      .same(Vector("from dilf4s.errors import module_0, module_1"), PythonEmitter.imported("dilf4s.errors", names.take(2)))
+      .and(
+        expect.same(("from dilf4s.errors import (" +: names.map(n => s"    $n,")) :+ ")", PythonEmitter.imported("dilf4s.errors", names))
+      )
+  }
+
+  test("a name the module declares twice, refers to or declares itself is refused") {
+    val reserved = (name: String) => Left(GenError.ReservedName("x-errors:x-error", Language.Python, name))
+    expect
+      .same(
+        Left(GenError.NameClash("x-errors:x-error", "Misuse", Vector("misuse", "\"Misuse\""))),
+        module(
+          "x-error = { \"kind\": \"Misuse\", \"misuse\": misuse // \"kind\": \"Other\" }\nx-error-kind = \"Misuse\" / \"Other\"\nmisuse = \"a\" / \"b\"\n"
+        )
+      )
+      .and(
+        expect.same(
+          Left(GenError.NameClash("x-errors:x-error", "XError", Vector("x-error", "\"XError\""))),
+          module("x-error = { \"kind\": \"XError\" // \"kind\": \"B\" }\nx-error-kind = \"XError\" / \"B\"\n")
+        )
+      )
+      .and(
+        expect
+          .same(reserved("CLASSES"), module("x-error = { \"kind\": \"CLASSES\" // \"kind\": \"B\" }\nx-error-kind = \"CLASSES\" / \"B\"\n"))
+      )
+      .and(
+        expect
+          .same(reserved("Literal"), module("x-error = { \"kind\": \"Literal\" // \"kind\": \"B\" }\nx-error-kind = \"Literal\" / \"B\"\n"))
+      )
+      .and(expect.same(reserved("kind"), module(family("\"Kind\": uint"))))
+  }
+
+  test("a family whose module has no Python name, is a keyword, or is another family's is refused") {
+    val pair = (name: String, k: String) => s"$name = { \"kind\": \"${k}1\" // \"kind\": \"${k}2\" }\n$name-kind = \"${k}1\" / \"${k}2\"\n"
+    expect
+      .same(Left(GenError.ReservedName("x-errors:class-error", Language.Python, "class")), module(pair("class-error", "C")))
+      .and(
+        expect
+          .same(Left(GenError.ReservedName("x-errors:__init__-error", Language.Python, "__init__")), module(pair("__init__-error", "C")))
+      )
+      .and(
+        expect.same(
+          Left(GenError.NameClash("Python modules", "x", Vector("x-errors:x-error", "x-errors:x"))),
+          module(pair("x-error", "A") + pair("x", "C"))
+        )
+      )
+  }
+
+  test("given a model the profile would refuse, the emitter refuses it, typed, for Python") {
+    val rule = QName("t", "e")
+    val record = QName("t", "r")
+    val cycle = QName("t", "c")
+    def refused(t: FieldType) = {
+      val models = Map(
+        rule   -> ModelRule.ErrorFamily(QName("t", "e-kind"), Vector(ErrorCase("A", "A", Vector(ProfileField("n", false, t))))),
+        record -> ModelRule.Record(Vector(ProfileField("x", false, FieldType.Uint))),
+        cycle  -> ModelRule.Alias(FieldType.Ref(cycle))
+      )
+      new PythonEmitter(models).files
+    }
+    Vector(
+      FieldType.Text                            -> ProfileRefusal.FreeTextInError("A", "n"),
+      FieldType.SizedText(0, 8)                 -> ProfileRefusal.FreeTextInError("A", "n"),
+      FieldType.Vec(FieldType.Text, 0, Some(2)) -> ProfileRefusal.FreeTextInError("A", "n"),
+      FieldType.Bytes                           -> ProfileRefusal.ErrorField(FieldType.Bytes),
+      FieldType.AnyValue                        -> ProfileRefusal.ErrorField(FieldType.AnyValue),
+      FieldType.LitText("x")                    -> ProfileRefusal.ErrorField(FieldType.LitText("x")),
+      FieldType.Vec(FieldType.Uint, 0, None)    -> ProfileRefusal.UnboundedErrorArray,
+      FieldType.Ref(record)                     -> ProfileRefusal.ErrorField(FieldType.Ref(record)),
+      FieldType.Ref(cycle)                      -> ProfileRefusal.AliasCycle(cycle)
+    ).foldMap { case (t, reason) => expect.same(python("t:e", reason), refused(t)) }
+      .and(expect.same(Left(GenError.UnresolvedName("t", "gone")), refused(FieldType.Ref(QName("t", "gone")))))
+  }
+
+  test("prose wraps as Python's textwrap wraps it: at whitespace and after hyphens, a long word broken") {
+    // each expectation is CPython's `textwrap.wrap(text, width, subsequent_indent=indent)`
+    Vector(
+      ("the SP1 statement commits only the kind, the op and the cause (zk-jlvm.md).", 40, "") ->
+      Vector("the SP1 statement commits only the kind,", "the op and the cause (zk-jlvm.md)."),
+      ("Hello there -- you goof-ball, use the -b option!", 10, "") -> Vector(
+        "Hello",
+        "there --",
+        "you goof-",
+        "ball, use",
+        "the -b",
+        "option!"
+      ),
+      ("a version-key-hex-of-forty-characters-and-more here", 12, "    ") ->
+      Vector("a version-", "    key-hex-", "    of-", "    forty-ch", "    aracters", "    -and-", "    more", "    here"),
+      ("x ----------------- y", 8, "")        -> Vector("x ------", "--------", "--- y"),
+      ("tab\tseparated  and  spaced", 12, "") -> Vector("tab", "separated", "and  spaced"),
+      ("aaaaaaaaaaaaaaaaaaaaaaaaa", 10, "")   -> Vector("aaaaaaaaaa", "aaaaaaaaaa", "aaaaa")
+    ).foldMap { case ((text, width, indent), lines) => expect.same(lines, PythonEmitter.wrap(text, width, indent)) }
+  }
+}
