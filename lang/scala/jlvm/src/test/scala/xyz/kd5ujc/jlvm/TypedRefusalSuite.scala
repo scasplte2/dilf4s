@@ -135,8 +135,8 @@ object TypedRefusalSuite extends FunSuite {
   }
 
   test("legacy generated error families cannot bypass native refusal types") {
-    // `jlvm-crypto-cause` holds no text now that every family it nests is typed, so its wire view is generated; the
-    // native does not project onto it while the proof families it nests do not (ViewProjection.Pending)
+    // `jlvm-crypto-cause` holds no text now that every family it nests is typed, so its wire view is generated; every
+    // family it nests projects, but the native's own projection is still to be written (ViewProjection.Pending)
     val errors = List(
       typeCheckErrors("xyz.kd5ujc.models.jlvm_errors.JlvmError.Malformed(\"bad\")"),
       typeCheckErrors(
