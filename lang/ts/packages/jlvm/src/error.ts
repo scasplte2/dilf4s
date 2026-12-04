@@ -700,8 +700,8 @@ function committedCause(cause: unknown): models.zkJlvm.ZkJlvmCause | typeof NOT_
   return committed?.ok === true ? committed.value : NOT_A_JLVM_ERROR;
 }
 
-/** Whether `x` is one of the texts a generated text-choice codec (a kind enum) holds. */
-function isTextOf(kinds: codec.Codec<string>, x: unknown): x is string {
+/** Whether `x` is one of the texts a generated text-choice codec (a kind enum) holds, as that enum's type. */
+function isTextOf<K extends string>(kinds: codec.Codec<K>, x: unknown): x is K {
   const shape = kinds.shape;
   return typeof x === "string" && shape.kind === "union" && shape.texts.includes(x);
 }
