@@ -22,6 +22,7 @@ import re
 import sys
 import textwrap
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Final
 
@@ -58,8 +59,6 @@ LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
 ESCAPE = re.compile(r"\\(.)", re.DOTALL)
 ESCAPES: Final = {"n": "\n", "t": "\t", "r": "\r"}
 PASCAL = re.compile(r"[A-Z][A-Za-z0-9]*")
-# a text's `.regexp` control and its operand, ending the type (the operand a text literal, possibly grouped)
-REGEXP = re.compile(r"\.regexp\s+(.+?)\s*$")
 # the profile's `.regexp` patterns (models-gen `Profile.Patterns`; codec-errors.cddl's `profile-pattern`)
 PATTERNS: Final = (
     "([0-9a-f]{2})*",
@@ -68,16 +67,46 @@ PATTERNS: Final = (
     "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*",
 )
 ENUM_CASE = re.compile(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\s*")
-# a sized text, `text .size B`, and its bound
-SIZED = re.compile(r"(?:text|tstr)\s+\.size\s+(.+)", re.DOTALL)
-# a size range, `lo..hi` (inclusive) or `lo...hi` (exclusive)
-SIZE_RANGE = re.compile(r"(.+?)\s*(\.\.\.|\.\.)\s*(.+)", re.DOTALL)
+# an operand that is neither a group nor a text literal: a name or a literal, ending before a range's `..`
+TOKEN = re.compile(r"(?:[^\s()\".]|\.(?!\.))+")
+# the operator between a type's two operands: a range (`..` inclusive, `...` exclusive) or a control (`.size`)
+OPERATOR = re.compile(r"(\.\.\.|\.\.|\.[a-z][a-z0-9-]*)\s*")
 # an integer literal: decimal, hexadecimal or binary, signed
 INTEGER = re.compile(r"(-?)(?:0x([0-9A-Fa-f]+)|0b([01]+)|([0-9]+))")
 # a rule's name, possibly another schema's (`hash.max-safe-integer`)
 NAME = re.compile(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?")
 # the largest size the shared generator takes (a Scala Int)
 MAX_SIZE: Final = 2**31 - 1
+# the most significant digits of a size literal in each base that can still be a size
+SIZE_DIGITS: Final = {10: 10, 16: 8, 2: 31}
+
+
+class TextShape(Enum):
+    """What a text type is, as the shared generator types it."""
+
+    PLAIN = "text"
+    SIZED = "sized text"
+    PATTERN = "pattern"
+
+
+class Operator(Enum):
+    """The operator between a type's two operands, read from the schema: a range or a control."""
+
+    INCLUSIVE = ".."
+    EXCLUSIVE = "..."
+    SIZE = ".size"
+    REGEXP = ".regexp"
+    DEFAULT = ".default"
+    # any other control (`.cbor`, `.le`, ...), which no text takes here
+    OTHER = "other"
+
+    @staticmethod
+    def of(written: str) -> Operator:
+        """The operator a schema writes, any control outside this enumeration's being OTHER."""
+        known = {operator.value: operator for operator in Operator if operator is not Operator.OTHER}
+        return known.get(written, Operator.OTHER)
+
+
 ARRAY = re.compile(
     r"^\[\s*(?:(?P<optional>\?)|(?P<plus>\+)|(?P<least>[0-9]*)\s*(?P<star>\*)\s*(?P<most>[0-9]*))?\s*(?P<element>.+?)\s*\]$"
 )
@@ -406,15 +435,47 @@ def ungrouped(expr: str) -> str:
     return inner
 
 
-def size_bound(expr: str) -> str | None:
-    """The bound of a sized text (`text .size (1..8)`), or None when the type is no sized text."""
-    sized = SIZED.fullmatch(expr)
-    if sized is None:
+def operand_end(expr: str) -> int | None:
+    """Where a type's first operand ends: after a group, a text literal or a token; None when there is none."""
+    if expr.startswith("("):
+        end = closing(expr)
+        return None if end is None else end + 1
+    matched = LITERAL.match(expr) if expr.startswith('"') else TOKEN.match(expr)
+    return matched.end() if matched else None
+
+
+def operands(expr: str) -> tuple[str, Operator | None, str] | None:
+    """A type's first operand, its operator and its second operand, as the shared parser reads one.
+
+    A type is `a`, or `a OP b` with each operand a group, a text literal or a token. The operator is None and the
+    second operand empty for one operand; None is a type of another form (a choice, an unclosed group).
+    """
+    written = expr.strip()
+    end = operand_end(written)
+    if end is None:
         return None
-    bound = sized.group(1).strip()
-    # one operand: a whole group, or one token (`text .size (1..8) / bool` is a choice, not a bound)
-    whole = bound.startswith("(") and closing(bound) == len(bound) - 1
-    return bound if whole or not re.search(r"\s", bound) else None
+    first, rest = written[:end], written[end:].lstrip()
+    if not rest:
+        return first, None, ""
+    operator = OPERATOR.match(rest)
+    if operator is None:
+        return None
+    second = rest[operator.end() :].strip()
+    return (first, Operator.of(operator.group(1)), second) if operand_end(second) == len(second) else None
+
+
+def size_literal(literal: re.Match[str]) -> int:
+    """An integer literal's value, read as one past the largest size when it is larger.
+
+    Only its comparison with sizes matters, and a long literal is never converted whole (Python limits the digits of a
+    decimal conversion).
+    """
+    sign, hexadecimal, binary, decimal = literal.groups()
+    base, digits = (16, hexadecimal) if hexadecimal else (2, binary) if binary else (10, decimal)
+    significant = digits.lstrip("0") or "0"
+    magnitude = int(significant, base) if len(significant) <= SIZE_DIGITS[base] else MAX_SIZE + 1
+    magnitude = min(magnitude, MAX_SIZE + 1)
+    return -magnitude if sign else magnitude
 
 
 def closing(expr: str) -> int | None:
@@ -607,31 +668,18 @@ class Schemas:
             NonLiteralBound: A `.size` bound's end that names no integer.
             SizeBound: A `.size` bound that is no size.
             UnsupportedPattern: A pattern outside the profile's.
-            UntypedField: An empty group, or a `.regexp` that is not on a text or a sized text, or whose pattern is not
-                a text literal.
+            UntypedField: An empty group, or a text with a control the shared generator does not type.
         """
         inner = ungrouped(innermost(expr))
         if not inner:
             raise UntypedField(file, innermost(expr))
+        shape = self.text_shape(file, inner, inner)
+        if shape is not None:
+            return shape is not TextShape.PATTERN
         head = inner.lstrip("( ").split(maxsplit=1)[0]
         if head in {"text", "tstr"}:
-            written = REGEXP.search(inner)
-            # the type the pattern is on, or the whole type when there is none
-            base = ungrouped(inner[: written.start()]) if written else inner
-            bound = size_bound(base)
-            # a sized text's bound is read first, as the shared generator types a field before the profile checks it
-            if bound is not None:
-                self.check_size(file, bound)
-            if ".regexp" not in inner:
-                return True
-            if written is None or (bound is None and base not in {"text", "tstr"}):
-                raise UntypedField(file, inner)
-            operand = ungrouped(written.group(1))
-            if not LITERAL.fullmatch(operand):
-                raise UntypedField(file, inner)
-            if unquote(operand) not in PATTERNS:
-                raise UnsupportedPattern(file, unquote(operand))
-            return False
+            # a text of another form (a choice) is free text all the same
+            return True
         target = self.resolve(file, head)
         if target is None or target in self.families or target[1] == "preview":
             return False
@@ -648,6 +696,43 @@ class Schemas:
         alternatives = choices(rule)
         return len(alternatives) == 1 and LITERAL.fullmatch(alternatives[0]) is not None
 
+    def text_shape(self, file: str, expr: str, field: str) -> TextShape | None:
+        """What a text type is, read as the shared generator types it; None when it is no text of these forms.
+
+        `.size` on a text sizes it (its bound read first), `.default` leaves its base as it is, and `.regexp` on a text
+        or a sized text, its operand a text literal, is a pattern.
+
+        Raises:
+            AliasCycle: A size bound's rule leads back to itself.
+            NonLiteralBound: A size bound's end that names no integer.
+            SizeBound: A size bound that is no size.
+            UnsupportedPattern: A pattern outside the profile's.
+            UntypedField: A text with any other control, or a pattern whose operand is no text literal (`field`, the
+                whole field type).
+        """
+        parts = operands(ungrouped(expr))
+        if parts is None:
+            return None
+        first, operator, second = parts
+        if operator is None:
+            return TextShape.PLAIN if first in {"text", "tstr"} else None
+        base = self.text_shape(file, first, field)
+        if base is None:
+            return None
+        if operator is Operator.DEFAULT:
+            return base
+        if operator is Operator.SIZE and base is TextShape.PLAIN:
+            self.check_size(file, second)
+            return TextShape.SIZED
+        if operator is Operator.REGEXP and base is not TextShape.PATTERN:
+            pattern = ungrouped(second)
+            if not LITERAL.fullmatch(pattern):
+                raise UntypedField(file, field)
+            if unquote(pattern) not in PATTERNS:
+                raise UnsupportedPattern(file, unquote(pattern))
+            return TextShape.PATTERN
+        raise UntypedField(file, field)
+
     def check_size(self, file: str, bound: str) -> None:
         """Refuse a `.size` bound the shared generator refuses: a size or a range of sizes, from 0 to 2^31 - 1.
 
@@ -656,31 +741,29 @@ class Schemas:
             NonLiteralBound: An end that names no integer.
             SizeBound: A bound that is no size.
         """
-        written = ungrouped(bound)
-        ranged = SIZE_RANGE.fullmatch(written)
-        if ranged:
-            lo, hi = self.int_of(file, ranged.group(1)), self.int_of(file, ranged.group(3))
-            valid = 0 <= lo <= hi <= MAX_SIZE and (ranged.group(2) == ".." or hi > lo)
-        elif INTEGER.fullmatch(written) or LITERAL.fullmatch(written) or NAME.fullmatch(written):
-            valid = 0 <= self.int_of(file, written) <= MAX_SIZE
+        parts = operands(ungrouped(bound))
+        if parts is None:
+            raise SizeBound(file, bound.strip())
+        first, operator, second = parts
+        if operator is Operator.INCLUSIVE or operator is Operator.EXCLUSIVE:
+            lo, hi = self.int_of(file, first), self.int_of(file, second)
+            valid = 0 <= lo <= hi <= MAX_SIZE and (operator is Operator.INCLUSIVE or hi > lo)
         else:
-            valid = False
+            valid = operator is None and 0 <= self.int_of(file, first) <= MAX_SIZE
         if not valid:
             raise SizeBound(file, bound.strip())
 
     def int_of(self, file: str, expr: str, seen: frozenset[tuple[str, str]] = frozenset()) -> int:
-        """The integer a size bound's end is: a literal, or a rule naming one.
+        """The integer a size bound's end is, a literal or a rule naming one, read as `size_literal` reads it.
 
         Raises:
             AliasCycle: A rule leads back to itself.
             NonLiteralBound: The end names no integer.
         """
-        written = expr.strip()
+        written = ungrouped(expr)
         literal = INTEGER.fullmatch(written)
         if literal:
-            sign, hexadecimal, binary, decimal = literal.groups()
-            magnitude = int(hexadecimal, 16) if hexadecimal else int(binary, 2) if binary else int(decimal)
-            return -magnitude if sign else magnitude
+            return size_literal(literal)
         target = self.resolve(file, written) if NAME.fullmatch(written) else None
         if target is None:
             raise NonLiteralBound(file, written)

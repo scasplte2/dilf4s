@@ -404,11 +404,27 @@ def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monk
     assert outcome(field + bounded.format(b="(1...1)", c="8")) == gen.SizeBound("x-errors", "(1...1)"), "no size"
     assert outcome(field + bounded.format(b="-1", c="8")) == gen.SizeBound("x-errors", "-1"), "a negative size"
     assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="(0..limit)", c="0x10")), "a named end"
+    assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="((0)..(8))", c="8")), "grouped ends"
+    assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="(0..limit)", c="(0x10)")), "a grouped body"
+    quoted = gen.NonLiteralBound("x-errors", '"a..b"')
+    assert outcome(field + bounded.format(b='"a..b"', c="8")) == quoted, "a text literal is one operand"
+    # a literal past the largest size is out of range, however many digits it has
+    long_size = "9" * 4301
+    assert outcome(field + bounded.format(b=long_size, c="8")) == gen.SizeBound("x-errors", long_size), "a long size"
+    long_range = f"(0..{long_size})"
+    assert outcome(field + bounded.format(b=long_range, c="8")) == gen.SizeBound("x-errors", long_range), "a long end"
+    past = gen.SizeBound("x-errors", "(0..0x80000000)")
+    assert outcome(field + bounded.format(b="(0..0x80000000)", c="8")) == past, "2^31, one past the largest size"
+    largest = bounded.format(b="(0..0b1111111111111111111111111111111)", c="8")
+    assert "    n: tuple[str, ...]\n" in generated(field + largest), "2^31 - 1, the largest size"
     cyclic = bounded.format(b="(0..limit)", c="other") + "other = limit\n"
     assert outcome(field + cyclic) == gen.AliasCycle("x-errors", "limit"), "a named end that names itself"
-    other_control = two + 'names = [0*2 name]\n\nname = (text .default "0") .regexp "0|[1-9][0-9]*"\n'
-    on_no_text = gen.UntypedField("x-errors", '(text .default "0") .regexp "0|[1-9][0-9]*"')
-    assert outcome(field + other_control) == on_no_text, "a pattern on no text or sized text"
+    # `.default` leaves its base's type, so a pattern on a defaulted text is a pattern
+    defaulted = two + 'names = [0*2 name]\n\nname = (text .default "0") .regexp "0|[1-9][0-9]*"\n'
+    assert "    n: tuple[str, ...]\n" in generated(field + defaulted), "a pattern on a defaulted text"
+    other_control = two + 'names = [0*2 name]\n\nname = (text .cbor uint) .regexp "0|[1-9][0-9]*"\n'
+    untyped = gen.UntypedField("x-errors", '(text .cbor uint) .regexp "0|[1-9][0-9]*"')
+    assert outcome(field + other_control) == untyped, "a text with a control the shared generator does not type"
     empty = gen.UntypedField("x-errors", "()")
     assert outcome(family.format(a='"kind": "A", "n": nothing') + two + "nothing = ()\n") == empty, "an empty group"
     commented = two + "names = [0*2 name]\n\nname = text ; .regexp appears only in this comment\n"
