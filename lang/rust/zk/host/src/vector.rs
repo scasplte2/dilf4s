@@ -278,7 +278,15 @@ pub enum ProofBytesError {
     NotGroth16(SP1ProofMode),
     /// SP1's mock Groth16 proof, an empty one.
     Mock,
-    /// Its encoded proof is not hex.
+    /// The frame SP1 would make is not the verifier's width ([`groth16::sp1::PROOF_BYTES`]): the encoded proof's hex
+    /// digits (two a byte, after the 4-byte selector) and the bytes of the TEE proof SP1 puts before them.
+    Width {
+        /// The encoded proof's digits.
+        digits: u64,
+        /// The TEE proof's bytes (0 for none).
+        tee: u64,
+    },
+    /// Its encoded proof, of the frame's width, is not hex.
     Hex(HashError),
 }
 
@@ -295,6 +303,10 @@ impl fmt::Display for ProofBytesError {
                 write!(f, "a {name} proof, not a Groth16 one")
             }
             Self::Mock => f.write_str("SP1's mock Groth16 proof, not a real one"),
+            Self::Width { digits, tee } => write!(
+                f,
+                "a Groth16 proof of {digits} digits after a {tee}-byte TEE proof, not {FRAMED_DIGITS} digits alone"
+            ),
             Self::Hex(e) => write!(f, "the Groth16 proof's hex: {e}"),
         }
     }
@@ -304,23 +316,38 @@ impl core::error::Error for ProofBytesError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Hex(e) => Some(e),
-            Self::NotGroth16(_) | Self::Mock => None,
+            Self::NotGroth16(_) | Self::Mock | Self::Width { .. } => None,
         }
     }
 }
 
-/// A real Groth16 proof's bytes, as SP1 makes them ([`SP1ProofWithPublicValues::bytes`]). SP1 panics on a proof of
-/// another mode and on an encoded proof that is not hex, and gives no bytes for its mock, so each is refused first.
+/// The hex digits of a Groth16 proof SP1 frames at the verifier's width: two a byte, after the selector.
+const FRAMED_DIGITS: usize = (groth16::sp1::PROOF_BYTES - groth16::sp1::SELECTOR.len()) * 2;
+const _: () = assert!(groth16::sp1::SELECTOR.len() == 4, "the frame takes the key hash's first four bytes");
+
+/// A real Groth16 proof's bytes, framed as SP1 frames them ([`SP1ProofWithPublicValues::bytes`]: the first four bytes
+/// of the circuit key's hash, then the decoded proof), cheapest check first: the proof's mode, SP1's mock, the frame's
+/// width from the stored lengths (SP1's `bytes()` would prepend a TEE proof), then one decode of the digits. SP1's own
+/// `bytes()` panics on another mode and on digits it cannot decode.
 pub fn groth16_bytes(proof: &SP1ProofWithPublicValues) -> Result<Vec<u8>, ProofBytesError> {
     let SP1Proof::Groth16(groth16) = &proof.proof else {
         return Err(ProofBytesError::NotGroth16(SP1ProofMode::from(&proof.proof)));
     };
-    if groth16.encoded_proof.is_empty() {
+    let digits = groth16.encoded_proof.len();
+    if digits == 0 {
         return Err(ProofBytesError::Mock);
     }
-    // the same digits SP1's decoder accepts: ASCII hex, two per byte
-    hex::decode(&groth16.encoded_proof).map_err(ProofBytesError::Hex)?;
-    Ok(proof.bytes())
+    let tee = proof.tee_proof.as_deref().map_or(0, <[u8]>::len);
+    if digits != FRAMED_DIGITS || tee != 0 {
+        let size = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+        return Err(ProofBytesError::Width { digits: size(digits), tee: size(tee) });
+    }
+    let decoded = hex::decode(&groth16.encoded_proof).map_err(ProofBytesError::Hex)?;
+    let [s0, s1, s2, s3, ..] = groth16.groth16_vkey_hash;
+    let mut framed = Vec::with_capacity(groth16::sp1::PROOF_BYTES);
+    framed.extend_from_slice(&[s0, s1, s2, s3]);
+    framed.extend_from_slice(&decoded);
+    Ok(framed)
 }
 
 /// Whether the file must hold a call's Groth16 proof.
@@ -505,8 +532,8 @@ pub fn verify(key: &GuestKey, public: &[u8], proof: &[u8]) -> Result<(), VerifyE
 
 /// What the file must hold under the guest's `key`: every call's native statement and public values, and, for a call
 /// with a proof, `proofs`' (the CLI's new one) or else the committed file's, if it still verifies against `key` and
-/// these public values. A call with [`Proof::Required`] must have one. A proof that no longer verifies, or none for such
-/// a call, is an error: it is never dropped, only made again ([`reprove`]).
+/// these public values. A call with [`Proof::Required`] must have one. A proof that no longer verifies, or none for
+/// such a call, is an error: it is never dropped, only made again ([`reprove`]).
 pub fn expected(
     key: &GuestKey,
     committed: Option<&ZkJlvmVectors>,

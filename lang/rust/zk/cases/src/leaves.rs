@@ -114,24 +114,36 @@ fn challenge(e: &[u8]) -> Result<Scalar, LeafError> {
     Ok(<Scalar as Reduce<U256>>::reduce_bytes(&FieldBytes::from(wide)))
 }
 
-fn response(z: &[u8]) -> Result<Scalar, LeafError> {
-    let bytes: [u8; 32] = z.try_into().map_err(|_| LeafError::ResponseLength(length(z)))?;
+/// A response's width: 32 bytes.
+fn response_bytes(z: &[u8]) -> Result<[u8; 32], LeafError> {
+    z.try_into().map_err(|_| LeafError::ResponseLength(length(z)))
+}
+
+/// A response of the checked width, below the group's order.
+fn response(bytes: [u8; 32]) -> Result<Scalar, LeafError> {
     Option::from(Scalar::from_repr(FieldBytes::from(bytes))).ok_or(LeafError::ResponseRange)
 }
 
-/// Decodes each leaf.
+/// Decodes each leaf, cheapest check first, as a signature verification orders its checks (`signing.md` section 1):
+/// every leaf's widths (its challenge's, then its response's) before any point is decoded, then each leaf's base,
+/// its point and its response's range.
 pub fn prepare(leaves: &[Leaf]) -> Result<Vec<Prepared>, LeafError> {
+    let widths = leaves
+        .iter()
+        .map(|l| Ok((challenge(&l.challenge)?, response_bytes(&l.response)?)))
+        .collect::<Result<Vec<_>, LeafError>>()?;
     leaves
         .iter()
-        .map(|l| {
+        .zip(widths)
+        .map(|(l, (c, z))| {
             Ok(Prepared {
                 base: l
                     .base
                     .as_deref()
                     .map_or(Ok(<ProjectivePoint as Group>::generator()), |b| point(b, LeafPoint::Base))?,
                 point: point(&l.point, LeafPoint::Point)?,
-                z: response(&l.response)?,
-                c: challenge(&l.challenge)?,
+                z: response(z)?,
+                c,
             })
         })
         .collect()

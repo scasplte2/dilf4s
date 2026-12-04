@@ -206,43 +206,52 @@ async fn the_committed_vector_file_is_current() {
     );
 }
 
-/// SP1 makes a proof's bytes by panicking on a proof of another mode and on hex it cannot decode, and gives none for
-/// its mock: the CLI's `--proof` refuses each first, by its mode or with the decoder's refusal.
+/// SP1 frames a proof's bytes by panicking on a proof of another mode and on hex it cannot decode, and gives none for
+/// its mock: the CLI's `--proof` refuses each, cheapest first (mode, mock, the frame's width from the stored lengths,
+/// then one decode), by its mode, its lengths or the decoder's refusal.
 #[tokio::test]
 async fn a_proof_gives_bytes_only_as_a_real_groth16_proof() {
     use sp1_sdk::{Prover as _, ProverClient, ProvingKey as _, SP1ProofMode, SP1PublicValues};
     let client = ProverClient::builder().light().build().await;
     let pk = client.setup(JLVM_CALL).await.unwrap();
     let mock = |mode| SP1ProofWithPublicValues::create_mock_proof(pk.verifying_key(), SP1PublicValues::new(), mode, "");
-    let groth16 = |encoded: &str| {
+    let groth16 = |encoded: &str, tee: Option<Vec<u8>>| {
         let mut proof = mock(SP1ProofMode::Groth16);
         if let SP1Proof::Groth16(g) = &mut proof.proof {
             g.encoded_proof = encoded.into();
             g.groth16_vkey_hash = [7; 32];
         }
+        proof.tee_proof = tee;
         proof
     };
+    // the verifier's frame is 356 bytes: a 4-byte selector, then 352 bytes, 704 digits
+    let digits = |body: &str| format!("{}{body}", "00".repeat(352 - body.len() / 2));
+    let width = |digits: u64, tee: u64| Err(ProofBytesError::Width { digits, tee });
     assert_eq!(
         vector::groth16_bytes(&mock(SP1ProofMode::Core)),
         Err(ProofBytesError::NotGroth16(SP1ProofMode::Core)),
         "a core proof"
     );
     assert_eq!(vector::groth16_bytes(&mock(SP1ProofMode::Groth16)), Err(ProofBytesError::Mock), "SP1's mock");
+    assert_eq!(vector::groth16_bytes(&groth16("0g", None)), width(2, 0), "the width before the digits");
+    assert_eq!(vector::groth16_bytes(&groth16(&"0".repeat(703), None)), width(703, 0), "an odd number of digits");
+    assert_eq!(vector::groth16_bytes(&groth16(&"0".repeat(706), None)), width(706, 0), "a byte too many");
     assert_eq!(
-        vector::groth16_bytes(&groth16("0g")),
-        Err(ProofBytesError::Hex(HashError::InvalidHex { offset: 1 })),
-        "a digit that is not hex"
+        vector::groth16_bytes(&groth16(&digits("fF"), Some(vec![1; 3]))),
+        width(704, 3),
+        "a TEE proof SP1 would put first"
     );
+    let bad = format!("{}g{}", "0".repeat(5), "0".repeat(698));
     assert_eq!(
-        vector::groth16_bytes(&groth16("abc")),
-        Err(ProofBytesError::Hex(HashError::InvalidHex { offset: 3 })),
-        "an odd number of digits"
+        vector::groth16_bytes(&groth16(&bad, None)),
+        Err(ProofBytesError::Hex(HashError::InvalidHex { offset: 5 })),
+        "a digit that is not hex, at the frame's width"
     );
-    assert_eq!(
-        vector::groth16_bytes(&groth16("00fF")),
-        Ok(vec![7, 7, 7, 7, 0x00, 0xff]),
-        "the key hash's first four bytes, then the proof's"
-    );
+    let framed = vector::groth16_bytes(&groth16(&digits("fF"), None)).unwrap();
+    assert_eq!(framed.len(), 356, "the verifier's width");
+    assert_eq!(framed.get(..4), Some(&[7u8; 4][..]), "the key hash's first four bytes");
+    assert_eq!(framed.get(4..355), Some(&[0u8; 351][..]), "then the proof's");
+    assert_eq!(framed.last(), Some(&0xff), "to its last byte");
 }
 
 /// A proof `prove` wrote, before it goes into the vectors: `DILF4S_ZK_PROOF` names its `proof-groth16.bin`, and
