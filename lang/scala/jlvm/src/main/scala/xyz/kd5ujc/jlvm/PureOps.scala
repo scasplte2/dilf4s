@@ -441,7 +441,7 @@ object PureOps {
 
   /** A value's sort key; an encoding past the JVM's largest array is a [[JlvmError.Limit]] (`Values.sortKey`). */
   private def keyOf(op: Op, kernels: Kernels)(v: CanonicalValue): Either[JlvmError, Values.SortKey] =
-    kernels.key(v).leftMap(e => JlvmError.Limit(LimitReason.ValueEncoding(op, e.limit)))
+    kernels.key(v).leftMap(e => JlvmError.Limit(LimitReason.ValueEncoding(op, e)))
 
   /** `[array, start]` or `[array, start, end]`, with JavaScript bounds. */
   private def slice(op: Op, args: Vector[CanonicalValue]): Result =

@@ -1675,7 +1675,7 @@ object Errors {
       case S.NumberBits(op, max)       => new J.NumberBits(jlvmOp(op), max.toLong)
       case S.ValueWeight(at, max)      => new J.ValueWeight(construct(at), max)
       case S.Canonical(at, cause)      => new J.Canonical(construct(at), canonicalError(cause))
-      case S.ValueEncoding(op, max)    => new J.ValueEncoding(jlvmOp(op), max)
+      case S.ValueEncoding(op, e)      => new J.ValueEncoding(jlvmOp(op), e.limit)
       case S.NegativeGas(_)            => new J.NegativeGas()
       case S.GasRange(requested, max)  => new J.GasRange(xyz.kd5ujc.jlvm.JlvmError.bitLength(requested), max)
       case S.SurfaceDepth(actual, max) => new J.SurfaceDepth(actual.toLong, max.toLong)
@@ -1683,7 +1683,7 @@ object Errors {
       case S.ProgramDepth(max)         => new J.ProgramDepth(max.toLong)
       case S.CanonicalDepth(max)       => new J.CanonicalDepth(max)
       case S.CanonicalWeight(max)      => new J.CanonicalWeight(max)
-      case S.ProgramEncoding(max)      => new J.ProgramEncoding(max)
+      case S.ProgramEncoding(e)        => new J.ProgramEncoding(e.limit)
     }
   }
 }

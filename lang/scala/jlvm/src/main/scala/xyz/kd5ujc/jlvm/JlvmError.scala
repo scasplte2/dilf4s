@@ -2,7 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import xyz.kd5ujc.accumulators.trie.TrieError
 import xyz.kd5ujc.core.canonical.CanonicalWire.given
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, DecodeFailure, Preview, ValueKind, WireProjection}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Cbor, DecodeFailure, Preview, ValueKind, WireProjection}
 import xyz.kd5ujc.models.{codec_errors => codecViews, jlvm_errors => views, proofs_errors => proofViews}
 
 export xyz.kd5ujc.models.jlvm_errors.{
@@ -308,7 +308,7 @@ object JlvmError {
     case NumberBits(op: Op, max: Int)
     case ValueWeight(where: Construct, max: Long)
     case Canonical(where: Construct, cause: CanonicalError)
-    case ValueEncoding(op: Op, max: Long)
+    case ValueEncoding(op: Op, cause: Cbor.TooLarge)
     case NegativeGas(requested: Long)
     case GasRange(requested: Long, max: Long)
     case SurfaceDepth(actual: Int, max: Int)
@@ -316,12 +316,12 @@ object JlvmError {
     case ProgramDepth(max: Int)
     case CanonicalDepth(max: Long)
     case CanonicalWeight(max: Long)
-    case ProgramEncoding(max: Long)
+    case ProgramEncoding(cause: Cbor.TooLarge)
     def message: String = this match {
       case NumberBits(op, n)    => s"${op.wire}: a number exceeds $n bits"
       case ValueWeight(at, n)   => s"${at.message}: the result exceeds weight $n"
       case Canonical(at, e)     => s"${at.message}: $e"
-      case ValueEncoding(op, n) => s"${op.wire}: a value's encoding is over $n bytes"
+      case ValueEncoding(op, e) => s"${op.wire}: a value's encoding is over ${e.limit} bytes"
       case NegativeGas(_)       => "a gas limit is negative"
       case GasRange(n, _)       => s"a gas limit of ${bitLength(n)} bits is over 2^53 - 1"
       case SurfaceDepth(n, max) => s"the program's JSON surface nests $n deep, deeper than $max"
@@ -329,7 +329,7 @@ object JlvmError {
       case ProgramDepth(n)      => s"the program nests deeper than $n"
       case CanonicalDepth(n)    => s"the program nests deeper than its canonical form allows ($n levels)"
       case CanonicalWeight(n)   => s"the form weighs more than any program's, $n"
-      case ProgramEncoding(n)   => s"the program's encoding is over $n bytes"
+      case ProgramEncoding(e)   => s"the program's encoding is over ${e.limit} bytes"
     }
   }
 
@@ -527,7 +527,7 @@ object JlvmError {
     case LimitReason.NumberBits(op, max)       => views.JlvmLimitReason.NumberBits(op, max.toLong)
     case LimitReason.ValueWeight(at, max)      => views.JlvmLimitReason.ValueWeight(construct(at), max)
     case LimitReason.Canonical(at, e)          => views.JlvmLimitReason.Canonical(construct(at), canonical(e))
-    case LimitReason.ValueEncoding(op, max)    => views.JlvmLimitReason.ValueEncoding(op, max)
+    case LimitReason.ValueEncoding(op, e)      => views.JlvmLimitReason.ValueEncoding(op, e.limit)
     case LimitReason.NegativeGas(_)            => views.JlvmLimitReason.NegativeGas
     case LimitReason.GasRange(requested, max)  => views.JlvmLimitReason.GasRange(bitLength(requested), max)
     case LimitReason.SurfaceDepth(actual, max) => views.JlvmLimitReason.SurfaceDepth(actual.toLong, max.toLong)
@@ -535,6 +535,6 @@ object JlvmError {
     case LimitReason.ProgramDepth(max)         => views.JlvmLimitReason.ProgramDepth(max.toLong)
     case LimitReason.CanonicalDepth(max)       => views.JlvmLimitReason.CanonicalDepth(max)
     case LimitReason.CanonicalWeight(max)      => views.JlvmLimitReason.CanonicalWeight(max)
-    case LimitReason.ProgramEncoding(max)      => views.JlvmLimitReason.ProgramEncoding(max)
+    case LimitReason.ProgramEncoding(e)        => views.JlvmLimitReason.ProgramEncoding(e.limit)
   }
 }

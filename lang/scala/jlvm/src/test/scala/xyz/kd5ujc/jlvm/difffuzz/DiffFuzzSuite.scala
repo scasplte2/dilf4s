@@ -194,8 +194,8 @@ object DiffFuzzSuite extends IOSuite {
     val cases = res.corpus.all
     cases.traverse(c => IO.defer(res.attempt(c).leftMap(Fault.Failure(_)).liftTo[IO]).tupleLeft(c)).map { records =>
       val coverage = expect
-        .same(3468, cases.size)
-        .and(expect.same(3468, res.rows.size))
+        .same(3477, cases.size)
+        .and(expect.same(3477, res.rows.size))
         .and(expect.same(res.rows.keySet, cases.map(_.name).toSet))
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>
@@ -364,17 +364,17 @@ object DiffFuzzSuite extends IOSuite {
       // every refusal, counted by the source that made it and its kind: none is dropped unseen
       val refused = read.collect { case (source, Left(e)) => (source, e.kind) }.groupMapReduce(identity)(_ => 1)(_ + _)
       val expected = Map(
-        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 76,
+        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 74,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
-        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 7,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 144,
-        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 3,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 1,
+        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 5,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 159,
+        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 8,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 5,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 204,
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 207,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 326,
-        (CaseSource.Form, JlvmErrorKind.Limit)             -> 29
+        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 332,
+        (CaseSource.Form, JlvmErrorKind.Limit)             -> 28
       )
       expect
         .same(Set.empty[Op], Op.values.toSet -- roots)

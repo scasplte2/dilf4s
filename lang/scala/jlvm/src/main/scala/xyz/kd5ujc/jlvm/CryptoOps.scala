@@ -128,7 +128,10 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
       case Vector(CArray(ks), m, s) =>
         (ks.traverse(fixed(op, _)), bytes(op, m), fixed(op, s)).tupled.flatMap {
           case (keys, msg, sig) =>
-            (keys.traverse(bls.codec.verifyingKey), bls.codec.signature(sig)).tupled
+            // conformance.md section 5: every key's width and the signature's, in argument order, then each key's
+            // point, then the signature's rules
+            (keys.traverse_(bls.codec.verifyingKeyWidth) *> bls.codec.signatureWidth(sig) *>
+              (keys.traverse(bls.codec.verifyingKey), bls.codec.signature(sig)).tupled)
               .leftMap(crypto(op))
               .map { case (vks, signature) => Values.bool(bls.fastAggregateVerify(vks.toList, msg, signature)) }
         }

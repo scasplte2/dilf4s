@@ -232,7 +232,11 @@ object JlvmVectors {
       "a null var default reads as none: the canonical form drops null" ->
       BuiltValues.of(surface("""{"jlvm": 1, "expr": {"var": "a", "default": null}}""")),
       "a var default 254 arrays deep is Limit SurfaceDepth: the surface quotes it a level deeper than the canonical form" ->
-      BuiltValues.of(surface("1")).wrap(surface("""["$"]"""), 254).wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}"""))
+      BuiltValues.of(surface("1")).wrap(surface("""["$"]"""), 254).wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}""")),
+      "two var paths that do not parse are refused for the first, reading the form left to right" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"arr": [{"var": "a..b"}, {"var": "$"}]}}""")),
+      "a var path that does not parse before a node of no program's shape is refused for the shape: shapes come before paths" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"arr": [{"var": "a..b"}, {"op": "nope", "args": []}]}}"""))
     )
   }
 
@@ -335,7 +339,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3468, in.cases.size))
+        }.and(expect.same(3477, in.cases.size))
       }
   }
 
@@ -692,7 +696,18 @@ object JlvmVectorsSuite extends IOSuite {
             Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadArgumentList(Op.Add))),
             Right(()),
             // 254 arrays, the default's quoting array and the var's map: the surface is 257 deep
-            Left(JlvmError.Limit(JlvmError.LimitReason.SurfaceDepth(257, Program.MaxSurfaceDepth)))
+            Left(JlvmError.Limit(JlvmError.LimitReason.SurfaceDepth(257, Program.MaxSurfaceDepth))),
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.VarPath(JlvmError.PathRefusal.EmptyPathSegment(Preview.of("a..b"))))),
+            Left(
+              JlvmError.Malformed(
+                JlvmError.MalformedReason.Decode(
+                  DecodeFailure(
+                    List("expr", "arr").map(k => PathSegment.Key(Preview.of(k))) ++ List(PathSegment.Index(1), PathSegment.Key(Preview.of("op"))),
+                    DecodeReason.UnknownTextAlternative(Preview.of("nope"))
+                  )
+                )
+              )
+            )
           ),
           kinds.map(_._2)
         )

@@ -1,5 +1,5 @@
 {
-  "source": "Purpose-built reason conformance cases: one row for each typed reason (jlvm-errors.cddl) that no other case reaches.",
+  "source": "Purpose-built reason conformance cases: one row for each typed reason (jlvm-errors.cddl) that no other case reaches, and rows pinning a reason's exact payload or which of competing faults is refused.",
   "cases": [
     {
       "name": "reason: object given other than an object is Malformed ObjectShape",
@@ -164,6 +164,53 @@
     {
       "name": "reason: an array headed by a removed operation's name is Malformed ArrayCall Removed",
       "program": "[\"mpt_verify\",1]",
+      "data": "null"
+    },
+    {
+      "name": "reason: cat of minus a third is Arithmetic NonTerminatingDecimal, the numerator's bit length as the reference counts it",
+      "program": "{\"cat\":[{\"/\":[-1,3]}]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: cat of minus four thirds is Arithmetic NonTerminatingDecimal, the numerator's bit length as the reference counts it",
+      "program": "{\"cat\":[{\"/\":[-4,3]}]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_verify with a key of another width than its fixed mode's is Crypto Trie InvalidKey, role Argument",
+      "program": "{\"trie_verify\":[{\"literal\":{\"fixed\":2}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x00\",null,\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_prefix_verify with an entry's key of another width than its fixed mode's is Crypto Trie InvalidKey, role Argument",
+      "program": "{\"trie_prefix_verify\":[{\"literal\":{\"fixed\":2}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x\",[[\"0x00\",1]],\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: a gas limit of 2^54 - 1 is Limit GasRange by its exact 54 bits",
+      "program": "1",
+      "data": "null",
+      "gasLimit": 18014398509481983
+    },
+    {
+      "name": "reason: a gas limit of 2^63 - 1 is Limit GasRange by its exact 63 bits",
+      "program": "1",
+      "data": "null",
+      "gasLimit": 9223372036854775807
+    },
+    {
+      "name": "reason: bls_aggregate_verify with a first key that is no valid point and a short signature is refused for the signature's width: every width first",
+      "program": "{\"bls_aggregate_verify\":[[\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\"],\"0x636f6e7374656c6c6174696f6e2d736e617073686f742d30783031\",\"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: bls_aggregate_verify with a first key that is no valid point and a short second key is refused for the second key's width",
+      "program": "{\"bls_aggregate_verify\":[[\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"0xababababababababababababababababababababababababababababababababababababababababababababababab\"],\"0x636f6e7374656c6c6174696f6e2d736e617073686f742d30783031\",\"0xa816e2440371eea63b85484f0111914874974cfb8f83833b214ba365bc1bc46cfd070d75c8decb6e9d9bcea0e2a2b92214cfe0bed5c00a7702741a2e92186454f76ba5e4e86804908e7a2f38a0f123941b3513bff5a4af6951c6c7a8e61b04ef\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: bls_aggregate_verify with a valid key, a key that is no valid point and a signature out of its group is refused for the second key: every key before the signature",
+      "program": "{\"bls_aggregate_verify\":[[\"0x864350e49b8b46468478af45cfb9c167357c8701e0c7a2dcd401028de506080f632400e2059ab58532eb2b3912078d80\",\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\"],\"0x636f6e7374656c6c6174696f6e2d736e617073686f742d30783031\",\"0xa816e2440371eea63b85484f0111914874974cfb8f83833b214ba365bc1bc46cfd070d75c8decb6e9d9bcea0e2a2b92214cfe0bed5c00a7702741a2e92186454f76ba5e4e86804908e7a2f38a0f123941b3513bff5a4af6951c6c7a8e61b04ef\"]}",
       "data": "null"
     }
   ]

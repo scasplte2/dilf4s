@@ -509,7 +509,7 @@ object Parser {
 
   /** A program's canonical CBOR; one past `Cbor.MaxEncodedBytes` is a [[JlvmError.Limit]], never a throw. */
   def encode(p: Program): Either[JlvmError, ByteVector] =
-    canonical(p).flatMap(Cbor.encode(_).leftMap(e => JlvmError.Limit(LimitReason.ProgramEncoding(e.limit))))
+    canonical(p).flatMap(Cbor.encode(_).leftMap(e => JlvmError.Limit(LimitReason.ProgramEncoding(e))))
 
   def decode(bytes: ByteVector): Either[JlvmError, Program] =
     Cbor.decode(bytes).leftMap(canonicalError).flatMap(fromCanonical)

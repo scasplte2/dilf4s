@@ -59,8 +59,8 @@ public class JlvmVectorsTest {
   @Test
   void decodings() {
     final List<Value.Map> rows = rows(vectors, "decodings");
-    assertEquals(10, rows.size());
-    assertEquals(8L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
+    assertEquals(12, rows.size());
+    assertEquals(10L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
     assertAll(rows.stream().map(r -> () -> {
       final Value form = built(get(r, "form"));
       final Value.Map outcome = map(get(r, "outcome"));
@@ -145,7 +145,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3468, rows.size(), "the cases");
+    assertEquals(3477, rows.size(), "the cases");
     assertEquals(
       GNARK.keySet(),
       rows.stream().map(c -> str(c, "name")).filter(GNARK::containsKey).collect(Collectors.toSet()),
@@ -206,7 +206,7 @@ public class JlvmVectorsTest {
     final long built = rows.stream().filter(c -> c.get("built").isPresent()).count();
     assertAll(
       () -> assertEquals(1156L, values, "the cases with a value"),
-      () -> assertEquals(106L, causes, "the cases with a Crypto cause"),
+      () -> assertEquals(111L, causes, "the cases with a Crypto cause"),
       () -> assertEquals(21L, built, "the cases with built bindings"),
       () -> assertTrue(rows.stream().filter(c -> c.get("built").isPresent()).flatMap(c -> map(get(c, "built")).entries().values().stream().map(V::built))
         .anyMatch(v -> v.weight() > (1L << 20)), "a built binding is far heavier than its description")
