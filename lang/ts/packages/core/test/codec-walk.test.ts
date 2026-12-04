@@ -167,8 +167,8 @@ describe("what the walks read and refuse", () => {
     expect(Inner.encode({ x: -1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 0, ...uintEnds }));
     expect(Inner.encode({ x: 1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 1, ...uintEnds }));
     // the vector's size, before its third element is read
-    expect(Outer.encode({ list: [{ x: 1n }, { x: 2n }, { x: -1n }], byName: new Map() })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 3, lower: 0n, upper: 2n }));
-    expect(record<{ readonly l: readonly bigint[] }>({ l: required("l", vector(uint, 2, null)) }).encode({ l: [1n] })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 1, lower: 2n }));
+    expect(Outer.encode({ list: [{ x: 1n }, { x: 2n }, { x: -1n }], byName: new Map() })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 3n, lower: 0n, upper: 2n }));
+    expect(record<{ readonly l: readonly bigint[] }>({ l: required("l", vector(uint, 2, null)) }).encode({ l: [1n] })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 1n, lower: 2n }));
   });
 
   it("a union tells its alternatives apart, and refuses what fits none without throwing", () => {

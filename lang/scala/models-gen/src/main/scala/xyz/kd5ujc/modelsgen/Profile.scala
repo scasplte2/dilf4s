@@ -259,11 +259,15 @@ final class Profile(val schema: Schema) {
     else ModelRule.Enumeration(cases).asRight
   }
 
-  /** Required and permitted keys of a map rule (a choice alternative). */
+  /**
+   * Required and permitted keys of a map rule (a choice alternative). A family, of one kind too, is no record, so no
+   * choice holds one as an alternative.
+   */
   private def keySets(alt: QName): Either[GenError, UnionAlternative] =
     schema.rule(alt).flatMap {
       case _ if alt.name == Profile.PreviewRule =>
         outside(alt, ProfileRefusal.PreviewAlternative).asLeft
+      case Family(_) => outside(alt, ProfileRefusal.NonMapAlternative).asLeft
       case RuleDef(_, RuleBody.Type(RT.MapT(es))) =>
         fields(alt, es).map(fs => UnionAlternative(alt, fs.filterNot(_.optional).map(_.key).toSet, fs.map(_.key).toSet))
       case _ => outside(alt, ProfileRefusal.NonMapAlternative).asLeft

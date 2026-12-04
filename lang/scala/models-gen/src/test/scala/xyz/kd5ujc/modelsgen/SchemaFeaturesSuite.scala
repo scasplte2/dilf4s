@@ -420,6 +420,37 @@ object SchemaFeaturesSuite extends FunSuite {
           refusal("t" -> "e = { \"kind\": \"Only\" }\ne-kind = \"Only\"\nw = { \"e\": e }\n")
         )
       )
+      // a family is no record, of one kind too: no choice holds it as an alternative, in Scala or the SDKs
+      .and(
+        expect.same(
+          Some("t-vectors:w"  -> ProfileRefusal.NonMapAlternative),
+          refusal("t-vectors" -> (one + "r = { \"n\": uint }\nu = w / r\n"))
+        )
+      )
+  }
+
+  test("an error field's array holds its integers alike through an alias and inline (TypeScript numbers)") {
+    val out = gen(
+      "e-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", \"c\": counts // \"kind\": \"B\", \"d\": [0*2 uint .le 9007199254740991] }\n" +
+      "counts = [0*2 uint .le 9007199254740991]\n"
+    )
+    has(out, _.ts, "readonly c: readonly number[]")
+      .and(has(out, _.ts, "readonly d: readonly number[]"))
+      .and(has(out, _.ts, "c: c.required(\"c\", c.vector(c.safeInteger(0n, 9007199254740991n), 0, 2))"))
+      .and(has(out, _.ts, "d: c.required(\"d\", c.vector(c.safeInteger(0n, 9007199254740991n), 0, 2))"))
+  }
+
+  test("a family's kinds named by rules of one text each have their positions in Rust, as Python's CLASSES order") {
+    val out = gen("e = { \"kind\": \"A\" // \"kind\": \"B\" }\ne-kind = e-a / e-b\ne-a = \"A\"\ne-b = \"B\"\n")
+    has(out, _.rust, "pub enum EKind {")
+      .and(has(out, _.rust, "    pub const ALL: [Self; 2] = [Self::A, Self::B];"))
+      .and(
+        has(
+          out,
+          _.rust,
+          "    pub const fn index(self) -> usize {\n        match self {\n            Self::A => 0,\n            Self::B => 1,\n"
+        )
+      )
   }
 
   test("Scala names a family's core types in full, so a kind may be named like one; other reserved names stay refused") {

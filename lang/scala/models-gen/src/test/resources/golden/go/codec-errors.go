@@ -4076,7 +4076,8 @@ func (e SchemaReasonTextLength) Error() string {
 
 // An array outside the schema's size.
 type SchemaReasonArrayLength struct {
-	// Its number of elements.
+	// Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have
+	// any length in no memory.
 	Actual uint64
 
 	// The least number.
@@ -4406,7 +4407,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4647,7 +4648,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}

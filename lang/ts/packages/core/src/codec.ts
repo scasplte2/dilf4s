@@ -1218,7 +1218,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       // never through the array's iterator, so the size checked is the size written
       const length: unknown = isArrayGuarded(value) ? (value as readonly unknown[]).length : undefined;
       if (!isArrayLength(length)) return { done: notA("array") };
-      if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: length, lower: BigInt(s.min), ...upper(s.max) }) };
+      if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: BigInt(length), lower: BigInt(s.min), ...upper(s.max) }) };
       return opened({ kind: "vector", items: value as readonly unknown[], length, at: 0, element: s.element, depth: depth + 1, out: [] }, stack);
     }
     case "textMap": {

@@ -1,5 +1,6 @@
 package xyz.kd5ujc.core.canonical
 
+import xyz.kd5ujc.models.codec_errors.CodecMisuse
 import xyz.kd5ujc.numerics.ArithmeticError
 
 export xyz.kd5ujc.models.codec_errors.{
@@ -98,6 +99,9 @@ enum SchemaReason {
   case ArrayLength(actual: Long, lower: Long, upper: Option[Long])
   case PatternMismatch(pattern: TextPattern, actual: Preview)
 
+  /** The codec itself misused, never the value's fault: a size bound below 0, refused before the value is read. */
+  case Misuse(misuse: CodecMisuse)
+
   def message: String = this match {
     case ScaleBound(_, maximum)           => s"the scale bound is not an integer from 0 to $maximum"
     case JsonDecoderRefusal(reason, path) => s"JSON decoder refusal: ${reason.message}${path.fold("")(p => s" at ${p.short}")}"
@@ -106,6 +110,7 @@ enum SchemaReason {
     case TextLength(actual, _, _)         => s"text of $actual UTF-8 bytes outside the schema size"
     case ArrayLength(actual, _, _)        => s"array of $actual elements outside the schema size"
     case PatternMismatch(pattern, actual) => s"$actual does not match ${pattern.regex.regex}"
+    case Misuse(misuse)                   => s"the codec misused: ${misuse.wire}"
   }
 }
 

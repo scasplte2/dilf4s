@@ -412,7 +412,7 @@ fn holds<T: Model + PartialEq + core::fmt::Debug>(x: &T) -> &'static str {
     core::any::type_name::<T>()
 }
 
-/// 2^53, which TypeScript holds as a number only inexactly.
+/// 2^53, one past `Number.MAX_SAFE_INTEGER`: a TypeScript number holds it, but as it holds 2^53 + 1.
 const P: u64 = 1 << 53;
 
 #[test]
@@ -427,7 +427,7 @@ fn the_integer_rule_a_64_bit_field_holds_2_to_the_53_in_each_family_that_has_one
         holds(&DecodeReason::ByteLength { actual: P, lower: P, upper: Some(i64::MAX.unsigned_abs()) }),
         holds(&EncodeError::TooLarge { limit: P }),
         holds(&RenderError::TooLarge { limit: P }),
-        holds(&SchemaReason::TextLength { actual: 1, lower: P, upper: Some(i64::MAX.unsigned_abs()) }),
+        holds(&SchemaReason::ArrayLength { actual: P, lower: P, upper: Some(i64::MAX.unsigned_abs()) }),
         holds(&h::HashError::InvalidLength { algorithm: h::HashAlgorithm::Sha256, expected: 32, actual: P }),
         holds(&b::BloomError::ByteLength { expected: 16, actual: P }),
         holds(&c::CryptoEncodingReason::Width { expected: P, actual: P + 1 }),
@@ -501,5 +501,61 @@ fn the_integer_rule_a_64_bit_field_refuses_2_to_the_63_and_a_bounded_size_2_to_t
             reason: SchemaReason::IntegerRange { bits: 54, lower: exact(0), upper: exact(P - 1) }
         },
         "and refuses it when encoded, typed"
+    );
+    // an array decoded is held in memory, so its length is bounded; one encoded may hold no memory, so is 64-bit
+    assert_eq!(
+        DecodeReason::from_value(&value(r#"{"kind":"ArrayLength","actual":9007199254740992,"lower":0}"#)).unwrap_err(),
+        failure(DecodeReason::IntegerRange { bits: 54, lower: exact(0), upper: exact(P - 1) }, &["actual"]),
+        "a decoded array's length refuses 2^53"
+    );
+    assert_eq!(
+        DecodeReason::ArrayLength { actual: P, lower: 0, upper: None }.to_value().unwrap_err(),
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange { bits: 54, lower: exact(0), upper: exact(P - 1) }
+        },
+        "and refuses it when encoded"
+    );
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to_the_63_is_the_codecs_misuse() {
+    use dilf4s_core::codec::{LiteralText, SizedBytes, SizedText, VecOf};
+    use dilf4s_core::error::{HostType, SchemaReason};
+    let bounded = VecOf { element: LiteralText("x"), min: 0, max: Some(1) };
+    // a zero-sized element takes no memory, so an array of 2^53 of them is built in O(1)
+    let refused = bounded.encode(&vec![(); 1 << 53]).unwrap_err();
+    assert_eq!(
+        refused,
+        CanonicalError::TypeMismatch { reason: SchemaReason::ArrayLength { actual: P, lower: 0, upper: Some(1) } },
+        "its length, 2^53"
+    );
+    holds(&refused);
+    let past = vec![(); usize::MAX];
+    for codec in [bounded, VecOf { element: LiteralText("x"), min: 0, max: None }] {
+        assert_eq!(
+            codec.encode(&past).unwrap_err(),
+            CanonicalError::TypeMismatch { reason: SchemaReason::ValueType { expected: HostType::Int64 } },
+            "a length past 2^63 - 1 is no 64-bit size: refused before it is reported or an element is built"
+        );
+    }
+    let max = usize::try_from(i64::MAX).unwrap();
+    let encoding =
+        CanonicalError::TypeMismatch { reason: SchemaReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds } };
+    let decoding = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds }, &[]);
+    assert_eq!(SizedBytes { lo: max + 1, hi: None }.encode(&Vec::new()).unwrap_err(), encoding);
+    assert_eq!(SizedBytes { lo: 0, hi: Some(max + 1) }.decode(&Value::Null).unwrap_err(), decoding, "before the value");
+    assert_eq!(SizedText { lo: max + 1, hi: None }.encode(&String::new()).unwrap_err(), encoding);
+    assert_eq!(SizedText { lo: 0, hi: Some(max + 1) }.decode(&Value::Null).unwrap_err(), decoding, "before the value");
+    assert_eq!(VecOf { element: LiteralText("x"), min: max + 1, max: None }.encode(&Vec::new()).unwrap_err(), encoding);
+    assert_eq!(
+        VecOf { element: LiteralText("x"), min: 0, max: Some(max + 1) }.decode(&Value::Null).unwrap_err(),
+        decoding,
+        "before the value"
+    );
+    assert_eq!(
+        SizedBytes { lo: max, hi: None }.decode(&Value::bytes([].as_slice())).unwrap_err(),
+        failure(DecodeReason::ByteLength { actual: 0, lower: i64::MAX.unsigned_abs(), upper: None }, &[]),
+        "2^63 - 1 is a bound, reported exactly"
     );
 }

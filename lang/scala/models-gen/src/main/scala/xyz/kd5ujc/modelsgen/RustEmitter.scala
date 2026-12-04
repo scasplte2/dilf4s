@@ -548,6 +548,13 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
          |    /// Every member, in schema order.
          |    pub const ALL: [Self; ${members.size}] = [${members.map(m => s"Self::${m.name}").mkString(", ")}];
          |
+         |    /// This member's position in [`Self::ALL`]: a binding finds an error kind's class by it, never by its text.
+         |    pub const fn index(self) -> usize {
+         |        match self {
+         |${members.zipWithIndex.map { case (m, i) => s"            Self::${m.name} => $i," }.mkString("\n")}
+         |        }
+         |    }
+         |
          |    /// The text this member is written as.
          |    pub const fn wire(self) -> &'static str {
          |        match self {

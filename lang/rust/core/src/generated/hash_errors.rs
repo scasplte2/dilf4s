@@ -89,6 +89,19 @@ impl HashAlgorithm {
     /// Every member, in schema order.
     pub const ALL: [Self; 7] = [Self::Sha256, Self::Sha512, Self::Sha3_256, Self::Sha3_512, Self::Keccak256, Self::Blake2b256, Self::Blake2b512];
 
+    /// This member's position in [`Self::ALL`]: a binding finds an error kind's class by it, never by its text.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Sha256 => 0,
+            Self::Sha512 => 1,
+            Self::Sha3_256 => 2,
+            Self::Sha3_512 => 3,
+            Self::Keccak256 => 4,
+            Self::Blake2b256 => 5,
+            Self::Blake2b512 => 6,
+        }
+    }
+
     /// The text this member is written as.
     pub const fn wire(self) -> &'static str {
         match self {
@@ -344,7 +357,8 @@ impl core::fmt::Display for HashErrorKind {
 
 /// `max-safe-integer` (`shared/schemas/hash-errors.cddl`).
 ///
-/// 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): every error family's sizes, counts, offsets, indexes, depths, bit
-/// lengths and limits are at most this, every implementation's own being far below it (conformance.md section 6, the
-/// integer rule). Every error schema names it here, the one schema they all may import.
+/// 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): the bound of an error's size, count, offset, index, depth, bit length
+/// or limit that every implementation keeps far below it, so a TypeScript `number` holds it exactly. A field a caller's
+/// own 64-bit value can reach keeps its 64-bit range instead (conformance.md section 6, the integer rule). Every error
+/// schema names it here, the one schema they all may import.
 pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;

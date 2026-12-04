@@ -9,9 +9,10 @@
 
 ; Sizes, counts, offsets, indexes, bit lengths and limits are `uint .le hash.max-safe-integer` (2^53 - 1; Scala `Long`,
 ; Rust `u64`, TypeScript `number`), by the integer rule (conformance.md section 6). A field a caller's 64-bit value can
-; reach keeps `uint .le 9223372036854775807` (TypeScript `bigint`): a size bound or byte limit a builder takes, and a
-; byte length or offset the reference measures on a caller's ByteVector, which may be a lazy view. Caller input is
-; described by its size or position, or held as a preview, never as itself (conformance.md section 8).
+; reach keeps `uint .le 9223372036854775807` (TypeScript `bigint`): a size bound or byte limit a builder takes, a byte
+; length or offset the reference measures on a caller's ByteVector, which may be a lazy view, and the length of an array
+; a caller encodes, whose elements may take no memory. Caller input is described by its size or position, or held as a
+; preview, never as itself (conformance.md section 8).
 
 ; Why a canonical value, encoding or JSON text was refused. Offsets count bytes of CBOR and UTF-16 code units of JSON
 ; text (the reference's and TypeScript's strings; Rust's JSON offsets count UTF-8 bytes). TypeMismatch is a typed
@@ -487,8 +488,9 @@ schema-reason = {
   ? "upper": uint .le 9223372036854775807 //
   ; An array outside the schema's size.
   "kind": "ArrayLength",
-  ; Its number of elements.
-  "actual": uint .le hash.max-safe-integer,
+  ; Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have
+  ; any length in no memory.
+  "actual": uint .le 9223372036854775807,
   ; The least number.
   "lower": uint .le 9223372036854775807,
   ; The greatest number, if bounded.

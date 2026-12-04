@@ -726,14 +726,15 @@ describe("the integer rule (conformance.md section 6): a 64-bit field is a bigin
   const c = models.cryptoErrors;
   const p = models.proofsErrors;
   const s = models.storeErrors;
-  // one row per family holding a field a caller's 64-bit value can reach, each at 2^53, which a number cannot hold
+  // one row per family holding a field a caller's 64-bit value can reach, each at 2^53: past Number.MAX_SAFE_INTEGER, a
+  // number holds 2^53 as it holds 2^53 + 1, so only a bigint holds it exactly
   const rows: readonly (readonly [string, () => void])[] = [
     ["BuildError", () => { roundTrips(BuildError, { kind: "TooManyCopies", copies: P, limit: P }); }],
     ["CanonicalError", () => { roundTrips(CanonicalError, { kind: "UnexpectedEnd", offset: P }); }],
     ["DecodeReason", () => { roundTrips(DecodeReason, { kind: "ByteLength", actual: P, lower: P, upper: 2n ** 63n - 1n }); }],
     ["EncodeError", () => { roundTrips(EncodeError, { kind: "TooLarge", limit: P }); }],
     ["RenderError", () => { roundTrips(RenderError, { kind: "TooLarge", limit: P }); }],
-    ["SchemaReason", () => { roundTrips(SchemaReason, { kind: "TextLength", actual: 1, lower: P, upper: 2n ** 63n - 1n }); }],
+    ["SchemaReason", () => { roundTrips(SchemaReason, { kind: "ArrayLength", actual: P, lower: P, upper: 2n ** 63n - 1n }); }],
     ["HashError", () => { roundTrips(models.hashErrors.HashError, { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: P }); }],
     ["BloomError", () => { roundTrips(models.bloomErrors.BloomError, { kind: "ByteLength", expected: 16, actual: P }); }],
     ["CryptoEncodingReason", () => { roundTrips(c.CryptoEncodingReason, { kind: "Width", expected: P, actual: P + 1n }); }],
@@ -788,6 +789,14 @@ describe("the integer rule (conformance.md section 6): a 64-bit field is a bigin
     expect(decoded, "decoding").toEqual(refusal(["expected"], { kind: "IntegerRange", bits: 54, lower: { kind: "Exact", value: 0n }, upper }));
     // a number past 2^53 - 1 is not an exact whole number (2^53 is also 2^53 + 1 rounded), so it is refused as one
     expect(H.encode({ kind: "InvalidLength", algorithm: "SHA-256", expected: Number(P), actual: 1n }), "encoding").toStrictEqual(
+      mismatched({ kind: "ValueType", expected: "wholeNumber" }),
+    );
+    // an array decoded is held in memory, so its length is bounded; one encoded may hold no memory, so is 64-bit
+    const length = map([["kind", text("ArrayLength")], ["actual", int(P)], ["lower", int(0n)]]);
+    expect(DecodeReason.decode(length), "a decoded array's length").toEqual(
+      refusal(["actual"], { kind: "IntegerRange", bits: 54, lower: { kind: "Exact", value: 0n }, upper }),
+    );
+    expect(DecodeReason.encode({ kind: "ArrayLength", actual: Number(P), lower: 0n }), "encoded").toStrictEqual(
       mismatched({ kind: "ValueType", expected: "wholeNumber" }),
     );
   });

@@ -323,6 +323,7 @@ final class ErrorWire {
       case SchemaReason.TextLength x -> new Fields("TextLength").put("actual", x.actual()).put("lower", x.lower()).optional("upper", x.upper()).value();
       case SchemaReason.ArrayLength x -> new Fields("ArrayLength").put("actual", x.actual()).put("lower", x.lower()).optional("upper", x.upper()).value();
       case SchemaReason.PatternMismatch x -> new Fields("PatternMismatch").put("pattern", text(x.pattern().wire())).put("actual", preview(x.actual())).value();
+      case SchemaReason.Misuse x -> new Fields("Misuse").put("misuse", text(x.misuse().wire())).value();
       case SchemaReason.NullArgument x -> fail("a null argument has no wire form: " + x);
     };
   }

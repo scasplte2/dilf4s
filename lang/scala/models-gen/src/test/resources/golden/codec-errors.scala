@@ -2091,7 +2091,7 @@ object SchemaReason {
   /**
    * An array outside the schema's size.
    *
-   * @param actual Its number of elements.
+   * @param actual Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have any length in no memory.
    * @param lower The least number.
    * @param upper The greatest number, if bounded.
    */
@@ -2241,7 +2241,7 @@ object SchemaReason {
       case a: SchemaReason.ArrayLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "ArrayLength"),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
           Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
           Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
         ))
@@ -2342,7 +2342,7 @@ object SchemaReason {
         },
       "ArrayLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
             lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
             upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield SchemaReason.ArrayLength(actual, lower, upper)

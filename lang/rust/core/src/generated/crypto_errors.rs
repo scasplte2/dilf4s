@@ -4884,6 +4884,20 @@ impl SigningScheme {
     /// Every member, in schema order.
     pub const ALL: [Self; 8] = [Self::Ed25519, Self::Ed25519Bip32, Self::P256Ecdsa, Self::Secp256k1Ecdsa, Self::Bip340, Self::Secp256k1TaggedSchnorr, Self::Ristretto255Schnorr, Self::Bls12381Pop];
 
+    /// This member's position in [`Self::ALL`]: a binding finds an error kind's class by it, never by its text.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Ed25519 => 0,
+            Self::Ed25519Bip32 => 1,
+            Self::P256Ecdsa => 2,
+            Self::Secp256k1Ecdsa => 3,
+            Self::Bip340 => 4,
+            Self::Secp256k1TaggedSchnorr => 5,
+            Self::Ristretto255Schnorr => 6,
+            Self::Bls12381Pop => 7,
+        }
+    }
+
     /// The text this member is written as.
     pub const fn wire(self) -> &'static str {
         match self {

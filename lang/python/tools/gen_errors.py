@@ -53,6 +53,8 @@ CLASSES_DOC = (
     'the binding finds a class by its kind\'s position."""\n'
 )
 KIND_KEY = re.compile(r'"kind"\s*:')
+LITERAL = re.compile(r'"[^"\\]*"')
+PASCAL = re.compile(r"[A-Z][A-Za-z0-9]*")
 ENUM_CASE = re.compile(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\s*")
 ARRAY = re.compile(
     r"^\[\s*(?:(?P<optional>\?)|(?P<plus>\+)|(?P<least>[0-9]*)\s*(?P<star>\*)\s*(?P<most>[0-9]*))?\s*(?P<element>.+?)\s*\]$"
@@ -136,6 +138,64 @@ class KindsOutOfOrder(Exception):  # noqa: N818 - named like the Scala generator
     name: str
 
 
+@dataclass
+class ErrorKindField(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """A family's kind whose discriminator is not one required `"kind"` entry holding a text literal.
+
+    Attributes:
+        file: The schema file.
+        name: The family.
+    """
+
+    file: str
+    name: str
+
+
+@dataclass
+class InvalidErrorKind(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """A family's kind that is not a PascalCase identifier, so names no class.
+
+    Attributes:
+        file: The schema file.
+        name: The family.
+        kind: The kind, as written.
+    """
+
+    file: str
+    name: str
+    kind: str
+
+
+@dataclass
+class FreeTextInError(Exception):
+    """A family's field holding free text (a text or sized text, not a pattern), through aliases and bounded arrays.
+
+    Attributes:
+        file: The schema file.
+        name: The family.
+        kind: The kind holding the field.
+        field: The field, by its wire key.
+    """
+
+    file: str
+    name: str
+    kind: str
+    field: str
+
+
+@dataclass
+class MixedTextAlternatives(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """A choice naming a rule of one text literal (a named text) beside anything else, as no closed type reads it.
+
+    Attributes:
+        file: The schema file.
+        name: The choice.
+    """
+
+    file: str
+    name: str
+
+
 def element(expr: str) -> str | None:
     """The element type of a bounded array field, one layer, as written; None when the type is no array.
 
@@ -187,6 +247,31 @@ class Variant:
     kind: str
     doc: str
     fields: tuple[Field, ...]
+
+
+@dataclass(frozen=True)
+class Alternative:
+    """One map of a rule led by `"kind"`, as written: its `"kind"` entries (each optional or not, with its type)."""
+
+    discriminators: tuple[tuple[bool, str], ...]
+    doc: str
+    fields: tuple[Field, ...]
+
+    def variant(self, file: str, name: str) -> Variant:
+        """This map as a kind of family `name`: one required `"kind"`, a PascalCase text literal, as the profile reads.
+
+        Raises:
+            ErrorKindField: The map has no such `"kind"`, or more than one.
+            InvalidErrorKind: Its kind is not a PascalCase identifier.
+        """
+        match self.discriminators:
+            case ((False, written),) if LITERAL.fullmatch(written):
+                kind = written[1:-1]
+                if not PASCAL.fullmatch(kind):
+                    raise InvalidErrorKind(file, name, kind)
+                return Variant(kind, self.doc, self.fields)
+            case _:
+                raise ErrorKindField(file, name)
 
 
 def read_file(file: str) -> tuple[dict[str, Rule], dict[str, str]]:
@@ -241,14 +326,14 @@ def comment_text(lines: list[str]) -> str:
     return " ".join(line.lstrip(";").strip() for line in lines if not line.startswith(";;")).strip()
 
 
-def variants(rule: Rule) -> tuple[Variant, ...] | None:
-    """A family's kinds, or None when the rule is not a choice of maps led by `"kind"`."""
+def variants(rule: Rule) -> tuple[Alternative, ...] | None:
+    """A rule's maps, each with its `"kind"` entries as written; None when it is no choice of maps with `"kind"`."""
     body = rule.body.strip()
     if not (body.startswith("{") and body.endswith("}")):
         return None
-    found: list[Variant] = []
+    found: list[Alternative] = []
     pending: list[str] = []
-    kind: str | None = None
+    kinds: list[tuple[bool, str]] = []
     kind_doc = ""
     fields: list[Field] = []
     # a field may run over lines (its type on the line after its colon, an array opened on one and closed on another):
@@ -276,10 +361,10 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
             if part in {"", ","}:
                 continue
             if part == "//":
-                if kind is None:
+                if not kinds:
                     return None
-                found.append(Variant(kind, kind_doc, tuple(fields)))
-                kind, fields = None, []
+                found.append(Alternative(tuple(kinds), kind_doc, tuple(fields)))
+                kinds, fields = [], []
                 continue
             matched = FIELD.match(part)
             if not matched:
@@ -289,13 +374,16 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
             if FIELD.match(type_):
                 return None
             if name == "kind":
-                kind, kind_doc, pending = type_.strip('"'), comment_text(pending), []
+                # every "kind" entry, as written: a second one, or an optional one, is the family's refusal
+                kind_doc = kind_doc if kinds else comment_text(pending)
+                kinds.append((optional, type_))
+                pending = []
             else:
                 fields.append(Field(name, type_, optional, comment_text(pending)))
                 pending = []
-    if kind is None or carry:
+    if not kinds or carry:
         return None
-    found.append(Variant(kind, kind_doc, tuple(fields)))
+    found.append(Alternative(tuple(kinds), kind_doc, tuple(fields)))
     return tuple(found)
 
 
@@ -358,16 +446,22 @@ class Schemas:
             for name, rule in self.rules[file].items():
                 found = variants(rule)
                 if found is not None and (len(found) > 1 or self.one_literal(file, f"{name}-kind")):
-                    self.families[(file, name)] = found
+                    self.families[(file, name)] = tuple(a.variant(file, name) for a in found)
                 elif found is not None:
                     # one map with a "kind" but no kind rule of one literal beside it: a record, as the profile reads it
                     continue
                 elif rule.body.strip().startswith("{") and KIND_KEY.search(rule.body):
                     raise UnreadFamily(file, name)
+        # no free text in a family, at any depth: a nested family is checked as itself
+        for (file, name), kinds in self.families.items():
+            for variant in kinds:
+                held = next((f for f in variant.fields if self.free_text(file, f.type)), None)
+                if held is not None:
+                    raise FreeTextInError(file, name, variant.kind, held.name)
         # each text alias's home: the module of the first family that names it
         self.aliases: dict[tuple[str, str], str] = {}
-        for (file, name), found in self.families.items():
-            for variant in found:
+        for (file, name), kinds in self.families.items():
+            for variant in kinds:
                 for f in variant.fields:
                     for target in self.reached(file, f.type):
                         self.aliases.setdefault(target, module_of(name))
@@ -381,6 +475,18 @@ class Schemas:
             return [target]
         alternatives = choices(self.rules[target[0]][target[1]])
         return self.reached(target[0], alternatives[0], seen | {target}) if len(alternatives) == 1 else []
+
+    def free_text(self, file: str, expr: str, seen: frozenset[tuple[str, str]] = frozenset()) -> bool:
+        """Whether a field type is free text (text or sized text, not a pattern), through bounded arrays and aliases."""
+        inner = innermost(expr)
+        head = inner.lstrip("( ").split(maxsplit=1)[0]
+        if head in {"text", "tstr"}:
+            return ".regexp" not in inner
+        target = self.resolve(file, head)
+        if target is None or target in seen or target in self.families or target[1] == "preview":
+            return False
+        alternatives = choices(self.rules[target[0]][target[1]])
+        return len(alternatives) == 1 and self.free_text(target[0], alternatives[0], seen | {target})
 
     def one_literal(self, file: str, name: str) -> bool:
         """Whether rule `name` of `file` is one text literal (a family of one kind's kind rule)."""
@@ -414,10 +520,41 @@ class Schemas:
         """A closed type's members as Python names them: a choice's texts, or an enumeration's labels."""
         return self.literals(file, name) or self.enumeration(file, name) or ()
 
+    def kind_of_one(self, file: str, name: str) -> bool:
+        """Whether rule `name` of `file` is the kind rule of a family of one kind beside it (`w-kind` of `w`)."""
+        family = self.families.get((file, name.removesuffix("-kind")), ())
+        return name.endswith("-kind") and len(family) == 1 and self.one_literal(file, name)
+
+    def member(self, file: str, ref: str) -> str | None:
+        """The text of a rule of one text literal a choice names (a named text), never a family of one kind's kinds."""
+        target = self.resolve(file, ref)
+        if target is None or self.kind_of_one(*target) or not self.one_literal(*target):
+            return None
+        return choices(self.rules[target[0]][target[1]])[0][1:-1]
+
+    def kind_texts(self, file: str, name: str) -> tuple[str, ...] | None:
+        """The kinds a family's kind rule lists, as the profile reads one: its text literals or its named texts."""
+        parts = choices(self.rules[file][name])
+        if all(LITERAL.fullmatch(p) for p in parts):
+            return tuple(p[1:-1] for p in parts)
+        members = [self.member(file, p) for p in parts]
+        named = [m for m in members if m is not None]
+        if named and len(named) != len(parts):
+            raise MixedTextAlternatives(file, name)
+        return tuple(named) if named else None
+
     def literals(self, file: str, name: str) -> tuple[str, ...] | None:
-        """The texts of a rule that is a choice of text literals (through other such rules), or None."""
+        """The texts of a rule that is a choice of text literals (through other such rules), or None.
+
+        Raises:
+            MixedTextAlternatives: The choice names a rule of one text literal beside anything else.
+        """
+        parts = choices(self.rules[file][name])
+        named = [p for p in parts if self.member(file, p) is not None]
+        if named and len(named) != len(parts):
+            raise MixedTextAlternatives(file, name)
         out: list[str] = []
-        for part in choices(self.rules[file][name]):
+        for part in parts:
             if part.startswith('"') and part.endswith('"'):
                 out.append(part.strip('"'))
                 continue
@@ -513,7 +650,7 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
     rule = schemas.rules[file][name]
     kind_rule = schemas.rules[file].get(f"{name}-kind")
     kinds = tuple(v.kind for v in found)
-    if kind_rule is None or schemas.literals(file, kind_rule.name) != kinds:
+    if kind_rule is None or schemas.kind_texts(file, kind_rule.name) != kinds:
         raise KindsOutOfOrder(file, name)
     needed: set[str] = set()
     classes: list[str] = []

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/scasplte2/dilf4s/lang/go/core"
@@ -15,7 +16,7 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/storeerrors"
 )
 
-// p53 is 2^53, which TypeScript holds as a number only inexactly.
+// p53 is 2^53, one past Number.MAX_SAFE_INTEGER: a TypeScript number holds it, but as it holds 2^53 + 1.
 const p53 = uint64(1) << 53
 
 // holdsExactly checks x reads back from its canonical value, its CBOR and its JSON, field for field, and names its type.
@@ -55,7 +56,7 @@ func TestTheIntegerRuleA64BitFieldHolds2To53(t *testing.T) {
 		holdsExactly(t, core.DecodeReason(core.DecodeReasonByteLength{Actual: p53, Lower: p53, Upper: core.Some(uint64(math.MaxInt64))}), core.EncodeDecodeReason, core.DecodeDecodeReason),
 		holdsExactly(t, core.EncodeError(core.EncodeErrorTooLarge{Limit: p53}), core.EncodeEncodeError, core.DecodeEncodeError),
 		holdsExactly(t, core.RenderError(core.RenderErrorTooLarge{Limit: p53}), core.EncodeRenderError, core.DecodeRenderError),
-		holdsExactly(t, core.SchemaReason(core.SchemaReasonTextLength{Actual: 1, Lower: p53, Upper: core.Some(uint64(math.MaxInt64))}), core.EncodeSchemaReason, core.DecodeSchemaReason),
+		holdsExactly(t, core.SchemaReason(core.SchemaReasonArrayLength{Actual: p53, Lower: p53, Upper: core.Some(uint64(math.MaxInt64))}), core.EncodeSchemaReason, core.DecodeSchemaReason),
 		holdsExactly(t, core.HashError(core.HashErrorInvalidLength{Algorithm: core.HashAlgorithmSha256, Expected: 32, Actual: p53}), core.EncodeHashError, core.DecodeHashError),
 		holdsExactly(t, bloomerrors.BloomError(bloomerrors.BloomErrorByteLength{Expected: 16, Actual: p53}), bloomerrors.EncodeBloomError, bloomerrors.DecodeBloomError),
 		holdsExactly(t, cryptoerrors.CryptoEncodingReason(cryptoerrors.CryptoEncodingReasonWidth{Expected: p53, Actual: p53 + 1}), cryptoerrors.EncodeCryptoEncodingReason, cryptoerrors.DecodeCryptoEncodingReason),
@@ -135,4 +136,33 @@ func TestTheIntegerRuleRefusesPastEachRange(t *testing.T) {
 	ruleRefusal(t, "2^53 expected", err, "expected", 54, p53-1)
 	_, err = core.EncodeHashError(core.HashErrorInvalidLength{Algorithm: core.HashAlgorithmSha256, Expected: p53, Actual: 1}, core.Encoding{})
 	encodeRefusal(t, "2^53 expected encoded", err, 54, p53-1)
+
+	// an array decoded is held in memory, so its length is bounded; one encoded may hold no memory, so is 64-bit
+	_, err = core.FromJSON(`{"kind":"ArrayLength","actual":9007199254740992,"lower":0}`, core.DecodeDecodeReason)
+	ruleRefusal(t, "2^53 decoded array length", err, "actual", 54, p53-1)
+	_, err = core.EncodeDecodeReason(core.DecodeReasonArrayLength{Actual: p53}, core.Encoding{})
+	encodeRefusal(t, "2^53 decoded array length encoded", err, 54, p53-1)
+}
+
+// An array of a zero-sized type takes no memory, so a caller's may have any length an int holds: its refusal holds that
+// length exactly (schema-reason's ArrayLength is 64-bit).
+func TestAnArrayOfAZeroSizedTypeIsReportedAtAnyLength(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("an int holds no length of 2^53")
+	}
+	length := p53
+	unit := core.VecOf[struct{}]{
+		Lo:  0,
+		Hi:  1,
+		Enc: func(struct{}, core.Encoding) (core.Value, error) { return core.Null(), nil },
+		Dec: func(core.Value) (struct{}, error) { return struct{}{}, nil },
+	}
+	_, err := unit.Encode(make([]struct{}, int(length)), core.Encoding{})
+	want := core.CanonicalError(core.CanonicalErrorTypeMismatch{
+		Reason: core.SchemaReasonArrayLength{Actual: p53, Lower: 0, Upper: core.Some(uint64(1))},
+	})
+	if !reflect.DeepEqual(err, want) {
+		t.Fatalf("an array of 2^53 zero-sized elements: %#v, want %#v", err, want)
+	}
+	holdsExactly(t, want, core.EncodeCanonicalError, core.DecodeCanonicalError)
 }

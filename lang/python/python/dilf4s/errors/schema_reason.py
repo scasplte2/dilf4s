@@ -216,7 +216,8 @@ class ArrayLength:
     """An array outside the schema's size.
 
     Attributes:
-        actual: Its number of elements.
+        actual: Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`)
+            may have any length in no memory.
         lower: The least number.
         upper: The greatest number, if bounded.
     """

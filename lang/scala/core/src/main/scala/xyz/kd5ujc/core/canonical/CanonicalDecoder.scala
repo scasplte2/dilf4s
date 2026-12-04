@@ -95,18 +95,34 @@ object CanonicalDecoder {
   def intIn(lo:  Int, hi:  Int): CanonicalDecoder[Int] = intRange(Some(BigInt(lo)), Some(BigInt(hi))).map(_.toInt)
   def longIn(lo: Long, hi: Long): CanonicalDecoder[Long] = intRange(Some(BigInt(lo)), Some(BigInt(hi))).map(_.toLong)
 
+  /**
+   * Whether `lo` and `hi` are sizes a refusal holds (`uint`): a negative bound is the codec's own misuse,
+   * `schemaSizeBounds`, refused before any value is read (conformance.md section 6).
+   */
+  private[canonical] def sizeBounds(lo: Long, hi: Option[Long]): Boolean = lo >= 0 && hi.forall(_ >= 0)
+
+  /** The refusal of a codec's own size bounds ([[sizeBounds]]), whatever value it is given. */
+  private def boundsMisuse[A]: CanonicalDecoder[A] = _ => fail(DecodeReason.Misuse(CodecMisuse.SchemaSizeBounds))
+
   def sizedBytes(lo: Long, hi: Option[Long]): CanonicalDecoder[ByteVector] =
-    bytes.emap(b => Either.cond(b.size >= lo && hi.forall(b.size <= _), b, DecodeReason.ByteLength(b.size, lo, hi)))
+    if (!sizeBounds(lo, hi)) boundsMisuse
+    else bytes.emap(b => Either.cond(b.size >= lo && hi.forall(b.size <= _), b, DecodeReason.ByteLength(b.size, lo, hi)))
 
   /** Text whose UTF-8 encoding is `lo` to `hi` bytes long (RFC 8610 `.size` on a text string counts bytes). */
   def sizedText(lo: Int, hi: Option[Int]): CanonicalDecoder[String] =
-    text.emap { s =>
-      val n = Utf16.utf8Length(s)
-      Either.cond(n >= lo && hi.forall(n <= _), s, DecodeReason.TextLength(n, lo, hi))
-    }
+    if (!sizeBounds(lo.toLong, hi.map(_.toLong))) boundsMisuse
+    else
+      text.emap { s =>
+        val n = Utf16.utf8Length(s)
+        Either.cond(n >= lo && hi.forall(n <= _), s, DecodeReason.TextLength(n, lo, hi))
+      }
 
   /** A homogeneous array with at least `min` and at most `max` elements; failures name the index. */
-  def vector[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] = {
+  def vector[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] =
+    if (!sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse else elements(min, max)
+
+  /** [[vector]] once its bounds are sizes. */
+  private def elements[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] = {
     case CArray(values) =>
       if (values.size < min || max.exists(values.size > _))
         fail(DecodeReason.ArrayLength(values.size, min, max))

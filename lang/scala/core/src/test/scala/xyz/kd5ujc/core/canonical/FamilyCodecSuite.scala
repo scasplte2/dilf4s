@@ -233,6 +233,30 @@ object FamilyCodecSuite extends SimpleIOSuite {
     }
   }
 
+  pureTest("a negative size bound, which no refusal holds, is the codec's misuse, refused before any value is read") {
+    import scodec.bits.ByteVector
+    val decoded = Left(DecodeFailure(Nil, DecodeReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)))
+    val encoded = Left(CanonicalError.TypeMismatch(SchemaReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)))
+    val value = CanonicalValue.CNull
+    expect
+      .same(decoded, Codec.sizedBytes(-1L, None).decoder.decode(value))
+      .and(expect.same(decoded, Codec.sizedBytes(0L, Some(-1L)).decoder.decode(value)))
+      .and(expect.same(decoded, Codec.sizedText(-1, None).decoder.decode(value)))
+      .and(expect.same(decoded, Codec.sizedText(0, Some(-1)).decoder.decode(value)))
+      .and(expect.same(decoded, Codec.sizedMatching(TextPattern.Hex, -1, None).decoder.decode(value)))
+      .and(expect.same(decoded, Codec.vector(Codec.int, -1, None).decoder.decode(value)))
+      .and(expect.same(decoded, Codec.vector(Codec.int, 0, Some(-1)).decoder.decode(value)))
+      .and(expect.same(encoded, Codec.sizedBytes(-1L, None).encode(ByteVector.empty)))
+      .and(expect.same(encoded, Codec.sizedBytes(0L, Some(-1L)).encode(ByteVector.empty)))
+      .and(expect.same(encoded, Codec.sizedText(-1, None).encode("")))
+      .and(expect.same(encoded, Codec.sizedText(0, Some(-1)).encode("")))
+      .and(expect.same(encoded, Codec.sizedMatching(TextPattern.Hex, -1, None).encode("")))
+      .and(expect.same(encoded, Codec.vector(Codec.int, -1, None).encode(Vector.empty)))
+      .and(expect.same(encoded, Codec.vector(Codec.int, 0, Some(-1)).encode(Vector.empty)))
+      // a bound of 0 is a size: the empty value meets it
+      .and(expect.same(Right(CanonicalValue.CBytes(ByteVector.empty)), Codec.sizedBytes(0L, Some(0L)).encode(ByteVector.empty)))
+  }
+
   pureTest("a wide end is wider than 128 bits on the wire too") {
     val at128 = map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(false), "bits" -> int(128))
     val at129 = map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(false), "bits" -> int(129))
@@ -252,7 +276,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
   /** 2^53 - 1: a size bounded by the integer rule is at most this (conformance.md section 6). */
   private val MaxSafe: Long = (1L << 53) - 1
 
-  /** 2^53, which TypeScript holds as a number only inexactly. */
+  /** 2^53, one past Number.MAX_SAFE_INTEGER: a TypeScript number holds it, but as it holds 2^53 + 1. */
   private val P: Long = 1L << 53
 
   /** `a` reads back exactly from its canonical CBOR and JSON. */
@@ -267,7 +291,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
       holds(wire.DecodeReason.codec, wire.DecodeReason.ByteLength(P, P, Some(Long.MaxValue))),
       holds(wire.EncodeError.codec, wire.EncodeError.TooLarge(P)),
       holds(wire.RenderError.codec, wire.RenderError.TooLarge(P)),
-      holds(wire.SchemaReason.codec, wire.SchemaReason.TextLength(1L, P, Some(Long.MaxValue))),
+      holds(wire.SchemaReason.codec, wire.SchemaReason.ArrayLength(P, P, Some(Long.MaxValue))),
       holds(h.HashError.codec, h.HashError.InvalidLength(h.HashAlgorithm.Sha256, 32L, P)),
       holds(b.BloomError.codec, b.BloomError.ByteLength(16, P)),
       holds(c.CryptoEncodingReason.codec, c.CryptoEncodingReason.Width(P, P + 1)),
@@ -319,6 +343,14 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(holds(h.HashError.codec, h.HashError.InvalidLength(h.HashAlgorithm.Sha256, MaxSafe, 1L)))
       .and(expect.same(Left(DecodeFailure(at("expected"), range(54, MaxSafe))), h.HashError.codec.decoder.decode(invalidLength(BigInt(P)))))
       .and(expect.same(Left(mismatch(54, MaxSafe)), h.HashError.codec.encode(h.HashError.InvalidLength(h.HashAlgorithm.Sha256, P, 1L))))
+      // an array decoded is held in memory, so its length is bounded; one encoded may hold no memory, so is 64-bit
+      .and(
+        expect.same(
+          Left(DecodeFailure(at("actual"), range(54, MaxSafe))),
+          wire.DecodeReason.codec.decoder.decode(map("kind" -> txt("ArrayLength"), "actual" -> int(BigInt(P)), "lower" -> int(0)))
+        )
+      )
+      .and(expect.same(Left(mismatch(54, MaxSafe)), wire.DecodeReason.codec.encode(wire.DecodeReason.ArrayLength(P, 0L, None))))
   }
 
   /** A closed native type of the test's own, projected case by case: no case falls into another's projection. */

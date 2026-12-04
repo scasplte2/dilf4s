@@ -421,7 +421,8 @@ func DecodeHashErrorKind(v Value) (HashErrorKind, error) {
 
 // MaxSafeInteger is `max-safe-integer` (shared/schemas/hash-errors.cddl).
 //
-// 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): every error family's sizes, counts, offsets, indexes, depths, bit
-// lengths and limits are at most this, every implementation's own being far below it (conformance.md section 6, the
-// integer rule). Every error schema names it here, the one schema they all may import.
+// 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): the bound of an error's size, count, offset, index, depth, bit length
+// or limit that every implementation keeps far below it, so a TypeScript `number` holds it exactly. A field a caller's
+// own 64-bit value can reach keeps its 64-bit range instead (conformance.md section 6, the integer rule). Every error
+// schema names it here, the one schema they all may import.
 const MaxSafeInteger = 9007199254740991

@@ -337,10 +337,15 @@ implementation's sizes stay far below it, whether bounded by a spec cap or by wh
 TypeScript holds it as a `number` (Scala `Long`, Rust `u64`, Go `uint64`). A field a caller's own 64-bit value can
 reach unclamped keeps its 64-bit range and is a TypeScript `bigint`: a **protocol value** (a store version or
 sequence, a KES period or height, a sigma threshold, a Merkle position or a perfect node's index); a size bound, byte
-limit or width a public builder takes as a 64-bit argument (parity GAP-28); and a length or offset in bytes the
-reference measures on a host's `ByteVector`, which may be a lazy view as long as `Long.MaxValue` that it never holds.
+limit or width a public builder takes as a 64-bit argument (parity GAP-28); a length or offset in bytes the
+reference measures on a host's `ByteVector`, which may be a lazy view as long as `Long.MaxValue` that it never holds;
+and the length of an array a caller encodes (`schema-reason`'s `ArrayLength`), whose elements may take no memory.
 Codec tests pin a value past 2^53 for these families. A generated encoder or decoder given a value outside a field's
-range refuses it with its typed error (`IntegerRange`), never wrapping or saturating it.
+range refuses it with its typed error (`IntegerRange`), never wrapping or saturating it; a TypeScript `number` that
+is not a safe integer names no one whole number, so its encoder refuses it as `ValueType` (`wholeNumber`) first.
+A size bound whose refusal could not hold it is the codec's own misuse (`schemaSizeBounds`), refused before any value
+is read: TypeScript's that is no safe integer from 0, Rust's past 2^63 - 1 and Scala's below 0 (parity GAP-28 lists
+the bounds each SDK takes).
 
 A field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
 SDK's own `Preview` (Scala `xyz.kd5ujc.core.canonical.Preview`, Rust `dilf4s_core::Preview`, Go `core.Preview`,

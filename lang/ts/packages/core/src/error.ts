@@ -783,8 +783,9 @@ const SCHEMA_REASON: Readonly<Record<SchemaReasonKind, (x: object) => SchemaReas
     const f = lengthFields(x, isSize);
     return f === undefined ? undefined : { kind: "TextLength", ...f };
   },
+  // an encoded array's length is 64-bit (an array of a zero-sized type may be any length in another SDK's memory)
   ArrayLength: (x: object) => {
-    const f = lengthFields(x, isSize);
+    const f = lengthFields(x, isWideSize);
     return f === undefined ? undefined : { kind: "ArrayLength", ...f };
   },
   PatternMismatch: (x: object) => {

@@ -69,6 +69,7 @@ object CanonicalWire {
     case SchemaReason.TextLength(actual, lo, hi)  => wire.SchemaReason.TextLength(actual, lo, hi)
     case SchemaReason.ArrayLength(actual, lo, hi) => wire.SchemaReason.ArrayLength(actual, lo, hi)
     case SchemaReason.PatternMismatch(pattern, actual) => wire.SchemaReason.PatternMismatch(project(pattern), actual)
+    case SchemaReason.Misuse(misuse)                   => wire.SchemaReason.Misuse(misuse)
   }
 
   given canonicalError: WireProjection[CanonicalError, wire.CanonicalError] = {

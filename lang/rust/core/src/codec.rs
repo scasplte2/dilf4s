@@ -15,7 +15,7 @@ use num_bigint::Sign;
 pub use crate::error::{
     CanonicalError, CodecMisuse, DecodeFailure, DecodeReason, PathSegment, SchemaReason, ValueKind,
 };
-use crate::error::{DecodeRefusal, ProfilePattern, bound, size};
+use crate::error::{DecodeRefusal, HostType, ProfilePattern, bound, size};
 pub use crate::preview::Preview;
 pub use crate::value::Value;
 use crate::value::{MAX_DEPTH, Map, bit_length};
@@ -149,6 +149,27 @@ impl core::error::Error for ModelError {}
 /// An encoder's refusal of a value outside its schema.
 const fn mismatch(reason: SchemaReason) -> CanonicalError {
     CanonicalError::TypeMismatch { reason }
+}
+
+/// Whether `n` is a size a refusal holds: at most 2^63 - 1, a 64-bit size on the wire (conformance.md section 6).
+fn wire_size(n: usize) -> bool {
+    u64::try_from(n).is_ok_and(|n| n <= i64::MAX.unsigned_abs())
+}
+
+/// Whether `lo` and `hi` are sizes a refusal holds: a bound past 2^63 - 1 is the codec's own misuse, refused before any
+/// value is read, since no refusal of a length could say it.
+fn wire_bounds(lo: usize, hi: Option<usize>) -> bool {
+    wire_size(lo) && hi.is_none_or(wire_size)
+}
+
+/// An encoder's refusal of its own size bounds ([`wire_bounds`]).
+const fn bounds_misuse() -> CanonicalError {
+    mismatch(SchemaReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds })
+}
+
+/// A decoder's refusal of its own size bounds ([`wire_bounds`]).
+const fn bounds_refusal() -> DecodeFailure {
+    DecodeFailure::new(DecodeReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds })
 }
 
 /// A value's kind, as a refusal names it.
@@ -349,6 +370,8 @@ impl Codec for Bytes {
 }
 
 /// A byte string of `lo` to `hi` bytes (CDDL `bytes .size (lo..hi)`).
+/// A bound past 2^63 - 1, which no refusal of a length holds, makes a codec that refuses every value as its misuse
+/// (`SchemaSizeBounds`), before reading it.
 #[derive(Clone, Copy, Debug)]
 pub struct SizedBytes {
     /// The least length.
@@ -366,6 +389,9 @@ impl SizedBytes {
 impl Codec for SizedBytes {
     type Target = Vec<u8>;
     fn encode(&self, value: &Vec<u8>) -> Result<Value, CanonicalError> {
+        if !wire_bounds(self.lo, self.hi) {
+            return Err(bounds_misuse());
+        }
         if self.fits(value.len()) {
             Ok(Value::bytes(value.as_slice()))
         } else {
@@ -377,6 +403,9 @@ impl Codec for SizedBytes {
         }
     }
     fn decode(&self, value: &Value) -> Result<Vec<u8>, DecodeFailure> {
+        if !wire_bounds(self.lo, self.hi) {
+            return Err(bounds_refusal());
+        }
         match value {
             Value::Bytes(b) if self.fits(b.len()) => Ok(b.to_vec()),
             Value::Bytes(b) => Err(length(b.len(), self.lo, self.hi, |actual, lower, upper| {
@@ -424,6 +453,8 @@ impl Codec for Text {
 }
 
 /// Text whose UTF-8 encoding is `lo` to `hi` bytes long (RFC 8610 `.size` on a text string counts bytes).
+/// A bound past 2^63 - 1, which no refusal of a length holds, makes a codec that refuses every value as its misuse
+/// (`SchemaSizeBounds`), before reading it.
 #[derive(Clone, Copy, Debug)]
 pub struct SizedText {
     /// The least length in bytes.
@@ -435,6 +466,9 @@ pub struct SizedText {
 impl Codec for SizedText {
     type Target = String;
     fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
+        if !wire_bounds(self.lo, self.hi) {
+            return Err(bounds_misuse());
+        }
         let n = value.len();
         if n >= self.lo && self.hi.is_none_or(|hi| n <= hi) {
             Ok(Value::text(value.as_str()))
@@ -443,6 +477,9 @@ impl Codec for SizedText {
         }
     }
     fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
+        if !wire_bounds(self.lo, self.hi) {
+            return Err(bounds_refusal());
+        }
         match value {
             Value::Text(t) if t.len() >= self.lo && self.hi.is_none_or(|hi| t.len() <= hi) => {
                 Ok(String::from(t.as_str()))
@@ -606,6 +643,8 @@ impl Codec for LiteralInt {
 }
 
 /// A homogeneous array of `min` to `max` elements.
+/// A bound past 2^63 - 1, which no refusal of a length holds, makes a codec that refuses every value as its misuse
+/// (`SchemaSizeBounds`), before reading it.
 #[derive(Clone, Copy, Debug)]
 pub struct VecOf<C> {
     /// The element codec.
@@ -629,6 +668,14 @@ impl<C: Codec> Codec for VecOf<C> {
     }
     fn encode_at(&self, value: &Vec<C::Target>, depth: usize) -> Result<Value, CanonicalError> {
         let inner = nested(depth)?;
+        if !wire_bounds(self.min, self.max) {
+            return Err(bounds_misuse());
+        }
+        // an array of a zero-sized type may have any length in no memory: one past 2^63 - 1 is no 64-bit size, refused
+        // before a refusal could report it or its elements are built
+        if !wire_size(value.len()) {
+            return Err(mismatch(SchemaReason::ValueType { expected: HostType::Int64 }));
+        }
         if !self.fits(value.len()) {
             return Err(mismatch(SchemaReason::ArrayLength {
                 actual: size(value.len()),
@@ -640,6 +687,9 @@ impl<C: Codec> Codec for VecOf<C> {
         Value::array(items)
     }
     fn decode(&self, value: &Value) -> Result<Vec<C::Target>, DecodeFailure> {
+        if !wire_bounds(self.min, self.max) {
+            return Err(bounds_refusal());
+        }
         match value {
             Value::Array(a) if self.fits(a.items().len()) => {
                 a.items().iter().enumerate().map(|(i, v)| self.element.decode(v).map_err(|e| e.at_index(i))).collect()

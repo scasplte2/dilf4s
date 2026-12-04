@@ -809,8 +809,11 @@ export type SchemaReason =
   /** An array outside the schema's size. */
   | {
       readonly kind: "ArrayLength";
-      /** Its number of elements. */
-      readonly actual: number;
+      /**
+       * Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have
+       * any length in no memory.
+       */
+      readonly actual: bigint;
       /** The least number. */
       readonly lower: bigint;
       /** The greatest number, if bounded. */
@@ -899,7 +902,7 @@ export const SchemaReason: c.Codec<SchemaReason> = c.family<SchemaReason>("Schem
   IntegerRange: c.record<Extract<SchemaReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), bits: c.required("bits", c.safeInteger(0n, 9007199254740991n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
   ByteLength: c.record<Extract<SchemaReason, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
   TextLength: c.record<Extract<SchemaReason, { readonly kind: "TextLength" }>>({ kind: c.required("kind", c.literalText("TextLength")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
-  ArrayLength: c.record<Extract<SchemaReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
+  ArrayLength: c.record<Extract<SchemaReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
   PatternMismatch: c.record<Extract<SchemaReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)), actual: c.required("actual", c.preview) }),
   IntegerLiteral: c.record<Extract<SchemaReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), actualBits: c.required("actualBits", c.safeInteger(0n, 9007199254740991n)) }),
   TextLiteral: c.record<Extract<SchemaReason, { readonly kind: "TextLiteral" }>>({ kind: c.required("kind", c.literalText("TextLiteral")), expected: c.required("expected", c.preview), actual: c.required("actual", c.preview) }),

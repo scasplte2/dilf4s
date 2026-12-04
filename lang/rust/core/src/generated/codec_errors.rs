@@ -2446,6 +2446,18 @@ impl JsonKind {
     /// Every member, in schema order.
     pub const ALL: [Self; 6] = [Self::Null, Self::Boolean, Self::Number, Self::Text, Self::Array, Self::Object];
 
+    /// This member's position in [`Self::ALL`]: a binding finds an error kind's class by it, never by its text.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Null => 0,
+            Self::Boolean => 1,
+            Self::Number => 2,
+            Self::Text => 3,
+            Self::Array => 4,
+            Self::Object => 5,
+        }
+    }
+
     /// The text this member is written as.
     pub const fn wire(self) -> &'static str {
         match self {
@@ -3247,6 +3259,16 @@ impl ProfilePattern {
     /// Every member, in schema order.
     pub const ALL: [Self; 4] = [Self::Hex, Self::Hex0x, Self::Decimal, Self::StateKey];
 
+    /// This member's position in [`Self::ALL`]: a binding finds an error kind's class by it, never by its text.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Hex => 0,
+            Self::Hex0x => 1,
+            Self::Decimal => 2,
+            Self::StateKey => 3,
+        }
+    }
+
     /// The text this member is written as.
     pub const fn wire(self) -> &'static str {
         match self {
@@ -3466,7 +3488,8 @@ pub enum SchemaReason {
     },
     /// An array outside the schema's size.
     ArrayLength {
-        /// Its number of elements.
+        /// Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `\[\]struct{}`) may have
+        /// any length in no memory.
         actual: u64,
         /// The least number.
         lower: u64,
@@ -3625,7 +3648,7 @@ impl c::Model for SchemaReason {
             ]),
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ArrayLength"), &(), inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
                 c::field("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
                 c::optional_field("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2.as_ref(), inner)?,
             ]),
@@ -3718,7 +3741,7 @@ impl c::Model for SchemaReason {
             },
             5 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
-                let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 let f1 = fields.required("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 let f2 = fields.optional("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::ArrayLength { actual: f0, lower: f1, upper: f2 })

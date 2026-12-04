@@ -131,6 +131,8 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.SchemaReason.ArrayLength(actual, lower, optionalLong(upper))
       case xyz.kd5ujc.core.canonical.SchemaReason.PatternMismatch(pattern, actual) =>
         new xyz.kd5ujc.dilf4s.error.SchemaReason.PatternMismatch(profilePattern(pattern), preview(actual))
+      case xyz.kd5ujc.core.canonical.SchemaReason.Misuse(misuse) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.Misuse(codecMisuse(misuse))
     }
 
   private def optionalLong(o: Option[Long]): java.util.OptionalLong = o.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)

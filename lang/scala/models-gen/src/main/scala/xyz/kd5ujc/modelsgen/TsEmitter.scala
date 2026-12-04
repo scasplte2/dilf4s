@@ -170,13 +170,29 @@ final class TsEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Strin
     case _ => None
   }
 
-  /** An error field's type and codec: a `number` for an integer [[integer]] admits, at any array depth. */
+  /**
+   * An error field's type and codec: a `number` for an integer [[integer]] admits, at any array depth, an array named
+   * by an alias as the same array written inline, so the alias never changes how its integers are held.
+   */
   private def errorTs(rule: QName, t: FieldType): (String, String) = (t, integer(t)) match {
     case (_, Some((lo, hi))) => ("number", s"c.safeInteger(${lo}n, ${hi}n)")
     case (FieldType.Vec(e, min, max), None) =>
       val (et, ec) = errorTs(rule, e)
       (s"readonly ${if (et.contains(" ")) s"($et)" else et}[]", s"c.vector($ec, $min, ${max.fold("null")(_.toString)})")
-    case _ => ts(rule, t)
+    case (FieldType.Ref(_), None) => arrayAlias(t).fold(ts(rule, t))(errorTs(rule, _))
+    case _                        => ts(rule, t)
+  }
+
+  /** The array an alias names, through other aliases, if it names one. */
+  @scala.annotation.tailrec
+  private def arrayAlias(t: FieldType): Option[FieldType] = t match {
+    case FieldType.Ref(q) =>
+      models.get(q) match {
+        case Some(ModelRule.Alias(target)) => arrayAlias(target)
+        case _                             => None
+      }
+    case v: FieldType.Vec => Some(v)
+    case _                => None
   }
 
   /**

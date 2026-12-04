@@ -346,6 +346,55 @@ def test_the_generator_refuses_what_it_cannot_type_with_typed_refusals(
     assert refused("uint", "") == gen.KindsOutOfOrder("x-errors", "x-error"), "no kind rule"
 
 
+def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+
+    def generated(schema: str) -> str:
+        (tmp_path / "x-errors.cddl").write_text(schema, encoding="utf-8")
+        module: str = next(text for path, text in gen.outputs().items() if path.name == "x.py")
+        return module
+
+    def outcome(schema: str) -> Exception:
+        (tmp_path / "x-errors.cddl").write_text(schema, encoding="utf-8")
+        with pytest.raises(Exception) as caught:  # noqa: PT011 - each case's exact type and fields are asserted below
+            gen.outputs()
+        return caught.value
+
+    one = 'x-error-kind = "A"\n'
+    two = 'x-error-kind = "A" / "B"\n'
+    family = 'x-error = {{\n  {a} //\n  "kind": "B"\n}}\n\n'
+    refusal = gen.ErrorKindField("x-errors", "x-error")
+    assert outcome('x-error = { ? "kind": "A", "n": uint }\n\n' + one) == refusal, "an optional kind, of one"
+    assert outcome(family.format(a='? "kind": "A"') + two) == refusal, "an optional kind"
+    assert outcome(family.format(a='"kind": "A", "kind": "A"') + two) == refusal, "two kinds in one map"
+    assert outcome(family.format(a='"kind": tstr') + two) == refusal, "a kind that is no literal"
+    lower = gen.InvalidErrorKind("x-errors", "x-error", "a")
+    assert outcome(family.format(a='"kind": "a"') + 'x-error-kind = "a" / "B"\n') == lower, "a kind that names no class"
+    free = gen.FreeTextInError("x-errors", "x-error", "A", "n")
+    assert outcome(family.format(a='"kind": "A", "n": text') + two) == free, "free text"
+    assert outcome(family.format(a='"kind": "A", "n": tstr .size (1..8)') + two) == free, "sized free text"
+    names = two + "names = [0*2 name]\n\nname = text .size (1..8)\n"
+    assert outcome(family.format(a='"kind": "A", "n": names') + names) == free, "behind an alias and an array"
+    patterned = two + 'names = [0*2 name]\n\nname = text .regexp "[a-z]+"\n'
+    assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + patterned), "a pattern"
+    # a family of one's kind rule is no named text, so no other family's kinds name it
+    singleton = 'w = { "kind": "Only" }\n\nw-kind = "Only"\n\nx-b = "B"\n\n'
+    mixed = gen.MixedTextAlternatives("x-errors", "x-error-kind")
+    reused = singleton + 'x-error = {\n  "kind": "Only" //\n  "kind": "B"\n}\n\nx-error-kind = w-kind / x-b\n'
+    assert outcome(reused) == mixed, "a family of one's kind rule as a named text"
+    beside = 'x-error = {\n  "kind": "A" //\n  "kind": "B"\n}\n\nx-error-kind = "A" / x-b\n\nx-b = "B"\n'
+    assert outcome(beside) == mixed, "a named text beside a literal"
+    named = 'x-error = {\n  "kind": "A" //\n  "kind": "B"\n}\n\nx-error-kind = x-a / x-b\n\nx-a = "A"\n\nx-b = "B"\n'
+    assert "CLASSES: Final = (A, B)\n" in generated(named), "named texts, in the kind rule's order (Rust's index())"
+
+
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:
     """Every crate both lockfiles hold resolves to the same version and source in each."""
 
