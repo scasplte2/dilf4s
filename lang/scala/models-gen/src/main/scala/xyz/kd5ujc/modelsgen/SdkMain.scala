@@ -179,7 +179,9 @@ object SdkSources {
  * (`lang/python/python/dilf4s/errors`) the Python error modules there; and removes generated files of modules that no
  * longer exist. A `tsOutDir` of `-` writes Rust only (the Rust emitter fixtures).
  * `SdkMain <schemaDir> - - <goDir> <goRoot>` writes Go only, its packages under `goDir/goRoot` (the Go emitter
- * fixtures). Any parse error or profile violation fails.
+ * fixtures). Any parse error or profile violation fails. Except in the Go-only form, every run emits every SDK's
+ * sources, so a schema one SDK refuses fails even where that SDK's output is not written (TypeScript under `-`, Go and
+ * Python when their directories are omitted): the schemas, fixtures included, are those every SDK accepts.
  */
 object SdkMain extends IOApp {
 

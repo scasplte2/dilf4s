@@ -209,7 +209,7 @@ object PythonEmitterSuite extends FunSuite {
       .and(expect.same(reserved("kind"), module(family("\"Kind\": uint"))))
   }
 
-  test("a family whose module has no Python name, is a keyword, or is another family's is refused") {
+  test("a family whose module has no Python name, is a keyword, or is another family's, in lowercase, is refused") {
     val pair = (name: String, k: String) => s"$name = { \"kind\": \"${k}1\" // \"kind\": \"${k}2\" }\n$name-kind = \"${k}1\" / \"${k}2\"\n"
     expect
       .same(Left(GenError.ReservedName("x-errors:class-error", Language.Python, "class")), module(pair("class-error", "C")))
@@ -223,6 +223,13 @@ object PythonEmitterSuite extends FunSuite {
           module(pair("x-error", "A") + pair("x", "C"))
         )
       )
+      .and(
+        expect.same(
+          Left(GenError.NameClash("Python modules", "zeta", Vector("x-errors:Zeta-error", "x-errors:zeta"))),
+          module(pair("Zeta-error", "A") + pair("zeta", "C"))
+        )
+      )
+      .and(expect.same(Right(Set("zeta.py", "__init__.py")), emit("x-errors" -> pair("Zeta-error", "C")).map(_.keySet)))
   }
 
   test("given a model the profile would refuse, the emitter refuses it, typed, for Python") {
@@ -277,6 +284,20 @@ object PythonEmitterSuite extends FunSuite {
     ).foldMap { case ((text, width, indent), lines) => expect.same(lines, PythonEmitter.wrap(text, width, indent)) }
   }
 
+  test("prose is wrapped as written, then escaped line by line: no escape is split, and NUL is written as its escape") {
+    val doc = (kind: String) => s"x-error = {\n  ; $kind\n  \"kind\": \"A\" // \"kind\": \"B\"\n}\n$kinds"
+    val long = "x" * 112
+    holds(module(doc(long + "\\y")), s"    \"\"\"$long\\\\\n    y.\n    \"\"\"\n", "the backslash, doubled on its own line")
+      .and(
+        holds(
+          module("; the \u0000family\u001b\u200b, \"\"\"quoted\"\"\"\n" + doc("a\u007fb")),
+          "\nthe \\x00family\\x1b\\u200b, \\\"\\\"\\\"quoted\\\"\\\"\\\"\n\"\"\"\n",
+          "the family's"
+        )
+      )
+      .and(holds(module(doc("a\u007fb")), "    \"\"\"a\\x7fb.\"\"\"\n", "a kind's"))
+  }
+
   test("a text is double-quoted unless it holds more double quotes than single ones, as ruff quotes it") {
     expect
       .same(
@@ -315,15 +336,12 @@ object PythonEmitterSuite extends FunSuite {
         module("x-error = { \"kind\": \"False\" // \"kind\": \"B\" }\nx-error-kind = \"False\" / \"B\"\n")
       )
       .and(expect.same(reserved("x-error", "None"), module(family("\"n\": none", "none = \"a\" / \"b\"\n"))))
-      .and(Vector("__debug__", "__path__", "field", "int", "Final", "FAMILIES", "dict", "annotations", "kind").foldMap { m =>
+      .and(Vector("__debug__", "__path__", "field", "int", "final", "dict", "annotations", "kind").foldMap { m =>
         expect.same(reserved(s"$m-error", m), module(pair(s"$m-error", "C")))
       })
-      .and(
-        expect.same(
-          Left(GenError.NameClash("x-errors:x-error", "Y", Vector("y", "x-errors:Y-error"))),
-          module(family("\"n\": Y-error, \"m\": y", "y = \"a\" / \"b\"\n" + pair("Y-error", "C")))
-        )
-      )
+      // a module's name is lowercase, as ruff requires: `Final` is the decorator's `final`, `FAMILIES` is no clash
+      .and(expect.same(reserved("Final-error", "final"), module(pair("Final-error", "C"))))
+      .and(expect.same(Right(Set("families.py", "__init__.py")), emit("x-errors" -> pair("FAMILIES-error", "C")).map(_.keySet)))
       .and(Vector("int", "bool", "str", "tuple").foldMap(a => expect.same(reserved("x-error", a), module(family(s"\"$a\": uint")))))
       .and(expect.same(reserved("x-error", "y"), module(family("\"why\": y-error, \"y\": uint", y))))
       .and(expect.same(reserved("x-error", "dataclass_field"), module(family("\"field\": uint, \"dataclassField\": uint"))))
