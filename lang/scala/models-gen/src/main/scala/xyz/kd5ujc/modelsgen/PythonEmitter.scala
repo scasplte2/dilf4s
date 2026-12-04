@@ -375,26 +375,39 @@ object PythonEmitter {
   }
 
   /**
-   * The order ruff sorts imported names and `__all__` in (isort's, and RUF022's within a kind of name): natural, a run
-   * of digits by its value, so `a2` comes before `a10`; equal values (`a01`, `a1`) by their text.
+   * The order ruff sorts imported names and `__all__` in (isort's, and RUF022's within a kind of name): natural, as
+   * `strnatcmp` (the `natord` crate) compares, so `a2` comes before `a10`. A run of digits opening with `0` is compared
+   * digit by digit from the left (`a0a`, `a00`, `a01`); any other by its length, then its first different digit.
    */
   val Natural: Ordering[String] = {
-    def runs(s:    String): List[String] = "[0-9]+|[^0-9]+".r.findAllIn(s).toList
-    def numeric(r: String): Boolean = r.headOption.exists(_.isDigit)
+    def digit(c: Char): Boolean = c >= '0' && c <= '9'
+    // a left-aligned run: the first different digit decides, and a run that ends first is the lesser
     @scala.annotation.tailrec
-    def compare(a: List[String], b: List[String]): Int = (a, b) match {
+    def left(a: List[Char], b: List[Char]): (Int, List[Char], List[Char]) = (a, b) match {
+      case (x :: xs, y :: ys) if digit(x) && digit(y) => if (x == y) left(xs, ys) else (x.compare(y), a, b)
+      case (x :: _, _) if digit(x)                    => (1, a, b)
+      case (_, y :: _) if digit(y)                    => (-1, a, b)
+      case _                                          => (0, a, b)
+    }
+    // a right-aligned run: the longer run decides, else its first different digit
+    @scala.annotation.tailrec
+    def right(a: List[Char], b: List[Char], bias: Int): (Int, List[Char], List[Char]) = (a, b) match {
+      case (x :: xs, y :: ys) if digit(x) && digit(y) => right(xs, ys, if (bias == 0) x.compare(y) else bias)
+      case (x :: _, _) if digit(x)                    => (1, a, b)
+      case (_, y :: _) if digit(y)                    => (-1, a, b)
+      case _                                          => (bias, a, b)
+    }
+    @scala.annotation.tailrec
+    def compare(a: List[Char], b: List[Char]): Int = (a, b) match {
       case (Nil, Nil) => 0
       case (Nil, _)   => -1
       case (_, Nil)   => 1
-      case (x :: xs, y :: ys) =>
-        val c = if (numeric(x) && numeric(y)) BigInt(x).compare(BigInt(y)) else x.compare(y)
-        if (c != 0) c else compare(xs, ys)
+      case (x :: _, y :: _) if digit(x) && digit(y) =>
+        val (c, restA, restB) = if (x == '0' || y == '0') left(a, b) else right(a, b, 0)
+        if (c != 0) c else compare(restA, restB)
+      case (x :: xs, y :: ys) => if (x == y) compare(xs, ys) else x.compare(y)
     }
-    (a, b) =>
-      compare(runs(a), runs(b)).sign match {
-        case 0     => a.compare(b)
-        case other => other
-      }
+    (a, b) => compare(a.toList, b.toList)
   }
 
   /** What opens and closes a docstring. */

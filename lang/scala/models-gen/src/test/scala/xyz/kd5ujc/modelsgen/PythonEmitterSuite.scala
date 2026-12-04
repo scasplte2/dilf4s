@@ -326,8 +326,54 @@ object PythonEmitterSuite extends FunSuite {
     val out = emit("x-errors" -> (family("\"p\": a10-error, \"q\": a2-error") + pair("a10-error", "C") + pair("a2-error", "D")))
     expect
       .same(
-        Vector("a01", "a1", "a2", "a10", "a_b", "ab"),
-        Vector("a10", "ab", "a_b", "a1", "a2", "a01").sorted(using PythonEmitter.Natural)
+        // the pinned ruff's I001 and RUF022 order of these names
+        Vector(
+          "a0",
+          "a0_1",
+          "a0a",
+          "a00",
+          "a00b",
+          "a001",
+          "a01",
+          "a09",
+          "a1",
+          "a1_0",
+          "a1b2",
+          "a1b10",
+          "a2",
+          "a10",
+          "a10b",
+          "a_b",
+          "ab",
+          "b",
+          "x9y",
+          "x10y",
+          "z"
+        ),
+        Vector(
+          "a10",
+          "ab",
+          "a_b",
+          "a1",
+          "a2",
+          "a01",
+          "a00",
+          "a0a",
+          "a001",
+          "a0",
+          "a00b",
+          "b",
+          "a1b2",
+          "a1b10",
+          "x9y",
+          "x10y",
+          "a0_1",
+          "a09",
+          "a1_0",
+          "a10b",
+          "z"
+        )
+          .sorted(using PythonEmitter.Natural)
       )
       .and(holds(out.map(_.getOrElse("x.py", "")), "\nfrom dilf4s.errors import a2, a10\n", "a module's import"))
       .and(holds(out.map(_.getOrElse("__init__.py", "")), "from dilf4s.errors import (\n    a2,\n    a10,\n    x,\n)\n", "the package's"))
