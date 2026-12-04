@@ -306,7 +306,7 @@ Java's `KesError` (`Malformed`, `InconsistentKey`), `VrfError`, `SigmaError`, `Z
 **A caller's number by sign and bit length** (lane L5b, 2026-12-03; `conformance.md` §8). Every SDK names a refused
 integer the caller chose by its sign and its magnitude's bit length (-1 has 1 bit, `-2^k` has `k + 1`), with a
 `negative` field wherever a negative value can be refused. Before, Poseidon `NonCanonical` (no sign), Poseidon Merkle
-`Depth` and `Position`, `decode-reason`'s and `schema-reason`'s `IntegerRange`, `IntegerLiteral` and
+`Depth` and `Position`, `decode-reason`'s and `schema-reason`'s `IntegerRange` and `IntegerLiteral`, `decode-reason`'s
 `UnknownEnumInteger`, and the JLVM's `NonTerminatingDecimal` used Java's `bitLength` (-1 has 0 bits, `-2^k` has `k`)
 with no sign, while `HeadSize` and `ValueRange` already followed the rule; `NonCanonical`, `Position`, the three codec
 reasons and `NonTerminatingDecimal` gain `negative`. A range end past 128 bits (`integer-bound`'s `Wide`) is a schema

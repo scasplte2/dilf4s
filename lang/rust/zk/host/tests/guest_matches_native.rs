@@ -19,8 +19,10 @@
 
 use std::collections::BTreeMap;
 
+use dilf4s_core::DecodeFailure;
+use dilf4s_core::codec::MAX_WIRE_PATH;
 use dilf4s_core::codec::Model as _;
-use dilf4s_core::generated::codec_errors::{NotJson, ValueKind};
+use dilf4s_core::generated::codec_errors::{DecodeReason, NotJson, PathSegment, ValueKind};
 use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::{
     JlvmError as JlvmErrorView, JlvmErrorKind, JlvmRole, JlvmSite, JlvmTypeReason,
@@ -29,7 +31,7 @@ use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmOutcome, Jlv
 use dilf4s_core::generated::kes_vectors::KesCheck;
 use dilf4s_core::generated::signing_vectors::SigningVectors;
 use dilf4s_core::json;
-use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason};
+use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, MalformedReason};
 use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId};
 use dilf4s_zk_cases::{Body, Case, Informative, JlvmRefusal, Output, Request, Warning, Wire, run};
 use dilf4s_zk_host::execute;
@@ -596,7 +598,17 @@ fn a_jlvm_refusal_keeps_what_its_view_leaves_out() {
         },
     };
     let gas = |required| NativeJlvmError::OutOfGas { required, available: 10 };
+    // a form's decode refusal 17 segments deep: the view keeps the first 16 and the depth
+    let deep = |last: u64| {
+        let mut path: Vec<PathSegment> = (0..16).map(|index| PathSegment::Index { index }).collect();
+        path.push(PathSegment::Index { index: last });
+        NativeJlvmError::Malformed(MalformedReason::Decode(DecodeFailure {
+            path,
+            reason: DecodeReason::NoMapAlternative { keys: 2 },
+        }))
+    };
     let pairs = [
+        (deep(16), deep(17), Informative::DecodePath(vec![Wire(PathSegment::Index { index: 16 })])),
         (gas(12), gas(13), Informative::Required(12)),
         (
             decimal(NotJson::NonTerminatingRational),
@@ -611,11 +623,18 @@ fn a_jlvm_refusal_keeps_what_its_view_leaves_out() {
         assert_ne!(a, b, "{one:?}: a different outcome");
         let expected = Expect::Jlvm { result: Err(one.view()), gas: 10, warnings: Vec::new() };
         for refusal in [a, b] {
-            assert!(expected.holds(&Ok(Output::Jlvm { result: Err(refusal), gas: 10, warnings: Vec::new() })));
+            let outcome = Output::Jlvm { result: Err(Box::new(refusal)), gas: 10, warnings: Vec::new() };
+            assert!(expected.holds(&Ok(outcome)));
         }
     }
     let limit = NativeJlvmError::Limit(LimitReason::NegativeGas);
     assert_eq!(JlvmRefusal::from(&limit), JlvmRefusal { view: Wire(limit.view()), informative: Informative::Nothing });
+    // a path the view holds whole leaves nothing out
+    let shallow = NativeJlvmError::Malformed(MalformedReason::Decode(DecodeFailure {
+        path: (0..MAX_WIRE_PATH).map(|i| PathSegment::Index { index: u64::try_from(i).unwrap() }).collect(),
+        reason: DecodeReason::NoMapAlternative { keys: 2 },
+    }));
+    assert_eq!(JlvmRefusal::from(&shallow).informative, Informative::DecodePath(Vec::new()));
 }
 
 #[test]

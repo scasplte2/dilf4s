@@ -314,17 +314,22 @@ const misuse = (how: CodecMisuse): Err<DecodeFailure> => decodeFailure({ kind: "
 const boundOf = (end: bigint): IntegerBound =>
   bitLengthOf(end) <= 128 ? { kind: "Exact", value: end } : { kind: "Wide", negative: end < 0n, bits: magnitudeBitsOf(end) };
 
-/** `n` outside `lo..hi` by its sign and bit length, either end absent when unbounded, as both directions refuse it. */
-const rangeOf = (n: bigint, lo: bigint | null, hi: bigint | null): Extract<DecodeReason & SchemaReason, { readonly kind: "IntegerRange" }> => ({
+type IntegerRange = Extract<DecodeReason & SchemaReason, { readonly kind: "IntegerRange" }>;
+
+/** An integer outside `lo..hi` by its sign and bit length, either end absent when unbounded. */
+const rangeWith = (negative: boolean, bits: number, lo: bigint | null, hi: bigint | null): IntegerRange => ({
   kind: "IntegerRange",
-  negative: n < 0n,
-  bits: magnitudeBitsOf(n),
+  negative,
+  bits,
   ...(lo === null ? {} : { lower: boundOf(lo) }),
   ...(hi === null ? {} : { upper: boundOf(hi) }),
 });
 
-/** {@link rangeOf} as a decode failure. */
-const outside = (n: bigint, lo: bigint | null, hi: bigint | null): Err<DecodeFailure> => decodeFailure(rangeOf(n, lo, hi));
+/** A caller's `n` outside `lo..hi`, as an encoder refuses it: measured once, here. */
+const rangeOf = (n: bigint, lo: bigint | null, hi: bigint | null): IntegerRange => rangeWith(n < 0n, magnitudeBitsOf(n), lo, hi);
+
+/** A decoded integer outside `lo..hi` as a decode failure, named by its cached magnitude's bit length. */
+const outside = (v: IntValue, lo: bigint | null, hi: bigint | null): Err<DecodeFailure> => decodeFailure(rangeWith(v.value < 0n, v.magnitudeBits, lo, hi));
 
 /** An optional upper size, absent when unbounded. */
 const upper = (hi: number | null): { readonly upper?: number } => (hi === null ? {} : { upper: hi });
@@ -369,7 +374,7 @@ export function intRange(lo: bigint | null, hi: bigint | null): Codec<bigint> {
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
-      return within(v.value) ? ok(v.value) : outside(v.value, lo, hi);
+      return within(v.value) ? ok(v.value) : outside(v, lo, hi);
     },
   );
 }
@@ -542,8 +547,8 @@ export function safeInteger(lo: bigint, hi: bigint): Codec<number> {
     (v) => {
       if (v.kind !== "int") return expected("int", v);
       // the schema's range first, with its own ends, as every SDK refuses it; then this SDK's ceiling
-      if (v.value < lo || v.value > hi) return outside(v.value, lo, hi);
-      return v.value >= low && v.value <= high ? ok(Number(v.value)) : outside(v.value, low, high);
+      if (v.value < lo || v.value > hi) return outside(v, lo, hi);
+      return v.value >= low && v.value <= high ? ok(Number(v.value)) : outside(v, low, high);
     },
   );
 }

@@ -23,13 +23,14 @@ use alloc::vec::Vec;
 use core::cell::OnceCell;
 
 use dilf4s_core::built::{self, BuildError};
-use dilf4s_core::generated::codec_errors::NotJson;
+use dilf4s_core::codec::MAX_WIRE_PATH;
+use dilf4s_core::generated::codec_errors::{NotJson, PathSegment};
 use dilf4s_core::generated::jlvm_errors::JlvmError as JlvmErrorView;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{CanonicalError, cbor};
 use dilf4s_jlvm::{
-    ArithmeticReason, Config, CryptoCause, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, parse,
-    parse_value,
+    ArithmeticReason, Config, CryptoCause, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, MalformedReason,
+    Native, parse, parse_value,
 };
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof, compute_root};
 use dilf4s_proofs::poseidon::{self, Fr, PoseidonError, fr_from_be_bytes, fr_to_be_bytes};
@@ -261,8 +262,8 @@ pub enum Output {
     /// A JLVM outcome: the value's canonical CBOR or the error, the gas and the ordered warning contents.
     Jlvm {
         /// The value's canonical CBOR, or the error: its wire view (`jlvm-errors.cddl`, every normative field) and what
-        /// the native error keeps beyond it.
-        result: Result<Vec<u8>, JlvmRefusal>,
+        /// the native error keeps beyond it (boxed: the other outcomes are small).
+        result: Result<Vec<u8>, Box<JlvmRefusal>>,
         /// The gas used.
         gas: u64,
         /// The warnings, including their full preview contents, in order.
@@ -290,6 +291,9 @@ pub enum Informative {
     Required(u64),
     /// `NonTerminatingDecimal`: the decimal renderer's refusal.
     Decimal(Wire<NotJson>),
+    /// A form's `Decode` refusal: its path's segments past the [`MAX_WIRE_PATH`] the view keeps (none for a shorter
+    /// path), so two refusals that differ only deeper than the view are told apart.
+    DecodePath(Vec<Wire<PathSegment>>),
 }
 
 impl From<&JlvmError> for JlvmRefusal {
@@ -300,10 +304,41 @@ impl From<&JlvmError> for JlvmRefusal {
                 ArithmeticReason::NonTerminatingDecimal { cause, .. } => Informative::Decimal(Wire(*cause)),
                 ArithmeticReason::DivisionByZero | ArithmeticReason::ExponentRange(_) => Informative::Nothing,
             },
-            // every other kind's view is whole: a retained cause is a wire family (`Crypto`'s, `Canonical`'s), an
-            // encoder's TooLarge is its limit, and IndexFault's InvalidIndex holds nothing
-            JlvmError::Malformed(_)
-            | JlvmError::Type { .. }
+            JlvmError::Malformed(reason) => match reason {
+                MalformedReason::Decode(f) => {
+                    Informative::DecodePath(f.path.iter().skip(MAX_WIRE_PATH).cloned().map(Wire).collect())
+                }
+                // the rest's views are whole: a cause is a wire family, IndexFault's InvalidIndex holds nothing
+                MalformedReason::Canonical(_)
+                | MalformedReason::NotJson
+                | MalformedReason::MissingSubexpression
+                | MalformedReason::ObjectShape
+                | MalformedReason::VarPathShape
+                | MalformedReason::VarArguments
+                | MalformedReason::UnquotedDefault
+                | MalformedReason::VarPath(_)
+                | MalformedReason::UnspellablePath(_)
+                | MalformedReason::NullDefault
+                | MalformedReason::SpreadUnsupported(_)
+                | MalformedReason::SpreadArgumentList(_)
+                | MalformedReason::SpreadKind { .. }
+                | MalformedReason::BindingShadow { .. }
+                | MalformedReason::ObjectKey(_)
+                | MalformedReason::FormArguments { .. }
+                | MalformedReason::BindingName(_)
+                | MalformedReason::BindingShape
+                | MalformedReason::BindingsShape
+                | MalformedReason::DuplicateBinding
+                | MalformedReason::UnboundBinding(_)
+                | MalformedReason::UnsupportedOperation { .. }
+                | MalformedReason::IndexFault(..)
+                | MalformedReason::ArrayCall(_)
+                | MalformedReason::RemovedOperation(_)
+                | MalformedReason::UnknownOperation(_) => Informative::Nothing,
+            },
+            // every other kind's view is whole: a retained cause is a wire family (`Crypto`'s, `Canonical`'s) and an
+            // encoder's TooLarge is its limit
+            JlvmError::Type { .. }
             | JlvmError::Arity { .. }
             | JlvmError::Domain { .. }
             | JlvmError::Crypto { .. }
@@ -481,7 +516,7 @@ fn jlvm_case(
         },
     };
     Ok(Output::Jlvm {
-        result: result.map(|v| cbor::encode(&v)).map_err(|e| JlvmRefusal::from(&e)),
+        result: result.map(|v| cbor::encode(&v)).map_err(|e| Box::new(JlvmRefusal::from(&e))),
         gas: gas.value(),
         warnings,
     })
