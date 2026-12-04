@@ -66,22 +66,22 @@ impl c::Model for ZkJlvmCall {
 pub enum ZkJlvmOutcomeHex {
     /// A [`ZkJlvmResultHex`].
     ZkJlvmResultHex(ZkJlvmResultHex),
-    /// A [`super::jlvm_vectors::JlvmError`].
-    JlvmError(super::jlvm_vectors::JlvmError),
+    /// A [`super::zk_jlvm::ZkJlvmError`].
+    ZkJlvmError(super::zk_jlvm::ZkJlvmError),
 }
 
 impl c::Model for ZkJlvmOutcomeHex {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
             Self::ZkJlvmResultHex(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmError(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmError(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["result"], &["result"]), (&["error"], &["cause", "error", "op"])], &[])? {
             0 => <ZkJlvmResultHex as c::Model>::from_value(value).map(Self::ZkJlvmResultHex),
-            _ => <super::jlvm_vectors::JlvmError as c::Model>::from_value(value).map(Self::JlvmError),
+            _ => <super::zk_jlvm::ZkJlvmError as c::Model>::from_value(value).map(Self::ZkJlvmError),
         }
     }
 }

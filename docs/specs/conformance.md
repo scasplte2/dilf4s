@@ -68,8 +68,9 @@ is informative. The normative fields are:
 | canonical value | `IntegerTooWide` | `limit`: `MaxIntegerBits` (33219), for an integer wider than it, from any producer (`canonical-encoding.md` §1); the integer's width is not reported |
 | canonical encoding | `DuplicateKey` | `key`: the repeated key's preview, its `head` and `length` (§8) |
 | state key | `InvalidSegment`, `SegmentTooLong` | `segment`: the first refused segment's position, from 0 (`versioned-trie.md` §2); `key`: the key's preview (§8), as in `TooManySegments` |
-| JLVM | `Type`, `Arity`, `Arithmetic`, `Domain`, `Crypto` | `op`: the operation's wire name, or `var` (`jlvm.md` §3). `OutOfGas` has none: its `required` may be summed only as far as the limit, and the gas used (the limit) is pinned |
-| JLVM | `Crypto` | `cause`, when it has one: the cryptographic family whose refusal it wraps and that family's kind (`Sigma.InvalidPoint`, §1), never the inner error's fields (`jlvm.md` §3) |
+| JLVM | `Type`, `Arity`, `Arithmetic`, `Domain`, `Crypto` | `op`: the operation's wire name, or `var` (`jlvm.md` §3), and the kind's typed reason; the rows record each error whole |
+| JLVM | `Crypto` | `cause`, present exactly when the reason is `Refused`: the cryptographic family's whole refusal (`jlvm.md` §3). An SP1 statement commits only its family and kind (§2) |
+| JLVM | `OutOfGas` | `available`: the limit, which the gas used equals. The gas required may be summed only as far as the limit, so it is no field of the schema |
 | hash | `InvalidHex` | `offset`: the position of the first character that is not an ASCII hex digit, or the text's length when its digits are odd in number (`canonical-encoding.md` §4); every character before it is ASCII, so it is the same in UTF-8 bytes, UTF-16 units and code points |
 | hash | `InvalidExpansion` | `refusal`: `emptyDst` or `outputLength`, checked in that order (`canonical-encoding.md` §4) |
 | signatures and their keys | every `CryptoError` kind | the whole error (`subject` and `reason`, `crypto-errors.cddl`): `signing_v1.json` records it (§2) |
@@ -271,7 +272,7 @@ key (`{"merkle": merkle-error}`). Every refusal kind a spec defines must have a 
 | zk | `ZkError`, `Groth16Error` | `zk_v1.json`, each refusal whole |
 | canonical codecs | `CanonicalError`, `EncodeError`, `RenderError` | `canonical_encoding_v1.json`: `json` and `cborRejections` (the whole `canonical-error`), `renderRejections` (the whole `render-error`), and `limits` (the byte budgets of encoding and rendering: the whole `encode-error` or `render-error`, `TooLarge` with its `limit`, or what JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v1.json`'s `stateKeys` (the whole error, its `PatternMismatch` reason) |
 | state keys | `StateKeyError` | `versioned_trie_v1.json`: `stateKeys`, `stateKeyBytes` and `namespaces`; the `error` of `refusals_v1.json`'s `Key` rows; each refusal whole |
-| JLVM | `JlvmError` and its `Site` (`jlvm-errors.cddl`) | `jlvm_v1.json`: each failing case's `outcome` (`error`, and `op` where the kind has one) |
+| JLVM | `JlvmError` (`jlvm-errors.cddl`) | `jlvm_v1.json`: each failing case's `outcome` and each refused `decodings` row, the error whole under `error`; the cases whose program does not parse, by `jlvm_parse_refusals_v1.tsv` (the parse refusal is the case's outcome) |
 | hashing | `HashError` | `canonical_encoding_v1.json`: `domainTags`, `algorithms` (names), `digestHex` (digest lengths and hex, `InvalidHex` with its normative `offset`) and `expansions` (`expand_message_xmd`, `InvalidExpansion` with its normative `refusal`) |
 
 Each kind of these families has a row, except the kinds below, which no input reaches through an SDK's verifier.
@@ -281,15 +282,17 @@ Each kind of these families has a row, except the kinds below, which no input re
 | versioned trie | `Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store` | the store's own refusals: committing and serving, not verifying |
 | trie | `MissingNode`, `InvalidNode` | a store read that finds no node, or an invalid one |
 | Poseidon tree | `OccupiedPosition` | building a tree, not decoding or verifying a proof |
-| Poseidon tree | `Depth`, `DepthMismatch` | building a tree, or verifying at the verifier's depth (`zk.md` §4), not decoding a proof: `jlvm_v1.json`'s `pmt_verify` rows pin both (`{"poseidonMerkle": "Depth"}`, `{"poseidonMerkle": "DepthMismatch"}`) |
+| Poseidon tree | `Depth`, `DepthMismatch` | building a tree, or verifying at the verifier's depth (`zk.md` §4), not decoding a proof: `jlvm_v1.json`'s `pmt_verify` rows pin both, each whole as a `Crypto` refusal's `PoseidonMerkle` cause |
 | signatures | `BackendFailure` | a library's own failure on input it should accept (the reference's JVM providers, Rust's HKDF and ECDSA signing); no input is known to reach it |
 | VRF | `HashToCurveFailed` | no input is known that reaches it (TAI: all 256 counters fail, probability about 2^-256) |
 
 Within the families whose rows record the whole error, some reasons have no row by design: zk's `Backend` and
 `BackendFailure` (the reference's gnark engine only; the vectors are the pure engines'), the KES inconsistency
 `Truncated` (the Rust SDK's decoder reports it rather than assume the key's layout; no input reaches it, the key's
-width being checked first), the VRF hash-to-curve reason `pointDecode` (the reference's prover only) and every
-`sigma-prover-error` (only the reference has a prover).
+width being checked first), the VRF hash-to-curve reason `pointDecode` (the reference's prover only), every
+`sigma-prover-error` (only the reference has a prover), and the JLVM reasons no program's text or canonical form
+reaches (`jlvm.md` §3: the evaluator's own faults, rendering, programs built through an API, a malformed text result
+and a negative gas limit).
 
 **The gate, in every language.** The reference's `RefusalCoverageSuite` (the verifier families) and
 `CryptoRefusalCoverageSuite` (the others) list each error type's cases through the compiler (`Mirror.SumOf`; the path
@@ -502,23 +505,30 @@ whose fields are not of their types (`InvalidFields`) or that is not the map `bl
 the reference has a filter (`bloom.md`): its native `BloomError` projects onto the generated view, and the other SDKs
 get the type and its codec. No vector holds it: `bloom.cddl` has no vector file.
 
-**The JLVM's gate.** `shared/schemas/jlvm-errors.cddl` defines the error kinds and its `op`, `jlvm-site`. Scala
-uses native `JlvmError` and `CryptoCause` ADTs with generated kinds and sites; Rust and TypeScript use generated
-error models. A site is an operation of the
-closed list `jlvm-op` of `jlvm.cddl`, or `var`. Each operation is a rule of its own text (`op-not = "!"`), so every
-language types the `op` (Scala an enum, Rust an enum with `wire()` and `from_wire`, TypeScript a union of the names)
-though most names (`+`, `==`) are not identifiers, and a vector naming another `op` does not load. The reference's
-`JlvmErrorCoverageSuite` checks every kind of the generated `JlvmErrorKind` and both kinds of site (an operation, `var`)
-have a row. The Rust tests check every kind of the generated `ALL` has a row and compare every case's kind and `op`;
-an `op` is present exactly for the kinds that carry one. The TypeScript test checks the schema's side only: every
-kind, listed in a `Record` keyed by the generated union, has a row, and `op` is present exactly where it should be.
-A `Crypto` error's `cause` (`jlvm.md` §3) is recorded as `{family: kind}`, present exactly when the error has one;
-the reference's vector generator writes it and its `JlvmErrorCoverageSuite` checks it appears on `Crypto` rows only,
-the Rust tests compare it on every case, and the TypeScript test checks it is on `Crypto` rows only. The SP1 guest
-runs, besides its sample, the first case of each kind, of the `var` site and of each recorded cause, and compares kind,
-`op` and `cause`. The `aliases` rows pin the surface's aliases: the reference and Rust parse each row's program and its
-own-name form to one program and check its canonical form and identity; the TypeScript test checks the form decodes to
-the own name and the identity is its tagged hash.
+**The JLVM's gate.** `shared/schemas/jlvm-errors.cddl` defines `jlvm-error` (`JlvmError`): eight kinds, each but
+`OutOfGas` with its typed reason (`jlvm.md` §3), and its `op`, `jlvm-site`: an operation of the closed list `jlvm-op` of
+`jlvm.cddl`, or `var`. Each operation is a rule of its own text (`op-not = "!"`), so every language types the `op`
+(Scala an enum, Rust an enum with `wire()` and `from_wire`, TypeScript a union of the names) though most names (`+`,
+`==`) are not identifiers, and a vector naming another `op` does not load. The reasons hold no text: a name or path the
+caller wrote is a preview (§8), a caller's gas limit its bit length, a kind a `value-kind`, and a canonical, decode,
+render or trie-key refusal its own family's error. A `Crypto` error's `cause` is present exactly when its reason is
+`Refused`, and holds the family's refusal whole (`jlvm-crypto-cause`). Scala's native `JlvmError` and `CryptoCause`
+project onto their views (`WireProjection`); Rust's `JlvmError::view()`, TypeScript's `toWire`, the Java binding's
+records and the Python binding's refusals give the same value. The rows of `jlvm_v1.json` record each error whole:
+the reference, Rust, TypeScript, the Java binding and the Python binding compare every case's outcome, each refused
+`decodings` row and each parse refusal whole. Every harness reads a case's texts in one order: the program, then the
+data, then each binding in code-point order of its name, none after the first refusal, which is the outcome, with no
+gas (`jlvm-vectors.cddl`); a row with two bindings that do not parse pins it. The rows are the reference's with the pure BN254 engine, as
+`zk_v1.json`'s are: the reference's production engine, gnark, gives every row but one, a pairing's off-curve G1 point,
+which it refuses as zk `Backend` (status 4, 192 input bytes); the reference's suite and the Java binding's, which runs
+gnark, name that row and check gnark's refusal whole. The reference's `JlvmErrorCoverageSuite` checks every kind of
+the generated `JlvmErrorKind`, both kinds of site and every recorded cause family have a row, that a cause appears on
+`Refused` rows only, and that the reasons, roles, constructs, path refusals, call names and argument counts no row
+pins are exactly the fourteen reasons `jlvm.md` §3 lists, each generated kind enum read whole. The SP1 guest runs,
+besides its sample, the first case of each kind, of the `var` site and of each recorded cause, and compares what a
+statement commits: kind, `op` and the cause's family and kind (`zk-jlvm.md` §2). The `aliases` rows pin the surface's aliases: the reference, Rust, TypeScript, the Java binding and
+the Python binding parse each row's program and its own-name form to one program and check its canonical form and
+identity.
 
 **Limits.** Every limit the specs state (`MaxValueBytes`, `MaxChunkBytes`, `MaxProofWeight`, the depth, digit, rational,
 key, chunk, sigma, KES and JLVM limits) is defined once, in `shared/schemas/limits.cddl`, and generated into each SDK
@@ -611,9 +621,10 @@ string) has none, and its encoder refuses it as every preview encoder refuses wh
 | hash `InvalidHex`, `InvalidLength` | `offset`, `actual` | a position and a size, never the text |
 | key `InvalidWordList` | `separator` | a separator of one Unicode scalar value that parsing does not split on, previewed. Other text (none, several code points, a lone surrogate) is refused in O(1) with no preview: TypeScript reads its stored length and at most its first two UTF-16 units (a pair or not), Python its stored code-point count and then its one code point |
 | versioned trie `StateKeyError` | `key`, `namespace` | the key or namespace, previewed; none for `Empty`, for `TooLong` (refused by its length before it is read) or for `NotUtf8` |
-| JLVM `Malformed` | message | operation names, var paths and binding names, previewed |
+| JLVM `Malformed` | `name`, `path` (and a path refusal's `path`) | operation names, var paths and binding names, previewed |
 | JLVM warning `AmbiguousPath` | `path` | the path, previewed: long paths sharing a preview are one warning |
-| JLVM `Arithmetic` (`cat`, `join`) | message | a rational with no decimal form by its numerator and denominator bit lengths |
+| JLVM `Arithmetic` (`cat`, `join`) | `numeratorBits`, `denominatorBits` | a rational with no decimal form by its numerator's and denominator's bit lengths |
+| JLVM `Limit` `GasRange` | `bits` | a caller's gas limit over the maximum, by its bit length |
 | Poseidon `NonCanonical`, `Position`, `OccupiedPosition`, `Depth` | `bits`, `positionBits`, `depthBits` (Rust: `position_bits`, `depth_bits`) | the value's, position's or asked depth's bit length (a depth's sign beside it, `negative`), never the number |
 | versioned-trie messages (`NotCovered`, `TooLarge`, `TooDeep`, `Malformed`) | `what`, `reason` | a state key or namespace previewed, in its path-segment form |
 | Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | the caller's value exactly, bounded by its 64-bit argument type (the reference's `Long`, Rust's and Python's `u64`): TypeScript refuses a bigint outside the signed 64-bit range at its argument (`TypeMismatch`, `int64`), never saturating it |

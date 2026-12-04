@@ -8,7 +8,7 @@ import { models, Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { CRYPTO } from "../src/crypto.js";
-import { ALL_OPS, CRYPTO_OPS, evaluate, FORM_OPS, isCrypto, isForm, isStrict, NOT_A_JLVM_ERROR, opFromWire, opNamed, parse, SCHEDULE_V1, siteOf, type JlvmOp, type OpCost, type Rate, type SizeUnit } from "../src/index.js";
+import { ALL_OPS, committedError, CRYPTO_OPS, evaluate, FORM_OPS, isCrypto, isForm, isStrict, NOT_A_JLVM_ERROR, opFromWire, opNamed, parse, SCHEDULE_V1, siteOf, type JlvmOp, type OpCost, type Rate, type SizeUnit } from "../src/index.js";
 import { STRICT } from "../src/ops.js";
 import { readRepoFile } from "./vectors.js";
 
@@ -165,9 +165,9 @@ describe("the published schedule", () => {
 
 describe("siteOf", () => {
   it("names an error's site, and refuses what is not a JLVM error, guarded, never thrown on", () => {
-    expect(siteOf({ kind: "Type", op: "+", message: "" })).toBe("+");
-    expect(siteOf({ kind: "Domain", op: "var", message: "" })).toBe("var");
-    expect(siteOf({ kind: "Limit", message: "" })).toBeUndefined();
+    expect(siteOf({ kind: "Type", op: "+", reason: { kind: "Entry" } })).toBe("+");
+    expect(siteOf({ kind: "Domain", op: "var", reason: { kind: "EmptySeparator" } })).toBe("var");
+    expect(siteOf({ kind: "Limit", reason: { kind: "NegativeGas" } })).toBeUndefined();
     const revoked = Proxy.revocable({ kind: "Type", op: "+" }, {});
     revoked.revoke();
     const selfRevoking = Proxy.revocable(
@@ -187,5 +187,51 @@ describe("siteOf", () => {
     const counting = new Proxy({ kind: "Crypto", op: "sha256" }, { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
     expect(siteOf(counting as never)).toBe("sha256");
     expect(reads).toEqual(["kind", "op"]);
+  });
+});
+
+describe("committedError", () => {
+  it("gives what a statement commits of an error, and refuses what is not a JLVM error, guarded, never thrown on", () => {
+    expect(committedError({ kind: "Limit", reason: { kind: "NegativeGas", requested: -1n } })).toStrictEqual({ error: "Limit" });
+    expect(committedError({ kind: "Type", op: "+", reason: { kind: "Entry" } } as never)).toStrictEqual({ error: "Type", op: "+" });
+    expect(committedError({ kind: "Crypto", op: "sha256", reason: { kind: "Unavailable" } } as never)).toStrictEqual({ error: "Crypto", op: "sha256" });
+    expect(committedError({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused" }, cause: { kind: "PoseidonMerkle", error: { kind: "Depth" } } } as never)).toStrictEqual({
+      error: "Crypto",
+      op: "pmt_verify",
+      cause: { poseidonMerkle: "Depth" },
+    });
+    const revoked = Proxy.revocable({ kind: "Limit" }, {});
+    revoked.revoke();
+    const refused = { kind: "Refused" };
+    const notErrors: unknown[] = [
+      revoked.proxy,
+      null,
+      undefined,
+      5,
+      "Limit",
+      { kind: "Nope" },
+      { kind: "Type", op: "getKey" },
+      { kind: "Arity" },
+      // a Crypto error's reason is one of its kinds, and its cause is there exactly when that reason is Refused
+      { kind: "Crypto", op: "sha256" },
+      { kind: "Crypto", op: "sha256", reason: { kind: "Nope" } },
+      { kind: "Crypto", op: "pmt_verify", reason: refused },
+      { kind: "Crypto", op: "sha256", reason: { kind: "Unavailable" }, cause: { kind: "Hash", error: { kind: "InvalidLength" } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: null },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "Nope", error: { kind: "Depth" } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "PoseidonMerkle", error: { kind: "Nope" } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "PoseidonMerkle", error: { kind: "x".repeat(1 << 20) } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "PoseidonMerkle", error: { kind: 5 } } },
+      { kind: "Crypto", op: "sha256", reason: refused, cause: { kind: "PoseidonMerkle" } },
+    ];
+    notErrors.forEach((x, i) => {
+      expect(committedError(x as never), `not a JLVM error ${i.toString()}`).toBe(NOT_A_JLVM_ERROR);
+    });
+    // each field is read once, cheapest first, and the cause's only once the reason says there is one
+    const reads: PropertyKey[] = [];
+    const counting = <T extends object>(o: T): T => new Proxy(o, { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
+    const e = counting({ kind: "Crypto", op: "merkle_verify", reason: counting({ kind: "Refused" }), cause: counting({ kind: "Merkle", error: counting({ kind: "RootMismatch" }) }) });
+    expect(committedError(e as never)).toStrictEqual({ error: "Crypto", op: "merkle_verify", cause: { merkle: "RootMismatch" } });
+    expect(reads).toEqual(["kind", "op", "reason", "kind", "cause", "kind", "error", "kind"]);
   });
 });

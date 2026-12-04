@@ -20,9 +20,10 @@
 use std::collections::BTreeMap;
 
 use dilf4s_core::codec::Model as _;
+use dilf4s_core::generated::codec_errors::ValueKind;
 use dilf4s_core::generated::jlvm::JlvmOp;
-use dilf4s_core::generated::jlvm_errors::JlvmSite;
-use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmErrorKind, JlvmOutcome, JlvmValue};
+use dilf4s_core::generated::jlvm_errors::{JlvmError as JlvmErrorView, JlvmRole, JlvmSite, JlvmTypeReason};
+use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmOutcome, JlvmValue};
 use dilf4s_core::generated::kes_vectors::KesCheck;
 use dilf4s_core::generated::signing_vectors::SigningVectors;
 use dilf4s_core::json;
@@ -673,9 +674,14 @@ fn the_selector_reads_operations_not_names() {
     }
     // an error's site is typed: it is the operation that refused, whatever the root and whatever the text names
     let refused = JlvmOutcome::JlvmError(JlvmError {
-        error: JlvmErrorKind::Type,
-        op: Some(JlvmSite::JlvmOp(JlvmOp::Sha3_256)),
-        cause: None,
+        error: JlvmErrorView::Type {
+            op: JlvmSite::JlvmOp(JlvmOp::Sha3_256),
+            reason: JlvmTypeReason::Expected {
+                expected: vec![ValueKind::Bytes, ValueKind::Text],
+                actual: ValueKind::Null,
+                role: JlvmRole::Argument,
+            },
+        },
     });
     let program = r#"{"cat": ["sha256", {"sha3_256": [{"var": "bls_aggregate_verify"}]}]}"#;
     let shown = vectors::shows(&row(program, "null", refused));

@@ -3,6 +3,7 @@
 //! Evaluation releases the GIL: it reads only Rust values (the program, the data and the bindings, all `Send + Sync`
 //! and immutable), so other Python threads run meanwhile and none can change what it reads.
 
+use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -11,15 +12,15 @@ use std::sync::OnceLock;
 use dilf4s_core::error::HostType;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_jlvm::{
-    Compiled, Config, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, MalformedReason, Native, Outcome,
-    Program, Value, Warning, decode, from_canonical, parse, parse_value,
+    Compiled, Config, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, Program, Value,
+    Warning, decode, from_canonical, parse, parse_value,
 };
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
-    Answer, At, Fail, Fault, Module, at, bytes, call, entries, gas_limit_arg, instance, py_bool, py_bytes, py_tuple,
-    py_u64, text, value,
+    Answer, At, Fail, Fault, Module, at, bytes, call, entries, gas_limit_arg, instance, json_text, py_bool, py_bytes,
+    py_tuple, py_u64, text, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::{Refusal, preview};
@@ -28,10 +29,8 @@ use crate::value::py_value;
 static JLVM: OnceLock<Result<Jlvm<Native>, CryptoFailure>> = OnceLock::new();
 
 /// The evaluator, built once (its backend decodes SP1's Groth16 verifying key).
-fn jlvm() -> PyResult<&'static Jlvm<Native>> {
-    JLVM.get_or_init(|| Native::new().map(Jlvm::new))
-        .as_ref()
-        .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(alloc::format!("the JLVM backend failed: {e:?}")))
+fn jlvm() -> Result<&'static Jlvm<Native>, Fault> {
+    JLVM.get_or_init(|| Native::new().map(Jlvm::new)).as_ref().map_err(Fault::JlvmBackend)
 }
 
 /// A JLVM program: language version 1, bounded, with one canonical form.
@@ -50,11 +49,11 @@ fn refuse<'py>(py: Python<'py>, e: &JlvmError) -> Fail<'py> {
     e.refuse(py)
 }
 
-/// Program or data text: a surrogate code point, which no JSON text this JLVM reads holds, is `Malformed`.
-fn source<'a, 'py>(obj: &'a Bound<'py, PyAny>, place: At) -> Result<&'a str, Fail<'py>> {
-    let py = obj.py();
-    text(obj, HostType::Text, place)?
-        .ok_or_else(|| refuse(py, &JlvmError::Malformed(MalformedReason::UnpairedSurrogate)))
+/// Program or data text. A surrogate code point (which no Rust text holds) is refused where it stands, as the
+/// reference's strict parser refuses it (`json_text`): in a string, `UnpairedSurrogate`; elsewhere a syntax error at its
+/// offset; each `Malformed` with that canonical refusal, as any other refusal of the parser is.
+fn source<'a, 'py>(obj: &'a Bound<'py, PyAny>, place: At) -> Result<Cow<'a, str>, Fail<'py>> {
+    json_text(obj, place)
 }
 
 #[pymethods]
@@ -112,14 +111,14 @@ impl PyCompiled {
 #[pyfunction]
 fn jlvm_parse(source_text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = source_text.py();
-    call(py, || Ok(py_program(py, parse(source(source_text, at(0))?).map_err(|e| refuse(py, &e))?)?))
+    call(py, || Ok(py_program(py, parse(&source(source_text, at(0))?).map_err(|e| refuse(py, &e))?)?))
 }
 
 /// Parses input data or a host binding from JSON surface text: the strict parser, then `0x`-hex strings as bytes.
 #[pyfunction]
 fn jlvm_parse_value(source_text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = source_text.py();
-    call(py, || Ok(py_value(py, parse_value(source(source_text, at(0))?).map_err(|e| refuse(py, &e))?)?))
+    call(py, || Ok(py_value(py, parse_value(&source(source_text, at(0))?).map_err(|e| refuse(py, &e))?)?))
 }
 
 /// The program a canonical form (a value) denotes, its refusals in the normative order.

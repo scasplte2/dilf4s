@@ -12,9 +12,7 @@ import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalJson, DecodeFailure, Dec
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.jlvm.{Jlvm, JlvmErrorKind, JlvmVectors, Op}
 import xyz.kd5ujc.models.codec_errors.PathSegment
-import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind
-import xyz.kd5ujc.models.jlvm_vectors.JlvmSigningCause
-import xyz.kd5ujc.models.{jlvm_vectors => vectorModel}
+import xyz.kd5ujc.models.{codec_errors => codecViews, jlvm_errors => views, jlvm_vectors => vectorModel}
 import xyz.kd5ujc.test.fixtureAt
 
 import io.circe.Json
@@ -54,17 +52,46 @@ object DiffFuzzSuite extends IOSuite {
           .map(out => row.name -> (out.mapObject(_.remove("json")), row.gasUsed, row.warnings))
       }.map(_.toMap))
 
-  def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.load[IO], Corpus.load, rows).mapN(Res.apply))
+  def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.reference[IO], Corpus.load, rows).mapN(Res.apply))
 
   private val seed = 20261109L
 
   pureTest("a fault message cannot masquerade as the deadline") {
     val fault = Fault.ReferenceThrew(new IllegalStateException("cut off by the run's deadline"))
-    val failed = Replies(Left(fault), Vector("rust" -> Left(fault)))
-    val late = Replies(Left(fault), Vector("rust" -> Left(Fault.Transport(Child.Error.Deadline))))
+    val failed = Replies(Left(fault), Vector(Peer.Rust -> Left(fault)))
+    val late = Replies(Left(fault), Vector(Peer.Rust -> Left(Fault.Transport(Child.Error.Deadline))))
     expect(!failed.late, "a reference exception remains a fault")
       .and(expect(late.late, "the typed deadline marks an unanswered case"))
-      .and(expect.same(Set(Diff("scala", Field.Fault)), DiffFuzz.signature(failed)))
+      .and(expect.same(Set(Diff("scala", Field.Fault)), DiffFuzz.signature(FuzzCase("x", FuzzCase.Source.Surface("1"), "null"), failed)))
+  }
+
+  test("a position in JSON text is counted as each runner counts it: UTF-16 units in TypeScript, UTF-8 bytes in Rust") { res =>
+    def number(offset: Long): Record.Outcome =
+      Record.Outcome.Error(
+        views.JlvmError.Malformed(
+          views.JlvmMalformedReason.Canonical(codecViews.CanonicalError.InvalidNumber(Some(2L), Some(offset), None))
+        )
+      )
+    def offsets(c: FuzzCase): (Record.Outcome, Record.Outcome, Record.Outcome) = {
+      val r = res.reference(c)
+      (r.outcome, Evaluate.measured(c, Peer.Ts.units, r).outcome, Evaluate.measured(c, Peer.Rust.units, r).outcome)
+    }
+    def data(text: String) = FuzzCase("x", FuzzCase.Source.Surface("1"), text)
+    // a two-byte character, one unit; a character past the BMP, two units and four bytes; in the program's surface
+    IO.delay {
+      expect
+        .same((number(5), number(5), number(6)), offsets(data("{\"\u00e9\":01}")))
+        .and(expect.same((number(6), number(6), number(8)), offsets(data("{\"\ud83d\ude00\":01}"))))
+        .and(
+          expect
+            .same(
+              (number(12), number(12), number(13)),
+              offsets(FuzzCase("x", FuzzCase.Source.Surface("{\"cat\":[\"\u00e9\",01]}"), "null"))
+            )
+        )
+        // after ASCII the counts agree
+        .and(expect.same((number(5), number(5), number(5)), offsets(data("{\"a\":01}"))))
+    }
   }
 
   pureTest("transport source ambiguity retains which source fields were supplied") {
@@ -75,20 +102,43 @@ object DiffFuzzSuite extends IOSuite {
       .and(expect.same(Left(WireError.SourceChoice("x", false, false)), FuzzCase.fromTransport(neither)))
   }
 
-  pureTest("wire outcomes preserve typed errors and refuse unknown kinds and sites") {
+  pureTest("wire outcomes carry the whole typed error and refuse an unknown kind or site with the codec's refusal") {
     def row(outcome: String) = s"""{"name":"x","outcome":$outcome,"gasUsed":1,"warnings":[]}"""
     val typed = Record(
       "x",
       None,
-      Record.Outcome.Error(JlvmErrorKind.Crypto, Some(Op.Sha256), Some(JlvmSigningCause(CryptoErrorKind.InvalidEncoding))),
-      None,
+      Record.Outcome.Error(views.JlvmError.Arithmetic(Op.Div, views.JlvmArithmeticReason.DivisionByZero)),
       1L,
       Vector.empty
     )
     expect
-      .same(Right(typed), Record.fromLine(row("""{"error":"Crypto","op":"sha256","cause":{"signing":"InvalidEncoding"}}""")))
-      .and(expect.same(Left(WireError.UnknownErrorKind(Preview.of("unknown"))), Record.fromLine(row("""{"error":"unknown"}"""))))
-      .and(expect.same(Left(WireError.UnknownSite(Preview.of("unknown"))), Record.fromLine(row("""{"error":"Crypto","op":"unknown"}"""))))
+      .same(Right(typed), Record.fromLine(row("""{"error":{"kind":"Arithmetic","op":"/","reason":{"kind":"DivisionByZero"}}}""")))
+      .and(
+        expect.same(
+          Left(
+            WireError.Decode(
+              DecodeFailure(List(PathSegment.Key(Preview.of("kind"))), DecodeReason.UnknownTextAlternative(Preview.of("unknown")))
+            )
+          ),
+          Record.fromLine(row("""{"error":{"kind":"unknown"}}"""))
+        )
+      )
+      .and(
+        expect.same(
+          Left(
+            WireError.Decode(
+              DecodeFailure(List(PathSegment.Key(Preview.of("op"))), DecodeReason.UnknownTextAlternative(Preview.of("unknown")))
+            )
+          ),
+          Record.fromLine(row("""{"error":{"kind":"Arithmetic","op":"unknown","reason":{"kind":"DivisionByZero"}}}"""))
+        )
+      )
+      .and(
+        expect.same(
+          Left(WireError.Keys(Set("error"), Set.empty, Set("error", "op"))),
+          Record.fromLine(row("""{"error":{"kind":"Limit"},"op":"/"}"""))
+        )
+      )
   }
 
   pureTest("typed outcome bytes cannot normalize away a wire discrepancy") {
@@ -97,7 +147,7 @@ object DiffFuzzSuite extends IOSuite {
       .same(Left(WireError.InvalidHex(Preview.of("zz"))), Record.fromLine(row("zz")))
       .and(expect.same(Left(WireError.NonCanonicalHex(Preview.of("F4"))), Record.fromLine(row("F4"))))
       .and(
-        expect.same(Right(Record("x", None, Record.Outcome.Value(ByteVector(0xf4)), None, 1L, Vector.empty)), Record.fromLine(row("f4")))
+        expect.same(Right(Record("x", None, Record.Outcome.Value(ByteVector(0xf4)), 1L, Vector.empty)), Record.fromLine(row("f4")))
       )
   }
 
@@ -126,7 +176,7 @@ object DiffFuzzSuite extends IOSuite {
   pureTest("a reference fault during the unlimited metering check is preserved") {
     val fault = Fault.MissingReply
     val c = FuzzCase("metered", FuzzCase.Source.Surface("1"), "null", gasLimit = Some(1L))
-    val r = Record(c.name, Some("01"), Record.Outcome.Value(ByteVector(1)), None, 1L, Vector.empty)
+    val r = Record(c.name, Some("01"), Record.Outcome.Value(ByteVector(1)), 1L, Vector.empty)
     expect.same(Left(fault), Evaluate.metered(_ => Left(fault), c, r))
   }
 
@@ -136,8 +186,8 @@ object DiffFuzzSuite extends IOSuite {
       val gen = new Generator(res.corpus, _ => Left(fault), Some(CaseSource.Grammar))
       val generated = (0L until 30L).iterator.map(gen(seed, _)).find(_.referenceFault.nonEmpty)
       val result = generated.map { g =>
-        val successful = Right(Record(g.c.name, None, Record.Outcome.Value(ByteVector(1)), None, 0L, Vector.empty))
-        g.replies(Replies(successful, Vector("rust" -> successful))).scala
+        val successful = Right(Record(g.c.name, None, Record.Outcome.Value(ByteVector(1)), 0L, Vector.empty))
+        g.replies(Replies(successful, Vector(Peer.Rust -> successful))).scala
       }
       expect.same(Some(Left(fault)), result)
     }
@@ -155,8 +205,8 @@ object DiffFuzzSuite extends IOSuite {
         val fault = Fault.MissingReply
         val c = FuzzCase("generation fault", FuzzCase.Source.Surface("1"), "null")
         val g = Generated(c, CaseSource.Grammar, false, Some(fault))
-        val successful = Right(Record(c.name, None, Record.Outcome.Value(ByteVector(1)), None, 0L, Vector.empty))
-        val replies = g.replies(Replies(successful, Vector("rust" -> successful)))
+        val successful = Right(Record(c.name, None, Record.Outcome.Value(ByteVector(1)), 0L, Vector.empty))
+        val replies = g.replies(Replies(successful, Vector(Peer.Rust -> successful)))
         val options = Options(out = out, shrinkBudget = 1)
         for {
           stats <- DiffFuzz.judge(options, new DiffFuzz.Runners(res.jlvm, Vector.empty), Child.Never, Vector(g), Vector(replies), Stats())
@@ -173,8 +223,8 @@ object DiffFuzzSuite extends IOSuite {
     val cases = res.corpus.all
     cases.traverse(c => IO.defer(res.attempt(c).leftMap(Fault.Failure(_)).liftTo[IO]).tupleLeft(c)).map { records =>
       val coverage = expect
-        .same(3441, cases.size)
-        .and(expect.same(3441, res.rows.size))
+        .same(3484, cases.size)
+        .and(expect.same(3484, res.rows.size))
         .and(expect.same(res.rows.keySet, cases.map(_.name).toSet))
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>
@@ -236,16 +286,15 @@ object DiffFuzzSuite extends IOSuite {
     }
   }
 
-  test("a record reads back as itself, and a record with a key more or less, or a cause of two families, is refused") { res =>
+  test("a record reads back as itself, and a record with a key more or less is refused") { res =>
     IO {
       val gen = res.generator
       val records = (0L until 300L).map(i => res.reference(gen(seed + 2, i).c))
       val withExtra = (r: Record) => Record.json(r).mapObject(_.add("json", Json.fromString("1"))).noSpaces
       val withoutGas = (r: Record) => Record.json(r).mapObject(_.remove("gasUsed")).noSpaces
-      val twoFamilies = """{"name":"x","outcome":{"error":"Crypto","op":"sha256","cause":{"zk":"A","vrf":"B"}},"gasUsed":1,"warnings":[]}"""
       val extraInOutcome = """{"name":"x","outcome":{"cbor":"01","json":"1"},"gasUsed":1,"warnings":[]}"""
       val required = Set("name", "outcome", "gasUsed", "warnings")
-      val optional = Set("program", "available")
+      val optional = Set("program")
       def keys(r: Record): Set[String] = Record.json(r).asObject.toList.flatMap(_.keys).toSet
       records
         .foldLeft(success) { (acc, r) =>
@@ -254,7 +303,6 @@ object DiffFuzzSuite extends IOSuite {
             .and(expect.same(Left(WireError.Keys(required, optional, keys(r) + "json")), Record.fromLine(withExtra(r))))
             .and(expect.same(Left(WireError.Keys(required, optional, keys(r) - "gasUsed")), Record.fromLine(withoutGas(r))))
         }
-        .and(expect.same(Left(WireError.CauseCardinality(2)), Record.fromLine(twoFamilies)))
         .and(expect.same(Left(WireError.Keys(Set("cbor"), Set.empty, Set("cbor", "json"))), Record.fromLine(extraInOutcome)))
     }
   }
@@ -345,17 +393,17 @@ object DiffFuzzSuite extends IOSuite {
       // every refusal, counted by the source that made it and its kind: none is dropped unseen
       val refused = read.collect { case (source, Left(e)) => (source, e.kind) }.groupMapReduce(identity)(_ => 1)(_ + _)
       val expected = Map(
-        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 78,
+        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 74,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
-        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 9,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 150,
+        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 5,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 163,
         (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
         (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 3,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 200,
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 203,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 333,
-        (CaseSource.Form, JlvmErrorKind.Limit)             -> 30
+        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 330,
+        (CaseSource.Form, JlvmErrorKind.Limit)             -> 28
       )
       expect
         .same(Set.empty[Op], Op.values.toSet -- roots)

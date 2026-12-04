@@ -15,9 +15,7 @@
 )]
 
 use dilf4s_core::codec::Model as _;
-use dilf4s_core::generated::codec_errors::{
-    CanonicalError, DecodeReason, NonCanonicalReason, PathSegment, UnsupportedItem,
-};
+use dilf4s_core::generated::codec_errors::{CanonicalError, DecodeReason, NonCanonicalReason, UnsupportedItem};
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram, JlvmSpread, JlvmVar};
 use dilf4s_core::{DecodeFailure, Preview};
 use dilf4s_jlvm::{JlvmError, MalformedReason};
@@ -65,10 +63,7 @@ async fn a_call_with_no_statement_halts_with_exit_code_1_and_commits_nothing() {
     let spread = JlvmProgram { expr: JlvmExpr::JlvmSpread(JlvmSpread { spread: JlvmOp::Sub, arg: Box::new(var) }) };
     let not_cbor = CanonicalError::Unsupported { offset: 0, item: UnsupportedItem::FloatOrSimple { info: 31 } };
     let malformed = |reason| Rejected::Program(JlvmError::Malformed(reason));
-    let no_version = DecodeFailure {
-        path: vec![PathSegment::Key { key: Preview::of("jlvm") }],
-        reason: DecodeReason::MissingKey { key: Preview::of("jlvm") },
-    };
+    let no_version = DecodeFailure { path: vec![], reason: DecodeReason::MissingKey { key: Preview::of("jlvm") } };
     let trailing = with(base(), |c| c.program.push(0xf6));
     let trailing_at = u64::try_from(trailing.program.len() - 1).unwrap();
     for (what, c, rejected) in [

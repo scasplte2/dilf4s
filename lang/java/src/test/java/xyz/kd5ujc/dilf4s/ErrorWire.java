@@ -5,18 +5,25 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
+import xyz.kd5ujc.dilf4s.error.CryptoCause;
+import xyz.kd5ujc.dilf4s.error.DecodeFailure;
+import xyz.kd5ujc.dilf4s.error.DecodeReason;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.Groth16Error;
+import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.NumberBound;
 import xyz.kd5ujc.dilf4s.error.Preview;
 import xyz.kd5ujc.dilf4s.error.RenderError;
 import xyz.kd5ujc.dilf4s.error.SchemaReason;
+import xyz.kd5ujc.dilf4s.error.PathSegment;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
+import xyz.kd5ujc.dilf4s.error.TrieError;
 import xyz.kd5ujc.dilf4s.error.UnsupportedItem;
 import xyz.kd5ujc.dilf4s.error.VrfError;
 import xyz.kd5ujc.dilf4s.error.ZkError;
@@ -35,11 +42,7 @@ final class ErrorWire {
   /** A vector's JSON value as plain Java: maps, lists, texts, booleans, and longs (a {@code BigInteger} past 64 bits). */
   static Object plain(Value v) {
     return switch (v) {
-      case Value.Map m -> {
-        final Map<String, Object> out = new TreeMap<>();
-        m.entries().forEach((k, x) -> out.put(k, plain(x)));
-        yield out;
-      }
+      case Value.Map m -> plainMap(m);
       case Value.Array a -> a.items().stream().map(ErrorWire::plain).toList();
       case Value.Text t -> t.value();
       case Value.Int i -> ProofErrorWire.integer(i.value());
@@ -48,6 +51,13 @@ final class ErrorWire {
       case Value.Rational r -> throw new AssertionError("a refusal holds no rational: " + r);
       case Value.Bytes b -> throw new AssertionError("a refusal holds no bytes");
     };
+  }
+
+  /** A vector's map as plain Java. */
+  static Map<String, Object> plainMap(Value.Map m) {
+    final Map<String, Object> out = new TreeMap<>();
+    m.entries().forEach((k, x) -> out.put(k, plain(x)));
+    return out;
   }
 
   /** A call's outcome as a row writes it: {@code success}, or {@code {"error": <the refusal>}}. */
@@ -335,6 +345,291 @@ final class ErrorWire {
     return switch (e) {
       case RenderError.Canonical x -> new Fields("Canonical").put("cause", canonical(x.error())).value();
       case RenderError.TooLarge x -> new Fields("TooLarge").put("limit", x.limit()).value();
+    };
+  }
+
+  static Value decodeReason(DecodeReason r) {
+    return switch (r) {
+      case DecodeReason.ExpectedType x -> new Fields("ExpectedType").put("expected", kinds(x.expected())).put("actual", valueKind(x.actual())).value();
+      case DecodeReason.IntegerRange x -> {
+        final Fields f = new Fields("IntegerRange").put("bits", x.bits());
+        x.lower().ifPresent(b -> f.put("lower", integerBound(b)));
+        x.upper().ifPresent(b -> f.put("upper", integerBound(b)));
+        yield f.value();
+      }
+      case DecodeReason.ByteLength x -> new Fields("ByteLength").put("actual", x.actual()).put("lower", x.lower()).optional("upper", x.upper()).value();
+      case DecodeReason.TextLength x -> {
+        final Fields f = new Fields("TextLength").put("actual", x.actual()).put("lower", x.lower());
+        x.upper().ifPresent(u -> f.put("upper", u));
+        yield f.value();
+      }
+      case DecodeReason.ArrayLength x -> {
+        final Fields f = new Fields("ArrayLength").put("actual", x.actual()).put("lower", x.lower());
+        x.upper().ifPresent(u -> f.put("upper", u));
+        yield f.value();
+      }
+      case DecodeReason.MissingKey x -> new Fields("MissingKey").put("key", preview(x.key())).value();
+      case DecodeReason.UnknownKeys x -> new Fields("UnknownKeys").put("count", x.count()).put("first", preview(x.first())).value();
+      case DecodeReason.IntegerLiteral x -> new Fields("IntegerLiteral")
+        .put("expected", new Fields("Exact").put("value", x.expected()).value())
+        .put("actualBits", x.actualBits())
+        .value();
+      case DecodeReason.TextLiteral x -> new Fields("TextLiteral").put("expected", preview(x.expected())).put("actual", preview(x.actual())).value();
+      case DecodeReason.PatternMismatch x -> new Fields("PatternMismatch").put("pattern", text(x.pattern().wire())).put("actual", preview(x.actual())).value();
+      case DecodeReason.UnknownTextAlternative x -> new Fields("UnknownTextAlternative").put("actual", preview(x.actual())).value();
+      case DecodeReason.NoMapAlternative x -> new Fields("NoMapAlternative").put("keys", x.keys()).value();
+      case DecodeReason.UnknownEnumInteger x -> new Fields("UnknownEnumInteger").put("enumName", preview(x.enumName())).put("actualBits", x.actualBits()).value();
+      case DecodeReason.InvalidPreview x -> new Fields("InvalidPreview").put("refusal", text(x.refusal().wire())).value();
+      case DecodeReason.Canonical x -> new Fields("Canonical").put("cause", canonical(x.cause())).value();
+      case DecodeReason.Misuse x -> fail("no vector holds a codec's misuse: " + x);
+    };
+  }
+
+  private static Value valueKind(DecodeReason.ValueKind k) {
+    return text(k.label());
+  }
+
+  private static Value kinds(List<DecodeReason.ValueKind> ks) {
+    return V.ok(Value.array(ks.stream().map(ErrorWire::valueKind).toList()), "kinds");
+  }
+
+  private static Value pathSegment(PathSegment s) {
+    return switch (s) {
+      case PathSegment.Key k -> new Fields("Key").put("key", preview(k.key())).value();
+      case PathSegment.Index i -> new Fields("Index").put("index", i.index()).value();
+    };
+  }
+
+  /** A decode failure as the schemas hold one: its reason, its path's first 16 steps, and the whole path's depth. */
+  private static Fields decodeFailure(Fields f, DecodeFailure d) {
+    return f.put("reason", decodeReason(d.reason()))
+      .put("path", V.ok(Value.array(d.path().stream().limit(16).map(ErrorWire::pathSegment).toList()), "a path"))
+      .put("depth", d.path().size());
+  }
+
+  static Value trieKeyReason(TrieError.KeyReason r) {
+    return switch (r) {
+      case TrieError.KeyReason.FixedLength x -> new Fields("FixedLength").put("bytes", x.bytes()).put("actual", x.actual()).value();
+      case TrieError.KeyReason.VariableLength x -> new Fields("VariableLength").put("maxBytes", x.maxBytes()).put("actual", x.actual()).value();
+      case TrieError.KeyReason.FixedWidth x -> new Fields("FixedWidth").put("maximum", x.maximum()).value();
+      case TrieError.KeyReason.VariableWidth x -> new Fields("VariableWidth").put("maximum", x.maximum()).value();
+      case TrieError.KeyReason.StoreMode x -> fail("no JLVM vector holds a store's mode: " + x);
+    };
+  }
+
+  // ---------------------------------------------------------------------------------------------- the JLVM
+
+  /**
+   * A JLVM error as {@code jlvm-errors.cddl} writes it, whole, as plain Java ({@link #plain}): a {@code Crypto} error's
+   * cause is its family's whole refusal; {@link JlvmError.TypeMismatch} has no wire form (a null argument).
+   */
+  static Map<String, Object> jlvmWhole(JlvmError e) {
+    final Map<String, Object> out = plainMap(jlvm(e));
+    final Optional<CryptoCause> cause = e instanceof JlvmError.Crypto c ? c.cause() : Optional.empty();
+    cause.ifPresent(x -> out.put("cause", cryptoCause(x)));
+    return out;
+  }
+
+  /** A {@code Crypto} error's cause as {@code jlvm-crypto-cause} writes it: the family, and its refusal whole. */
+  static Map<String, Object> cryptoCause(CryptoCause c) {
+    return switch (c) {
+      case CryptoCause.Signing x -> kind("Signing", "error", plainMap(WireViews.of(x.error())));
+      case CryptoCause.Sigma x -> kind("Sigma", "error", sigma(x.error()));
+      case CryptoCause.Zk x -> kind("Zk", "error", zk(x.error()));
+      case CryptoCause.Groth16 x -> kind("Groth16", "error", groth16(x.error()));
+      case CryptoCause.Vrf x -> kind("Vrf", "error", vrf(x.error()));
+      case CryptoCause.Hash x -> kind("Hash", "error", ProofErrorWire.hash(x.error()));
+      case CryptoCause.Merkle x -> kind("Merkle", "error", ProofErrorWire.merkle(x.error()));
+      case CryptoCause.Trie x -> kind("Trie", "error", ProofErrorWire.trie(x.error()));
+      case CryptoCause.Poseidon x -> kind("Poseidon", "error", ProofErrorWire.poseidon(x.error()));
+      case CryptoCause.PoseidonMerkle x -> kind("PoseidonMerkle", "error", ProofErrorWire.poseidonMerkle(x.error()));
+    };
+  }
+
+  /** A JLVM error as {@code jlvm-errors.cddl} writes it, but for a {@code Crypto} error's cause ({@link #jlvmWhole}). */
+  static Value.Map jlvm(JlvmError e) {
+    return switch (e) {
+      case JlvmError.Malformed x -> new Fields("Malformed").put("reason", jlvmMalformed(x.reason())).value();
+      case JlvmError.Type x -> new Fields("Type").put("op", text(x.op().wire())).put("reason", jlvmType(x.reason())).value();
+      case JlvmError.Arity x -> new Fields("Arity").put("op", text(x.op().wire())).put("expected", argumentCount(x.expected())).put("actual", x.actual()).value();
+      case JlvmError.Arithmetic x -> new Fields("Arithmetic").put("op", text(x.op().wire())).put("reason", jlvmArithmetic(x.reason())).value();
+      case JlvmError.Domain x -> new Fields("Domain").put("op", text(x.op().wire())).put("reason", jlvmDomain(x.reason())).value();
+      case JlvmError.Crypto x -> new Fields("Crypto").put("op", text(x.op().wire())).put("reason", jlvmCrypto(x.reason())).value();
+      case JlvmError.Limit x -> new Fields("Limit").put("reason", jlvmLimit(x.reason())).value();
+      case JlvmError.OutOfGas x -> new Fields("OutOfGas").put("available", x.available()).value();
+      case JlvmError.TypeMismatch x -> fail("a null argument has no wire form: " + x);
+    };
+  }
+
+  private static Value argumentCount(JlvmError.ArgumentCount c) {
+    return switch (c) {
+      case JlvmError.ArgumentCount.Exactly x -> new Fields("Exactly").put("count", x.count()).value();
+      case JlvmError.ArgumentCount.Between x -> new Fields("Between").put("min", x.min()).put("max", x.max()).value();
+      case JlvmError.ArgumentCount.AtLeast x -> new Fields("AtLeast").put("min", x.min()).value();
+    };
+  }
+
+  private static Value pathRefusal(JlvmError.PathRefusal r) {
+    return switch (r) {
+      case JlvmError.PathRefusal.EmptyPathSegment x -> new Fields("EmptyPathSegment").put("path", preview(x.path())).value();
+      case JlvmError.PathRefusal.EmptyBindingName x -> new Fields("EmptyBindingName").put("path", preview(x.path())).value();
+    };
+  }
+
+  private static Value callName(JlvmError.CallName c) {
+    return switch (c) {
+      case JlvmError.CallName.Operation x -> new Fields("Operation").put("op", text(x.op().wire())).put("name", preview(x.name())).value();
+      case JlvmError.CallName.Variable x -> new Fields("Variable").value();
+      case JlvmError.CallName.Removed x -> new Fields("Removed").put("op", text(x.op().wire())).value();
+    };
+  }
+
+  private static Value jlvmMalformed(JlvmError.MalformedReason r) {
+    return switch (r) {
+      case JlvmError.MalformedReason.Canonical x -> new Fields("Canonical").put("cause", canonical(x.cause())).value();
+      case JlvmError.MalformedReason.Render x -> new Fields("Render").put("cause", render(x.cause())).value();
+      case JlvmError.MalformedReason.Decode x -> decodeFailure(new Fields("Decode"), x.failure()).value();
+      case JlvmError.MalformedReason.NotJson x -> new Fields("NotJson").value();
+      case JlvmError.MalformedReason.HexTextSurface x -> new Fields("HexTextSurface").value();
+      case JlvmError.MalformedReason.MissingSubexpression x -> new Fields("MissingSubexpression").value();
+      case JlvmError.MalformedReason.ObjectShape x -> new Fields("ObjectShape").value();
+      case JlvmError.MalformedReason.VarPathShape x -> new Fields("VarPathShape").value();
+      case JlvmError.MalformedReason.VarArguments x -> new Fields("VarArguments").value();
+      case JlvmError.MalformedReason.UnquotedDefault x -> new Fields("UnquotedDefault").value();
+      case JlvmError.MalformedReason.VarPath x -> new Fields("VarPath").put("refusal", pathRefusal(x.refusal())).value();
+      case JlvmError.MalformedReason.UnspellablePath x -> new Fields("UnspellablePath").put("path", preview(x.path())).value();
+      case JlvmError.MalformedReason.NullDefault x -> new Fields("NullDefault").value();
+      case JlvmError.MalformedReason.SpreadUnsupported x -> new Fields("SpreadUnsupported").put("op", text(x.op().wire())).value();
+      case JlvmError.MalformedReason.SpreadArgumentList x -> new Fields("SpreadArgumentList").put("op", text(x.op().wire())).value();
+      case JlvmError.MalformedReason.SpreadKind x -> new Fields("SpreadKind").put("op", text(x.op().wire())).put("actual", valueKind(x.actual())).value();
+      case JlvmError.MalformedReason.BindingShadow x -> new Fields("BindingShadow").put("path", preview(x.path())).put("name", preview(x.name())).value();
+      case JlvmError.MalformedReason.ObjectKey x -> new Fields("ObjectKey").put("cause", canonical(x.cause())).value();
+      case JlvmError.MalformedReason.FormArguments x ->
+        new Fields("FormArguments").put("op", text(x.op().wire())).put("expected", argumentCount(x.expected())).put("actual", x.actual()).value();
+      case JlvmError.MalformedReason.BindingName x -> new Fields("BindingName").put("name", preview(x.name())).value();
+      case JlvmError.MalformedReason.BindingShape x -> new Fields("BindingShape").value();
+      case JlvmError.MalformedReason.BindingsShape x -> new Fields("BindingsShape").value();
+      case JlvmError.MalformedReason.DuplicateBinding x -> new Fields("DuplicateBinding").value();
+      case JlvmError.MalformedReason.UnboundBinding x -> new Fields("UnboundBinding").put("name", preview(x.name())).value();
+      case JlvmError.MalformedReason.UnsupportedOperation x ->
+        new Fields("UnsupportedOperation").put("op", text(x.op().wire())).put("form", text(x.form().wire())).value();
+      case JlvmError.MalformedReason.ArrayCall x -> new Fields("ArrayCall").put("call", callName(x.call())).value();
+      case JlvmError.MalformedReason.RemovedOperation x -> new Fields("RemovedOperation").put("op", text(x.op().wire())).value();
+      case JlvmError.MalformedReason.UnknownOperation x -> new Fields("UnknownOperation").put("name", preview(x.name())).value();
+    };
+  }
+
+  private static Value role(JlvmError.Role r) {
+    return switch (r) {
+      case JlvmError.Role.Argument x -> new Fields("Argument").value();
+      case JlvmError.Role.Key x -> new Fields("Key").value();
+      case JlvmError.Role.Keys x -> new Fields("Keys").value();
+      case JlvmError.Role.Mode x -> new Fields("Mode").value();
+      case JlvmError.Role.Entries x -> new Fields("Entries").value();
+      case JlvmError.Role.Prefix x -> new Fields("Prefix").value();
+      case JlvmError.Role.From x -> new Fields("From").value();
+      case JlvmError.Role.Until x -> new Fields("Until").value();
+      case JlvmError.Role.Root x -> new Fields("Root").value();
+      case JlvmError.Role.Leaf x -> new Fields("Leaf").value();
+      case JlvmError.Role.Rfc6962Leaf x -> new Fields("Rfc6962Leaf").value();
+      case JlvmError.Role.HeadRoot x -> new Fields("HeadRoot").put("head", text(x.head().wire())).value();
+      case JlvmError.Role.Index x -> new Fields("Index").value();
+      case JlvmError.Role.Siblings x -> new Fields("Siblings").value();
+      case JlvmError.Role.Depth x -> new Fields("Depth").value();
+      case JlvmError.Role.Vkey x -> new Fields("Vkey").value();
+      case JlvmError.Role.PublicValues x -> new Fields("PublicValues").value();
+      case JlvmError.Role.Proof x -> new Fields("Proof").value();
+      case JlvmError.Role.PublicKey x -> new Fields("PublicKey").value();
+      case JlvmError.Role.Alpha x -> new Fields("Alpha").value();
+      case JlvmError.Role.A x -> new Fields("A").value();
+      case JlvmError.Role.B x -> new Fields("B").value();
+      case JlvmError.Role.Point x -> new Fields("Point").value();
+      case JlvmError.Role.Scalar x -> new Fields("Scalar").value();
+      case JlvmError.Role.Sum x -> new Fields("Sum").value();
+      case JlvmError.Role.Pairing x -> new Fields("Pairing").value();
+      case JlvmError.Role.Input x -> new Fields("Input").put("index", x.index()).value();
+      case JlvmError.Role.Sibling x -> new Fields("Sibling").put("index", x.index()).value();
+      case JlvmError.Role.Pair x -> new Fields("Pair").put("index", x.index()).value();
+      case JlvmError.Role.PairG1 x -> new Fields("PairG1").put("index", x.index()).value();
+      case JlvmError.Role.PairG2 x -> new Fields("PairG2").put("index", x.index()).value();
+      case JlvmError.Role.Path x -> new Fields("Path").value();
+      case JlvmError.Role.Segment x -> new Fields("Segment").value();
+      case JlvmError.Role.Spread x -> new Fields("Spread").value();
+    };
+  }
+
+  private static Value jlvmType(JlvmError.TypeReason r) {
+    return switch (r) {
+      case JlvmError.TypeReason.Expected x -> new Fields("Expected").put("expected", kinds(x.expected())).put("actual", valueKind(x.actual())).put("role", role(x.role())).value();
+      case JlvmError.TypeReason.Ordering x -> new Fields("Ordering").put("left", valueKind(x.left())).put("right", valueKind(x.right())).value();
+      case JlvmError.TypeReason.Length x -> new Fields("Length").put("actual", valueKind(x.actual())).value();
+      case JlvmError.TypeReason.TextRendering x -> new Fields("TextRendering").put("actual", valueKind(x.actual())).value();
+      case JlvmError.TypeReason.Membership x -> new Fields("Membership").put("needle", valueKind(x.needle())).put("haystack", valueKind(x.haystack())).value();
+      case JlvmError.TypeReason.ResultText x -> new Fields("ResultText").put("cause", canonical(x.cause())).value();
+      case JlvmError.TypeReason.Entry x -> new Fields("Entry").value();
+    };
+  }
+
+  private static Value jlvmArithmetic(JlvmError.ArithmeticReason r) {
+    return switch (r) {
+      case JlvmError.ArithmeticReason.DivisionByZero x -> new Fields("DivisionByZero").value();
+      case JlvmError.ArithmeticReason.ExponentRange x -> new Fields("ExponentRange").put("limit", x.limit()).value();
+      case JlvmError.ArithmeticReason.NonTerminatingDecimal x ->
+        new Fields("NonTerminatingDecimal").put("numeratorBits", x.numeratorBits()).put("denominatorBits", x.denominatorBits()).value();
+    };
+  }
+
+  private static Value jlvmDomain(JlvmError.DomainReason r) {
+    return switch (r) {
+      case JlvmError.DomainReason.EmptySeparator x -> new Fields("EmptySeparator").value();
+      case JlvmError.DomainReason.InvalidHex x -> new Fields("InvalidHex").value();
+      case JlvmError.DomainReason.NegativeInteger x -> new Fields("NegativeInteger").value();
+      case JlvmError.DomainReason.PathSegmentWidth x -> new Fields("PathSegmentWidth").value();
+      case JlvmError.DomainReason.MerkleProfile x -> new Fields("MerkleProfile").value();
+      case JlvmError.DomainReason.TrieModeShape x -> new Fields("TrieModeShape").value();
+      case JlvmError.DomainReason.TrieMode x -> new Fields("TrieMode").put("reason", trieKeyReason(x.reason())).value();
+      case JlvmError.DomainReason.IntegerWidth x -> new Fields("IntegerWidth").put("max", x.max()).value();
+      case JlvmError.DomainReason.IntegerDoesNotFit x -> new Fields("IntegerDoesNotFit").put("width", x.width()).value();
+      case JlvmError.DomainReason.ComputedPath x -> new Fields("ComputedPath").put("refusal", pathRefusal(x.refusal())).value();
+    };
+  }
+
+  private static Value jlvmCrypto(JlvmError.CryptoReason r) {
+    return switch (r) {
+      case JlvmError.CryptoReason.Refused x -> new Fields("Refused").put("role", role(x.role())).value();
+      case JlvmError.CryptoReason.Unavailable x -> new Fields("Unavailable").value();
+      case JlvmError.CryptoReason.NoRecoveredKey x -> new Fields("NoRecoveredKey").value();
+      case JlvmError.CryptoReason.ByteWidth x -> new Fields("ByteWidth").put("role", role(x.role())).put("expected", x.expected()).put("actual", x.actual()).value();
+      case JlvmError.CryptoReason.PairCount x -> new Fields("PairCount").put("max", x.max()).put("actual", x.actual()).value();
+      case JlvmError.CryptoReason.PairWidth x -> new Fields("PairWidth").put("index", x.index()).put("actual", x.actual()).value();
+      case JlvmError.CryptoReason.TreeSize x -> new Fields("TreeSize").put("head", text(x.head().wire())).value();
+      case JlvmError.CryptoReason.TreeHead x -> new Fields("TreeHead").put("head", text(x.head().wire())).value();
+    };
+  }
+
+  private static Value construct(JlvmError.Construct c) {
+    return switch (c) {
+      case JlvmError.Construct.Operation x -> new Fields("Operation").put("op", text(x.op().wire())).value();
+      case JlvmError.Construct.ArrayLiteral x -> new Fields("ArrayLiteral").value();
+      case JlvmError.Construct.ObjectLiteral x -> new Fields("ObjectLiteral").value();
+    };
+  }
+
+  private static Value jlvmLimit(JlvmError.LimitReason r) {
+    return switch (r) {
+      case JlvmError.LimitReason.NumberBits x -> new Fields("NumberBits").put("op", text(x.op().wire())).put("max", x.max()).value();
+      case JlvmError.LimitReason.ValueWeight x -> new Fields("ValueWeight").put("construct", construct(x.construct())).put("max", x.max()).value();
+      case JlvmError.LimitReason.Canonical x -> new Fields("Canonical").put("construct", construct(x.construct())).put("cause", canonical(x.cause())).value();
+      case JlvmError.LimitReason.ValueEncoding x -> new Fields("ValueEncoding").put("op", text(x.op().wire())).put("max", x.max()).value();
+      case JlvmError.LimitReason.DedupElements x -> new Fields("DedupElements").put("op", text(x.op().wire())).put("max", x.max()).value();
+      case JlvmError.LimitReason.NegativeGas x -> new Fields("NegativeGas").value();
+      case JlvmError.LimitReason.GasRange x -> new Fields("GasRange").put("bits", x.bits()).put("max", x.max()).value();
+      case JlvmError.LimitReason.SurfaceDepth x -> new Fields("SurfaceDepth").put("actual", x.actual()).put("max", x.max()).value();
+      case JlvmError.LimitReason.ProgramSize x -> new Fields("ProgramSize").put("max", x.max()).value();
+      case JlvmError.LimitReason.ProgramDepth x -> new Fields("ProgramDepth").put("max", x.max()).value();
+      case JlvmError.LimitReason.CanonicalDepth x -> new Fields("CanonicalDepth").put("max", x.max()).value();
+      case JlvmError.LimitReason.CanonicalWeight x -> new Fields("CanonicalWeight").put("max", x.max()).value();
+      case JlvmError.LimitReason.ProgramEncoding x -> new Fields("ProgramEncoding").put("max", x.max()).value();
     };
   }
 }

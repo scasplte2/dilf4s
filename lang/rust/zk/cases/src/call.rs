@@ -9,11 +9,11 @@ use core::fmt;
 
 use dilf4s_core::codec::Model as _;
 use dilf4s_core::commitment::value_commitment_into;
-use dilf4s_core::generated::jlvm_vectors::{
-    JlvmCause, JlvmError as ErrorRecord, JlvmGroth16Cause, JlvmHashCause, JlvmMerkleCause, JlvmPoseidonCause,
-    JlvmPoseidonMerkleCause, JlvmSigmaCause, JlvmSigningCause, JlvmTrieCause, JlvmVrfCause, JlvmZkCause,
+use dilf4s_core::generated::zk_jlvm::{
+    ZkJlvmCause, ZkJlvmError as ErrorRecord, ZkJlvmGroth16Cause, ZkJlvmHashCause, ZkJlvmMerkleCause, ZkJlvmOutcome,
+    ZkJlvmPoseidonCause, ZkJlvmPoseidonMerkleCause, ZkJlvmResult, ZkJlvmSigmaCause, ZkJlvmSigningCause,
+    ZkJlvmStatement, ZkJlvmTrieCause, ZkJlvmVrfCause, ZkJlvmZkCause,
 };
-use dilf4s_core::generated::zk_jlvm::{ZkJlvmOutcome, ZkJlvmResult, ZkJlvmStatement};
 use dilf4s_core::hash::{DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
 use dilf4s_core::{CanonicalError, DecodeFailure, cbor};
 use dilf4s_jlvm::{
@@ -238,28 +238,30 @@ pub fn bindings_digest(env: &BTreeMap<String, Value>) -> Result<[u8; 32], Reject
     word(all.finish().as_bytes())
 }
 
-/// A `Crypto` error's normative cause: its family and that family's kind.
-fn cause(c: &CryptoCause) -> JlvmCause {
+/// A `Crypto` error's committed cause: its family and that family's kind.
+pub fn committed_cause(c: &CryptoCause) -> ZkJlvmCause {
     match c {
-        CryptoCause::Signing { error } => JlvmCause::JlvmSigningCause(JlvmSigningCause { signing: error.kind() }),
-        CryptoCause::Sigma { error } => JlvmCause::JlvmSigmaCause(JlvmSigmaCause { sigma: error.kind() }),
-        CryptoCause::Zk { error } => JlvmCause::JlvmZkCause(JlvmZkCause { zk: error.kind() }),
-        CryptoCause::Groth16 { error } => JlvmCause::JlvmGroth16Cause(JlvmGroth16Cause { groth16: error.kind() }),
-        CryptoCause::Vrf { error } => JlvmCause::JlvmVrfCause(JlvmVrfCause { vrf: error.kind() }),
-        CryptoCause::Hash { error } => JlvmCause::JlvmHashCause(JlvmHashCause { hash: error.kind() }),
-        CryptoCause::Merkle { error } => JlvmCause::JlvmMerkleCause(JlvmMerkleCause { merkle: error.kind() }),
-        CryptoCause::Trie { error } => JlvmCause::JlvmTrieCause(JlvmTrieCause { trie: error.kind() }),
-        CryptoCause::Poseidon { error } => JlvmCause::JlvmPoseidonCause(JlvmPoseidonCause { poseidon: error.kind() }),
+        CryptoCause::Signing { error } => ZkJlvmCause::ZkJlvmSigningCause(ZkJlvmSigningCause { signing: error.kind() }),
+        CryptoCause::Sigma { error } => ZkJlvmCause::ZkJlvmSigmaCause(ZkJlvmSigmaCause { sigma: error.kind() }),
+        CryptoCause::Zk { error } => ZkJlvmCause::ZkJlvmZkCause(ZkJlvmZkCause { zk: error.kind() }),
+        CryptoCause::Groth16 { error } => ZkJlvmCause::ZkJlvmGroth16Cause(ZkJlvmGroth16Cause { groth16: error.kind() }),
+        CryptoCause::Vrf { error } => ZkJlvmCause::ZkJlvmVrfCause(ZkJlvmVrfCause { vrf: error.kind() }),
+        CryptoCause::Hash { error } => ZkJlvmCause::ZkJlvmHashCause(ZkJlvmHashCause { hash: error.kind() }),
+        CryptoCause::Merkle { error } => ZkJlvmCause::ZkJlvmMerkleCause(ZkJlvmMerkleCause { merkle: error.kind() }),
+        CryptoCause::Trie { error } => ZkJlvmCause::ZkJlvmTrieCause(ZkJlvmTrieCause { trie: error.kind() }),
+        CryptoCause::Poseidon { error } => {
+            ZkJlvmCause::ZkJlvmPoseidonCause(ZkJlvmPoseidonCause { poseidon: error.kind() })
+        }
         CryptoCause::PoseidonMerkle { error } => {
-            JlvmCause::JlvmPoseidonMerkleCause(JlvmPoseidonMerkleCause { poseidon_merkle: error.kind() })
+            ZkJlvmCause::ZkJlvmPoseidonMerkleCause(ZkJlvmPoseidonMerkleCause { poseidon_merkle: error.kind() })
         }
     }
 }
 
-/// An error's normative fields (jlvm.md section 3): its kind, its `op`, and a `Crypto` error's cause. Never its
-/// message, which is informative.
+/// The statement's error record (zk-jlvm.md): the error's kind, its `op`, and a `Crypto` error's cause by its family
+/// and kind. Never its reason, which is normative in the vectors but not committed.
 pub fn error_record(e: &JlvmError) -> ErrorRecord {
-    ErrorRecord { error: e.kind(), op: e.site(), cause: e.cause().map(cause) }
+    ErrorRecord { error: e.kind(), op: e.site(), cause: e.cause().map(committed_cause) }
 }
 
 /// Evaluates `call` and builds its statement. `Err` only for a call that has none ([`Rejected`]); an evaluation that
@@ -272,7 +274,7 @@ pub fn statement(jlvm: &Jlvm<Native>, call: &Call) -> Result<ZkJlvmStatement, Re
     let outcome = jlvm.evaluate(&program, &data, &env, &config);
     let outcome_record = match &outcome.result {
         Ok(v) => ZkJlvmOutcome::ZkJlvmResult(ZkJlvmResult { result: value_digest(RESULT_TAG, v)? }),
-        Err(e) => ZkJlvmOutcome::JlvmError(error_record(e)),
+        Err(e) => ZkJlvmOutcome::ZkJlvmError(error_record(e)),
     };
     Ok(ZkJlvmStatement {
         language: u64::from(VERSION),

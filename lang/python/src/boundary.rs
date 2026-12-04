@@ -51,6 +51,9 @@ pub(crate) enum Fault {
     /// A version of one version key's type given to a versioned trie of the other: each trie reads its version
     /// arguments as its own key's, so none is.
     ForeignVersion,
+    /// The JLVM's cryptographic backend failing to build (it decodes SP1's Groth16 verifying key, which is pinned, so
+    /// it never does): its typed refusal, kept for the exception's cause.
+    JlvmBackend(&'static dilf4s_jlvm::CryptoFailure),
 }
 
 impl From<PyErr> for Fault {
@@ -101,6 +104,9 @@ impl Fault {
             Self::ForeignVersion => {
                 pyo3::exceptions::PyRuntimeError::new_err("a version of another version key reached a versioned trie")
             }
+            Self::JlvmBackend(e) => {
+                pyo3::exceptions::PyRuntimeError::new_err(alloc::format!("the JLVM backend failed to build: {e}"))
+            }
         }
     }
 }
@@ -137,7 +143,8 @@ macro_rules! modules {
 }
 
 // the base's modules, then proofs' and store's (L3), then crypto's (L2b), then the codec families' (L1), then the
-// signing families' (L2a): no module is numbered, so an appended one needs nothing else
+// signing families' (L2a), then the JLVM's reasons (L4): no module is numbered, so an appended one needs nothing
+// else
 modules! {
     Result => "dilf4s._result",
     Preview => "dilf4s._preview",
@@ -209,6 +216,17 @@ modules! {
     MnemonicReason => "dilf4s.errors.mnemonic_reason",
     WordListReason => "dilf4s.errors.word_list_reason",
     DerivationReason => "dilf4s.errors.derivation_reason",
+    JlvmMalformedReason => "dilf4s.errors.jlvm_malformed_reason",
+    JlvmPathRefusal => "dilf4s.errors.jlvm_path_refusal",
+    JlvmCallName => "dilf4s.errors.jlvm_call_name",
+    JlvmArgumentCount => "dilf4s.errors.jlvm_argument_count",
+    JlvmTypeReason => "dilf4s.errors.jlvm_type_reason",
+    JlvmRole => "dilf4s.errors.jlvm_role",
+    JlvmArithmeticReason => "dilf4s.errors.jlvm_arithmetic_reason",
+    JlvmDomainReason => "dilf4s.errors.jlvm_domain_reason",
+    JlvmCryptoReason => "dilf4s.errors.jlvm_crypto_reason",
+    JlvmConstruct => "dilf4s.errors.jlvm_construct",
+    JlvmLimitReason => "dilf4s.errors.jlvm_limit_reason",
 }
 
 static OK: PyOnceLock<Py<PyType>> = PyOnceLock::new();
@@ -519,16 +537,19 @@ pub(crate) fn is_int(obj: &Bound<'_, PyAny>) -> bool {
     int(obj).is_some()
 }
 
-/// A gas limit: an int (else a `TypeMismatch`), and `Err` with the `Limit` message of one a `u64` cannot hold, a
-/// negative one or one past 2**64 - 1 (jlvm.md section 7: any limit outside 0 to 2**53 - 1 is `Limit`).
+/// A gas limit: an int (else a `TypeMismatch`), and `Err` with the `Limit` reason of one outside 0 to 2**53 - 1
+/// (jlvm.md section 7): `NegativeGas`, or `GasRange` naming the limit by its bit length.
 pub(crate) fn gas_limit_arg<'py>(
     obj: &Bound<'py, PyAny>,
     at: At,
 ) -> Result<Result<u64, dilf4s_jlvm::LimitReason>, Fail<'py>> {
     let py = obj.py();
     let n = int(obj).ok_or_else(|| at.refused(HostType::Integer))?;
+    let max = dilf4s_jlvm::GasLimit::MAX.0.value();
     if let Ok(v) = n.extract::<u64>() {
-        return Ok(Ok(v));
+        // named here, by the limit's own bit length: past 2**63 - 1 the evaluator's gas saturates
+        let bits = u64::from(u64::BITS.saturating_sub(v.leading_zeros()));
+        return Ok(if v > max { Err(dilf4s_jlvm::LimitReason::GasRange { bits, max }) } else { Ok(v) });
     }
     // the sign and the width from int's own methods, never a subclass's overrides
     let int_type = INT.get_or_try_init(py, || Ok::<_, PyErr>(py.get_type::<PyInt>().into_any().unbind()))?.bind(py);
@@ -537,7 +558,7 @@ pub(crate) fn gas_limit_arg<'py>(
         return Ok(Err(dilf4s_jlvm::LimitReason::NegativeGas));
     }
     let bits: u64 = int_type.getattr("bit_length")?.call1((n,))?.extract()?;
-    Ok(Err(dilf4s_jlvm::LimitReason::GasWidth { bits, max: dilf4s_jlvm::GasLimit::MAX.0.value() }))
+    Ok(Err(dilf4s_jlvm::LimitReason::GasRange { bits, max }))
 }
 
 /// An int from 0 to 2**64 - 1, else a `TypeMismatch` (`uint64`).

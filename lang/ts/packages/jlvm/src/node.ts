@@ -119,7 +119,8 @@ export function compile(program: Program): Out<Node> {
     if (below === undefined) return done;
     below.out.push(done.value);
   }
-  return bad(malformed({ kind: "EmptyProgram" }));
+  // the stack is never empty before the root is combined: an evaluator's own fault, never an input's
+  return bad(malformed({ kind: "MissingSubexpression" }));
 }
 
 const failed = (reason: MalformedReason): Out<Node> => bad(malformed(reason));
@@ -131,7 +132,7 @@ function plan(e: Expr, lets: Lets): Planned {
       return good(v.value === undefined ? NULL : { t: "const", value: v.value });
     case "var": {
       const r = parseVar(v.path);
-      if (!r.ok) return r;
+      if (!r.ok) return failed({ kind: "VarPath", refusal: r.error });
       const ref = r.value;
       const head = ref.path[0];
       if (!ref.bound && head !== undefined && inScope(lets, head)) {
@@ -165,7 +166,7 @@ function plan(e: Expr, lets: Lets): Planned {
       // the keys' canonical order, found once here: building the map at run time compares, measures and encodes no key.
       // A program's keys are distinct, well-formed text, so the shape is never refused
       const shape = MapShape.of(fields.map(([k]) => k));
-      if (!shape.ok) return failed({ kind: "ObjectKeys", cause: shape.error });
+      if (!shape.ok) return failed({ kind: "ObjectKey", cause: shape.error });
       const s = shape.value;
       return { kids: all(fields.map(([, x]) => x), lets), combine: (ns) => good({ t: "objectOf", shape: s, fields: ns }) };
     }

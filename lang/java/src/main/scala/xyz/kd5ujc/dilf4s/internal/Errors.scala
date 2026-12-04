@@ -3,7 +3,6 @@ package xyz.kd5ujc.dilf4s.internal
 import xyz.kd5ujc.crypto.keys.{KeyError => SK}
 import xyz.kd5ujc.crypto.signing.{CryptoError => SC}
 import xyz.kd5ujc.dilf4s.error.{CryptoError => JC, KeyError => JK}
-import xyz.kd5ujc.jlvm.wire
 
 /**
  * The reference's error families as the Java API's: one exhaustive match per family, so a kind added to a schema is
@@ -1338,22 +1337,354 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.CryptoCause.PoseidonMerkle(poseidonMerkleError(error))
     }
 
-  def jlvmError(e: xyz.kd5ujc.jlvm.JlvmError): xyz.kd5ujc.dilf4s.error.JlvmError =
+  // ---------------------------------------------------------------------------------------------- the JLVM
+
+  /** A JLVM error: its kind's typed reason, and a library's refusal kept as its typed cause. */
+  def jlvmError(e: xyz.kd5ujc.jlvm.JlvmError): xyz.kd5ujc.dilf4s.error.JlvmError = {
+    import xyz.kd5ujc.jlvm.{JlvmError => S}
+    import xyz.kd5ujc.dilf4s.error.{JlvmError => J}
     e match {
-      case xyz.kd5ujc.jlvm.JlvmError.Malformed(_)    => new xyz.kd5ujc.dilf4s.error.JlvmError.Malformed(e.message)
-      case xyz.kd5ujc.jlvm.JlvmError.Type(op, _)     => new xyz.kd5ujc.dilf4s.error.JlvmError.Type(op.wire, e.message)
-      case xyz.kd5ujc.jlvm.JlvmError.Arity(op, _, _) => new xyz.kd5ujc.dilf4s.error.JlvmError.Arity(op.wire, e.message)
-      case xyz.kd5ujc.jlvm.JlvmError.Arithmetic(op, _) =>
-        new xyz.kd5ujc.dilf4s.error.JlvmError.Arithmetic(op.wire, e.message)
-      case xyz.kd5ujc.jlvm.JlvmError.Domain(op, _) => new xyz.kd5ujc.dilf4s.error.JlvmError.Domain(op.wire, e.message)
-      case xyz.kd5ujc.jlvm.JlvmError.Crypto(op, _) =>
-        new xyz.kd5ujc.dilf4s.error.JlvmError.Crypto(
-          op.wire,
-          e.message,
-          e.cause.fold(java.util.Optional.empty[xyz.kd5ujc.dilf4s.error.CryptoCause]())(x => java.util.Optional.of(cryptoCause(x)))
-        )
-      case xyz.kd5ujc.jlvm.JlvmError.Limit(_) => new xyz.kd5ujc.dilf4s.error.JlvmError.Limit(e.message)
-      case xyz.kd5ujc.jlvm.JlvmError.OutOfGas(required, available) =>
-        new xyz.kd5ujc.dilf4s.error.JlvmError.OutOfGas(required, available)
+      case S.Malformed(reason)             => new J.Malformed(jlvmMalformed(reason))
+      case S.Type(op, reason)              => new J.Type(jlvmSite(op), jlvmType(reason))
+      case S.Arity(op, expected, actual)   => new J.Arity(jlvmSite(op), argumentCount(expected), actual.toLong)
+      case S.Arithmetic(op, reason)        => new J.Arithmetic(jlvmSite(op), jlvmArithmetic(reason))
+      case S.Domain(op, reason)            => new J.Domain(jlvmSite(op), jlvmDomain(reason))
+      case S.Crypto(op, reason)            => new J.Crypto(jlvmSite(op), jlvmCrypto(reason))
+      case S.Limit(reason)                 => new J.Limit(jlvmLimit(reason))
+      case S.OutOfGas(required, available) => new J.OutOfGas(required, available)
     }
+  }
+
+  def jlvmSite(s: xyz.kd5ujc.jlvm.Site): xyz.kd5ujc.dilf4s.error.JlvmError.Site =
+    s match {
+      case op: xyz.kd5ujc.jlvm.Op                     => jlvmOp(op)
+      case xyz.kd5ujc.models.jlvm_errors.JlvmSite.Var => new xyz.kd5ujc.dilf4s.error.JlvmError.Site.Var()
+    }
+
+  def jlvmOp(op: xyz.kd5ujc.jlvm.Op): xyz.kd5ujc.dilf4s.error.JlvmError.Op = {
+    import xyz.kd5ujc.dilf4s.error.{JlvmError => J}
+    import xyz.kd5ujc.models.jlvm.{JlvmOp => SOp}
+    op match {
+      case SOp.If                      => J.Op.IF
+      case SOp.And                     => J.Op.AND
+      case SOp.Or                      => J.Op.OR
+      case SOp.Not                     => J.Op.NOT
+      case SOp.Truthy                  => J.Op.TRUTHY
+      case SOp.Default                 => J.Op.DEFAULT
+      case SOp.Let                     => J.Op.LET
+      case SOp.Eq                      => J.Op.EQ
+      case SOp.Ne                      => J.Op.NE
+      case SOp.StrictEq                => J.Op.STRICT_EQ
+      case SOp.StrictNe                => J.Op.STRICT_NE
+      case SOp.Lt                      => J.Op.LT
+      case SOp.Le                      => J.Op.LE
+      case SOp.Gt                      => J.Op.GT
+      case SOp.Ge                      => J.Op.GE
+      case SOp.Add                     => J.Op.ADD
+      case SOp.Sub                     => J.Op.SUB
+      case SOp.Mul                     => J.Op.MUL
+      case SOp.Div                     => J.Op.DIV
+      case SOp.Mod                     => J.Op.MOD
+      case SOp.Min                     => J.Op.MIN
+      case SOp.Max                     => J.Op.MAX
+      case SOp.Abs                     => J.Op.ABS
+      case SOp.Round                   => J.Op.ROUND
+      case SOp.RoundHalfUp             => J.Op.ROUND_HALF_UP
+      case SOp.Floor                   => J.Op.FLOOR
+      case SOp.Ceil                    => J.Op.CEIL
+      case SOp.Pow                     => J.Op.POW
+      case SOp.Map                     => J.Op.MAP
+      case SOp.Filter                  => J.Op.FILTER
+      case SOp.Reduce                  => J.Op.REDUCE
+      case SOp.All                     => J.Op.ALL
+      case SOp.Some                    => J.Op.SOME
+      case SOp.None                    => J.Op.NONE
+      case SOp.Find                    => J.Op.FIND
+      case SOp.Count                   => J.Op.COUNT
+      case SOp.Merge                   => J.Op.MERGE
+      case SOp.In                      => J.Op.IN
+      case SOp.Intersect               => J.Op.INTERSECT
+      case SOp.Unique                  => J.Op.UNIQUE
+      case SOp.Slice                   => J.Op.SLICE
+      case SOp.Reverse                 => J.Op.REVERSE
+      case SOp.Flatten                 => J.Op.FLATTEN
+      case SOp.Length                  => J.Op.LENGTH
+      case SOp.Cat                     => J.Op.CAT
+      case SOp.Substr                  => J.Op.SUBSTR
+      case SOp.Lower                   => J.Op.LOWER
+      case SOp.Upper                   => J.Op.UPPER
+      case SOp.Join                    => J.Op.JOIN
+      case SOp.Split                   => J.Op.SPLIT
+      case SOp.Trim                    => J.Op.TRIM
+      case SOp.StartsWith              => J.Op.STARTS_WITH
+      case SOp.EndsWith                => J.Op.ENDS_WITH
+      case SOp.Keys                    => J.Op.KEYS
+      case SOp.Values                  => J.Op.VALUES
+      case SOp.Entries                 => J.Op.ENTRIES
+      case SOp.Get                     => J.Op.GET
+      case SOp.Has                     => J.Op.HAS
+      case SOp.Set                     => J.Op.SET
+      case SOp.Unset                   => J.Op.UNSET
+      case SOp.Exists                  => J.Op.EXISTS
+      case SOp.Missing                 => J.Op.MISSING
+      case SOp.MissingSome             => J.Op.MISSING_SOME
+      case SOp.TypeOf                  => J.Op.TYPE_OF
+      case SOp.Hex                     => J.Op.HEX
+      case SOp.Unhex                   => J.Op.UNHEX
+      case SOp.HexToInt                => J.Op.HEX_TO_INT
+      case SOp.BytesToInt              => J.Op.BYTES_TO_INT
+      case SOp.IntToBytes              => J.Op.INT_TO_BYTES
+      case SOp.Sha256                  => J.Op.SHA256
+      case SOp.Sha3_256                => J.Op.SHA3_256
+      case SOp.Keccak256               => J.Op.KECCAK256
+      case SOp.Blake2b256              => J.Op.BLAKE2B256
+      case SOp.Ed25519Verify           => J.Op.ED25519_VERIFY
+      case SOp.Ed25519VerifyStrict     => J.Op.ED25519_VERIFY_STRICT
+      case SOp.Secp256k1Verify         => J.Op.SECP256K1_VERIFY
+      case SOp.Bip340Verify            => J.Op.BIP340_VERIFY
+      case SOp.Ecrecover               => J.Op.ECRECOVER
+      case SOp.BlsVerify               => J.Op.BLS_VERIFY
+      case SOp.BlsAggregateVerify      => J.Op.BLS_AGGREGATE_VERIFY
+      case SOp.Poseidon                => J.Op.POSEIDON
+      case SOp.PmtVerify               => J.Op.PMT_VERIFY
+      case SOp.Groth16Verify           => J.Op.GROTH16_VERIFY
+      case SOp.EcvrfVerify             => J.Op.ECVRF_VERIFY
+      case SOp.Bn254Add                => J.Op.BN254_ADD
+      case SOp.Bn254Mul                => J.Op.BN254_MUL
+      case SOp.Bn254Pairing            => J.Op.BN254_PAIRING
+      case SOp.SchnorrVerify           => J.Op.SCHNORR_VERIFY
+      case SOp.SigmaVerify             => J.Op.SIGMA_VERIFY
+      case SOp.MerkleVerify            => J.Op.MERKLE_VERIFY
+      case SOp.MerkleConsistencyVerify => J.Op.MERKLE_CONSISTENCY_VERIFY
+      case SOp.TrieVerify              => J.Op.TRIE_VERIFY
+      case SOp.TriePrefixVerify        => J.Op.TRIE_PREFIX_VERIFY
+      case SOp.TrieRangeVerify         => J.Op.TRIE_RANGE_VERIFY
+    }
+  }
+
+  private def argumentCount(c: xyz.kd5ujc.jlvm.JlvmError.ArgumentCount): xyz.kd5ujc.dilf4s.error.JlvmError.ArgumentCount = {
+    import xyz.kd5ujc.jlvm.JlvmError.{ArgumentCount => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{ArgumentCount => J}
+    c match {
+      case S.Exactly(n)      => new J.Exactly(n.toLong)
+      case S.Between(lo, hi) => new J.Between(lo.toLong, hi.toLong)
+      case S.AtLeast(lo)     => new J.AtLeast(lo.toLong)
+    }
+  }
+
+  private def treeHead(h: xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead): xyz.kd5ujc.dilf4s.error.JlvmError.TreeHead =
+    h match {
+      case xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.Head    => xyz.kd5ujc.dilf4s.error.JlvmError.TreeHead.HEAD
+      case xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.OldHead => xyz.kd5ujc.dilf4s.error.JlvmError.TreeHead.OLD_HEAD
+      case xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.NewHead => xyz.kd5ujc.dilf4s.error.JlvmError.TreeHead.NEW_HEAD
+    }
+
+  private def jlvmRole(r: xyz.kd5ujc.jlvm.JlvmError.Role): xyz.kd5ujc.dilf4s.error.JlvmError.Role = {
+    import xyz.kd5ujc.jlvm.{JlvmError => S}
+    import xyz.kd5ujc.dilf4s.error.{JlvmError => J}
+    r match {
+      case S.Role.Argument     => new J.Role.Argument()
+      case S.Role.Key          => new J.Role.Key()
+      case S.Role.Keys         => new J.Role.Keys()
+      case S.Role.Mode         => new J.Role.Mode()
+      case S.Role.Entries      => new J.Role.Entries()
+      case S.Role.Prefix       => new J.Role.Prefix()
+      case S.Role.From         => new J.Role.From()
+      case S.Role.Until        => new J.Role.Until()
+      case S.Role.Root         => new J.Role.Root()
+      case S.Role.Leaf         => new J.Role.Leaf()
+      case S.Role.Rfc6962Leaf  => new J.Role.Rfc6962Leaf()
+      case S.Role.HeadRoot(h)  => new J.Role.HeadRoot(treeHead(h))
+      case S.Role.Index        => new J.Role.Index()
+      case S.Role.Siblings     => new J.Role.Siblings()
+      case S.Role.Depth        => new J.Role.Depth()
+      case S.Role.Vkey         => new J.Role.Vkey()
+      case S.Role.PublicValues => new J.Role.PublicValues()
+      case S.Role.Proof        => new J.Role.Proof()
+      case S.Role.PublicKey    => new J.Role.PublicKey()
+      case S.Role.Alpha        => new J.Role.Alpha()
+      case S.Role.A            => new J.Role.A()
+      case S.Role.B            => new J.Role.B()
+      case S.Role.Point        => new J.Role.Point()
+      case S.Role.Scalar       => new J.Role.Scalar()
+      case S.Role.Sum          => new J.Role.Sum()
+      case S.Role.Pairing      => new J.Role.Pairing()
+      case S.Role.Input(i)     => new J.Role.Input(i.toLong)
+      case S.Role.Sibling(i)   => new J.Role.Sibling(i.toLong)
+      case S.Role.Pair(i)      => new J.Role.Pair(i.toLong)
+      case S.Role.PairG1(i)    => new J.Role.PairG1(i.toLong)
+      case S.Role.PairG2(i)    => new J.Role.PairG2(i.toLong)
+      case S.Role.Path         => new J.Role.Path()
+      case S.Role.Segment      => new J.Role.Segment()
+      case S.Role.Spread       => new J.Role.Spread()
+    }
+  }
+
+  private def removedOp(op: xyz.kd5ujc.jlvm.JlvmError.RemovedOp): xyz.kd5ujc.dilf4s.error.JlvmError.RemovedOp = {
+    import xyz.kd5ujc.jlvm.JlvmError.{RemovedOp => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{RemovedOp => J}
+    op match {
+      case S.ProveDlog    => J.PROVE_DLOG_VERIFY
+      case S.ProveDhTuple => J.PROVE_DHTUPLE_VERIFY
+      case S.Mpt          => J.MPT_VERIFY
+      case S.MptPrefix    => J.MPT_PREFIX_VERIFY
+      case S.Smt          => J.SMT_VERIFY
+      case S.Noop         => J.NOOP
+    }
+  }
+
+  private def pathRefusal(r: xyz.kd5ujc.jlvm.JlvmError.PathRefusal): xyz.kd5ujc.dilf4s.error.JlvmError.PathRefusal = {
+    import xyz.kd5ujc.jlvm.JlvmError.{PathRefusal => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{PathRefusal => J}
+    r match {
+      case S.EmptyPathSegment(p) => new J.EmptyPathSegment(preview(p))
+      case S.EmptyBindingName(p) => new J.EmptyBindingName(preview(p))
+    }
+  }
+
+  private def operationForm(f: xyz.kd5ujc.models.jlvm_errors.JlvmOperationForm): xyz.kd5ujc.dilf4s.error.JlvmError.OperationForm =
+    f match {
+      case xyz.kd5ujc.models.jlvm_errors.JlvmOperationForm.Strict => xyz.kd5ujc.dilf4s.error.JlvmError.OperationForm.STRICT
+      case xyz.kd5ujc.models.jlvm_errors.JlvmOperationForm.Lookup => xyz.kd5ujc.dilf4s.error.JlvmError.OperationForm.LOOKUP
+    }
+
+  private def callName(c: xyz.kd5ujc.jlvm.JlvmError.CallName): xyz.kd5ujc.dilf4s.error.JlvmError.CallName = {
+    import xyz.kd5ujc.jlvm.JlvmError.{CallName => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{CallName => J}
+    c match {
+      case S.Operation(op, name) => new J.Operation(jlvmOp(op), preview(name))
+      case S.Variable            => new J.Variable()
+      case S.Removed(op)         => new J.Removed(removedOp(op))
+    }
+  }
+
+  /** A canonical JSON renderer's refusal. */
+  def renderError(e: xyz.kd5ujc.core.canonical.CanonicalJson.RenderError): xyz.kd5ujc.dilf4s.error.RenderError =
+    e match {
+      case xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.Canonical(c) =>
+        new xyz.kd5ujc.dilf4s.error.RenderError.Canonical(canonicalError(c))
+      case xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.TooLarge(l) => new xyz.kd5ujc.dilf4s.error.RenderError.TooLarge(l)
+    }
+
+  private def jlvmMalformed(r: xyz.kd5ujc.jlvm.JlvmError.MalformedReason): xyz.kd5ujc.dilf4s.error.JlvmError.MalformedReason = {
+    import xyz.kd5ujc.jlvm.JlvmError.{MalformedReason => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{MalformedReason => J}
+    r match {
+      case S.Canonical(cause)                    => new J.Canonical(canonicalError(cause))
+      case S.Render(cause)                       => new J.Render(renderError(cause))
+      case S.Decode(failure)                     => new J.Decode(canonicalDecodeFailure(failure))
+      case S.NotJson                             => new J.NotJson()
+      case S.HexTextSurface                      => new J.HexTextSurface()
+      case S.MissingSubexpression                => new J.MissingSubexpression()
+      case S.ObjectShape                         => new J.ObjectShape()
+      case S.VarPathShape                        => new J.VarPathShape()
+      case S.VarArguments                        => new J.VarArguments()
+      case S.UnquotedDefault                     => new J.UnquotedDefault()
+      case S.VarPath(refusal)                    => new J.VarPath(pathRefusal(refusal))
+      case S.UnspellablePath(path)               => new J.UnspellablePath(preview(path))
+      case S.NullDefault                         => new J.NullDefault()
+      case S.SpreadUnsupported(op)               => new J.SpreadUnsupported(jlvmOp(op))
+      case S.SpreadArgumentList(op)              => new J.SpreadArgumentList(jlvmOp(op))
+      case S.SpreadKind(op, actual)              => new J.SpreadKind(jlvmOp(op), valueKind(actual))
+      case S.BindingShadow(path, name)           => new J.BindingShadow(preview(path), preview(name))
+      case S.ObjectKey(cause)                    => new J.ObjectKey(canonicalError(cause))
+      case S.FormArguments(op, expected, actual) => new J.FormArguments(jlvmOp(op), argumentCount(expected), actual.toLong)
+      case S.BindingName(name)                   => new J.BindingName(preview(name))
+      case S.BindingShape                        => new J.BindingShape()
+      case S.BindingsShape                       => new J.BindingsShape()
+      case S.DuplicateBinding                    => new J.DuplicateBinding()
+      case S.UnboundBinding(name)                => new J.UnboundBinding(preview(name))
+      case S.UnsupportedOperation(op, form)      => new J.UnsupportedOperation(jlvmOp(op), operationForm(form))
+      case S.ArrayCall(call)                     => new J.ArrayCall(callName(call))
+      case S.RemovedOperation(op)                => new J.RemovedOperation(removedOp(op))
+      case S.UnknownOperation(name)              => new J.UnknownOperation(preview(name))
+    }
+  }
+
+  private def jlvmType(r: xyz.kd5ujc.jlvm.JlvmError.TypeReason): xyz.kd5ujc.dilf4s.error.JlvmError.TypeReason = {
+    import xyz.kd5ujc.jlvm.JlvmError.{TypeReason => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{TypeReason => J}
+    r match {
+      case S.Expected(expected, actual, role) =>
+        new J.Expected(java.util.List.of(expected.map(valueKind)*), valueKind(actual), jlvmRole(role))
+      case S.Ordering(left, right)        => new J.Ordering(valueKind(left), valueKind(right))
+      case S.Length(actual)               => new J.Length(valueKind(actual))
+      case S.TextRendering(actual)        => new J.TextRendering(valueKind(actual))
+      case S.Membership(needle, haystack) => new J.Membership(valueKind(needle), valueKind(haystack))
+      case S.ResultText(cause)            => new J.ResultText(canonicalError(cause))
+      case S.Entry                        => new J.Entry()
+    }
+  }
+
+  private def jlvmArithmetic(r: xyz.kd5ujc.jlvm.JlvmError.ArithmeticReason): xyz.kd5ujc.dilf4s.error.JlvmError.ArithmeticReason = {
+    import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{ArithmeticReason => J}
+    r match {
+      case S.DivisionByZero              => new J.DivisionByZero()
+      case S.ExponentRange(limit)        => new J.ExponentRange(limit.toLong)
+      case S.NonTerminatingDecimal(n, d) => new J.NonTerminatingDecimal(n.toLong, d.toLong)
+    }
+  }
+
+  private def jlvmDomain(r: xyz.kd5ujc.jlvm.JlvmError.DomainReason): xyz.kd5ujc.dilf4s.error.JlvmError.DomainReason = {
+    import xyz.kd5ujc.jlvm.JlvmError.{DomainReason => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{DomainReason => J}
+    r match {
+      case S.EmptySeparator           => new J.EmptySeparator()
+      case S.InvalidHex               => new J.InvalidHex()
+      case S.NegativeInteger          => new J.NegativeInteger()
+      case S.PathSegmentWidth         => new J.PathSegmentWidth()
+      case S.MerkleProfile            => new J.MerkleProfile()
+      case S.TrieModeShape            => new J.TrieModeShape()
+      case S.TrieMode(reason)         => new J.TrieMode(trieKeyReason(reason))
+      case S.IntegerWidth(max)        => new J.IntegerWidth(max)
+      case S.IntegerDoesNotFit(width) => new J.IntegerDoesNotFit(width)
+      case S.ComputedPath(refusal)    => new J.ComputedPath(pathRefusal(refusal))
+    }
+  }
+
+  private def jlvmCrypto(r: xyz.kd5ujc.jlvm.JlvmError.CryptoReason): xyz.kd5ujc.dilf4s.error.JlvmError.CryptoReason = {
+    import xyz.kd5ujc.jlvm.JlvmError.{CryptoReason => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{CryptoReason => J}
+    r match {
+      case S.Refused(cause, role)              => new J.Refused(jlvmRole(role), cryptoCause(cause))
+      case S.Unavailable                       => new J.Unavailable()
+      case S.NoRecoveredKey                    => new J.NoRecoveredKey()
+      case S.ByteWidth(role, expected, actual) => new J.ByteWidth(jlvmRole(role), expected, actual)
+      case S.PairCount(max, actual)            => new J.PairCount(max.toLong, actual.toLong)
+      case S.PairWidth(index, actual)          => new J.PairWidth(index.toLong, actual.toLong)
+      case S.TreeSize(head)                    => new J.TreeSize(treeHead(head))
+      case S.TreeHead(head)                    => new J.TreeHead(treeHead(head))
+    }
+  }
+
+  private def construct(c: xyz.kd5ujc.jlvm.JlvmError.Construct): xyz.kd5ujc.dilf4s.error.JlvmError.Construct = {
+    import xyz.kd5ujc.jlvm.JlvmError.{Construct => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{Construct => J}
+    c match {
+      case S.Operation(op) => new J.Operation(jlvmOp(op))
+      case S.ArrayLiteral  => new J.ArrayLiteral()
+      case S.ObjectLiteral => new J.ObjectLiteral()
+    }
+  }
+
+  private def jlvmLimit(r: xyz.kd5ujc.jlvm.JlvmError.LimitReason): xyz.kd5ujc.dilf4s.error.JlvmError.LimitReason = {
+    import xyz.kd5ujc.jlvm.JlvmError.{LimitReason => S}
+    import xyz.kd5ujc.dilf4s.error.JlvmError.{LimitReason => J}
+    r match {
+      case S.NumberBits(op, max)       => new J.NumberBits(jlvmOp(op), max.toLong)
+      case S.ValueWeight(at, max)      => new J.ValueWeight(construct(at), max)
+      case S.Canonical(at, cause)      => new J.Canonical(construct(at), canonicalError(cause))
+      case S.ValueEncoding(op, e)      => new J.ValueEncoding(jlvmOp(op), e.limit)
+      case S.DedupElements(op, max)    => new J.DedupElements(jlvmOp(op), max.toLong)
+      case S.NegativeGas(_)            => new J.NegativeGas()
+      case S.GasRange(requested, max)  => new J.GasRange(xyz.kd5ujc.jlvm.JlvmError.bitLength(requested), max)
+      case S.SurfaceDepth(actual, max) => new J.SurfaceDepth(actual.toLong, max.toLong)
+      case S.ProgramSize(max)          => new J.ProgramSize(max)
+      case S.ProgramDepth(max)         => new J.ProgramDepth(max.toLong)
+      case S.CanonicalDepth(max)       => new J.CanonicalDepth(max)
+      case S.CanonicalWeight(max)      => new J.CanonicalWeight(max)
+      case S.ProgramEncoding(e)        => new J.ProgramEncoding(e.limit)
+    }
+  }
 }

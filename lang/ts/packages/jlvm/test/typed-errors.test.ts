@@ -1,16 +1,17 @@
 // A guard on the package's sources, read as TypeScript syntax trees: a failure is built only from a typed reason
 // (error.ts), its message is that reason's presentation, rendered in error.ts and read nowhere else, and no reason
-// carries free text. A new string-built error fails here.
+// carries free text. A new string-built error fails here. Then each failure's native reason, what it keeps beside it,
+// and its wire form (jlvm-errors.cddl), exactly.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { cbor, json, models, Preview, RationalValue, type Value } from "@kd5ujc/dilf4s-core";
+import { cbor, DomainTag, json, models, Preview, RationalValue, taggedHash, type Value } from "@kd5ujc/dilf4s-core";
 import { MAX_PROOF_WEIGHT } from "@kd5ujc/dilf4s-proofs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, MAX_RESULT_WEIGHT, messageOf, parse, parseValue, toWire, type JlvmError } from "../src/index.js";
-import { built, expectErr, expectOk, loadVectors } from "./vectors.js";
+import { Bindings, evaluate, MAX_GAS_LIMIT, MAX_RESULT_WEIGHT, messageOf, parse, parseValue, PROGRAM_TAG, toWire, type JlvmError, type JlvmWireError } from "../src/index.js";
+import { built, expectErr, expectOk, hex, loadVectors } from "./vectors.js";
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 const FILES = readdirSync(SRC)
@@ -45,7 +46,7 @@ const readsMessage = (n: ts.Node): boolean =>
   (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && ((n.propertyName !== undefined && nameOf(n.propertyName) === "message") || (n.propertyName === undefined && ts.isIdentifier(n.name) && n.name.text === "message")));
 
 /** The reason types error.ts declares: none may hold a `string` field. */
-const REASON_TYPES = ["ArgumentCount", "ArithmeticReason", "CallName", "CryptoReason", "DomainReason", "LimitReason", "MalformedReason", "Role", "TypeReason"];
+const REASON_TYPES = ["ArgumentCount", "ArithmeticReason", "CallName", "Construct", "CryptoFault", "CryptoReason", "DomainReason", "LimitReason", "MalformedReason", "PathRefusal", "Role", "TypeReason"];
 
 describe("the JLVM's errors are typed", () => {
   it("reads exactly the package's source files", () => {
@@ -71,6 +72,11 @@ describe("the JLVM's errors are typed", () => {
       ["domain", 1],
       ["cryptoError", 1],
       ["crypto", 1],
+      ["fault", 1],
+      ["refusedError", 1],
+      ["refusal", 1],
+      ["canonicalLimit", 1],
+      ["expectedKind", 1],
       ["arity", 1],
     ]);
     const bare = (e: ts.Expression): ts.Expression => (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) ? bare(e.expression) : e);
@@ -130,95 +136,127 @@ function vector(name: string): JlvmError {
   const env: [string, Value][] = [...(c.built ?? new Map<string, models.jlvmVectors.BuiltValue>())].map(([k, b]) => [k, built(b)]);
   const bindings = expectOk(Bindings.of(env), "the host bindings");
   const p = expectOk(parse(c.program), name);
-  const o = expectOk(evaluate(p, expectOk(parseValue(c.data), "data"), { env: bindings, gasLimit: Number(c.gasLimit ?? VECTORS.gasLimit) }), "evaluates");
+  const o = expectOk(evaluate(p, expectOk(parseValue(c.data), "data"), { env: bindings, gasLimit: c.gasLimit ?? VECTORS.gasLimit }), "evaluates");
   return expectErr(o.result, name);
 }
 
 /** The error evaluating `text` fails with, at the default gas limit. */
-function failure(text: string, gasLimit?: number): JlvmError {
+function failure(text: string, gasLimit?: number | bigint): JlvmError {
   const p = expectOk(parse(text), text);
   const o = expectOk(evaluate(p, NO_DATA, gasLimit === undefined ? {} : { gasLimit }), "evaluates");
   return expectErr(o.result, text);
 }
 
-describe("each failure carries its typed reason and retained cause", () => {
-  it("a parse failure: the path, previewed, in its reason", () => {
-    const e = expectErr(parse('{"var": "a..b"}'), "an empty segment");
-    expect(e).toStrictEqual({ kind: "Malformed", reason: { kind: "EmptyPathSegment", path: Preview.of("a..b") }, message: 'empty segment in var path "a..b" (UTF-8 length 4)' });
+describe("each failure carries its typed reason and retained cause, and its wire form is the schema's", () => {
+  /** `e`'s wire form, which the generated codec encodes: the schema's type, nothing TypeScript keeps beside it. */
+  function wire(e: JlvmError): JlvmWireError {
+    const w = toWire(e);
+    expectOk(models.jlvmErrors.JlvmError.encode(w), "the wire form encodes");
+    return w;
+  }
+
+  /** The JLVM error parsing `text` fails with: never a `TypeMismatch`, as the text is a string. */
+  function refusal(text: string): JlvmError {
+    const e = expectErr(parse(text), text);
+    return e.kind === "TypeMismatch" ? expect.unreachable(`${text} is a string`) : e;
+  }
+
+  it("a parse failure: the path's refusal, previewed", () => {
+    const e = refusal('{"var": "a..b"}');
+    const reason = { kind: "VarPath", refusal: { kind: "EmptyPathSegment", path: Preview.of("a..b") } } as const;
+    expect(e).toStrictEqual({ kind: "Malformed", reason });
+    expect(wire(e)).toStrictEqual({ kind: "Malformed", reason });
+    expect(messageOf(e)).toBe('empty segment in var path "a..b" (UTF-8 length 4)');
+    expect(expectErr(parse('{"var": "$.a"}'), "an empty name")).toStrictEqual({ kind: "Malformed", reason: { kind: "VarPath", refusal: { kind: "EmptyBindingName", path: Preview.of("$.a") } } });
   });
 
   it("an unknown operation, and a removed one, by name", () => {
-    expect(expectErr(parse('{"nope": 1}'), "unknown")).toMatchObject({ kind: "Malformed", reason: { kind: "UnknownOperation", name: Preview.of("nope") } });
-    expect(expectErr(parse('{"noop": 1}'), "removed")).toMatchObject({ kind: "Malformed", reason: { kind: "RemovedOperation", op: "noop" } });
-    expect(expectErr(parse('["noop", 1]'), "an array call")).toMatchObject({ kind: "Malformed", reason: { kind: "ArrayCall", call: { kind: "Removed", op: "noop" } } });
-    expect(expectErr(parse('["+", 1, 2]'), "an operation's call")).toStrictEqual({
-      kind: "Malformed",
-      reason: { kind: "ArrayCall", call: { kind: "Operation", op: "+", name: Preview.of("+") } },
-      message: 'an array may not start with "+", which reads as a call: write the call as {"+": [...]}; quote data as {"literal": [...]}, or start it with {"literal": "+"}',
-    });
+    expect(expectErr(parse('{"nope": 1}'), "unknown")).toStrictEqual({ kind: "Malformed", reason: { kind: "UnknownOperation", name: Preview.of("nope") } });
+    expect(expectErr(parse('{"noop": 1}'), "removed")).toStrictEqual({ kind: "Malformed", reason: { kind: "RemovedOperation", op: "noop" } });
+    expect(expectErr(parse('["noop", 1]'), "an array call")).toStrictEqual({ kind: "Malformed", reason: { kind: "ArrayCall", call: { kind: "Removed", op: "noop" } } });
+    const call = refusal('["+", 1, 2]');
+    expect(call).toStrictEqual({ kind: "Malformed", reason: { kind: "ArrayCall", call: { kind: "Operation", op: "+", name: Preview.of("+") } } });
+    expect(messageOf(call)).toBe('an array may not start with "+", which reads as a call: write the call as {"+": [...]}; quote data as {"literal": [...]}, or start it with {"literal": "+"}');
+  });
+
+  it("text that is not canonical JSON is core's refusal; one nested too deep is Limit, by the bound", () => {
+    const duplicate = expectErr(parse('{"a": 1, "a": 2}'), "a repeated key");
+    expect(duplicate).toStrictEqual({ kind: "Malformed", reason: { kind: "Canonical", cause: expectErr(json.parse('{"a": 1, "a": 2}'), "core's refusal") } });
+    const deep = "[".repeat(257) + "]".repeat(257);
+    expect(expectErr(parse(deep), "too deep")).toStrictEqual({ kind: "Limit", reason: { kind: "CanonicalDepth", max: 256 } });
+    expect(expectErr(parseValue(deep), "data too deep")).toStrictEqual({ kind: "Malformed", reason: { kind: "Canonical", cause: expectErr(json.parse(deep), "core's refusal") } });
   });
 
   it("a form's argument count", () => {
-    expect(failure('{"reduce": [[1]]}')).toMatchObject({ kind: "Malformed", reason: { kind: "FormArguments", op: "reduce", expected: { kind: "Between", min: 2, max: 3 }, actual: 1 } });
+    expect(failure('{"reduce": [[1]]}')).toStrictEqual({ kind: "Malformed", reason: { kind: "FormArguments", op: "reduce", expected: { kind: "Between", min: 2, max: 3 }, actual: 1 } });
   });
 
-  it("an operand's kind: what was expected and what was given", () => {
-    expect(failure('{"+": [1, "a"]}')).toMatchObject({ kind: "Type", op: "+", reason: { kind: "Expected", expected: "number", actual: "text", role: "argument" } });
-    expect(failure('{"<": [1, "a"]}')).toMatchObject({ kind: "Type", op: "<", reason: { kind: "Ordering", left: "int", right: "text" } });
+  it("an operand's kind: the kinds expected, in the reference's order, what was given, and which argument", () => {
+    const number = failure('{"+": [1, "a"]}');
+    expect(number).toStrictEqual({ kind: "Type", op: "+", reason: { kind: "Expected", expected: ["int", "rational"], actual: "text", role: { kind: "Argument" } } });
+    expect(messageOf(number)).toBe("expected an integer or a rational, got a string");
+    expect(failure('{"sha256": [1]}')).toStrictEqual({ kind: "Type", op: "sha256", reason: { kind: "Expected", expected: ["bytes", "text"], actual: "int", role: { kind: "Argument" } } });
+    expect(failure('{"<": [1, "a"]}')).toStrictEqual({ kind: "Type", op: "<", reason: { kind: "Ordering", left: "int", right: "text" } });
+  });
+
+  it("a computed path: its kind (Path), a segment's (Segment), and a spread's argument (Spread)", () => {
+    expect(failure('{"var": {"literal": true}}')).toStrictEqual({ kind: "Type", op: "var", reason: { kind: "Expected", expected: ["text", "array"], actual: "bool", role: { kind: "Path" } } });
+    expect(failure('{"var": [[true]]}')).toStrictEqual({ kind: "Type", op: "var", reason: { kind: "Expected", expected: ["text", "int"], actual: "bool", role: { kind: "Segment" } } });
+    expect(failure('{"var": [[18446744073709551616]]}')).toStrictEqual({ kind: "Domain", op: "var", reason: { kind: "PathSegmentWidth" } });
+    expect(failure('{"+": {"literal": {"a": 1}}}')).toStrictEqual({ kind: "Malformed", reason: { kind: "SpreadKind", op: "+", actual: "map" } });
+    expect(failure('{"+": {"var": "x"}}')).toStrictEqual({ kind: "Type", op: "+", reason: { kind: "Expected", expected: ["array"], actual: "null", role: { kind: "Spread" } } });
   });
 
   it("an operation's argument count", () => {
-    expect(failure('{"substr": ["a"]}')).toStrictEqual({ kind: "Arity", op: "substr", expected: { kind: "Between", min: 2, max: 3 }, actual: 1, message: "takes 2 to 3 arguments, got 1" });
+    const e = failure('{"substr": ["a"]}');
+    expect(e).toStrictEqual({ kind: "Arity", op: "substr", expected: { kind: "Between", min: 2, max: 3 }, actual: 1 });
+    expect(wire(e)).toStrictEqual(e);
+    expect(messageOf(e)).toBe("takes 2 to 3 arguments, got 1");
   });
 
   it("arithmetic and domain refusals", () => {
-    expect(failure('{"/": [1, 0]}')).toStrictEqual({ kind: "Arithmetic", op: "/", reason: { kind: "DivisionByZero" }, message: "division by zero" });
-    expect(failure('{"int_to_bytes": [256, 1]}')).toMatchObject({ kind: "Domain", op: "int_to_bytes", reason: { kind: "IntegerDoesNotFit", width: 1 } });
+    expect(failure('{"/": [1, 0]}')).toStrictEqual({ kind: "Arithmetic", op: "/", reason: { kind: "DivisionByZero" } });
+    expect(failure('{"int_to_bytes": [256, 1]}')).toStrictEqual({ kind: "Domain", op: "int_to_bytes", reason: { kind: "IntegerDoesNotFit", width: 1 } });
   });
 
-  it("a computed path that does not parse keeps the parse failure as its cause", () => {
-    expect(failure('{"var": {"cat": ["a.", ".b"]}}')).toStrictEqual({
-      kind: "Domain",
-      op: "var",
-      reason: { kind: "ComputedPath", cause: { kind: "Malformed", reason: { kind: "EmptyPathSegment", path: Preview.of("a..b") }, message: 'empty segment in var path "a..b" (UTF-8 length 4)' } },
-      message: 'empty segment in var path "a..b" (UTF-8 length 4)',
-    });
+  it("a computed path that does not parse is Domain, with the path's refusal", () => {
+    const e = failure('{"var": {"cat": ["a.", ".b"]}}');
+    const reason = { kind: "ComputedPath", refusal: { kind: "EmptyPathSegment", path: Preview.of("a..b") } } as const;
+    expect(e).toStrictEqual({ kind: "Domain", op: "var", reason });
+    expect(wire(e)).toStrictEqual({ kind: "Domain", op: "var", reason });
+    expect(messageOf(e)).toBe('empty segment in var path "a..b" (UTF-8 length 4)');
   });
 
-  it("a refusal keeps core's own: a decimal that does not terminate, a negative magnitude", () => {
+  it("a refusal keeps core's own, which the wire form never carries: a decimal that does not terminate, a negative magnitude", () => {
     // each expected cause is core's refusal of the same value, so the whole payload is compared, not only its tag
     const third = RationalValue.of(1n, 3n) ?? expect.unreachable("1/3 is a rational");
     const nonTerminating = expectErr(json.decimal(third), "1/3 has no decimal");
     const decimal = failure('{"cat": [{"/": [1, 3]}]}');
-    expect(decimal).toStrictEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2, cause: nonTerminating }, message: messageOf(decimal) });
+    expect(decimal).toStrictEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2, cause: nonTerminating } });
+    expect(wire(decimal)).toStrictEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2 } });
     const negative = expectErr(cbor.magnitudeBytes(-1n), "-1 has no magnitude");
     const magnitude = failure('{"int_to_bytes": [-1]}');
-    expect(magnitude).toStrictEqual({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger", cause: negative }, message: messageOf(magnitude) });
+    expect(magnitude).toStrictEqual({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger", cause: negative } });
+    expect(wire(magnitude)).toStrictEqual({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger" } });
   });
 
   it("claims over the proof weight are the structure's TooLarge, about the argument", () => {
     const limit = Number(MAX_PROOF_WEIGHT);
-    expect(vector("dilf4s proof weight: merkle_verify, a leaf one over the cap: Crypto")).toMatchObject({
-      kind: "Crypto",
-      op: "merkle_verify",
-      reason: { kind: "Refused", role: "argument", cause: { kind: "Merkle", error: { kind: "TooLarge", limit } } },
-      cause: { kind: "Merkle", error: { kind: "TooLarge", limit } },
-    });
-    expect(vector("dilf4s proof weight: trie_verify, a claimed value one over the cap: Crypto")).toMatchObject({
-      kind: "Crypto",
-      op: "trie_verify",
-      reason: { kind: "Refused", role: "argument", cause: { kind: "Trie", error: { kind: "TooLarge", limit } } },
-      cause: { kind: "Trie", error: { kind: "TooLarge", limit } },
-    });
+    const merkle = vector("dilf4s proof weight: merkle_verify, a leaf one over the cap: Crypto");
+    const merkleCause = { kind: "Merkle", error: { kind: "TooLarge", limit } } as const;
+    expect(merkle).toStrictEqual({ kind: "Crypto", op: "merkle_verify", reason: { kind: "Refused", role: { kind: "Argument" } }, cause: merkleCause });
+    expect(wire(merkle)).toStrictEqual(merkle);
+    const trie = vector("dilf4s proof weight: trie_verify, a claimed value one over the cap: Crypto");
+    expect(trie).toStrictEqual({ kind: "Crypto", op: "trie_verify", reason: { kind: "Refused", role: { kind: "Argument" } }, cause: { kind: "Trie", error: { kind: "TooLarge", limit } } });
   });
 
   it("pmt_verify's depth refusals are PoseidonMerkle's, about the depth, then about the siblings", () => {
     const depth = vector("dilf4s pmt_verify: depth binding: a 2^100 depth");
     const outside = { kind: "PoseidonMerkle", error: { kind: "Depth", negative: false, depthBits: 101 } } as const;
-    expect(depth).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "depth", cause: outside }, message: messageOf(depth), cause: outside });
+    expect(depth).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Depth" } }, cause: outside });
     const longer = vector("dilf4s pmt_verify: depth binding: a path longer than the depth");
     const mismatch = { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: 1, actual: 2 } } as const;
-    expect(longer).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "siblings", cause: mismatch }, message: messageOf(longer), cause: mismatch });
+    expect(longer).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Siblings" } }, cause: mismatch });
   });
 
   it("pmt_verify refuses the index against the depth (Position, about the index) before any sibling is read", () => {
@@ -228,33 +266,79 @@ describe("each failure carries its typed reason and retained cause", () => {
     ] as const) {
       const e = vector(`dilf4s pmt_verify: depth binding: ${name}`);
       const cause = { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth: 2 } } as const;
-      expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "index", cause }, message: messageOf(e), cause });
+      expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Index" } }, cause });
     }
     // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
     const sibling = vector("dilf4s pmt_verify: depth binding: a sibling not below r");
     const nonCanonical = { kind: "Poseidon", error: { kind: "NonCanonical", bits: 254 } } as const;
-    expect(sibling).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Sibling", index: 0 }, cause: nonCanonical }, message: messageOf(sibling), cause: nonCanonical });
+    expect(sibling).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Sibling", index: 0 } }, cause: nonCanonical });
   });
 
   it("map's running result bound is the result's ValueWeight, at map", () => {
     const e = vector("dilf4s map: the body past the result bound is Limit, and no later body runs");
-    expect(e).toStrictEqual({ kind: "Limit", reason: { kind: "ValueWeight", where: "map", max: MAX_RESULT_WEIGHT }, message: messageOf(e) });
+    expect(e).toStrictEqual({ kind: "Limit", reason: { kind: "ValueWeight", construct: { kind: "Operation", op: "map" }, max: Number(MAX_RESULT_WEIGHT) } });
   });
 
-  it("a gas limit out of range", () => {
-    expect(failure("1", -1)).toMatchObject({ kind: "Limit", reason: { kind: "NegativeGas", requested: -1 } });
+  it("a gas limit out of range: the exact limit given natively, by its exact bit length on the wire", () => {
+    const negative = failure("1", -1);
+    expect(negative).toStrictEqual({ kind: "Limit", reason: { kind: "NegativeGas", requested: -1n } });
+    expect(wire(negative)).toStrictEqual({ kind: "Limit", reason: { kind: "NegativeGas" } });
+    expect(failure("1", -(2n ** 70n))).toStrictEqual({ kind: "Limit", reason: { kind: "NegativeGas", requested: -(2n ** 70n) } });
+    const over = failure("1", 2 ** 60);
+    expect(over).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", requested: 2n ** 60n, max: MAX_GAS_LIMIT } });
+    expect(wire(over)).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", bits: 61, max: MAX_GAS_LIMIT } });
+    // a bigint is never rounded: one below a power of two keeps that power's bits, where its nearest number has one more
+    for (const [given, bits] of [[2n ** 53n, 54], [2n ** 54n - 1n, 54], [2n ** 63n - 1n, 63], [2n ** 64n, 65], [2n ** 200n - 1n, 200]] as const) {
+      const e = failure("1", given);
+      expect(e, `${given.toString()}: natively`).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", requested: given, max: MAX_GAS_LIMIT } });
+      expect(wire(e), `${given.toString()}: on the wire`).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", bits, max: MAX_GAS_LIMIT } });
+    }
+    // a number is the integer it holds: 2^54 - 1 is no number, and the nearest, 2^54, has 55 bits
+    expect(wire(failure("1", Number(2n ** 54n - 1n)))).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", bits: 55, max: MAX_GAS_LIMIT } });
+  });
+
+  it("running out of gas: the gas needed natively, only the limit on the wire", () => {
+    const e = failure('{"+": [1, 2]}', 1);
+    expect(e.kind === "OutOfGas" ? e.available : undefined).toBe(1);
+    expect(e.kind === "OutOfGas" && e.required > 1).toBe(true);
+    expect(wire(e)).toStrictEqual({ kind: "OutOfGas", available: 1 });
   });
 
   it("a Crypto check of the operation's own has no normative cause", () => {
     const e = failure('{"bn254_pairing": [[["0x00"]]]}');
-    expect(e).toStrictEqual({ kind: "Crypto", op: "bn254_pairing", reason: { kind: "PairWidth", index: 0, actual: 1 }, message: "pair[0]: expected [g1, g2], got 1 elements" });
+    expect(e).toStrictEqual({ kind: "Crypto", op: "bn254_pairing", reason: { kind: "PairWidth", index: 0, actual: 1 } });
     expect("cause" in e).toBe(false);
+    expect(wire(e)).toStrictEqual(e);
+    expect(messageOf(e)).toBe("pair[0]: expected [g1, g2], got 1 elements");
   });
 
   it("a family's refusal is the normative cause, and the reason says which argument it was about", () => {
     const e = failure('{"merkle_verify": [{"object": {"root": "0x00", "size": 1}}, 1, "0x"]}');
-    expect(e).toMatchObject({ kind: "Crypto", op: "merkle_verify", reason: { kind: "Refused", role: { kind: "HeadRoot", head: "head" }, cause: { kind: "Hash", error: { kind: "InvalidLength" } } } });
-    expect(toWire(e)).toStrictEqual({ kind: "Crypto", op: "merkle_verify", message: messageOf(e), cause: e.kind === "Crypto" ? e.cause : undefined });
-    expect(e.kind === "Crypto" ? e.cause : undefined).toBe(e.kind === "Crypto" && e.reason.kind === "Refused" ? e.reason.cause : "not a refusal");
+    const cause = { kind: "Hash", error: { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: 1 } } as const;
+    expect(e).toStrictEqual({ kind: "Crypto", op: "merkle_verify", reason: { kind: "Refused", role: { kind: "HeadRoot", head: "head" } }, cause });
+    expect(wire(e)).toStrictEqual(e);
+  });
+
+  it("a tree head's shape and size are Crypto with no cause, naming the head", () => {
+    expect(failure('{"merkle_verify": [1, 1, "0x"]}')).toStrictEqual({ kind: "Crypto", op: "merkle_verify", reason: { kind: "TreeHead", head: "head" } });
+    const root = "0x" + "00".repeat(32);
+    expect(failure(`{"merkle_verify": [{"object": {"root": "${root}", "size": -1}}, 1, "0x"]}`)).toStrictEqual({ kind: "Crypto", op: "merkle_verify", reason: { kind: "TreeSize", head: "head" } });
+  });
+
+  it("a trie key mode the trie refuses is Domain, with the trie's own reason", () => {
+    const root = "0x" + "00".repeat(32);
+    const fixed = failure(`{"trie_verify": [{"object": {"fixed": 0}}, "${root}", "0x00", 1, []]}`);
+    expect(fixed).toStrictEqual({ kind: "Domain", op: "trie_verify", reason: { kind: "TrieMode", reason: { kind: "FixedWidth", maximum: 1024 } } });
+    const variable = failure(`{"trie_verify": [{"object": {"variable": 65536}}, "${root}", "0x00", 1, []]}`);
+    expect(variable).toStrictEqual({ kind: "Domain", op: "trie_verify", reason: { kind: "TrieMode", reason: { kind: "VariableWidth", maximum: 65535 } } });
+    expect(failure(`{"trie_verify": [{"object": {"fixed": 1, "variable": 1}}, "${root}", "0x00", 1, []]}`)).toStrictEqual({ kind: "Domain", op: "trie_verify", reason: { kind: "TrieModeShape" } });
+    expect(failure(`{"trie_verify": [1, "${root}", "0x00", 1, []]}`)).toStrictEqual({ kind: "Type", op: "trie_verify", reason: { kind: "Expected", expected: ["map"], actual: "int", role: { kind: "Mode" } } });
+  });
+
+  it("a program's identity needs no fallible tag: the tag is a domain tag, and the identity its tagged hash", () => {
+    const tag = expectOk(DomainTag.of(PROGRAM_TAG), "the program tag is a domain tag");
+    const p = expectOk(parse('{"+": [1, 2]}'), "a program");
+    expect(hex(expectOk(p.id(), "an identity"))).toBe(hex(expectOk(taggedHash("SHA-256", tag, expectOk(p.encode(), "encodes")), "the tagged hash")));
+    expect(hex(expectOk(p.id("SHA3-256"), "an identity"))).toBe(hex(expectOk(taggedHash("SHA3-256", tag, expectOk(p.encode(), "encodes")), "the tagged hash")));
   });
 });

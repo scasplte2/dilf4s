@@ -400,6 +400,52 @@ describe("bytes are read by their internal length; another realm's and shared by
   });
 });
 
+describe("a scheme's encodings are frozen, and each measures bytes as verifyBytes does before reading them", () => {
+  const verifiers = { bip340, blsPop, ed25519, ed25519Bip32, p256Ecdsa, ristretto255Schnorr, secp256k1Ecdsa, taggedSchnorr } as const;
+  const notBytes = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: 0 } } };
+
+  it("the encodings, each encoding, its subject and its measure are frozen", () => {
+    for (const [name, v] of Object.entries(verifiers)) {
+      const { verifyingKey, signature } = v.encodings;
+      expect(Object.isFrozen(v.encodings), `${name}'s encodings`).toBe(true);
+      for (const e of [verifyingKey, signature]) {
+        expect([Object.isFrozen(e), Object.isFrozen(e.subject), Object.isFrozen(e.measure)], `${name}'s ${e.subject.kind}`).toEqual([true, true, true]);
+      }
+    }
+  });
+
+  it("bytes of the width pass; another width is the refusal verifyBytes gives; what is not bytes is a TypeMismatch", () => {
+    for (const [name, v] of Object.entries(verifiers)) {
+      const { verifyingKey: k, signature: s } = v.encodings;
+      const key = new Uint8Array(k.width);
+      const sig = new Uint8Array(s.width);
+      expect([k.measure(key), s.measure(sig)], `${name} of its widths`).toEqual([{ ok: true, value: undefined }, { ok: true, value: undefined }]);
+      expect(k.measure(new Uint8Array(k.width + 1)), `${name}'s long key`).toEqual(v.verifyBytes(new Uint8Array(k.width + 1), empty, sig));
+      // a message of 32 bytes, the width BIP-340's raw message is measured to between the key's and the signature's
+      const message = new Uint8Array(32);
+      expect(s.measure(new Uint8Array(s.width - 1)), `${name}'s short signature`).toEqual(v.verifyBytes(key, message, new Uint8Array(s.width - 1)));
+      expect(expectErr(k.measure(new Uint8Array(k.width - 1)), `${name}'s short key`)).toEqual({
+        kind: "InvalidEncoding",
+        subject: k.subject,
+        reason: { kind: "Width", expected: k.width, actual: k.width - 1 },
+      });
+      for (const x of [null, undefined, "bytes", Array.from(key), { length: k.width }]) {
+        expect(k.measure(x), `${name} of ${typeof x}`).toEqual(notBytes);
+      }
+    }
+  });
+
+  it("bytes lying about their length are measured by their internal length, none of them read", () => {
+    const { verifyingKey: k } = blsPop.encodings;
+    expect(expectErr(k.measure(liar(new Uint8Array(47), 48)), "47 bytes claiming 48")).toEqual({
+      kind: "InvalidEncoding",
+      subject: k.subject,
+      reason: { kind: "Width", expected: 48, actual: 47 },
+    });
+    expect(k.measure(liar(new Uint8Array(48), 0)), "48 bytes claiming none").toEqual({ ok: true, value: undefined });
+  });
+});
+
 describe("BIP-39 and derivation refuse arguments of the wrong type", () => {
   it("entropy is read by its internal length: two bytes claiming sixteen are refused, never a two-word mnemonic", () => {
     const lying = liar([1, 2], 16);

@@ -117,7 +117,7 @@ pub fn statement_hex(s: &ZkJlvmStatement) -> ZkJlvmStatementHex {
             ZkJlvmOutcome::ZkJlvmResult(r) => {
                 ZkJlvmOutcomeHex::ZkJlvmResultHex(ZkJlvmResultHex { result: hex::encode(&r.result) })
             }
-            ZkJlvmOutcome::JlvmError(e) => ZkJlvmOutcomeHex::JlvmError(e.clone()),
+            ZkJlvmOutcome::ZkJlvmError(e) => ZkJlvmOutcomeHex::ZkJlvmError(e.clone()),
         },
     }
 }
@@ -136,7 +136,9 @@ pub fn native(jlvm: &Jlvm<Native>, row: &JlvmCase, call: &Call) -> Result<ZkJlvm
                 .map_err(|e| format!("{e:?}"))?
                 == r.result
         }
-        (JlvmOutcome::JlvmError(want), ZkJlvmOutcome::JlvmError(got)) => want == got,
+        (JlvmOutcome::JlvmError(want), ZkJlvmOutcome::ZkJlvmError(got)) => {
+            dilf4s_zk_cases::vectors::committed(&want.error) == *got
+        }
         _ => false,
     };
     if !agrees || s.gas_used != row.gas_used {

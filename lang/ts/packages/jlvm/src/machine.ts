@@ -13,13 +13,13 @@ import type { MapShape } from "@kd5ujc/dilf4s-core/internal";
 
 import { segments as splitPath, parseVar, type VarRef } from "./ast.js";
 import { CRYPTO } from "./crypto.js";
-import { arity, domain, exactly, expectedKind, malformed, typeError, type JlvmError } from "./error.js";
+import { arity, domain, exactly, expectedKind, KINDS, malformed, type JlvmError } from "./error.js";
 import { amount, base, compared, levels, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
 import { resultedCharge } from "./io-charges.js";
 import { position, type Bindings as LetBindings, type Iteration, type Logical, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
-import { array, at, bad, bool, compareNumbers, count, FALSE, integer, mapResult, MAX_RESULT_WEIGHT, NULL, num, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
+import { array, ARRAY_LITERAL, arrayAt, at, bad, bool, compareNumbers, count, FALSE, integer, mapAt, MAX_RESULT_WEIGHT, NULL, num, OBJECT_LITERAL, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
 
 /** A lint finding recorded during evaluation. It never changes a result or its gas. */
 export interface Warning {
@@ -435,7 +435,7 @@ class Machine {
         return this.lookup(then.ref, then.default, then.scope);
       case "parsePath": {
         const r = parseVar(then.text);
-        return r.ok ? this.read(r.value, then.default, then.scope) : fail(domain("var", { kind: "ComputedPath", cause: r.error }));
+        return r.ok ? this.read(r.value, then.default, then.scope) : fail(domain("var", { kind: "ComputedPath", refusal: r.error }));
       }
       case "segmentPath": {
         const p: string[] = [];
@@ -471,12 +471,12 @@ class Machine {
         return this.proceed(then.then, then.vs);
       case "iterRun": {
         const it = then.it;
-        const inner = element(it.scope, it.vs, it.i);
+        const inner = element(it.kind, it.scope, it.vs, it.i);
         return inner.ok ? evaluate(it.body, inner.value, { t: "iterBody", it }) : fail(inner.error);
       }
       case "quorumRun": {
         const q = then.q;
-        const inner = element(q.scope, q.vs, q.i);
+        const inner = element("some", q.scope, q.vs, q.i);
         return inner.ok ? evaluate(q.body, inner.value, { t: "quorumBody", q }) : fail(inner.error);
       }
       case "foldRun": {
@@ -524,14 +524,14 @@ class Machine {
           }
           return charge(g, { t: "segmentPath", segments: items, default: k.default, scope: k.scope });
         }
-        return fail(typeError("var", { kind: "ComputedPath", actual: v.kind }));
+        return fail(expectedKind("var", KINDS.textOrArray, v, { kind: "Path" }));
       }
       case "all":
         k.acc.push(v);
         return this.all(k.args, k.i + 1, k.acc, k.scope, k.then);
       // the elements are sized where they are, and taken out of the array only once that is paid
       case "spread": {
-        if (v.kind !== "array") return fail(typeError(k.op, { kind: "SpreadArgument", actual: v.kind }));
+        if (v.kind !== "array") return fail(expectedKind(k.op, KINDS.array, v, { kind: "Spread" }));
         // each element is an argument: it pays `element` first, so sizing a long spread is paid for
         const per = times(this.schedule.element, v.length);
         const left = this.left();
@@ -557,7 +557,7 @@ class Machine {
       case "collection":
         if (v.kind === "array") return charge(times(perUnit(this.schedule, k.op), v.length), { t: "proceed", then: k.then, vs: v.items });
         if (v.kind === "null") return this.proceed(k.then, []);
-        return fail(expectedKind(k.op, "array", v));
+        return fail(expectedKind(k.op, KINDS.array, v));
       case "quorumMin": {
         const n = integer("some", v);
         if (!n.ok) return fail(n.error);
@@ -631,11 +631,11 @@ class Machine {
   private allDone(then: AllThen, vs: Value[], scope: Scope): Step {
     switch (then.t) {
       case "array":
-        return result(array("array", vs));
+        return result(arrayAt(ARRAY_LITERAL, vs));
       case "object":
         // the values were evaluated in code-point order of the keys; the shape found their canonical order at
         // compilation, so the map is built in O(n), comparing no key
-        return result(mapResult("object", then.shape.map(vs)));
+        return result(mapAt(OBJECT_LITERAL, then.shape.map(vs)));
       case "strict":
         return charge(sized(this.schedule, then.op, vs), { t: "operate", op: then.op, vs });
       // each key is a path parsed at run time, and searches every enclosing frame: both paid before resolving
@@ -789,7 +789,7 @@ class Machine {
       case "find":
         return done(NULL);
       case "count":
-        return result(count(it.n));
+        return result(count("count", it.n));
     }
   }
 
@@ -807,9 +807,9 @@ class Machine {
 }
 
 /** The element is bound as `$current` and is the innermost frame for plain paths (`Machine.scala:382-383`). */
-function element(scope: Scope, vs: Elements, i: number): Out<Scope> {
+function element(op: Iteration | "some", scope: Scope, vs: Elements, i: number): Out<Scope> {
   const current = vs[i] ?? NULL;
-  const index = count(i);
+  const index = count(op, i);
   if (!index.ok) return index;
   return { ok: true, value: enter(scope, { t: "element", parent: scope.bindings, current, index: index.value }, { t: "element", value: current }) };
 }
@@ -817,7 +817,7 @@ function element(scope: Scope, vs: Elements, i: number): Out<Scope> {
 /** `Machine.scala:430-431` */
 function accumulating(scope: Scope, vs: Elements, i: number, acc: Value): Out<Scope> {
   const current = vs[i] ?? NULL;
-  const index = count(i);
+  const index = count("reduce", i);
   if (!index.ok) return index;
   return {
     ok: true,
@@ -835,7 +835,7 @@ function segment(v: Value): Out<string> {
     const t = smallIntegerText(v.value);
     return t === undefined ? bad(domain("var", { kind: "PathSegmentWidth" })) : { ok: true, value: t };
   }
-  return bad(typeError("var", { kind: "PathSegment", actual: v.kind }));
+  return bad(expectedKind("var", KINDS.textOrInt, v, { kind: "Segment" }));
 }
 
 // ---- lookups (Lookups.scala)
@@ -857,7 +857,7 @@ function lookups(op: "missing" | "missing_some", args: Elements, absent: (path: 
     const list = ks.length === 1 && only?.kind === "array" ? only.items : ks;
     const out: TextValue[] = [];
     for (const k of list) {
-      if (k.kind !== "text") return bad(typeError(op, { kind: "KeyPath", actual: k.kind }));
+      if (k.kind !== "text") return bad(expectedKind(op, KINDS.text, k, { kind: "Key" }));
       out.push(k);
     }
     return { ok: true, value: out };

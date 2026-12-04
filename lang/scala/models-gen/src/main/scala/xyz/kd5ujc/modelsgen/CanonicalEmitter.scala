@@ -251,20 +251,11 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       val view = NativeErrorFamily
         .fromRule(rule)
         .fold(Vector.empty[String])(f =>
-          f.projection match {
-            case ViewProjection.Written =>
-              Vector(
-                "",
-                s"The wire view of the reference's native `${f.native}`, which projects onto it through a",
-                s"`xyz.kd5ujc.core.canonical.WireProjection[${f.native}, $n]` (conformance.md section 6)."
-              )
-            case ViewProjection.Pending =>
-              Vector(
-                "",
-                s"The wire view of the reference's native `${f.native}`, which does not project onto it yet (some",
-                "of its nested types do; conformance.md section 6)."
-              )
-          }
+          Vector(
+            "",
+            s"The wire view of the reference's native `${f.native}`, which projects onto it through a",
+            s"`xyz.kd5ujc.core.canonical.WireProjection[${f.native}, $n]` (conformance.md section 6)."
+          )
         )
       s"""${scaladoc(
           Vector(s"`${rule.name}` (`shared/schemas/${rule.module}.cddl`): an error family, by kind ([[$k]]).") ++ paragraph(
@@ -428,76 +419,33 @@ object CanonicalEmitter {
   /** Core types an error family's companion names in full, so a kind may be named like them. */
   private val familyQualified = Set("Canonical", "CanonicalDecoder")
 
-  /** Whether a native family's `WireProjection` onto its whole wire view is written, or still to come. */
-  enum ViewProjection {
-    case Written, Pending
-  }
-
   /**
    * The families the reference implements as native ADTs, each with its native type: their generated bodies are wire
-   * views, onto which the native type projects (`xyz.kd5ujc.core.canonical.WireProjection`) once its projection is
-   * written.
+   * views, onto which the native type projects (`xyz.kd5ujc.core.canonical.WireProjection`, given in its companion).
    */
-  enum NativeErrorFamily(val rule: QName, val native: String, val projection: ViewProjection) {
-    case Canonical
-        extends NativeErrorFamily(
-          QName("codec-errors", "canonical-error"),
-          "xyz.kd5ujc.core.canonical.CanonicalError",
-          ViewProjection.Written
-        )
-    case Jlvm extends NativeErrorFamily(QName("jlvm-errors", "jlvm-error"), "xyz.kd5ujc.jlvm.JlvmError", ViewProjection.Pending)
-    case JlvmCause
-        extends NativeErrorFamily(QName("jlvm-errors", "jlvm-crypto-cause"), "xyz.kd5ujc.jlvm.CryptoCause", ViewProjection.Pending)
-    case Sigma
-        extends NativeErrorFamily(QName("crypto-errors", "sigma-error"), "xyz.kd5ujc.crypto.sigma.SigmaError", ViewProjection.Written)
-    case SigmaProver
-        extends NativeErrorFamily(
-          QName("crypto-errors", "sigma-prover-error"),
-          "xyz.kd5ujc.crypto.sigma.SigmaProver.Error",
-          ViewProjection.Written
-        )
-    case Signing
-        extends NativeErrorFamily(QName("crypto-errors", "crypto-error"), "xyz.kd5ujc.crypto.signing.CryptoError", ViewProjection.Written)
-    case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"), "xyz.kd5ujc.crypto.keys.KeyError", ViewProjection.Written)
-    case Ecrecover
-        extends NativeErrorFamily(
-          QName("crypto-errors", "ecrecover-error"),
-          "xyz.kd5ujc.crypto.signing.Ecrecover.Error",
-          ViewProjection.Written
-        )
+  enum NativeErrorFamily(val rule: QName, val native: String) {
+    case Canonical extends NativeErrorFamily(QName("codec-errors", "canonical-error"), "xyz.kd5ujc.core.canonical.CanonicalError")
+    case Jlvm extends NativeErrorFamily(QName("jlvm-errors", "jlvm-error"), "xyz.kd5ujc.jlvm.JlvmError")
+    case JlvmCause extends NativeErrorFamily(QName("jlvm-errors", "jlvm-crypto-cause"), "xyz.kd5ujc.jlvm.CryptoCause")
+    case Sigma extends NativeErrorFamily(QName("crypto-errors", "sigma-error"), "xyz.kd5ujc.crypto.sigma.SigmaError")
+    case SigmaProver extends NativeErrorFamily(QName("crypto-errors", "sigma-prover-error"), "xyz.kd5ujc.crypto.sigma.SigmaProver.Error")
+    case Signing extends NativeErrorFamily(QName("crypto-errors", "crypto-error"), "xyz.kd5ujc.crypto.signing.CryptoError")
+    case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"), "xyz.kd5ujc.crypto.keys.KeyError")
+    case Ecrecover extends NativeErrorFamily(QName("crypto-errors", "ecrecover-error"), "xyz.kd5ujc.crypto.signing.Ecrecover.Error")
     case EcrecoverKeyFault
-        extends NativeErrorFamily(
-          QName("crypto-errors", "ecrecover-key-fault"),
-          "xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault",
-          ViewProjection.Written
-        )
-    case Vrf extends NativeErrorFamily(QName("crypto-errors", "vrf-error"), "xyz.kd5ujc.crypto.vrf.VrfError", ViewProjection.Written)
-    case Kes extends NativeErrorFamily(QName("crypto-errors", "kes-error"), "xyz.kd5ujc.crypto.kes.KesError", ViewProjection.Written)
-    case Zk extends NativeErrorFamily(QName("crypto-errors", "zk-error"), "xyz.kd5ujc.crypto.zk.ZkError", ViewProjection.Written)
-    case Groth16
-        extends NativeErrorFamily(QName("crypto-errors", "groth16-error"), "xyz.kd5ujc.crypto.zk.Groth16Error", ViewProjection.Written)
-    case Merkle
-        extends NativeErrorFamily(
-          QName("proofs-errors", "merkle-error"),
-          "xyz.kd5ujc.accumulators.merkle.MerkleError",
-          ViewProjection.Written
-        )
-    case Trie
-        extends NativeErrorFamily(QName("proofs-errors", "trie-error"), "xyz.kd5ujc.accumulators.trie.TrieError", ViewProjection.Written)
+        extends NativeErrorFamily(QName("crypto-errors", "ecrecover-key-fault"), "xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault")
+    case Vrf extends NativeErrorFamily(QName("crypto-errors", "vrf-error"), "xyz.kd5ujc.crypto.vrf.VrfError")
+    case Kes extends NativeErrorFamily(QName("crypto-errors", "kes-error"), "xyz.kd5ujc.crypto.kes.KesError")
+    case Zk extends NativeErrorFamily(QName("crypto-errors", "zk-error"), "xyz.kd5ujc.crypto.zk.ZkError")
+    case Groth16 extends NativeErrorFamily(QName("crypto-errors", "groth16-error"), "xyz.kd5ujc.crypto.zk.Groth16Error")
+    case Merkle extends NativeErrorFamily(QName("proofs-errors", "merkle-error"), "xyz.kd5ujc.accumulators.merkle.MerkleError")
+    case Trie extends NativeErrorFamily(QName("proofs-errors", "trie-error"), "xyz.kd5ujc.accumulators.trie.TrieError")
     case PoseidonMerkle
-        extends NativeErrorFamily(
-          QName("proofs-errors", "poseidon-merkle-error"),
-          "xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError",
-          ViewProjection.Written
-        )
+        extends NativeErrorFamily(QName("proofs-errors", "poseidon-merkle-error"), "xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError")
     case VersionedTrie
-        extends NativeErrorFamily(
-          QName("proofs-errors", "versioned-trie-error"),
-          "xyz.kd5ujc.accumulators.versioned.VersionedTrieError",
-          ViewProjection.Written
-        )
-    case Store extends NativeErrorFamily(QName("store-errors", "store-error"), "xyz.kd5ujc.storage.StoreError", ViewProjection.Written)
-    case Bloom extends NativeErrorFamily(QName("bloom-errors", "bloom-error"), "xyz.kd5ujc.core.bloom.BloomError", ViewProjection.Written)
+        extends NativeErrorFamily(QName("proofs-errors", "versioned-trie-error"), "xyz.kd5ujc.accumulators.versioned.VersionedTrieError")
+    case Store extends NativeErrorFamily(QName("store-errors", "store-error"), "xyz.kd5ujc.storage.StoreError")
+    case Bloom extends NativeErrorFamily(QName("bloom-errors", "bloom-error"), "xyz.kd5ujc.core.bloom.BloomError")
   }
 
   object NativeErrorFamily {

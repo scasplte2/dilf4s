@@ -34,6 +34,7 @@ object TypedRefusalSuite extends FunSuite {
     case _: xyz.kd5ujc.crypto.zk.ZkError | _: xyz.kd5ujc.crypto.zk.Groth16Error | _: xyz.kd5ujc.crypto.vrf.VrfError              => true
     case _: xyz.kd5ujc.core.hash.HashError | _: xyz.kd5ujc.core.hash.PoseidonError                                               => true
     case _: xyz.kd5ujc.accumulators.merkle.MerkleError | _: xyz.kd5ujc.accumulators.trie.TrieError                               => true
+    case _: xyz.kd5ujc.accumulators.trie.TrieError.KeyReason                                                                     => true
     case _: xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError                                                                 => true
     case _: Option[t] => typedField[t]
     case _: Vector[t] => typedField[t]
@@ -91,6 +92,8 @@ object TypedRefusalSuite extends FunSuite {
       .and(expect(typedPayloads[Construct], "construct contexts must be typed"))
       .and(expect(typedPayloads[OperationForm], "operation forms must be typed"))
       .and(expect(typedPayloads[CallName], "surface call names must be typed"))
+      .and(expect(typedPayloads[PathRefusal], "path refusals must be typed"))
+      .and(expect(typedPayloads[TreeHead], "tree heads must be typed"))
       .and(expect(typedPayloads[SigmaError], "sigma errors must retain typed causes"))
       .and(expect(typedPayloads[SigmaError.PropositionReason], "sigma proposition reasons must be typed"))
       .and(expect(typedPayloads[Secp256k1Group.DecodeError], "point decoding reasons must be typed"))
@@ -134,16 +137,19 @@ object TypedRefusalSuite extends FunSuite {
     }
   }
 
-  test("legacy generated error families cannot bypass native refusal types") {
-    // `jlvm-crypto-cause` holds no text now that every family it nests is typed, so its wire view is generated; every
-    // family it nests projects, but the native's own projection is still to be written (ViewProjection.Pending)
-    val errors = List(
-      typeCheckErrors("xyz.kd5ujc.models.jlvm_errors.JlvmError.Malformed(\"bad\")"),
+  test("the generated JLVM views take no text, and the native error and cause project onto them") {
+    val rejected = typeCheckErrors("xyz.kd5ujc.models.jlvm_errors.JlvmError.Malformed(\"bad\")")
+    val projections = List(
       typeCheckErrors(
         "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.CryptoCause, xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.JlvmError, xyz.kd5ujc.models.jlvm_errors.JlvmError]]"
       )
     )
-    errors.foldLeft(expect.same(2, errors.size))((acc, e) => acc.and(expect.same(List(ErrorKind.Typer), e.map(_.kind))))
+    expect
+      .same(List(ErrorKind.Typer), rejected.map(_.kind))
+      .and(expect.same(List(Nil, Nil), projections))
   }
 
   test("type refusals preserve expected and actual kinds, and arity preserves exact counts") {
@@ -156,8 +162,14 @@ object TypedRefusalSuite extends FunSuite {
 
   test("path parsing returns an exact structured refusal") {
     expect
-      .same(Left(JlvmError.Malformed(MalformedReason.EmptyPathSegment(Preview.of("a..b")))), VarRef.parse("a..b"))
-      .and(expect.same(Left(JlvmError.Malformed(MalformedReason.EmptyBindingName(Preview.of("$")))), VarRef.parse("$")))
+      .same(Left(PathRefusal.EmptyPathSegment(Preview.of("a..b"))), VarRef.parse("a..b"))
+      .and(expect.same(Left(PathRefusal.EmptyBindingName(Preview.of("$"))), VarRef.parse("$")))
+      .and(
+        expect.same(
+          Left(JlvmError.Malformed(MalformedReason.VarPath(PathRefusal.EmptyBindingName(Preview.of("$"))))),
+          VarRef.parsed("$")
+        )
+      )
   }
 
   test("canonical input failures retain their cause") {

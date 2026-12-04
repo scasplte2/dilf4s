@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { ArrayValue, cbor, type codec, describeFailure, fromHex, json, MapValue, type models, type Result, toHex, type Value } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, cbor, type codec, describeFailure, fromHex, json, MapValue, models, type Result, toHex, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { compareCodePoints } from "@kd5ujc/dilf4s-core/internal";
 
-import { NOT_A_JLVM_ERROR, siteOf, type JlvmError } from "../src/index.js";
+import { parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
 
 type Codec<T> = codec.Codec<T>;
 
@@ -59,6 +60,21 @@ function substitute(template: Value, inner: Value): Value {
 }
 
 /**
+ * A case's bindings read in the order every harness reads them, code-point order of their names (`jlvm-vectors.cddl`
+ * `env`), none after the first refusal, which is the result's. The decoded map holds them in canonical key order, the
+ * shorter UTF-8 name first, which is not that order.
+ */
+export function readBindings(c: models.jlvmVectors.JlvmCase): Result<readonly (readonly [string, Value])[], JlvmError | TypeMismatch> {
+  const read: (readonly [string, Value])[] = [];
+  for (const [k, t] of [...(c.env ?? [])].sort(([a], [b]) => compareCodePoints(a, b))) {
+    const v = parseValue(t);
+    if (!v.ok) return v;
+    read.push([k, v.value]);
+  }
+  return { ok: true, value: read };
+}
+
+/**
  * A `built-value` binding (`jlvm-vectors.cddl`), built with sharing: from `leaf`, each step in order, so a value far
  * heavier than any text could carry is a few objects, and is never encoded or copied whole.
  */
@@ -76,8 +92,40 @@ export function built(b: models.jlvmVectors.BuiltValue): Value {
   return v;
 }
 
-/** An error's site as a vector records it: `none` for a kind without one. */
-export function site(e: JlvmError): string {
-  const s = siteOf(e);
-  return s === undefined ? "none" : s === NOT_A_JLVM_ERROR ? "not a JLVM error" : s;
+/**
+ * An outcome as the harnesses compare it: a value, or the whole error's wire view (`jlvm-errors.cddl`), each as its
+ * canonical CBOR in hex, which two values share exactly when they are equal. Encoding either must succeed: a view the
+ * codec refuses fails the test, never compares.
+ */
+export interface Compared {
+  readonly kind: "value" | "error";
+  readonly cbor: string;
+}
+
+const canonicalHex = (v: Value): string => hex(expectOk(cbor.encode(v), "canonical CBOR"));
+
+/** An error's wire view, encoded as a canonical value. */
+const wireValue = (e: models.jlvmErrors.JlvmError): Value => expectOk(models.jlvmErrors.JlvmError.encode(e), "an error's wire view encodes");
+
+/** A row's outcome, as compared. */
+export const expected = (o: models.jlvmVectors.JlvmOutcome): Compared =>
+  "cbor" in o ? { kind: "value", cbor: o.cbor } : { kind: "error", cbor: canonicalHex(wireValue(o.error)) };
+
+/** A JLVM error, through its wire view ({@link toWire}), as compared. */
+export const refused = (e: JlvmError): Compared => ({ kind: "error", cbor: canonicalHex(wireValue(toWire(e))) });
+
+/** A value, as compared. */
+export const valued = (v: Value): Compared => ({ kind: "value", cbor: canonicalHex(v) });
+
+/** An evaluation's outcome, as compared. */
+export const compared = (o: Outcome): Compared => (o.result.ok ? valued(o.result.value) : refused(o.result.error));
+
+/** Whether two compared outcomes are the same: the same kind and the same canonical encoding. */
+export const same = (a: Compared, b: Compared): boolean => a.kind === b.kind && a.cbor === b.cbor;
+
+/** A compared outcome as text, for a failure's message alone: an error as its wire view's canonical JSON. */
+export function shown(c: Compared): string {
+  if (c.kind === "value") return `value ${c.cbor}`;
+  const v = expectOk(cbor.decode(expectOk(fromHex(c.cbor), "hex")), "the wire view decodes");
+  return `error ${expectOk(json.renderWithin(v, json.MAX_RENDER_BYTES), "renders")}`;
 }

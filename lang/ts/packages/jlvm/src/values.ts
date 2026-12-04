@@ -5,7 +5,7 @@
 import { ArrayValue, BoolValue, BytesValue, cbor, equals, IntValue, models, NullValue, TextValue, type CanonicalError, type MapValue, type RationalValue, type Result, type Value } from "@kd5ujc/dilf4s-core";
 import { compareCodePoints } from "@kd5ujc/dilf4s-core/internal";
 
-import { expectedKind, limit, typeError, type Construct, type JlvmError } from "./error.js";
+import { canonicalLimit, expectedKind, KINDS, limit, operation, typeError, type Construct, type JlvmError } from "./error.js";
 import type { JlvmOp } from "./op.js";
 import { RadixIndex, radixKey, type RadixKey } from "./radix.js";
 
@@ -41,12 +41,12 @@ export const FALSE: BoolValue = BoolValue.false;
 export const bool = (b: boolean): BoolValue => (b ? TRUE : FALSE);
 
 /**
- * A count or a length as an integer. `IntValue.of` refuses only past 33219 bits, far past any count, so the refusal is
- * never reached; it would be a `Limit`.
+ * A count or a length as `op`'s integer. `IntValue.of` refuses only past 33219 bits, far past any count, so the refusal
+ * is never reached; it would be `op`'s canonical `Limit`.
  */
-export function count(n: number | bigint): Out<IntValue> {
+export function count(op: JlvmOp, n: number | bigint): Out<IntValue> {
   const r = IntValue.of(BigInt(n));
-  return r.ok ? good(r.value) : bad(limit({ kind: "CountBound", cause: r.error }));
+  return r.ok ? good(r.value) : bad(canonicalLimit(op, r.error));
 }
 
 /** JsonLogic truthiness: null, false, 0, "", empty bytes, [] and {} are falsy. */
@@ -107,13 +107,13 @@ export function fits(x: Num): boolean {
 
 /** A number operand, within {@link MAX_NUMBER_BITS}: checked from its cached bit lengths, before any arithmetic. */
 export function numeric(op: JlvmOp, v: Value): Out<Num> {
-  if (!isNumber(v)) return bad(expectedKind(op, "number", v));
+  if (!isNumber(v)) return bad(expectedKind(op, KINDS.number, v));
   return fits(v) ? good(v) : bad(tooLarge(op));
 }
 
 /** An integer operand, within {@link MAX_NUMBER_BITS}. */
 export function integer(op: JlvmOp, v: Value): Out<IntValue> {
-  if (v.kind !== "int") return bad(expectedKind(op, "integer", v));
+  if (v.kind !== "int") return bad(expectedKind(op, KINDS.int, v));
   return v.bitLength <= MAX_NUMBER_BITS ? good(v) : bad(tooLarge(op));
 }
 
@@ -122,43 +122,64 @@ export function num(op: JlvmOp, x: Num): Out<Num> {
   return fits(x) ? good(x) : bad(tooLarge(op));
 }
 
+/** An array literal's construct. */
+export const ARRAY_LITERAL: Construct = Object.freeze({ kind: "ArrayLiteral" });
+
+/** An object literal's construct. */
+export const OBJECT_LITERAL: Construct = Object.freeze({ kind: "ObjectLiteral" });
+
+/** The `Limit` of a value over {@link MAX_RESULT_WEIGHT}, built by `place`. */
+const overWeightAt = (place: Construct): JlvmError => limit({ kind: "ValueWeight", construct: place, max: Number(MAX_RESULT_WEIGHT) });
+
 /** `v`, if its weight is within {@link MAX_RESULT_WEIGHT}: O(1), from its cached weight. `place` names the construct. */
-export function bounded<T extends Value>(place: Construct, v: T): Out<T> {
-  return v.weight <= MAX_RESULT_WEIGHT ? good(v) : bad(limit({ kind: "ValueWeight", where: place, max: MAX_RESULT_WEIGHT }));
+export function boundedAt<T extends Value>(place: Construct, v: T): Out<T> {
+  return v.weight <= MAX_RESULT_WEIGHT ? good(v) : bad(overWeightAt(place));
 }
+
+/** {@link boundedAt} for `op`'s result. */
+export const bounded = <T extends Value>(op: JlvmOp, v: T): Out<T> => boundedAt(operation(op), v);
 
 /** The refusal of `op`'s result over {@link MAX_RESULT_WEIGHT} before it is built: {@link bounded}'s, for `map`'s running bound. */
-export const overWeight = (op: JlvmOp): JlvmError => limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT });
+export const overWeight = (op: JlvmOp): JlvmError => overWeightAt(operation(op));
 
-/** A text result: its weight, then the text. Text built from well-formed text is well-formed. */
-export function text(place: Construct, s: string): Out<TextValue> {
+/** A text result: the text (`Type` when it is not well-formed), then its weight. Text built from well-formed text is well-formed. */
+export function text(op: JlvmOp, s: string): Out<TextValue> {
   const t = TextValue.of(s);
-  return t.ok ? bounded(place, t.value) : bad(limit({ kind: "UnpairedSurrogate", where: place, cause: t.error }));
+  return t.ok ? bounded(op, t.value) : bad(typeError(op, { kind: "ResultText", cause: t.error }));
 }
 
-/** A byte-string result, within the weight bound. */
-export function bytes(place: Construct, b: Uint8Array): Out<BytesValue> {
+/**
+ * A byte-string result, within the weight bound. `BytesValue.of` refuses only what is not a `Uint8Array`, which every
+ * result is; it would be `op`'s canonical `Limit`.
+ */
+export function bytes(op: JlvmOp, b: Uint8Array): Out<BytesValue> {
   const v = BytesValue.of(b);
-  return v.ok ? bounded(place, v.value) : bad(limit({ kind: "NotBytes", where: place, cause: v.error }));
+  return v.ok ? bounded(op, v.value) : bad(canonicalLimit(op, v.error));
 }
 
 /** The `Limit` of a container the data model refuses: one that would nest deeper than it allows. */
-const tooDeep = (place: Construct, cause: CanonicalError): JlvmError => limit({ kind: "Canonical", where: place, cause });
+const tooDeep = (place: Construct, cause: CanonicalError): JlvmError => limit({ kind: "Canonical", construct: place, cause });
 
 /**
  * An array result: depth, then weight. Core's own constructor builds it, as for any caller: a copy of `items`, each
  * read once and checked a value (which every value the machine holds is), O(n), as the elements were paid for. Its
  * one refusal for them is the depth.
  */
-export function array(place: Construct, items: readonly Value[]): Out<ArrayValue> {
+export function arrayAt(place: Construct, items: readonly Value[]): Out<ArrayValue> {
   const a = ArrayValue.of(items);
-  return a.ok ? bounded(place, a.value) : bad(tooDeep(place, a.error));
+  return a.ok ? boundedAt(place, a.value) : bad(tooDeep(place, a.error));
 }
 
+/** {@link arrayAt} for `op`'s result. */
+export const array = (op: JlvmOp, items: readonly Value[]): Out<ArrayValue> => arrayAt(operation(op), items);
+
 /** A map result: depth (the only refusal a map the machine builds can meet), then weight. */
-export function mapResult(place: Construct, m: Result<MapValue, CanonicalError>): Out<MapValue> {
-  return m.ok ? bounded(place, m.value) : bad(tooDeep(place, m.error));
+export function mapAt(place: Construct, m: Result<MapValue, CanonicalError>): Out<MapValue> {
+  return m.ok ? boundedAt(place, m.value) : bad(tooDeep(place, m.error));
 }
+
+/** {@link mapAt} for `op`'s result. */
+export const mapResult = (op: JlvmOp, m: Result<MapValue, CanonicalError>): Out<MapValue> => mapAt(operation(op), m);
 
 /** The elements of an array. */
 export const itemsOf = (a: ArrayValue): readonly Value[] => a.items;
@@ -354,7 +375,7 @@ function keyOf(op: JlvmOp, value: Value): Out<RadixKey> {
     return i % 2 === 0 ? c >>> 8 : c & 255;
   }));
   if (value.kind === "bytes") {
-    if (value.length > MAX_KEY_BYTES) return bad(limit({ kind: "KeyBytes", op, max: MAX_KEY_BYTES }));
+    if (value.length > MAX_KEY_BYTES) return bad(limit({ kind: "ValueEncoding", op, max: MAX_KEY_BYTES }));
     const bytes = value.bytes;
     return good(radixKey(rank, bytes.length, (i) => bytes[i] ?? 0));
   }
@@ -363,7 +384,7 @@ function keyOf(op: JlvmOp, value: Value): Out<RadixKey> {
   const encoded = cbor.encodeWithin(value, cap);
   return encoded.ok
     ? good(radixKey(rank, encoded.value.length, (i) => encoded.value[i] ?? 0))
-    : bad(limit({ kind: "KeyEncoding", op, max: cap, cause: encoded.error }));
+    : bad(limit({ kind: "ValueEncoding", op, max: encoded.error.kind === "TooLarge" ? encoded.error.limit : cap, cause: encoded.error }));
 }
 
 /**

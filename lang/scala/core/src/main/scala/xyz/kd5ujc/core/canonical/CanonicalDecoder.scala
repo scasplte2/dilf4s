@@ -133,7 +133,7 @@ object CanonicalDecoder {
       val known = CanonicalKeys.like(entries, allowed)
       val unknown = entries.keysIterator.count(k => !known.contains(k))
       if (unknown > 0) {
-        val first = entries.keysIterator.filterNot(k => known.contains(k)).minOption(using CanonicalKeyOrder).getOrElse("")
+        val first = entries.keysIterator.filterNot(k => known.contains(k)).minOption(using CanonicalEntries.EncodedKeyOrder).getOrElse("")
         fail(DecodeReason.UnknownKeys(unknown, Preview.of(first)))
       } else f(new Fields(entries))
     case other => expected(ValueKind.Map, other)
@@ -162,9 +162,6 @@ object CanonicalDecoder {
       }
     case other => expected(ValueKind.Map, other)
   }
-
-  // the canonical order of encoded keys; each comparison measures both keys, so finding the least is linear in them
-  private val CanonicalKeyOrder: Ordering[String] = Ordering.by[String, Long](Utf16.utf8Length).orElse(CodePointOrder)
 
   /** The keys present in a map value, for choosing between record alternatives. */
   def keysOf(value: CanonicalValue): Option[CanonicalKeys] = value match {

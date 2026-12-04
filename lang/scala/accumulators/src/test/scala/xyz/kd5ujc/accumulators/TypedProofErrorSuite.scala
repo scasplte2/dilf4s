@@ -205,7 +205,7 @@ object TypedProofErrorSuite extends FunSuite {
   }
 
   test("every proof and store family projects onto its whole view, with no import, as the generated views say") {
-    // the generated views say so (ViewProjection.Written); each family's projection is in its companion's implicit scope
+    // the generated views say so; each family's projection is in its companion's implicit scope
     val present = List(
       typeCheckErrors(
         "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.merkle.MerkleError, xyz.kd5ujc.models.proofs_errors.MerkleError]]"

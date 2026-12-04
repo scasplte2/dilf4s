@@ -119,6 +119,7 @@ export const ed25519: Ed25519Scheme = Object.freeze({
   ...edCodec,
   ...seedIsKey(edCodec),
   sign: checkedSign("Ed25519", (sk, message) => noble.sign(message, sk)),
+  encodings: ED25519,
   verify: checkedVerify("Ed25519", verifiedMessage, verifyZip215),
   verifyBytes: verifyBytesWith(edCodec, ED25519, verifiedMessage, verifyZip215),
   verifyStrict: checkedVerify("Ed25519", verifiedMessage, verifyStrictRule),
@@ -176,6 +177,7 @@ const bip32Codec = Object.freeze<SchemeCodec<"Ed25519-BIP32">>({
 export const ed25519Bip32: Ed25519Bip32Scheme = Object.freeze({
   ...bip32Codec,
   sign: checkedSign("Ed25519-BIP32", (sk, message) => signExtended(sk.subarray(0, 32), sk.subarray(32, 64), message)),
+  encodings: ED25519,
   verify: checkedVerify("Ed25519-BIP32", verifiedMessage, verifyZip215),
   verifyBytes: verifyBytesWith(bip32Codec, ED25519, verifiedMessage, verifyZip215),
 });

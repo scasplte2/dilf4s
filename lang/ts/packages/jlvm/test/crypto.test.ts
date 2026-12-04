@@ -4,15 +4,15 @@
  * operation taking a map or an array is run again with each of the operation's arguments rebuilt by the machine (a map
  * merged with itself, an array and each array or map in it rebuilt by `map` and `merge`), so its heads, modes, entries,
  * keys, pairs and proofs are containers built at run time (a merged map holds the tree its updates built, never the
- * one it was decoded with). The outcome (the value, or the error's kind, op and cause)
- * must be the vector's; the gas differs, since rebuilding costs.
+ * one it was decoded with). The outcome (the value, or the whole error) must be the vector's; the gas differs, since
+ * rebuilding costs.
  */
-import { cbor, models } from "@kd5ujc/dilf4s-core";
+import { models } from "@kd5ujc/dilf4s-core";
 import { poseidon } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, type Outcome } from "../src/index.js";
-import { built, expectErr, expectOk, hex, loadVectors, site } from "./vectors.js";
+import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, toWire, type Outcome } from "../src/index.js";
+import { built, compared, expected as expectedOf, expectErr, expectOk, loadVectors, readBindings, same, shown, type Compared } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -44,60 +44,48 @@ function rewrite(x: Json): Json {
   return out;
 }
 
-const cause = (e: { kind: string; cause?: { kind: string; error: { kind: string } } }): string => (e.cause === undefined ? "none" : `${e.cause.kind.toLowerCase()}:${e.cause.error.kind}`);
+const outcome = compared;
 
-function outcome(o: Outcome): string {
-  if (o.result.ok) return `value ${hex(expectOk(cbor.encode(o.result.value), "encodes"))}`;
-  const e = o.result.error;
-  return `error ${e.kind} op ${site(e)} cause ${cause(e)}`;
-}
-
-function expected(c: Case): string {
-  const o = c.outcome;
-  if ("cbor" in o) return `value ${o.cbor}`;
-  const [only] = Object.entries(o.cause ?? {});
-  return `error ${o.error} op ${o.op ?? "none"} cause ${only === undefined ? "none" : `${only[0].toLowerCase()}:${String(only[1])}`}`;
-}
+const expected = (c: Case): Compared => expectedOf(c.outcome);
 
 function run(c: Case, program: string): Outcome {
   const p = expectOk(parse(program), `${c.name}: program`);
   const d = expectOk(parseValue(c.data), `${c.name}: data`);
-  const env: [string, models.jlvmVectors.BuiltValue | string][] = [...(c.env ?? []), ...(c.built ?? [])];
-  const pairs = env.map(([k, v]) => [k, typeof v === "string" ? expectOk(parseValue(v), "a binding") : built(v)] as const);
+  const pairs = [...expectOk(readBindings(c), `${c.name}: bindings`), ...[...(c.built ?? [])].map(([k, b]) => [k, built(b)] as const)];
   return expectOk(evaluate(p, d, { env: expectOk(Bindings.of(pairs), "env"), gasLimit: MAX_GAS_LIMIT }), "evaluates");
 }
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3441);
-    const excluded = { refusal: 0, scope: 0, longNumber: 0 };
+    expect(vectors.cases).toHaveLength(3484);
+    const skipped = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];
     for (const c of vectors.cases) {
       const o = c.outcome;
       // a case decided by its gas limit, or a limit the rebuilding can reach first, says nothing here
-      if ("error" in o && (o.error === "OutOfGas" || o.error === "Limit" || o.error === "Malformed")) {
-        excluded.refusal++;
+      if ("error" in o && (o.error.kind === "OutOfGas" || o.error.kind === "Limit" || o.error.kind === "Malformed")) {
+        skipped.refusal++;
         continue;
       }
       if (c.gasLimit !== undefined || !CONTAINERS.some((op) => c.program.includes(`"${op}"`))) {
-        excluded.scope++;
+        skipped.scope++;
         continue;
       }
       // JSON.parse reads numbers as doubles: a program with a long integer is not round-tripped here
       if (/\d{16,}/.test(c.program)) {
-        excluded.longNumber++;
+        skipped.longNumber++;
         continue;
       }
       const original = run(c, c.program);
-      expect(outcome(original), `${c.name}: original`).toBe(expected(c));
+      expect(outcome(original), `${c.name}: original`).toEqual(expected(c));
       const again = run(c, JSON.stringify(rewrite(JSON.parse(c.program) as Json)));
-      if (outcome(again) !== expected(c)) failures.push(`${c.name}: want ${expected(c)}, got ${outcome(again)}`);
+      if (!same(outcome(again), expected(c))) failures.push(`${c.name}: want ${shown(expected(c))}, got ${shown(outcome(again))}`);
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(excluded).toEqual({ refusal: 240, scope: 2764, longNumber: 36 });
-    expect(checked, "cases rerun on machine-built arguments").toBe(401);
+    expect(skipped).toEqual({ refusal: 256, scope: 2770, longNumber: 51 });
+    expect(checked, "cases rerun on machine-built arguments").toBe(407);
   });
 });
 
@@ -136,12 +124,13 @@ describe("pmt_verify binds the program's depth", () => {
       for (const [index, positionBits] of [["4", 3], ["-1", 0]] as const) {
         const e = expectErr(pmt(`${lit(root)}, ${lit(leaf)}, ${index}, [${sibling}, ${lit(right)}], 2`).result, `index ${index} before ${sibling}`);
         const cause = { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth: 2 } } as const;
-        expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "index", cause }, message: messageOf(e), cause });
+        expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Index" } }, cause });
       }
     }
     // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
     const text = expectErr(pmt(`${lit(root)}, ${lit(leaf)}, 3, ["x", ${lit(right)}], 2`).result, "a text sibling");
-    expect(text).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: "bytes", actual: "text", role: { kind: "Sibling", index: 0 } }, message: messageOf(text) });
+    expect(text).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: ["bytes"], actual: "text", role: { kind: "Sibling", index: 0 } } });
+    expect(messageOf(text)).toBe("sibling[0]: expected bytes, got a string");
   });
 
   it("a depth outside 1..256 is Depth, named by its sign and bit length, before the siblings are counted", () => {
@@ -159,8 +148,7 @@ describe("pmt_verify binds the program's depth", () => {
       const error = { kind: "Depth", negative, depthBits } as const;
       expect(refusal(out), d).toEqual(merkleCause(error));
       // refused about the depth, never the siblings
-      const reason = expectErr(out.result, d);
-      expect("reason" in reason ? reason.reason : undefined, d).toStrictEqual({ kind: "Refused", role: "depth", cause: { kind: "PoseidonMerkle", error } });
+      expect(expectErr(out.result, d), d).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Depth" } }, cause: { kind: "PoseidonMerkle", error } });
     }
   });
 
@@ -171,9 +159,9 @@ describe("pmt_verify binds the program's depth", () => {
     expect(refusal(four)).toEqual({ kind: "Arity", op: "pmt_verify", cause: undefined });
     // the native payloads: the kind the depth must have and the role it is checked in; the count taken and given
     const notInteger = expectErr(text.result, "a text depth");
-    expect(notInteger).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: "integer", actual: "text", role: "depth" }, message: messageOf(notInteger) });
+    expect(notInteger).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: ["int"], actual: "text", role: { kind: "Depth" } } });
     const count = expectErr(four.result, "four arguments");
-    expect(count).toStrictEqual({ kind: "Arity", op: "pmt_verify", expected: { kind: "Exactly", count: 5 }, actual: 4, message: messageOf(count) });
+    expect(count).toStrictEqual({ kind: "Arity", op: "pmt_verify", expected: { kind: "Exactly", count: 5 }, actual: 4 });
   });
 });
 
@@ -182,9 +170,10 @@ describe("cheap checks first (conformance.md, decoding order)", () => {
     const head = { object: { root: { unhex: `0x${"00".repeat(32)}` }, size: 1 } };
     const p = expectOk(parse(JSON.stringify({ merkle_verify: [head, "a", 1, "rfc6962"] })), "program");
     const o = expectOk(evaluate(p, expectOk(parseValue("null"), "data"), { gasLimit: MAX_GAS_LIMIT }), "evaluates");
-    expect(outcome(o)).toBe("error Type op merkle_verify cause none");
     // the native payload: the leaf's kind in its role, never the proof's Merkle Encoding
     const e = expectErr(o.result, "a text rfc6962 leaf");
-    expect(e).toStrictEqual({ kind: "Type", op: "merkle_verify", reason: { kind: "Expected", expected: "bytes", actual: "text", role: "rfc6962Leaf" }, message: messageOf(e) });
+    expect(e).toStrictEqual({ kind: "Type", op: "merkle_verify", reason: { kind: "Expected", expected: ["bytes"], actual: "text", role: { kind: "Rfc6962Leaf" } } });
+    expect(toWire(e)).toStrictEqual(e);
+    expect(messageOf(e)).toBe("an rfc6962 leaf: expected bytes, got a string");
   });
 });

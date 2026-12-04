@@ -310,7 +310,7 @@ object MeteringSuite extends IOSuite {
         // within the bound the same deduplicator keys, and refuses
         .and(
           expect.same(
-            Left(JlvmError.Limit(JlvmError.LimitReason.ValueEncoding(Op.Unique, tooLarge.limit))),
+            Left(JlvmError.Limit(JlvmError.LimitReason.ValueEncoding(Op.Unique, tooLarge))),
             run(unique, obj("a" -> one), unkeyed)
           )
         )

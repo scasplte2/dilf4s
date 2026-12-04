@@ -9,7 +9,7 @@ import { cbor, DomainTag, models, taggedHash, Value, valueCommitment } from "@kd
 import { zk } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, parse, parseValue, siteOf, type JlvmError, VERSION, LATEST_SCHEDULE } from "../src/index.js";
+import { Bindings, committedError, evaluate, NOT_A_JLVM_ERROR, parse, parseValue, VERSION, LATEST_SCHEDULE, type JlvmError } from "../src/index.js";
 import { bytes, expectOk, hex, loadVectors } from "./vectors.js";
 
 type Call = models.zkJlvmVectors.ZkJlvmCall;
@@ -25,14 +25,13 @@ const concat = (parts: readonly Uint8Array[]): Uint8Array => {
   return out;
 };
 
-/** The error record of the vectors (`jlvm-vectors.cddl`): the kind, the site and the cause's family and kind. */
-function record(e: JlvmError): models.jlvmVectors.JlvmError {
-  const op = siteOf(e);
-  const cause = e.kind === "Crypto" && e.cause !== undefined ? { [e.cause.kind.charAt(0).toLowerCase() + e.cause.kind.slice(1)]: e.cause.error.kind } : undefined;
-  return { error: e.kind, ...(op === undefined ? {} : { op }), ...(cause === undefined ? {} : { cause }) } as models.jlvmVectors.JlvmError;
+/** The UTF-8 byte order of two names. */
+/** What a statement commits of an error `evaluate` gave, which is always a JLVM error. */
+function committed(e: JlvmError): models.zkJlvm.ZkJlvmError {
+  const c = committedError(e);
+  return c === NOT_A_JLVM_ERROR ? expect.unreachable("an error evaluate gives is a JLVM error") : c;
 }
 
-/** The UTF-8 byte order of two names. */
 function byUtf8(a: string, b: string): number {
   const [x, y] = [new TextEncoder().encode(a), new TextEncoder().encode(b)];
   for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return (x[i] ?? 0) - (y[i] ?? 0);
@@ -44,7 +43,7 @@ function statement(call: Call): StatementHex {
   const program = expectOk(parse(call.program), "the program");
   const data = expectOk(parseValue(call.data), "the data");
   const env = [...(call.env ?? [])].map(([k, v]) => [k, expectOk(parseValue(v), k)] as const);
-  const o = expectOk(evaluate(program, data, { env: expectOk(Bindings.of(env), "the bindings"), gasLimit: Number(call.gasLimit) }), "evaluates");
+  const o = expectOk(evaluate(program, data, { env: expectOk(Bindings.of(env), "the bindings"), gasLimit: call.gasLimit }), "evaluates");
   const each = [...env].sort(([a], [b]) => byUtf8(a, b)).map(([k, v]) => tagged("dilf4s/zk/jlvm/binding/v1", concat([expectOk(cbor.encode(expectOk(Value.text(k), k)), k), commit(v)])));
   return {
     language: BigInt(VERSION),
@@ -54,7 +53,7 @@ function statement(call: Call): StatementHex {
     bindings: hex(tagged("dilf4s/zk/jlvm/bindings/v1", concat(each))),
     gasLimit: call.gasLimit,
     gasUsed: BigInt(o.gasUsed),
-    outcome: o.result.ok ? { result: hex(tagged("dilf4s/zk/jlvm/result/v1", commit(o.result.value))) } : record(o.result.error),
+    outcome: o.result.ok ? { result: hex(tagged("dilf4s/zk/jlvm/result/v1", commit(o.result.value))) } : committed(o.result.error),
   };
 }
 

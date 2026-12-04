@@ -65,3 +65,10 @@ dilf4s surface: a path written 9e9999 is refused	Malformed
 dilf4s surface: text nested 257 levels deep is Limit	Limit
 dilf4s gas limit: a program that is not JSON is Malformed, even at 2^53	Malformed
 dilf4s JSON exponent budget: a program past it is refused	Malformed
+reason: object given other than an object is Malformed ObjectShape	Malformed
+reason: var given three arguments is Malformed VarArguments	Malformed
+reason: an unquoted array var default is Malformed UnquotedDefault	Malformed
+reason: a key naming no operation is Malformed UnknownOperation	Malformed
+reason: a var path naming an empty binding is Malformed EmptyBindingName	Malformed
+reason: an array headed by an operation's name is Malformed ArrayCall Operation	Malformed
+reason: an array headed by a removed operation's name is Malformed ArrayCall Removed	Malformed

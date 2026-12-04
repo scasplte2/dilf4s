@@ -448,9 +448,9 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		heaviest = max(heaviest, buildRecipe(t, d.Name, jlvmRecipe(t, d.Form)).Weight())
 		built++
 	}
-	// 125 in refusals_v1.json; 27 bindings and 6 decodings in jlvm_v1.json
-	if built != 158 {
-		t.Fatalf("%d built values, not 158", built)
+	// 125 in refusals_v1.json; 27 bindings and 15 decodings in jlvm_v1.json
+	if built != 167 {
+		t.Fatalf("%d built values, not 167", built)
 	}
 	// some recipe describes a value far heavier than any encoding of it could be held
 	if heaviest <= core.MaxEncodedBytes {

@@ -35,6 +35,8 @@ export interface SchemeCodec<S extends SchemeName> {
  * message, key or signature of the wrong type is a `TypeMismatch`, never `false` and never `true`.
  */
 export interface Verifier<S extends SchemeName, M = Uint8Array> {
+  /** The widths of the scheme's verifying keys and signatures, each of which measures raw bytes ({@link Encoding.measure}). */
+  readonly encodings: Encodings;
   /** The verdict over a decoded key and signature of this scheme. */
   readonly verify: (key: VerifyingKey<S>, message: M, signature: Signature<S>) => Result<boolean, TypeMismatch>;
   /**
@@ -82,10 +84,17 @@ export interface MessageReader<M> {
 /** A message to verify, as a plain view (see `viewOf`); what is not a `Uint8Array` is a `TypeMismatch`. */
 export const verifiedMessage: MessageReader<Uint8Array> = Object.freeze({ read: viewOf, refusal: argumentType("bytes", 1) });
 
-/** A fixed-width encoding: the subject a refusal of another width names, and the width. */
+/** A fixed-width encoding: the subject a refusal of another width names, and the width. Made only by this package. */
 export interface Encoding {
   readonly subject: CryptoSubject;
   readonly width: number;
+  /**
+   * Whether `bytes` are of this width, measured by their internal length and none of them read (Scala
+   * `SchemeCodec.verifyingKeyWidth` and `signatureWidth`): another width is `InvalidEncoding` naming the subject, and
+   * what is not a `Uint8Array` is a `TypeMismatch` of argument 0. A check of several encodings measures each before any
+   * is decoded, as `conformance.md` section 5 orders a call's faults.
+   */
+  readonly measure: (bytes: unknown) => Result<undefined, CryptoRefusal>;
 }
 
 /** A scheme's verifying-key and signature encodings, as the scheme its refusals name reads them. */
@@ -96,9 +105,26 @@ export interface Encodings {
 
 export const encodingsOf = (scheme: SigningScheme, verifyingKey: number, signature: number): Encodings =>
   Object.freeze({
-    verifyingKey: Object.freeze({ subject: verifyingKeySubject(scheme), width: verifyingKey }),
-    signature: Object.freeze({ subject: signatureSubject(scheme), width: signature }),
+    verifyingKey: encodingOf(Object.freeze(verifyingKeySubject(scheme)), verifyingKey),
+    signature: encodingOf(Object.freeze(signatureSubject(scheme)), signature),
   });
+
+const MEASURED: Result<undefined, never> = Object.freeze(ok(undefined));
+const NOT_BYTES: Result<never, TypeMismatch> = Object.freeze(err(argumentType("bytes", 0)));
+
+/** The encoding of `subject` and `width`, frozen with its own `measure`: no caller's descriptor reaches the check. */
+export function encodingOf(subject: CryptoSubject, width: number): Encoding {
+  const e: Encoding = Object.freeze({
+    subject,
+    width,
+    measure: Object.freeze((bytes: unknown): Result<undefined, CryptoRefusal> => {
+      const length = bytesLength(bytes);
+      if (length === undefined) return NOT_BYTES;
+      return misfit(e, length) ?? MEASURED;
+    }),
+  });
+  return e;
+}
 
 /** A raw message: read as `verifiedMessage` reads it, and measured against `encoding` where its scheme fixes one. */
 export interface RawMessages extends MessageReader<Uint8Array> {
@@ -108,6 +134,7 @@ export interface RawMessages extends MessageReader<Uint8Array> {
 /** Bytes of a fixed width: `undefined` when they are, else the refusal of their width. */
 const misfit = (e: Encoding, actual: number): Result<never, CryptoError> | undefined =>
   actual === e.width ? undefined : err(lengthError(e.subject, e.width, actual));
+
 
 /** A verification over the scheme's key, message and signature bytes, each already checked. */
 export type RawVerify<M> = (key: Uint8Array, message: M, signature: Uint8Array) => boolean;

@@ -35,6 +35,15 @@ object CanonicalEntries {
   /** The order `e` is in. */
   private[canonical] def ordering(e: CanonicalEntries[Any]): Ordering[String] = e.ordering
 
+  /**
+   * The canonical order of encoded keys: the shorter UTF-8 first, then code-point order (`canonical-encoding.md`). Each
+   * comparison measures both keys, so a sort measures each key once instead ([[encodedOrdered]]).
+   */
+  private[canonical] val EncodedKeyOrder: Ordering[String] = Ordering.by[String, Long](Utf16.utf8Length).orElse(CodePointOrder)
+
+  /** A key's UTF-8 length beside it, in [[EncodedKeyOrder]]: a sort measures each key once. */
+  private val EncodedSortKey: Ordering[(Long, String)] = Ordering.Tuple2(using Ordering.Long, CodePointOrder)
+
   @tailrec
   private def unique[A](pairs: List[(String, A)], acc: TreeMap[String, A]): Either[CanonicalError, CanonicalEntries[A]] =
     pairs match {
@@ -65,6 +74,14 @@ object CanonicalEntries {
      * object's members in and the JLVM lists them in. Linear in the map's weight, whatever the keys ([[CodePointOrder]]).
      */
     def codePointOrdered: Vector[(String, A)] = CodePointOrder.sorted(e.toVector)
+
+    /**
+     * The entries in the canonical order of their encoded keys (the shorter UTF-8 first, then code-point order): the
+     * order the canonical encoding writes them in, so the order a reader of an encoded form meets them in. Each key is
+     * measured once.
+     */
+    def encodedOrdered: Vector[(String, A)] =
+      e.toVector.map(kv => (Utf16.utf8Length(kv._1), kv)).sortBy { case (n, (k, _)) => (n, k) }(using EncodedSortKey).map(_._2)
 
     def foldLeft[B](z: B)(op: (B, (String, A)) => B): B = e.foldLeft(z)(op)
     def forall(p:      ((String, A)) => Boolean): Boolean = e.forall(p)

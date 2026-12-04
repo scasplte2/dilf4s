@@ -11,8 +11,8 @@ use std::path::PathBuf;
 
 use dilf4s_core::codec::Model;
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram};
-use dilf4s_core::generated::jlvm_errors::JlvmSite;
-use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmCause, JlvmErrorKind, JlvmOutcome, JlvmVectors};
+use dilf4s_core::generated::jlvm_errors::{JlvmError as JlvmErrorView, JlvmErrorKind, JlvmSite};
+use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
 use dilf4s_core::generated::kes_vectors::{
     KesCheck, KesConstruction, KesOutcome, KesParameters, KesRefusal, KesVectors,
 };
@@ -21,6 +21,7 @@ use dilf4s_core::generated::sigma_refusal_vectors::{SigmaOutcome, SigmaRefusalVe
 use dilf4s_core::generated::sigma_vectors::{SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
 use dilf4s_core::generated::signing_vectors::{SigningVectors, VerificationResult};
 use dilf4s_core::generated::vrf_vectors::{VrfResult, VrfVectors};
+use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError};
 use dilf4s_core::generated::zk_vectors::{ZkBoolResult, ZkFailure, ZkGroth16Result, ZkPointResult, ZkVectors};
 use dilf4s_core::hash::{Hasher as _, Sha256};
 use dilf4s_core::{Value, cbor, hex, json};
@@ -508,55 +509,77 @@ pub fn vrf(suite: &str, rejections: bool) -> Result<Vec<Named>, Error> {
     Ok(out)
 }
 
-/// The index of the first case with each error kind of the schema, of the first whose `op` is `var`, and of the first
-/// with each recorded `cause`: so every kind, both kinds of site and every cause run wherever the picked cases do. A kind with no row is an error (the coverage gate,
-/// conformance.md section 6).
-fn first_errors(v: &JlvmVectors) -> Result<Vec<usize>, Error> {
-    let error = |c: &JlvmCase| match &c.outcome {
-        JlvmOutcome::JlvmError(e) => Some(e.clone()),
-        JlvmOutcome::JlvmValue(_) => None,
+/// What a statement commits of a row's whole error (zk-jlvm.md): its kind, its `op`, and a `Crypto` error's cause by
+/// its family and kind; never the reason, which the row pins but no statement commits. A native error's
+/// [`crate::call::error_record`] is this projection of its view.
+pub fn committed(e: &JlvmErrorView) -> ZkJlvmError {
+    use dilf4s_jlvm::ErrorSite as _;
+    let cause = match e {
+        JlvmErrorView::Crypto { cause, .. } => cause.as_ref(),
+        JlvmErrorView::Malformed { .. }
+        | JlvmErrorView::Type { .. }
+        | JlvmErrorView::Arity { .. }
+        | JlvmErrorView::Arithmetic { .. }
+        | JlvmErrorView::Domain { .. }
+        | JlvmErrorView::Limit { .. }
+        | JlvmErrorView::OutOfGas { .. } => None,
     };
+    ZkJlvmError { error: e.kind(), op: e.site(), cause: cause.map(crate::call::committed_cause) }
+}
+
+/// A case's error as a statement commits it ([`committed`]), if its outcome is one.
+fn committed_error(c: &JlvmCase) -> Option<ZkJlvmError> {
+    match &c.outcome {
+        JlvmOutcome::JlvmError(e) => Some(committed(&e.error)),
+        JlvmOutcome::JlvmValue(_) => None,
+    }
+}
+
+/// The index of the first case with each error kind of the schema, of the first whose `op` is `var`, and of the first
+/// with each committed `cause`: so every kind, both kinds of site and every cause run wherever the picked cases do. A
+/// kind with no row is an error (the coverage gate, conformance.md section 6).
+fn first_errors(v: &JlvmVectors) -> Result<Vec<usize>, Error> {
     let mut firsts = JlvmErrorKind::ALL
         .iter()
         .map(|k| {
             v.cases
                 .iter()
-                .position(|c| error(c).is_some_and(|e| e.error == *k))
+                .position(|c| committed_error(c).is_some_and(|e| e.error == *k))
                 .ok_or_else(|| format!("jlvm_v1.json: no row has error {k:?}"))
         })
         .collect::<Result<Vec<_>, Error>>()?;
     let var = v
         .cases
         .iter()
-        .position(|c| error(c).is_some_and(|e| e.op == Some(JlvmSite::Var)))
+        .position(|c| committed_error(c).is_some_and(|e| e.op == Some(JlvmSite::Var)))
         .ok_or_else(|| String::from("jlvm_v1.json: no row has op var"))?;
     firsts.push(var);
     // and the first row of each cause a Crypto error records, so every pinned cause runs in the guest too
-    let mut causes: Vec<String> = Vec::new();
+    let mut causes: Vec<ZkJlvmCause> = Vec::new();
     for (i, c) in v.cases.iter().enumerate() {
-        if let Some(name) = error(c).and_then(|e| e.cause).map(cause)
-            && !causes.contains(&name)
+        if let Some(cause) = committed_error(c).and_then(|e| e.cause)
+            && !causes.contains(&cause)
         {
-            causes.push(name);
+            causes.push(cause);
             firsts.push(i);
         }
     }
     Ok(firsts)
 }
 
-/// A row's cause as `Family.Kind`, as the guest renders an error's.
-fn cause(c: JlvmCause) -> String {
+/// A committed cause as `Family.Kind`, as the guest renders an error's.
+fn cause(c: ZkJlvmCause) -> String {
     match c {
-        JlvmCause::JlvmSigningCause(c) => format!("Signing.{}", c.signing),
-        JlvmCause::JlvmSigmaCause(c) => format!("Sigma.{}", c.sigma),
-        JlvmCause::JlvmZkCause(c) => format!("Zk.{}", c.zk),
-        JlvmCause::JlvmGroth16Cause(c) => format!("Groth16.{}", c.groth16),
-        JlvmCause::JlvmVrfCause(c) => format!("Vrf.{}", c.vrf),
-        JlvmCause::JlvmHashCause(c) => format!("Hash.{}", c.hash),
-        JlvmCause::JlvmMerkleCause(c) => format!("Merkle.{}", c.merkle),
-        JlvmCause::JlvmTrieCause(c) => format!("Trie.{}", c.trie),
-        JlvmCause::JlvmPoseidonCause(c) => format!("Poseidon.{}", c.poseidon),
-        JlvmCause::JlvmPoseidonMerkleCause(c) => format!("PoseidonMerkle.{}", c.poseidon_merkle),
+        ZkJlvmCause::ZkJlvmSigningCause(c) => format!("Signing.{}", c.signing),
+        ZkJlvmCause::ZkJlvmSigmaCause(c) => format!("Sigma.{}", c.sigma),
+        ZkJlvmCause::ZkJlvmZkCause(c) => format!("Zk.{}", c.zk),
+        ZkJlvmCause::ZkJlvmGroth16Cause(c) => format!("Groth16.{}", c.groth16),
+        ZkJlvmCause::ZkJlvmVrfCause(c) => format!("Vrf.{}", c.vrf),
+        ZkJlvmCause::ZkJlvmHashCause(c) => format!("Hash.{}", c.hash),
+        ZkJlvmCause::ZkJlvmMerkleCause(c) => format!("Merkle.{}", c.merkle),
+        ZkJlvmCause::ZkJlvmTrieCause(c) => format!("Trie.{}", c.trie),
+        ZkJlvmCause::ZkJlvmPoseidonCause(c) => format!("Poseidon.{}", c.poseidon),
+        ZkJlvmCause::ZkJlvmPoseidonMerkleCause(c) => format!("PoseidonMerkle.{}", c.poseidon_merkle),
     }
 }
 
@@ -594,10 +617,13 @@ fn negative_verdict(value: &[u8]) -> bool {
 /// gas, a limit, malformed text, a `var` read) and for a value whose program's root is no operation.
 pub fn shows(c: &JlvmCase) -> Option<(JlvmOp, Shows)> {
     match &c.outcome {
-        JlvmOutcome::JlvmError(e) => match e.op {
-            Some(JlvmSite::JlvmOp(op)) => Some((op, Shows::Refusal(e.error.to_string(), e.cause.clone().map(cause)))),
-            Some(JlvmSite::Var) | None => None,
-        },
+        JlvmOutcome::JlvmError(e) => {
+            let e = committed(&e.error);
+            match e.op {
+                Some(JlvmSite::JlvmOp(op)) => Some((op, Shows::Refusal(e.error.to_string(), e.cause.map(cause)))),
+                Some(JlvmSite::Var) | None => None,
+            }
+        }
         JlvmOutcome::JlvmValue(x) => {
             let op = root_op(&c.program)?;
             let value = bytes(&x.cbor).ok()?;
@@ -706,7 +732,8 @@ fn jlvm_named(v: &JlvmVectors, c: &JlvmCase) -> Result<Named, Error> {
     let result = match &c.outcome {
         JlvmOutcome::JlvmValue(x) => Ok(bytes(&x.cbor)?),
         JlvmOutcome::JlvmError(e) => {
-            Err((e.error.to_string(), e.op.map(|s| s.to_string()), e.cause.clone().map(cause)))
+            let e = committed(&e.error);
+            Err((e.error.to_string(), e.op.map(|s| s.to_string()), e.cause.map(cause)))
         }
     };
     let case = Case::Jlvm {

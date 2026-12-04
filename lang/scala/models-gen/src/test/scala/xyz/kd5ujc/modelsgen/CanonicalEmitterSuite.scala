@@ -40,7 +40,7 @@ object CanonicalEmitterSuite extends FunSuite {
   }
 
   test("native error ownership is limited to the exact registered families") {
-    import CanonicalEmitter.{NativeErrorFamily, ViewProjection}
+    import CanonicalEmitter.NativeErrorFamily
     val rules = Vector(
       QName("codec-errors", "canonical-error"),
       QName("jlvm-errors", "jlvm-error"),
@@ -128,32 +128,6 @@ object CanonicalEmitterSuite extends FunSuite {
         )
       )
       .and(
-        expect.same(
-          Vector(
-            ViewProjection.Written,
-            ViewProjection.Pending,
-            ViewProjection.Pending,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written
-          ),
-          NativeErrorFamily.values.toVector.map(_.projection)
-        )
-      )
-      .and(
         expect(
           written.exists(
             _.contains(
@@ -168,11 +142,11 @@ object CanonicalEmitterSuite extends FunSuite {
         expect(
           view.exists(
             _.contains(
-              " * The wire view of the reference's native `xyz.kd5ujc.jlvm.CryptoCause`, which does not project onto it yet (some\n" +
-              " * of its nested types do; conformance.md section 6).\n"
+              " * The wire view of the reference's native `xyz.kd5ujc.jlvm.CryptoCause`, which projects onto it through a\n" +
+              " * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.CryptoCause, JlvmCryptoCause]` (conformance.md section 6).\n"
             )
           ),
-          view.map(identity).fixtureAt("a native family's view, its projection pending")
+          view.map(identity).fixtureAt("the JLVM crypto cause's view, its projection written")
         )
       )
       .and(

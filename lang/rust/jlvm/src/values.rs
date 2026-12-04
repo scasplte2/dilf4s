@@ -9,7 +9,9 @@ use dilf4s_core::value::Text;
 use dilf4s_core::{BigInt, CanonicalError, Value, cbor};
 use num_traits::{Signed, Zero};
 
-use crate::error::{Construct, JlvmError, LimitReason, NUMBER, Raise, Role, TypeReason, ValueKind};
+use crate::error::{
+    Construct, JlvmError, LimitReason, MalformedReason, NUMBER, Raise, Role, TypeReason, ValueKind, kind_of,
+};
 use crate::op::Op;
 use crate::ratio::Ratio;
 
@@ -220,7 +222,7 @@ pub(crate) fn compare(op: Op, a: &Value, b: &Value) -> Result<Ordering, JlvmErro
             let y = numeric(op, b)?;
             Ok(x.cmp(&y))
         }
-        _ => Err(JlvmError::type_error(op, TypeReason::Ordering(ValueKind::of(a), ValueKind::of(b)))),
+        _ => Err(JlvmError::type_error(op, TypeReason::Ordering(kind_of(a), kind_of(b)))),
     }
 }
 
@@ -354,9 +356,11 @@ impl<'v> EqualityKey<'v> {
             Value::Int(_) => (2, encoded(value)?),
             Value::Rational(_) => (3, encoded(value)?),
             Value::Text(_) => (4, Vec::new()),
-            // a byte string is its own key: one past the cap is refused, as the reference refuses it
+            // a byte string is its own key: one past the cap is refused as the encoder refuses a longer encoding, as the
+            // reference refuses it
             Value::Bytes(b) if u64::try_from(b.len()).map_or(true, |n| n > MAX_KEY_BYTES) => {
-                return Err(JlvmError::limit(LimitReason::KeyBytes { op, max: MAX_KEY_BYTES }));
+                let cause = cbor::TooLarge { limit: usize::try_from(MAX_KEY_BYTES).unwrap_or(usize::MAX) };
+                return Err(JlvmError::limit(LimitReason::ValueEncoding { op, cause }));
             }
             Value::Bytes(_) => (5, Vec::new()),
             Value::Array(_) => (6, encoded(value)?),
@@ -399,8 +403,9 @@ impl crate::radix::Key for EqualityKey<'_> {
     }
 }
 
-fn invalid_radix(_: crate::radix::InvalidIndex) -> JlvmError {
-    JlvmError::limit(LimitReason::RadixIndex)
+/// The index's own fault, never an input's: an evaluator fault of the operation.
+fn invalid_radix(op: Op) -> impl Fn(crate::radix::InvalidIndex) -> JlvmError {
+    move |e| JlvmError::malformed(MalformedReason::IndexFault(op, e))
 }
 
 /// `vs`, if it has at most [`MAX_DEDUP_ELEMENTS`] elements, read from its length alone: checked after the arguments'
@@ -419,7 +424,7 @@ pub(crate) fn distinct(op: Op, vs: Vec<Value>) -> Result<Vec<Value>, JlvmError> 
     let mut index = crate::radix::Index::new();
     let mut firsts = Vec::new();
     for key in &keyed {
-        firsts.push(index.add(key).map_err(invalid_radix)?.0);
+        firsts.push(index.add(key).map_err(invalid_radix(op))?.0);
     }
     drop(index);
     drop(keyed);
@@ -431,11 +436,11 @@ pub(crate) fn subset(op: Op, xs: &[Value], ys: &[Value]) -> Result<bool, JlvmErr
     let keyed: Vec<EqualityKey<'_>> = ys.iter().map(|y| EqualityKey::of(op, y)).collect::<Result<_, _>>()?;
     let mut index = crate::radix::Index::new();
     for key in &keyed {
-        index.add(key).map_err(invalid_radix)?;
+        index.add(key).map_err(invalid_radix(op))?;
     }
     for x in xs {
         let key = EqualityKey::of(op, x)?;
-        if !index.contains(&key).map_err(invalid_radix)?.0 {
+        if !index.contains(&key).map_err(invalid_radix(op))?.0 {
             return Ok(false);
         }
     }

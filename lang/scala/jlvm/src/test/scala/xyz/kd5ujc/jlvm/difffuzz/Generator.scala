@@ -3,7 +3,7 @@ package xyz.kd5ujc.jlvm.difffuzz
 import cats.data.{NonEmptyVector, State}
 import cats.syntax.all._
 
-import xyz.kd5ujc.jlvm.{JlvmErrorKind, Op, Parser}
+import xyz.kd5ujc.jlvm.{Op, Parser}
 import xyz.kd5ujc.test.fixtureAt
 
 import Gen._
@@ -215,10 +215,7 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
         reference(c).fold(
           f => pure((c, false, Some(f))),
           r => {
-            val starved = r.outcome match {
-              case Record.Outcome.Error(JlvmErrorKind.OutOfGas, _, _) => true
-              case _                                                  => false
-            }
+            val starved = Record.available(r.outcome).isDefined
             if (starved || r.gasUsed == 0) pure((c, false, None))
             else
               weighted(

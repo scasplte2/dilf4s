@@ -68,7 +68,9 @@ Some names read like operations but are not, and are parse errors whose message 
 
 **Rendering** (`Parser.render`) writes a program's surface text, emitting `{"object": ...}` for each single-key map
 expression. It is exact: parsing the rendered text gives the same program. A literal holding `0x`-hex text, or a
-non-terminating rational, has no surface form and is an error.
+non-terminating rational, has no surface form and is an error. The value is rendered first and then searched for hex
+text, so a value with both is refused for its rendering (`Malformed` `Render`), and only a value that renders is
+refused for its hex text (`HexTextSurface`).
 
 **Canonical form and identity.**
 - A program is the tagged syntax tree of `shared/schemas/jlvm.cddl`, not its JSON text.
@@ -102,11 +104,14 @@ that form's CBOR (`Parser.decode`). The refusals come in this order, which is no
    heaviest, writes 38 besides its arguments), so 64 per unit of `Program.MaxSize` is past every program's form. A
    value built with shared parts can weigh far more than it occupies, and reading it would expand it.
 3. A value that is not a `jlvm-program` of `jlvm.cddl`, anywhere in it (a root that is not a map, a version other
-   than 1, an unknown operation), is `Malformed`.
-4. A `var` path that does not parse is `Malformed`.
+   than 1, an unknown operation), is `Malformed`: of several, the first reading the form in its encoded order (a
+   node, then each of its arguments in order, a map's entries in its canonical key order, the shorter UTF-8 key first).
+4. A `var` path that does not parse is `Malformed`: of several, the first in the same order.
 5. The depth and size bounds (above) are `Limit`.
-6. The shapes the canonical form rejects (a spread of a non-variadic operation, or of an array expression; a null
-   default) are `Malformed`.
+6. The shapes the canonical form rejects (a spread of a non-variadic operation, or of an array expression) are
+   `Malformed`: of several, the first in evaluation order (a map's fields in code-point order of their keys). A null
+   default cannot occur: the canonical form drops a null entry, so `{"var": "a", "default": null}` reads as
+   `{"var": "a"}`.
 7. The rendered surface's depth, and the canonical form itself, as for every program.
 
 `jlvm_v1.json`'s `decodings` pin the order, each a form built with shared parts.
@@ -227,15 +232,51 @@ An evaluation ends with a value or one of the following errors. **Either way it 
 | `Domain` | The right kind but out of domain: malformed hex, an empty separator, a negative width. |
 | `Crypto` | Malformed cryptographic input. A well-formed but invalid proof is `false`, not an error. |
 | `Limit` | A bound of §2, or a gas limit over the maximum (§7). |
-| `OutOfGas(required, available)` | The gas limit was reached. |
+| `OutOfGas` | The gas limit was reached. |
 
-**What conformance compares** (`conformance.md` §1-3). An error's kind, and for `Type`, `Arity`, `Arithmetic`,
-`Domain` and `Crypto` its **`op`**: where it arose, the wire name of the operation that refused (its own name, never an
-alias), or `var` for the read of a computed path (§4.1: a path that is neither text nor an array, text that does not
-parse as a path, or a segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
-`{"+": [1, {"abs": "x"}]}` is `Type` with `op` `abs`. The vectors record the kind, the `op` and a `Crypto` error's
-`cause` (below). `Malformed` and
-`Limit` have no normative field.
+**What conformance compares** (`conformance.md` §1-3). The whole error, as `shared/schemas/jlvm-errors.cddl` types
+it and `jlvm_v1.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
+**`op`**: where it arose, the wire name of the operation that refused (its own name, never an alias), or `var` for the
+read of a computed path (§4.1: a path that is neither text nor an array, text that does not parse as a path, or a
+segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
+`{"+": [1, {"abs": "x"}]}` is `Type` with `op` `abs`. Every kind but `OutOfGas` holds a typed **reason**, normative
+wherever a vector records it, and never free text:
+
+- `Malformed`: the text's canonical refusal (`Canonical`), the canonical form's decode refusal with its first 16 path
+  steps and depth (`Decode`), a value with no JSON surface (`Render`, `HexTextSurface`), or the surface rule the program
+  breaks (a `var` path or default, a spread, a binding, an array headed by a call's name, a form's argument count, a
+  removed or unknown operation), each name the caller wrote previewed (`conformance.md` §8);
+- `Type`: the kinds expected, in the order the operation lists them, the kind given and the **role** of the value
+  (`Expected`: an argument, a key, a proof's part, a pair by its index, a computed `var` path (`Path`), a path segment
+  (`Segment`), a spread argument (`Spread`)), or two kinds an ordering, a length, a text rendering or a membership
+  test does not admit;
+- `Arity`: the counts the operation takes (`Exactly`, `Between`, `AtLeast`) and the count it was given;
+- `Arithmetic`: division by zero, an exponent past its limit, or a rational with no decimal form, by its numerator's
+  and denominator's bit lengths;
+- `Domain`: the check that failed (malformed hex, an empty separator, a negative or too-wide integer, a path segment
+  wider than 64 bits, a Merkle profile or trie mode that is none), a trie mode's width as the trie's own
+  `trie-key-reason`, or a computed path's refusal (`ComputedPath`);
+- `Crypto`: a family's refusal of an argument (`Refused`, by the argument's role, with the family's error as its
+  `cause`), or the operation's own check of a width (`ByteWidth`), a pairing's pairs, a recovered key, or a tree head's
+  shape and size;
+- `Limit`: the bound passed: a number's width, a value's weight, canonical form or encoding, the elements an array
+  deduplicates (`DedupElements`), the surface's depth, a program's size, depth, canonical depth or weight or encoding,
+  or a gas limit that is negative or over the maximum (`GasRange`, by its bit length).
+
+Every reason, role, construct, path refusal, call name and argument count a program's text or canonical form can
+reach has a row of `jlvm_v1.json`. The other reasons no input reaches, and no row holds them:
+- the evaluator's own faults: `NotJson`, `MissingSubexpression` and `UnsupportedOperation` (`Malformed`), which a
+  parsed program never reaches, `Unavailable` (`Crypto`), a cryptographic operation the evaluator has no
+  implementation of, and `IndexFault` (`Malformed`), an operation's deduplicating index found inconsistent (the Rust
+  SDK's, whose lints keep that index fallible);
+- rendering a program's surface (`Render`, `HexTextSurface`), which no evaluation does;
+- programs built through an SDK's API, which neither the surface nor the canonical form reads as: a `var` path with no
+  text form (`UnspellablePath`), a null default (`NullDefault`; the canonical form drops null, so a null default reads
+  as none), an object key that is not text (`ObjectKey`), a program deeper than the depth bound (`ProgramDepth`; the
+  canonical depth bound is reached first) and one whose encoding is past the encoding bound (`ProgramEncoding`);
+- a text result that is not well-formed text (`ResultText`), which operations building text only from well-formed
+  text never make;
+- a negative gas limit (`NegativeGas`), which a binding's caller can write and a vector's unsigned limit cannot.
 
 **Which refusal comes first.** An operation checks its evaluated arguments in a fixed order, and where more than one
 check fails, the first is reported. The order is per operation, and part of the language; in particular (these
@@ -249,14 +290,16 @@ examples are normative, though the vectors do not yet combine both failures in o
   both are arrays, first then second, before either length, first then second: `intersect` of an array past 2^22
   elements and `"x"` is `Type`, and of that array and null is `false`.
 
-`OutOfGas` is pinned by its kind and the gas used, which is the whole limit (§7). Its `available` is that limit.
-Its `required` is informative: it is more than `available`, but an implementation may stop adding up a charge once
-the sum is past what is left (a spread's per-element sizing, §7), so two conforming implementations can report
-different values.
+`OutOfGas` is pinned by its kind, its `available` and the gas used, which is the whole limit (§7). The gas the
+evaluation would have needed is informative and not in the schema: it is more than `available`, but an implementation
+may stop adding up a charge once the sum is past what is left (a spread's per-element sizing, §7), so two conforming
+implementations can report different values. An SDK's native error may keep it.
 
-The protocol kinds and sites are generated from `shared/schemas/jlvm-errors.cddl`. Scala uses native error and cause ADTs with structured refusal payloads; its diagnostic messages are rendered at presentation boundaries. The other implementations retain their generated error models. `op` is typed: an operation
-of the closed list in `jlvm.cddl` (below), or `var`. A `Crypto` error also carries, as its **`cause`**, the typed
-refusal of the cryptographic family the operation called (`jlvm-crypto-cause`): a signature scheme's `CryptoError`
+The error, its reasons and its sites are generated from `shared/schemas/jlvm-errors.cddl`. Each SDK's native error
+projects onto that view exhaustively, and messages are rendered from the typed error at presentation boundaries only.
+`op` is typed: an operation of the closed list in `jlvm.cddl` (below), or `var`. A `Crypto` error whose reason is
+`Refused` also carries, as its **`cause`**, the typed refusal of the cryptographic family the operation called
+(`jlvm-crypto-cause`): a signature scheme's `CryptoError`
 (`Signing`), a `SigmaError`, a BN254 `ZkError`, a `Groth16Error`, a `VrfError`, a `HashError` (a root or a Merkle
 head's root of the wrong length), or a proof structure's refusal (`proofs-errors.cddl`):
 
@@ -275,10 +318,12 @@ It has none for the operation's own checks of its arguments' shape (a type, a wi
 order `conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its
 key, prefix or bounds; a Merkle head before its leaf; `pmt_verify`'s depth, path length and index before its siblings),
 then the claims' weight, then the proof. A well-formed proof that
-proves something else is `false`, never a cause. The cause is
-**normative**, by its family and that family's kind (the inner error's fields are informative): the vectors record it
-as `{family: kind}`, the family in lower camel case (`{"sigma": "InvalidPoint"}`, `{"poseidonMerkle": "Position"}`),
-present exactly when the error has one.
+proves something else is `false`, never a cause. The cause is **normative** whole, as its family's schema types it:
+the vectors record it as `{"kind": family, "error": the family's error}` (`{"kind": "Sigma", "error": {"kind":
+"InvalidPoint", …}}`), present exactly when the reason is `Refused`. A BN254 cause is the pure engines' refusal, as in
+`zk_v1.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
+§6), which no row holds. An SP1 statement commits less: the error's kind, its `op` and the cause's family and kind
+(`zk-jlvm.md` §2), the same for both engines.
 
 **Operation names.** The operations of language version 1 are a closed list, `jlvm-op` in `shared/schemas/jlvm.cddl`:
 each is a rule of its own wire name (`op-not = "!"`), so every language types it, and a canonical program naming
@@ -501,8 +546,9 @@ no operation's availability depends on the classpath.
 All inputs are bytes. Malformed input is a `Crypto` error; a well-formed signature that does not verify is `false`.
 A single-key signature verification (`ed25519_verify`, `ed25519_verify_strict`, `secp256k1_verify`, `bip340_verify`,
 `bls_verify`) with several malformed inputs is refused as `signing.md` §1 orders raw verification: every width first,
-in argument order, then the key's point, then the signature's rules. `bls_aggregate_verify` decodes each key in turn,
-its width then its point, before it measures the signature.
+in argument order, then the key's point, then the signature's rules. `bls_aggregate_verify` is refused in the
+same order (`conformance.md` §5): every key's width, in order, and the signature's, then each key's point, in order,
+then the signature's rules.
 
 | Operation | Arguments | Scheme |
 |---|---|---|

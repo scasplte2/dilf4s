@@ -9,6 +9,7 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Fr, Poseidon => PoseidonHash}
 import xyz.kd5ujc.crypto.zk.{Bn254, Groth16Error, ZkError}
 import xyz.kd5ujc.jlvm.JlvmError._
+import xyz.kd5ujc.test.unexpected
 
 import io.circe.Json
 import org.hyperledger.besu.nativelib.gnark.LibGnarkEIP196
@@ -43,7 +44,7 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
     Set(Op.Poseidon, Op.PmtVerify, Op.Groth16Verify, Op.EcvrfVerify, Op.Bn254Add, Op.Bn254Mul, Op.Bn254Pairing)
 
   private def run(op: Op, args: CanonicalValue*)(using zk: ZkOps): Either[JlvmError, CanonicalValue] =
-    zk(op, args.toVector).getOrElse(Left(JlvmError.Malformed(MalformedReason.UnsupportedOperation(op, OperationForm.ZeroKnowledge))))
+    zk(op, args.toVector).getOrElse(unexpected(op, "a zero-knowledge operation"))
 
   private def a(vs: CanonicalValue*): CanonicalValue = JlvmFixtureFailure.value(CanonicalValue.array(vs.toVector))
   private def b(h:  ByteVector): CanonicalValue = CBytes(h)

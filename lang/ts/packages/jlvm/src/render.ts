@@ -27,9 +27,9 @@ const arr = (items: readonly Out[]): Out => ({ t: "arr", items });
 /** A string as JSON text. */
 function quoted(s: string): Rendered<string> {
   const t = TextValue.of(s);
-  if (!t.ok) return bad(malformed({ kind: "UnpairedSurrogate", cause: t.error }));
+  if (!t.ok) return bad(malformed({ kind: "Render", cause: { kind: "Canonical", cause: t.error } }));
   const r = json.renderWithin(t.value, json.MAX_RENDER_BYTES);
-  return r.ok ? r : bad(malformed({ kind: "NoJsonText", cause: r.error }));
+  return r.ok ? r : bad(malformed({ kind: "Render", cause: r.error }));
 }
 
 const member = (name: string, arg: Out): Rendered<Out> => {
@@ -55,7 +55,7 @@ function toCanonicalJson(root: Value): Rendered<Value> {
   const leaf = (v: Value): Rendered<Value> => {
     if (v.kind !== "bytes") return good(v);
     const t = TextValue.of(`0x${toHexOf(v.bytes)}`);
-    return t.ok ? good(t.value) : bad(malformed({ kind: "BytesWithoutHex", cause: t.error }));
+    return t.ok ? good(t.value) : bad(malformed({ kind: "Render", cause: { kind: "Canonical", cause: t.error } }));
   };
   const open = (v: Value): Rebuilding | undefined => (v.kind === "array" ? { map: false, items: v.items, out: [] } : v.kind === "map" ? { map: true, entries: v.entries(), out: [] } : undefined);
   const first = open(root);
@@ -78,7 +78,7 @@ function toCanonicalJson(root: Value): Rendered<Value> {
     stack.pop();
     const t = top;
     const built = t.map ? MapValue.of(t.entries.map(([k], j) => [k, t.out[j] ?? Value.null] as const)) : ArrayValue.of(t.out);
-    if (!built.ok) return bad(malformed({ kind: "NotAValue", cause: built.error }));
+    if (!built.ok) return bad(malformed({ kind: "Render", cause: { kind: "Canonical", cause: built.error } }));
     const below = stack.at(-1);
     if (below === undefined) return good(built.value);
     below.out.push(built.value);
@@ -89,15 +89,16 @@ function toCanonicalJson(root: Value): Rendered<Value> {
 /**
  * A value as JSON surface text that reads back as the same value (`JsonSurface.render`): bytes in `0x`-hex form. Its
  * rendering is bounded by `json.MAX_RENDER_BYTES`, refused from the weight when the weight is over it; a
- * non-terminating rational has none; and text in `0x`-hex form (it would read back as bytes) has none either.
+ * non-terminating rational has none; and text in `0x`-hex form (it would read back as bytes) has none either, found,
+ * as the reference finds it, by one walk once the rendering, which bounds the walk, is written.
  */
 export function renderValue(v: Value): Rendered<string> {
-  if (v.weight > BigInt(json.MAX_RENDER_BYTES)) return bad(malformed({ kind: "RenderTooLarge", max: json.MAX_RENDER_BYTES }));
-  if (hasHexText(v)) return bad(malformed({ kind: "HexTextSurface" }));
+  if (v.weight > BigInt(json.MAX_RENDER_BYTES)) return bad(malformed({ kind: "Render", cause: { kind: "TooLarge", limit: json.MAX_RENDER_BYTES } }));
   const c = toCanonicalJson(v);
   if (!c.ok) return c;
   const r = json.renderWithin(c.value, json.MAX_RENDER_BYTES);
-  return r.ok ? r : bad(malformed({ kind: "NoJsonSurface", cause: r.error }));
+  if (!r.ok) return bad(malformed({ kind: "Render", cause: r.error }));
+  return hasHexText(v) ? bad(malformed({ kind: "HexTextSurface" })) : r;
 }
 
 const literal = (v: Value): Rendered<Out> => {
@@ -277,5 +278,6 @@ export function renderProgram(program: Program): Result<string, JlvmError> {
     if (below === undefined) return { ok: true, value: print(done.value) };
     below.out.push(done.value);
   }
-  return { ok: false, error: malformed({ kind: "EmptyProgram" }) };
+  // the stack is never empty before the root is combined: an evaluator's own fault, never an input's
+  return { ok: false, error: malformed({ kind: "MissingSubexpression" }) };
 }

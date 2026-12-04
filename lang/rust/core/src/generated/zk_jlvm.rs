@@ -2,30 +2,236 @@
 
 use crate::codec as c;
 
+/// `zk-jlvm-cause` (`shared/schemas/zk-jlvm.cddl`).
+///
+/// The refusal a Crypto error wraps (jlvm-errors.cddl `jlvm-crypto-cause`): its family, as the one key, and that family's
+/// kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ZkJlvmCause {
+    /// A [`ZkJlvmSigningCause`].
+    ZkJlvmSigningCause(ZkJlvmSigningCause),
+    /// A [`ZkJlvmSigmaCause`].
+    ZkJlvmSigmaCause(ZkJlvmSigmaCause),
+    /// A [`ZkJlvmZkCause`].
+    ZkJlvmZkCause(ZkJlvmZkCause),
+    /// A [`ZkJlvmGroth16Cause`].
+    ZkJlvmGroth16Cause(ZkJlvmGroth16Cause),
+    /// A [`ZkJlvmVrfCause`].
+    ZkJlvmVrfCause(ZkJlvmVrfCause),
+    /// A [`ZkJlvmHashCause`].
+    ZkJlvmHashCause(ZkJlvmHashCause),
+    /// A [`ZkJlvmMerkleCause`].
+    ZkJlvmMerkleCause(ZkJlvmMerkleCause),
+    /// A [`ZkJlvmTrieCause`].
+    ZkJlvmTrieCause(ZkJlvmTrieCause),
+    /// A [`ZkJlvmPoseidonCause`].
+    ZkJlvmPoseidonCause(ZkJlvmPoseidonCause),
+    /// A [`ZkJlvmPoseidonMerkleCause`].
+    ZkJlvmPoseidonMerkleCause(ZkJlvmPoseidonMerkleCause),
+}
+
+impl c::Model for ZkJlvmCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::ZkJlvmSigningCause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmSigmaCause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmZkCause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmGroth16Cause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmVrfCause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmHashCause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmMerkleCause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmTrieCause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmPoseidonCause(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmPoseidonMerkleCause(a) => c::Model::to_value_at(a, depth),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[(&["signing"], &["signing"]), (&["sigma"], &["sigma"]), (&["zk"], &["zk"]), (&["groth16"], &["groth16"]), (&["vrf"], &["vrf"]), (&["hash"], &["hash"]), (&["merkle"], &["merkle"]), (&["trie"], &["trie"]), (&["poseidon"], &["poseidon"]), (&["poseidonMerkle"], &["poseidonMerkle"])], &[])? {
+            0 => <ZkJlvmSigningCause as c::Model>::from_value(value).map(Self::ZkJlvmSigningCause),
+            1 => <ZkJlvmSigmaCause as c::Model>::from_value(value).map(Self::ZkJlvmSigmaCause),
+            2 => <ZkJlvmZkCause as c::Model>::from_value(value).map(Self::ZkJlvmZkCause),
+            3 => <ZkJlvmGroth16Cause as c::Model>::from_value(value).map(Self::ZkJlvmGroth16Cause),
+            4 => <ZkJlvmVrfCause as c::Model>::from_value(value).map(Self::ZkJlvmVrfCause),
+            5 => <ZkJlvmHashCause as c::Model>::from_value(value).map(Self::ZkJlvmHashCause),
+            6 => <ZkJlvmMerkleCause as c::Model>::from_value(value).map(Self::ZkJlvmMerkleCause),
+            7 => <ZkJlvmTrieCause as c::Model>::from_value(value).map(Self::ZkJlvmTrieCause),
+            8 => <ZkJlvmPoseidonCause as c::Model>::from_value(value).map(Self::ZkJlvmPoseidonCause),
+            _ => <ZkJlvmPoseidonMerkleCause as c::Model>::from_value(value).map(Self::ZkJlvmPoseidonMerkleCause),
+        }
+    }
+}
+
+/// `zk-jlvm-error` (`shared/schemas/zk-jlvm.cddl`).
+///
+/// "op" is present exactly for the kinds Type, Arity, Arithmetic, Domain and Crypto: the wire name of the operation that
+/// refused (jlvm.cddl), or "var" for the read of a computed path. "cause" is present exactly when a Crypto error wraps a
+/// cryptographic family's refusal (jlvm.md section 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmError {
+    /// The `error` entry.
+    pub error: super::jlvm_errors::JlvmErrorKind,
+    /// The `op` entry.
+    pub op: Option<super::jlvm_errors::JlvmSite>,
+    /// The `cause` entry.
+    pub cause: Option<ZkJlvmCause>,
+}
+
+impl c::Model for ZkJlvmError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::jlvm_errors::JlvmErrorKind>::NEW, &self.error, inner)?,
+            c::optional_field("op", &c::ModelOf::<super::jlvm_errors::JlvmSite>::NEW, self.op.as_ref(), inner)?,
+            c::optional_field("cause", &c::ModelOf::<ZkJlvmCause>::NEW, self.cause.as_ref(), inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error", "op", "cause"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::jlvm_errors::JlvmErrorKind>::NEW)?;
+        let f1 = fields.optional("op", &c::ModelOf::<super::jlvm_errors::JlvmSite>::NEW)?;
+        let f2 = fields.optional("cause", &c::ModelOf::<ZkJlvmCause>::NEW)?;
+        Ok(Self { error: f0, op: f1, cause: f2 })
+    }
+}
+
+/// `zk-jlvm-groth16-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmGroth16Cause {
+    /// The `groth16` entry.
+    pub groth16: super::crypto_errors::Groth16ErrorKind,
+}
+
+impl c::Model for ZkJlvmGroth16Cause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("groth16", &c::ModelOf::<super::crypto_errors::Groth16ErrorKind>::NEW, &self.groth16, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["groth16"])?;
+        let f0 = fields.required("groth16", &c::ModelOf::<super::crypto_errors::Groth16ErrorKind>::NEW)?;
+        Ok(Self { groth16: f0 })
+    }
+}
+
+/// `zk-jlvm-hash-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmHashCause {
+    /// The `hash` entry.
+    pub hash: super::hash_errors::HashErrorKind,
+}
+
+impl c::Model for ZkJlvmHashCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("hash", &c::ModelOf::<super::hash_errors::HashErrorKind>::NEW, &self.hash, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["hash"])?;
+        let f0 = fields.required("hash", &c::ModelOf::<super::hash_errors::HashErrorKind>::NEW)?;
+        Ok(Self { hash: f0 })
+    }
+}
+
+/// `zk-jlvm-merkle-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmMerkleCause {
+    /// The `merkle` entry.
+    pub merkle: super::proofs_errors::MerkleErrorKind,
+}
+
+impl c::Model for ZkJlvmMerkleCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("merkle", &c::ModelOf::<super::proofs_errors::MerkleErrorKind>::NEW, &self.merkle, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["merkle"])?;
+        let f0 = fields.required("merkle", &c::ModelOf::<super::proofs_errors::MerkleErrorKind>::NEW)?;
+        Ok(Self { merkle: f0 })
+    }
+}
+
 /// `zk-jlvm-outcome` (`shared/schemas/zk-jlvm.cddl`).
 ///
-/// A value by its digest, or an error by its kind and normative fields, as jlvm_v1.json records it (jlvm.md section 3).
+/// A value by its digest, or an error by its kind, its `op` and its cause's family and kind: what a proof commits of an
+/// error (jlvm.md section 3). The vectors record the whole typed error; a statement never does, so refining a reason
+/// never changes what a proof commits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ZkJlvmOutcome {
     /// A [`ZkJlvmResult`].
     ZkJlvmResult(ZkJlvmResult),
-    /// A [`super::jlvm_vectors::JlvmError`].
-    JlvmError(super::jlvm_vectors::JlvmError),
+    /// A [`ZkJlvmError`].
+    ZkJlvmError(ZkJlvmError),
 }
 
 impl c::Model for ZkJlvmOutcome {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
             Self::ZkJlvmResult(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmError(a) => c::Model::to_value_at(a, depth),
+            Self::ZkJlvmError(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["result"], &["result"]), (&["error"], &["cause", "error", "op"])], &[])? {
             0 => <ZkJlvmResult as c::Model>::from_value(value).map(Self::ZkJlvmResult),
-            _ => <super::jlvm_vectors::JlvmError as c::Model>::from_value(value).map(Self::JlvmError),
+            _ => <ZkJlvmError as c::Model>::from_value(value).map(Self::ZkJlvmError),
         }
+    }
+}
+
+/// `zk-jlvm-poseidon-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmPoseidonCause {
+    /// The `poseidon` entry.
+    pub poseidon: super::proofs_errors::PoseidonErrorKind,
+}
+
+impl c::Model for ZkJlvmPoseidonCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("poseidon", &c::ModelOf::<super::proofs_errors::PoseidonErrorKind>::NEW, &self.poseidon, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["poseidon"])?;
+        let f0 = fields.required("poseidon", &c::ModelOf::<super::proofs_errors::PoseidonErrorKind>::NEW)?;
+        Ok(Self { poseidon: f0 })
+    }
+}
+
+/// `zk-jlvm-poseidon-merkle-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmPoseidonMerkleCause {
+    /// The `poseidonMerkle` entry.
+    pub poseidon_merkle: super::proofs_errors::PoseidonMerkleErrorKind,
+}
+
+impl c::Model for ZkJlvmPoseidonMerkleCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("poseidonMerkle", &c::ModelOf::<super::proofs_errors::PoseidonMerkleErrorKind>::NEW, &self.poseidon_merkle, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["poseidonMerkle"])?;
+        let f0 = fields.required("poseidonMerkle", &c::ModelOf::<super::proofs_errors::PoseidonMerkleErrorKind>::NEW)?;
+        Ok(Self { poseidon_merkle: f0 })
     }
 }
 
@@ -50,6 +256,50 @@ impl c::Model for ZkJlvmResult {
         let fields = c::Fields::of(value, &["result"])?;
         let f0 = fields.required("result", &c::FixedBytes::<32>)?;
         Ok(Self { result: f0 })
+    }
+}
+
+/// `zk-jlvm-sigma-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmSigmaCause {
+    /// The `sigma` entry.
+    pub sigma: super::crypto_errors::SigmaErrorKind,
+}
+
+impl c::Model for ZkJlvmSigmaCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("sigma", &c::ModelOf::<super::crypto_errors::SigmaErrorKind>::NEW, &self.sigma, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["sigma"])?;
+        let f0 = fields.required("sigma", &c::ModelOf::<super::crypto_errors::SigmaErrorKind>::NEW)?;
+        Ok(Self { sigma: f0 })
+    }
+}
+
+/// `zk-jlvm-signing-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmSigningCause {
+    /// The `signing` entry.
+    pub signing: super::crypto_errors::CryptoErrorKind,
+}
+
+impl c::Model for ZkJlvmSigningCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("signing", &c::ModelOf::<super::crypto_errors::CryptoErrorKind>::NEW, &self.signing, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["signing"])?;
+        let f0 = fields.required("signing", &c::ModelOf::<super::crypto_errors::CryptoErrorKind>::NEW)?;
+        Ok(Self { signing: f0 })
     }
 }
 
@@ -103,5 +353,71 @@ impl c::Model for ZkJlvmStatement {
         let f7 = fields.required("gasUsed", &c::UINT)?;
         let f8 = fields.required("outcome", &c::ModelOf::<ZkJlvmOutcome>::NEW)?;
         Ok(Self { language: f1, schedule: f2, program: f3, input: f4, bindings: f5, gas_limit: f6, gas_used: f7, outcome: f8 })
+    }
+}
+
+/// `zk-jlvm-trie-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmTrieCause {
+    /// The `trie` entry.
+    pub trie: super::proofs_errors::TrieErrorKind,
+}
+
+impl c::Model for ZkJlvmTrieCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("trie", &c::ModelOf::<super::proofs_errors::TrieErrorKind>::NEW, &self.trie, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["trie"])?;
+        let f0 = fields.required("trie", &c::ModelOf::<super::proofs_errors::TrieErrorKind>::NEW)?;
+        Ok(Self { trie: f0 })
+    }
+}
+
+/// `zk-jlvm-vrf-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmVrfCause {
+    /// The `vrf` entry.
+    pub vrf: super::crypto_errors::VrfErrorKind,
+}
+
+impl c::Model for ZkJlvmVrfCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("vrf", &c::ModelOf::<super::crypto_errors::VrfErrorKind>::NEW, &self.vrf, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["vrf"])?;
+        let f0 = fields.required("vrf", &c::ModelOf::<super::crypto_errors::VrfErrorKind>::NEW)?;
+        Ok(Self { vrf: f0 })
+    }
+}
+
+/// `zk-jlvm-zk-cause` (`shared/schemas/zk-jlvm.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkJlvmZkCause {
+    /// The `zk` entry.
+    pub zk: super::crypto_errors::ZkErrorKind,
+}
+
+impl c::Model for ZkJlvmZkCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("zk", &c::ModelOf::<super::crypto_errors::ZkErrorKind>::NEW, &self.zk, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["zk"])?;
+        let f0 = fields.required("zk", &c::ModelOf::<super::crypto_errors::ZkErrorKind>::NEW)?;
+        Ok(Self { zk: f0 })
     }
 }

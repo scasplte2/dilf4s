@@ -128,9 +128,14 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
       case Vector(CArray(ks), m, s) =>
         (ks.traverse(fixed(op, _)), bytes(op, m), fixed(op, s)).tupled.flatMap {
           case (keys, msg, sig) =>
-            (keys.traverse(bls.codec.verifyingKey), bls.codec.signature(sig)).tupled
-              .leftMap(crypto(op))
-              .map { case (vks, signature) => Values.bool(bls.fastAggregateVerify(vks.toList, msg, signature)) }
+            // conformance.md section 5: every key's width and the signature's, in argument order, then each key's
+            // point, then the signature's rules
+            (for {
+              _         <- keys.traverse_(bls.codec.verifyingKeyWidth)
+              _         <- bls.codec.signatureWidth(sig)
+              vks       <- keys.traverse(bls.codec.verifyingKey)
+              signature <- bls.codec.signature(sig)
+            } yield Values.bool(bls.fastAggregateVerify(vks.toList, msg, signature))).leftMap(crypto(op))
         }
       case Vector(other, _, _) => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.of(other), Role.Keys)).asLeft
       case _                   => JlvmError.Arity(op, ArgumentCount.Exactly(3), args.size).asLeft
@@ -140,6 +145,14 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
 object CryptoOps {
 
   /** Loads the native backends (secp256k1, BLS12-381, gnark for BN254); fails on a platform without them. */
-  def load[F[_]: Sync]: F[CryptoOps] =
-    (Secp256k1.load[F], Bls12381.load[F], Bn254Engine.gnark[F]).mapN((s, b, e) => new CryptoOps(s, b, new ZkOps(e)))
+  def load[F[_]: Sync]: F[CryptoOps] = withEngine(Bn254Engine.gnark[F])
+
+  /**
+   * The native secp256k1 and BLS12-381 backends with the pure BN254 engine, whose refusals the vectors record: gnark's
+   * own refusal (zk `Backend`) is that engine's alone (conformance.md section 6).
+   */
+  private[jlvm] def reference[F[_]: Sync]: F[CryptoOps] = withEngine(Sync[F].pure(Bn254Engine.reference))
+
+  private def withEngine[F[_]: Sync](engine: F[Bn254Engine]): F[CryptoOps] =
+    (Secp256k1.load[F], Bls12381.load[F], engine).mapN((s, b, e) => new CryptoOps(s, b, new ZkOps(e)))
 }

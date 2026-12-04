@@ -127,11 +127,7 @@ object Values {
 
   def parse(text: String, maxScale: Int): Result[CanonicalValue, CanonicalError] = canonical(CanonicalJson.parse(text, maxScale))
 
-  private def rendered(e: CanonicalJson.RenderError): RenderError =
-    e match {
-      case CanonicalJson.RenderError.Canonical(c) => new RenderError.Canonical(Errors.canonicalError(c))
-      case CanonicalJson.RenderError.TooLarge(l)  => new RenderError.TooLarge(l)
-    }
+  private def rendered(e: CanonicalJson.RenderError): RenderError = Errors.renderError(e)
 
   def render(v: CanonicalValue, maxBytes: Long): Result[String, RenderError] = result(
     CanonicalJson.renderWithin(v, maxBytes).left.map(rendered)

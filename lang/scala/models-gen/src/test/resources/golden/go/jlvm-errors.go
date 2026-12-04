@@ -11,6 +11,720 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/proofserrors"
 )
 
+// JlvmArgumentCount is `jlvm-argument-count` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmArgumentCountKind).
+//
+// The argument counts an operation or a special form takes.
+type JlvmArgumentCount interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmArgumentCountKind
+	isJlvmArgumentCount()
+}
+
+// Exactly this many.
+type JlvmArgumentCountExactly struct {
+	// The count.
+	Count uint64
+}
+
+// Kind is JlvmArgumentCountKindExactly.
+func (JlvmArgumentCountExactly) Kind() JlvmArgumentCountKind {
+	return JlvmArgumentCountKindExactly
+}
+
+func (JlvmArgumentCountExactly) isJlvmArgumentCount() {}
+
+// Error is the kind and its fields.
+func (e JlvmArgumentCountExactly) Error() string {
+	return fmt.Sprintf("Exactly (count: %v)", e.Count)
+}
+
+// From `min` to `max`, inclusive.
+type JlvmArgumentCountBetween struct {
+	// The fewest.
+	Min uint64
+
+	// The most.
+	Max uint64
+}
+
+// Kind is JlvmArgumentCountKindBetween.
+func (JlvmArgumentCountBetween) Kind() JlvmArgumentCountKind {
+	return JlvmArgumentCountKindBetween
+}
+
+func (JlvmArgumentCountBetween) isJlvmArgumentCount() {}
+
+// Error is the kind and its fields.
+func (e JlvmArgumentCountBetween) Error() string {
+	return fmt.Sprintf("Between (min: %v, max: %v)", e.Min, e.Max)
+}
+
+// At least `min`.
+type JlvmArgumentCountAtLeast struct {
+	// The fewest.
+	Min uint64
+}
+
+// Kind is JlvmArgumentCountKindAtLeast.
+func (JlvmArgumentCountAtLeast) Kind() JlvmArgumentCountKind {
+	return JlvmArgumentCountKindAtLeast
+}
+
+func (JlvmArgumentCountAtLeast) isJlvmArgumentCount() {}
+
+// Error is the kind and its fields.
+func (e JlvmArgumentCountAtLeast) Error() string {
+	return fmt.Sprintf("AtLeast (min: %v)", e.Min)
+}
+
+// EncodeJlvmArgumentCount is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmArgumentCount held by value, is a TypeMismatch.
+func EncodeJlvmArgumentCount(x JlvmArgumentCount, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmArgumentCountExactly:
+		f0, err := core.EncodeLiteralText("Exactly", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Count, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("count", f1))
+	case JlvmArgumentCountBetween:
+		f0, err := core.EncodeLiteralText("Between", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Min, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("min", f1), core.Req("max", f2))
+	case JlvmArgumentCountAtLeast:
+		f0, err := core.EncodeLiteralText("AtLeast", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Min, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("min", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmArgumentCount")
+}
+
+// DecodeJlvmArgumentCount is the JlvmArgumentCount that v is, by its "kind" first.
+func DecodeJlvmArgumentCount(v core.Value) (JlvmArgumentCount, error) {
+	i, err := core.KindOf(v, []string{"Exactly", "Between", "AtLeast"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "count")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmArgumentCountExactly{Count: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "min", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmArgumentCountBetween{Min: f0, Max: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "min")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmArgumentCountAtLeast{Min: f0}, nil
+	}
+}
+
+// JlvmArgumentCountKind is `jlvm-argument-count-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmArgumentCountKind string
+
+// JlvmArgumentCountKindExactly is the text "Exactly".
+const JlvmArgumentCountKindExactly JlvmArgumentCountKind = "Exactly"
+
+// JlvmArgumentCountKindBetween is the text "Between".
+const JlvmArgumentCountKindBetween JlvmArgumentCountKind = "Between"
+
+// JlvmArgumentCountKindAtLeast is the text "AtLeast".
+const JlvmArgumentCountKindAtLeast JlvmArgumentCountKind = "AtLeast"
+
+// Valid reports whether x is a member of JlvmArgumentCountKind.
+func (x JlvmArgumentCountKind) Valid() bool {
+	switch x {
+	case JlvmArgumentCountKindExactly, JlvmArgumentCountKindBetween, JlvmArgumentCountKindAtLeast:
+		return true
+	}
+	return false
+}
+
+// AllJlvmArgumentCountKind is every member of JlvmArgumentCountKind, in schema order: a fresh slice.
+func AllJlvmArgumentCountKind() []JlvmArgumentCountKind {
+	return []JlvmArgumentCountKind{JlvmArgumentCountKindExactly, JlvmArgumentCountKindBetween, JlvmArgumentCountKindAtLeast}
+}
+
+// EncodeJlvmArgumentCountKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmArgumentCountKind(x JlvmArgumentCountKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmArgumentCountKind", at)
+}
+
+// DecodeJlvmArgumentCountKind is the member of JlvmArgumentCountKind that v is.
+func DecodeJlvmArgumentCountKind(v core.Value) (JlvmArgumentCountKind, error) {
+	return core.DecodeTextChoice(v, JlvmArgumentCountKind.Valid)
+}
+
+// JlvmArithmeticReason is `jlvm-arithmetic-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmArithmeticReasonKind).
+//
+// Why an arithmetic operation has no result.
+type JlvmArithmeticReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmArithmeticReasonKind
+	isJlvmArithmeticReason()
+}
+
+// Division by zero.
+type JlvmArithmeticReasonDivisionByZero struct{}
+
+// Kind is JlvmArithmeticReasonKindDivisionByZero.
+func (JlvmArithmeticReasonDivisionByZero) Kind() JlvmArithmeticReasonKind {
+	return JlvmArithmeticReasonKindDivisionByZero
+}
+
+func (JlvmArithmeticReasonDivisionByZero) isJlvmArithmeticReason() {}
+
+// Error is the kind and its fields.
+func (JlvmArithmeticReasonDivisionByZero) Error() string {
+	return "DivisionByZero"
+}
+
+// An exponent that is not an integer in `-limit..limit`.
+type JlvmArithmeticReasonExponentRange struct {
+	// The bound.
+	Limit uint64
+}
+
+// Kind is JlvmArithmeticReasonKindExponentRange.
+func (JlvmArithmeticReasonExponentRange) Kind() JlvmArithmeticReasonKind {
+	return JlvmArithmeticReasonKindExponentRange
+}
+
+func (JlvmArithmeticReasonExponentRange) isJlvmArithmeticReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmArithmeticReasonExponentRange) Error() string {
+	return fmt.Sprintf("ExponentRange (limit: %v)", e.Limit)
+}
+
+// A rational with no finite decimal form, by its numerator's and denominator's bit lengths.
+type JlvmArithmeticReasonNonTerminatingDecimal struct {
+	// The numerator's bit length.
+	NumeratorBits uint64
+
+	// The denominator's bit length.
+	DenominatorBits uint64
+}
+
+// Kind is JlvmArithmeticReasonKindNonTerminatingDecimal.
+func (JlvmArithmeticReasonNonTerminatingDecimal) Kind() JlvmArithmeticReasonKind {
+	return JlvmArithmeticReasonKindNonTerminatingDecimal
+}
+
+func (JlvmArithmeticReasonNonTerminatingDecimal) isJlvmArithmeticReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmArithmeticReasonNonTerminatingDecimal) Error() string {
+	return fmt.Sprintf("NonTerminatingDecimal (numeratorBits: %v, denominatorBits: %v)", e.NumeratorBits, e.DenominatorBits)
+}
+
+// EncodeJlvmArithmeticReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmArithmeticReason held by value, is a TypeMismatch.
+func EncodeJlvmArithmeticReason(x JlvmArithmeticReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmArithmeticReasonDivisionByZero:
+		f0, err := core.EncodeLiteralText("DivisionByZero", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmArithmeticReasonExponentRange:
+		f0, err := core.EncodeLiteralText("ExponentRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("limit", f1))
+	case JlvmArithmeticReasonNonTerminatingDecimal:
+		f0, err := core.EncodeLiteralText("NonTerminatingDecimal", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.NumeratorBits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.DenominatorBits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("numeratorBits", f1), core.Req("denominatorBits", f2))
+	}
+	return core.Value{}, core.NoAlternative("JlvmArithmeticReason")
+}
+
+// DecodeJlvmArithmeticReason is the JlvmArithmeticReason that v is, by its "kind" first.
+func DecodeJlvmArithmeticReason(v core.Value) (JlvmArithmeticReason, error) {
+	i, err := core.KindOf(v, []string{"DivisionByZero", "ExponentRange", "NonTerminatingDecimal"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmArithmeticReasonDivisionByZero{}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmArithmeticReasonExponentRange{Limit: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "numeratorBits", "denominatorBits")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "numeratorBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "denominatorBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmArithmeticReasonNonTerminatingDecimal{NumeratorBits: f0, DenominatorBits: f1}, nil
+	}
+}
+
+// JlvmArithmeticReasonKind is `jlvm-arithmetic-reason-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmArithmeticReasonKind string
+
+// JlvmArithmeticReasonKindDivisionByZero is the text "DivisionByZero".
+const JlvmArithmeticReasonKindDivisionByZero JlvmArithmeticReasonKind = "DivisionByZero"
+
+// JlvmArithmeticReasonKindExponentRange is the text "ExponentRange".
+const JlvmArithmeticReasonKindExponentRange JlvmArithmeticReasonKind = "ExponentRange"
+
+// JlvmArithmeticReasonKindNonTerminatingDecimal is the text "NonTerminatingDecimal".
+const JlvmArithmeticReasonKindNonTerminatingDecimal JlvmArithmeticReasonKind = "NonTerminatingDecimal"
+
+// Valid reports whether x is a member of JlvmArithmeticReasonKind.
+func (x JlvmArithmeticReasonKind) Valid() bool {
+	switch x {
+	case JlvmArithmeticReasonKindDivisionByZero, JlvmArithmeticReasonKindExponentRange, JlvmArithmeticReasonKindNonTerminatingDecimal:
+		return true
+	}
+	return false
+}
+
+// AllJlvmArithmeticReasonKind is every member of JlvmArithmeticReasonKind, in schema order: a fresh slice.
+func AllJlvmArithmeticReasonKind() []JlvmArithmeticReasonKind {
+	return []JlvmArithmeticReasonKind{JlvmArithmeticReasonKindDivisionByZero, JlvmArithmeticReasonKindExponentRange, JlvmArithmeticReasonKindNonTerminatingDecimal}
+}
+
+// EncodeJlvmArithmeticReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmArithmeticReasonKind(x JlvmArithmeticReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmArithmeticReasonKind", at)
+}
+
+// DecodeJlvmArithmeticReasonKind is the member of JlvmArithmeticReasonKind that v is.
+func DecodeJlvmArithmeticReasonKind(v core.Value) (JlvmArithmeticReasonKind, error) {
+	return core.DecodeTextChoice(v, JlvmArithmeticReasonKind.Valid)
+}
+
+// JlvmCallName is `jlvm-call-name` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCallNameKind).
+//
+// A name heading an array that reads as a call: an operation (as it was spelled: its own name or an alias), `var`, or a
+// removed name.
+type JlvmCallName interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmCallNameKind
+	isJlvmCallName()
+}
+
+// An operation.
+type JlvmCallNameOperation struct {
+	// The operation.
+	Op jlvm.JlvmOp
+
+	// Its spelling, previewed.
+	Name core.Preview
+}
+
+// Kind is JlvmCallNameKindOperation.
+func (JlvmCallNameOperation) Kind() JlvmCallNameKind {
+	return JlvmCallNameKindOperation
+}
+
+func (JlvmCallNameOperation) isJlvmCallName() {}
+
+// Error is the kind and its fields.
+func (e JlvmCallNameOperation) Error() string {
+	return fmt.Sprintf("Operation (op: %v, name: %v)", e.Op, e.Name)
+}
+
+// `var`.
+type JlvmCallNameVariable struct{}
+
+// Kind is JlvmCallNameKindVariable.
+func (JlvmCallNameVariable) Kind() JlvmCallNameKind {
+	return JlvmCallNameKindVariable
+}
+
+func (JlvmCallNameVariable) isJlvmCallName() {}
+
+// Error is the kind and its fields.
+func (JlvmCallNameVariable) Error() string {
+	return "Variable"
+}
+
+// A removed name.
+type JlvmCallNameRemoved struct {
+	// Which.
+	Op JlvmRemovedOp
+}
+
+// Kind is JlvmCallNameKindRemoved.
+func (JlvmCallNameRemoved) Kind() JlvmCallNameKind {
+	return JlvmCallNameKindRemoved
+}
+
+func (JlvmCallNameRemoved) isJlvmCallName() {}
+
+// Error is the kind and its fields.
+func (e JlvmCallNameRemoved) Error() string {
+	return fmt.Sprintf("Removed (op: %v)", e.Op)
+}
+
+// EncodeJlvmCallName is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmCallName held by value, is a TypeMismatch.
+func EncodeJlvmCallName(x JlvmCallName, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmCallNameOperation:
+		f0, err := core.EncodeLiteralText("Operation", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodePreview(e.Name, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("name", f2))
+	case JlvmCallNameVariable:
+		f0, err := core.EncodeLiteralText("Variable", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmCallNameRemoved:
+		f0, err := core.EncodeLiteralText("Removed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmRemovedOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmCallName")
+}
+
+// DecodeJlvmCallName is the JlvmCallName that v is, by its "kind" first.
+func DecodeJlvmCallName(v core.Value) (JlvmCallName, error) {
+	i, err := core.KindOf(v, []string{"Operation", "Variable", "Removed"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "op", "name")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "name", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCallNameOperation{Op: f0, Name: f1}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmCallNameVariable{}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "op")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", DecodeJlvmRemovedOp)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCallNameRemoved{Op: f0}, nil
+	}
+}
+
+// JlvmCallNameKind is `jlvm-call-name-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmCallNameKind string
+
+// JlvmCallNameKindOperation is the text "Operation".
+const JlvmCallNameKindOperation JlvmCallNameKind = "Operation"
+
+// JlvmCallNameKindVariable is the text "Variable".
+const JlvmCallNameKindVariable JlvmCallNameKind = "Variable"
+
+// JlvmCallNameKindRemoved is the text "Removed".
+const JlvmCallNameKindRemoved JlvmCallNameKind = "Removed"
+
+// Valid reports whether x is a member of JlvmCallNameKind.
+func (x JlvmCallNameKind) Valid() bool {
+	switch x {
+	case JlvmCallNameKindOperation, JlvmCallNameKindVariable, JlvmCallNameKindRemoved:
+		return true
+	}
+	return false
+}
+
+// AllJlvmCallNameKind is every member of JlvmCallNameKind, in schema order: a fresh slice.
+func AllJlvmCallNameKind() []JlvmCallNameKind {
+	return []JlvmCallNameKind{JlvmCallNameKindOperation, JlvmCallNameKindVariable, JlvmCallNameKindRemoved}
+}
+
+// EncodeJlvmCallNameKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmCallNameKind(x JlvmCallNameKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmCallNameKind", at)
+}
+
+// DecodeJlvmCallNameKind is the member of JlvmCallNameKind that v is.
+func DecodeJlvmCallNameKind(v core.Value) (JlvmCallNameKind, error) {
+	return core.DecodeTextChoice(v, JlvmCallNameKind.Valid)
+}
+
+// JlvmConstruct is `jlvm-construct` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmConstructKind).
+//
+// What builds a value that a weight or canonical-form bound refused.
+type JlvmConstruct interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmConstructKind
+	isJlvmConstruct()
+}
+
+// An operation's result.
+type JlvmConstructOperation struct {
+	// The operation.
+	Op jlvm.JlvmOp
+}
+
+// Kind is JlvmConstructKindOperation.
+func (JlvmConstructOperation) Kind() JlvmConstructKind {
+	return JlvmConstructKindOperation
+}
+
+func (JlvmConstructOperation) isJlvmConstruct() {}
+
+// Error is the kind and its fields.
+func (e JlvmConstructOperation) Error() string {
+	return fmt.Sprintf("Operation (op: %v)", e.Op)
+}
+
+// An array literal.
+type JlvmConstructArrayLiteral struct{}
+
+// Kind is JlvmConstructKindArrayLiteral.
+func (JlvmConstructArrayLiteral) Kind() JlvmConstructKind {
+	return JlvmConstructKindArrayLiteral
+}
+
+func (JlvmConstructArrayLiteral) isJlvmConstruct() {}
+
+// Error is the kind and its fields.
+func (JlvmConstructArrayLiteral) Error() string {
+	return "ArrayLiteral"
+}
+
+// An object literal.
+type JlvmConstructObjectLiteral struct{}
+
+// Kind is JlvmConstructKindObjectLiteral.
+func (JlvmConstructObjectLiteral) Kind() JlvmConstructKind {
+	return JlvmConstructKindObjectLiteral
+}
+
+func (JlvmConstructObjectLiteral) isJlvmConstruct() {}
+
+// Error is the kind and its fields.
+func (JlvmConstructObjectLiteral) Error() string {
+	return "ObjectLiteral"
+}
+
+// EncodeJlvmConstruct is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmConstruct held by value, is a TypeMismatch.
+func EncodeJlvmConstruct(x JlvmConstruct, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmConstructOperation:
+		f0, err := core.EncodeLiteralText("Operation", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1))
+	case JlvmConstructArrayLiteral:
+		f0, err := core.EncodeLiteralText("ArrayLiteral", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmConstructObjectLiteral:
+		f0, err := core.EncodeLiteralText("ObjectLiteral", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("JlvmConstruct")
+}
+
+// DecodeJlvmConstruct is the JlvmConstruct that v is, by its "kind" first.
+func DecodeJlvmConstruct(v core.Value) (JlvmConstruct, error) {
+	i, err := core.KindOf(v, []string{"Operation", "ArrayLiteral", "ObjectLiteral"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "op")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmConstructOperation{Op: f0}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmConstructArrayLiteral{}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmConstructObjectLiteral{}, nil
+	}
+}
+
+// JlvmConstructKind is `jlvm-construct-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmConstructKind string
+
+// JlvmConstructKindOperation is the text "Operation".
+const JlvmConstructKindOperation JlvmConstructKind = "Operation"
+
+// JlvmConstructKindArrayLiteral is the text "ArrayLiteral".
+const JlvmConstructKindArrayLiteral JlvmConstructKind = "ArrayLiteral"
+
+// JlvmConstructKindObjectLiteral is the text "ObjectLiteral".
+const JlvmConstructKindObjectLiteral JlvmConstructKind = "ObjectLiteral"
+
+// Valid reports whether x is a member of JlvmConstructKind.
+func (x JlvmConstructKind) Valid() bool {
+	switch x {
+	case JlvmConstructKindOperation, JlvmConstructKindArrayLiteral, JlvmConstructKindObjectLiteral:
+		return true
+	}
+	return false
+}
+
+// AllJlvmConstructKind is every member of JlvmConstructKind, in schema order: a fresh slice.
+func AllJlvmConstructKind() []JlvmConstructKind {
+	return []JlvmConstructKind{JlvmConstructKindOperation, JlvmConstructKindArrayLiteral, JlvmConstructKindObjectLiteral}
+}
+
+// EncodeJlvmConstructKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmConstructKind(x JlvmConstructKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmConstructKind", at)
+}
+
+// DecodeJlvmConstructKind is the member of JlvmConstructKind that v is.
+func DecodeJlvmConstructKind(v core.Value) (JlvmConstructKind, error) {
+	return core.DecodeTextChoice(v, JlvmConstructKind.Valid)
+}
+
 // JlvmCryptoCause is `jlvm-crypto-cause` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCryptoCauseKind).
 //
 // The refusal a Crypto error wraps (conformance.md section 1): the family that refused, and its typed error.
@@ -532,11 +1246,816 @@ func DecodeJlvmCryptoCauseKind(v core.Value) (JlvmCryptoCauseKind, error) {
 	return core.DecodeTextChoice(v, JlvmCryptoCauseKind.Valid)
 }
 
+// JlvmCryptoReason is `jlvm-crypto-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCryptoReasonKind).
+//
+// Why a cryptographic operation's input is malformed.
+type JlvmCryptoReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmCryptoReasonKind
+	isJlvmCryptoReason()
+}
+
+// The family the operation called refused an argument (the error's `cause`).
+type JlvmCryptoReasonRefused struct {
+	// Which argument.
+	Role JlvmRole
+}
+
+// Kind is JlvmCryptoReasonKindRefused.
+func (JlvmCryptoReasonRefused) Kind() JlvmCryptoReasonKind {
+	return JlvmCryptoReasonKindRefused
+}
+
+func (JlvmCryptoReasonRefused) isJlvmCryptoReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmCryptoReasonRefused) Error() string {
+	return fmt.Sprintf("Refused (role: %v)", e.Role)
+}
+
+// An operation with no cryptographic handler: an evaluator's own fault, never an input's.
+type JlvmCryptoReasonUnavailable struct{}
+
+// Kind is JlvmCryptoReasonKindUnavailable.
+func (JlvmCryptoReasonUnavailable) Kind() JlvmCryptoReasonKind {
+	return JlvmCryptoReasonKindUnavailable
+}
+
+func (JlvmCryptoReasonUnavailable) isJlvmCryptoReason() {}
+
+// Error is the kind and its fields.
+func (JlvmCryptoReasonUnavailable) Error() string {
+	return "Unavailable"
+}
+
+// ecrecover's signature recovers no key.
+type JlvmCryptoReasonNoRecoveredKey struct{}
+
+// Kind is JlvmCryptoReasonKindNoRecoveredKey.
+func (JlvmCryptoReasonNoRecoveredKey) Kind() JlvmCryptoReasonKind {
+	return JlvmCryptoReasonKindNoRecoveredKey
+}
+
+func (JlvmCryptoReasonNoRecoveredKey) isJlvmCryptoReason() {}
+
+// Error is the kind and its fields.
+func (JlvmCryptoReasonNoRecoveredKey) Error() string {
+	return "NoRecoveredKey"
+}
+
+// An argument of the wrong width.
+type JlvmCryptoReasonByteWidth struct {
+	// Which argument.
+	Role JlvmRole
+
+	// The width it takes, in bytes.
+	Expected uint64
+
+	// Its width, in bytes.
+	Actual uint64
+}
+
+// Kind is JlvmCryptoReasonKindByteWidth.
+func (JlvmCryptoReasonByteWidth) Kind() JlvmCryptoReasonKind {
+	return JlvmCryptoReasonKindByteWidth
+}
+
+func (JlvmCryptoReasonByteWidth) isJlvmCryptoReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmCryptoReasonByteWidth) Error() string {
+	return fmt.Sprintf("ByteWidth (role: %v, expected: %v, actual: %v)", e.Role, e.Expected, e.Actual)
+}
+
+// More pairing pairs than the bound.
+type JlvmCryptoReasonPairCount struct {
+	// The bound.
+	Max uint64
+
+	// The count.
+	Actual uint64
+}
+
+// Kind is JlvmCryptoReasonKindPairCount.
+func (JlvmCryptoReasonPairCount) Kind() JlvmCryptoReasonKind {
+	return JlvmCryptoReasonKindPairCount
+}
+
+func (JlvmCryptoReasonPairCount) isJlvmCryptoReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmCryptoReasonPairCount) Error() string {
+	return fmt.Sprintf("PairCount (max: %v, actual: %v)", e.Max, e.Actual)
+}
+
+// A pair that is not `[g1, g2]`.
+type JlvmCryptoReasonPairWidth struct {
+	// The pair's index, from 0.
+	Index uint64
+
+	// Its element count.
+	Actual uint64
+}
+
+// Kind is JlvmCryptoReasonKindPairWidth.
+func (JlvmCryptoReasonPairWidth) Kind() JlvmCryptoReasonKind {
+	return JlvmCryptoReasonKindPairWidth
+}
+
+func (JlvmCryptoReasonPairWidth) isJlvmCryptoReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmCryptoReasonPairWidth) Error() string {
+	return fmt.Sprintf("PairWidth (index: %v, actual: %v)", e.Index, e.Actual)
+}
+
+// A tree head whose size is not a tree size.
+type JlvmCryptoReasonTreeSize struct {
+	// Which head.
+	Head JlvmTreeHead
+}
+
+// Kind is JlvmCryptoReasonKindTreeSize.
+func (JlvmCryptoReasonTreeSize) Kind() JlvmCryptoReasonKind {
+	return JlvmCryptoReasonKindTreeSize
+}
+
+func (JlvmCryptoReasonTreeSize) isJlvmCryptoReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmCryptoReasonTreeSize) Error() string {
+	return fmt.Sprintf("TreeSize (head: %v)", e.Head)
+}
+
+// A tree head that is not `{root, size}`.
+type JlvmCryptoReasonTreeHead struct {
+	// Which head.
+	Head JlvmTreeHead
+}
+
+// Kind is JlvmCryptoReasonKindTreeHead.
+func (JlvmCryptoReasonTreeHead) Kind() JlvmCryptoReasonKind {
+	return JlvmCryptoReasonKindTreeHead
+}
+
+func (JlvmCryptoReasonTreeHead) isJlvmCryptoReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmCryptoReasonTreeHead) Error() string {
+	return fmt.Sprintf("TreeHead (head: %v)", e.Head)
+}
+
+// EncodeJlvmCryptoReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmCryptoReason held by value, is a TypeMismatch.
+func EncodeJlvmCryptoReason(x JlvmCryptoReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmCryptoReasonRefused:
+		f0, err := core.EncodeLiteralText("Refused", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmRole(e.Role, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("role", f1))
+	case JlvmCryptoReasonUnavailable:
+		f0, err := core.EncodeLiteralText("Unavailable", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmCryptoReasonNoRecoveredKey:
+		f0, err := core.EncodeLiteralText("NoRecoveredKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmCryptoReasonByteWidth:
+		f0, err := core.EncodeLiteralText("ByteWidth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmRole(e.Role, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("role", f1), core.Req("expected", f2), core.Req("actual", f3))
+	case JlvmCryptoReasonPairCount:
+		f0, err := core.EncodeLiteralText("PairCount", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("max", f1), core.Req("actual", f2))
+	case JlvmCryptoReasonPairWidth:
+		f0, err := core.EncodeLiteralText("PairWidth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1), core.Req("actual", f2))
+	case JlvmCryptoReasonTreeSize:
+		f0, err := core.EncodeLiteralText("TreeSize", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmTreeHead(e.Head, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("head", f1))
+	case JlvmCryptoReasonTreeHead:
+		f0, err := core.EncodeLiteralText("TreeHead", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmTreeHead(e.Head, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("head", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmCryptoReason")
+}
+
+// DecodeJlvmCryptoReason is the JlvmCryptoReason that v is, by its "kind" first.
+func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
+	i, err := core.KindOf(v, []string{"Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "TreeSize", "TreeHead"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "role")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "role", DecodeJlvmRole)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoReasonRefused{Role: f0}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmCryptoReasonUnavailable{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmCryptoReasonNoRecoveredKey{}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "role", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "role", DecodeJlvmRole)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoReasonByteWidth{Role: f0, Expected: f1, Actual: f2}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "max", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoReasonPairCount{Max: f0, Actual: f1}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "index", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoReasonPairWidth{Index: f0, Actual: f1}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "head")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "head", DecodeJlvmTreeHead)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoReasonTreeSize{Head: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "head")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "head", DecodeJlvmTreeHead)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoReasonTreeHead{Head: f0}, nil
+	}
+}
+
+// JlvmCryptoReasonKind is `jlvm-crypto-reason-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmCryptoReasonKind string
+
+// JlvmCryptoReasonKindRefused is the text "Refused".
+const JlvmCryptoReasonKindRefused JlvmCryptoReasonKind = "Refused"
+
+// JlvmCryptoReasonKindUnavailable is the text "Unavailable".
+const JlvmCryptoReasonKindUnavailable JlvmCryptoReasonKind = "Unavailable"
+
+// JlvmCryptoReasonKindNoRecoveredKey is the text "NoRecoveredKey".
+const JlvmCryptoReasonKindNoRecoveredKey JlvmCryptoReasonKind = "NoRecoveredKey"
+
+// JlvmCryptoReasonKindByteWidth is the text "ByteWidth".
+const JlvmCryptoReasonKindByteWidth JlvmCryptoReasonKind = "ByteWidth"
+
+// JlvmCryptoReasonKindPairCount is the text "PairCount".
+const JlvmCryptoReasonKindPairCount JlvmCryptoReasonKind = "PairCount"
+
+// JlvmCryptoReasonKindPairWidth is the text "PairWidth".
+const JlvmCryptoReasonKindPairWidth JlvmCryptoReasonKind = "PairWidth"
+
+// JlvmCryptoReasonKindTreeSize is the text "TreeSize".
+const JlvmCryptoReasonKindTreeSize JlvmCryptoReasonKind = "TreeSize"
+
+// JlvmCryptoReasonKindTreeHead is the text "TreeHead".
+const JlvmCryptoReasonKindTreeHead JlvmCryptoReasonKind = "TreeHead"
+
+// Valid reports whether x is a member of JlvmCryptoReasonKind.
+func (x JlvmCryptoReasonKind) Valid() bool {
+	switch x {
+	case JlvmCryptoReasonKindRefused, JlvmCryptoReasonKindUnavailable, JlvmCryptoReasonKindNoRecoveredKey, JlvmCryptoReasonKindByteWidth, JlvmCryptoReasonKindPairCount, JlvmCryptoReasonKindPairWidth, JlvmCryptoReasonKindTreeSize, JlvmCryptoReasonKindTreeHead:
+		return true
+	}
+	return false
+}
+
+// AllJlvmCryptoReasonKind is every member of JlvmCryptoReasonKind, in schema order: a fresh slice.
+func AllJlvmCryptoReasonKind() []JlvmCryptoReasonKind {
+	return []JlvmCryptoReasonKind{JlvmCryptoReasonKindRefused, JlvmCryptoReasonKindUnavailable, JlvmCryptoReasonKindNoRecoveredKey, JlvmCryptoReasonKindByteWidth, JlvmCryptoReasonKindPairCount, JlvmCryptoReasonKindPairWidth, JlvmCryptoReasonKindTreeSize, JlvmCryptoReasonKindTreeHead}
+}
+
+// EncodeJlvmCryptoReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmCryptoReasonKind(x JlvmCryptoReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmCryptoReasonKind", at)
+}
+
+// DecodeJlvmCryptoReasonKind is the member of JlvmCryptoReasonKind that v is.
+func DecodeJlvmCryptoReasonKind(v core.Value) (JlvmCryptoReasonKind, error) {
+	return core.DecodeTextChoice(v, JlvmCryptoReasonKind.Valid)
+}
+
+// JlvmDomainReason is `jlvm-domain-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmDomainReasonKind).
+//
+// Why a value of the right kind is outside an operation's domain.
+type JlvmDomainReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmDomainReasonKind
+	isJlvmDomainReason()
+}
+
+// An empty `split` separator.
+type JlvmDomainReasonEmptySeparator struct{}
+
+// Kind is JlvmDomainReasonKindEmptySeparator.
+func (JlvmDomainReasonEmptySeparator) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindEmptySeparator
+}
+
+func (JlvmDomainReasonEmptySeparator) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (JlvmDomainReasonEmptySeparator) Error() string {
+	return "EmptySeparator"
+}
+
+// Text that is not `0x` and lowercase hex of whole bytes.
+type JlvmDomainReasonInvalidHex struct{}
+
+// Kind is JlvmDomainReasonKindInvalidHex.
+func (JlvmDomainReasonInvalidHex) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindInvalidHex
+}
+
+func (JlvmDomainReasonInvalidHex) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (JlvmDomainReasonInvalidHex) Error() string {
+	return "InvalidHex"
+}
+
+// A negative integer where an unsigned one is required.
+type JlvmDomainReasonNegativeInteger struct{}
+
+// Kind is JlvmDomainReasonKindNegativeInteger.
+func (JlvmDomainReasonNegativeInteger) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindNegativeInteger
+}
+
+func (JlvmDomainReasonNegativeInteger) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (JlvmDomainReasonNegativeInteger) Error() string {
+	return "NegativeInteger"
+}
+
+// An integer path segment wider than 64 bits.
+type JlvmDomainReasonPathSegmentWidth struct{}
+
+// Kind is JlvmDomainReasonKindPathSegmentWidth.
+func (JlvmDomainReasonPathSegmentWidth) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindPathSegmentWidth
+}
+
+func (JlvmDomainReasonPathSegmentWidth) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (JlvmDomainReasonPathSegmentWidth) Error() string {
+	return "PathSegmentWidth"
+}
+
+// A Merkle profile other than "rfc6962".
+type JlvmDomainReasonMerkleProfile struct{}
+
+// Kind is JlvmDomainReasonKindMerkleProfile.
+func (JlvmDomainReasonMerkleProfile) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindMerkleProfile
+}
+
+func (JlvmDomainReasonMerkleProfile) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (JlvmDomainReasonMerkleProfile) Error() string {
+	return "MerkleProfile"
+}
+
+// A trie key mode that is not `{"fixed": n}` or `{"variable": max}`.
+type JlvmDomainReasonTrieModeShape struct{}
+
+// Kind is JlvmDomainReasonKindTrieModeShape.
+func (JlvmDomainReasonTrieModeShape) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindTrieModeShape
+}
+
+func (JlvmDomainReasonTrieModeShape) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (JlvmDomainReasonTrieModeShape) Error() string {
+	return "TrieModeShape"
+}
+
+// A trie key mode whose width the trie refuses: a fixed length outside 1 to TrieMaxFixedKeyBytes, or a variable limit
+// outside 0 to TrieMaxVariableKeyBytes (trie.md section 1).
+type JlvmDomainReasonTrieMode struct {
+	// The trie's reason (FixedWidth or VariableWidth).
+	Reason proofserrors.TrieKeyReason
+}
+
+// Kind is JlvmDomainReasonKindTrieMode.
+func (JlvmDomainReasonTrieMode) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindTrieMode
+}
+
+func (JlvmDomainReasonTrieMode) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmDomainReasonTrieMode) Error() string {
+	return fmt.Sprintf("TrieMode (reason: %v)", e.Reason)
+}
+
+// A width outside `0..max`.
+type JlvmDomainReasonIntegerWidth struct {
+	// The largest width.
+	Max uint64
+}
+
+// Kind is JlvmDomainReasonKindIntegerWidth.
+func (JlvmDomainReasonIntegerWidth) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindIntegerWidth
+}
+
+func (JlvmDomainReasonIntegerWidth) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmDomainReasonIntegerWidth) Error() string {
+	return fmt.Sprintf("IntegerWidth (max: %v)", e.Max)
+}
+
+// An integer that does not fit in this many bytes.
+type JlvmDomainReasonIntegerDoesNotFit struct {
+	// The width, in bytes.
+	Width uint64
+}
+
+// Kind is JlvmDomainReasonKindIntegerDoesNotFit.
+func (JlvmDomainReasonIntegerDoesNotFit) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindIntegerDoesNotFit
+}
+
+func (JlvmDomainReasonIntegerDoesNotFit) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmDomainReasonIntegerDoesNotFit) Error() string {
+	return fmt.Sprintf("IntegerDoesNotFit (width: %v)", e.Width)
+}
+
+// A computed `var` path that does not parse.
+type JlvmDomainReasonComputedPath struct {
+	// Why.
+	Refusal JlvmPathRefusal
+}
+
+// Kind is JlvmDomainReasonKindComputedPath.
+func (JlvmDomainReasonComputedPath) Kind() JlvmDomainReasonKind {
+	return JlvmDomainReasonKindComputedPath
+}
+
+func (JlvmDomainReasonComputedPath) isJlvmDomainReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmDomainReasonComputedPath) Error() string {
+	return fmt.Sprintf("ComputedPath (refusal: %v)", e.Refusal)
+}
+
+// EncodeJlvmDomainReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmDomainReason held by value, is a TypeMismatch.
+func EncodeJlvmDomainReason(x JlvmDomainReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmDomainReasonEmptySeparator:
+		f0, err := core.EncodeLiteralText("EmptySeparator", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmDomainReasonInvalidHex:
+		f0, err := core.EncodeLiteralText("InvalidHex", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmDomainReasonNegativeInteger:
+		f0, err := core.EncodeLiteralText("NegativeInteger", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmDomainReasonPathSegmentWidth:
+		f0, err := core.EncodeLiteralText("PathSegmentWidth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmDomainReasonMerkleProfile:
+		f0, err := core.EncodeLiteralText("MerkleProfile", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmDomainReasonTrieModeShape:
+		f0, err := core.EncodeLiteralText("TrieModeShape", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmDomainReasonTrieMode:
+		f0, err := core.EncodeLiteralText("TrieMode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := proofserrors.EncodeTrieKeyReason(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case JlvmDomainReasonIntegerWidth:
+		f0, err := core.EncodeLiteralText("IntegerWidth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("max", f1))
+	case JlvmDomainReasonIntegerDoesNotFit:
+		f0, err := core.EncodeLiteralText("IntegerDoesNotFit", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Width, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("width", f1))
+	case JlvmDomainReasonComputedPath:
+		f0, err := core.EncodeLiteralText("ComputedPath", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmPathRefusal(e.Refusal, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("refusal", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmDomainReason")
+}
+
+// DecodeJlvmDomainReason is the JlvmDomainReason that v is, by its "kind" first.
+func DecodeJlvmDomainReason(v core.Value) (JlvmDomainReason, error) {
+	i, err := core.KindOf(v, []string{"EmptySeparator", "InvalidHex", "NegativeInteger", "PathSegmentWidth", "MerkleProfile", "TrieModeShape", "TrieMode", "IntegerWidth", "IntegerDoesNotFit", "ComputedPath"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonEmptySeparator{}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonInvalidHex{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonNegativeInteger{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonPathSegmentWidth{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonMerkleProfile{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonTrieModeShape{}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", proofserrors.DecodeTrieKeyReason)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonTrieMode{Reason: f0}, nil
+	case 7:
+		f, err := core.RecordFields(v, "kind", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonIntegerWidth{Max: f0}, nil
+	case 8:
+		f, err := core.RecordFields(v, "kind", "width")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "width", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonIntegerDoesNotFit{Width: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "refusal")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "refusal", DecodeJlvmPathRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmDomainReasonComputedPath{Refusal: f0}, nil
+	}
+}
+
+// JlvmDomainReasonKind is `jlvm-domain-reason-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmDomainReasonKind string
+
+// JlvmDomainReasonKindEmptySeparator is the text "EmptySeparator".
+const JlvmDomainReasonKindEmptySeparator JlvmDomainReasonKind = "EmptySeparator"
+
+// JlvmDomainReasonKindInvalidHex is the text "InvalidHex".
+const JlvmDomainReasonKindInvalidHex JlvmDomainReasonKind = "InvalidHex"
+
+// JlvmDomainReasonKindNegativeInteger is the text "NegativeInteger".
+const JlvmDomainReasonKindNegativeInteger JlvmDomainReasonKind = "NegativeInteger"
+
+// JlvmDomainReasonKindPathSegmentWidth is the text "PathSegmentWidth".
+const JlvmDomainReasonKindPathSegmentWidth JlvmDomainReasonKind = "PathSegmentWidth"
+
+// JlvmDomainReasonKindMerkleProfile is the text "MerkleProfile".
+const JlvmDomainReasonKindMerkleProfile JlvmDomainReasonKind = "MerkleProfile"
+
+// JlvmDomainReasonKindTrieModeShape is the text "TrieModeShape".
+const JlvmDomainReasonKindTrieModeShape JlvmDomainReasonKind = "TrieModeShape"
+
+// JlvmDomainReasonKindTrieMode is the text "TrieMode".
+const JlvmDomainReasonKindTrieMode JlvmDomainReasonKind = "TrieMode"
+
+// JlvmDomainReasonKindIntegerWidth is the text "IntegerWidth".
+const JlvmDomainReasonKindIntegerWidth JlvmDomainReasonKind = "IntegerWidth"
+
+// JlvmDomainReasonKindIntegerDoesNotFit is the text "IntegerDoesNotFit".
+const JlvmDomainReasonKindIntegerDoesNotFit JlvmDomainReasonKind = "IntegerDoesNotFit"
+
+// JlvmDomainReasonKindComputedPath is the text "ComputedPath".
+const JlvmDomainReasonKindComputedPath JlvmDomainReasonKind = "ComputedPath"
+
+// Valid reports whether x is a member of JlvmDomainReasonKind.
+func (x JlvmDomainReasonKind) Valid() bool {
+	switch x {
+	case JlvmDomainReasonKindEmptySeparator, JlvmDomainReasonKindInvalidHex, JlvmDomainReasonKindNegativeInteger, JlvmDomainReasonKindPathSegmentWidth, JlvmDomainReasonKindMerkleProfile, JlvmDomainReasonKindTrieModeShape, JlvmDomainReasonKindTrieMode, JlvmDomainReasonKindIntegerWidth, JlvmDomainReasonKindIntegerDoesNotFit, JlvmDomainReasonKindComputedPath:
+		return true
+	}
+	return false
+}
+
+// AllJlvmDomainReasonKind is every member of JlvmDomainReasonKind, in schema order: a fresh slice.
+func AllJlvmDomainReasonKind() []JlvmDomainReasonKind {
+	return []JlvmDomainReasonKind{JlvmDomainReasonKindEmptySeparator, JlvmDomainReasonKindInvalidHex, JlvmDomainReasonKindNegativeInteger, JlvmDomainReasonKindPathSegmentWidth, JlvmDomainReasonKindMerkleProfile, JlvmDomainReasonKindTrieModeShape, JlvmDomainReasonKindTrieMode, JlvmDomainReasonKindIntegerWidth, JlvmDomainReasonKindIntegerDoesNotFit, JlvmDomainReasonKindComputedPath}
+}
+
+// EncodeJlvmDomainReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmDomainReasonKind(x JlvmDomainReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmDomainReasonKind", at)
+}
+
+// DecodeJlvmDomainReasonKind is the member of JlvmDomainReasonKind that v is.
+func DecodeJlvmDomainReasonKind(v core.Value) (JlvmDomainReasonKind, error) {
+	return core.DecodeTextChoice(v, JlvmDomainReasonKind.Valid)
+}
+
 // JlvmError is `jlvm-error` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmErrorKind).
 //
-// A parse or evaluation failure, reported with the gas it used. The kind, the `op` of the operation-level kinds and a
-// Crypto error's `cause` (its family and that family's kind) are normative (jlvm.md section 3); messages, the cause's
-// own fields and `required` are not.
+// A parse or evaluation failure, reported with the gas it used. Every field is normative (jlvm.md section 3) and the
+// vectors record the whole error; the SP1 statement commits only the kind, the `op` and the cause's family and kind
+// (zk-jlvm.md).
 type JlvmError interface {
 	error
 	// Kind is the error's kind.
@@ -544,11 +2063,10 @@ type JlvmError interface {
 	isJlvmError()
 }
 
-// Not a program of this language version: bad JSON, an unknown operation (its name previewed in the message), a
-// malformed var, an unbound `$name`, too deep or too large.
+// Not a program of this language version.
 type JlvmErrorMalformed struct {
-	// What was wrong.
-	Message string
+	// Why.
+	Reason JlvmMalformedReason
 }
 
 // Kind is JlvmErrorKindMalformed.
@@ -560,16 +2078,16 @@ func (JlvmErrorMalformed) isJlvmError() {}
 
 // Error is the kind and its fields.
 func (e JlvmErrorMalformed) Error() string {
-	return fmt.Sprintf("Malformed (message: %v)", e.Message)
+	return fmt.Sprintf("Malformed (reason: %v)", e.Reason)
 }
 
 // An operation received a value of the wrong kind.
 type JlvmErrorType struct {
-	// Where it arose (normative).
+	// Where it arose.
 	Op JlvmSite
 
-	// What was wrong.
-	Message string
+	// Why.
+	Reason JlvmTypeReason
 }
 
 // Kind is JlvmErrorKindType.
@@ -581,16 +2099,19 @@ func (JlvmErrorType) isJlvmError() {}
 
 // Error is the kind and its fields.
 func (e JlvmErrorType) Error() string {
-	return fmt.Sprintf("Type (op: %v, message: %v)", e.Op, e.Message)
+	return fmt.Sprintf("Type (op: %v, reason: %v)", e.Op, e.Reason)
 }
 
 // An operation received the wrong number of arguments.
 type JlvmErrorArity struct {
-	// Where it arose (normative).
+	// Where it arose.
 	Op JlvmSite
 
-	// What was wrong.
-	Message string
+	// The counts it takes.
+	Expected JlvmArgumentCount
+
+	// The count it received.
+	Actual uint64
 }
 
 // Kind is JlvmErrorKindArity.
@@ -602,16 +2123,16 @@ func (JlvmErrorArity) isJlvmError() {}
 
 // Error is the kind and its fields.
 func (e JlvmErrorArity) Error() string {
-	return fmt.Sprintf("Arity (op: %v, message: %v)", e.Op, e.Message)
+	return fmt.Sprintf("Arity (op: %v, expected: %v, actual: %v)", e.Op, e.Expected, e.Actual)
 }
 
 // Division by zero, an exponent out of range, a non-terminating rational where text is required.
 type JlvmErrorArithmetic struct {
-	// Where it arose (normative).
+	// Where it arose.
 	Op JlvmSite
 
-	// What was wrong.
-	Message string
+	// Why.
+	Reason JlvmArithmeticReason
 }
 
 // Kind is JlvmErrorKindArithmetic.
@@ -623,16 +2144,16 @@ func (JlvmErrorArithmetic) isJlvmError() {}
 
 // Error is the kind and its fields.
 func (e JlvmErrorArithmetic) Error() string {
-	return fmt.Sprintf("Arithmetic (op: %v, message: %v)", e.Op, e.Message)
+	return fmt.Sprintf("Arithmetic (op: %v, reason: %v)", e.Op, e.Reason)
 }
 
 // A value of the right kind outside the operation's domain: malformed hex, an empty separator, a wide integer.
 type JlvmErrorDomain struct {
-	// Where it arose (normative).
+	// Where it arose.
 	Op JlvmSite
 
-	// What was wrong.
-	Message string
+	// Why.
+	Reason JlvmDomainReason
 }
 
 // Kind is JlvmErrorKindDomain.
@@ -644,20 +2165,20 @@ func (JlvmErrorDomain) isJlvmError() {}
 
 // Error is the kind and its fields.
 func (e JlvmErrorDomain) Error() string {
-	return fmt.Sprintf("Domain (op: %v, message: %v)", e.Op, e.Message)
+	return fmt.Sprintf("Domain (op: %v, reason: %v)", e.Op, e.Reason)
 }
 
 // Malformed cryptographic input (a well-formed but invalid proof is false, not an error).
 type JlvmErrorCrypto struct {
-	// Where it arose (normative).
+	// Where it arose.
 	Op JlvmSite
 
-	// What was wrong.
-	Message string
+	// Why: a family's refusal of an argument (Refused), or the operation's own check of its arguments' shape.
+	Reason JlvmCryptoReason
 
-	// The typed refusal of the cryptographic family the operation called, when one refused (normative by its family and
-	// kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields),
-	// except pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
+	// The typed refusal of the cryptographic family the operation called: present exactly when the reason is Refused;
+	// absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except
+	// pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
 	Cause core.Optional[JlvmCryptoCause]
 }
 
@@ -670,13 +2191,13 @@ func (JlvmErrorCrypto) isJlvmError() {}
 
 // Error is the kind and its fields.
 func (e JlvmErrorCrypto) Error() string {
-	return fmt.Sprintf("Crypto (op: %v, message: %v, cause: %v)", e.Op, e.Message, e.Cause)
+	return fmt.Sprintf("Crypto (op: %v, reason: %v, cause: %v)", e.Op, e.Reason, e.Cause)
 }
 
-// A resource bound: value depth or size, program depth or size.
+// A resource bound: value depth or size, program depth or size, a gas limit.
 type JlvmErrorLimit struct {
-	// What was wrong.
-	Message string
+	// Which bound.
+	Reason JlvmLimitReason
 }
 
 // Kind is JlvmErrorKindLimit.
@@ -688,15 +2209,12 @@ func (JlvmErrorLimit) isJlvmError() {}
 
 // Error is the kind and its fields.
 func (e JlvmErrorLimit) Error() string {
-	return fmt.Sprintf("Limit (message: %v)", e.Message)
+	return fmt.Sprintf("Limit (reason: %v)", e.Reason)
 }
 
-// The gas limit was reached.
+// The gas limit was reached. The gas the evaluation would have needed is informative (jlvm.md section 3), so it is
+// no field here: each SDK's native error may keep it.
 type JlvmErrorOutOfGas struct {
-	// The gas the evaluation would have used with the refused charge (saturating), summed only as far as it takes to
-	// pass the limit: informative.
-	Required uint64
-
 	// The limit.
 	Available uint64
 }
@@ -710,7 +2228,7 @@ func (JlvmErrorOutOfGas) isJlvmError() {}
 
 // Error is the kind and its fields.
 func (e JlvmErrorOutOfGas) Error() string {
-	return fmt.Sprintf("OutOfGas (required: %v, available: %v)", e.Required, e.Available)
+	return fmt.Sprintf("OutOfGas (available: %v)", e.Available)
 }
 
 // EncodeJlvmError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
@@ -726,11 +2244,11 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Message, inner)
+		f1, err := EncodeJlvmMalformedReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("message", f1))
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
 	case JlvmErrorType:
 		f0, err := core.EncodeLiteralText("Type", inner)
 		if err != nil {
@@ -740,11 +2258,11 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Message, inner)
+		f2, err := EncodeJlvmTypeReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2))
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("reason", f2))
 	case JlvmErrorArity:
 		f0, err := core.EncodeLiteralText("Arity", inner)
 		if err != nil {
@@ -754,11 +2272,15 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Message, inner)
+		f2, err := EncodeJlvmArgumentCount(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2))
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("expected", f2), core.Req("actual", f3))
 	case JlvmErrorArithmetic:
 		f0, err := core.EncodeLiteralText("Arithmetic", inner)
 		if err != nil {
@@ -768,11 +2290,11 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Message, inner)
+		f2, err := EncodeJlvmArithmeticReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2))
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("reason", f2))
 	case JlvmErrorDomain:
 		f0, err := core.EncodeLiteralText("Domain", inner)
 		if err != nil {
@@ -782,11 +2304,11 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Message, inner)
+		f2, err := EncodeJlvmDomainReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2))
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("reason", f2))
 	case JlvmErrorCrypto:
 		f0, err := core.EncodeLiteralText("Crypto", inner)
 		if err != nil {
@@ -796,7 +2318,7 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Message, inner)
+		f2, err := EncodeJlvmCryptoReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -804,31 +2326,27 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2), core.Opt("cause", f3))
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("reason", f2), core.Opt("cause", f3))
 	case JlvmErrorLimit:
 		f0, err := core.EncodeLiteralText("Limit", inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Message, inner)
+		f1, err := EncodeJlvmLimitReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("message", f1))
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
 	case JlvmErrorOutOfGas:
 		f0, err := core.EncodeLiteralText("OutOfGas", inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Required, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Available, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Available, inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		return inner.Record(core.Req("kind", f0), core.Req("required", f1), core.Req("available", f2))
+		return inner.Record(core.Req("kind", f0), core.Req("available", f1))
 	}
 	return core.Value{}, core.NoAlternative("JlvmError")
 }
@@ -841,17 +2359,17 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 	}
 	switch i {
 	case 0:
-		f, err := core.RecordFields(v, "kind", "message")
+		f, err := core.RecordFields(v, "kind", "reason")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "message", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeJlvmMalformedReason)
 		if err != nil {
 			return nil, err
 		}
-		return JlvmErrorMalformed{Message: f0}, nil
+		return JlvmErrorMalformed{Reason: f0}, nil
 	case 1:
-		f, err := core.RecordFields(v, "kind", "op", "message")
+		f, err := core.RecordFields(v, "kind", "op", "reason")
 		if err != nil {
 			return nil, err
 		}
@@ -859,13 +2377,13 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "message", core.DecodeText)
+		f1, err := core.Required(f, "reason", DecodeJlvmTypeReason)
 		if err != nil {
 			return nil, err
 		}
-		return JlvmErrorType{Op: f0, Message: f1}, nil
+		return JlvmErrorType{Op: f0, Reason: f1}, nil
 	case 2:
-		f, err := core.RecordFields(v, "kind", "op", "message")
+		f, err := core.RecordFields(v, "kind", "op", "expected", "actual")
 		if err != nil {
 			return nil, err
 		}
@@ -873,13 +2391,17 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "message", core.DecodeText)
+		f1, err := core.Required(f, "expected", DecodeJlvmArgumentCount)
 		if err != nil {
 			return nil, err
 		}
-		return JlvmErrorArity{Op: f0, Message: f1}, nil
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorArity{Op: f0, Expected: f1, Actual: f2}, nil
 	case 3:
-		f, err := core.RecordFields(v, "kind", "op", "message")
+		f, err := core.RecordFields(v, "kind", "op", "reason")
 		if err != nil {
 			return nil, err
 		}
@@ -887,13 +2409,13 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "message", core.DecodeText)
+		f1, err := core.Required(f, "reason", DecodeJlvmArithmeticReason)
 		if err != nil {
 			return nil, err
 		}
-		return JlvmErrorArithmetic{Op: f0, Message: f1}, nil
+		return JlvmErrorArithmetic{Op: f0, Reason: f1}, nil
 	case 4:
-		f, err := core.RecordFields(v, "kind", "op", "message")
+		f, err := core.RecordFields(v, "kind", "op", "reason")
 		if err != nil {
 			return nil, err
 		}
@@ -901,13 +2423,13 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "message", core.DecodeText)
+		f1, err := core.Required(f, "reason", DecodeJlvmDomainReason)
 		if err != nil {
 			return nil, err
 		}
-		return JlvmErrorDomain{Op: f0, Message: f1}, nil
+		return JlvmErrorDomain{Op: f0, Reason: f1}, nil
 	case 5:
-		f, err := core.RecordFields(v, "kind", "op", "message", "cause")
+		f, err := core.RecordFields(v, "kind", "op", "reason", "cause")
 		if err != nil {
 			return nil, err
 		}
@@ -915,7 +2437,7 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "message", core.DecodeText)
+		f1, err := core.Required(f, "reason", DecodeJlvmCryptoReason)
 		if err != nil {
 			return nil, err
 		}
@@ -923,31 +2445,27 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		return JlvmErrorCrypto{Op: f0, Message: f1, Cause: f2}, nil
+		return JlvmErrorCrypto{Op: f0, Reason: f1, Cause: f2}, nil
 	case 6:
-		f, err := core.RecordFields(v, "kind", "message")
+		f, err := core.RecordFields(v, "kind", "reason")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "message", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeJlvmLimitReason)
 		if err != nil {
 			return nil, err
 		}
-		return JlvmErrorLimit{Message: f0}, nil
+		return JlvmErrorLimit{Reason: f0}, nil
 	default:
-		f, err := core.RecordFields(v, "kind", "required", "available")
+		f, err := core.RecordFields(v, "kind", "available")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "required", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "available", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "available", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
-		if err != nil {
-			return nil, err
-		}
-		return JlvmErrorOutOfGas{Required: f0, Available: f1}, nil
+		return JlvmErrorOutOfGas{Available: f0}, nil
 	}
 }
 
@@ -1000,6 +2518,3199 @@ func EncodeJlvmErrorKind(x JlvmErrorKind, at core.Encoding) (core.Value, error) 
 // DecodeJlvmErrorKind is the member of JlvmErrorKind that v is.
 func DecodeJlvmErrorKind(v core.Value) (JlvmErrorKind, error) {
 	return core.DecodeTextChoice(v, JlvmErrorKind.Valid)
+}
+
+// JlvmLimitReason is `jlvm-limit-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmLimitReasonKind).
+//
+// Which resource bound refused (jlvm.md sections 1, 2 and 7).
+type JlvmLimitReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmLimitReasonKind
+	isJlvmLimitReason()
+}
+
+// An operand or a result past the number bound.
+type JlvmLimitReasonNumberBits struct {
+	// The operation.
+	Op jlvm.JlvmOp
+
+	// The bound, in bits.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindNumberBits.
+func (JlvmLimitReasonNumberBits) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindNumberBits
+}
+
+func (JlvmLimitReasonNumberBits) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonNumberBits) Error() string {
+	return fmt.Sprintf("NumberBits (op: %v, max: %v)", e.Op, e.Max)
+}
+
+// A result past the value weight bound.
+type JlvmLimitReasonValueWeight struct {
+	// What built it.
+	Construct JlvmConstruct
+
+	// The bound.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindValueWeight.
+func (JlvmLimitReasonValueWeight) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindValueWeight
+}
+
+func (JlvmLimitReasonValueWeight) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonValueWeight) Error() string {
+	return fmt.Sprintf("ValueWeight (construct: %v, max: %v)", e.Construct, e.Max)
+}
+
+// A result the canonical value model refused (its depth, a duplicate key, a number past its bounds).
+type JlvmLimitReasonCanonical struct {
+	// What built it.
+	Construct JlvmConstruct
+
+	// The refusal.
+	Cause core.CanonicalError
+}
+
+// Kind is JlvmLimitReasonKindCanonical.
+func (JlvmLimitReasonCanonical) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindCanonical
+}
+
+func (JlvmLimitReasonCanonical) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonCanonical) Error() string {
+	return fmt.Sprintf("Canonical (construct: %v, cause: %v)", e.Construct, e.Cause)
+}
+
+// A value whose encoding passes the bytes an equality or sort key may hold.
+type JlvmLimitReasonValueEncoding struct {
+	// The operation.
+	Op jlvm.JlvmOp
+
+	// The bound, in bytes.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindValueEncoding.
+func (JlvmLimitReasonValueEncoding) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindValueEncoding
+}
+
+func (JlvmLimitReasonValueEncoding) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonValueEncoding) Error() string {
+	return fmt.Sprintf("ValueEncoding (op: %v, max: %v)", e.Op, e.Max)
+}
+
+// An array past the elements `unique` reads, or `intersect` reads in each of its arrays (jlvm-max-dedup-elements).
+type JlvmLimitReasonDedupElements struct {
+	// The operation.
+	Op jlvm.JlvmOp
+
+	// The bound, in elements.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindDedupElements.
+func (JlvmLimitReasonDedupElements) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindDedupElements
+}
+
+func (JlvmLimitReasonDedupElements) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonDedupElements) Error() string {
+	return fmt.Sprintf("DedupElements (op: %v, max: %v)", e.Op, e.Max)
+}
+
+// A negative gas limit (a binding's caller can write one).
+type JlvmLimitReasonNegativeGas struct{}
+
+// Kind is JlvmLimitReasonKindNegativeGas.
+func (JlvmLimitReasonNegativeGas) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindNegativeGas
+}
+
+func (JlvmLimitReasonNegativeGas) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (JlvmLimitReasonNegativeGas) Error() string {
+	return "NegativeGas"
+}
+
+// A gas limit past the largest, by its bit length.
+type JlvmLimitReasonGasRange struct {
+	// The limit's bit length.
+	Bits uint64
+
+	// The largest limit.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindGasRange.
+func (JlvmLimitReasonGasRange) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindGasRange
+}
+
+func (JlvmLimitReasonGasRange) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonGasRange) Error() string {
+	return fmt.Sprintf("GasRange (bits: %v, max: %v)", e.Bits, e.Max)
+}
+
+// A program whose JSON surface nests too deep.
+type JlvmLimitReasonSurfaceDepth struct {
+	// Its depth.
+	Actual uint64
+
+	// The bound.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindSurfaceDepth.
+func (JlvmLimitReasonSurfaceDepth) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindSurfaceDepth
+}
+
+func (JlvmLimitReasonSurfaceDepth) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonSurfaceDepth) Error() string {
+	return fmt.Sprintf("SurfaceDepth (actual: %v, max: %v)", e.Actual, e.Max)
+}
+
+// A program larger than the size bound.
+type JlvmLimitReasonProgramSize struct {
+	// The bound.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindProgramSize.
+func (JlvmLimitReasonProgramSize) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindProgramSize
+}
+
+func (JlvmLimitReasonProgramSize) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonProgramSize) Error() string {
+	return fmt.Sprintf("ProgramSize (max: %v)", e.Max)
+}
+
+// A program deeper than the depth bound.
+type JlvmLimitReasonProgramDepth struct {
+	// The bound.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindProgramDepth.
+func (JlvmLimitReasonProgramDepth) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindProgramDepth
+}
+
+func (JlvmLimitReasonProgramDepth) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonProgramDepth) Error() string {
+	return fmt.Sprintf("ProgramDepth (max: %v)", e.Max)
+}
+
+// A program deeper than its canonical form allows.
+type JlvmLimitReasonCanonicalDepth struct {
+	// The bound, in levels.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindCanonicalDepth.
+func (JlvmLimitReasonCanonicalDepth) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindCanonicalDepth
+}
+
+func (JlvmLimitReasonCanonicalDepth) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonCanonicalDepth) Error() string {
+	return fmt.Sprintf("CanonicalDepth (max: %v)", e.Max)
+}
+
+// A canonical form heavier than any program's.
+type JlvmLimitReasonCanonicalWeight struct {
+	// The bound.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindCanonicalWeight.
+func (JlvmLimitReasonCanonicalWeight) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindCanonicalWeight
+}
+
+func (JlvmLimitReasonCanonicalWeight) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonCanonicalWeight) Error() string {
+	return fmt.Sprintf("CanonicalWeight (max: %v)", e.Max)
+}
+
+// A program whose canonical encoding is past the encoding bound.
+type JlvmLimitReasonProgramEncoding struct {
+	// The bound, in bytes.
+	Max uint64
+}
+
+// Kind is JlvmLimitReasonKindProgramEncoding.
+func (JlvmLimitReasonProgramEncoding) Kind() JlvmLimitReasonKind {
+	return JlvmLimitReasonKindProgramEncoding
+}
+
+func (JlvmLimitReasonProgramEncoding) isJlvmLimitReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmLimitReasonProgramEncoding) Error() string {
+	return fmt.Sprintf("ProgramEncoding (max: %v)", e.Max)
+}
+
+// EncodeJlvmLimitReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmLimitReason held by value, is a TypeMismatch.
+func EncodeJlvmLimitReason(x JlvmLimitReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmLimitReasonNumberBits:
+		f0, err := core.EncodeLiteralText("NumberBits", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("max", f2))
+	case JlvmLimitReasonValueWeight:
+		f0, err := core.EncodeLiteralText("ValueWeight", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmConstruct(e.Construct, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("construct", f1), core.Req("max", f2))
+	case JlvmLimitReasonCanonical:
+		f0, err := core.EncodeLiteralText("Canonical", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmConstruct(e.Construct, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("construct", f1), core.Req("cause", f2))
+	case JlvmLimitReasonValueEncoding:
+		f0, err := core.EncodeLiteralText("ValueEncoding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("max", f2))
+	case JlvmLimitReasonDedupElements:
+		f0, err := core.EncodeLiteralText("DedupElements", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("max", f2))
+	case JlvmLimitReasonNegativeGas:
+		f0, err := core.EncodeLiteralText("NegativeGas", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmLimitReasonGasRange:
+		f0, err := core.EncodeLiteralText("GasRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bits", f1), core.Req("max", f2))
+	case JlvmLimitReasonSurfaceDepth:
+		f0, err := core.EncodeLiteralText("SurfaceDepth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1), core.Req("max", f2))
+	case JlvmLimitReasonProgramSize:
+		f0, err := core.EncodeLiteralText("ProgramSize", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("max", f1))
+	case JlvmLimitReasonProgramDepth:
+		f0, err := core.EncodeLiteralText("ProgramDepth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("max", f1))
+	case JlvmLimitReasonCanonicalDepth:
+		f0, err := core.EncodeLiteralText("CanonicalDepth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("max", f1))
+	case JlvmLimitReasonCanonicalWeight:
+		f0, err := core.EncodeLiteralText("CanonicalWeight", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("max", f1))
+	case JlvmLimitReasonProgramEncoding:
+		f0, err := core.EncodeLiteralText("ProgramEncoding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("max", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmLimitReason")
+}
+
+// DecodeJlvmLimitReason is the JlvmLimitReason that v is, by its "kind" first.
+func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
+	i, err := core.KindOf(v, []string{"NumberBits", "ValueWeight", "Canonical", "ValueEncoding", "DedupElements", "NegativeGas", "GasRange", "SurfaceDepth", "ProgramSize", "ProgramDepth", "CanonicalDepth", "CanonicalWeight", "ProgramEncoding"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "op", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonNumberBits{Op: f0, Max: f1}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "construct", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "construct", DecodeJlvmConstruct)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonValueWeight{Construct: f0, Max: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "construct", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "construct", DecodeJlvmConstruct)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "cause", core.DecodeCanonicalError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonCanonical{Construct: f0, Cause: f1}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "op", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonValueEncoding{Op: f0, Max: f1}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "op", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonDedupElements{Op: f0, Max: f1}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonNegativeGas{}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "bits", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonGasRange{Bits: f0, Max: f1}, nil
+	case 7:
+		f, err := core.RecordFields(v, "kind", "actual", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonSurfaceDepth{Actual: f0, Max: f1}, nil
+	case 8:
+		f, err := core.RecordFields(v, "kind", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonProgramSize{Max: f0}, nil
+	case 9:
+		f, err := core.RecordFields(v, "kind", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonProgramDepth{Max: f0}, nil
+	case 10:
+		f, err := core.RecordFields(v, "kind", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonCanonicalDepth{Max: f0}, nil
+	case 11:
+		f, err := core.RecordFields(v, "kind", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonCanonicalWeight{Max: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmLimitReasonProgramEncoding{Max: f0}, nil
+	}
+}
+
+// JlvmLimitReasonKind is `jlvm-limit-reason-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmLimitReasonKind string
+
+// JlvmLimitReasonKindNumberBits is the text "NumberBits".
+const JlvmLimitReasonKindNumberBits JlvmLimitReasonKind = "NumberBits"
+
+// JlvmLimitReasonKindValueWeight is the text "ValueWeight".
+const JlvmLimitReasonKindValueWeight JlvmLimitReasonKind = "ValueWeight"
+
+// JlvmLimitReasonKindCanonical is the text "Canonical".
+const JlvmLimitReasonKindCanonical JlvmLimitReasonKind = "Canonical"
+
+// JlvmLimitReasonKindValueEncoding is the text "ValueEncoding".
+const JlvmLimitReasonKindValueEncoding JlvmLimitReasonKind = "ValueEncoding"
+
+// JlvmLimitReasonKindDedupElements is the text "DedupElements".
+const JlvmLimitReasonKindDedupElements JlvmLimitReasonKind = "DedupElements"
+
+// JlvmLimitReasonKindNegativeGas is the text "NegativeGas".
+const JlvmLimitReasonKindNegativeGas JlvmLimitReasonKind = "NegativeGas"
+
+// JlvmLimitReasonKindGasRange is the text "GasRange".
+const JlvmLimitReasonKindGasRange JlvmLimitReasonKind = "GasRange"
+
+// JlvmLimitReasonKindSurfaceDepth is the text "SurfaceDepth".
+const JlvmLimitReasonKindSurfaceDepth JlvmLimitReasonKind = "SurfaceDepth"
+
+// JlvmLimitReasonKindProgramSize is the text "ProgramSize".
+const JlvmLimitReasonKindProgramSize JlvmLimitReasonKind = "ProgramSize"
+
+// JlvmLimitReasonKindProgramDepth is the text "ProgramDepth".
+const JlvmLimitReasonKindProgramDepth JlvmLimitReasonKind = "ProgramDepth"
+
+// JlvmLimitReasonKindCanonicalDepth is the text "CanonicalDepth".
+const JlvmLimitReasonKindCanonicalDepth JlvmLimitReasonKind = "CanonicalDepth"
+
+// JlvmLimitReasonKindCanonicalWeight is the text "CanonicalWeight".
+const JlvmLimitReasonKindCanonicalWeight JlvmLimitReasonKind = "CanonicalWeight"
+
+// JlvmLimitReasonKindProgramEncoding is the text "ProgramEncoding".
+const JlvmLimitReasonKindProgramEncoding JlvmLimitReasonKind = "ProgramEncoding"
+
+// Valid reports whether x is a member of JlvmLimitReasonKind.
+func (x JlvmLimitReasonKind) Valid() bool {
+	switch x {
+	case JlvmLimitReasonKindNumberBits, JlvmLimitReasonKindValueWeight, JlvmLimitReasonKindCanonical, JlvmLimitReasonKindValueEncoding, JlvmLimitReasonKindDedupElements, JlvmLimitReasonKindNegativeGas, JlvmLimitReasonKindGasRange, JlvmLimitReasonKindSurfaceDepth, JlvmLimitReasonKindProgramSize, JlvmLimitReasonKindProgramDepth, JlvmLimitReasonKindCanonicalDepth, JlvmLimitReasonKindCanonicalWeight, JlvmLimitReasonKindProgramEncoding:
+		return true
+	}
+	return false
+}
+
+// AllJlvmLimitReasonKind is every member of JlvmLimitReasonKind, in schema order: a fresh slice.
+func AllJlvmLimitReasonKind() []JlvmLimitReasonKind {
+	return []JlvmLimitReasonKind{JlvmLimitReasonKindNumberBits, JlvmLimitReasonKindValueWeight, JlvmLimitReasonKindCanonical, JlvmLimitReasonKindValueEncoding, JlvmLimitReasonKindDedupElements, JlvmLimitReasonKindNegativeGas, JlvmLimitReasonKindGasRange, JlvmLimitReasonKindSurfaceDepth, JlvmLimitReasonKindProgramSize, JlvmLimitReasonKindProgramDepth, JlvmLimitReasonKindCanonicalDepth, JlvmLimitReasonKindCanonicalWeight, JlvmLimitReasonKindProgramEncoding}
+}
+
+// EncodeJlvmLimitReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmLimitReasonKind(x JlvmLimitReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmLimitReasonKind", at)
+}
+
+// DecodeJlvmLimitReasonKind is the member of JlvmLimitReasonKind that v is.
+func DecodeJlvmLimitReasonKind(v core.Value) (JlvmLimitReasonKind, error) {
+	return core.DecodeTextChoice(v, JlvmLimitReasonKind.Valid)
+}
+
+// JlvmMalformedReason is `jlvm-malformed-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmMalformedReasonKind).
+//
+// Why a text or a canonical form is not a program of this language version (jlvm.md section 1), or why a value has no
+// JSON surface form (`render`).
+type JlvmMalformedReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmMalformedReasonKind
+	isJlvmMalformedReason()
+}
+
+// The strict JSON parser refused the text, or the CBOR decoder the encoding (a depth past the bound is Limit
+// CanonicalDepth instead).
+type JlvmMalformedReasonCanonical struct {
+	// The refusal.
+	Cause core.CanonicalError
+}
+
+// Kind is JlvmMalformedReasonKindCanonical.
+func (JlvmMalformedReasonCanonical) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindCanonical
+}
+
+func (JlvmMalformedReasonCanonical) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonCanonical) Error() string {
+	return fmt.Sprintf("Canonical (cause: %v)", e.Cause)
+}
+
+// A value with no JSON rendering within the rendering bound.
+type JlvmMalformedReasonRender struct {
+	// The refusal.
+	Cause core.RenderError
+}
+
+// Kind is JlvmMalformedReasonKindRender.
+func (JlvmMalformedReasonRender) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindRender
+}
+
+func (JlvmMalformedReasonRender) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonRender) Error() string {
+	return fmt.Sprintf("Render (cause: %v)", e.Cause)
+}
+
+// A canonical form that is not a program's (jlvm.cddl's jlvm-program): the generated decoder's refusal and where.
+type JlvmMalformedReasonDecode struct {
+	// Why.
+	Reason core.DecodeReason
+
+	// Where: the first 16 steps from the form's root.
+	Path []core.PathSegment
+
+	// The whole path's number of steps.
+	Depth uint64
+}
+
+// Kind is JlvmMalformedReasonKindDecode.
+func (JlvmMalformedReasonDecode) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindDecode
+}
+
+func (JlvmMalformedReasonDecode) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonDecode) Error() string {
+	return fmt.Sprintf("Decode (reason: %v, path: %v, depth: %v)", e.Reason, e.Path, e.Depth)
+}
+
+// Text that is not JSON at all.
+type JlvmMalformedReasonNotJson struct{}
+
+// Kind is JlvmMalformedReasonKindNotJson.
+func (JlvmMalformedReasonNotJson) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindNotJson
+}
+
+func (JlvmMalformedReasonNotJson) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonNotJson) Error() string {
+	return "NotJson"
+}
+
+// A value holding text that reads as `0x` hex, which would read back as bytes: it has no JSON surface form.
+type JlvmMalformedReasonHexTextSurface struct{}
+
+// Kind is JlvmMalformedReasonKindHexTextSurface.
+func (JlvmMalformedReasonHexTextSurface) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindHexTextSurface
+}
+
+func (JlvmMalformedReasonHexTextSurface) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonHexTextSurface) Error() string {
+	return "HexTextSurface"
+}
+
+// A form's node without its sub-expression: an evaluator's own fault, never an input's.
+type JlvmMalformedReasonMissingSubexpression struct{}
+
+// Kind is JlvmMalformedReasonKindMissingSubexpression.
+func (JlvmMalformedReasonMissingSubexpression) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindMissingSubexpression
+}
+
+func (JlvmMalformedReasonMissingSubexpression) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonMissingSubexpression) Error() string {
+	return "MissingSubexpression"
+}
+
+// `object` given other than an object.
+type JlvmMalformedReasonObjectShape struct{}
+
+// Kind is JlvmMalformedReasonKindObjectShape.
+func (JlvmMalformedReasonObjectShape) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindObjectShape
+}
+
+func (JlvmMalformedReasonObjectShape) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonObjectShape) Error() string {
+	return "ObjectShape"
+}
+
+// A `var` path that is not text, an integer, or an expression computing one.
+type JlvmMalformedReasonVarPathShape struct{}
+
+// Kind is JlvmMalformedReasonKindVarPathShape.
+func (JlvmMalformedReasonVarPathShape) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindVarPathShape
+}
+
+func (JlvmMalformedReasonVarPathShape) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonVarPathShape) Error() string {
+	return "VarPathShape"
+}
+
+// `var` given other than a path, or `[path, default]`.
+type JlvmMalformedReasonVarArguments struct{}
+
+// Kind is JlvmMalformedReasonKindVarArguments.
+func (JlvmMalformedReasonVarArguments) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindVarArguments
+}
+
+func (JlvmMalformedReasonVarArguments) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonVarArguments) Error() string {
+	return "VarArguments"
+}
+
+// An object or array `var` default that is not quoted with `literal`.
+type JlvmMalformedReasonUnquotedDefault struct{}
+
+// Kind is JlvmMalformedReasonKindUnquotedDefault.
+func (JlvmMalformedReasonUnquotedDefault) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindUnquotedDefault
+}
+
+func (JlvmMalformedReasonUnquotedDefault) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonUnquotedDefault) Error() string {
+	return "UnquotedDefault"
+}
+
+// A `var` path that does not parse.
+type JlvmMalformedReasonVarPath struct {
+	// Why.
+	Refusal JlvmPathRefusal
+}
+
+// Kind is JlvmMalformedReasonKindVarPath.
+func (JlvmMalformedReasonVarPath) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindVarPath
+}
+
+func (JlvmMalformedReasonVarPath) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonVarPath) Error() string {
+	return fmt.Sprintf("VarPath (refusal: %v)", e.Refusal)
+}
+
+// A `var` path with no text form (it would read back as another path): rendering a program's surface.
+type JlvmMalformedReasonUnspellablePath struct {
+	// The path, previewed.
+	Path core.Preview
+}
+
+// Kind is JlvmMalformedReasonKindUnspellablePath.
+func (JlvmMalformedReasonUnspellablePath) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindUnspellablePath
+}
+
+func (JlvmMalformedReasonUnspellablePath) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonUnspellablePath) Error() string {
+	return fmt.Sprintf("UnspellablePath (path: %v)", e.Path)
+}
+
+// A null `var` default.
+type JlvmMalformedReasonNullDefault struct{}
+
+// Kind is JlvmMalformedReasonKindNullDefault.
+func (JlvmMalformedReasonNullDefault) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindNullDefault
+}
+
+func (JlvmMalformedReasonNullDefault) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonNullDefault) Error() string {
+	return "NullDefault"
+}
+
+// A spread of an operation that does not spread its argument.
+type JlvmMalformedReasonSpreadUnsupported struct {
+	// The operation.
+	Op jlvm.JlvmOp
+}
+
+// Kind is JlvmMalformedReasonKindSpreadUnsupported.
+func (JlvmMalformedReasonSpreadUnsupported) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindSpreadUnsupported
+}
+
+func (JlvmMalformedReasonSpreadUnsupported) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonSpreadUnsupported) Error() string {
+	return fmt.Sprintf("SpreadUnsupported (op: %v)", e.Op)
+}
+
+// A spread given an argument list.
+type JlvmMalformedReasonSpreadArgumentList struct {
+	// The operation.
+	Op jlvm.JlvmOp
+}
+
+// Kind is JlvmMalformedReasonKindSpreadArgumentList.
+func (JlvmMalformedReasonSpreadArgumentList) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindSpreadArgumentList
+}
+
+func (JlvmMalformedReasonSpreadArgumentList) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonSpreadArgumentList) Error() string {
+	return fmt.Sprintf("SpreadArgumentList (op: %v)", e.Op)
+}
+
+// A spread whose argument is always of a kind that is not an array.
+type JlvmMalformedReasonSpreadKind struct {
+	// The operation.
+	Op jlvm.JlvmOp
+
+	// The argument's kind.
+	Actual core.ValueKind
+}
+
+// Kind is JlvmMalformedReasonKindSpreadKind.
+func (JlvmMalformedReasonSpreadKind) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindSpreadKind
+}
+
+func (JlvmMalformedReasonSpreadKind) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonSpreadKind) Error() string {
+	return fmt.Sprintf("SpreadKind (op: %v, actual: %v)", e.Op, e.Actual)
+}
+
+// A data path starting with a name `let` binds.
+type JlvmMalformedReasonBindingShadow struct {
+	// The path, previewed.
+	Path core.Preview
+
+	// The bound name, previewed.
+	Name core.Preview
+}
+
+// Kind is JlvmMalformedReasonKindBindingShadow.
+func (JlvmMalformedReasonBindingShadow) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindBindingShadow
+}
+
+func (JlvmMalformedReasonBindingShadow) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonBindingShadow) Error() string {
+	return fmt.Sprintf("BindingShadow (path: %v, name: %v)", e.Path, e.Name)
+}
+
+// An object literal's keys that are not a map's.
+type JlvmMalformedReasonObjectKey struct {
+	// The refusal.
+	Cause core.CanonicalError
+}
+
+// Kind is JlvmMalformedReasonKindObjectKey.
+func (JlvmMalformedReasonObjectKey) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindObjectKey
+}
+
+func (JlvmMalformedReasonObjectKey) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonObjectKey) Error() string {
+	return fmt.Sprintf("ObjectKey (cause: %v)", e.Cause)
+}
+
+// A special form given the wrong number of arguments.
+type JlvmMalformedReasonFormArguments struct {
+	// The form.
+	Op jlvm.JlvmOp
+
+	// The counts it takes.
+	Expected JlvmArgumentCount
+
+	// The count it received.
+	Actual uint64
+}
+
+// Kind is JlvmMalformedReasonKindFormArguments.
+func (JlvmMalformedReasonFormArguments) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindFormArguments
+}
+
+func (JlvmMalformedReasonFormArguments) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonFormArguments) Error() string {
+	return fmt.Sprintf("FormArguments (op: %v, expected: %v, actual: %v)", e.Op, e.Expected, e.Actual)
+}
+
+// A name `let` cannot bind: empty, holding '.', or starting with '$'.
+type JlvmMalformedReasonBindingName struct {
+	// The name, previewed.
+	Name core.Preview
+}
+
+// Kind is JlvmMalformedReasonKindBindingName.
+func (JlvmMalformedReasonBindingName) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindBindingName
+}
+
+func (JlvmMalformedReasonBindingName) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonBindingName) Error() string {
+	return fmt.Sprintf("BindingName (name: %v)", e.Name)
+}
+
+// A `let` binding that is not `[name, expression]`.
+type JlvmMalformedReasonBindingShape struct{}
+
+// Kind is JlvmMalformedReasonKindBindingShape.
+func (JlvmMalformedReasonBindingShape) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindBindingShape
+}
+
+func (JlvmMalformedReasonBindingShape) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonBindingShape) Error() string {
+	return "BindingShape"
+}
+
+// `let` given other than `[bindings, body]`.
+type JlvmMalformedReasonBindingsShape struct{}
+
+// Kind is JlvmMalformedReasonKindBindingsShape.
+func (JlvmMalformedReasonBindingsShape) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindBindingsShape
+}
+
+func (JlvmMalformedReasonBindingsShape) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonBindingsShape) Error() string {
+	return "BindingsShape"
+}
+
+// `let` binding a name twice.
+type JlvmMalformedReasonDuplicateBinding struct{}
+
+// Kind is JlvmMalformedReasonKindDuplicateBinding.
+func (JlvmMalformedReasonDuplicateBinding) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindDuplicateBinding
+}
+
+func (JlvmMalformedReasonDuplicateBinding) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (JlvmMalformedReasonDuplicateBinding) Error() string {
+	return "DuplicateBinding"
+}
+
+// A `$name` read with nothing bound to it and no default.
+type JlvmMalformedReasonUnboundBinding struct {
+	// The name, previewed.
+	Name core.Preview
+}
+
+// Kind is JlvmMalformedReasonKindUnboundBinding.
+func (JlvmMalformedReasonUnboundBinding) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindUnboundBinding
+}
+
+func (JlvmMalformedReasonUnboundBinding) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonUnboundBinding) Error() string {
+	return fmt.Sprintf("UnboundBinding (name: %v)", e.Name)
+}
+
+// An operation dispatched where it has no handler: an evaluator's own fault, never an input's.
+type JlvmMalformedReasonUnsupportedOperation struct {
+	// The operation.
+	Op jlvm.JlvmOp
+
+	// The dispatcher.
+	Form JlvmOperationForm
+}
+
+// Kind is JlvmMalformedReasonKindUnsupportedOperation.
+func (JlvmMalformedReasonUnsupportedOperation) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindUnsupportedOperation
+}
+
+func (JlvmMalformedReasonUnsupportedOperation) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonUnsupportedOperation) Error() string {
+	return fmt.Sprintf("UnsupportedOperation (op: %v, form: %v)", e.Op, e.Form)
+}
+
+// An operation's deduplicating index found inconsistent: an implementation's own fault, unreachable from any input, so
+// no vector records one (the Rust SDK's radix index, which its lints keep fallible).
+type JlvmMalformedReasonIndexFault struct {
+	// The operation.
+	Op jlvm.JlvmOp
+}
+
+// Kind is JlvmMalformedReasonKindIndexFault.
+func (JlvmMalformedReasonIndexFault) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindIndexFault
+}
+
+func (JlvmMalformedReasonIndexFault) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonIndexFault) Error() string {
+	return fmt.Sprintf("IndexFault (op: %v)", e.Op)
+}
+
+// An array whose first element reads as a call.
+type JlvmMalformedReasonArrayCall struct {
+	// The name it starts with.
+	Call JlvmCallName
+}
+
+// Kind is JlvmMalformedReasonKindArrayCall.
+func (JlvmMalformedReasonArrayCall) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindArrayCall
+}
+
+func (JlvmMalformedReasonArrayCall) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonArrayCall) Error() string {
+	return fmt.Sprintf("ArrayCall (call: %v)", e.Call)
+}
+
+// An operation of metakit's that this language removed.
+type JlvmMalformedReasonRemovedOperation struct {
+	// Which.
+	Op JlvmRemovedOp
+}
+
+// Kind is JlvmMalformedReasonKindRemovedOperation.
+func (JlvmMalformedReasonRemovedOperation) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindRemovedOperation
+}
+
+func (JlvmMalformedReasonRemovedOperation) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonRemovedOperation) Error() string {
+	return fmt.Sprintf("RemovedOperation (op: %v)", e.Op)
+}
+
+// A single-key object whose key names no operation.
+type JlvmMalformedReasonUnknownOperation struct {
+	// The key, previewed.
+	Name core.Preview
+}
+
+// Kind is JlvmMalformedReasonKindUnknownOperation.
+func (JlvmMalformedReasonUnknownOperation) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindUnknownOperation
+}
+
+func (JlvmMalformedReasonUnknownOperation) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonUnknownOperation) Error() string {
+	return fmt.Sprintf("UnknownOperation (name: %v)", e.Name)
+}
+
+// EncodeJlvmMalformedReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmMalformedReason held by value, is a TypeMismatch.
+func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmMalformedReasonCanonical:
+		f0, err := core.EncodeLiteralText("Canonical", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case JlvmMalformedReasonRender:
+		f0, err := core.EncodeLiteralText("Render", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeRenderError(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case JlvmMalformedReasonDecode:
+		f0, err := core.EncodeLiteralText("Decode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeDecodeReason(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.VecOf[core.PathSegment]{Lo: 0, Hi: 16, Enc: core.EncodePathSegment, Dec: core.DecodePathSegment}.Encode(e.Path, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1), core.Req("path", f2), core.Req("depth", f3))
+	case JlvmMalformedReasonNotJson:
+		f0, err := core.EncodeLiteralText("NotJson", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonHexTextSurface:
+		f0, err := core.EncodeLiteralText("HexTextSurface", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonMissingSubexpression:
+		f0, err := core.EncodeLiteralText("MissingSubexpression", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonObjectShape:
+		f0, err := core.EncodeLiteralText("ObjectShape", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonVarPathShape:
+		f0, err := core.EncodeLiteralText("VarPathShape", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonVarArguments:
+		f0, err := core.EncodeLiteralText("VarArguments", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonUnquotedDefault:
+		f0, err := core.EncodeLiteralText("UnquotedDefault", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonVarPath:
+		f0, err := core.EncodeLiteralText("VarPath", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmPathRefusal(e.Refusal, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("refusal", f1))
+	case JlvmMalformedReasonUnspellablePath:
+		f0, err := core.EncodeLiteralText("UnspellablePath", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Path, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("path", f1))
+	case JlvmMalformedReasonNullDefault:
+		f0, err := core.EncodeLiteralText("NullDefault", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonSpreadUnsupported:
+		f0, err := core.EncodeLiteralText("SpreadUnsupported", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1))
+	case JlvmMalformedReasonSpreadArgumentList:
+		f0, err := core.EncodeLiteralText("SpreadArgumentList", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1))
+	case JlvmMalformedReasonSpreadKind:
+		f0, err := core.EncodeLiteralText("SpreadKind", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeValueKind(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("actual", f2))
+	case JlvmMalformedReasonBindingShadow:
+		f0, err := core.EncodeLiteralText("BindingShadow", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Path, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodePreview(e.Name, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("path", f1), core.Req("name", f2))
+	case JlvmMalformedReasonObjectKey:
+		f0, err := core.EncodeLiteralText("ObjectKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case JlvmMalformedReasonFormArguments:
+		f0, err := core.EncodeLiteralText("FormArguments", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeJlvmArgumentCount(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("expected", f2), core.Req("actual", f3))
+	case JlvmMalformedReasonBindingName:
+		f0, err := core.EncodeLiteralText("BindingName", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Name, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("name", f1))
+	case JlvmMalformedReasonBindingShape:
+		f0, err := core.EncodeLiteralText("BindingShape", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonBindingsShape:
+		f0, err := core.EncodeLiteralText("BindingsShape", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonDuplicateBinding:
+		f0, err := core.EncodeLiteralText("DuplicateBinding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmMalformedReasonUnboundBinding:
+		f0, err := core.EncodeLiteralText("UnboundBinding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Name, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("name", f1))
+	case JlvmMalformedReasonUnsupportedOperation:
+		f0, err := core.EncodeLiteralText("UnsupportedOperation", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeJlvmOperationForm(e.Form, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("form", f2))
+	case JlvmMalformedReasonIndexFault:
+		f0, err := core.EncodeLiteralText("IndexFault", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1))
+	case JlvmMalformedReasonArrayCall:
+		f0, err := core.EncodeLiteralText("ArrayCall", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmCallName(e.Call, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("call", f1))
+	case JlvmMalformedReasonRemovedOperation:
+		f0, err := core.EncodeLiteralText("RemovedOperation", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmRemovedOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1))
+	case JlvmMalformedReasonUnknownOperation:
+		f0, err := core.EncodeLiteralText("UnknownOperation", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Name, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("name", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmMalformedReason")
+}
+
+// DecodeJlvmMalformedReason is the JlvmMalformedReason that v is, by its "kind" first.
+func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
+	i, err := core.KindOf(v, []string{"Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeCanonicalError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonCanonical{Cause: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeRenderError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonRender{Cause: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "reason", "path", "depth")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeDecodeReason)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "path", core.VecOf[core.PathSegment]{Lo: 0, Hi: 16, Enc: core.EncodePathSegment, Dec: core.DecodePathSegment}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonDecode{Reason: f0, Path: f1, Depth: f2}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonNotJson{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonHexTextSurface{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonMissingSubexpression{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonObjectShape{}, nil
+	case 7:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonVarPathShape{}, nil
+	case 8:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonVarArguments{}, nil
+	case 9:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonUnquotedDefault{}, nil
+	case 10:
+		f, err := core.RecordFields(v, "kind", "refusal")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "refusal", DecodeJlvmPathRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonVarPath{Refusal: f0}, nil
+	case 11:
+		f, err := core.RecordFields(v, "kind", "path")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "path", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonUnspellablePath{Path: f0}, nil
+	case 12:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonNullDefault{}, nil
+	case 13:
+		f, err := core.RecordFields(v, "kind", "op")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonSpreadUnsupported{Op: f0}, nil
+	case 14:
+		f, err := core.RecordFields(v, "kind", "op")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonSpreadArgumentList{Op: f0}, nil
+	case 15:
+		f, err := core.RecordFields(v, "kind", "op", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonSpreadKind{Op: f0, Actual: f1}, nil
+	case 16:
+		f, err := core.RecordFields(v, "kind", "path", "name")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "path", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "name", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonBindingShadow{Path: f0, Name: f1}, nil
+	case 17:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeCanonicalError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonObjectKey{Cause: f0}, nil
+	case 18:
+		f, err := core.RecordFields(v, "kind", "op", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "expected", DecodeJlvmArgumentCount)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonFormArguments{Op: f0, Expected: f1, Actual: f2}, nil
+	case 19:
+		f, err := core.RecordFields(v, "kind", "name")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "name", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonBindingName{Name: f0}, nil
+	case 20:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonBindingShape{}, nil
+	case 21:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonBindingsShape{}, nil
+	case 22:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonDuplicateBinding{}, nil
+	case 23:
+		f, err := core.RecordFields(v, "kind", "name")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "name", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonUnboundBinding{Name: f0}, nil
+	case 24:
+		f, err := core.RecordFields(v, "kind", "op", "form")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "form", DecodeJlvmOperationForm)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonUnsupportedOperation{Op: f0, Form: f1}, nil
+	case 25:
+		f, err := core.RecordFields(v, "kind", "op")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonIndexFault{Op: f0}, nil
+	case 26:
+		f, err := core.RecordFields(v, "kind", "call")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "call", DecodeJlvmCallName)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonArrayCall{Call: f0}, nil
+	case 27:
+		f, err := core.RecordFields(v, "kind", "op")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", DecodeJlvmRemovedOp)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonRemovedOperation{Op: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "name")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "name", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonUnknownOperation{Name: f0}, nil
+	}
+}
+
+// JlvmMalformedReasonKind is `jlvm-malformed-reason-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmMalformedReasonKind string
+
+// JlvmMalformedReasonKindCanonical is the text "Canonical".
+const JlvmMalformedReasonKindCanonical JlvmMalformedReasonKind = "Canonical"
+
+// JlvmMalformedReasonKindRender is the text "Render".
+const JlvmMalformedReasonKindRender JlvmMalformedReasonKind = "Render"
+
+// JlvmMalformedReasonKindDecode is the text "Decode".
+const JlvmMalformedReasonKindDecode JlvmMalformedReasonKind = "Decode"
+
+// JlvmMalformedReasonKindNotJson is the text "NotJson".
+const JlvmMalformedReasonKindNotJson JlvmMalformedReasonKind = "NotJson"
+
+// JlvmMalformedReasonKindHexTextSurface is the text "HexTextSurface".
+const JlvmMalformedReasonKindHexTextSurface JlvmMalformedReasonKind = "HexTextSurface"
+
+// JlvmMalformedReasonKindMissingSubexpression is the text "MissingSubexpression".
+const JlvmMalformedReasonKindMissingSubexpression JlvmMalformedReasonKind = "MissingSubexpression"
+
+// JlvmMalformedReasonKindObjectShape is the text "ObjectShape".
+const JlvmMalformedReasonKindObjectShape JlvmMalformedReasonKind = "ObjectShape"
+
+// JlvmMalformedReasonKindVarPathShape is the text "VarPathShape".
+const JlvmMalformedReasonKindVarPathShape JlvmMalformedReasonKind = "VarPathShape"
+
+// JlvmMalformedReasonKindVarArguments is the text "VarArguments".
+const JlvmMalformedReasonKindVarArguments JlvmMalformedReasonKind = "VarArguments"
+
+// JlvmMalformedReasonKindUnquotedDefault is the text "UnquotedDefault".
+const JlvmMalformedReasonKindUnquotedDefault JlvmMalformedReasonKind = "UnquotedDefault"
+
+// JlvmMalformedReasonKindVarPath is the text "VarPath".
+const JlvmMalformedReasonKindVarPath JlvmMalformedReasonKind = "VarPath"
+
+// JlvmMalformedReasonKindUnspellablePath is the text "UnspellablePath".
+const JlvmMalformedReasonKindUnspellablePath JlvmMalformedReasonKind = "UnspellablePath"
+
+// JlvmMalformedReasonKindNullDefault is the text "NullDefault".
+const JlvmMalformedReasonKindNullDefault JlvmMalformedReasonKind = "NullDefault"
+
+// JlvmMalformedReasonKindSpreadUnsupported is the text "SpreadUnsupported".
+const JlvmMalformedReasonKindSpreadUnsupported JlvmMalformedReasonKind = "SpreadUnsupported"
+
+// JlvmMalformedReasonKindSpreadArgumentList is the text "SpreadArgumentList".
+const JlvmMalformedReasonKindSpreadArgumentList JlvmMalformedReasonKind = "SpreadArgumentList"
+
+// JlvmMalformedReasonKindSpreadKind is the text "SpreadKind".
+const JlvmMalformedReasonKindSpreadKind JlvmMalformedReasonKind = "SpreadKind"
+
+// JlvmMalformedReasonKindBindingShadow is the text "BindingShadow".
+const JlvmMalformedReasonKindBindingShadow JlvmMalformedReasonKind = "BindingShadow"
+
+// JlvmMalformedReasonKindObjectKey is the text "ObjectKey".
+const JlvmMalformedReasonKindObjectKey JlvmMalformedReasonKind = "ObjectKey"
+
+// JlvmMalformedReasonKindFormArguments is the text "FormArguments".
+const JlvmMalformedReasonKindFormArguments JlvmMalformedReasonKind = "FormArguments"
+
+// JlvmMalformedReasonKindBindingName is the text "BindingName".
+const JlvmMalformedReasonKindBindingName JlvmMalformedReasonKind = "BindingName"
+
+// JlvmMalformedReasonKindBindingShape is the text "BindingShape".
+const JlvmMalformedReasonKindBindingShape JlvmMalformedReasonKind = "BindingShape"
+
+// JlvmMalformedReasonKindBindingsShape is the text "BindingsShape".
+const JlvmMalformedReasonKindBindingsShape JlvmMalformedReasonKind = "BindingsShape"
+
+// JlvmMalformedReasonKindDuplicateBinding is the text "DuplicateBinding".
+const JlvmMalformedReasonKindDuplicateBinding JlvmMalformedReasonKind = "DuplicateBinding"
+
+// JlvmMalformedReasonKindUnboundBinding is the text "UnboundBinding".
+const JlvmMalformedReasonKindUnboundBinding JlvmMalformedReasonKind = "UnboundBinding"
+
+// JlvmMalformedReasonKindUnsupportedOperation is the text "UnsupportedOperation".
+const JlvmMalformedReasonKindUnsupportedOperation JlvmMalformedReasonKind = "UnsupportedOperation"
+
+// JlvmMalformedReasonKindIndexFault is the text "IndexFault".
+const JlvmMalformedReasonKindIndexFault JlvmMalformedReasonKind = "IndexFault"
+
+// JlvmMalformedReasonKindArrayCall is the text "ArrayCall".
+const JlvmMalformedReasonKindArrayCall JlvmMalformedReasonKind = "ArrayCall"
+
+// JlvmMalformedReasonKindRemovedOperation is the text "RemovedOperation".
+const JlvmMalformedReasonKindRemovedOperation JlvmMalformedReasonKind = "RemovedOperation"
+
+// JlvmMalformedReasonKindUnknownOperation is the text "UnknownOperation".
+const JlvmMalformedReasonKindUnknownOperation JlvmMalformedReasonKind = "UnknownOperation"
+
+// Valid reports whether x is a member of JlvmMalformedReasonKind.
+func (x JlvmMalformedReasonKind) Valid() bool {
+	switch x {
+	case JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation:
+		return true
+	}
+	return false
+}
+
+// AllJlvmMalformedReasonKind is every member of JlvmMalformedReasonKind, in schema order: a fresh slice.
+func AllJlvmMalformedReasonKind() []JlvmMalformedReasonKind {
+	return []JlvmMalformedReasonKind{JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation}
+}
+
+// EncodeJlvmMalformedReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmMalformedReasonKind(x JlvmMalformedReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmMalformedReasonKind", at)
+}
+
+// DecodeJlvmMalformedReasonKind is the member of JlvmMalformedReasonKind that v is.
+func DecodeJlvmMalformedReasonKind(v core.Value) (JlvmMalformedReasonKind, error) {
+	return core.DecodeTextChoice(v, JlvmMalformedReasonKind.Valid)
+}
+
+// JlvmOperationForm is `jlvm-operation-form` (shared/schemas/jlvm-errors.cddl).
+//
+// The dispatcher an operation has no handler in.
+type JlvmOperationForm string
+
+// JlvmOperationFormStrict is the text "strict".
+const JlvmOperationFormStrict JlvmOperationForm = "strict"
+
+// JlvmOperationFormLookup is the text "lookup".
+const JlvmOperationFormLookup JlvmOperationForm = "lookup"
+
+// Valid reports whether x is a member of JlvmOperationForm.
+func (x JlvmOperationForm) Valid() bool {
+	switch x {
+	case JlvmOperationFormStrict, JlvmOperationFormLookup:
+		return true
+	}
+	return false
+}
+
+// AllJlvmOperationForm is every member of JlvmOperationForm, in schema order: a fresh slice.
+func AllJlvmOperationForm() []JlvmOperationForm {
+	return []JlvmOperationForm{JlvmOperationFormStrict, JlvmOperationFormLookup}
+}
+
+// EncodeJlvmOperationForm is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmOperationForm(x JlvmOperationForm, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmOperationForm", at)
+}
+
+// DecodeJlvmOperationForm is the member of JlvmOperationForm that v is.
+func DecodeJlvmOperationForm(v core.Value) (JlvmOperationForm, error) {
+	return core.DecodeTextChoice(v, JlvmOperationForm.Valid)
+}
+
+// JlvmPathRefusal is `jlvm-path-refusal` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmPathRefusalKind).
+//
+// Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, or a `$` with no binding name.
+type JlvmPathRefusal interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmPathRefusalKind
+	isJlvmPathRefusal()
+}
+
+// An empty segment.
+type JlvmPathRefusalEmptyPathSegment struct {
+	// The path, previewed.
+	Path core.Preview
+}
+
+// Kind is JlvmPathRefusalKindEmptyPathSegment.
+func (JlvmPathRefusalEmptyPathSegment) Kind() JlvmPathRefusalKind {
+	return JlvmPathRefusalKindEmptyPathSegment
+}
+
+func (JlvmPathRefusalEmptyPathSegment) isJlvmPathRefusal() {}
+
+// Error is the kind and its fields.
+func (e JlvmPathRefusalEmptyPathSegment) Error() string {
+	return fmt.Sprintf("EmptyPathSegment (path: %v)", e.Path)
+}
+
+// A path starting `$` with an empty binding name.
+type JlvmPathRefusalEmptyBindingName struct {
+	// The path, previewed.
+	Path core.Preview
+}
+
+// Kind is JlvmPathRefusalKindEmptyBindingName.
+func (JlvmPathRefusalEmptyBindingName) Kind() JlvmPathRefusalKind {
+	return JlvmPathRefusalKindEmptyBindingName
+}
+
+func (JlvmPathRefusalEmptyBindingName) isJlvmPathRefusal() {}
+
+// Error is the kind and its fields.
+func (e JlvmPathRefusalEmptyBindingName) Error() string {
+	return fmt.Sprintf("EmptyBindingName (path: %v)", e.Path)
+}
+
+// EncodeJlvmPathRefusal is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmPathRefusal held by value, is a TypeMismatch.
+func EncodeJlvmPathRefusal(x JlvmPathRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmPathRefusalEmptyPathSegment:
+		f0, err := core.EncodeLiteralText("EmptyPathSegment", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Path, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("path", f1))
+	case JlvmPathRefusalEmptyBindingName:
+		f0, err := core.EncodeLiteralText("EmptyBindingName", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Path, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("path", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmPathRefusal")
+}
+
+// DecodeJlvmPathRefusal is the JlvmPathRefusal that v is, by its "kind" first.
+func DecodeJlvmPathRefusal(v core.Value) (JlvmPathRefusal, error) {
+	i, err := core.KindOf(v, []string{"EmptyPathSegment", "EmptyBindingName"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "path")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "path", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmPathRefusalEmptyPathSegment{Path: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "path")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "path", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmPathRefusalEmptyBindingName{Path: f0}, nil
+	}
+}
+
+// JlvmPathRefusalKind is `jlvm-path-refusal-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmPathRefusalKind string
+
+// JlvmPathRefusalKindEmptyPathSegment is the text "EmptyPathSegment".
+const JlvmPathRefusalKindEmptyPathSegment JlvmPathRefusalKind = "EmptyPathSegment"
+
+// JlvmPathRefusalKindEmptyBindingName is the text "EmptyBindingName".
+const JlvmPathRefusalKindEmptyBindingName JlvmPathRefusalKind = "EmptyBindingName"
+
+// Valid reports whether x is a member of JlvmPathRefusalKind.
+func (x JlvmPathRefusalKind) Valid() bool {
+	switch x {
+	case JlvmPathRefusalKindEmptyPathSegment, JlvmPathRefusalKindEmptyBindingName:
+		return true
+	}
+	return false
+}
+
+// AllJlvmPathRefusalKind is every member of JlvmPathRefusalKind, in schema order: a fresh slice.
+func AllJlvmPathRefusalKind() []JlvmPathRefusalKind {
+	return []JlvmPathRefusalKind{JlvmPathRefusalKindEmptyPathSegment, JlvmPathRefusalKindEmptyBindingName}
+}
+
+// EncodeJlvmPathRefusalKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmPathRefusalKind(x JlvmPathRefusalKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmPathRefusalKind", at)
+}
+
+// DecodeJlvmPathRefusalKind is the member of JlvmPathRefusalKind that v is.
+func DecodeJlvmPathRefusalKind(v core.Value) (JlvmPathRefusalKind, error) {
+	return core.DecodeTextChoice(v, JlvmPathRefusalKind.Valid)
+}
+
+// JlvmRemovedOp is `jlvm-removed-op` (shared/schemas/jlvm-errors.cddl).
+//
+// A name of metakit's that is no operation of this language, each with its replacement (jlvm.md section 8).
+type JlvmRemovedOp string
+
+// JlvmRemovedOpProveDlogVerify is the text "prove_dlog_verify".
+const JlvmRemovedOpProveDlogVerify JlvmRemovedOp = "prove_dlog_verify"
+
+// JlvmRemovedOpProveDhtupleVerify is the text "prove_dhtuple_verify".
+const JlvmRemovedOpProveDhtupleVerify JlvmRemovedOp = "prove_dhtuple_verify"
+
+// JlvmRemovedOpMptVerify is the text "mpt_verify".
+const JlvmRemovedOpMptVerify JlvmRemovedOp = "mpt_verify"
+
+// JlvmRemovedOpMptPrefixVerify is the text "mpt_prefix_verify".
+const JlvmRemovedOpMptPrefixVerify JlvmRemovedOp = "mpt_prefix_verify"
+
+// JlvmRemovedOpSmtVerify is the text "smt_verify".
+const JlvmRemovedOpSmtVerify JlvmRemovedOp = "smt_verify"
+
+// JlvmRemovedOpNoop is the text "noop".
+const JlvmRemovedOpNoop JlvmRemovedOp = "noop"
+
+// Valid reports whether x is a member of JlvmRemovedOp.
+func (x JlvmRemovedOp) Valid() bool {
+	switch x {
+	case JlvmRemovedOpProveDlogVerify, JlvmRemovedOpProveDhtupleVerify, JlvmRemovedOpMptVerify, JlvmRemovedOpMptPrefixVerify, JlvmRemovedOpSmtVerify, JlvmRemovedOpNoop:
+		return true
+	}
+	return false
+}
+
+// AllJlvmRemovedOp is every member of JlvmRemovedOp, in schema order: a fresh slice.
+func AllJlvmRemovedOp() []JlvmRemovedOp {
+	return []JlvmRemovedOp{JlvmRemovedOpProveDlogVerify, JlvmRemovedOpProveDhtupleVerify, JlvmRemovedOpMptVerify, JlvmRemovedOpMptPrefixVerify, JlvmRemovedOpSmtVerify, JlvmRemovedOpNoop}
+}
+
+// EncodeJlvmRemovedOp is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmRemovedOp(x JlvmRemovedOp, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmRemovedOp", at)
+}
+
+// DecodeJlvmRemovedOp is the member of JlvmRemovedOp that v is.
+func DecodeJlvmRemovedOp(v core.Value) (JlvmRemovedOp, error) {
+	return core.DecodeTextChoice(v, JlvmRemovedOp.Valid)
+}
+
+// JlvmRole is `jlvm-role` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmRoleKind).
+//
+// Which argument, or which part of one, a refusal is about.
+type JlvmRole interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmRoleKind
+	isJlvmRole()
+}
+
+// An operation's argument, with no more specific role.
+type JlvmRoleArgument struct{}
+
+// Kind is JlvmRoleKindArgument.
+func (JlvmRoleArgument) Kind() JlvmRoleKind {
+	return JlvmRoleKindArgument
+}
+
+func (JlvmRoleArgument) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleArgument) Error() string {
+	return "Argument"
+}
+
+// A key.
+type JlvmRoleKey struct{}
+
+// Kind is JlvmRoleKindKey.
+func (JlvmRoleKey) Kind() JlvmRoleKind {
+	return JlvmRoleKindKey
+}
+
+func (JlvmRoleKey) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleKey) Error() string {
+	return "Key"
+}
+
+// An array of keys.
+type JlvmRoleKeys struct{}
+
+// Kind is JlvmRoleKindKeys.
+func (JlvmRoleKeys) Kind() JlvmRoleKind {
+	return JlvmRoleKindKeys
+}
+
+func (JlvmRoleKeys) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleKeys) Error() string {
+	return "Keys"
+}
+
+// A trie key mode.
+type JlvmRoleMode struct{}
+
+// Kind is JlvmRoleKindMode.
+func (JlvmRoleMode) Kind() JlvmRoleKind {
+	return JlvmRoleKindMode
+}
+
+func (JlvmRoleMode) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleMode) Error() string {
+	return "Mode"
+}
+
+// Claimed trie entries.
+type JlvmRoleEntries struct{}
+
+// Kind is JlvmRoleKindEntries.
+func (JlvmRoleEntries) Kind() JlvmRoleKind {
+	return JlvmRoleKindEntries
+}
+
+func (JlvmRoleEntries) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleEntries) Error() string {
+	return "Entries"
+}
+
+// A trie prefix.
+type JlvmRolePrefix struct{}
+
+// Kind is JlvmRoleKindPrefix.
+func (JlvmRolePrefix) Kind() JlvmRoleKind {
+	return JlvmRoleKindPrefix
+}
+
+func (JlvmRolePrefix) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRolePrefix) Error() string {
+	return "Prefix"
+}
+
+// A trie range's lower bound.
+type JlvmRoleFrom struct{}
+
+// Kind is JlvmRoleKindFrom.
+func (JlvmRoleFrom) Kind() JlvmRoleKind {
+	return JlvmRoleKindFrom
+}
+
+func (JlvmRoleFrom) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleFrom) Error() string {
+	return "From"
+}
+
+// A trie range's upper bound.
+type JlvmRoleUntil struct{}
+
+// Kind is JlvmRoleKindUntil.
+func (JlvmRoleUntil) Kind() JlvmRoleKind {
+	return JlvmRoleKindUntil
+}
+
+func (JlvmRoleUntil) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleUntil) Error() string {
+	return "Until"
+}
+
+// A root.
+type JlvmRoleRoot struct{}
+
+// Kind is JlvmRoleKindRoot.
+func (JlvmRoleRoot) Kind() JlvmRoleKind {
+	return JlvmRoleKindRoot
+}
+
+func (JlvmRoleRoot) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleRoot) Error() string {
+	return "Root"
+}
+
+// A leaf.
+type JlvmRoleLeaf struct{}
+
+// Kind is JlvmRoleKindLeaf.
+func (JlvmRoleLeaf) Kind() JlvmRoleKind {
+	return JlvmRoleKindLeaf
+}
+
+func (JlvmRoleLeaf) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleLeaf) Error() string {
+	return "Leaf"
+}
+
+// An RFC 6962 leaf.
+type JlvmRoleRfc6962Leaf struct{}
+
+// Kind is JlvmRoleKindRfc6962Leaf.
+func (JlvmRoleRfc6962Leaf) Kind() JlvmRoleKind {
+	return JlvmRoleKindRfc6962Leaf
+}
+
+func (JlvmRoleRfc6962Leaf) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleRfc6962Leaf) Error() string {
+	return "Rfc6962Leaf"
+}
+
+// A Merkle tree head's root.
+type JlvmRoleHeadRoot struct {
+	// Which head.
+	Head JlvmTreeHead
+}
+
+// Kind is JlvmRoleKindHeadRoot.
+func (JlvmRoleHeadRoot) Kind() JlvmRoleKind {
+	return JlvmRoleKindHeadRoot
+}
+
+func (JlvmRoleHeadRoot) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (e JlvmRoleHeadRoot) Error() string {
+	return fmt.Sprintf("HeadRoot (head: %v)", e.Head)
+}
+
+// A leaf index.
+type JlvmRoleIndex struct{}
+
+// Kind is JlvmRoleKindIndex.
+func (JlvmRoleIndex) Kind() JlvmRoleKind {
+	return JlvmRoleKindIndex
+}
+
+func (JlvmRoleIndex) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleIndex) Error() string {
+	return "Index"
+}
+
+// A sibling list.
+type JlvmRoleSiblings struct{}
+
+// Kind is JlvmRoleKindSiblings.
+func (JlvmRoleSiblings) Kind() JlvmRoleKind {
+	return JlvmRoleKindSiblings
+}
+
+func (JlvmRoleSiblings) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleSiblings) Error() string {
+	return "Siblings"
+}
+
+// A Poseidon Merkle tree's depth.
+type JlvmRoleDepth struct{}
+
+// Kind is JlvmRoleKindDepth.
+func (JlvmRoleDepth) Kind() JlvmRoleKind {
+	return JlvmRoleKindDepth
+}
+
+func (JlvmRoleDepth) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleDepth) Error() string {
+	return "Depth"
+}
+
+// A Groth16 verifying key.
+type JlvmRoleVkey struct{}
+
+// Kind is JlvmRoleKindVkey.
+func (JlvmRoleVkey) Kind() JlvmRoleKind {
+	return JlvmRoleKindVkey
+}
+
+func (JlvmRoleVkey) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleVkey) Error() string {
+	return "Vkey"
+}
+
+// Groth16 public values.
+type JlvmRolePublicValues struct{}
+
+// Kind is JlvmRoleKindPublicValues.
+func (JlvmRolePublicValues) Kind() JlvmRoleKind {
+	return JlvmRoleKindPublicValues
+}
+
+func (JlvmRolePublicValues) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRolePublicValues) Error() string {
+	return "PublicValues"
+}
+
+// A proof.
+type JlvmRoleProof struct{}
+
+// Kind is JlvmRoleKindProof.
+func (JlvmRoleProof) Kind() JlvmRoleKind {
+	return JlvmRoleKindProof
+}
+
+func (JlvmRoleProof) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleProof) Error() string {
+	return "Proof"
+}
+
+// A VRF public key.
+type JlvmRolePublicKey struct{}
+
+// Kind is JlvmRoleKindPublicKey.
+func (JlvmRolePublicKey) Kind() JlvmRoleKind {
+	return JlvmRoleKindPublicKey
+}
+
+func (JlvmRolePublicKey) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRolePublicKey) Error() string {
+	return "PublicKey"
+}
+
+// A VRF input.
+type JlvmRoleAlpha struct{}
+
+// Kind is JlvmRoleKindAlpha.
+func (JlvmRoleAlpha) Kind() JlvmRoleKind {
+	return JlvmRoleKindAlpha
+}
+
+func (JlvmRoleAlpha) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleAlpha) Error() string {
+	return "Alpha"
+}
+
+// A BN254 sum's first point.
+type JlvmRoleA struct{}
+
+// Kind is JlvmRoleKindA.
+func (JlvmRoleA) Kind() JlvmRoleKind {
+	return JlvmRoleKindA
+}
+
+func (JlvmRoleA) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleA) Error() string {
+	return "A"
+}
+
+// A BN254 sum's second point.
+type JlvmRoleB struct{}
+
+// Kind is JlvmRoleKindB.
+func (JlvmRoleB) Kind() JlvmRoleKind {
+	return JlvmRoleKindB
+}
+
+func (JlvmRoleB) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleB) Error() string {
+	return "B"
+}
+
+// A BN254 product's point.
+type JlvmRolePoint struct{}
+
+// Kind is JlvmRoleKindPoint.
+func (JlvmRolePoint) Kind() JlvmRoleKind {
+	return JlvmRoleKindPoint
+}
+
+func (JlvmRolePoint) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRolePoint) Error() string {
+	return "Point"
+}
+
+// A BN254 product's scalar.
+type JlvmRoleScalar struct{}
+
+// Kind is JlvmRoleKindScalar.
+func (JlvmRoleScalar) Kind() JlvmRoleKind {
+	return JlvmRoleKindScalar
+}
+
+func (JlvmRoleScalar) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleScalar) Error() string {
+	return "Scalar"
+}
+
+// A BN254 sum.
+type JlvmRoleSum struct{}
+
+// Kind is JlvmRoleKindSum.
+func (JlvmRoleSum) Kind() JlvmRoleKind {
+	return JlvmRoleKindSum
+}
+
+func (JlvmRoleSum) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleSum) Error() string {
+	return "Sum"
+}
+
+// A BN254 pairing.
+type JlvmRolePairing struct{}
+
+// Kind is JlvmRoleKindPairing.
+func (JlvmRolePairing) Kind() JlvmRoleKind {
+	return JlvmRoleKindPairing
+}
+
+func (JlvmRolePairing) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRolePairing) Error() string {
+	return "Pairing"
+}
+
+// A Poseidon input.
+type JlvmRoleInput struct {
+	// Its index, from 0.
+	Index uint64
+}
+
+// Kind is JlvmRoleKindInput.
+func (JlvmRoleInput) Kind() JlvmRoleKind {
+	return JlvmRoleKindInput
+}
+
+func (JlvmRoleInput) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (e JlvmRoleInput) Error() string {
+	return fmt.Sprintf("Input (index: %v)", e.Index)
+}
+
+// A sibling.
+type JlvmRoleSibling struct {
+	// Its index, from 0.
+	Index uint64
+}
+
+// Kind is JlvmRoleKindSibling.
+func (JlvmRoleSibling) Kind() JlvmRoleKind {
+	return JlvmRoleKindSibling
+}
+
+func (JlvmRoleSibling) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (e JlvmRoleSibling) Error() string {
+	return fmt.Sprintf("Sibling (index: %v)", e.Index)
+}
+
+// A pairing's pair.
+type JlvmRolePair struct {
+	// Its index, from 0.
+	Index uint64
+}
+
+// Kind is JlvmRoleKindPair.
+func (JlvmRolePair) Kind() JlvmRoleKind {
+	return JlvmRoleKindPair
+}
+
+func (JlvmRolePair) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (e JlvmRolePair) Error() string {
+	return fmt.Sprintf("Pair (index: %v)", e.Index)
+}
+
+// A pair's G1 point.
+type JlvmRolePairG1 struct {
+	// The pair's index, from 0.
+	Index uint64
+}
+
+// Kind is JlvmRoleKindPairG1.
+func (JlvmRolePairG1) Kind() JlvmRoleKind {
+	return JlvmRoleKindPairG1
+}
+
+func (JlvmRolePairG1) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (e JlvmRolePairG1) Error() string {
+	return fmt.Sprintf("PairG1 (index: %v)", e.Index)
+}
+
+// A pair's G2 point.
+type JlvmRolePairG2 struct {
+	// The pair's index, from 0.
+	Index uint64
+}
+
+// Kind is JlvmRoleKindPairG2.
+func (JlvmRolePairG2) Kind() JlvmRoleKind {
+	return JlvmRoleKindPairG2
+}
+
+func (JlvmRolePairG2) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (e JlvmRolePairG2) Error() string {
+	return fmt.Sprintf("PairG2 (index: %v)", e.Index)
+}
+
+// A computed `var` path.
+type JlvmRolePath struct{}
+
+// Kind is JlvmRoleKindPath.
+func (JlvmRolePath) Kind() JlvmRoleKind {
+	return JlvmRoleKindPath
+}
+
+func (JlvmRolePath) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRolePath) Error() string {
+	return "Path"
+}
+
+// A computed path's segment.
+type JlvmRoleSegment struct{}
+
+// Kind is JlvmRoleKindSegment.
+func (JlvmRoleSegment) Kind() JlvmRoleKind {
+	return JlvmRoleKindSegment
+}
+
+func (JlvmRoleSegment) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleSegment) Error() string {
+	return "Segment"
+}
+
+// A spread's argument.
+type JlvmRoleSpread struct{}
+
+// Kind is JlvmRoleKindSpread.
+func (JlvmRoleSpread) Kind() JlvmRoleKind {
+	return JlvmRoleKindSpread
+}
+
+func (JlvmRoleSpread) isJlvmRole() {}
+
+// Error is the kind and its fields.
+func (JlvmRoleSpread) Error() string {
+	return "Spread"
+}
+
+// EncodeJlvmRole is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmRole held by value, is a TypeMismatch.
+func EncodeJlvmRole(x JlvmRole, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmRoleArgument:
+		f0, err := core.EncodeLiteralText("Argument", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleKey:
+		f0, err := core.EncodeLiteralText("Key", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleKeys:
+		f0, err := core.EncodeLiteralText("Keys", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleMode:
+		f0, err := core.EncodeLiteralText("Mode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleEntries:
+		f0, err := core.EncodeLiteralText("Entries", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRolePrefix:
+		f0, err := core.EncodeLiteralText("Prefix", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleFrom:
+		f0, err := core.EncodeLiteralText("From", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleUntil:
+		f0, err := core.EncodeLiteralText("Until", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleRoot:
+		f0, err := core.EncodeLiteralText("Root", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleLeaf:
+		f0, err := core.EncodeLiteralText("Leaf", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleRfc6962Leaf:
+		f0, err := core.EncodeLiteralText("Rfc6962Leaf", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleHeadRoot:
+		f0, err := core.EncodeLiteralText("HeadRoot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmTreeHead(e.Head, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("head", f1))
+	case JlvmRoleIndex:
+		f0, err := core.EncodeLiteralText("Index", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleSiblings:
+		f0, err := core.EncodeLiteralText("Siblings", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleDepth:
+		f0, err := core.EncodeLiteralText("Depth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleVkey:
+		f0, err := core.EncodeLiteralText("Vkey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRolePublicValues:
+		f0, err := core.EncodeLiteralText("PublicValues", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleProof:
+		f0, err := core.EncodeLiteralText("Proof", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRolePublicKey:
+		f0, err := core.EncodeLiteralText("PublicKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleAlpha:
+		f0, err := core.EncodeLiteralText("Alpha", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleA:
+		f0, err := core.EncodeLiteralText("A", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleB:
+		f0, err := core.EncodeLiteralText("B", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRolePoint:
+		f0, err := core.EncodeLiteralText("Point", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleScalar:
+		f0, err := core.EncodeLiteralText("Scalar", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleSum:
+		f0, err := core.EncodeLiteralText("Sum", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRolePairing:
+		f0, err := core.EncodeLiteralText("Pairing", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleInput:
+		f0, err := core.EncodeLiteralText("Input", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	case JlvmRoleSibling:
+		f0, err := core.EncodeLiteralText("Sibling", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	case JlvmRolePair:
+		f0, err := core.EncodeLiteralText("Pair", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	case JlvmRolePairG1:
+		f0, err := core.EncodeLiteralText("PairG1", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	case JlvmRolePairG2:
+		f0, err := core.EncodeLiteralText("PairG2", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	case JlvmRolePath:
+		f0, err := core.EncodeLiteralText("Path", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleSegment:
+		f0, err := core.EncodeLiteralText("Segment", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case JlvmRoleSpread:
+		f0, err := core.EncodeLiteralText("Spread", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("JlvmRole")
+}
+
+// DecodeJlvmRole is the JlvmRole that v is, by its "kind" first.
+func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
+	i, err := core.KindOf(v, []string{"Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleArgument{}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleKey{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleKeys{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleMode{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleEntries{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRolePrefix{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleFrom{}, nil
+	case 7:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleUntil{}, nil
+	case 8:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleRoot{}, nil
+	case 9:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleLeaf{}, nil
+	case 10:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleRfc6962Leaf{}, nil
+	case 11:
+		f, err := core.RecordFields(v, "kind", "head")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "head", DecodeJlvmTreeHead)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmRoleHeadRoot{Head: f0}, nil
+	case 12:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleIndex{}, nil
+	case 13:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleSiblings{}, nil
+	case 14:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleDepth{}, nil
+	case 15:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleVkey{}, nil
+	case 16:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRolePublicValues{}, nil
+	case 17:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleProof{}, nil
+	case 18:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRolePublicKey{}, nil
+	case 19:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleAlpha{}, nil
+	case 20:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleA{}, nil
+	case 21:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleB{}, nil
+	case 22:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRolePoint{}, nil
+	case 23:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleScalar{}, nil
+	case 24:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleSum{}, nil
+	case 25:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRolePairing{}, nil
+	case 26:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmRoleInput{Index: f0}, nil
+	case 27:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmRoleSibling{Index: f0}, nil
+	case 28:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmRolePair{Index: f0}, nil
+	case 29:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmRolePairG1{Index: f0}, nil
+	case 30:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmRolePairG2{Index: f0}, nil
+	case 31:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRolePath{}, nil
+	case 32:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleSegment{}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmRoleSpread{}, nil
+	}
+}
+
+// JlvmRoleKind is `jlvm-role-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmRoleKind string
+
+// JlvmRoleKindArgument is the text "Argument".
+const JlvmRoleKindArgument JlvmRoleKind = "Argument"
+
+// JlvmRoleKindKey is the text "Key".
+const JlvmRoleKindKey JlvmRoleKind = "Key"
+
+// JlvmRoleKindKeys is the text "Keys".
+const JlvmRoleKindKeys JlvmRoleKind = "Keys"
+
+// JlvmRoleKindMode is the text "Mode".
+const JlvmRoleKindMode JlvmRoleKind = "Mode"
+
+// JlvmRoleKindEntries is the text "Entries".
+const JlvmRoleKindEntries JlvmRoleKind = "Entries"
+
+// JlvmRoleKindPrefix is the text "Prefix".
+const JlvmRoleKindPrefix JlvmRoleKind = "Prefix"
+
+// JlvmRoleKindFrom is the text "From".
+const JlvmRoleKindFrom JlvmRoleKind = "From"
+
+// JlvmRoleKindUntil is the text "Until".
+const JlvmRoleKindUntil JlvmRoleKind = "Until"
+
+// JlvmRoleKindRoot is the text "Root".
+const JlvmRoleKindRoot JlvmRoleKind = "Root"
+
+// JlvmRoleKindLeaf is the text "Leaf".
+const JlvmRoleKindLeaf JlvmRoleKind = "Leaf"
+
+// JlvmRoleKindRfc6962Leaf is the text "Rfc6962Leaf".
+const JlvmRoleKindRfc6962Leaf JlvmRoleKind = "Rfc6962Leaf"
+
+// JlvmRoleKindHeadRoot is the text "HeadRoot".
+const JlvmRoleKindHeadRoot JlvmRoleKind = "HeadRoot"
+
+// JlvmRoleKindIndex is the text "Index".
+const JlvmRoleKindIndex JlvmRoleKind = "Index"
+
+// JlvmRoleKindSiblings is the text "Siblings".
+const JlvmRoleKindSiblings JlvmRoleKind = "Siblings"
+
+// JlvmRoleKindDepth is the text "Depth".
+const JlvmRoleKindDepth JlvmRoleKind = "Depth"
+
+// JlvmRoleKindVkey is the text "Vkey".
+const JlvmRoleKindVkey JlvmRoleKind = "Vkey"
+
+// JlvmRoleKindPublicValues is the text "PublicValues".
+const JlvmRoleKindPublicValues JlvmRoleKind = "PublicValues"
+
+// JlvmRoleKindProof is the text "Proof".
+const JlvmRoleKindProof JlvmRoleKind = "Proof"
+
+// JlvmRoleKindPublicKey is the text "PublicKey".
+const JlvmRoleKindPublicKey JlvmRoleKind = "PublicKey"
+
+// JlvmRoleKindAlpha is the text "Alpha".
+const JlvmRoleKindAlpha JlvmRoleKind = "Alpha"
+
+// JlvmRoleKindA is the text "A".
+const JlvmRoleKindA JlvmRoleKind = "A"
+
+// JlvmRoleKindB is the text "B".
+const JlvmRoleKindB JlvmRoleKind = "B"
+
+// JlvmRoleKindPoint is the text "Point".
+const JlvmRoleKindPoint JlvmRoleKind = "Point"
+
+// JlvmRoleKindScalar is the text "Scalar".
+const JlvmRoleKindScalar JlvmRoleKind = "Scalar"
+
+// JlvmRoleKindSum is the text "Sum".
+const JlvmRoleKindSum JlvmRoleKind = "Sum"
+
+// JlvmRoleKindPairing is the text "Pairing".
+const JlvmRoleKindPairing JlvmRoleKind = "Pairing"
+
+// JlvmRoleKindInput is the text "Input".
+const JlvmRoleKindInput JlvmRoleKind = "Input"
+
+// JlvmRoleKindSibling is the text "Sibling".
+const JlvmRoleKindSibling JlvmRoleKind = "Sibling"
+
+// JlvmRoleKindPair is the text "Pair".
+const JlvmRoleKindPair JlvmRoleKind = "Pair"
+
+// JlvmRoleKindPairG1 is the text "PairG1".
+const JlvmRoleKindPairG1 JlvmRoleKind = "PairG1"
+
+// JlvmRoleKindPairG2 is the text "PairG2".
+const JlvmRoleKindPairG2 JlvmRoleKind = "PairG2"
+
+// JlvmRoleKindPath is the text "Path".
+const JlvmRoleKindPath JlvmRoleKind = "Path"
+
+// JlvmRoleKindSegment is the text "Segment".
+const JlvmRoleKindSegment JlvmRoleKind = "Segment"
+
+// JlvmRoleKindSpread is the text "Spread".
+const JlvmRoleKindSpread JlvmRoleKind = "Spread"
+
+// Valid reports whether x is a member of JlvmRoleKind.
+func (x JlvmRoleKind) Valid() bool {
+	switch x {
+	case JlvmRoleKindArgument, JlvmRoleKindKey, JlvmRoleKindKeys, JlvmRoleKindMode, JlvmRoleKindEntries, JlvmRoleKindPrefix, JlvmRoleKindFrom, JlvmRoleKindUntil, JlvmRoleKindRoot, JlvmRoleKindLeaf, JlvmRoleKindRfc6962Leaf, JlvmRoleKindHeadRoot, JlvmRoleKindIndex, JlvmRoleKindSiblings, JlvmRoleKindDepth, JlvmRoleKindVkey, JlvmRoleKindPublicValues, JlvmRoleKindProof, JlvmRoleKindPublicKey, JlvmRoleKindAlpha, JlvmRoleKindA, JlvmRoleKindB, JlvmRoleKindPoint, JlvmRoleKindScalar, JlvmRoleKindSum, JlvmRoleKindPairing, JlvmRoleKindInput, JlvmRoleKindSibling, JlvmRoleKindPair, JlvmRoleKindPairG1, JlvmRoleKindPairG2, JlvmRoleKindPath, JlvmRoleKindSegment, JlvmRoleKindSpread:
+		return true
+	}
+	return false
+}
+
+// AllJlvmRoleKind is every member of JlvmRoleKind, in schema order: a fresh slice.
+func AllJlvmRoleKind() []JlvmRoleKind {
+	return []JlvmRoleKind{JlvmRoleKindArgument, JlvmRoleKindKey, JlvmRoleKindKeys, JlvmRoleKindMode, JlvmRoleKindEntries, JlvmRoleKindPrefix, JlvmRoleKindFrom, JlvmRoleKindUntil, JlvmRoleKindRoot, JlvmRoleKindLeaf, JlvmRoleKindRfc6962Leaf, JlvmRoleKindHeadRoot, JlvmRoleKindIndex, JlvmRoleKindSiblings, JlvmRoleKindDepth, JlvmRoleKindVkey, JlvmRoleKindPublicValues, JlvmRoleKindProof, JlvmRoleKindPublicKey, JlvmRoleKindAlpha, JlvmRoleKindA, JlvmRoleKindB, JlvmRoleKindPoint, JlvmRoleKindScalar, JlvmRoleKindSum, JlvmRoleKindPairing, JlvmRoleKindInput, JlvmRoleKindSibling, JlvmRoleKindPair, JlvmRoleKindPairG1, JlvmRoleKindPairG2, JlvmRoleKindPath, JlvmRoleKindSegment, JlvmRoleKindSpread}
+}
+
+// EncodeJlvmRoleKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmRoleKind(x JlvmRoleKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmRoleKind", at)
+}
+
+// DecodeJlvmRoleKind is the member of JlvmRoleKind that v is.
+func DecodeJlvmRoleKind(v core.Value) (JlvmRoleKind, error) {
+	return core.DecodeTextChoice(v, JlvmRoleKind.Valid)
 }
 
 // JlvmSite is `jlvm-site` (shared/schemas/jlvm-errors.cddl): a choice of JlvmSiteVar and JlvmSiteJlvmOp, each held by value (a pointer to one is no alternative).
@@ -1233,4 +5944,420 @@ func DecodeJlvmSite(v core.Value) (JlvmSite, error) {
 	default:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieRangeVerify}, nil
 	}
+}
+
+// JlvmTreeHead is `jlvm-tree-head` (shared/schemas/jlvm-errors.cddl).
+//
+// A trusted Merkle tree head's argument: merkle_verify's head, merkle_consistency_verify's old or new head.
+type JlvmTreeHead string
+
+// JlvmTreeHeadHead is the text "head".
+const JlvmTreeHeadHead JlvmTreeHead = "head"
+
+// JlvmTreeHeadOldHead is the text "oldHead".
+const JlvmTreeHeadOldHead JlvmTreeHead = "oldHead"
+
+// JlvmTreeHeadNewHead is the text "newHead".
+const JlvmTreeHeadNewHead JlvmTreeHead = "newHead"
+
+// Valid reports whether x is a member of JlvmTreeHead.
+func (x JlvmTreeHead) Valid() bool {
+	switch x {
+	case JlvmTreeHeadHead, JlvmTreeHeadOldHead, JlvmTreeHeadNewHead:
+		return true
+	}
+	return false
+}
+
+// AllJlvmTreeHead is every member of JlvmTreeHead, in schema order: a fresh slice.
+func AllJlvmTreeHead() []JlvmTreeHead {
+	return []JlvmTreeHead{JlvmTreeHeadHead, JlvmTreeHeadOldHead, JlvmTreeHeadNewHead}
+}
+
+// EncodeJlvmTreeHead is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmTreeHead(x JlvmTreeHead, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmTreeHead", at)
+}
+
+// DecodeJlvmTreeHead is the member of JlvmTreeHead that v is.
+func DecodeJlvmTreeHead(v core.Value) (JlvmTreeHead, error) {
+	return core.DecodeTextChoice(v, JlvmTreeHead.Valid)
+}
+
+// JlvmTypeReason is `jlvm-type-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmTypeReasonKind).
+//
+// Why an operation's argument is of the wrong kind.
+type JlvmTypeReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() JlvmTypeReasonKind
+	isJlvmTypeReason()
+}
+
+// One of `expected`, in the order the operation lists them, got `actual`.
+type JlvmTypeReasonExpected struct {
+	// The kinds it takes.
+	Expected []core.ValueKind
+
+	// The kind it received.
+	Actual core.ValueKind
+
+	// Which argument, or which part of one.
+	Role JlvmRole
+}
+
+// Kind is JlvmTypeReasonKindExpected.
+func (JlvmTypeReasonExpected) Kind() JlvmTypeReasonKind {
+	return JlvmTypeReasonKindExpected
+}
+
+func (JlvmTypeReasonExpected) isJlvmTypeReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmTypeReasonExpected) Error() string {
+	return fmt.Sprintf("Expected (expected: %v, actual: %v, role: %v)", e.Expected, e.Actual, e.Role)
+}
+
+// Two values that do not order.
+type JlvmTypeReasonOrdering struct {
+	// The left one's kind.
+	Left core.ValueKind
+
+	// The right one's kind.
+	Right core.ValueKind
+}
+
+// Kind is JlvmTypeReasonKindOrdering.
+func (JlvmTypeReasonOrdering) Kind() JlvmTypeReasonKind {
+	return JlvmTypeReasonKindOrdering
+}
+
+func (JlvmTypeReasonOrdering) isJlvmTypeReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmTypeReasonOrdering) Error() string {
+	return fmt.Sprintf("Ordering (left: %v, right: %v)", e.Left, e.Right)
+}
+
+// A value with no length.
+type JlvmTypeReasonLength struct {
+	// Its kind.
+	Actual core.ValueKind
+}
+
+// Kind is JlvmTypeReasonKindLength.
+func (JlvmTypeReasonLength) Kind() JlvmTypeReasonKind {
+	return JlvmTypeReasonKindLength
+}
+
+func (JlvmTypeReasonLength) isJlvmTypeReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmTypeReasonLength) Error() string {
+	return fmt.Sprintf("Length (actual: %v)", e.Actual)
+}
+
+// A value with no text rendering.
+type JlvmTypeReasonTextRendering struct {
+	// Its kind.
+	Actual core.ValueKind
+}
+
+// Kind is JlvmTypeReasonKindTextRendering.
+func (JlvmTypeReasonTextRendering) Kind() JlvmTypeReasonKind {
+	return JlvmTypeReasonKindTextRendering
+}
+
+func (JlvmTypeReasonTextRendering) isJlvmTypeReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmTypeReasonTextRendering) Error() string {
+	return fmt.Sprintf("TextRendering (actual: %v)", e.Actual)
+}
+
+// A membership test of these kinds.
+type JlvmTypeReasonMembership struct {
+	// The needle's kind.
+	Needle core.ValueKind
+
+	// The haystack's kind.
+	Haystack core.ValueKind
+}
+
+// Kind is JlvmTypeReasonKindMembership.
+func (JlvmTypeReasonMembership) Kind() JlvmTypeReasonKind {
+	return JlvmTypeReasonKindMembership
+}
+
+func (JlvmTypeReasonMembership) isJlvmTypeReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmTypeReasonMembership) Error() string {
+	return fmt.Sprintf("Membership (needle: %v, haystack: %v)", e.Needle, e.Haystack)
+}
+
+// A text result that is not well-formed text.
+type JlvmTypeReasonResultText struct {
+	// The refusal.
+	Cause core.CanonicalError
+}
+
+// Kind is JlvmTypeReasonKindResultText.
+func (JlvmTypeReasonResultText) Kind() JlvmTypeReasonKind {
+	return JlvmTypeReasonKindResultText
+}
+
+func (JlvmTypeReasonResultText) isJlvmTypeReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmTypeReasonResultText) Error() string {
+	return fmt.Sprintf("ResultText (cause: %v)", e.Cause)
+}
+
+// A trie entry that is not `[key, value]` with a value.
+type JlvmTypeReasonEntry struct{}
+
+// Kind is JlvmTypeReasonKindEntry.
+func (JlvmTypeReasonEntry) Kind() JlvmTypeReasonKind {
+	return JlvmTypeReasonKindEntry
+}
+
+func (JlvmTypeReasonEntry) isJlvmTypeReason() {}
+
+// Error is the kind and its fields.
+func (JlvmTypeReasonEntry) Error() string {
+	return "Entry"
+}
+
+// EncodeJlvmTypeReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmTypeReason held by value, is a TypeMismatch.
+func EncodeJlvmTypeReason(x JlvmTypeReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmTypeReasonExpected:
+		f0, err := core.EncodeLiteralText("Expected", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.VecOf[core.ValueKind]{Lo: 1, Hi: 8, Enc: core.EncodeValueKind, Dec: core.DecodeValueKind}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeValueKind(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := EncodeJlvmRole(e.Role, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("actual", f2), core.Req("role", f3))
+	case JlvmTypeReasonOrdering:
+		f0, err := core.EncodeLiteralText("Ordering", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeValueKind(e.Left, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeValueKind(e.Right, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("left", f1), core.Req("right", f2))
+	case JlvmTypeReasonLength:
+		f0, err := core.EncodeLiteralText("Length", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeValueKind(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case JlvmTypeReasonTextRendering:
+		f0, err := core.EncodeLiteralText("TextRendering", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeValueKind(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case JlvmTypeReasonMembership:
+		f0, err := core.EncodeLiteralText("Membership", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeValueKind(e.Needle, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeValueKind(e.Haystack, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("needle", f1), core.Req("haystack", f2))
+	case JlvmTypeReasonResultText:
+		f0, err := core.EncodeLiteralText("ResultText", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case JlvmTypeReasonEntry:
+		f0, err := core.EncodeLiteralText("Entry", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("JlvmTypeReason")
+}
+
+// DecodeJlvmTypeReason is the JlvmTypeReason that v is, by its "kind" first.
+func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
+	i, err := core.KindOf(v, []string{"Expected", "Ordering", "Length", "TextRendering", "Membership", "ResultText", "Entry"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "expected", "actual", "role")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.VecOf[core.ValueKind]{Lo: 1, Hi: 8, Enc: core.EncodeValueKind, Dec: core.DecodeValueKind}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "role", DecodeJlvmRole)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmTypeReasonExpected{Expected: f0, Actual: f1, Role: f2}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "left", "right")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "left", core.DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "right", core.DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmTypeReasonOrdering{Left: f0, Right: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmTypeReasonLength{Actual: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmTypeReasonTextRendering{Actual: f0}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "needle", "haystack")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "needle", core.DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "haystack", core.DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmTypeReasonMembership{Needle: f0, Haystack: f1}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeCanonicalError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmTypeReasonResultText{Cause: f0}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmTypeReasonEntry{}, nil
+	}
+}
+
+// JlvmTypeReasonKind is `jlvm-type-reason-kind` (shared/schemas/jlvm-errors.cddl).
+type JlvmTypeReasonKind string
+
+// JlvmTypeReasonKindExpected is the text "Expected".
+const JlvmTypeReasonKindExpected JlvmTypeReasonKind = "Expected"
+
+// JlvmTypeReasonKindOrdering is the text "Ordering".
+const JlvmTypeReasonKindOrdering JlvmTypeReasonKind = "Ordering"
+
+// JlvmTypeReasonKindLength is the text "Length".
+const JlvmTypeReasonKindLength JlvmTypeReasonKind = "Length"
+
+// JlvmTypeReasonKindTextRendering is the text "TextRendering".
+const JlvmTypeReasonKindTextRendering JlvmTypeReasonKind = "TextRendering"
+
+// JlvmTypeReasonKindMembership is the text "Membership".
+const JlvmTypeReasonKindMembership JlvmTypeReasonKind = "Membership"
+
+// JlvmTypeReasonKindResultText is the text "ResultText".
+const JlvmTypeReasonKindResultText JlvmTypeReasonKind = "ResultText"
+
+// JlvmTypeReasonKindEntry is the text "Entry".
+const JlvmTypeReasonKindEntry JlvmTypeReasonKind = "Entry"
+
+// Valid reports whether x is a member of JlvmTypeReasonKind.
+func (x JlvmTypeReasonKind) Valid() bool {
+	switch x {
+	case JlvmTypeReasonKindExpected, JlvmTypeReasonKindOrdering, JlvmTypeReasonKindLength, JlvmTypeReasonKindTextRendering, JlvmTypeReasonKindMembership, JlvmTypeReasonKindResultText, JlvmTypeReasonKindEntry:
+		return true
+	}
+	return false
+}
+
+// AllJlvmTypeReasonKind is every member of JlvmTypeReasonKind, in schema order: a fresh slice.
+func AllJlvmTypeReasonKind() []JlvmTypeReasonKind {
+	return []JlvmTypeReasonKind{JlvmTypeReasonKindExpected, JlvmTypeReasonKindOrdering, JlvmTypeReasonKindLength, JlvmTypeReasonKindTextRendering, JlvmTypeReasonKindMembership, JlvmTypeReasonKindResultText, JlvmTypeReasonKindEntry}
+}
+
+// EncodeJlvmTypeReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJlvmTypeReasonKind(x JlvmTypeReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "JlvmTypeReasonKind", at)
+}
+
+// DecodeJlvmTypeReasonKind is the member of JlvmTypeReasonKind that v is.
+func DecodeJlvmTypeReasonKind(v core.Value) (JlvmTypeReasonKind, error) {
+	return core.DecodeTextChoice(v, JlvmTypeReasonKind.Valid)
 }

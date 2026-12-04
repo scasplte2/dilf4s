@@ -33,7 +33,7 @@ export type {
   WordListReason,
 } from "./errors.js";
 export { Secret, Signature, SigningKey, VerifyingKey, type KeyPair, type SchemeName } from "./keys.js";
-export type { CryptoRefusal, SchemeCodec, SeedDerivation, Verifier } from "./scheme.js";
+export type { CryptoRefusal, Encoding, Encodings, SchemeCodec, SeedDerivation, Verifier } from "./scheme.js";
 export type { Bip39Refusal } from "./bip39.js";
 export type { KeyRefusal } from "./derivation.js";
 export type { VrfRefusal } from "./vrf.js";
