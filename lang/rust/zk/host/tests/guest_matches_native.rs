@@ -571,6 +571,14 @@ fn every_operation_runs_in_the_guest() {
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }
 
+/// The rows the guest runs of `jlvm_v2.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
+/// lose shows here, and the README's count moves with this one.
+#[test]
+fn the_jlvm_sample_is_exact() {
+    let sample = vectors::jlvm(real_inputs).unwrap();
+    assert_eq!(sample.rows.len(), 757, "the JLVM rows the guest runs");
+}
+
 #[test]
 fn the_jlvm_sample_keeps_every_warning_row() {
     let sample = vectors::jlvm(real_inputs).unwrap();

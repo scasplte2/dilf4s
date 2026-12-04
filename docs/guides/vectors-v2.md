@@ -17,9 +17,10 @@ Version 2 changes three things:
   conformance, and never in consensus commitments. A proved JLVM call's statement commits a refusal's kind, `op` and
   `cause` only (`zk-jlvm.md` §2), so no statement changed because of a reason.
 - **Gas.** `unique` and `intersect` deduplicate at most 2^22 elements per array (`jlvm.md` §2), and schedule v1's
-  rates for them rise from 540 to 711 (`unique`) and from 450 to 462 (`intersect`) per element (`jlvm.md` §7). Every
-  row that calls either was repriced. The input and result rates of schedule v2 (`IoCharges`) are still provisional
-  and price no row.
+  rates for them rise from 540 to 711 (`unique`) and from 450 to 462 (`intersect`) per element (`jlvm.md` §7). Of the
+  version 1 rows that call either, the 70 in which one reads an element were repriced, and the 7 in which neither does
+  (no arguments, an empty array, or a program refused before either runs) use the gas they did. The input and result rates of schedule v2 (`IoCharges`)
+  are still provisional and price no row.
 - **The bit-length rule.** A field that reports a bit length names the caller's integer by its sign and the bit length
   of its magnitude: 0 has 0 bits, 1 and -1 have 1, and `2^k` and `-2^k` have `k + 1` (`conformance.md` §8). Before,
   some fields used Java's `bitLength`, where -1 has 0 bits and `-2^k` has `k`, and had no sign. Rows now pin the rule
@@ -32,11 +33,11 @@ Counts are rows, version 1 → version 2.
 | File | Version 2 | What changed |
 |---|---|---|
 | `canonical_encoding_v2.json` | renamed | Each `canonical-error`, `encode-error` and `render-error` is recorded whole, with new typed fields (among them `key`, `head`, `reason`, `bound`, `scale`, `digits`, `exponents`, `cause`, `what`, `item`, `info`, `encodeError` and `renderError`). Same row counts. |
-| `jlvm_v2.json` | renamed | `cases` 3435 → 3488 and `decodings` 6 → 18. Every refusal is the whole typed `jlvm-error`: a reason in place of text, a `Crypto` refusal's whole `cause`, and no `truncated` flag on a preview. The rows that call `unique` or `intersect` are repriced, and 6 rows pin the 2^22 bound. `"version"` is now the vector version (2), and a new `"language"` field (1) holds the JLVM language version the cases run under. A new typed `"sweep"` field marks the 2,350 rows of the operation sweep: each of the 94 operations on no arguments, and on 1 to 3 copies of one sample of each of 8 kinds. |
+| `jlvm_v2.json` | renamed | `cases` 3435 → 3489 and `decodings` 6 → 18. Every refusal is the whole typed `jlvm-error`: a reason in place of text, a `Crypto` refusal's whole `cause`, and no `truncated` flag on a preview. The rows in which `unique` or `intersect` reads an element are repriced, and 6 rows pin the 2^22 bound. One row pins that `let` refuses the first binding at fault, its shape then its name, in binding order: TypeScript checked every shape before any name. `"version"` is now the vector version (2), and a new `"language"` field (1) holds the JLVM language version the cases run under. A new typed `"sweep"` field marks the 2,350 rows of the operation sweep: each of the 94 operations on no arguments, and on 1 to 3 copies of one sample of each of 8 kinds. |
 | `jlvm_parse_refusals_v2.tsv` | renamed | 67 → 74 rows, one for each new case whose program does not parse. |
 | `kes_v2.json` | renamed | `refusals` 66 → 70. Each `kes-error` is recorded whole, its reasons typed. |
 | `merkle_v2.json` | renamed | `malformed` 12 → 13. Each `merkle-error` is recorded whole, its integers by sign and bit length (`negative`, `bits`). |
-| `refusals_v2.json` | renamed | Each proof family's refusal is recorded whole: Merkle, trie, Poseidon Merkle and versioned trie, with `negative`, `bits` and `positionBits` where they report a caller's integer. Same row counts. |
+| `refusals_v2.json` | renamed | Each proof family's refusal is recorded whole: Merkle, trie, Poseidon Merkle and versioned trie, with `negative`, `bits` and `positionBits` where they report a caller's integer. `cases` 80 → 81: a Poseidon proof's position 1 at depth 0. |
 | `sigma_refusals_v2.json` | renamed | `cases` 20 → 21. Each `sigma-error` is recorded whole. |
 | `signing_v2.json` | renamed | `keyDecoding` 103 → 105 and `verification` 676 → 708. Each `crypto-error` and `key-error` is recorded whole. |
 | `trie_v2.json` | renamed | `malformed` 15 → 18. Each `trie-error` is recorded whole, with `actualBits`, `enumName` and `negative` for an unknown child encoding. |
@@ -58,11 +59,15 @@ value. Some rows already existed in version 1 or came with the typed reasons. Th
 | `decode-reason`'s `IntegerRange` (`negative`, `bits`) | `merkle_v2.json` `malformed`: an inclusion proof whose index is -2^64 (65 bits, negative) |
 | Poseidon Merkle `Depth` (`negative`, `depthBits`) | `jlvm_v2.json`: `pmt_verify` at a depth of -2^100 (101 bits, negative) |
 | Poseidon `NonCanonical` (`negative`, `bits`) | `jlvm_v2.json`: `pmt_verify` with a sibling of 2^254 (255 bits) |
-| Poseidon Merkle `Position` (`negative`, `positionBits`) | `jlvm_v2.json`: `pmt_verify` at index -4 (3 bits, negative) |
+| Poseidon Merkle `Position` (`negative`, `positionBits`) | `jlvm_v2.json`: `pmt_verify` at index -4 (3 bits, negative); `refusals_v2.json`: position 1 of a proof with no siblings (depth 0, 1 bit) |
 | JLVM `NonTerminatingDecimal` (`negative`, `numeratorBits`) | `jlvm_v2.json`: `cat` of 4/3 (a numerator of 2^2, 3 bits) |
 
 Some values have no row because no input can produce them:
 - `IntegerLiteral` 1 and `UnknownEnumInteger` 1 and 2 are accepted values: the literal and the members.
+- Poseidon Merkle `Position` 0 is within `[0, 2^depth)` at every depth. More than 256 siblings, the other way a
+  position is refused, is refused before the position is read: by the wire decoder (`poseidon.cddl`), and in
+  `pmt_verify` by its depth, which must be 1 to 256 and equal the number of siblings.
+- Poseidon Merkle `Depth` 1 is a valid depth (1 to 256).
 - `decode-reason`'s `IntegerRange` 0 and 1 are inside every range a vector schema bounds.
 - Poseidon `NonCanonical` never reports a negative value, because the JLVM's field elements are unsigned 32-byte
   values.
@@ -70,7 +75,9 @@ Some values have no row because no input can produce them:
   2^53, a version past 2^63) cover them.
 
 Some fields have no row at all:
-- `schema-reason`'s `IntegerRange`: it is an encoder's refusal of a typed value, and no vector entry calls an encoder.
+- `schema-reason`'s `IntegerRange`: an encoder refuses it for an integer field outside its schema's range. The only
+  rows that run a typed encoder, `versioned_trie_v2.json`'s `stateKeys`, encode a key's text, so they reach
+  `PatternMismatch` and never an integer field.
 - Merkle `HeadSize`: `merkle-verify`'s `size` is unsigned, and the reference reads it as a `Long`, so no vector input
   reaches it.
 - Versioned-trie `ValueRange`: each SDK's own tests pin it, as its schema says.

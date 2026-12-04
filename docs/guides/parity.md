@@ -15,7 +15,7 @@ Go independently implements the canonical core. The inventory below is not a cla
 - **gated**: a test loads that vector file (or section) and checks every row against this language's code.
 - **schema only**: the file decodes into the generated vector types and re-encodes losslessly, but nothing runs.
   That holds for all 16 JSON files in all three languages
-  (`lang/scala/core/src/test/scala/xyz/kd5ujc/models/VectorSchemasSuite.scala:73`, `rs/core/tests/vector_schemas.rs:67`,
+  (`lang/scala/core/src/test/scala/xyz/kd5ujc/models/VectorSchemasSuite.scala:76`, `rs/core/tests/vector_schemas.rs:67`,
   `ts/core/test/vector-schemas.test.ts:42`). It is not a behaviour gate, and no cell below counts it as one.
 - **not gated**: implemented, but no shared vector checks it.
 - **missing**: no implementation in that language.
@@ -71,15 +71,15 @@ and TypeScript through the generated codec, Python as its dataclasses (`tests/te
 so its `versionKeys` rows decode the key as a head's version. Writing the rows whole exposed no divergence.
 
 The Java binding runs the rows it has calls for and counts the rest, exactly, by why it leaves them out: of
-`refusals_v2.json`'s 80 cases it runs 52, every case of `vt-proof` (decoded by `VersionedTrie.verifyState` before it
+`refusals_v2.json`'s 81 cases it runs 53, every case of `vt-proof` (decoded by `VersionedTrie.verifyState` before it
 binds the proof to a root), `vt-state`, `vt-historical`, `trie-lookup`, `poseidon-proof`, `merkle-verify`,
 `trie-verify` and `trie-prefix-verify`, and 7 of the 14 `merkle-inclusion` and `merkle-consistency` cases. It has no
 call for `vt-value`, `vt-chunk`, `vt-delta`, `vt-replica` or `vt-commit` (21 cases). Of the Merkle cases it leaves
 out 7, by exact name (`ProofVectorsTest.MERKLE_GAPS`): 3 it answers `false` (`InvalidProof`, `RootMismatch`), and 4
 whose proof it decodes, in a call of its own, before its verifier is given the caller's mis-sized digest. Scala's
-typed replay (`lang/scala/accumulators/t/RefusalVectors.scala:1189`) checks those 7 against their exact native
+typed replay (`lang/scala/accumulators/t/RefusalVectors.scala:1196`) checks those 7 against their exact native
 results; the 21 cases of the checks Java has no call for are checked by the byte-for-byte regeneration of the file
-from the reference (`:1180`). It takes a state
+from the reference (`:1187`). It takes a state
 key as text, so of the 8 `stateKeyBytes` rows it runs the 5 that are UTF-8 and leaves out the 3 that are not (two
 `NotUtf8`, and one `TooLong`, its length checked first). It names a version by a `long` and has no replica, so of the 8 `versionErrors` rows it runs the one
 historical row at width 8 and leaves out the other 7, by name and recorded refusal.
@@ -135,8 +135,8 @@ reading the proved-call guest's canonical CBOR input).
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (3488): outcome (value CBOR, or the whole `jlvm-error`: kind, `op`, typed reason and a `Crypto` refusal's whole cause), gas and warnings (kind and path preview, in order) | gated, whole, `lang/scala/jlvm/t/JlvmVectors.scala:403`; the rows are the pure BN254 engine's (`Jlvm.reference`), and the production evaluator, with gnark's engine, gives every row but `metakit zk_opcode vector 289`, which it refuses as gnark's own zk `Backend` (`:413`). Exact warning contents at `:347`. All three drivers agree on every case (`:624`). Kind coverage: `lang/scala/jlvm/t/JlvmErrorCoverageSuite.scala:109`; every reason, role, construct, path refusal, call name and argument count a vector input can reach has a row, and the 14 none can reach are named (`:230`). The Java binding compares every row whole, row 289 with gnark's refusal (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:161`) | gated, whole, `rs/jlvm/tests/vectors.rs:168`, comparing the error's `view()`, gas and the ordered warnings with their previews. Kind coverage: `:237`. The Python binding compares every row whole (`lang/python/tests/test_jlvm_vectors.py:120`). Guest: rows chosen by operation from the closed list (`rs/zk/cases/src/vectors.rs:711`): for each operation and each outcome a row shows of it, the first two rows (real inputs first, then host-built values, then sweeps), and for an operation reaching an SP1 patch up to eight real-input rows per outcome (`rs/zk/host/tests/guest_matches_native.rs:526`), a row picked by both counted once; every 50th row; every row with warnings; and the first row of each committed error (`rs/zk/cases/src/vectors.rs:562`). Each run compares the value, or what a statement commits of the error (kind, `op`, the cause's family and kind: `committed`, `rs/zk/cases/src/vectors.rs:536`), gas and warnings (`rs/zk/host/tests/guest_matches_native.rs:534`); every operation must return a value there, and a negative verdict and a refusal where it gives one (`:564`; GAP-17 closed, see section 8) | gated, whole, `ts/jlvm/test/conformance.test.ts:44`, comparing the same. Kind coverage: `ts/core/test/jlvm-errors.test.ts:36`, `ts/jlvm/test/conformance.test.ts:107` |
-| `aliases` (4) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:442` | gated, `rs/jlvm/tests/vectors.rs:109`; also every program that parses (3,414 case rows and both spellings of each alias, 3,422 programs) round-trips with its id, and the 74 that do not are exactly `jlvm_parse_refusals_v2.tsv`'s (`:311`, `rs/jlvm/tests/common/programs.rs:6`). Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:93`; `ts/core/test/jlvm-errors.test.ts:65` |
+| `cases` (3489): outcome (value CBOR, or the whole `jlvm-error`: kind, `op`, typed reason and a `Crypto` refusal's whole cause), gas and warnings (kind and path preview, in order) | gated, whole, `lang/scala/jlvm/t/JlvmVectors.scala:403`; the rows are the pure BN254 engine's (`Jlvm.reference`), and the production evaluator, with gnark's engine, gives every row but `metakit zk_opcode vector 289`, which it refuses as gnark's own zk `Backend` (`:413`). Exact warning contents at `:347`. All three drivers agree on every case (`:624`). Kind coverage: `lang/scala/jlvm/t/JlvmErrorCoverageSuite.scala:109`; every reason, role, construct, path refusal, call name and argument count a vector input can reach has a row, and the 14 none can reach are named (`:230`). The Java binding compares every row whole, row 289 with gnark's refusal (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:161`) | gated, whole, `rs/jlvm/tests/vectors.rs:168`, comparing the error's `view()`, gas and the ordered warnings with their previews. Kind coverage: `:237`. The Python binding compares every row whole (`lang/python/tests/test_jlvm_vectors.py:120`). Guest: rows chosen by operation from the closed list (`rs/zk/cases/src/vectors.rs:711`): for each operation and each outcome a row shows of it, the first two rows (real inputs first, then host-built values, then sweeps), and for an operation reaching an SP1 patch up to eight real-input rows per outcome (`rs/zk/host/tests/guest_matches_native.rs:526`), a row picked by both counted once; every 50th row; every row with warnings; and the first row of each committed error (`rs/zk/cases/src/vectors.rs:562`). Each run compares the value, or the whole error as its schema view, gas and warnings with the row (`rs/zk/cases/src/vectors.rs:222`), and the guest's outcome with the native one: the view and what the native error keeps beyond it (`JlvmRefusal`, `rs/zk/cases/src/lib.rs:288`; `rs/zk/host/tests/guest_matches_native.rs:534`); every operation must return a value there, and a negative verdict and a refusal where it gives one (`:564`; GAP-17 closed, see section 8) | gated, whole, `ts/jlvm/test/conformance.test.ts:44`, comparing the same. Kind coverage: `ts/core/test/jlvm-errors.test.ts:36`, `ts/jlvm/test/conformance.test.ts:107` |
+| `aliases` (4) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:442` | gated, `rs/jlvm/tests/vectors.rs:109`; also every program that parses (3,415 case rows and both spellings of each alias, 3,423 programs) round-trips with its id, and the 74 that do not are exactly `jlvm_parse_refusals_v2.tsv`'s (`:311`, `rs/jlvm/tests/common/programs.rs:6`). Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:93`; `ts/core/test/jlvm-errors.test.ts:65` |
 | `jlvm_parse_refusals_v2.tsv` (74): the cases whose program the parser refuses, and the kind; each refusal is its case row's whole error | gated, regenerated and compared at `lang/scala/jlvm/t/JlvmVectors.scala:435` | gated, `rs/jlvm/tests/common/programs.rs:6`; each refusal whole, `rs/jlvm/tests/vectors.rs:254` | gated, `ts/jlvm/test/render.test.ts:14`; each refusal whole, `ts/jlvm/test/conformance.test.ts:71` |
 | `decodings` (18, 16 refused): refusal order of a canonical form (competing faults included), each refusal whole | gated, `lang/scala/jlvm/t/JlvmVectors.scala:705`; the Java binding, `lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:62` | gated, `rs/jlvm/tests/vectors.rs:277`; the Python binding, `lang/python/tests/test_jlvm_vectors.py:170`. Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:83` |
 
@@ -162,7 +162,7 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 |---|---|---|---|
 | `leaves` (8), `leafHashes` (8), `trees` (9): roots, inclusion and consistency proofs, both profiles | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:194` | gated, `rs/proofs/tests/merkle.rs:88`. Guest: none (only JLVM `merkle_*` cases) | gated, `ts/proofs/test/merkle.test.ts:31`; tagged roots are built from the fixtures' `leafHashes`, RFC 6962 ones from the raw `leaves`, and the committed inclusion and consistency proofs are decoded and verified against them; Rust checks each raw leaf against its recorded tagged hash (`rs/proofs/tests/merkle.rs:96`), and Scala writes each tagged hash from the raw leaf when it regenerates the vectors (`lang/scala/accumulators/t/merkle/MerkleVectors.scala:165`) |
 | `valueCommitments` (12): `commit(v)` | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:194` | gated, `rs/proofs/tests/merkle.rs:142`; `rs/core/tests/conformance.rs:370` | gated, `ts/proofs/test/merkle.test.ts:74`; `ts/core/test/conformance.test.ts:175` |
-| `malformed` (13): each `MerkleError` whole | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:195`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172` | gated, `rs/proofs/tests/merkle.rs:408`. Coverage: `rs/proofs/tests/refusals.rs:401` | gated, `ts/proofs/test/merkle.test.ts:212`. Coverage: `ts/proofs/test/refusals.test.ts:329` |
+| `malformed` (13): each `MerkleError` whole | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:195`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172` | gated, `rs/proofs/tests/merkle.rs:408`. Coverage: `rs/proofs/tests/refusals.rs:402` | gated, `ts/proofs/test/merkle.test.ts:212`. Coverage: `ts/proofs/test/refusals.test.ts:329` |
 
 ### `poseidon_v1.json` (`zk.md` §3, §4)
 
@@ -176,7 +176,7 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (80): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes, each refusal whole | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1180`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1189`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172`, row families at `:161` | gated, `rs/proofs/tests/refusals.rs:357`. Coverage: `:401` | gated, `ts/proofs/test/refusals.test.ts:287`. Coverage: `:329` |
+| `cases` (81): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes, each refusal whole | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1187`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1196`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172`, row families at `:161` | gated, `rs/proofs/tests/refusals.rs:358`. Coverage: `:402` | gated, `ts/proofs/test/refusals.test.ts:287`. Coverage: `:329` |
 
 The checks are those of `shared/schemas/refusal-vectors.cddl`. There is no `trie-range-verify` check and no
 boolean `merkle-consistency-verify` check, so no shared vector pins the native refusal order of those two entry points.
@@ -260,7 +260,7 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `calls` (8): statements and public values; `programVKey`; the pinned Groth16 proof | gated, `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:195` (statements), `:220` (proof) | gated, `rs/jlvm/tests/zk_jlvm.rs:135`, `:151`, `:167`. Guest: the guest commits each call's native statement (`rs/zk/host/tests/jlvm_call.rs:25`), and its key and statements must equal the file (`:126`) | gated, `ts/jlvm/test/zk-jlvm.test.ts:67` (statements), `:84` (proof) |
+| `calls` (8): statements and public values; `programVKey`; the pinned Groth16 proof | gated, `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:195` (statements), `:220` (proof) | gated, `rs/jlvm/tests/zk_jlvm.rs:135`, `:151`, `:167`. Guest: the guest commits each call's native statement (`rs/zk/host/tests/jlvm_call.rs:27`), and its key and statements must equal the file (`:128`) | gated, `ts/jlvm/test/zk-jlvm.test.ts:67` (statements), `:84` (proof) |
 
 ## 3. Capabilities by spec
 
@@ -528,7 +528,7 @@ Reconciled on 2026-12-03 (lane L3b):
 | §3 Verifying a proved call | `groth16_verify`, then decode the statement and compare its fields by hand | the same | the same |
 
 No JLVM SDK library computes or checks a statement, so each client rebuilds the binding and input digests itself; only
-the SP1 host reuses the guest's `cases` crate (`rs/zk/host/src/vector.rs:128`)
+the SP1 host reuses the guest's `cases` crate (`rs/zk/host/src/vector.rs:129`)
 (**GAP-10**).
 
 ### 3.13 The JLVM (`jlvm.md`)
@@ -593,7 +593,10 @@ The rows exposed these divergences, each reconciled to the reference or to the s
   `TrieMode`); states no input reaches map onto `MissingSubexpression` and `UnknownOperation`, and its null-literal and
   program-tag checks are gone. Of several var paths that do not parse, it refuses the first reading the form left to
   right, a map's entries in canonical key order (it read them in UTF-16 order), as `jlvm.md` §1 says. A gas limit may be a bigint, and `GasRange` names the exact integer given: 2^54 - 1 is
-  54 bits (as a number it rounds to 2^54, 55 bits).
+  54 bits (as a number it rounds to 2^54, 55 bits). `let` reads its bindings in order, each binding's shape and then
+  its name, and refuses the first at fault, as the reference does: it checked every binding's shape before any name, so
+  a name it cannot bind before a binding that is no pair gave `BindingShape`, not `BindingName` (found by DiffFuzz's
+  seeded run on version 2's corpus; pinned by a `reason:` row).
 - `GasRange`'s `bits` is as wide as the host's own integer for a gas limit, so it is not bounded by one implementation:
   the reference's `long` reaches 63 bits and Rust's `u64` 64; a JavaScript number reaches 1024 (every finite number is
   under 2^1024); the exact integer paths, a TypeScript bigint and a Python `int`, name any width (2^1024 is 1025 bits).
@@ -771,9 +774,11 @@ share Rust code except for SP1-patched cryptography; the guest coverage gate now
 The guest still samples the corpus, so that gate does not establish exhaustive execution of every shared row.
 
 The typed wire reasons are complete. No error family holds free text at any depth, every vector row records its
-refusal whole, the vectors that changed are version 2 (`vectors-v2.md`), and every SDK's and binding's harness compares
-a row's refusal as a typed value, never by its rendering. The gaps that work closed are GAP-18, GAP-26 and GAP-27. Each open
-gap names its owner, a lane after this one:
+refusal whole, the vectors that changed are version 2 (`vectors-v2.md`), and every SDK's and binding's harness, and the
+SP1 guest's sample, compares a row's refusal whole as a typed value, never by its rendering. Two harnesses compare less,
+by design: a proved call's statement (`zk_jlvm_v2.json`) commits a refusal's kind, `op` and cause only (`zk-jlvm.md`
+§2), and the Lean model checks a refusal's kind and site, not its reason (`formal/README.md`). The gaps that work closed
+are GAP-18, GAP-26 and GAP-27. Each open gap names its owner, a lane after this one:
 - **the parity-rows lane**: a missing vector section or row, or a missing spec statement (GAP-4, 5, 6, 13, 14, 15, 21,
   23 and 25);
 - **the SDK lane**: a missing producer, port or SDK call (GAP-3, 7, 8, 9 and 10);
@@ -799,7 +804,7 @@ gap names its owner, a lane after this one:
 | GAP-7 | 3 | The Rust JLVM cannot render a program's surface. Python inherits the gap. | `rs/jlvm/src/ast.rs:27` (crate-private, `var` paths only) | **The SDK lane:** port `render.ts`, gated by the TS round trip over every vector program that parses |
 | GAP-8 | 3 | Merkle and trie proofs are produced only by Scala; Java, which binds it, exposes the Merkle producers (`lang/java/src/main/java/xyz/kd5ujc/dilf4s/Merkle.java:150`, `:165`) but no trie producer. Rust and TS build roots, but not proofs. | `lang/scala/accumulators/m/merkle/MerkleTree.scala:116`, `lang/scala/accumulators/m/trie/TrieProof.scala:246` | **The SDK lane:** producers in Rust (and so Python), gated on `merkle_v2.json` `trees` and `trie_v2.json` `fixtures` byte for byte |
 | GAP-9 | 3 | Rust has no Poseidon tree builder. Its `builds` gate, and the `merkle` root check, use a test-local reimplementation. | `rs/proofs/tests/poseidon.rs:304`, `:332`; Scala `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:103`; TS `ts/proofs/src/poseidon.ts:326` | **The SDK lane:** a library builder, the test calling it |
-| GAP-10 | 3 | No JLVM SDK library computes or checks a proved call's statement. Each client reimplements the input, binding and result digests; only the SP1 host reuses the guest's `cases` crate (`rs/zk/host/src/vector.rs:130`). | section 3.12 | **The SDK lane:** a `statement(call)` and `checkStatement` in the JLVM SDKs, gated on `zk_jlvm_v2.json` |
+| GAP-10 | 3 | No JLVM SDK library computes or checks a proved call's statement. Each client reimplements the input, binding and result digests; only the SP1 host reuses the guest's `cases` crate (`rs/zk/host/src/vector.rs:131`). | section 3.12 | **The SDK lane:** a `statement(call)` and `checkStatement` in the JLVM SDKs, gated on `zk_jlvm_v2.json` |
 | GAP-11 | Closed | The SP1 guest's coverage test enumerates the generated `JlvmOp::ALL` and fails when an operation has no `jlvm_v2.json` row returning a value, or lacks a negative-verdict or refusal row where it gives one. The vector file is shared, so this one gate covers every language; Scala's `OpCoverageCases` also sweeps every `Op`. It runs in the path-filtered `sp1-guest` CI job. | `rs/zk/host/tests/guest_matches_native.rs:564`; `lang/scala/jlvm/t/OpCoverageCases.scala:95` | Resolved by #139 |
 | GAP-12 | Closed | `jlvm_v2.json` records each warning's kind and path preview, in order, and Scala, Rust, TS and the SP1 guest compare them exactly. | `lang/scala/jlvm/t/JlvmVectors.scala:403` (the whole file), `:347` (exact warning cases); `rs/jlvm/tests/vectors.rs:168`; `ts/jlvm/test/conformance.test.ts:44`; `rs/zk/cases/src/vectors.rs:71` | Resolved by #163 (reaching `unify/base` in #168) |
 | GAP-13 | 3 | Rust does not check its real outputs' sizes against `crypto.cddl`, although `signing.md` §4 says every implementation does; it only tests that the generated codec refuses a wrong size. | `lang/scala/crypto/t/CryptoSizesSuite.scala:34`, `ts/signing/test/sizes.test.ts:23`; Rust's codec-only check `rs/core/tests/vector_schemas.rs:114` | **The parity-rows lane:** a Rust test decoding real outputs with `dilf4s_core::generated::crypto` |

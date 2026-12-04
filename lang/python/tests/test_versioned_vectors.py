@@ -721,7 +721,7 @@ def run(c: Json) -> object:
 
 def test_every_refusal_case_gives_its_whole_outcome() -> None:
     cases = REFUSALS["cases"]
-    assert len(cases) == 80, "refusal cases"
+    assert len(cases) == 81, "refusal cases"
     assert {Check(c["check"]) for c in cases} == set(Check), "a case for every check"
     rows = [recorded(c["outcome"]) for c in cases]
     families = (
@@ -731,8 +731,8 @@ def test_every_refusal_case_gives_its_whole_outcome() -> None:
         sum(isinstance(o, trie_errors.TrieError) for o in rows),
         sum(isinstance(o, pmt_errors.PoseidonMerkleError) for o in rows),
     )
-    assert families == (14, 28, 16, 19, 3), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
-    assert failures(cases, lambda c: differs(c["name"], "outcome", recorded(c["outcome"]), run(c))) == 80
+    assert families == (14, 28, 16, 19, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
+    assert failures(cases, lambda c: differs(c["name"], "outcome", recorded(c["outcome"]), run(c))) == 81
 
 
 def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:

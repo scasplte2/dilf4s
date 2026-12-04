@@ -1446,6 +1446,21 @@
     {
       "outcome" : {
         "poseidonMerkle" : {
+          "depth" : 0,
+          "kind" : "Position",
+          "negative" : false,
+          "positionBits" : 1
+        }
+      },
+      "name" : "poseidon: position 1 of depth 0",
+      "check" : "poseidon-proof",
+      "input" : {
+        "leaf" : "a268706f736974696f6e01687369626c696e677380"
+      }
+    },
+    {
+      "outcome" : {
+        "poseidonMerkle" : {
           "kind" : "Encoding",
           "reason" : {
             "cause" : {

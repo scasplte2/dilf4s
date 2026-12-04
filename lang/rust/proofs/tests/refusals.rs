@@ -284,7 +284,7 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
 
 /// The refused rows, by name: the refusals of `RefusalVectors.scala` (the `expected` and `versioned` results it holds,
 /// and the store's, the value checks' and the snapshot reader's refusals it gives).
-const REFUSED: [&str; 66] = [
+const REFUSED: [&str; 67] = [
     "value: 2^20 + 1 bytes, measured to the limit (weight 327,681)",
     "value: weight 2^21 - 1, refused by weight alone",
     "value: a saturated weight (70 doublings)",
@@ -332,6 +332,7 @@ const REFUSED: [&str; 66] = [
     "trie: precedence: a proof invalid for the mode, against a 31-byte root: the root first",
     "trie: precedence: a saturated weight, against a 33-byte root: the root first",
     "poseidon: position 4 of depth 2",
+    "poseidon: position 1 of depth 0",
     "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
     "poseidon: a saturated weight",
     "trie prefix verify: an entry with an empty key and a null value: the null is refused first",
@@ -357,13 +358,13 @@ const REFUSED: [&str; 66] = [
 fn every_refusal_case_gives_its_whole_outcome() {
     let v: RefusalVectors = load("refusals_v2.json");
     let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
-    assert_eq!(v.cases.len(), 80, "refusal cases");
+    assert_eq!(v.cases.len(), 81, "refusal cases");
     let of = |family| v.cases.iter().filter(|c| outcome_family(&c.outcome) == family).count();
     assert_eq!(of(None), 14, "accepted rows");
     assert_eq!(of(Some(Family::Versioned)), 28, "versioned-trie refusals");
     assert_eq!(of(Some(Family::Merkle)), 16, "Merkle refusals");
     assert_eq!(of(Some(Family::Trie)), 19, "trie refusals");
-    assert_eq!(of(Some(Family::Poseidon)), 3, "Poseidon refusals");
+    assert_eq!(of(Some(Family::Poseidon)), 4, "Poseidon refusals");
     let refused: Vec<&str> =
         v.cases.iter().filter(|c| c.outcome != RefusalOutcome::Accepted).map(|c| c.name.as_str()).collect();
     assert_eq!(

@@ -61,11 +61,14 @@ object VectorSchemasSuite extends SimpleIOSuite {
           case Versioned(n) => Some(BigInt(n))
           case _            => None
         }
-        val recorded = CanonicalJson.parse(read(s"shared/vectors/$file")).toOption.flatMap {
+        // a file that does not parse keeps its typed cause in the comparison
+        val recorded = CanonicalJson.parse(read(s"shared/vectors/$file")).map {
           case m: CanonicalValue.CMap => m.entries.get("version").collect { case CanonicalValue.CInt(n) => n }
           case _                      => None
         }
-        expect.same(file -> named, file -> recorded).and(expect(named.isDefined, s"$file names no version"))
+        expect
+          .same(file -> named.asRight[CanonicalError], file -> recorded)
+          .and(expect(named.isDefined, s"$file names no version"))
     }
   }
 

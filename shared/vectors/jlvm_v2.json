@@ -73641,6 +73641,26 @@
       ]
     },
     {
+      "name" : "reason: of a let binding with a name it cannot bind and a later binding that is not a pair, the earlier is refused: Malformed BindingName",
+      "program" : "{\"let\":[[[\"$x\",1],1],1]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Malformed",
+          "reason" : {
+            "kind" : "BindingName",
+            "name" : {
+              "head" : "$x",
+              "length" : 2
+            }
+          }
+        }
+      },
+      "gasUsed" : 0,
+      "warnings" : [
+      ]
+    },
+    {
       "name" : "reason: a key naming no operation is Malformed UnknownOperation",
       "program" : "{\"nope\":1}",
       "data" : "null",

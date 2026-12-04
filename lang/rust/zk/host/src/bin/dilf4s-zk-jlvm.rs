@@ -14,12 +14,13 @@
 //! `--proof` file (`proof-groth16.bin` from `prove`) for the call it names, or with `--check` only compares.
 //!
 //! The command line is parsed once, into typed values ([`Invocation`]): a word that is no flag of the command, a flag
-//! of another command, a flag given twice that takes one value, and a value a flag does not take are refused
-//! ([`Usage`]) before anything runs.
+//! of another command, a flag given twice that takes one value, a flag where a value belongs, a value a flag does not
+//! take, and a `--proof` for no call of the file or for one already given are refused ([`Usage`]) before anything runs.
 
 #![allow(clippy::print_stdout, clippy::print_stderr, reason = "a command-line tool reports by printing")]
 
 use core::fmt;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -147,7 +148,7 @@ enum Usage {
     },
     /// A flag that takes one value, given twice.
     Repeated(Flag),
-    /// A flag that takes a value, last on the line.
+    /// A flag that takes a value, last on the line or followed by a flag.
     Missing(Flag),
     /// A value the flag does not take (the value).
     Invalid {
@@ -160,6 +161,10 @@ enum Usage {
     Required(Flag),
     /// Not exactly one of `--case` and `--call`.
     OneCall,
+    /// A `--proof` for a call the file does not hold (the name).
+    NoCall(String),
+    /// Two `--proof`s for one call (its name).
+    TwoProofs(String),
 }
 
 /// A call to run: a row of `zk_jlvm_v2.json` by its name, or a call file.
@@ -209,7 +214,7 @@ enum Invocation {
     },
     /// `vector`.
     Vector {
-        /// The proofs to take.
+        /// The proofs to take, each for another call of the file.
         proofs: Vec<ProofFile>,
         /// Write or compare.
         mode: VectorMode,
@@ -223,7 +228,7 @@ impl<'a> Flags<'a> {
     /// `command`'s flags in `words`, each once unless it repeats.
     fn of(command: Command, words: &'a [String]) -> Result<Self, Usage> {
         let mut out: Vec<(Flag, Option<&'a str>)> = Vec::new();
-        let mut words = words.iter();
+        let mut words = words.iter().peekable();
         while let Some(word) = words.next() {
             let flag = Flag::of(word).ok_or_else(|| Usage::NotAFlag(word.clone()))?;
             if !flag.of_command(command) {
@@ -232,8 +237,12 @@ impl<'a> Flags<'a> {
             if !flag.repeats() && out.iter().any(|(f, _)| *f == flag) {
                 return Err(Usage::Repeated(flag));
             }
-            let value =
-                if flag.takes_value() { Some(words.next().ok_or(Usage::Missing(flag))?.as_str()) } else { None };
+            // a flag's word is never its value: `--out --cpu` gives no directory, rather than one named `--cpu`
+            let value = if flag.takes_value() {
+                Some(words.next_if(|w| Flag::of(w).is_none()).ok_or(Usage::Missing(flag))?.as_str())
+            } else {
+                None
+            };
             out.push((flag, value));
         }
         Ok(Self(out))
@@ -282,17 +291,32 @@ impl Invocation {
                 }
             }
             Command::Vector => Self::Vector {
-                proofs: flags
-                    .values(Flag::Proof)
-                    .map(|spec| {
-                        spec.split_once('=')
-                            .map(|(name, file)| ProofFile { name: name.to_string(), file: PathBuf::from(file) })
-                            .ok_or_else(|| Usage::Invalid { flag: Flag::Proof, value: spec.to_string() })
-                    })
-                    .collect::<Result<_, _>>()?,
+                proofs: flags.values(Flag::Proof).try_fold(Vec::new(), |mut proofs: Vec<ProofFile>, spec| {
+                    let proof = ProofFile::of(spec)?;
+                    if proofs.iter().any(|p| p.name == proof.name) {
+                        return Err(Usage::TwoProofs(proof.name));
+                    }
+                    proofs.push(proof);
+                    Ok(proofs)
+                })?,
                 mode: if flags.has(Flag::Check) { VectorMode::Check } else { VectorMode::Write },
             },
         })
+    }
+}
+
+impl ProofFile {
+    /// `NAME=FILE`, split at the first `=`: both parts non-empty, and the name one of the file's calls
+    /// ([`vector::CALLS`]).
+    fn of(spec: &str) -> Result<Self, Usage> {
+        let (name, file) = spec
+            .split_once('=')
+            .filter(|(name, file)| !name.is_empty() && !file.is_empty())
+            .ok_or_else(|| Usage::Invalid { flag: Flag::Proof, value: spec.to_string() })?;
+        if !vector::CALLS.iter().any(|c| c.name == name) {
+            return Err(Usage::NoCall(name.to_string()));
+        }
+        Ok(Self { name: name.to_string(), file: PathBuf::from(file) })
     }
 }
 
@@ -434,6 +458,8 @@ impl fmt::Display for Usage {
             Self::Invalid { flag, value } => write!(f, "{}: not {value}", flag.usage()),
             Self::Required(flag) => write!(f, "{} is required", flag.usage()),
             Self::OneCall => write!(f, "give exactly one of {} and {}", Flag::Case.usage(), Flag::Call.usage()),
+            Self::NoCall(name) => write!(f, "{}: {name} is no call of the file", Flag::Proof.usage()),
+            Self::TwoProofs(name) => write!(f, "{}: two proofs of {name}", Flag::Proof.usage()),
         }
     }
 }
@@ -517,12 +543,12 @@ async fn prove(source: &CallSource, mode: Mode, out: &Path, backend: Backend) ->
 
 async fn write_vector(files: &[ProofFile], mode: VectorMode) -> Result<(), Failed> {
     let key = guest_key().await?;
-    let mut proofs = Vec::new();
+    let mut proofs = BTreeMap::new();
     for ProofFile { name, file } in files {
         let proof =
             SP1ProofWithPublicValues::load(file).map_err(|e| Failed::Load { file: file.clone(), cause: e.into() })?;
         let bytes = vector::groth16_bytes(&proof).map_err(|cause| Failed::ProofBytes { file: file.clone(), cause })?;
-        proofs.push((name.clone(), bytes));
+        proofs.insert(name.clone(), bytes);
     }
     let committed = vector::committed()?;
     let expected = vector::expected(&key, committed.as_ref(), &proofs)?;
@@ -583,6 +609,7 @@ mod tests {
     }
 
     const CASE: &str = "contract multisig_wallet: 2 of 3 owners sign";
+    const VESTING: &str = "contract vesting: release at 1333";
 
     /// The command lines `README.md` gives parse into the values they name.
     #[test]
@@ -607,12 +634,14 @@ mod tests {
         );
         assert_eq!(parse(&["vector"]), Ok(Invocation::Vector { proofs: Vec::new(), mode: VectorMode::Write }));
         let proof = format!("{CASE}=/tmp/o/proof-groth16.bin");
+        // split at the first `=`: a file's name may hold one
+        let other = format!("{VESTING}=c=d");
         assert_eq!(
-            parse(&["vector", "--proof", &proof, "--proof", "b=c=d", "--check"]),
+            parse(&["vector", "--proof", &proof, "--proof", &other, "--check"]),
             Ok(Invocation::Vector {
                 proofs: vec![
                     ProofFile { name: CASE.to_string(), file: "/tmp/o/proof-groth16.bin".into() },
-                    ProofFile { name: String::from("b"), file: "c=d".into() },
+                    ProofFile { name: VESTING.to_string(), file: "c=d".into() },
                 ],
                 mode: VectorMode::Check
             })
@@ -622,7 +651,8 @@ mod tests {
     /// Each way a command line is not one is refused with its own typed case, before anything runs.
     #[test]
     fn a_command_line_that_is_not_one_is_refused_by_its_case() {
-        let cases: [(&[&str], Usage); 15] = [
+        let twice = format!("{CASE}=a");
+        let cases: [(&[&str], Usage); 24] = [
             (&[], Usage::Command),
             (&["verify"], Usage::Command),
             (&["--case", CASE], Usage::Command),
@@ -630,6 +660,8 @@ mod tests {
             (&["execute", "--case", CASE, "--cpu"], Usage::NotFor { flag: Flag::Cpu, command: Command::Execute }),
             (&["vector", "--case", CASE], Usage::NotFor { flag: Flag::Case, command: Command::Vector }),
             (&["vector", "check"], Usage::NotAFlag(String::from("check"))),
+            // a flag that takes no value takes no word after it
+            (&["vector", "--check", "check"], Usage::NotAFlag(String::from("check"))),
             (&["execute", "--case"], Usage::Missing(Flag::Case)),
             (&["execute", "--case", "a", "--case", "b"], Usage::Repeated(Flag::Case)),
             (&["vector", "--check", "--check"], Usage::Repeated(Flag::Check)),
@@ -641,6 +673,18 @@ mod tests {
                 Usage::Invalid { flag: Flag::Mode, value: String::from("plonk") },
             ),
             (&["vector", "--proof", "a"], Usage::Invalid { flag: Flag::Proof, value: String::from("a") }),
+            // a flag where a value belongs is no value: no file named `--cpu`, and `--cpu` is not taken from `prove`
+            (&["execute", "--call", "--cpu"], Usage::Missing(Flag::Call)),
+            (&["prove", "--case", "a", "--mode", "core", "--out", "--cpu"], Usage::Missing(Flag::Out)),
+            (&["vector", "--proof", "--check"], Usage::Missing(Flag::Proof)),
+            (&["vector", "--proof", "=f"], Usage::Invalid { flag: Flag::Proof, value: String::from("=f") }),
+            (
+                &["vector", "--proof", &format!("{CASE}=")],
+                Usage::Invalid { flag: Flag::Proof, value: format!("{CASE}=") },
+            ),
+            (&["vector", "--proof", "nope=f"], Usage::NoCall(String::from("nope"))),
+            (&["vector", "--proof", &twice, "--proof", &twice], Usage::TwoProofs(CASE.to_string())),
+            (&["vector", "--proof", &twice, "--proof", &format!("{CASE}=b")], Usage::TwoProofs(CASE.to_string())),
         ];
         for (words, usage) in cases {
             assert_eq!(parse(words), Err(usage), "{words:?}");

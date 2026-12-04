@@ -14,6 +14,8 @@
     reason = "tests fail by panicking and report by printing"
 )]
 
+use std::collections::BTreeMap;
+
 use dilf4s_core::codec::Model as _;
 use dilf4s_core::generated::codec_errors::{CanonicalError, DecodeReason, NonCanonicalReason, UnsupportedItem};
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram, JlvmSpread, JlvmVar};
@@ -159,13 +161,24 @@ fn the_committed_calls_are_current_under_the_pinned_key() {
     let committed = vector::committed().unwrap();
     let file = committed.as_ref().unwrap_or_else(|| panic!("{} is missing", vector::path().display()));
     let pinned = GuestKey { vkey: format!("0x{}", file.program_vkey), elf_sha256: file.elf_sha256.clone() };
-    let expected = vector::expected(&pinned, committed.as_ref(), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let expected = vector::expected(&pinned, committed.as_ref(), &BTreeMap::new()).unwrap_or_else(|e| panic!("{e}"));
     let text = std::fs::read_to_string(vector::path()).unwrap();
     assert!(
         text == vector::render(&expected).unwrap(),
         "{} is stale against the calls' statements under its pinned key",
         vector::path().display()
     );
+}
+
+/// A proof for a call the file does not hold is refused by its name, before any statement is computed: never dropped.
+#[test]
+fn a_proof_for_no_call_of_the_file_is_refused() {
+    let key = GuestKey { vkey: String::from("0x00"), elf_sha256: String::new() };
+    let proofs = BTreeMap::from([(String::from("nope"), Vec::new())]);
+    assert!(matches!(
+        vector::expected(&key, None, &proofs),
+        Err(vector::VectorError::NoCall(name)) if name == "nope"
+    ));
 }
 
 #[tokio::test]
@@ -196,7 +209,7 @@ async fn the_committed_vector_file_is_current() {
     vector::verify(&key, &public, &dilf4s_core::hex::decode(proof).unwrap())
         .unwrap_or_else(|e| panic!("{}: the pinned proof does not verify ({e}); {}", proved.name, vector::reprove()));
     // and the rest of the file is what the guest and native code make it
-    let expected = vector::expected(&key, committed.as_ref(), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let expected = vector::expected(&key, committed.as_ref(), &BTreeMap::new()).unwrap_or_else(|e| panic!("{e}"));
     let text = std::fs::read_to_string(vector::path()).unwrap();
     assert!(
         text == vector::render(&expected).unwrap(),

@@ -816,6 +816,13 @@ object RefusalVectors {
         List(input(literal(proof(4, 2)))),
         refused(ProofRefusal.PoseidonMerkle(PoseidonMerkleError.Position(false, 3L, 2L)))
       ),
+      // 1, by its 1 bit (conformance.md section 8): no siblings, so only position 0 is in range
+      Case(
+        "poseidon: position 1 of depth 0",
+        RefusalCheck.PoseidonProof,
+        List(input(literal(proof(1, 0)))),
+        refused(ProofRefusal.PoseidonMerkle(PoseidonMerkleError.Position(false, 1L, 0L)))
+      ),
       Case(
         "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
         RefusalCheck.PoseidonProof,
@@ -1212,6 +1219,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "trie: precedence: a saturated weight, against a 33-byte root: the root first",
       "poseidon: position 3 of depth 2",
       "poseidon: position 4 of depth 2",
+      "poseidon: position 1 of depth 0",
       "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
       "poseidon: a saturated weight",
       "trie prefix verify: an entry with an empty key and a null value: the null is refused first",

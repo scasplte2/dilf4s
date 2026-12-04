@@ -83,7 +83,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | BN254 and SP1 Groth16 | Every add, mul, pairing and `sp1Groth16` case |
 | Poseidon | Hashes and Merkle roots |
 | VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v2.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 757 of the 3488 rows of `jlvm_v2.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
+| JLVM | 757 of the 3489 rows of `jlvm_v2.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 
@@ -230,7 +230,9 @@ cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vect
   (which needs libclang) (`sp1-recursion-gnark-ffi` `build.rs`, `src/ffi/`).
 - **`vector`** rewrites `shared/vectors/zk_jlvm_v2.json`: each call's native statement and public values, the
   guest's key, and each `--proof` (checked to verify under that key and to state its call) or the committed proof.
-  It refuses to write the file without a proof of the proved call that verifies.
+  It refuses to write the file without a proof of the proved call that verifies. A `--proof` with an empty name or
+  file, for a call the file does not hold, or for a call already given one is refused before anything runs, and so is
+  a flag where a value belongs (`--out --cpu`).
 
 The circuit artifacts (about 8 GB, `sp1-prover` `build.rs`, `try_install_circuit_artifacts`) download on first use
 to `$SP1_GROTH16_CIRCUIT_PATH`, by default `$HOME/.sp1/circuits/groth16/v6.1.0`, unless that directory has its

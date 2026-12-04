@@ -408,7 +408,8 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, heaviest := 0, uint64(0)
+	// each source counted apart, so a value missing from one cannot hide behind an extra in another
+	refused, bindings, decodings, heaviest := 0, 0, 0, uint64(0)
 	for _, c := range refusals.Cases {
 		var inputs []refusalvectors.BuiltValue
 		if in, ok := c.Input.Get(); ok {
@@ -426,7 +427,7 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		}
 		for _, in := range inputs {
 			heaviest = max(heaviest, buildRecipe(t, c.Name, refusalRecipe(t, in)).Weight())
-			built++
+			refused++
 		}
 	}
 	value, err = core.ParseJSON(readVectors(t, "jlvm_v2.json"))
@@ -438,19 +439,26 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range jlvmCases.Cases {
-		bindings := c.Built.OrElse(core.TextMap[jlvmvectors.BuiltValue]{})
-		for _, b := range bindings.All() {
+		for _, b := range c.Built.OrElse(core.TextMap[jlvmvectors.BuiltValue]{}).All() {
 			heaviest = max(heaviest, buildRecipe(t, c.Name, jlvmRecipe(t, b)).Weight())
-			built++
+			bindings++
 		}
 	}
 	for _, d := range jlvmCases.Decodings {
 		heaviest = max(heaviest, buildRecipe(t, d.Name, jlvmRecipe(t, d.Form)).Weight())
-		built++
+		decodings++
 	}
-	// 125 in refusals_v2.json; 27 bindings and 18 decodings in jlvm_v2.json
-	if built != 170 {
-		t.Fatalf("%d built values, not 170", built)
+	for _, n := range []struct {
+		what      string
+		got, want int
+	}{
+		{"refusals_v2.json values", refused, 126},
+		{"jlvm_v2.json bindings", bindings, 27},
+		{"jlvm_v2.json decodings", decodings, 18},
+	} {
+		if n.got != n.want {
+			t.Errorf("%d %s built, not %d", n.got, n.what, n.want)
+		}
 	}
 	// some recipe describes a value far heavier than any encoding of it could be held
 	if heaviest <= core.MaxEncodedBytes {

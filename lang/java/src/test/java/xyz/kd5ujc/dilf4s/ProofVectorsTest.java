@@ -438,7 +438,7 @@ public class ProofVectorsTest {
             Map.entry(Labels.RefusalCheck.MERKLE_INCLUSION, 9L),
             Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY, 5L),
             Map.entry(Labels.RefusalCheck.TRIE_LOOKUP, 8L),
-            Map.entry(Labels.RefusalCheck.POSEIDON_PROOF, 4L),
+            Map.entry(Labels.RefusalCheck.POSEIDON_PROOF, 5L),
             Map.entry(Labels.RefusalCheck.MERKLE_VERIFY, 5L),
             Map.entry(Labels.RefusalCheck.TRIE_VERIFY, 10L),
             Map.entry(Labels.RefusalCheck.TRIE_PREFIX_VERIFY, 5L)
@@ -456,7 +456,7 @@ public class ProofVectorsTest {
           cases.stream().map(c -> str(c, "name")).filter(MERKLE_GAPS::containsKey).collect(Collectors.toSet()),
           "every Merkle case left out names a case"
         ),
-        () -> assertEquals(52, bound.size(), "the cases the binding calls")
+        () -> assertEquals(53, bound.size(), "the cases the binding calls")
       ),
       bound.stream().map(c -> (Executable) () -> assertEquals(ErrorWire.row(c, "outcome"), refusalOutcome(refusalCheck(c), c), str(c, "name")))
     ));

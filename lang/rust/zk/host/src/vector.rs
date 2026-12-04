@@ -4,6 +4,7 @@
 //! changed statement or a changed row makes the committed file stale.
 
 use core::fmt;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use dilf4s_core::codec::Model;
@@ -531,14 +532,18 @@ pub fn verify(key: &GuestKey, public: &[u8], proof: &[u8]) -> Result<(), VerifyE
 }
 
 /// What the file must hold under the guest's `key`: every call's native statement and public values, and, for a call
-/// with a proof, `proofs`' (the CLI's new one) or else the committed file's, if it still verifies against `key` and
-/// these public values. A call with [`Proof::Required`] must have one. A proof that no longer verifies, or none for
-/// such a call, is an error: it is never dropped, only made again ([`reprove`]).
+/// with a proof, `proofs`' (the CLI's new one, by the call's name) or else the committed file's, if it still verifies
+/// against `key` and these public values. A call with [`Proof::Required`] must have one. A proof that no longer
+/// verifies, or none for such a call, is an error: it is never dropped, only made again ([`reprove`]). A proof for a
+/// call the file does not hold is refused first ([`VectorError::NoCall`]), before anything runs.
 pub fn expected(
     key: &GuestKey,
     committed: Option<&ZkJlvmVectors>,
-    proofs: &[(String, Vec<u8>)],
+    proofs: &BTreeMap<String, Vec<u8>>,
 ) -> Result<ZkJlvmVectors, VectorError> {
+    if let Some(name) = proofs.keys().find(|n| !CALLS.iter().any(|c| c.name == n.as_str())) {
+        return Err(VectorError::NoCall(name.clone()));
+    }
     let jlvm = dilf4s_zk_cases::call::jlvm().map_err(VectorError::Backend)?;
     let calls = calls()?
         .into_iter()
@@ -548,8 +553,8 @@ pub fn expected(
                 public_values(&s).map_err(|cause| VectorError::PublicValues { row: row.name.clone(), cause })?;
             let old =
                 committed.and_then(|c| c.calls.iter().find(|x| x.name == row.name)).and_then(|x| x.proof_bytes.clone());
-            let proof = match proofs.iter().find(|(n, _)| *n == row.name) {
-                Some((_, p)) => Some(p.clone()),
+            let proof = match proofs.get(&row.name) {
+                Some(p) => Some(p.clone()),
                 None => old
                     .map(|h| hex::decode(&h).map_err(|cause| VectorError::ProofHex { row: row.name.clone(), cause }))
                     .transpose()?,
