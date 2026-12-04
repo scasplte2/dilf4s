@@ -26,7 +26,7 @@ use core::fmt;
 
 use dilf4s_core::built::{self, BuildError};
 use dilf4s_core::codec::MAX_WIRE_PATH;
-use dilf4s_core::generated::codec_errors::{CanonicalErrorKind, NotJson, PathSegment};
+use dilf4s_core::generated::codec_errors::{NotJson, PathSegment};
 use dilf4s_core::generated::jlvm_errors::JlvmError as JlvmErrorView;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{CanonicalError, cbor};
@@ -472,13 +472,24 @@ pub enum Family {
 }
 
 /// A native value its family's codec refuses to encode, so it cannot cross the boundary: the value breaks its own
-/// schema. A harness fault, never a case's outcome. The guest commits it as an [`Unwired`] ([`Body::Run`]).
+/// schema. A harness fault, never a case's outcome. Only a family's codec makes one ([`wire`]), so its cause is always
+/// that codec's refusal. The guest commits it as an [`Unwired`] ([`Body::Run`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unencodable {
+    family: Family,
+    cause: CanonicalError,
+}
+
+impl Unencodable {
     /// The value's family.
-    pub family: Family,
+    pub const fn family(&self) -> Family {
+        self.family
+    }
+
     /// The codec's refusal.
-    pub cause: CanonicalError,
+    pub const fn cause(&self) -> &CanonicalError {
+        &self.cause
+    }
 }
 
 impl fmt::Display for Unencodable {
@@ -499,35 +510,39 @@ pub struct Unwired {
     /// The value's family.
     pub family: Family,
     /// The codec's refusal.
-    pub cause: UnwiredCause,
-}
-
-/// An [`Unwired`]'s cause across the boundary.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub enum UnwiredCause {
-    /// The refusal whole, as its own canonical CBOR.
-    Whole(Wire<CanonicalError>),
-    /// A refusal its own codec refuses too, a field past its schema's bound (an offset past 2^53 - 1): its kind, and
-    /// the kind of the refusal its encoding met. No codec raises one: the integer rule (`conformance.md` section 6)
-    /// keeps every codec refusal within its schema, so a harness cause crosses whole.
-    Kinds {
-        /// The refusal's kind.
-        #[serde(with = "crate::wire::canonical_kind")]
-        cause: CanonicalErrorKind,
-        /// The kind of the refusal that stopped its encoding.
-        #[serde(with = "crate::wire::canonical_kind")]
-        refused: CanonicalErrorKind,
-    },
+    pub cause: Wire<CanonicalError>,
 }
 
 impl Unwired {
-    /// `e` as the guest commits it: its cause whole where that encodes, its kinds where it does not.
-    pub fn of(e: &Unencodable) -> Self {
-        let cause = Wire::new(&e.cause).map_or_else(
-            |refused| UnwiredCause::Kinds { cause: e.cause.kind(), refused: refused.kind() },
-            UnwiredCause::Whole,
-        );
-        Self { family: e.family, cause }
+    /// `e` as the guest commits it; or, if its cause does not encode either, both refusals whole ([`Unwirable`]).
+    pub fn of(e: &Unencodable) -> Result<Self, Box<Unwirable>> {
+        match Wire::new(&e.cause) {
+            Ok(cause) => Ok(Self { family: e.family, cause }),
+            Err(refused) => Err(Box::new(Unwirable { unencodable: e.clone(), refused })),
+        }
+    }
+}
+
+/// An [`Unencodable`] whose cause its own codec refuses too, with both refusals whole. The integer rule
+/// (`conformance.md` section 6) keeps a codec's refusal within its schema, so no harness value reaches one; the guest
+/// halts on it rather than commit a part of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unwirable {
+    /// The value that did not encode, with its codec's refusal.
+    pub unencodable: Unencodable,
+    /// Why that refusal does not encode.
+    pub refused: CanonicalError,
+}
+
+impl fmt::Display for Unwirable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}, and that refusal does not encode: {}", self.unencodable, self.refused)
+    }
+}
+
+impl core::error::Error for Unwirable {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        Some(&self.unencodable)
     }
 }
 

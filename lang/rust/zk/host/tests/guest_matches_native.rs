@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 
 use dilf4s_core::codec::MAX_WIRE_PATH;
 use dilf4s_core::codec::Model as _;
-use dilf4s_core::generated::codec_errors::{CanonicalErrorKind, DecodeReason, NotJson, PathSegment, ValueKind};
+use dilf4s_core::generated::codec_errors::{DecodeReason, IntegerBound, NotJson, PathSegment, SchemaReason, ValueKind};
 use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::{
     JlvmError as JlvmErrorView, JlvmErrorKind, JlvmRole, JlvmSite, JlvmTypeReason,
@@ -31,12 +31,12 @@ use dilf4s_core::generated::kes_vectors::KesCheck;
 use dilf4s_core::generated::signing_vectors::SigningVectors;
 use dilf4s_core::hash::HashError;
 use dilf4s_core::json;
-use dilf4s_core::{CanonicalError, DecodeFailure};
+use dilf4s_core::{BigInt, CanonicalError, DecodeFailure};
 use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, MalformedReason};
 use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId, VectorError};
 use dilf4s_zk_cases::{
-    Body, Case, Family, Informative, JlvmRefusal, Output, Request, Response, Unencodable, Unwired, UnwiredCause,
-    Warning, Wire, run,
+    Body, Case, Failure, Family, Informative, JlvmRefusal, Output, Refusal, Request, Response, Unwired, Warning, Wire,
+    run,
 };
 use dilf4s_zk_host::execute;
 use sp1_core_executor::SyscallCode;
@@ -582,35 +582,33 @@ fn the_jlvm_sample_is_exact() {
     assert_eq!(sample.rows.len(), 757, "the JLVM rows the guest runs");
 }
 
-/// A value that does not encode crosses SP1's public values with its cause. The harness's causes are its codecs'
-/// refusals, which their schema holds (the integer rule, `conformance.md` section 6), so each crosses whole, as its own
-/// canonical CBOR: here a `Canonical` value past its schema, an offset past 2^53 - 1. A cause no codec raises, that
-/// offset's error itself, its own codec refuses too: it crosses as its kind and the kind of what refused it.
+/// A value that does not encode crosses SP1's public values with its codec's refusal whole, as that refusal's own
+/// canonical CBOR, payload and all: here an `UnexpectedEnd` one past its offset's bound, 2^63 - 1, refused as a
+/// `TypeMismatch` naming the offset's bit length and the range. An `Unencodable` is made only by a codec, so its cause is
+/// that codec's refusal; one its own codec refused too would be no response (`Unwirable`: the guest halts).
 #[test]
 fn an_unencodable_value_crosses_the_boundary_with_its_cause() {
-    let committed = |cause: &CanonicalError| {
-        let sent = Unwired::of(&Unencodable { family: Family::Canonical, cause: cause.clone() });
-        let mut values = SP1PublicValues::new();
-        values.write(&Response { zkvm: true, body: Body::Run(Err(sent.clone())) });
-        let read = SP1PublicValues::from(values.as_slice()).read::<Response>();
-        (sent, read.body)
+    let bound: u64 = 1 << 63;
+    let at = CanonicalError::UnexpectedEnd { offset: bound - 1 };
+    assert!(Wire::new(&at).is_ok(), "an offset of 2^63 - 1 encodes: {at:?}");
+    let past = Refusal::Canonical(CanonicalError::UnexpectedEnd { offset: bound });
+    let Err(unencodable) = Failure::of(&past) else { panic!("an offset of 2^63 does not encode: {past:?}") };
+    let range = SchemaReason::IntegerRange {
+        negative: false,
+        bits: 64,
+        lower: Some(IntegerBound::Exact { value: BigInt::from(0) }),
+        upper: Some(IntegerBound::Exact { value: BigInt::from(bound - 1) }),
     };
-    let past = CanonicalError::UnexpectedEnd { offset: u64::MAX };
-    let Err(refusal) = Wire::new(&past) else { panic!("an offset past 2^53 - 1 is past its schema") };
-    let (sent, read) = committed(&refusal);
-    assert_eq!(read, Body::Run(Err(sent.clone())), "the whole cause, read back");
-    let UnwiredCause::Whole(cause) = sent.cause else { panic!("a codec's refusal crosses whole: {sent:?}") };
-    assert_eq!(cause.decode(), Ok(refusal), "the cause, decoded, with its payload");
-    let (sent, read) = committed(&past);
-    let kinds = Unwired {
-        family: Family::Canonical,
-        cause: UnwiredCause::Kinds {
-            cause: CanonicalErrorKind::UnexpectedEnd,
-            refused: CanonicalErrorKind::TypeMismatch,
-        },
-    };
-    assert_eq!(sent, kinds, "a cause its own codec refuses: its kinds");
-    assert_eq!(read, Body::Run(Err(kinds)), "the kinds, read back");
+    assert_eq!(unencodable.family(), Family::Canonical, "the value's family");
+    assert_eq!(unencodable.cause(), &CanonicalError::TypeMismatch { reason: range }, "the codec's refusal");
+    let sent = Unwired::of(&unencodable).unwrap_or_else(|u| panic!("a codec's refusal encodes: {u}"));
+    let mut values = SP1PublicValues::new();
+    values.write(&Response { zkvm: true, body: Body::Run(Err(sent.clone())) });
+    let read = SP1PublicValues::from(values.as_slice()).read::<Response>();
+    let Body::Run(Err(read)) = read.body else { panic!("the refusal, read back: {:?}", read.body) };
+    assert_eq!(read, sent, "the refusal, read back");
+    assert_eq!(read.family, Family::Canonical, "its family");
+    assert_eq!(read.cause.decode().as_ref(), Ok(unencodable.cause()), "its cause, decoded whole");
 }
 
 #[test]

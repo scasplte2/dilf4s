@@ -95,10 +95,10 @@ For each family the test asserts four things:
    outputs byte for byte, and a refusal as the whole error of the family that refused it (`Failure`). The guest commits
    a refusal as its canonical CBOR (`Wire`), made and read back only through the family's own codec, so serde carries
    bytes and never an error message. A native refusal its codec does not encode is a typed `Unencodable`. The guest
-   commits it as an `Unwired`: the family and the codec's refusal whole, as that refusal's own canonical CBOR. The
-   integer rule (`conformance.md` §6) keeps a codec's refusal within its schema, so it crosses whole; only a refusal no
-   codec raises, one with a field past its schema's bound, would cross as its kind and the kind of the refusal that
-   stopped it. A JLVM error is compared as its schema view.
+   commits it as an `Unwired`: the family and the codec's refusal whole, as that refusal's own canonical CBOR. Only a
+   codec makes an `Unencodable`, and the integer rule (`conformance.md` §6) keeps a codec's refusal within its schema,
+   so it crosses whole. A refusal its own codec refused too (`Unwirable`, both refusals whole) would halt the guest with
+   exit code 1 and no response, never a part of it. A JLVM error is compared as its schema view.
 3. **The native outcome is the one the vector records.** So the comparison cannot pass on a bug that guest and native share.
 4. **ecrecover recovers the signer exactly once.** For each committed secp256k1 signature, exactly one parity recovers the signer.
 
