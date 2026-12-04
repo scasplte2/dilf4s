@@ -395,53 +395,66 @@ def test_the_generator_refuses_a_family_the_profile_refuses(tmp_path: Path, monk
     assert "    n: tuple[str, ...]\n" in generated(family.format(a='"kind": "A", "n": names') + operand), (
         "grouped operand"
     )
-    # a sized text's bound is read as the shared generator reads it, before the pattern or the profile
+    # a field is typed as the shared generator types it: a failure (a bound's end that names no integer) is raised at
+    # once, through any enclosing control; an unsupported type stays a type, which an enclosing control replaces
     bounded = two + 'names = [0*2 name]\n\nname = (text .size {b}) .regexp ("0|[1-9][0-9]*")\n\nlimit = {c}\n'
+    sized = two + "names = [0*2 name]\n\nname = tstr .size {b}\n\nlimit = {c}\n"
     field = family.format(a='"kind": "A", "n": names')
     non_literal = gen.NonLiteralBound("x-errors", '"bogus"')
     assert outcome(field + bounded.format(b='"bogus"', c="8")) == non_literal, "a bound naming no integer"
     assert outcome(family.format(a='"kind": "A", "n": tstr .size "bogus"') + two) == non_literal, "on free text too"
-    reversed_range = gen.SizeBound("x-errors", "(8..1)")
-    assert outcome(field + bounded.format(b="(8..1)", c="8")) == reversed_range, "a reversed range"
-    assert outcome(field + bounded.format(b="(1...1)", c="8")) == gen.SizeBound("x-errors", "(1...1)"), "no size"
-    assert outcome(field + bounded.format(b="-1", c="8")) == gen.SizeBound("x-errors", "-1"), "a negative size"
+    quoted = gen.NonLiteralBound("x-errors", '"a..b"')
+    assert outcome(field + bounded.format(b='"a..b"', c="8")) == quoted, "a text literal is one operand"
+    array_end = gen.NonLiteralBound("x-errors", "[0]")
+    assert outcome(field + bounded.format(b="([0]..8)", c="8")) == array_end, "an array as a range's end"
+    cyclic = bounded.format(b="(0..limit)", c="other") + "other = limit\n"
+    assert outcome(field + cyclic) == gen.AliasCycle("x-errors", "limit"), "a named end that names itself"
     assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="(0..limit)", c="0x10")), "a named end"
     assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="((0)..(8))", c="8")), "grouped ends"
     assert "    n: tuple[str, ...]\n" in generated(field + bounded.format(b="(0..limit)", c="(0x10)")), "a grouped body"
-    quoted = gen.NonLiteralBound("x-errors", '"a..b"')
-    assert outcome(field + bounded.format(b='"a..b"', c="8")) == quoted, "a text literal is one operand"
-    # a literal past the largest size is out of range, however many digits it has
-    long_size = "9" * 4301
-    assert outcome(field + bounded.format(b=long_size, c="8")) == gen.SizeBound("x-errors", long_size), "a long size"
-    long_range = f"(0..{long_size})"
-    assert outcome(field + bounded.format(b=long_range, c="8")) == gen.SizeBound("x-errors", long_range), "a long end"
-    past = gen.SizeBound("x-errors", "(0..0x80000000)")
-    assert outcome(field + bounded.format(b="(0..0x80000000)", c="8")) == past, "2^31, one past the largest size"
     largest = bounded.format(b="(0..0b1111111111111111111111111111111)", c="8")
     assert "    n: tuple[str, ...]\n" in generated(field + largest), "2^31 - 1, the largest size"
-    cyclic = bounded.format(b="(0..limit)", c="other") + "other = limit\n"
-    assert outcome(field + cyclic) == gen.AliasCycle("x-errors", "limit"), "a named end that names itself"
-    # `.default` leaves its base's type, so a pattern on a defaulted text is a pattern
-    defaulted = two + 'names = [0*2 name]\n\nname = (text .default "0") .regexp "0|[1-9][0-9]*"\n'
-    assert "    n: tuple[str, ...]\n" in generated(field + defaulted), "a pattern on a defaulted text"
-    other_control = two + 'names = [0*2 name]\n\nname = (text .cbor uint) .regexp "0|[1-9][0-9]*"\n'
-    untyped = gen.UntypedField("x-errors", '(text .cbor uint) .regexp "0|[1-9][0-9]*"')
-    assert outcome(field + other_control) == untyped, "a text with a control the shared generator does not type"
-    # an operand is read as the shared parser reads one: a choice is no operand, and an array is no size
+    # a bound that is no size: SizeBound for the field, unless a control encloses it
+    long_size = "9" * 4301
+    for bound, what in (
+        ("(8..1)", "a reversed range"),
+        ("(1...1)", "an empty exclusive range"),
+        ("-1", "a negative size"),
+        (long_size, "a literal past the largest size, however many digits it has"),
+        (f"(0..{long_size})", "a range's end past it"),
+        ("(0..0x80000000)", "2^31, one past the largest size"),
+        ("[0]", "an array"),
+        ("(1/2)", "a choice"),
+    ):
+        assert outcome(field + sized.format(b=bound, c="8")) == gen.SizeBound("x-errors", bound), what
+    enclosed = gen.UntypedField("x-errors", '(text .size (8..1)) .regexp ("0|[1-9][0-9]*")')
+    assert outcome(field + bounded.format(b="(8..1)", c="8")) == enclosed, "a pattern on an unsupported size"
+    # `.default` leaves its base's type, so a pattern on a defaulted text is a pattern, whatever the default is
     pattern_on = two + 'names = [0*2 name]\n\nname = {t} .regexp "0|[1-9][0-9]*"\n'
-    on_choice = '(text .default 0/bool) .regexp "0|[1-9][0-9]*"'
-    choice_refused = gen.UntypedField("x-errors", on_choice)
-    assert outcome(field + pattern_on.format(t="(text .default 0/bool)")) == choice_refused, "a pattern on a choice"
-    on_pattern = '(text .regexp "bad") .regexp "0|[1-9][0-9]*"'
-    pattern_refused = gen.UntypedField("x-errors", on_pattern)
-    assert outcome(field + pattern_on.format(t='(text .regexp "bad")')) == pattern_refused, "typed before the profile"
-    assert outcome(field + bounded.format(b="[0]", c="8")) == gen.SizeBound("x-errors", "[0]"), "an array bound"
-    assert outcome(field + bounded.format(b="(1/2)", c="8")) == gen.SizeBound("x-errors", "(1/2)"), "a choice bound"
-    array_end = gen.NonLiteralBound("x-errors", "[0]")
-    assert outcome(field + bounded.format(b="([0]..8)", c="8")) == array_end, "an array as a range's end"
+    for base in (
+        '(text .default "0")',
+        "(text .default ')')",
+        "(text .default {text => uint})",
+        "(text .default ';')",
+        "(text .default '{')",
+    ):
+        assert "    n: tuple[str, ...]\n" in generated(field + pattern_on.format(t=base)), base
+    # a pattern on anything but a text or a sized text, operands read as the shared parser reads them
+    for base in (
+        "(text .cbor uint)",
+        "(text .default 0/bool)",
+        '(text .regexp "bad")',
+        "(text .default ~(uint))",
+        "(text .default b64'Q Q')",
+        "text .default 0",
+    ):
+        refused = gen.UntypedField("x-errors", f'{base} .regexp "0|[1-9][0-9]*"')
+        assert outcome(field + pattern_on.format(t=base)) == refused, base
     in_choice = family.format(a='"kind": "A", "n": tstr .size "bogus" / bool') + two
     assert outcome(in_choice) == non_literal, "each alternative of a choice is typed"
-    text_range = family.format(a='"kind": "A", "n": text..8') + two
+    named_choice = two + 'names = [0*2 name]\n\nname = tstr .size "bogus" / bool\n'
+    assert outcome(field + named_choice) == non_literal, "each alternative of a named choice is typed"
+    text_range = family.format(a='"kind": "A", "n": text .. 8') + two
     assert outcome(text_range) == gen.NonLiteralBound("x-errors", "text"), "a range's end that names no integer"
     empty = gen.UntypedField("x-errors", "()")
     assert outcome(family.format(a='"kind": "A", "n": nothing') + two + "nothing = ()\n") == empty, "an empty group"

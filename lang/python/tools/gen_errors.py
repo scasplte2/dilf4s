@@ -24,7 +24,7 @@ import textwrap
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Final
+from typing import Final, assert_never
 
 ROOT: Final = Path(__file__).resolve().parents[3]
 SCHEMAS: Final = ROOT / "shared" / "schemas"
@@ -42,8 +42,8 @@ WIDTH: Final = 120
 
 RULE = re.compile(r"^([a-z0-9_-]+) =(.*)$")
 FIELD = re.compile(r'^(\?\s*)?"([A-Za-z0-9]+)"\s*:\s*(.+)$')
-# a line's code: what comes before its first `;` outside a text literal
-CODE = re.compile(r'(?:[^";]|"(?:[^"\\]|\\.)*")*')
+# a line's code: what comes before its first `;` outside a text or byte literal
+CODE = re.compile(r'(?:[^";\']|"(?:[^"\\]|\\.)*"|\'[^\']*\')*')
 IMPORT = re.compile(r"^;# import ([a-z0-9-]+) as ([a-z0-9]+)$")
 # a range's end is an integer or a constant's name, which may be another schema's (`129..hash.max-safe-integer`)
 RANGE_END = r"(-?[0-9]+|[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?)"
@@ -69,14 +69,15 @@ PATTERNS: Final = (
 ENUM_CASE = re.compile(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\s*")
 # the shared parser's identifier (RFC 8610 `id`: dots and dashes only between alphanumerics), and a number literal
 IDENT = re.compile(r"[A-Za-z@_$](?:(?:-+|\.)?[A-Za-z0-9@_$])*")
+IDENT_CHAR = re.compile(r"[A-Za-z0-9@_$]")
 NUMBER = re.compile(r"-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+(?:\.[0-9]+(?:[eE][+-]?[0-9]+)?)?)")
 # a byte string literal (`h'00'`, `'text'`), and a tag's head (`#6.32`)
-BYTES = re.compile(r"(?:h|b64)?'[^']*'")
+BYTES = re.compile(r"h?'[^']*'")
 TAG = re.compile(r"#[0-9]*(?:\.[0-9]+)?")
 # the operator between a type's two operands: a range (`..` inclusive, `...` exclusive) or a control (`.size`)
 OPERATOR = re.compile(rf"(\.\.\.|\.\.|\.{IDENT.pattern})\s*")
-# the brackets a type's groups, arrays, maps and generic arguments open and close
-BRACKETS: Final = {"(": ")", "[": "]", "{": "}", "<": ">"}
+# the brackets a type's groups, arrays and maps open and close (generic arguments' `<` opens only after a name)
+BRACKETS: Final = {"(": ")", "[": "]", "{": "}"}
 # an integer literal: decimal, hexadecimal or binary, signed
 INTEGER = re.compile(r"(-?)(?:0x([0-9A-Fa-f]+)|0b([01]+)|([0-9]+))")
 # the largest size the shared generator takes (a Scala Int)
@@ -85,20 +86,37 @@ MAX_SIZE: Final = 2**31 - 1
 SIZE_DIGITS: Final = {10: 10, 16: 8, 2: 31}
 
 
-class TextShape(Enum):
-    """What a text type is, as the shared generator types it."""
-
-    PLAIN = "text"
-    SIZED = "sized text"
-    PATTERN = "pattern"
+@dataclass(frozen=True)
+class PlainText:
+    """`text` or `tstr`."""
 
 
 @dataclass(frozen=True)
-class TextType:
-    """A text type as the shared generator types it: its shape, and a pattern's text (its escapes read)."""
+class SizedText:
+    """A text with a `.size` bound the shared generator takes."""
 
-    shape: TextShape
-    pattern: str = ""
+
+@dataclass(frozen=True)
+class PatternText:
+    """A text or sized text with a `.regexp` pattern, its escapes read (the profile checks which once typed)."""
+
+    pattern: str
+
+
+@dataclass(frozen=True)
+class UnsupportedSize:
+    """A text with a `.size` bound that is no size: the shared generator's `Unsupported(SizeBound)`, a type."""
+
+    bound: str
+
+
+@dataclass(frozen=True)
+class UnsupportedControl:
+    """A control the shared generator does not type on its base: its `Unsupported(Control)`, a type."""
+
+
+# a text-rooted type as the shared generator types it; an unsupported one stays a type until the field is checked
+TextType = PlainText | SizedText | PatternText | UnsupportedSize | UnsupportedControl
 
 
 class Operator(Enum):
@@ -442,13 +460,28 @@ def code_of(line: str) -> str:
 def ungrouped(expr: str) -> str:
     """A type without parentheses around the whole of it: `(text .regexp "p")` is `text .regexp "p"`."""
     inner = expr.strip()
-    while inner.startswith("(") and closing(inner) == len(inner) - 1:
+    while inner.startswith("(") and bracket_end(inner) == len(inner) - 1:
         inner = inner[1:-1].strip()
     return inner
 
 
-def bracket_end(expr: str) -> int | None:
-    """The index of the bracket closing the one `expr` opens with, skipping literals; None if unclosed or mismatched."""
+class Mark(Enum):
+    """What a character outside literals is to the brackets of a type."""
+
+    PLAIN = "plain"
+    OPEN = "open"
+    CLOSE = "close"
+    # a closing bracket that closes none, or another than the one open
+    MISMATCH = "mismatch"
+
+
+def scan(expr: str) -> list[tuple[int, str, int, Mark]]:
+    """Each character outside text and byte literals: its index, the depth of brackets it is in, and its mark.
+
+    A `<` opens a generic's arguments only right after a name, and a `>` closes only them, so a map's `=>` is no
+    bracket. An opening bracket is at the depth it opens, a closing one at the depth it closes.
+    """
+    out: list[tuple[int, str, int, Mark]] = []
     expected: list[str] = []
     quoted = escaped = in_bytes = False
     for i, c in enumerate(expr):
@@ -458,27 +491,46 @@ def bracket_end(expr: str) -> int | None:
             in_bytes = c != "'"
         elif c in "\"'":
             quoted, in_bytes = c == '"', c == "'"
-        elif c in BRACKETS:
-            expected.append(BRACKETS[c])
-        elif c in BRACKETS.values():
-            if not expected or expected.pop() != c:
-                return None
-            if not expected:
-                return i
+        elif c in BRACKETS or (c == "<" and i > 0 and IDENT_CHAR.match(expr[i - 1])):
+            expected.append(BRACKETS.get(c, ">"))
+            out.append((i, c, len(expected), Mark.OPEN))
+        elif c in BRACKETS.values() or (c == ">" and expected[-1:] == [">"]):
+            closes = bool(expected) and expected[-1] == c
+            out.append((i, c, len(expected), Mark.CLOSE if closes else Mark.MISMATCH))
+            if not closes:
+                return out
+            expected.pop()
+        else:
+            out.append((i, c, len(expected), Mark.PLAIN))
+    return out
+
+
+def bracket_end(expr: str) -> int | None:
+    """The index of the bracket closing the one `expr` opens with, skipping literals; None if unclosed or mismatched."""
+    for i, _, depth, mark in scan(expr):
+        if mark is Mark.MISMATCH:
+            return None
+        if mark is Mark.CLOSE and depth == 1:
+            return i
     return None
 
 
 def operand_end(expr: str) -> int | None:
     """Where a type's first operand ends, as the shared parser's `ty2` reads one; None when there is none.
 
-    An operand is a group, array or map, a literal (text, bytes or number), a name (with its generic arguments), a tag,
-    an enumeration (`&`) or an unwrap (`~`).
+    An operand is a group, array or map, a literal (text, bytes or number), a name (with its generic arguments), a tag
+    (`#6.32(t)`), an enumeration (`&` and a group or a name) or an unwrap (`~` and a name).
     """
-    if expr[:1] and expr[:1] in "([{":
+    if expr[:1] and expr[:1] in BRACKETS:
         end = bracket_end(expr)
         return None if end is None else end + 1
     if expr.startswith(("&", "~")):
         rest = expr[1:].lstrip()
+        # an unwrap takes a name; an enumeration a group or a name
+        if expr.startswith("~") and not IDENT.match(rest):
+            return None
+        if expr.startswith("&") and not (rest.startswith("(") or IDENT.match(rest)):
+            return None
         end = operand_end(rest)
         return None if end is None else len(expr) - len(rest) + end
     tag = TAG.match(expr) if expr.startswith("#") else None
@@ -494,26 +546,21 @@ def operand_end(expr: str) -> int | None:
         return None
     if not expr[name.end() :].startswith("<"):
         return name.end()
-    arguments = bracket_end(expr[name.end() :])
-    return None if arguments is None else name.end() + arguments + 1
+    arguments = bracket_end(expr[name.end() - 1 :])
+    return None if arguments is None else name.end() + arguments
 
 
 def alternatives(expr: str) -> list[str]:
     """A type's choice alternatives (`a / b`), split outside literals and brackets; one for a type of no choice."""
-    parts, start, depth = [], 0, 0
-    quoted = escaped = in_bytes = False
-    for i, c in enumerate(expr):
-        if quoted:
-            escaped, quoted = (False, True) if escaped else (c == "\\", c != '"')
-        elif in_bytes:
-            in_bytes = c != "'"
-        elif c in "\"'":
-            quoted, in_bytes = c == '"', c == "'"
-        elif c in BRACKETS:
-            depth += 1
-        elif c in BRACKETS.values():
-            depth -= 1
-        elif c == "/" and depth == 0 and expr[i - 1 : i] != "/" and expr[i + 1 : i + 2] not in {"/", "="}:
+    parts, start = [], 0
+    for i, c, depth, mark in scan(expr):
+        if (
+            mark is Mark.PLAIN
+            and c == "/"
+            and depth == 0
+            and expr[i - 1 : i] != "/"
+            and expr[i + 1 : i + 2] not in "/="
+        ):
             parts.append(expr[start:i].strip())
             start = i + 1
     return [*parts, expr[start:].strip()]
@@ -553,31 +600,16 @@ def size_literal(literal: re.Match[str]) -> int:
     return -magnitude if sign else magnitude
 
 
-def closing(expr: str) -> int | None:
-    """The index of the parenthesis closing the one `expr` opens with, skipping text literals; None if unclosed."""
-    depth = 0
-    quoted = escaped = False
-    for i, c in enumerate(expr):
-        if quoted:
-            escaped, quoted = (False, True) if escaped else (c == "\\", c != '"')
-        elif c == '"':
-            quoted = True
-        elif c in "()":
-            depth += 1 if c == "(" else -1
-            if depth == 0:
-                return i
-    return None
-
-
 def unquote(literal: str) -> str:
     """A text literal's text: its quotes removed and its escapes read as the shared generator reads them."""
     return ESCAPE.sub(lambda m: ESCAPES.get(m.group(1), m.group(1)), literal[1:-1])
 
 
 def is_closed(lines: list[str]) -> bool:
-    """Whether a rule's lines so far close every brace they open."""
+    """Whether a rule's lines so far close every brace they open, outside literals."""
     code = "\n".join(line for line in lines if not line.strip().startswith(";"))
-    return code.count("{") == code.count("}")
+    marks = [(c, mark) for _, c, _, mark in scan(code)]
+    return marks.count(("{", Mark.OPEN)) == marks.count(("}", Mark.CLOSE))
 
 
 def comment_text(lines: list[str]) -> str:
@@ -742,23 +774,42 @@ class Schemas:
         inner = ungrouped(innermost(expr))
         if not inner:
             raise UntypedField(file, innermost(expr))
-        typed = self.text_type(file, inner, inner)
-        # the profile checks a pattern once the field is typed
-        if typed is not None and typed.shape is TextShape.PATTERN and typed.pattern not in PATTERNS:
-            raise UnsupportedPattern(file, typed.pattern)
-        if typed is not None:
-            return typed.shape is not TextShape.PATTERN
+        typed = self.text_type(file, inner)
+        # the field is typed first; the profile then checks what it is
+        match typed:
+            case None:
+                pass
+            case PlainText() | SizedText():
+                return True
+            case PatternText(pattern):
+                if pattern not in PATTERNS:
+                    raise UnsupportedPattern(file, pattern)
+                return False
+            case UnsupportedSize(bound):
+                raise SizeBound(file, bound)
+            case UnsupportedControl():
+                raise UntypedField(file, inner)
+            case _:
+                assert_never(typed)
         head = inner.lstrip("( ").split(maxsplit=1)[0]
-        if head in {"text", "tstr"}:
-            # a text of another form (a choice) is free text all the same
+        if head in {"text", "tstr"} and len(alternatives(inner)) > 1:
+            # a choice with a text is free text all the same
             return True
+        if head in {"text", "tstr"}:
+            # a text of no form the shared parser reads (`text .default 0 .regexp "p"`: one control to a type)
+            raise UntypedField(file, inner)
         target = self.resolve(file, head)
         if target is None or target in self.families or target[1] == "preview":
             return False
         if target in seen:
             raise AliasCycle(*target)
-        alternatives = choices(self.rules[target[0]][target[1]])
-        return len(alternatives) == 1 and self.free_text(target[0], alternatives[0], seen | {target})
+        options = choices(self.rules[target[0]][target[1]])
+        if len(options) > 1:
+            # a rule of several alternatives is typed alternative by alternative, for their refusals
+            for option in options:
+                self.text_type(target[0], option)
+            return False
+        return len(options) == 1 and self.free_text(target[0], options[0], seen | {target})
 
     def one_literal(self, file: str, name: str) -> bool:
         """Whether rule `name` of `file` is one text literal (a family of one kind's kind rule)."""
@@ -768,74 +819,70 @@ class Schemas:
         alternatives = choices(rule)
         return len(alternatives) == 1 and LITERAL.fullmatch(alternatives[0]) is not None
 
-    def text_type(self, file: str, expr: str, field: str) -> TextType | None:
-        """A text type as the shared generator types it; None when the type is no text of these forms.
+    def text_type(self, file: str, expr: str) -> TextType | None:
+        """A text-rooted type as the shared generator types it (`Schema.ty` and `control`); None for any other type.
 
-        `.size` on a text sizes it (its bound read first), `.default` leaves its base as it is, and `.regexp` on a text
-        or a sized text, its operand a text literal, is a pattern (the profile checks which once the field is typed). A
-        choice is typed alternative by alternative, for their refusals, and is no one text; a range's ends must name
-        integers.
+        `.size` on a plain text sizes it, or is `UnsupportedSize` when its bound is no size; `.default` leaves its
+        base's type; `.regexp` on a plain or sized text, its operand a text literal, is a pattern; any other control
+        on a text, and `.regexp` on anything else, is `UnsupportedControl`. An unsupported type stays a type, which an
+        enclosing control may replace, as the shared generator's does; a failure (a bound's end that names no
+        integer) is raised at once. A choice is typed alternative by alternative, for their failures, and is no one
+        text; a range's ends must name integers.
 
         Raises:
-            AliasCycle: A size bound's rule leads back to itself.
+            AliasCycle: A bound's rule leads back to itself.
             NonLiteralBound: A size bound's or a range's end that names no integer.
-            SizeBound: A size bound that is no size.
-            UntypedField: A text with any other control, a `.regexp` on anything but a text or a sized text, or a
-                pattern whose operand is no text literal (`field`, the whole field type).
         """
         written = ungrouped(expr)
         choice = alternatives(written)
         if len(choice) > 1:
             for alternative in choice:
-                self.text_type(file, alternative, field)
+                self.text_type(file, alternative)
             return None
         parts = operands(written)
         if parts is None:
             return None
         first, operator, second = parts
         if operator is None:
-            return TextType(TextShape.PLAIN) if first in {"text", "tstr"} else None
+            return PlainText() if first in {"text", "tstr"} else None
         if operator is Operator.INCLUSIVE or operator is Operator.EXCLUSIVE:
-            # an integer range, its ends naming integers (`text..8` names none), is no text
+            # an integer range, its ends naming integers (`text .. 8` names none), is no text
             self.int_of(file, first)
             self.int_of(file, second)
             return None
-        base = self.text_type(file, first, field)
-        if operator is Operator.REGEXP:
-            pattern = ungrouped(second)
-            if base is None or base.shape is TextShape.PATTERN or not LITERAL.fullmatch(pattern):
-                raise UntypedField(file, field)
-            return TextType(TextShape.PATTERN, unquote(pattern))
-        if base is None:
-            return None
-        if operator is Operator.DEFAULT:
-            return base
-        if operator is Operator.SIZE and base.shape is TextShape.PLAIN:
-            self.check_size(file, second)
-            return TextType(TextShape.SIZED)
-        raise UntypedField(file, field)
+        base = self.text_type(file, first)
+        match operator:
+            case Operator.DEFAULT:
+                return base
+            case Operator.REGEXP:
+                pattern = ungrouped(second)
+                textual = isinstance(base, PlainText | SizedText) and LITERAL.fullmatch(pattern)
+                return PatternText(unquote(pattern)) if textual else UnsupportedControl()
+            case Operator.SIZE if isinstance(base, PlainText):
+                return SizedText() if self.size_fits(file, second) else UnsupportedSize(second.strip())
+            case Operator.SIZE | Operator.OTHER:
+                return None if base is None else UnsupportedControl()
+            case _:
+                assert_never(operator)
 
-    def check_size(self, file: str, bound: str) -> None:
-        """Refuse a `.size` bound the shared generator refuses: a size or a range of sizes, from 0 to 2^31 - 1.
+    def size_fits(self, file: str, bound: str) -> bool:
+        """Whether a `.size` bound is a size or a range of sizes from 0 to 2^31 - 1, as the shared generator's `sizes`.
+
+        A single bound is a literal or a name, which must name an integer; any other operand is no size.
 
         Raises:
             AliasCycle: An end's rule leads back to itself.
             NonLiteralBound: An end that names no integer.
-            SizeBound: A bound that is no size.
         """
         parts = operands(ungrouped(bound))
         if parts is None:
-            raise SizeBound(file, bound.strip())
+            return False
         first, operator, second = parts
-        # a single bound is a literal or a name, which must name an integer; any other operand is no size
-        single = LITERAL.fullmatch(first) or BYTES.fullmatch(first) or NUMBER.fullmatch(first) or IDENT.fullmatch(first)
         if operator is Operator.INCLUSIVE or operator is Operator.EXCLUSIVE:
             lo, hi = self.int_of(file, first), self.int_of(file, second)
-            valid = 0 <= lo <= hi <= MAX_SIZE and (operator is Operator.INCLUSIVE or hi > lo)
-        else:
-            valid = operator is None and single is not None and 0 <= self.int_of(file, first) <= MAX_SIZE
-        if not valid:
-            raise SizeBound(file, bound.strip())
+            return 0 <= lo <= hi <= MAX_SIZE and (operator is Operator.INCLUSIVE or hi > lo)
+        single = LITERAL.fullmatch(first) or BYTES.fullmatch(first) or NUMBER.fullmatch(first) or IDENT.fullmatch(first)
+        return operator is None and single is not None and 0 <= self.int_of(file, first) <= MAX_SIZE
 
     def int_of(self, file: str, expr: str, seen: frozenset[tuple[str, str]] = frozenset()) -> int:
         """The integer a size bound's end is, a literal or a rule naming one, read as `size_literal` reads it.
