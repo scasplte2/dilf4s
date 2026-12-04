@@ -14,35 +14,84 @@ open Json
 -- the match equations named in the parser are used by its termination proofs
 set_option linter.unusedVariables false
 
-/-- The operations of language version 1 (`jlvm-op` in shared/schemas/jlvm.cddl). -/
-def opNames : List String :=
-  ["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/",
-   "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some",
-   "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat",
-   "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get",
-   "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int",
-   "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict",
-   "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify",
-   "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify",
-   "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"]
+/-- The operations of language version 1, by the rules of `jlvm-op` (shared/schemas/jlvm.cddl), in its order: a closed
+type, so a name that is not an identifier (`!`, `===`) is still a typed member (`not`, `strictEq`). Text names an
+operation only at the surface, where `Op.ofWire` and `opNamed` read it. -/
+inductive Op where
+  | «if» | and | or | not | truthy | «default» | «let» | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub
+  | mul | div | mod | min | max | abs | round | roundHalfUp | floor | ceil | pow | map | filter | reduce | all | «some»
+  | «none» | find | count | merge | «in» | intersect | unique | slice | reverse | flatten | length | cat | substr | lower
+  | upper | join | split | trim | startsWith | endsWith | keys | values | entries | get | has | set | unset | «exists»
+  | missing | missingSome | typeOf | hex | unhex | hexToInt | bytesToInt | intToBytes | sha256 | sha3_256 | keccak256
+  | blake2b256 | ed25519Verify | ed25519VerifyStrict | secp256k1Verify | bip340Verify | ecrecover | blsVerify
+  | blsAggregateVerify | poseidon | pmtVerify | groth16Verify | ecvrfVerify | bn254Add | bn254Mul | bn254Pairing
+  | schnorrVerify | sigmaVerify | merkleVerify | merkleConsistencyVerify | trieVerify | triePrefixVerify
+  | trieRangeVerify
+  deriving DecidableEq, Repr, Inhabited
 
-/-- Surface aliases, recorded as the operation's own name. -/
-def aliasOf : String → Option String
-  | "getKey" => some "get"
-  | "setKey" => some "set"
-  | "deleteKey" => some "unset"
-  | "size" => some "length"
+/-- An operation's wire name (`jlvm-op`). -/
+def Op.wire : Op → String
+  | .«if» => "if" | .and => "and" | .or => "or" | .not => "!" | .truthy => "!!" | .«default» => "default"
+  | .«let» => "let" | .eq => "==" | .ne => "!=" | .strictEq => "===" | .strictNe => "!==" | .lt => "<" | .le => "<="
+  | .gt => ">" | .ge => ">=" | .add => "+" | .sub => "-" | .mul => "*" | .div => "/" | .mod => "%" | .min => "min"
+  | .max => "max" | .abs => "abs" | .round => "round" | .roundHalfUp => "round_half_up" | .floor => "floor"
+  | .ceil => "ceil" | .pow => "pow" | .map => "map" | .filter => "filter" | .reduce => "reduce" | .all => "all"
+  | .«some» => "some" | .«none» => "none" | .find => "find" | .count => "count" | .merge => "merge" | .«in» => "in"
+  | .intersect => "intersect" | .unique => "unique" | .slice => "slice" | .reverse => "reverse"
+  | .flatten => "flatten" | .length => "length" | .cat => "cat" | .substr => "substr" | .lower => "lower"
+  | .upper => "upper" | .join => "join" | .split => "split" | .trim => "trim" | .startsWith => "startsWith"
+  | .endsWith => "endsWith" | .keys => "keys" | .values => "values" | .entries => "entries" | .get => "get"
+  | .has => "has" | .set => "set" | .unset => "unset" | .«exists» => "exists" | .missing => "missing"
+  | .missingSome => "missing_some" | .typeOf => "typeof" | .hex => "hex" | .unhex => "unhex"
+  | .hexToInt => "hex_to_int" | .bytesToInt => "bytes_to_int" | .intToBytes => "int_to_bytes" | .sha256 => "sha256"
+  | .sha3_256 => "sha3_256" | .keccak256 => "keccak256" | .blake2b256 => "blake2b256"
+  | .ed25519Verify => "ed25519_verify" | .ed25519VerifyStrict => "ed25519_verify_strict"
+  | .secp256k1Verify => "secp256k1_verify" | .bip340Verify => "bip340_verify" | .ecrecover => "ecrecover"
+  | .blsVerify => "bls_verify" | .blsAggregateVerify => "bls_aggregate_verify" | .poseidon => "poseidon"
+  | .pmtVerify => "pmt_verify" | .groth16Verify => "groth16_verify" | .ecvrfVerify => "ecvrf_verify"
+  | .bn254Add => "bn254_add" | .bn254Mul => "bn254_mul" | .bn254Pairing => "bn254_pairing"
+  | .schnorrVerify => "schnorr_verify" | .sigmaVerify => "sigma_verify" | .merkleVerify => "merkle_verify"
+  | .merkleConsistencyVerify => "merkle_consistency_verify" | .trieVerify => "trie_verify"
+  | .triePrefixVerify => "trie_prefix_verify" | .trieRangeVerify => "trie_range_verify"
+
+/-- Every operation, in `jlvm-op`'s order. -/
+def Op.every : List Op :=
+  [.«if», .and, .or, .not, .truthy, .«default», .«let», .eq, .ne, .strictEq, .strictNe, .lt, .le, .gt, .ge, .add, .sub,
+   .mul, .div, .mod, .min, .max, .abs, .round, .roundHalfUp, .floor, .ceil, .pow, .map, .filter, .reduce, .all, .«some»,
+   .«none», .find, .count, .merge, .«in», .intersect, .unique, .slice, .reverse, .flatten, .length, .cat, .substr,
+   .lower, .upper, .join, .split, .trim, .startsWith, .endsWith, .keys, .values, .entries, .get, .has, .set, .unset,
+   .«exists», .missing, .missingSome, .typeOf, .hex, .unhex, .hexToInt, .bytesToInt, .intToBytes, .sha256, .sha3_256,
+   .keccak256, .blake2b256, .ed25519Verify, .ed25519VerifyStrict, .secp256k1Verify, .bip340Verify, .ecrecover,
+   .blsVerify, .blsAggregateVerify, .poseidon, .pmtVerify, .groth16Verify, .ecvrfVerify, .bn254Add, .bn254Mul,
+   .bn254Pairing, .schnorrVerify, .sigmaVerify, .merkleVerify, .merkleConsistencyVerify, .trieVerify,
+   .triePrefixVerify, .trieRangeVerify]
+
+/-- `every` lists every operation. -/
+theorem Op.mem_every (o : Op) : o ∈ Op.every := by cases o <;> decide
+
+/-- The operation a wire name names: `none` for text that names none. -/
+def Op.ofWire (s : String) : Option Op := Op.every.find? (·.wire == s)
+
+/-- Reading an operation's wire name gives the operation back: the wire names are distinct, so reading one is exact. -/
+theorem Op.ofWire_wire (o : Op) : Op.ofWire o.wire = Option.some o := by cases o <;> decide +kernel
+
+/-- Surface aliases, recorded as the operation they name. -/
+def aliasOf : String → Option Op
+  | "getKey" => some .get
+  | "setKey" => some .set
+  | "deleteKey" => some .unset
+  | "size" => some .length
   | _ => none
 
-/-- The operation a surface name denotes: its own name, or an alias. -/
-def opNamed (s : String) : Option String := if opNames.contains s then some s else aliasOf s
+/-- The operation a surface name denotes: by its wire name, or an alias. -/
+def opNamed (s : String) : Option Op := (Op.ofWire s).orElse (fun _ => aliasOf s)
 
 /-- Names that read like operations but are not (jlvm.md section 1). -/
 def removedNames : List String :=
   ["prove_dlog_verify", "prove_dhtuple_verify", "mpt_verify", "mpt_prefix_verify", "smt_verify", "noop"]
 
 /-- The operations whose single non-array argument is spread. -/
-def variadic : List String := ["+", "*", "min", "max", "cat", "merge"]
+def variadic : List Op := [.add, .mul, .min, .max, .cat, .merge]
 
 /-- Names that may not head an array, which would read as a call. -/
 def callName (s : String) : Bool := s = "var" || (opNamed s).isSome || removedNames.contains s
@@ -71,13 +120,30 @@ def VarRef.parse (s : String) : Option VarRef :=
         else some (.data segs)
       | [] => some (.data [])
 
-/-- Parse and run-time errors (jlvm.md section 3). `op` is the wire name of the operation that refused, or `var`. -/
+/-- Where an operation-level error arose (`jlvm-site` in shared/schemas/jlvm-errors.cddl): an operation, or `var`, a
+computed path's read. -/
+inductive Site where
+  | op (o : Op)
+  | var
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A site's wire text: the operation's name, or `var`. -/
+def Site.wire : Site → String
+  | .op o => o.wire
+  | .var => "var"
+
+/-- A site, read from its wire text: `none` for text that names neither. -/
+def Site.ofWire : String → Option Site
+  | "var" => some .var
+  | s => (Op.ofWire s).map .op
+
+/-- Parse and run-time errors (jlvm.md section 3), each operation-level one with its site (the error's `op`). -/
 inductive Err where
   | malformed
-  | type (op : String)
-  | arity (op : String)
-  | arithmetic (op : String)
-  | domain (op : String)
+  | type (site : Site)
+  | arity (site : Site)
+  | arithmetic (site : Site)
+  | domain (site : Site)
   | limit
   deriving DecidableEq, Repr, Inhabited
 
@@ -86,8 +152,8 @@ inductive Expr where
   | lit (v : Value)
   | var (ref : VarRef) (dflt : Option Value)
   | varAt (path : Expr) (dflt : Option Value)
-  | apply (op : String) (args : List Expr)
-  | spread (op : String) (arg : Expr)
+  | apply (op : Op) (args : List Expr)
+  | spread (op : Op) (arg : Expr)
   | arr (items : List Expr)
   | obj (fields : List (String × Expr))
   deriving Inhabited, Repr
@@ -253,6 +319,75 @@ def checkProgram (e : Expr) : Except Err Unit :=
 
 /-! ### Compilation (`Node.compile`) -/
 
+/-- The strict operations of the slice: every argument is evaluated, left to right, before the operation runs. -/
+inductive StrictOp where
+  | not | truthy | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub | mul | cat | merge
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The lazy logic operations of the slice. -/
+inductive LogicOp where
+  | and | or | «default»
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The callbacks of the slice. -/
+inductive EachOp where
+  | map | all
+  deriving DecidableEq, Repr, Inhabited
+
+def StrictOp.op : StrictOp → Op
+  | .not => .not | .truthy => .truthy | .eq => .eq | .ne => .ne | .strictEq => .strictEq | .strictNe => .strictNe
+  | .lt => .lt | .le => .le | .gt => .gt | .ge => .ge | .add => .add | .sub => .sub | .mul => .mul | .cat => .cat
+  | .merge => .merge
+
+def LogicOp.op : LogicOp → Op
+  | .and => .and | .or => .or | .«default» => .«default»
+
+def EachOp.op : EachOp → Op
+  | .map => .map | .all => .all
+
+/-- How the slice evaluates an operation: `if`'s branches, a lazy logic operation, a callback, a strict operation, or
+not at all (`other`: an operation outside the modelled slice, which no in-scope program has). -/
+inductive SliceForm where
+  | cond
+  | logic (op : LogicOp)
+  | each (op : EachOp)
+  | strict (op : StrictOp)
+  | other
+
+/-- Each operation's form, so the slice is defined once, by an exhaustive match. -/
+def Op.form : Op → SliceForm
+  | .«if» => .cond
+  | .and => .logic .and | .or => .logic .or | .«default» => .logic .«default»
+  | .map => .each .map | .all => .each .all
+  | .not => .strict .not | .truthy => .strict .truthy | .eq => .strict .eq | .ne => .strict .ne
+  | .strictEq => .strict .strictEq | .strictNe => .strict .strictNe | .lt => .strict .lt | .le => .strict .le
+  | .gt => .strict .gt | .ge => .strict .ge | .add => .strict .add | .sub => .strict .sub | .mul => .strict .mul
+  | .cat => .strict .cat | .merge => .strict .merge
+  | .«let» | .div | .mod | .min | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .filter | .reduce
+  | .«some» | .«none» | .find | .count | .«in» | .intersect | .unique | .slice | .reverse | .flatten | .length
+  | .substr | .lower | .upper | .join | .split | .trim | .startsWith | .endsWith | .keys | .values | .entries | .get
+  | .has | .set | .unset | .«exists» | .missing | .missingSome | .typeOf | .hex | .unhex | .hexToInt | .bytesToInt
+  | .intToBytes | .sha256 | .sha3_256 | .keccak256 | .blake2b256 | .ed25519Verify | .ed25519VerifyStrict
+  | .secp256k1Verify | .bip340Verify | .ecrecover | .blsVerify | .blsAggregateVerify | .poseidon | .pmtVerify
+  | .groth16Verify | .ecvrfVerify | .bn254Add | .bn254Mul | .bn254Pairing | .schnorrVerify | .sigmaVerify
+  | .merkleVerify | .merkleConsistencyVerify | .trieVerify | .triePrefixVerify | .trieRangeVerify => .other
+
+/-- The slice's own operation types name the operations whose form they are. -/
+theorem StrictOp.form_op (s : StrictOp) : s.op.form = .strict s := by cases s <;> rfl
+theorem LogicOp.form_op (l : LogicOp) : l.op.form = .logic l := by cases l <;> rfl
+theorem EachOp.form_op (e : EachOp) : e.op.form = .each e := by cases e <;> rfl
+
+/-- Whether the slice evaluates an operation. -/
+def Op.inSlice (o : Op) : Bool :=
+  match o.form with
+  | .cond | .logic _ | .each _ | .strict _ => true
+  | .other => false
+
+/-- The slice, by wire name: `if`, the logic operations, the callbacks and the strict operations. -/
+example : (Op.every.filter Op.inSlice).map Op.wire =
+    ["if", "and", "or", "!", "!!", "default", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "map",
+     "all", "merge", "cat"] := by decide
+
 /-- The evaluation form. `other` is an operation outside the modelled slice: no in-scope program has one. -/
 inductive Node where
   | const (v : Value)
@@ -260,23 +395,23 @@ inductive Node where
   | readAt (path : Node) (dflt : Option Value)
   | arrayOf (items : List Node)
   | objectOf (fields : List (String × Node))
-  | strict (op : String) (args : List Node)
-  | spread (op : String) (arg : Node)
+  | strict (op : StrictOp) (args : List Node)
+  | spread (op : StrictOp) (arg : Node)
   | cond (branches : List (Node × Node)) (otherwise : Node)
-  | logic (op : String) (args : List Node)
-  | each (op : String) (over body : Node)
-  | other (op : String)
+  | logic (op : LogicOp) (args : List Node)
+  | each (op : EachOp) (over body : Node)
+  | other (op : Op)
   deriving Inhabited, Repr
-
-/-- The strict operations of the slice. -/
-def strictOps : List String := ["!", "!!", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "cat", "merge"]
-
-/-- Every operation the slice evaluates. -/
-def sliceOps : List String := ["if", "and", "or", "default", "map", "all"] ++ strictOps
 
 def pairs : List Node → List (Node × Node)
   | c :: t :: rest => (c, t) :: pairs rest
   | _ => []
+
+/-- A spread argument's node: a strict operation's spread, or an operation outside the slice. -/
+def spreadNode (op : Op) (arg : Node) : Node :=
+  match op.form with
+  | .strict s => .spread s arg
+  | .cond | .logic _ | .each _ | .other => .other op
 
 mutual
 def compile : Expr → Except Err Node
@@ -286,25 +421,26 @@ def compile : Expr → Except Err Node
   | .spread op a => do
     let n ← compile a
     match n with
-    | .const (.arr _) => pure (.spread op n)
+    | .const (.arr _) => pure (spreadNode op n)
     | .const _ => throw .malformed
     | .objectOf _ => throw .malformed
-    | _ => pure (.spread op n)
+    | _ => pure (spreadNode op n)
   | .arr xs => .arrayOf <$> compileList xs
   | .obj fs => .objectOf <$> compileFields fs
-  | .apply op args => do
-    if op = "if" then
+  | .apply op args =>
+    match op.form with
+    | .cond => do
       let ns ← compileList args
       if ns.length ≥ 2 ∧ ns.length % 2 = 0 then pure (.cond (pairs ns) (.const .null))
       else if ns.length ≥ 3 then pure (.cond (pairs ns.dropLast) (ns.getLast?.getD (.const .null)))
       else throw .malformed
-    else if op = "and" ∨ op = "or" ∨ op = "default" then .logic op <$> compileList args
-    else if op = "map" ∨ op = "all" then
+    | .logic l => .logic l <$> compileList args
+    | .each e =>
       match args with
-      | [over, body] => pure (.each op (← compile over) (← compile body))
+      | [over, body] => do pure (.each e (← compile over) (← compile body))
       | _ => throw .malformed
-    else if strictOps.contains op then .strict op <$> compileList args
-    else pure (.other op)
+    | .strict s => .strict s <$> compileList args
+    | .other => pure (.other op)
 def compileList : List Expr → Except Err (List Node)
   | [] => .ok []
   | x :: xs => do pure ((← compile x) :: (← compileList xs))
