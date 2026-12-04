@@ -296,6 +296,18 @@ impl c::Model for VtKind {
 impl VtKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::State, Self::Historical, Self::Version, Self::AsOf, Self::Head, Self::Versions];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::State => 0,
+            Self::Historical => 1,
+            Self::Version => 2,
+            Self::AsOf => 3,
+            Self::Head => 4,
+            Self::Versions => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for VtKind {
@@ -701,6 +713,14 @@ impl c::Model for VtVersionCheck {
 impl VtVersionCheck {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Replica, Self::Historical];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Replica => 0,
+            Self::Historical => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for VtVersionCheck {

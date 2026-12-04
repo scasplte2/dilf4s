@@ -131,7 +131,7 @@ function vrfSized(subject: VrfSubject, expected: number, bytes: unknown): Result
 }
 
 /** `Malformed`: `subject` is `actual` bytes where the suite's is `expected`. */
-const malformed = (subject: VrfSubject, expected: number, actual: number): VrfError => ({ kind: "Malformed", subject, expected, actual });
+const malformed = (subject: VrfSubject, expected: number, actual: number): VrfError => ({ kind: "Malformed", subject, expected, actual: BigInt(actual) });
 
 // ------------------------------------------------------------------ field arithmetic for draft-03 Elligator 2 (public data only)
 

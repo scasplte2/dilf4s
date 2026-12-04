@@ -1,11 +1,14 @@
 """Generates the error families of `shared/schemas/*-errors.cddl` as frozen dataclasses: `python/dilf4s/errors`.
 
-Each family (`x-error = { "kind": "A", ... // "kind": "B", ... }`) becomes a module: one frozen, final dataclass per
-kind, holding that kind's fields (camelCase names in snake_case, as the Rust emitter names them) and its `kind`
-literal; a `Kind` literal of every kind in the family's order (checked against `x-error-kind`); and the family itself,
-the union of its kinds. A choice of text literals becomes a `Literal` alias in the module of the first family that
-names it. `preview` is the SDK's own `dilf4s.Preview`, as the schema says. A bounded array `[m*n T]` is a
-`tuple[T, ...]`; an array without a finite maximum is refused, as the Scala generator's profile refuses it.
+Each family (`x-error = { "kind": "A", ... // "kind": "B", ... }`, or one map `{ "kind": "A", ... }` beside a kind rule
+of its one literal, `x-error-kind = "A"`: a family of one kind, as the Scala generator's profile reads it) becomes a
+module: one frozen, final dataclass per kind, holding that kind's fields (camelCase names in snake_case, as the Rust
+emitter names them) and its `kind` literal; a `Kind` literal of every kind in the family's order (checked against
+`x-error-kind`); the family itself, the union of its kinds; and `CLASSES`, every kind's class in that order, which the
+native binding indexes by a kind's position among its generated kind enum's `ALL` (never by the kind's text). A choice
+of text literals becomes a `Literal` alias in the module of the first family that names it. `preview` is the SDK's own
+`dilf4s.Preview`, as the schema says. A bounded array `[m*n T]` is a `tuple[T, ...]`; an array without a finite maximum
+is refused, as the Scala generator's profile refuses it.
 
     python tools/gen_errors.py           # writes python/dilf4s/errors
     python tools/gen_errors.py --check   # fails if a written file differs (tests/test_generated.py runs it)
@@ -41,7 +44,14 @@ FIELD = re.compile(r'^(\?\s*)?"([A-Za-z0-9]+)"\s*:\s*(.+)$')
 # a line's code: what comes before its first `;` outside a text literal
 CODE = re.compile(r'(?:[^";]|"(?:[^"\\]|\\.)*")*')
 IMPORT = re.compile(r"^;# import ([a-z0-9-]+) as ([a-z0-9]+)$")
-INT_RANGE = re.compile(r"^-?[0-9]+\.\.-?[0-9]+$")
+# a range's end is an integer or a constant's name, which may be another schema's (`129..hash.max-safe-integer`)
+RANGE_END = r"(-?[0-9]+|[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?)"
+INT_RANGE = re.compile(rf"^{RANGE_END}\.\.{RANGE_END}$")
+# the documentation of a module's CLASSES, as generated
+CLASSES_DOC = (
+    '"""Every kind\'s class, in the order of the family\'s kinds: '
+    'the binding finds a class by its kind\'s position."""\n'
+)
 KIND_KEY = re.compile(r'"kind"\s*:')
 ENUM_CASE = re.compile(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\s*")
 ARRAY = re.compile(
@@ -347,8 +357,11 @@ class Schemas:
         for file in FILES:
             for name, rule in self.rules[file].items():
                 found = variants(rule)
-                if found is not None:
+                if found is not None and (len(found) > 1 or self.one_literal(file, f"{name}-kind")):
                     self.families[(file, name)] = found
+                elif found is not None:
+                    # one map with a "kind" but no kind rule of one literal beside it: a record, as the profile reads it
+                    continue
                 elif rule.body.strip().startswith("{") and KIND_KEY.search(rule.body):
                     raise UnreadFamily(file, name)
         # each text alias's home: the module of the first family that names it
@@ -368,6 +381,14 @@ class Schemas:
             return [target]
         alternatives = choices(self.rules[target[0]][target[1]])
         return self.reached(target[0], alternatives[0], seen | {target}) if len(alternatives) == 1 else []
+
+    def one_literal(self, file: str, name: str) -> bool:
+        """Whether rule `name` of `file` is one text literal (a family of one kind's kind rule)."""
+        rule = self.rules[file].get(name)
+        if rule is None:
+            return False
+        alternatives = choices(rule)
+        return len(alternatives) == 1 and alternatives[0].startswith('"') and alternatives[0].endswith('"')
 
     def resolve(self, file: str, ref: str) -> tuple[str, str] | None:
         """The (file, rule) a reference names, or None when it is not a rule."""
@@ -516,7 +537,7 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
         lines.append(f'    kind: Literal["{variant.kind}"] = {helper}(default="{variant.kind}", init=False)')
         classes.append("\n".join(lines))
     homed = [target for target, module in schemas.aliases.items() if module == home]
-    declared = [camel(t[1]) for t in homed] + [f"{camel(name)}Kind", camel(name)] + list(kinds)
+    declared = [camel(t[1]) for t in homed] + [f"{camel(name)}Kind", camel(name), "CLASSES"] + list(kinds)
     clash = next((n for i, n in enumerate(declared) if n in declared[:i]), None)
     if clash is not None:
         raise NameClash(name, clash)
@@ -533,7 +554,7 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
         "",
         "from dataclasses import dataclass"
         + (", field" if helper == "field" else f"\nfrom dataclasses import field as {helper}"),
-        "from typing import Literal, TypeAlias, final",
+        "from typing import Final, Literal, TypeAlias, final",
     ]
     imports = sorted(m for m in needed if m != "preview")
     if "preview" in needed:
@@ -546,7 +567,18 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
     body += ["", *literal(f"{camel(name)}Kind", kinds)]
     out = "\n".join(body) + "".join(classes) + "\n\n\n"
     out += "\n".join(union(camel(name), list(kinds))) + "\n"
+    out += "\n" + "\n".join(classes_of(kinds)) + "\n"
+    out += CLASSES_DOC
     return out
+
+
+def classes_of(kinds: tuple[str, ...]) -> list[str]:
+    """`CLASSES`, the tuple of every kind's class in the family's order, one per line when it does not fit on one."""
+    members = ", ".join(kinds) + ("," if len(kinds) == 1 else "")
+    one = f"CLASSES: Final = ({members})"
+    if len(one) <= WIDTH:
+        return [one]
+    return ["CLASSES: Final = (", *[f"    {k}," for k in kinds], ")"]
 
 
 def render_init(schemas: Schemas) -> str:

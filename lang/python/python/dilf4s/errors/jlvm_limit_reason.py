@@ -6,7 +6,7 @@ Which resource bound refused (jlvm.md sections 1, 2 and 7).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import canonical, jlvm_construct, jlvm_malformed_reason
 
@@ -220,3 +220,20 @@ JlvmLimitReason: TypeAlias = (
     | CanonicalWeight
     | ProgramEncoding
 )
+
+CLASSES: Final = (
+    NumberBits,
+    ValueWeight,
+    Canonical,
+    ValueEncoding,
+    DedupElements,
+    NegativeGas,
+    GasRange,
+    SurfaceDepth,
+    ProgramSize,
+    ProgramDepth,
+    CanonicalDepth,
+    CanonicalWeight,
+    ProgramEncoding,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

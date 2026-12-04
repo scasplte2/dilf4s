@@ -1106,7 +1106,7 @@ object EcrecoverKeyFault {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Prefix"),
           Codec.field("actual", Codec.intIn(0, 255), a.actual),
-          Codec.field("length", Codec.longIn(0L, 9223372036854775807L), a.length)
+          Codec.field("length", Codec.longIn(0L, 9007199254740991L), a.length)
         ))
       case EcrecoverKeyFault.NotOnCurve =>
         Codec.record(List(
@@ -1122,7 +1122,7 @@ object EcrecoverKeyFault {
       "Prefix" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverKeyFault](Set("kind", "actual", "length")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.intIn(0, 255).decoder)
-            length <- fields$.required("length")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            length <- fields$.required("length")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield EcrecoverKeyFault.Prefix(actual, length)
         },
       "NotOnCurve" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverKeyFault](Set("kind")) { _ => scala.util.Right(EcrecoverKeyFault.NotOnCurve) }
@@ -1364,7 +1364,7 @@ object Groth16InvalidReason {
       case a: Groth16InvalidReason.InputNotInField =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "InputNotInField"),
-          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
         ))
       case a: Groth16InvalidReason.Curve =>
         Codec.record(List(
@@ -1380,7 +1380,7 @@ object Groth16InvalidReason {
         },
       "InputNotInField" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16InvalidReason](Set("kind", "index")) { fields$ =>
           for {
-            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.required("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield Groth16InvalidReason.InputNotInField(index)
         },
       "Curve" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16InvalidReason](Set("kind", "reason")) { fields$ =>
@@ -1514,7 +1514,7 @@ object Groth16MalformedReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Width"),
           Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Subject.codec), a.subject),
-          Codec.optionalField("index", Codec.longIn(0L, 9223372036854775807L), a.index),
+          Codec.optionalField("index", Codec.longIn(0L, 9007199254740991L), a.index),
           Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
@@ -1526,7 +1526,7 @@ object Groth16MalformedReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "KeyIdentity"),
           Codec.field("point", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16KeyPoint.codec), a.point),
-          Codec.optionalField("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+          Codec.optionalField("index", Codec.longIn(0L, 9007199254740991L), a.index)
         ))
       case a: Groth16MalformedReason.NonCanonical =>
         Codec.record(List(
@@ -1536,8 +1536,8 @@ object Groth16MalformedReason {
       case a: Groth16MalformedReason.InputCount =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "InputCount"),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
+          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
         ))
       case a: Groth16MalformedReason.Curve =>
         Codec.record(List(
@@ -1549,7 +1549,7 @@ object Groth16MalformedReason {
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16MalformedReason](Set("kind", "subject", "index", "expected", "actual")) { fields$ =>
           for {
             subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Subject.codec).decoder)
-            index <- fields$.optional("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.optional("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
             expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield Groth16MalformedReason.Width(subject, index, expected, actual)
@@ -1558,7 +1558,7 @@ object Groth16MalformedReason {
       "KeyIdentity" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16MalformedReason](Set("kind", "point", "index")) { fields$ =>
           for {
             point <- fields$.required("point")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16KeyPoint.codec).decoder)
-            index <- fields$.optional("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.optional("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield Groth16MalformedReason.KeyIdentity(point, index)
         },
       "NonCanonical" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16MalformedReason](Set("kind", "coordinate")) { fields$ =>
@@ -1568,8 +1568,8 @@ object Groth16MalformedReason {
         },
       "InputCount" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16MalformedReason](Set("kind", "expected", "actual")) { fields$ =>
           for {
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield Groth16MalformedReason.InputCount(expected, actual)
         },
       "Curve" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16MalformedReason](Set("kind", "reason")) { fields$ =>
@@ -1716,7 +1716,7 @@ object GroupDecodeReason {
       case a: GroupDecodeReason.Width =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Width"),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case a: GroupDecodeReason.InvalidPrefix =>
@@ -1740,7 +1740,7 @@ object GroupDecodeReason {
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[GroupDecodeReason](
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[GroupDecodeReason](Set("kind", "expected", "actual")) { fields$ =>
           for {
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield GroupDecodeReason.Width(expected, actual)
         },
@@ -1847,13 +1847,13 @@ object KesError {
         Codec.record(List(
           Codec.field("kind", Codec.text, "PeriodOutOfRange"),
           Codec.field("period", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.period),
-          Codec.field("first", Codec.longIn(0L, 9223372036854775807L), a.first),
-          Codec.field("total", Codec.longIn(0L, 9223372036854775807L), a.total)
+          Codec.field("first", Codec.longIn(0L, 9007199254740991L), a.first),
+          Codec.field("total", Codec.longIn(0L, 9007199254740991L), a.total)
         ))
       case a: KesError.Exhausted =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Exhausted"),
-          Codec.field("period", Codec.longIn(0L, 9223372036854775807L), a.period)
+          Codec.field("period", Codec.longIn(0L, 9007199254740991L), a.period)
         ))
       case a: KesError.InconsistentKey =>
         Codec.record(List(
@@ -1870,13 +1870,13 @@ object KesError {
       "PeriodOutOfRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KesError](Set("kind", "period", "first", "total")) { fields$ =>
           for {
             period <- fields$.required("period")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
-            first <- fields$.required("first")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            total <- fields$.required("total")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            first <- fields$.required("first")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            total <- fields$.required("total")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield KesError.PeriodOutOfRange(period, first, total)
         },
       "Exhausted" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KesError](Set("kind", "period")) { fields$ =>
           for {
-            period <- fields$.required("period")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            period <- fields$.required("period")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield KesError.Exhausted(period)
         },
       "InconsistentKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KesError](Set("kind", "reason")) { fields$ =>
@@ -2001,7 +2001,7 @@ object KesInconsistency {
       case a: KesInconsistency.RightSeedState =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "RightSeedState"),
-          Codec.field("period", Codec.longIn(0L, 9223372036854775807L), a.period),
+          Codec.field("period", Codec.longIn(0L, 9007199254740991L), a.period),
           Codec.field("height", Codec.intIn(0, 255), a.height)
         ))
       case a: KesInconsistency.ActiveSubtree =>
@@ -2041,7 +2041,7 @@ object KesInconsistency {
         },
       "RightSeedState" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KesInconsistency](Set("kind", "period", "height")) { fields$ =>
           for {
-            period <- fields$.required("period")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            period <- fields$.required("period")(using Codec.longIn(0L, 9007199254740991L).decoder)
             height <- fields$.required("height")(using Codec.intIn(0, 255).decoder)
           } yield KesInconsistency.RightSeedState(period, height)
         },
@@ -2221,8 +2221,8 @@ object KesMalformedReason {
       case a: KesMalformedReason.HashOutput =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "HashOutput"),
-          Codec.field("outputSize", Codec.longIn(0L, 9223372036854775807L), a.outputSize),
-          Codec.field("minimum", Codec.longIn(0L, 9223372036854775807L), a.minimum)
+          Codec.field("outputSize", Codec.longIn(0L, 9007199254740991L), a.outputSize),
+          Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[KesMalformedReason](
@@ -2254,8 +2254,8 @@ object KesMalformedReason {
         },
       "HashOutput" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KesMalformedReason](Set("kind", "outputSize", "minimum")) { fields$ =>
           for {
-            outputSize <- fields$.required("outputSize")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            minimum <- fields$.required("minimum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            outputSize <- fields$.required("outputSize")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            minimum <- fields$.required("minimum")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield KesMalformedReason.HashOutput(outputSize, minimum)
         }
     )
@@ -2439,8 +2439,8 @@ object KeyError {
         Codec.record(List(
           Codec.field("kind", Codec.text, "InvalidPath"),
           Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.crypto_errors.PathRefusal.codec), a.refusal),
-          Codec.optionalField("segment", Codec.longIn(0L, 9223372036854775807L), a.segment),
-          Codec.optionalField("digits", Codec.longIn(0L, 9223372036854775807L), a.digits)
+          Codec.optionalField("segment", Codec.longIn(0L, 9007199254740991L), a.segment),
+          Codec.optionalField("digits", Codec.longIn(0L, 9007199254740991L), a.digits)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[KeyError](
@@ -2473,8 +2473,8 @@ object KeyError {
       "InvalidPath" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KeyError](Set("kind", "refusal", "segment", "digits")) { fields$ =>
           for {
             refusal <- fields$.required("refusal")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.PathRefusal.codec).decoder)
-            segment <- fields$.optional("segment")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            digits <- fields$.optional("digits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            segment <- fields$.optional("segment")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            digits <- fields$.optional("digits")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield KeyError.InvalidPath(refusal, segment, digits)
         }
     )
@@ -2570,12 +2570,12 @@ object MnemonicReason {
       case a: MnemonicReason.WordCount =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "WordCount"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
         ))
       case a: MnemonicReason.UnknownWord =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "UnknownWord"),
-          Codec.field("word", Codec.longIn(0L, 9223372036854775807L), a.word)
+          Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word)
         ))
       case MnemonicReason.Checksum =>
         Codec.record(List(
@@ -2587,12 +2587,12 @@ object MnemonicReason {
       "RuntimeUnicode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind")) { _ => scala.util.Right(MnemonicReason.RuntimeUnicode) },
       "WordCount" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind", "actual")) { fields$ =>
           for {
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield MnemonicReason.WordCount(actual)
         },
       "UnknownWord" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind", "word")) { fields$ =>
           for {
-            word <- fields$.required("word")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            word <- fields$.required("word")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield MnemonicReason.UnknownWord(word)
         },
       "Checksum" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind")) { _ => scala.util.Right(MnemonicReason.Checksum) }
@@ -2750,7 +2750,7 @@ object SigmaError {
       case a: SigmaError.ProofLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "ProofLength"),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case SigmaError.ResponseOutOfRange =>
@@ -2772,7 +2772,7 @@ object SigmaError {
         },
       "ProofLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaError](Set("kind", "expected", "actual")) { fields$ =>
           for {
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield SigmaError.ProofLength(expected, actual)
         },
@@ -2956,18 +2956,18 @@ object SigmaPropositionReason {
       case a: SigmaPropositionReason.Depth =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Depth"),
-          Codec.field("max", Codec.longIn(0L, 9223372036854775807L), a.max)
+          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
         ))
       case a: SigmaPropositionReason.Leaves =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Leaves"),
-          Codec.field("max", Codec.longIn(0L, 9223372036854775807L), a.max)
+          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
         ))
       case a: SigmaPropositionReason.Threshold =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Threshold"),
           Codec.field("k", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.k),
-          Codec.field("children", Codec.longIn(0L, 9223372036854775807L), a.children)
+          Codec.field("children", Codec.longIn(0L, 9007199254740991L), a.children)
         ))
       case SigmaPropositionReason.EmptyChildren =>
         Codec.record(List(
@@ -2976,12 +2976,12 @@ object SigmaPropositionReason {
       case a: SigmaPropositionReason.Children =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Children"),
-          Codec.field("max", Codec.longIn(0L, 9223372036854775807L), a.max)
+          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
         ))
       case a: SigmaPropositionReason.Weight =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Weight"),
-          Codec.field("max", Codec.longIn(0L, 9223372036854775807L), a.max)
+          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
         ))
       case a: SigmaPropositionReason.PointBytes =>
         Codec.record(List(
@@ -3009,7 +3009,7 @@ object SigmaPropositionReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Fields"),
           Codec.field("proposition", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPropositionType.codec), a.proposition),
-          Codec.field("count", Codec.longIn(0L, 9223372036854775807L), a.count)
+          Codec.field("count", Codec.longIn(0L, 9007199254740991L), a.count)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[SigmaPropositionReason](
@@ -3020,29 +3020,29 @@ object SigmaPropositionReason {
         },
       "Depth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind", "max")) { fields$ =>
           for {
-            max <- fields$.required("max")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            max <- fields$.required("max")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield SigmaPropositionReason.Depth(max)
         },
       "Leaves" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind", "max")) { fields$ =>
           for {
-            max <- fields$.required("max")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            max <- fields$.required("max")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield SigmaPropositionReason.Leaves(max)
         },
       "Threshold" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind", "k", "children")) { fields$ =>
           for {
             k <- fields$.required("k")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
-            children <- fields$.required("children")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            children <- fields$.required("children")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield SigmaPropositionReason.Threshold(k, children)
         },
       "EmptyChildren" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind")) { _ => scala.util.Right(SigmaPropositionReason.EmptyChildren) },
       "Children" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind", "max")) { fields$ =>
           for {
-            max <- fields$.required("max")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            max <- fields$.required("max")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield SigmaPropositionReason.Children(max)
         },
       "Weight" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind", "max")) { fields$ =>
           for {
-            max <- fields$.required("max")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            max <- fields$.required("max")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield SigmaPropositionReason.Weight(max)
         },
       "PointBytes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind", "role", "actual")) { fields$ =>
@@ -3058,7 +3058,7 @@ object SigmaPropositionReason {
       "Fields" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind", "proposition", "count")) { fields$ =>
           for {
             proposition <- fields$.required("proposition")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPropositionType.codec).decoder)
-            count <- fields$.required("count")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            count <- fields$.required("count")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield SigmaPropositionReason.Fields(proposition, count)
         }
     )
@@ -3222,8 +3222,8 @@ object SigmaProverError {
       case a: SigmaProverError.InvalidChildren =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "InvalidChildren"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
+          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
         ))
       case SigmaProverError.UnsatisfiedProposition =>
         Codec.record(List(
@@ -3232,7 +3232,7 @@ object SigmaProverError {
       case a: SigmaProverError.InvalidChallengeLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "InvalidChallengeLength"),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case a: SigmaProverError.MissingWitness =>
@@ -3266,14 +3266,14 @@ object SigmaProverError {
         },
       "InvalidChildren" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaProverError](Set("kind", "actual", "limit")) { fields$ =>
           for {
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield SigmaProverError.InvalidChildren(actual, limit)
         },
       "UnsatisfiedProposition" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaProverError](Set("kind")) { _ => scala.util.Right(SigmaProverError.UnsatisfiedProposition) },
       "InvalidChallengeLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaProverError](Set("kind", "expected", "actual")) { fields$ =>
           for {
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield SigmaProverError.InvalidChallengeLength(expected, actual)
         },
@@ -3441,7 +3441,7 @@ object VrfError {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Malformed"),
           Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfSubject.codec), a.subject),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case VrfError.InvalidPublicKey =>
@@ -3478,7 +3478,7 @@ object VrfError {
       "Malformed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VrfError](Set("kind", "subject", "expected", "actual")) { fields$ =>
           for {
             subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfSubject.codec).decoder)
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield VrfError.Malformed(subject, expected, actual)
         },
@@ -3649,17 +3649,17 @@ object WordListReason {
       case a: WordListReason.Count =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Count"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
         ))
       case a: WordListReason.UnassignedCodePoint =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "UnassignedCodePoint"),
-          Codec.field("word", Codec.longIn(0L, 9223372036854775807L), a.word)
+          Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word)
         ))
       case a: WordListReason.RuntimeUnicode =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "RuntimeUnicode"),
-          Codec.field("word", Codec.longIn(0L, 9223372036854775807L), a.word)
+          Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word)
         ))
       case WordListReason.InvalidWords =>
         Codec.record(List(
@@ -3674,17 +3674,17 @@ object WordListReason {
       "Separator" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind")) { _ => scala.util.Right(WordListReason.Separator) },
       "Count" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "actual")) { fields$ =>
           for {
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield WordListReason.Count(actual)
         },
       "UnassignedCodePoint" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "word")) { fields$ =>
           for {
-            word <- fields$.required("word")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            word <- fields$.required("word")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield WordListReason.UnassignedCodePoint(word)
         },
       "RuntimeUnicode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "word")) { fields$ =>
           for {
-            word <- fields$.required("word")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            word <- fields$.required("word")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield WordListReason.RuntimeUnicode(word)
         },
       "InvalidWords" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind")) { _ => scala.util.Right(WordListReason.InvalidWords) },
@@ -3950,7 +3950,7 @@ object ZkMalformedReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Width"),
           Codec.field("encoding", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkEncoding.codec), a.encoding),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case a: ZkMalformedReason.PairingInputWidth =>
@@ -3981,7 +3981,7 @@ object ZkMalformedReason {
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[ZkMalformedReason](Set("kind", "encoding", "expected", "actual")) { fields$ =>
           for {
             encoding <- fields$.required("encoding")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkEncoding.codec).decoder)
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield ZkMalformedReason.Width(encoding, expected, actual)
         },

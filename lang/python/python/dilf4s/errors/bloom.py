@@ -6,7 +6,7 @@ Why Bloom filter parameters, a combination of filters, or a filter's encoding ar
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 BloomErrorKind: TypeAlias = Literal[
     "InvalidBits",
@@ -103,3 +103,6 @@ class InvalidShape:
 
 
 BloomError: TypeAlias = InvalidBits | InvalidHashes | Mismatch | ByteLength | InvalidFields | InvalidShape
+
+CLASSES: Final = (InvalidBits, InvalidHashes, Mismatch, ByteLength, InvalidFields, InvalidShape)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

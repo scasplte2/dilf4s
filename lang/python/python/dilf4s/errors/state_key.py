@@ -7,7 +7,7 @@ or not at all when it was refused before it was read, and a segment by its posit
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 
@@ -112,3 +112,6 @@ class NamespaceFull:
 
 
 StateKeyError: TypeAlias = Empty | TooLong | NotUtf8 | TooManySegments | InvalidSegment | SegmentTooLong | NamespaceFull
+
+CLASSES: Final = (Empty, TooLong, NotUtf8, TooManySegments, InvalidSegment, SegmentTooLong, NamespaceFull)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

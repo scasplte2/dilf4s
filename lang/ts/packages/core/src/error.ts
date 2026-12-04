@@ -284,7 +284,7 @@ const MISUSE: Readonly<Record<CodecMisuse, string>> = {
 const bound = (b: IntegerBound | undefined): string =>
   b === undefined ? "" : b.kind === "Exact" ? b.value.toString() : `${b.negative ? "-" : ""}<${b.bits.toString()}-bit integer>`;
 
-const upTo = (n: number | undefined): string => (n === undefined ? "" : n.toString());
+const upTo = (n: bigint | undefined): string => (n === undefined ? "" : n.toString());
 
 /** `reason` as text, the presentation of a decode reason: nothing reads it back. */
 export function describeReason(reason: DecodeReason): string {
@@ -525,6 +525,11 @@ const JSON_KINDS = membersOf({ null: true, boolean: true, number: true, string: 
 
 /** A size: a safe integer from 0. */
 const isSize = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+/**
+ * A 64-bit size: a bigint from 0 to 2^63 - 1, a field a caller's own 64-bit value can reach (a size bound, a byte limit,
+ * a length or offset in bytes; conformance.md section 6, "The integer rule").
+ */
+const isWideSize = (x: unknown): x is bigint => typeof x === "bigint" && x >= 0n && x <= 9223372036854775807n;
 const member = (x: unknown, of: readonly string[]): x is string => typeof x === "string" && of.includes(x);
 
 /** `x`'s field `k`, read once, guarded: a getter or Proxy trap run by an earlier read may have revoked `x`. */
@@ -550,6 +555,9 @@ const isInt32 = (x: unknown): x is number => typeof x === "number" && Number.isS
 
 /** A field that is a size, or `undefined`. */
 const sizeOf = (x: unknown): number | undefined => (isSize(x) ? x : undefined);
+
+/** A field that is a 64-bit size, or `undefined`. */
+const wideSizeOf = (x: unknown): bigint | undefined => (isWideSize(x) ? x : undefined);
 
 /**
  * An integer bound, as a fresh copy, or `undefined` for anything else: an `Exact` end of at most 128 bits, or a `Wide`
@@ -641,12 +649,12 @@ const withLimit =
     return isSize(limit) ? { kind, limit } : undefined;
   };
 
-/** A canonical refusal whose one field is its `offset`, a size, read into a snapshot. */
+/** A canonical refusal whose one field is its `offset`, a 64-bit size, read into a snapshot. */
 const withOffset =
   (kind: "UnexpectedEnd" | "TrailingBytes" | "InvalidUtf8") =>
   (x: object): CanonicalError | undefined => {
     const offset = field(x, "offset");
-    return isSize(offset) ? { kind, offset } : undefined;
+    return isWideSize(offset) ? { kind, offset } : undefined;
   };
 
 /**
@@ -717,13 +725,19 @@ const JSON_DECODER_PATH: Readonly<Record<JsonDecoderPathKind, (x: object) => Jso
   },
 });
 
-/** A size field of a length reason: `actual`, `lower`, then an optional `upper`, each read before the next. */
-function lengthFields(x: object): { readonly actual: number; readonly lower: number; readonly upper?: number } | undefined {
+/**
+ * The size fields of a length reason: `actual` (a byte string's, a 64-bit size; a text's or an array's, a size), then
+ * the bounds `lower` and an optional `upper` (64-bit sizes), each read before the next.
+ */
+function lengthFields<A extends number | bigint>(
+  x: object,
+  isActual: (v: unknown) => v is A,
+): { readonly actual: A; readonly lower: bigint; readonly upper?: bigint } | undefined {
   const actual = field(x, "actual");
-  if (!isSize(actual)) return undefined;
+  if (!isActual(actual)) return undefined;
   const lower = field(x, "lower");
-  if (!isSize(lower)) return undefined;
-  const upper = optionalField(x, "upper", sizeOf);
+  if (!isWideSize(lower)) return undefined;
+  const upper = optionalField(x, "upper", wideSizeOf);
   if (upper === null) return undefined;
   return { actual, lower, ...(upper === undefined ? {} : { upper }) };
 }
@@ -762,15 +776,15 @@ const SCHEMA_REASON: Readonly<Record<SchemaReasonKind, (x: object) => SchemaReas
     return { kind: "IntegerRange", bits, ...(lower === undefined ? {} : { lower }), ...(upper === undefined ? {} : { upper }) };
   },
   ByteLength: (x: object) => {
-    const f = lengthFields(x);
+    const f = lengthFields(x, isWideSize);
     return f === undefined ? undefined : { kind: "ByteLength", ...f };
   },
   TextLength: (x: object) => {
-    const f = lengthFields(x);
+    const f = lengthFields(x, isSize);
     return f === undefined ? undefined : { kind: "TextLength", ...f };
   },
   ArrayLength: (x: object) => {
-    const f = lengthFields(x);
+    const f = lengthFields(x, isSize);
     return f === undefined ? undefined : { kind: "ArrayLength", ...f };
   },
   PatternMismatch: (x: object) => {
@@ -892,13 +906,13 @@ const CANONICAL_ERROR: Readonly<Record<CanonicalErrorKind, (x: object) => Canoni
   DepthExceeded: withLimit("DepthExceeded"),
   NonCanonical: (x: object) => {
     const offset = field(x, "offset");
-    if (!isSize(offset)) return undefined;
+    if (!isWideSize(offset)) return undefined;
     const reason = field(x, "reason");
     return member(reason, NON_CANONICAL_REASONS) ? { kind: "NonCanonical", offset, reason: reason as NonCanonicalReason } : undefined;
   },
   Unsupported: (x: object) => {
     const offset = field(x, "offset");
-    if (!isSize(offset)) return undefined;
+    if (!isWideSize(offset)) return undefined;
     const item = readFamily(field(x, "item"), UNSUPPORTED_ITEM);
     return item === undefined ? undefined : { kind: "Unsupported", offset, item };
   },
@@ -955,16 +969,14 @@ export function readReasonGiven(x: unknown): { readonly reason: DecodeReason; re
       if (upper === null) return undefined;
       return { reason: { kind, bits, ...(lower === undefined ? {} : { lower }), ...(upper === undefined ? {} : { upper }) } };
     }
-    case "ByteLength":
+    case "ByteLength": {
+      const f = lengthFields(x, isWideSize);
+      return only(f === undefined ? undefined : { kind, ...f });
+    }
     case "TextLength":
     case "ArrayLength": {
-      const actual = field(x, "actual");
-      if (!isSize(actual)) return undefined;
-      const lower = field(x, "lower");
-      if (!isSize(lower)) return undefined;
-      const upper = optionalField(x, "upper", sizeOf);
-      if (upper === null) return undefined;
-      return { reason: { kind, actual, lower, ...(upper === undefined ? {} : { upper }) } };
+      const f = lengthFields(x, isSize);
+      return only(f === undefined ? undefined : { kind, ...f });
     }
     case "MissingKey": {
       const key = field(x, "key");

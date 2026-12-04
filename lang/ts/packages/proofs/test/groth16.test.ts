@@ -27,7 +27,7 @@ const refusalOf = (r: Result<unknown, zk.groth16.Groth16Error | TypeMismatch>): 
 const malformed = (reason: models.cryptoErrors.Groth16MalformedReason): zk.groth16.Groth16Error => ({ kind: "Malformed", reason });
 const invalidProof = (reason: models.cryptoErrors.Groth16InvalidReason): zk.groth16.Groth16Error => ({ kind: "InvalidProof", reason });
 const width = (subject: models.cryptoErrors.Groth16Subject, expected: number, actual: number, index?: number) =>
-  malformed(index === undefined ? { kind: "Width", subject, expected, actual } : { kind: "Width", subject, index, expected, actual });
+  malformed(index === undefined ? { kind: "Width", subject, expected: BigInt(expected), actual: BigInt(actual) } : { kind: "Width", subject, index, expected: BigInt(expected), actual: BigInt(actual) });
 const inputCount = (expected: number, actual: number) => malformed({ kind: "InputCount", expected, actual });
 const notInField = (index: number) => invalidProof({ kind: "InputNotInField", index });
 const curve = (reason: models.cryptoErrors.ZkMalformedReason) => malformed({ kind: "Curve", reason });

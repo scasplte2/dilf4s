@@ -9,7 +9,7 @@ the algorithm expands to); a hash function name that is not one of the seven.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 
@@ -108,3 +108,6 @@ class UnknownAlgorithm:
 
 
 HashError: TypeAlias = InvalidLength | InvalidHex | InvalidDomainTag | InvalidExpansion | UnknownAlgorithm
+
+CLASSES: Final = (InvalidLength, InvalidHex, InvalidDomainTag, InvalidExpansion, UnknownAlgorithm)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

@@ -285,13 +285,13 @@ object StoreCorruptionReason {
           Codec.field("kind", Codec.text, "Width"),
           Codec.field("record", Codec.defer(xyz.kd5ujc.models.store_errors.StoreRecord.codec), a.record),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected)
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected)
         ))
       case a: StoreCorruptionReason.VersionRecordCount =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "VersionRecordCount"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected)
+          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected)
         ))
       case a: StoreCorruptionReason.Value =>
         Codec.record(List(
@@ -317,14 +317,14 @@ object StoreCorruptionReason {
       case a: StoreCorruptionReason.MissingPerfectNode =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "MissingPerfectNode"),
-          Codec.field("level", Codec.longIn(0L, 9223372036854775807L), a.level),
+          Codec.field("level", Codec.longIn(0L, 9007199254740991L), a.level),
           Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
         ))
       case a: StoreCorruptionReason.SequenceRecordTooShort =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "SequenceRecordTooShort"),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("minimum", Codec.longIn(0L, 9223372036854775807L), a.minimum)
+          Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum)
         ))
       case a: StoreCorruptionReason.MissingSequenceEntry =>
         Codec.record(List(
@@ -356,13 +356,13 @@ object StoreCorruptionReason {
           for {
             record <- fields$.required("record")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreRecord.codec).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield StoreCorruptionReason.Width(record, actual, expected)
         },
       "VersionRecordCount" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "actual", "expected")) { fields$ =>
           for {
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield StoreCorruptionReason.VersionRecordCount(actual, expected)
         },
       "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "context", "cause")) { fields$ =>
@@ -385,14 +385,14 @@ object StoreCorruptionReason {
         },
       "MissingPerfectNode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "level", "index")) { fields$ =>
           for {
-            level <- fields$.required("level")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            level <- fields$.required("level")(using Codec.longIn(0L, 9007199254740991L).decoder)
             index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield StoreCorruptionReason.MissingPerfectNode(level, index)
         },
       "SequenceRecordTooShort" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "actual", "minimum")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            minimum <- fields$.required("minimum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            minimum <- fields$.required("minimum")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield StoreCorruptionReason.SequenceRecordTooShort(actual, minimum)
         },
       "MissingSequenceEntry" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "sequence")) { fields$ =>
@@ -583,7 +583,7 @@ object StoreEncodingReason {
       case a: StoreEncodingReason.EncodedSize =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "EncodedSize"),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
         ))
       case a: StoreEncodingReason.StateKey =>
         Codec.record(List(
@@ -593,15 +593,15 @@ object StoreEncodingReason {
       case a: StoreEncodingReason.NamespaceCharacters =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "NamespaceCharacters"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
+          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
         ))
       case a: StoreEncodingReason.NamespaceBytes =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "NamespaceBytes"),
           Codec.field("name", Codec.preview, a.name),
-          Codec.field("minimum", Codec.longIn(0L, 9223372036854775807L), a.minimum),
-          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+          Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum),
+          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreEncodingReason](
@@ -626,7 +626,7 @@ object StoreEncodingReason {
         },
       "EncodedSize" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "limit")) { fields$ =>
           for {
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield StoreEncodingReason.EncodedSize(limit)
         },
       "StateKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "error")) { fields$ =>
@@ -636,15 +636,15 @@ object StoreEncodingReason {
         },
       "NamespaceCharacters" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "actual", "maximum")) { fields$ =>
           for {
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield StoreEncodingReason.NamespaceCharacters(actual, maximum)
         },
       "NamespaceBytes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "name", "minimum", "maximum")) { fields$ =>
           for {
             name <- fields$.required("name")(using Codec.preview.decoder)
-            minimum <- fields$.required("minimum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            minimum <- fields$.required("minimum")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield StoreEncodingReason.NamespaceBytes(name, minimum, maximum)
         }
     )

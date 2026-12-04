@@ -10,7 +10,7 @@ Java null). Host types are each SDK's own (host-type), so no vector records a ho
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 from dilf4s.errors import decode_reason, integer_bound, json_decoder_path, json_decoder_reason
@@ -399,3 +399,24 @@ SchemaReason: TypeAlias = (
     | ReceiverType
     | ValueType
 )
+
+CLASSES: Final = (
+    ScaleBound,
+    JsonDecoderRefusal,
+    IntegerRange,
+    ByteLength,
+    TextLength,
+    ArrayLength,
+    PatternMismatch,
+    IntegerLiteral,
+    TextLiteral,
+    UnknownTextAlternative,
+    UnknownEnumCase,
+    NoAlternative,
+    InvalidPreview,
+    Misuse,
+    ArgumentType,
+    ReceiverType,
+    ValueType,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

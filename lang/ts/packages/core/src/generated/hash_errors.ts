@@ -56,17 +56,17 @@ export const HashAlgorithm: c.Codec<HashAlgorithm> = c.union<HashAlgorithm>("Has
  * the most bytes the algorithm expands to); a hash function name that is not one of the seven.
  */
 export type HashError =
-  | { readonly kind: "InvalidLength"; readonly algorithm: HashAlgorithm; readonly expected: number; readonly actual: number }
+  | { readonly kind: "InvalidLength"; readonly algorithm: HashAlgorithm; readonly expected: number; readonly actual: bigint }
   | { readonly kind: "InvalidHex"; readonly offset: number }
   | { readonly kind: "InvalidDomainTag"; readonly tag: Preview }
   | { readonly kind: "InvalidExpansion"; readonly refusal: ExpansionRefusal; readonly algorithm: HashAlgorithm; readonly limit: number }
   | { readonly kind: "UnknownAlgorithm"; readonly name: Preview };
 
 export const HashError: c.Codec<HashError> = c.family<HashError>("HashError", {
-  InvalidLength: c.record<Extract<HashError, { readonly kind: "InvalidLength" }>>({ kind: c.required("kind", c.literalText("InvalidLength")), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  InvalidHex: c.record<Extract<HashError, { readonly kind: "InvalidHex" }>>({ kind: c.required("kind", c.literalText("InvalidHex")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidLength: c.record<Extract<HashError, { readonly kind: "InvalidLength" }>>({ kind: c.required("kind", c.literalText("InvalidLength")), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  InvalidHex: c.record<Extract<HashError, { readonly kind: "InvalidHex" }>>({ kind: c.required("kind", c.literalText("InvalidHex")), offset: c.required("offset", c.safeInteger(0n, 9007199254740991n)) }),
   InvalidDomainTag: c.record<Extract<HashError, { readonly kind: "InvalidDomainTag" }>>({ kind: c.required("kind", c.literalText("InvalidDomainTag")), tag: c.required("tag", c.preview) }),
-  InvalidExpansion: c.record<Extract<HashError, { readonly kind: "InvalidExpansion" }>>({ kind: c.required("kind", c.literalText("InvalidExpansion")), refusal: c.required("refusal", c.defer(() => ExpansionRefusal)), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidExpansion: c.record<Extract<HashError, { readonly kind: "InvalidExpansion" }>>({ kind: c.required("kind", c.literalText("InvalidExpansion")), refusal: c.required("refusal", c.defer(() => ExpansionRefusal)), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
   UnknownAlgorithm: c.record<Extract<HashError, { readonly kind: "UnknownAlgorithm" }>>({ kind: c.required("kind", c.literalText("UnknownAlgorithm")), name: c.required("name", c.preview) }),
 });
 
@@ -74,3 +74,12 @@ export const HashError: c.Codec<HashError> = c.family<HashError>("HashError", {
 export type HashErrorKind = "InvalidLength" | "InvalidHex" | "InvalidDomainTag" | "InvalidExpansion" | "UnknownAlgorithm";
 
 export const HashErrorKind: c.Codec<HashErrorKind> = c.union<HashErrorKind>("HashErrorKind", [], ["InvalidLength", "InvalidHex", "InvalidDomainTag", "InvalidExpansion", "UnknownAlgorithm"]);
+
+/**
+ * `max-safe-integer` (`shared/schemas/hash-errors.cddl`).
+ *
+ * 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): every error family's sizes, counts, offsets, indexes, depths, bit
+ * lengths and limits are at most this, every implementation's own being far below it (conformance.md section 6, the
+ * integer rule). Every error schema names it here, the one schema they all may import.
+ */
+export const MAX_SAFE_INTEGER = 9007199254740991;

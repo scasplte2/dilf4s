@@ -24,6 +24,7 @@ import {
   type JlvmError,
   type Outcome,
   type Program,
+  type Warning,
 } from "@kd5ujc/dilf4s-jlvm";
 
 import { CATALOGUE, type Entry } from "./catalogue.js";
@@ -254,6 +255,19 @@ function rendered(v: Value): Readonly<Record<string, unknown>> {
 }
 
 /**
+ * A warning as the result shows it: its wire form, `jlvm-warning` of `shared/schemas/jlvm-errors.cddl` (its kind and
+ * its path's preview, head and length), as the conformance vectors record it.
+ */
+function wireWarning(w: Warning): Readonly<Record<string, unknown>> {
+  return WIRE_WARNINGS[w.kind](w);
+}
+
+/** Each warning kind's wire form: a kind added to the family is one more entry, or this does not compile. */
+const WIRE_WARNINGS: { readonly [K in Warning["kind"]]: (w: Extract<Warning, { readonly kind: K }>) => Readonly<Record<string, unknown>> } = {
+  AmbiguousPath: (w) => ({ kind: w.kind, path: { head: w.path.head, length: w.path.length } }),
+};
+
+/**
  * An error as the result shows it: its normative record (its kind, `op` and cause's family and kind, as the vectors
  * and the statement record it), its typed reason ({@link reasonOf}) or why it is omitted, then its informative fields.
  */
@@ -399,7 +413,7 @@ export function evaluateCall(given: unknown, cap: number = DEFAULT_GAS_CAP): Too
     outcome: o.result.ok ? { value: rendered(o.result.value) } : { error: shownError(o.result.error) },
     gasUsed: o.gasUsed,
     gasLimit: limit.value,
-    warnings: o.warnings.map((w) => ({ kind: w.kind, path: w.path.head, pathBytes: w.path.length })),
+    warnings: o.warnings.map(wireWarning),
     ...statement,
   });
 }

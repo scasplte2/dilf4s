@@ -179,7 +179,7 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
     // a message read by its own length: not 32 bytes past what it holds
     expect(expandMessageXmd(sha, liar, Uint8Array.of(9), 32)).toEqual(expandMessageXmd(sha, plain, Uint8Array.of(9), 32));
     expect(expandMessageXmd(sha, plain, liar, 32)).toEqual(expandMessageXmd(sha, plain, plain, 32));
-    expect(digestFromBytes(sha, liar)).toEqual({ ok: false, error: { kind: "InvalidLength", algorithm: sha, expected: 32, actual: 5 } });
+    expect(digestFromBytes(sha, liar)).toEqual({ ok: false, error: { kind: "InvalidLength", algorithm: sha, expected: 32, actual: 5n } });
     const h = expectOk(startHash(sha), "a hash");
     expectOk(h.update(liar), "absorbs");
     expect(h.digest()).toEqual(expectOk(digest(sha, plain), "plain"));

@@ -464,7 +464,7 @@ func EncodeCanonicalError(x CanonicalError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -474,7 +474,7 @@ func EncodeCanonicalError(x CanonicalError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -484,7 +484,7 @@ func EncodeCanonicalError(x CanonicalError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Offset, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -498,11 +498,11 @@ func EncodeCanonicalError(x CanonicalError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := EncodeOptional(e.Length, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f1, err := EncodeOptional(e.Length, inner, Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := EncodeOptional(e.Offset, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f2, err := EncodeOptional(e.Offset, inner, Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
@@ -556,7 +556,7 @@ func EncodeCanonicalError(x CanonicalError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -630,7 +630,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -640,7 +640,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -650,7 +650,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -664,11 +664,11 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := OptionalField(f, "length", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := OptionalField(f, "length", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := OptionalField(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := OptionalField(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -722,7 +722,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1319,7 +1319,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bits, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1355,7 +1355,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1373,7 +1373,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1401,7 +1401,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Count, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Count, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1419,7 +1419,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.ActualBits, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1467,7 +1467,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Keys, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Keys, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1481,7 +1481,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.ActualBits, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1556,7 +1556,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1592,7 +1592,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1610,7 +1610,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1638,7 +1638,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "count", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "count", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1656,7 +1656,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1704,7 +1704,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "keys", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "keys", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1718,7 +1718,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1928,7 +1928,7 @@ func EncodeDecodeRefusal(x DecodeRefusal, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		f3, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Depth, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1967,7 +1967,7 @@ func DecodeDecodeRefusal(v Value) (DecodeRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2547,7 +2547,7 @@ func EncodeIntegerBound(x IntegerBound, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 129, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f2, err := Uint64In{Lo: 129, Hi: 9007199254740991}.Encode(e.Bits, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -2582,7 +2582,7 @@ func DecodeIntegerBound(v Value) (IntegerBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "bits", Uint64In{Lo: 129, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "bits", Uint64In{Lo: 129, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2692,7 +2692,7 @@ func EncodeJsonDecoderPath(x JsonDecoderPath, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Depth, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -2722,7 +2722,7 @@ func DecodeJsonDecoderPath(v Value) (JsonDecoderPath, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3239,11 +3239,11 @@ func EncodeNumberBound(x NumberBound, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Digits, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Digits, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -3257,7 +3257,7 @@ func EncodeNumberBound(x NumberBound, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -3267,11 +3267,11 @@ func EncodeNumberBound(x NumberBound, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Exponents, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Exponents, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -3292,11 +3292,11 @@ func DecodeNumberBound(v Value) (NumberBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "digits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "digits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3310,7 +3310,7 @@ func DecodeNumberBound(v Value) (NumberBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3320,11 +3320,11 @@ func DecodeNumberBound(v Value) (NumberBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "exponents", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "exponents", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3467,7 +3467,7 @@ func EncodeNumberError(x NumberError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -3477,7 +3477,7 @@ func EncodeNumberError(x NumberError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -3513,7 +3513,7 @@ func DecodeNumberError(v Value) (NumberError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3523,7 +3523,7 @@ func DecodeNumberError(v Value) (NumberError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3649,7 +3649,7 @@ func EncodePathSegment(x PathSegment, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -3680,7 +3680,7 @@ func DecodePathSegment(v Value) (PathSegment, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "index", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "index", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4352,7 +4352,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bits, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4388,7 +4388,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4406,7 +4406,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4442,7 +4442,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.ActualBits, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4520,11 +4520,11 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Position, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Position, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Element, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f3, err := EncodeOptional(e.Element, inner, Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4593,7 +4593,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4629,7 +4629,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4647,7 +4647,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4683,7 +4683,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4761,11 +4761,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "position", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "position", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "element", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := OptionalField(f, "element", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5033,7 +5033,7 @@ func EncodeStateKeyError(x StateKeyError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -5053,7 +5053,7 @@ func EncodeStateKeyError(x StateKeyError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -5067,7 +5067,7 @@ func EncodeStateKeyError(x StateKeyError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Segment, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Segment, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -5081,11 +5081,11 @@ func EncodeStateKeyError(x StateKeyError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Segment, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Segment, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f3, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -5121,7 +5121,7 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5140,7 +5140,7 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5154,7 +5154,7 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -5168,11 +5168,11 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}

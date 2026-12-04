@@ -107,9 +107,9 @@ const invalid = (reason: SigmaPropositionReason): SigmaError => ({ kind: "Invali
 const invalidPoint = (role: SigmaPointRole, reason: GroupDecodeReason): SigmaError => ({ kind: "InvalidPoint", role, reason });
 const tooWide = (): SigmaError => invalid({ kind: "Children", max: MAX_CHILDREN });
 const tooManyLeaves = (): SigmaError => invalid({ kind: "Leaves", max: MAX_LEAVES });
-const wrongLength = (role: SigmaPointRole, got: number): SigmaError => invalidPoint(role, { kind: "Width", expected: ELEMENT_LENGTH, actual: got });
+const wrongLength = (role: SigmaPointRole, got: number): SigmaError => invalidPoint(role, { kind: "Width", expected: ELEMENT_LENGTH, actual: BigInt(got) });
 /** A proof of `actual` bytes where the proposition fixes `expected`. */
-const proofLength = (expected: number, actual: number): SigmaError => ({ kind: "ProofLength", expected, actual });
+const proofLength = (expected: number, actual: number): SigmaError => ({ kind: "ProofLength", expected, actual: BigInt(actual) });
 const RESPONSE_OUT_OF_RANGE: SigmaError = Object.freeze({ kind: "ResponseOutOfRange" });
 
 // ------------------------------------------------------------------ group elements
@@ -167,7 +167,7 @@ type Connective = { readonly kind: "and" } | { readonly kind: "or" } | { readonl
  * `SigmaProp.conjecture`): its header and its depth.
  */
 function close(kind: Connective, n: number, childDepth: number, leaves: number): Result<{ readonly header: Node; readonly depth: number }, SigmaError> {
-  if (kind.kind === "threshold" && !(kind.k >= 1 && kind.k <= n)) return err(invalid({ kind: "Threshold", k: kind.k, children: n }));
+  if (kind.kind === "threshold" && !(kind.k >= 1 && kind.k <= n)) return err(invalid({ kind: "Threshold", k: BigInt(kind.k), children: n }));
   if (n === 0) return err(invalid({ kind: "EmptyChildren" }));
   if (n > MAX_CHILDREN) return err(tooWide());
   const depth = childDepth + 1;

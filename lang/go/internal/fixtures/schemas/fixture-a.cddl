@@ -1,5 +1,5 @@
 ; Emitter fixture (not a dilf4s format): rules another module reaches through an alias, a choice, a field and an
-; error's cause.
+; error's cause; and a family of one kind.
 
 item = { "x": uint }
 
@@ -15,7 +15,17 @@ inner-error-kind = "Broken" / "Gone"
 inner-error = {
   ; Something broke.
   "kind": "Broken",
-  ; What.
-  "what": text //
+  ; What, as hex.
+  "what": text .regexp "([0-9a-f]{2})*" //
   "kind": "Gone", "name": preview
 }
+
+; A notice of one kind: its kinds are a closed choice of one, and a later kind is one more alternative.
+notice = {
+  ; The only kind.
+  "kind": "Only",
+  ; How many.
+  "n": uint .le 3
+}
+
+notice-kind = "Only"

@@ -60,12 +60,12 @@ object MerkleDigestSubject {
       case a: MerkleDigestSubject.Path =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Path"),
-          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
         ))
       case a: MerkleDigestSubject.LeafHashes =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "LeafHashes"),
-          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
         ))
       case MerkleDigestSubject.LeafHash =>
         Codec.record(List(
@@ -87,12 +87,12 @@ object MerkleDigestSubject {
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleDigestSubject](
       "Path" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind", "index")) { fields$ =>
           for {
-            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.required("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield MerkleDigestSubject.Path(index)
         },
       "LeafHashes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind", "index")) { fields$ =>
           for {
-            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.required("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield MerkleDigestSubject.LeafHashes(index)
         },
       "LeafHash" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind")) { _ => scala.util.Right(MerkleDigestSubject.LeafHash) },
@@ -205,7 +205,7 @@ object MerkleEncodingReason {
           Codec.field("kind", Codec.text, "HeadSize"),
           Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec), a.head),
           Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits)
+          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleEncodingReason](
@@ -229,7 +229,7 @@ object MerkleEncodingReason {
           for {
             head <- fields$.required("head")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec).decoder)
             negative <- fields$.required("negative")(using Codec.bool.decoder)
-            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield MerkleEncodingReason.HeadSize(head, negative, bits)
         }
     )
@@ -367,7 +367,7 @@ object MerkleError {
       case a: MerkleError.TooLarge =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "TooLarge"),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleError](
@@ -401,7 +401,7 @@ object MerkleError {
         },
       "TooLarge" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleError](Set("kind", "limit")) { fields$ =>
           for {
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield MerkleError.TooLarge(limit)
         }
     )
@@ -653,7 +653,7 @@ object PoseidonElementSubject {
       case a: PoseidonElementSubject.Sibling =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Sibling"),
-          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
         ))
       case PoseidonElementSubject.Leaf =>
         Codec.record(List(
@@ -666,20 +666,20 @@ object PoseidonElementSubject {
       case a: PoseidonElementSubject.Entry =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Entry"),
-          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonElementSubject](
       "Sibling" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind", "index")) { fields$ =>
           for {
-            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.required("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield PoseidonElementSubject.Sibling(index)
         },
       "Leaf" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind")) { _ => scala.util.Right(PoseidonElementSubject.Leaf) },
       "Root" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind")) { _ => scala.util.Right(PoseidonElementSubject.Root) },
       "Entry" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind", "index")) { fields$ =>
           for {
-            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.required("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield PoseidonElementSubject.Entry(index)
         }
     )
@@ -831,25 +831,25 @@ object PoseidonError {
       case a: PoseidonError.InputCount =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "InputCount"),
-          Codec.field("count", Codec.longIn(0L, 9223372036854775807L), a.count),
-          Codec.field("max", Codec.longIn(0L, 9223372036854775807L), a.max)
+          Codec.field("count", Codec.longIn(0L, 9007199254740991L), a.count),
+          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
         ))
       case a: PoseidonError.NonCanonical =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "NonCanonical"),
-          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits)
+          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonError](
       "InputCount" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonError](Set("kind", "count", "max")) { fields$ =>
           for {
-            count <- fields$.required("count")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            max <- fields$.required("max")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            count <- fields$.required("count")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            max <- fields$.required("max")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield PoseidonError.InputCount(count, max)
         },
       "NonCanonical" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonError](Set("kind", "bits")) { fields$ =>
           for {
-            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield PoseidonError.NonCanonical(bits)
         }
     )
@@ -949,19 +949,19 @@ object PoseidonMerkleError {
       case a: PoseidonMerkleError.Position =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Position"),
-          Codec.field("positionBits", Codec.longIn(0L, 9223372036854775807L), a.positionBits),
-          Codec.field("depth", Codec.longIn(0L, 9223372036854775807L), a.depth)
+          Codec.field("positionBits", Codec.longIn(0L, 9007199254740991L), a.positionBits),
+          Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth)
         ))
       case a: PoseidonMerkleError.Depth =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Depth"),
           Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("depthBits", Codec.longIn(0L, 9223372036854775807L), a.depthBits)
+          Codec.field("depthBits", Codec.longIn(0L, 9007199254740991L), a.depthBits)
         ))
       case a: PoseidonMerkleError.OccupiedPosition =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "OccupiedPosition"),
-          Codec.field("positionBits", Codec.longIn(0L, 9223372036854775807L), a.positionBits)
+          Codec.field("positionBits", Codec.longIn(0L, 9007199254740991L), a.positionBits)
         ))
       case a: PoseidonMerkleError.Encoding =>
         Codec.record(List(
@@ -971,26 +971,26 @@ object PoseidonMerkleError {
       case a: PoseidonMerkleError.DepthMismatch =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "DepthMismatch"),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonMerkleError](
       "Position" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "positionBits", "depth")) { fields$ =>
           for {
-            positionBits <- fields$.required("positionBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            depth <- fields$.required("depth")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            positionBits <- fields$.required("positionBits")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            depth <- fields$.required("depth")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield PoseidonMerkleError.Position(positionBits, depth)
         },
       "Depth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "negative", "depthBits")) { fields$ =>
           for {
             negative <- fields$.required("negative")(using Codec.bool.decoder)
-            depthBits <- fields$.required("depthBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            depthBits <- fields$.required("depthBits")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield PoseidonMerkleError.Depth(negative, depthBits)
         },
       "OccupiedPosition" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "positionBits")) { fields$ =>
           for {
-            positionBits <- fields$.required("positionBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            positionBits <- fields$.required("positionBits")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield PoseidonMerkleError.OccupiedPosition(positionBits)
         },
       "Encoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "reason")) { fields$ =>
@@ -1000,7 +1000,7 @@ object PoseidonMerkleError {
         },
       "DepthMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "expected", "actual")) { fields$ =>
           for {
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield PoseidonMerkleError.DepthMismatch(expected, actual)
         }
@@ -1081,26 +1081,26 @@ object TrieDigestSubject {
       case a: TrieDigestSubject.Record =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Record"),
-          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index),
+          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index),
           Codec.field("field", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieRecordField.codec), a.field)
         ))
       case a: TrieDigestSubject.ValueHash =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "ValueHash"),
-          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieDigestSubject](
       "Root" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieDigestSubject](Set("kind")) { _ => scala.util.Right(TrieDigestSubject.Root) },
       "Record" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieDigestSubject](Set("kind", "index", "field")) { fields$ =>
           for {
-            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.required("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
             field <- fields$.required("field")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieRecordField.codec).decoder)
           } yield TrieDigestSubject.Record(index, field)
         },
       "ValueHash" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieDigestSubject](Set("kind", "index")) { fields$ =>
           for {
-            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.required("index")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield TrieDigestSubject.ValueHash(index)
         }
     )
@@ -1439,7 +1439,7 @@ object TrieError {
       case a: TrieError.TooLarge =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "TooLarge"),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieError](
@@ -1481,7 +1481,7 @@ object TrieError {
         },
       "TooLarge" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "limit")) { fields$ =>
           for {
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield TrieError.TooLarge(limit)
         }
     )
@@ -1553,23 +1553,23 @@ object TrieKeyMode {
       case a: TrieKeyMode.Fixed =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Fixed"),
-          Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes)
+          Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes)
         ))
       case a: TrieKeyMode.Variable =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Variable"),
-          Codec.field("maxBytes", Codec.longIn(0L, 9223372036854775807L), a.maxBytes)
+          Codec.field("maxBytes", Codec.longIn(0L, 9007199254740991L), a.maxBytes)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieKeyMode](
       "Fixed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyMode](Set("kind", "bytes")) { fields$ =>
           for {
-            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield TrieKeyMode.Fixed(bytes)
         },
       "Variable" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyMode](Set("kind", "maxBytes")) { fields$ =>
           for {
-            maxBytes <- fields$.required("maxBytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maxBytes <- fields$.required("maxBytes")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield TrieKeyMode.Variable(maxBytes)
         }
     )
@@ -1669,24 +1669,24 @@ object TrieKeyReason {
       case a: TrieKeyReason.FixedLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "FixedLength"),
-          Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes),
+          Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case a: TrieKeyReason.VariableLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "VariableLength"),
-          Codec.field("maxBytes", Codec.longIn(0L, 9223372036854775807L), a.maxBytes),
+          Codec.field("maxBytes", Codec.longIn(0L, 9007199254740991L), a.maxBytes),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case a: TrieKeyReason.FixedWidth =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "FixedWidth"),
-          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
         ))
       case a: TrieKeyReason.VariableWidth =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "VariableWidth"),
-          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
         ))
       case a: TrieKeyReason.StoreMode =>
         Codec.record(List(
@@ -1702,24 +1702,24 @@ object TrieKeyReason {
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieKeyReason](
       "FixedLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "bytes", "actual")) { fields$ =>
           for {
-            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield TrieKeyReason.FixedLength(bytes, actual)
         },
       "VariableLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "maxBytes", "actual")) { fields$ =>
           for {
-            maxBytes <- fields$.required("maxBytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maxBytes <- fields$.required("maxBytes")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield TrieKeyReason.VariableLength(maxBytes, actual)
         },
       "FixedWidth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "maximum")) { fields$ =>
           for {
-            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield TrieKeyReason.FixedWidth(maximum)
         },
       "VariableWidth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "maximum")) { fields$ =>
           for {
-            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield TrieKeyReason.VariableWidth(maximum)
         },
       "StoreMode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "store", "trie")) { fields$ =>
@@ -2009,7 +2009,7 @@ object TrustedRoot {
       case a: TrustedRoot.Width =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Width"),
-          Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes)
+          Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrustedRoot](
@@ -2020,7 +2020,7 @@ object TrustedRoot {
         },
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrustedRoot](Set("kind", "bytes")) { fields$ =>
           for {
-            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield TrustedRoot.Width(bytes)
         }
     )
@@ -2153,25 +2153,25 @@ object VersionRefusal {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Width"),
           Codec.field("format", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyFormat.codec), a.format),
-          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
         ))
       case a: VersionRefusal.EncodedWidth =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "EncodedWidth"),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
         ))
       case a: VersionRefusal.ValueRange =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "ValueRange"),
           Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits),
+          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits),
           Codec.field("maximum", Codec.uint, a.maximum)
         ))
       case a: VersionRefusal.EncodedRange =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "EncodedRange"),
-          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits),
+          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits),
           Codec.field("maximum", Codec.uint, a.maximum)
         ))
       case VersionRefusal.CallerKey =>
@@ -2183,25 +2183,25 @@ object VersionRefusal {
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "format", "maximum")) { fields$ =>
           for {
             format <- fields$.required("format")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyFormat.codec).decoder)
-            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield VersionRefusal.Width(format, maximum)
         },
       "EncodedWidth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "expected", "actual")) { fields$ =>
           for {
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield VersionRefusal.EncodedWidth(expected, actual)
         },
       "ValueRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "negative", "bits", "maximum")) { fields$ =>
           for {
             negative <- fields$.required("negative")(using Codec.bool.decoder)
-            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9007199254740991L).decoder)
             maximum <- fields$.required("maximum")(using Codec.uint.decoder)
           } yield VersionRefusal.ValueRange(negative, bits, maximum)
         },
       "EncodedRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "bits", "maximum")) { fields$ =>
           for {
-            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9007199254740991L).decoder)
             maximum <- fields$.required("maximum")(using Codec.uint.decoder)
           } yield VersionRefusal.EncodedRange(bits, maximum)
         },
@@ -2456,14 +2456,14 @@ object VersionedTrieError {
         Codec.record(List(
           Codec.field("kind", Codec.text, "TooLarge"),
           Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec), a.subject),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
         ))
       case a: VersionedTrieError.TooDeep =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "TooDeep"),
           Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec), a.subject),
-          Codec.field("depth", Codec.longIn(0L, 9223372036854775807L), a.depth),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth),
+          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
         ))
       case a: VersionedTrieError.Store =>
         Codec.record(List(
@@ -2535,14 +2535,14 @@ object VersionedTrieError {
       "TooLarge" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "subject", "limit")) { fields$ =>
           for {
             subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec).decoder)
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield VersionedTrieError.TooLarge(subject, limit)
         },
       "TooDeep" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "subject", "depth", "limit")) { fields$ =>
           for {
             subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec).decoder)
-            depth <- fields$.required("depth")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            depth <- fields$.required("depth")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield VersionedTrieError.TooDeep(subject, depth, limit)
         },
       "Store" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "error")) { fields$ =>
@@ -3509,8 +3509,8 @@ object VtSnapshotRefusal {
         Codec.record(List(
           Codec.field("kind", Codec.text, "ChunkSize"),
           Codec.field("part", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotPart.codec), a.part),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
+          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
         ))
       case a: VtSnapshotRefusal.NullValue =>
         Codec.record(List(
@@ -3546,8 +3546,8 @@ object VtSnapshotRefusal {
       "ChunkSize" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind", "part", "actual", "maximum")) { fields$ =>
           for {
             part <- fields$.required("part")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotPart.codec).decoder)
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9007199254740991L).decoder)
           } yield VtSnapshotRefusal.ChunkSize(part, actual, maximum)
         },
       "NullValue" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind", "key")) { fields$ =>

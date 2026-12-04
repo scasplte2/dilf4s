@@ -6,7 +6,7 @@ A trie's key mode (trie.md section 1): `fixed(bytes)` or `variable(maxBytes)`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 TrieKeyModeKind: TypeAlias = Literal["Fixed", "Variable"]
 
@@ -38,3 +38,6 @@ class Variable:
 
 
 TrieKeyMode: TypeAlias = Fixed | Variable
+
+CLASSES: Final = (Fixed, Variable)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

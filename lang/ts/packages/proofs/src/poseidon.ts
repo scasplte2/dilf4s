@@ -312,7 +312,7 @@ function inclusionAt(leaf: Fr, proof: PoseidonMerkleProof, root: Fr, depth: numb
   if (!isFr(root)) return err(argumentType("fr", at + 1));
   if (!isFr(leaf)) return err(argumentType("fr", at - 1));
   if (!isMerkleProof(proof)) return err(argumentType("poseidonMerkleProof", at));
-  if (proof.depth !== d.value) return err({ kind: "DepthMismatch", expected: d.value, actual: proof.depth });
+  if (proof.depth !== d.value) return err({ kind: "DepthMismatch", expected: d.value, actual: BigInt(proof.depth) });
   return ok(rootOf(leaf, proof).equals(root));
 }
 

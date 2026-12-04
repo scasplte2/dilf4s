@@ -255,7 +255,7 @@ describe("each failure carries its typed reason and retained cause, and its wire
     const outside = { kind: "PoseidonMerkle", error: { kind: "Depth", negative: false, depthBits: 101 } } as const;
     expect(depth).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Depth" } }, cause: outside });
     const longer = vector("dilf4s pmt_verify: depth binding: a path longer than the depth");
-    const mismatch = { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: 1, actual: 2 } } as const;
+    const mismatch = { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: 1, actual: 2n } } as const;
     expect(longer).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Siblings" } }, cause: mismatch });
   });
 
@@ -314,7 +314,7 @@ describe("each failure carries its typed reason and retained cause, and its wire
 
   it("a family's refusal is the normative cause, and the reason says which argument it was about", () => {
     const e = failure('{"merkle_verify": [{"object": {"root": "0x00", "size": 1}}, 1, "0x"]}');
-    const cause = { kind: "Hash", error: { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: 1 } } as const;
+    const cause = { kind: "Hash", error: { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: 1n } } as const;
     expect(e).toStrictEqual({ kind: "Crypto", op: "merkle_verify", reason: { kind: "Refused", role: { kind: "HeadRoot", head: "head" } }, cause });
     expect(wire(e)).toStrictEqual(e);
   });

@@ -280,22 +280,6 @@ final class Labels {
     }
   }
 
-  /** A JLVM warning's kind in {@code jlvm_v1.json}. */
-  enum WarningKind implements V.Wire {
-    AMBIGUOUS_PATH("AmbiguousPath");
-
-    private final String wire;
-
-    WarningKind(String wire) {
-      this.wire = wire;
-    }
-
-    @Override
-    public String wire() {
-      return wire;
-    }
-  }
-
   /** A signature scheme of {@code signing_v1.json}, by the name its rows write. */
   enum Scheme implements V.Wire {
     ED25519("Ed25519"),

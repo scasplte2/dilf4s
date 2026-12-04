@@ -43,7 +43,8 @@ gives:
   left out and said to be: `"omitted": {"reason": "NotEncodable"}` or `"TooLarge"`.
   A value with no surface JSON (it holds `0x`-hex text, or a non-terminating rational) says so in `omitted`, and so
   does one past the output bound;
-- `gasUsed`, `gasLimit` and the `warnings`;
+- `gasUsed`, `gasLimit` and the `warnings`, each its wire form as the conformance vectors record it
+  (`shared/schemas/jlvm-errors.cddl`, `jlvm-warning`): its kind, and the path as a preview, `head` and `length`;
 - the call's `statement` (`docs/specs/zk-jlvm.md` section 2) and its canonical CBOR, `statementCbor`. The statement
   holds the program's identity (`program`), the input commitment (`input`), the bindings commitment (`bindings`),
   and the outcome or its digest, so an agent can cite exactly what it ran. A proved call's public values are this

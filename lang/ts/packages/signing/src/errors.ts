@@ -78,7 +78,7 @@ export type SigmaError = models.cryptoErrors.SigmaError;
 export const invalidEncoding = (subject: CryptoSubject, reason: CryptoEncodingReason): InvalidEncoding => ({ kind: "InvalidEncoding", subject, reason });
 export const invalidKey = (reason: CryptoKeyReason): CryptoError => ({ kind: "InvalidKey", reason });
 export const lengthError = (subject: CryptoSubject, expected: number, actual: number): InvalidEncoding =>
-  invalidEncoding(subject, { kind: "Width", expected, actual });
+  invalidEncoding(subject, { kind: "Width", expected: BigInt(expected), actual: BigInt(actual) });
 
 /** A scheme's signing key, verifying key or signature, as a refusal's subject. */
 export const signingKeySubject = (scheme: SigningScheme): CryptoSubject => ({ kind: "SigningKey", scheme });

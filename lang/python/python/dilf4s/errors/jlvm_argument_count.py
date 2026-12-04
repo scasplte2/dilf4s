@@ -6,7 +6,7 @@ The argument counts an operation or a special form takes.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 JlvmArgumentCountKind: TypeAlias = Literal["Exactly", "Between", "AtLeast"]
 
@@ -53,3 +53,6 @@ class AtLeast:
 
 
 JlvmArgumentCount: TypeAlias = Exactly | Between | AtLeast
+
+CLASSES: Final = (Exactly, Between, AtLeast)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

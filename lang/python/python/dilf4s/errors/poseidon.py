@@ -6,7 +6,7 @@ Why Poseidon hashing or a field element was refused (zk.md section 3).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 PoseidonErrorKind: TypeAlias = Literal["InputCount", "NonCanonical"]
 
@@ -41,3 +41,6 @@ class NonCanonical:
 
 
 PoseidonError: TypeAlias = InputCount | NonCanonical
+
+CLASSES: Final = (InputCount, NonCanonical)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

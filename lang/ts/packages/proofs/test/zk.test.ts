@@ -20,7 +20,7 @@ const outcome = (r: Got): models.zkVectors.ZkPointResult | models.zkVectors.ZkBo
 /** A refusal's kind, for what is not of its type (a `TypeMismatch`, whose reason is core's). */
 const malformed = (reason: models.cryptoErrors.ZkMalformedReason) => ({ error: { kind: "Malformed", reason } });
 const nonCanonical = (coordinate: models.cryptoErrors.ZkCoordinate) => malformed({ kind: "NonCanonical", coordinate });
-const width = (encoding: models.cryptoErrors.ZkEncoding, expected: number, actual: number) => malformed({ kind: "Width", encoding, expected, actual });
+const width = (encoding: models.cryptoErrors.ZkEncoding, expected: number, actual: number) => malformed({ kind: "Width", encoding, expected, actual: BigInt(actual) });
 
 const P = bn254.fields.Fp.ORDER;
 const R = bn254.fields.Fr.ORDER;

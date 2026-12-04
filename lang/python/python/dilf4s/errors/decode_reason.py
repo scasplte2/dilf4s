@@ -7,7 +7,7 @@ counted on the value read, never on caller text past what the check reads.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 from dilf4s.errors import canonical, integer_bound
@@ -336,3 +336,24 @@ DecodeReason: TypeAlias = (
     | Canonical
     | Misuse
 )
+
+CLASSES: Final = (
+    ExpectedType,
+    IntegerRange,
+    ByteLength,
+    TextLength,
+    ArrayLength,
+    MissingKey,
+    UnknownKeys,
+    IntegerLiteral,
+    TextLiteral,
+    PatternMismatch,
+    UnknownTextAlternative,
+    NoMapAlternative,
+    UnknownEnumInteger,
+    InvalidPreview,
+    OverWeight,
+    Canonical,
+    Misuse,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

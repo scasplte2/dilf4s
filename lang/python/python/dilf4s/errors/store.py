@@ -6,7 +6,7 @@ Typed storage failures, raised through `cats.mtl.Raise[F, StoreError]`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 from dilf4s.errors import store_config_reason, store_corruption_reason, store_encoding_reason
@@ -164,3 +164,6 @@ class InvalidConfig:
 StoreError: TypeAlias = (
     Encoding | NotFound | VersionConflict | UnknownVersion | Pruned | Backend | Corrupt | InvalidConfig
 )
+
+CLASSES: Final = (Encoding, NotFound, VersionConflict, UnknownVersion, Pruned, Backend, Corrupt, InvalidConfig)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

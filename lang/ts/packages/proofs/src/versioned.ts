@@ -329,7 +329,7 @@ function keyRefusal(reason: VersionRefusal): Result<never, VersionedTrieError> {
 }
 
 /** A key of `actual` bytes where the version key's are `width`. */
-const encodedWidth = (width: number, actual: number): Result<never, VersionedTrieError> => keyRefusal({ kind: "EncodedWidth", expected: width, actual });
+const encodedWidth = (width: number, actual: number): Result<never, VersionedTrieError> => keyRefusal({ kind: "EncodedWidth", expected: width, actual: BigInt(actual) });
 
 /** The version keys this module made: their results need no check. */
 const OWN_KEYS = new WeakSet();

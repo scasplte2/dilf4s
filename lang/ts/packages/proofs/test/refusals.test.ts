@@ -251,7 +251,7 @@ const outcomeKind = (o: Outcome): Family | "accepted" =>
   o === "accepted" ? "accepted" : "versionedTrie" in o ? "versionedTrie" : "merkle" in o ? "merkle" : "trie" in o ? "trie" : "poseidonMerkle";
 
 /** The hash family's refusal of a SHA-256 digest of `actual` bytes. */
-const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
+const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(actual) });
 
 /**
  * A check's refusal of its trusted root at `actual` bytes, the first thing it reads (cheap checks first, conformance.md

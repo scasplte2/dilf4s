@@ -65,11 +65,11 @@ impl c::Model for MerkleDigestSubject {
         match self {
             Self::Path { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Path"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::LeafHashes { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("LeafHashes"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::LeafHash => c::record([
                 c::field("kind", &c::LiteralText("LeafHash"), &(), inner)?,
@@ -90,12 +90,12 @@ impl c::Model for MerkleDigestSubject {
         match c::kind_of(value, &["Path", "LeafHashes", "LeafHash", "Root", "OldRoot", "NewRoot"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Path { index: f0 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::LeafHashes { index: f0 })
             },
             2 => c::Fields::of(value, &["kind"]).map(|_| Self::LeafHash),
@@ -150,6 +150,18 @@ impl c::Model for MerkleDigestSubjectKind {
 impl MerkleDigestSubjectKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::Path, Self::LeafHashes, Self::LeafHash, Self::Root, Self::OldRoot, Self::NewRoot];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Path => 0,
+            Self::LeafHashes => 1,
+            Self::LeafHash => 2,
+            Self::Root => 3,
+            Self::OldRoot => 4,
+            Self::NewRoot => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for MerkleDigestSubjectKind {
@@ -245,7 +257,7 @@ impl c::Model for MerkleEncodingReason {
                 c::field("kind", &c::LiteralText("HeadSize"), &(), inner)?,
                 c::field("head", &c::ModelOf::<MerkleHead>::NEW, a0, inner)?,
                 c::field("negative", &c::Bool, a1, inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
         }
     }
@@ -272,7 +284,7 @@ impl c::Model for MerkleEncodingReason {
                 let fields = c::Fields::of(value, &["kind", "head", "negative", "bits"])?;
                 let f0 = fields.required("head", &c::ModelOf::<MerkleHead>::NEW)?;
                 let f1 = fields.required("negative", &c::Bool)?;
-                let f2 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::HeadSize { head: f0, negative: f1, bits: f2 })
             },
         }
@@ -321,6 +333,16 @@ impl c::Model for MerkleEncodingReasonKind {
 impl MerkleEncodingReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 4] = [Self::Value, Self::InvalidDigest, Self::HeadShape, Self::HeadSize];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Value => 0,
+            Self::InvalidDigest => 1,
+            Self::HeadShape => 2,
+            Self::HeadSize => 3,
+        }
+    }
 }
 
 impl core::fmt::Display for MerkleEncodingReasonKind {
@@ -436,7 +458,7 @@ impl c::Model for MerkleError {
             ]),
             Self::TooLarge { limit: a0 } => c::record([
                 c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -473,7 +495,7 @@ impl c::Model for MerkleError {
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "limit"])?;
-                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::TooLarge { limit: f0 })
             },
         }
@@ -538,6 +560,18 @@ impl c::Model for MerkleErrorKind {
 impl MerkleErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::IndexOutOfRange, Self::InvalidSizes, Self::InvalidProof, Self::RootMismatch, Self::Encoding, Self::TooLarge];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::IndexOutOfRange => 0,
+            Self::InvalidSizes => 1,
+            Self::InvalidProof => 2,
+            Self::RootMismatch => 3,
+            Self::Encoding => 4,
+            Self::TooLarge => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for MerkleErrorKind {
@@ -587,6 +621,15 @@ impl c::Model for MerkleHead {
 impl MerkleHead {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Head, Self::OldHead, Self::NewHead];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Head => 0,
+            Self::OldHead => 1,
+            Self::NewHead => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for MerkleHead {
@@ -639,6 +682,14 @@ impl c::Model for MerkleProofForm {
 impl MerkleProofForm {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Inclusion, Self::Consistency];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Inclusion => 0,
+            Self::Consistency => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for MerkleProofForm {
@@ -784,6 +835,17 @@ impl c::Model for MerkleProofReasonKind {
 impl MerkleProofReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 5] = [Self::PathTooShort, Self::PathTooLong, Self::EmptyOldTree, Self::EqualSizes, Self::EmptyPath];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::PathTooShort => 0,
+            Self::PathTooLong => 1,
+            Self::EmptyOldTree => 2,
+            Self::EqualSizes => 3,
+            Self::EmptyPath => 4,
+        }
+    }
 }
 
 impl core::fmt::Display for MerkleProofReasonKind {
@@ -851,7 +913,7 @@ impl c::Model for PoseidonElementSubject {
         match self {
             Self::Sibling { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Sibling"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::Leaf => c::record([
                 c::field("kind", &c::LiteralText("Leaf"), &(), inner)?,
@@ -861,7 +923,7 @@ impl c::Model for PoseidonElementSubject {
             ]),
             Self::Entry { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Entry"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -870,14 +932,14 @@ impl c::Model for PoseidonElementSubject {
         match c::kind_of(value, &["Sibling", "Leaf", "Root", "Entry"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Sibling { index: f0 })
             },
             1 => c::Fields::of(value, &["kind"]).map(|_| Self::Leaf),
             2 => c::Fields::of(value, &["kind"]).map(|_| Self::Root),
             _ => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Entry { index: f0 })
             },
         }
@@ -920,6 +982,16 @@ impl c::Model for PoseidonElementSubjectKind {
 impl PoseidonElementSubjectKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 4] = [Self::Sibling, Self::Leaf, Self::Root, Self::Entry];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Sibling => 0,
+            Self::Leaf => 1,
+            Self::Root => 2,
+            Self::Entry => 3,
+        }
+    }
 }
 
 impl core::fmt::Display for PoseidonElementSubjectKind {
@@ -1040,6 +1112,14 @@ impl c::Model for PoseidonEncodingReasonKind {
 impl PoseidonEncodingReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Value, Self::Element];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Value => 0,
+            Self::Element => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for PoseidonEncodingReasonKind {
@@ -1098,12 +1178,12 @@ impl c::Model for PoseidonError {
         match self {
             Self::InputCount { count: a0, max: a1 } => c::record([
                 c::field("kind", &c::LiteralText("InputCount"), &(), inner)?,
-                c::field("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("count", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::NonCanonical { bits: a0 } => c::record([
                 c::field("kind", &c::LiteralText("NonCanonical"), &(), inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -1112,13 +1192,13 @@ impl c::Model for PoseidonError {
         match c::kind_of(value, &["InputCount", "NonCanonical"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "count", "max"])?;
-                let f0 = fields.required("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("count", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::InputCount { count: f0, max: f1 })
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "bits"])?;
-                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::NonCanonical { bits: f0 })
             },
         }
@@ -1155,6 +1235,14 @@ impl c::Model for PoseidonErrorKind {
 impl PoseidonErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::InputCount, Self::NonCanonical];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::InputCount => 0,
+            Self::NonCanonical => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for PoseidonErrorKind {
@@ -1239,17 +1327,17 @@ impl c::Model for PoseidonMerkleError {
         match self {
             Self::Position { position_bits: a0, depth: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Position"), &(), inner)?,
-                c::field("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("positionBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
+                c::field("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::Depth { negative: a0, depth_bits: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Depth"), &(), inner)?,
                 c::field("negative", &c::Bool, a0, inner)?,
-                c::field("depthBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("depthBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::OccupiedPosition { position_bits: a0 } => c::record([
                 c::field("kind", &c::LiteralText("OccupiedPosition"), &(), inner)?,
-                c::field("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("positionBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::Encoding { reason: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Encoding"), &(), inner)?,
@@ -1257,7 +1345,7 @@ impl c::Model for PoseidonMerkleError {
             ]),
             Self::DepthMismatch { expected: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("DepthMismatch"), &(), inner)?,
-                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
         }
@@ -1267,19 +1355,19 @@ impl c::Model for PoseidonMerkleError {
         match c::kind_of(value, &["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "positionBits", "depth"])?;
-                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Position { position_bits: f0, depth: f1 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "negative", "depthBits"])?;
                 let f0 = fields.required("negative", &c::Bool)?;
-                let f1 = fields.required("depthBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("depthBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Depth { negative: f0, depth_bits: f1 })
             },
             2 => {
                 let fields = c::Fields::of(value, &["kind", "positionBits"])?;
-                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::OccupiedPosition { position_bits: f0 })
             },
             3 => {
@@ -1289,7 +1377,7 @@ impl c::Model for PoseidonMerkleError {
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
-                let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::DepthMismatch { expected: f0, actual: f1 })
             },
@@ -1345,6 +1433,17 @@ impl c::Model for PoseidonMerkleErrorKind {
 impl PoseidonMerkleErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 5] = [Self::Position, Self::Depth, Self::OccupiedPosition, Self::Encoding, Self::DepthMismatch];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Position => 0,
+            Self::Depth => 1,
+            Self::OccupiedPosition => 2,
+            Self::Encoding => 3,
+            Self::DepthMismatch => 4,
+        }
+    }
 }
 
 impl core::fmt::Display for PoseidonMerkleErrorKind {
@@ -1413,12 +1512,12 @@ impl c::Model for TrieDigestSubject {
             ]),
             Self::Record { index: a0, field: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Record"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
                 c::field("field", &c::ModelOf::<TrieRecordField>::NEW, a1, inner)?,
             ]),
             Self::ValueHash { index: a0 } => c::record([
                 c::field("kind", &c::LiteralText("ValueHash"), &(), inner)?,
-                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -1428,13 +1527,13 @@ impl c::Model for TrieDigestSubject {
             0 => c::Fields::of(value, &["kind"]).map(|_| Self::Root),
             1 => {
                 let fields = c::Fields::of(value, &["kind", "index", "field"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f1 = fields.required("field", &c::ModelOf::<TrieRecordField>::NEW)?;
                 Ok(Self::Record { index: f0, field: f1 })
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
-                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::ValueHash { index: f0 })
             },
         }
@@ -1473,6 +1572,15 @@ impl c::Model for TrieDigestSubjectKind {
 impl TrieDigestSubjectKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Root, Self::Record, Self::ValueHash];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Root => 0,
+            Self::Record => 1,
+            Self::ValueHash => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieDigestSubjectKind {
@@ -1690,6 +1798,21 @@ impl c::Model for TrieEncodingReasonKind {
 impl TrieEncodingReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 9] = [Self::Value, Self::InvalidDigest, Self::SegmentLength, Self::SegmentPadding, Self::BranchChildren, Self::UnfinishedBranches, Self::TrailingRecords, Self::NullEntryValue, Self::ModeShape];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Value => 0,
+            Self::InvalidDigest => 1,
+            Self::SegmentLength => 2,
+            Self::SegmentPadding => 3,
+            Self::BranchChildren => 4,
+            Self::UnfinishedBranches => 5,
+            Self::TrailingRecords => 6,
+            Self::NullEntryValue => 7,
+            Self::ModeShape => 8,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieEncodingReasonKind {
@@ -1827,7 +1950,7 @@ impl c::Model for TrieError {
             ]),
             Self::TooLarge { limit: a0 } => c::record([
                 c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -1872,7 +1995,7 @@ impl c::Model for TrieError {
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "limit"])?;
-                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::TooLarge { limit: f0 })
             },
         }
@@ -1951,6 +2074,20 @@ impl c::Model for TrieErrorKind {
 impl TrieErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 8] = [Self::InvalidKey, Self::MissingNode, Self::InvalidNode, Self::InvalidProof, Self::RootMismatch, Self::Encoding, Self::NotCovered, Self::TooLarge];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::InvalidKey => 0,
+            Self::MissingNode => 1,
+            Self::InvalidNode => 2,
+            Self::InvalidProof => 3,
+            Self::RootMismatch => 4,
+            Self::Encoding => 5,
+            Self::NotCovered => 6,
+            Self::TooLarge => 7,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieErrorKind {
@@ -2012,11 +2149,11 @@ impl c::Model for TrieKeyMode {
         match self {
             Self::Fixed { bytes: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Fixed"), &(), inner)?,
-                c::field("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::Variable { max_bytes: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Variable"), &(), inner)?,
-                c::field("maxBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("maxBytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -2025,12 +2162,12 @@ impl c::Model for TrieKeyMode {
         match c::kind_of(value, &["Fixed", "Variable"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "bytes"])?;
-                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Fixed { bytes: f0 })
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "maxBytes"])?;
-                let f0 = fields.required("maxBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("maxBytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Variable { max_bytes: f0 })
             },
         }
@@ -2065,6 +2202,14 @@ impl c::Model for TrieKeyModeKind {
 impl TrieKeyModeKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Fixed, Self::Variable];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Fixed => 0,
+            Self::Variable => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieKeyModeKind {
@@ -2151,21 +2296,21 @@ impl c::Model for TrieKeyReason {
         match self {
             Self::FixedLength { bytes: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("FixedLength"), &(), inner)?,
-                c::field("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
             Self::VariableLength { max_bytes: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("VariableLength"), &(), inner)?,
-                c::field("maxBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("maxBytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
             Self::FixedWidth { maximum: a0 } => c::record([
                 c::field("kind", &c::LiteralText("FixedWidth"), &(), inner)?,
-                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::VariableWidth { maximum: a0 } => c::record([
                 c::field("kind", &c::LiteralText("VariableWidth"), &(), inner)?,
-                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
             Self::StoreMode { store: a0, trie: a1 } => c::record([
                 c::field("kind", &c::LiteralText("StoreMode"), &(), inner)?,
@@ -2182,24 +2327,24 @@ impl c::Model for TrieKeyReason {
         match c::kind_of(value, &["FixedLength", "VariableLength", "FixedWidth", "VariableWidth", "StoreMode", "KeyOrder"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "bytes", "actual"])?;
-                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::FixedLength { bytes: f0, actual: f1 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "maxBytes", "actual"])?;
-                let f0 = fields.required("maxBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("maxBytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::VariableLength { max_bytes: f0, actual: f1 })
             },
             2 => {
                 let fields = c::Fields::of(value, &["kind", "maximum"])?;
-                let f0 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::FixedWidth { maximum: f0 })
             },
             3 => {
                 let fields = c::Fields::of(value, &["kind", "maximum"])?;
-                let f0 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::VariableWidth { maximum: f0 })
             },
             4 => {
@@ -2257,6 +2402,18 @@ impl c::Model for TrieKeyReasonKind {
 impl TrieKeyReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::FixedLength, Self::VariableLength, Self::FixedWidth, Self::VariableWidth, Self::StoreMode, Self::KeyOrder];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::FixedLength => 0,
+            Self::VariableLength => 1,
+            Self::FixedWidth => 2,
+            Self::VariableWidth => 3,
+            Self::StoreMode => 4,
+            Self::KeyOrder => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieKeyReasonKind {
@@ -2308,6 +2465,15 @@ impl c::Model for TrieNodeReason {
 impl TrieNodeReason {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::BranchChildren, Self::BuilderState, Self::ReplicaState];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::BranchChildren => 0,
+            Self::BuilderState => 1,
+            Self::ReplicaState => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieNodeReason {
@@ -2476,6 +2642,17 @@ impl c::Model for TrieProofReasonKind {
 impl TrieProofReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 5] = [Self::LeafEnd, Self::BranchChildren, Self::BranchValue, Self::BranchDepth, Self::IncompleteListing];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::LeafEnd => 0,
+            Self::BranchChildren => 1,
+            Self::BranchValue => 2,
+            Self::BranchDepth => 3,
+            Self::IncompleteListing => 4,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieProofReasonKind {
@@ -2524,6 +2701,15 @@ impl c::Model for TrieQuery {
 impl TrieQuery {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Key, Self::Prefix, Self::Range];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Key => 0,
+            Self::Prefix => 1,
+            Self::Range => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieQuery {
@@ -2570,6 +2756,15 @@ impl c::Model for TrieRecordField {
 impl TrieRecordField {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::StubHash, Self::LeafValue, Self::BranchValue];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::StubHash => 0,
+            Self::LeafValue => 1,
+            Self::BranchValue => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for TrieRecordField {
@@ -2631,7 +2826,7 @@ impl c::Model for TrustedRoot {
             ]),
             Self::Width { bytes: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Width"), &(), inner)?,
-                c::field("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
             ]),
         }
     }
@@ -2645,7 +2840,7 @@ impl c::Model for TrustedRoot {
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "bytes"])?;
-                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Width { bytes: f0 })
             },
         }
@@ -2680,6 +2875,14 @@ impl c::Model for TrustedRootKind {
 impl TrustedRootKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Digest, Self::Width];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Digest => 0,
+            Self::Width => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for TrustedRootKind {
@@ -2726,6 +2929,15 @@ impl c::Model for VersionKeyFormat {
 impl VersionKeyFormat {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Configured, Self::UnsignedLong, Self::Bytes];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Configured => 0,
+            Self::UnsignedLong => 1,
+            Self::Bytes => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for VersionKeyFormat {
@@ -2824,22 +3036,22 @@ impl c::Model for VersionRefusal {
             Self::Width { format: a0, maximum: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Width"), &(), inner)?,
                 c::field("format", &c::ModelOf::<VersionKeyFormat>::NEW, a0, inner)?,
-                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::EncodedWidth { expected: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("EncodedWidth"), &(), inner)?,
-                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
             Self::ValueRange { negative: a0, bits: a1, maximum: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ValueRange"), &(), inner)?,
                 c::field("negative", &c::Bool, a0, inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
                 c::field("maximum", &c::UINT, a2, inner)?,
             ]),
             Self::EncodedRange { bits: a0, maximum: a1 } => c::record([
                 c::field("kind", &c::LiteralText("EncodedRange"), &(), inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
                 c::field("maximum", &c::UINT, a1, inner)?,
             ]),
             Self::CallerKey => c::record([
@@ -2853,25 +3065,25 @@ impl c::Model for VersionRefusal {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "format", "maximum"])?;
                 let f0 = fields.required("format", &c::ModelOf::<VersionKeyFormat>::NEW)?;
-                let f1 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Width { format: f0, maximum: f1 })
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
-                let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::EncodedWidth { expected: f0, actual: f1 })
             },
             2 => {
                 let fields = c::Fields::of(value, &["kind", "negative", "bits", "maximum"])?;
                 let f0 = fields.required("negative", &c::Bool)?;
-                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f2 = fields.required("maximum", &c::UINT)?;
                 Ok(Self::ValueRange { negative: f0, bits: f1, maximum: f2 })
             },
             3 => {
                 let fields = c::Fields::of(value, &["kind", "bits", "maximum"])?;
-                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 let f1 = fields.required("maximum", &c::UINT)?;
                 Ok(Self::EncodedRange { bits: f0, maximum: f1 })
             },
@@ -2920,6 +3132,17 @@ impl c::Model for VersionRefusalKind {
 impl VersionRefusalKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 5] = [Self::Width, Self::EncodedWidth, Self::ValueRange, Self::EncodedRange, Self::CallerKey];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Width => 0,
+            Self::EncodedWidth => 1,
+            Self::ValueRange => 2,
+            Self::EncodedRange => 3,
+            Self::CallerKey => 4,
+        }
+    }
 }
 
 impl core::fmt::Display for VersionRefusalKind {
@@ -3131,13 +3354,13 @@ impl c::Model for VersionedTrieError {
             Self::TooLarge { subject: a0, limit: a1 } => c::record([
                 c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
                 c::field("subject", &c::ModelOf::<VtLimitSubject>::NEW, a0, inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
             ]),
             Self::TooDeep { subject: a0, depth: a1, limit: a2 } => c::record([
                 c::field("kind", &c::LiteralText("TooDeep"), &(), inner)?,
                 c::field("subject", &c::ModelOf::<VtLimitSubject>::NEW, a0, inner)?,
-                c::field("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
             Self::Store { error: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Store"), &(), inner)?,
@@ -3210,14 +3433,14 @@ impl c::Model for VersionedTrieError {
             11 => {
                 let fields = c::Fields::of(value, &["kind", "subject", "limit"])?;
                 let f0 = fields.required("subject", &c::ModelOf::<VtLimitSubject>::NEW)?;
-                let f1 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::TooLarge { subject: f0, limit: f1 })
             },
             12 => {
                 let fields = c::Fields::of(value, &["kind", "subject", "depth", "limit"])?;
                 let f0 = fields.required("subject", &c::ModelOf::<VtLimitSubject>::NEW)?;
-                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f2 = fields.required("limit", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::TooDeep { subject: f0, depth: f1, limit: f2 })
             },
             13 => {
@@ -3352,6 +3575,27 @@ impl c::Model for VersionedTrieErrorKind {
 impl VersionedTrieErrorKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 15] = [Self::Key, Self::InvalidVersion, Self::Empty, Self::VersionNotIncreasing, Self::VersionConflict, Self::CommitRewrite, Self::NotRetained, Self::UnknownVersion, Self::RootMismatch, Self::NotCovered, Self::Malformed, Self::TooLarge, Self::TooDeep, Self::Store, Self::Trie];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Key => 0,
+            Self::InvalidVersion => 1,
+            Self::Empty => 2,
+            Self::VersionNotIncreasing => 3,
+            Self::VersionConflict => 4,
+            Self::CommitRewrite => 5,
+            Self::NotRetained => 6,
+            Self::UnknownVersion => 7,
+            Self::RootMismatch => 8,
+            Self::NotCovered => 9,
+            Self::Malformed => 10,
+            Self::TooLarge => 11,
+            Self::TooDeep => 12,
+            Self::Store => 13,
+            Self::Trie => 14,
+        }
+    }
 }
 
 impl core::fmt::Display for VersionedTrieErrorKind {
@@ -3415,6 +3659,16 @@ impl c::Model for VtDigestSubject {
 impl VtDigestSubject {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 4] = [Self::Encoded, Self::Root, Self::StateRoot, Self::HistoryRoot];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Encoded => 0,
+            Self::Root => 1,
+            Self::StateRoot => 2,
+            Self::HistoryRoot => 3,
+        }
+    }
 }
 
 impl core::fmt::Display for VtDigestSubject {
@@ -3575,6 +3829,18 @@ impl c::Model for VtLimitSubjectKind {
 impl VtLimitSubjectKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 6] = [Self::Proof, Self::Delta, Self::SnapshotChunk, Self::ValueCommitment, Self::StateValue, Self::SnapshotTotal];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Proof => 0,
+            Self::Delta => 1,
+            Self::SnapshotChunk => 2,
+            Self::ValueCommitment => 3,
+            Self::StateValue => 4,
+            Self::SnapshotTotal => 5,
+        }
+    }
 }
 
 impl core::fmt::Display for VtLimitSubjectKind {
@@ -3984,6 +4250,30 @@ impl c::Model for VtMalformedReasonKind {
 impl VtMalformedReasonKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 18] = [Self::Value, Self::InvalidDigest, Self::MissingProof, Self::WrongTopSlot, Self::MissingVersion, Self::InvalidHeadHistory, Self::HistoricalProofForCurrent, Self::MissingAsOfStateRoot, Self::WriteRemoveOverlap, Self::DuplicateWrite, Self::VersionMismatch, Self::WrongHistoricalStateRoot, Self::CommittedVersionClaimedAbsent, Self::AbsentVersionClaimedPresent, Self::AnswerAfterTarget, Self::WrongAsOfHistory, Self::NullUpsert, Self::Snapshot];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Value => 0,
+            Self::InvalidDigest => 1,
+            Self::MissingProof => 2,
+            Self::WrongTopSlot => 3,
+            Self::MissingVersion => 4,
+            Self::InvalidHeadHistory => 5,
+            Self::HistoricalProofForCurrent => 6,
+            Self::MissingAsOfStateRoot => 7,
+            Self::WriteRemoveOverlap => 8,
+            Self::DuplicateWrite => 9,
+            Self::VersionMismatch => 10,
+            Self::WrongHistoricalStateRoot => 11,
+            Self::CommittedVersionClaimedAbsent => 12,
+            Self::AbsentVersionClaimedPresent => 13,
+            Self::AnswerAfterTarget => 14,
+            Self::WrongAsOfHistory => 15,
+            Self::NullUpsert => 16,
+            Self::Snapshot => 17,
+        }
+    }
 }
 
 impl core::fmt::Display for VtMalformedReasonKind {
@@ -4045,6 +4335,15 @@ impl c::Model for VtProofPart {
 impl VtProofPart {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Top, Self::State, Self::History];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Top => 0,
+            Self::State => 1,
+            Self::History => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for VtProofPart {
@@ -4276,6 +4575,20 @@ impl c::Model for VtProofQueryKind {
 impl VtProofQueryKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 8] = [Self::Key, Self::Namespace, Self::StateRange, Self::TopSlot, Self::Version, Self::HistoryFromHead, Self::Versions, Self::HistoryThrough];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Key => 0,
+            Self::Namespace => 1,
+            Self::StateRange => 2,
+            Self::TopSlot => 3,
+            Self::Version => 4,
+            Self::HistoryFromHead => 5,
+            Self::Versions => 6,
+            Self::HistoryThrough => 7,
+        }
+    }
 }
 
 impl core::fmt::Display for VtProofQueryKind {
@@ -4332,6 +4645,16 @@ impl c::Model for VtRootComponent {
 impl VtRootComponent {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 4] = [Self::Root, Self::State, Self::History, Self::Parent];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Root => 0,
+            Self::State => 1,
+            Self::History => 2,
+            Self::Parent => 3,
+        }
+    }
 }
 
 impl core::fmt::Display for VtRootComponent {
@@ -4375,6 +4698,14 @@ impl c::Model for VtSnapshotPart {
 impl VtSnapshotPart {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::State, Self::History];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::State => 0,
+            Self::History => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for VtSnapshotPart {
@@ -4509,8 +4840,8 @@ impl c::Model for VtSnapshotRefusal {
             Self::ChunkSize { part: a0, actual: a1, maximum: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ChunkSize"), &(), inner)?,
                 c::field("part", &c::ModelOf::<VtSnapshotPart>::NEW, a0, inner)?,
-                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a1, inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a2, inner)?,
             ]),
             Self::NullValue { key: a0 } => c::record([
                 c::field("kind", &c::LiteralText("NullValue"), &(), inner)?,
@@ -4545,8 +4876,8 @@ impl c::Model for VtSnapshotRefusal {
             7 => {
                 let fields = c::Fields::of(value, &["kind", "part", "actual", "maximum"])?;
                 let f0 = fields.required("part", &c::ModelOf::<VtSnapshotPart>::NEW)?;
-                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+                let f2 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::ChunkSize { part: f0, actual: f1, maximum: f2 })
             },
             8 => {
@@ -4643,6 +4974,24 @@ impl c::Model for VtSnapshotRefusalKind {
 impl VtSnapshotRefusalKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 12] = [Self::UntrustedHead, Self::MissingInitialHead, Self::RepeatedHead, Self::AfterHeadVersion, Self::StateAfterHistory, Self::WrongHeadStateRoot, Self::IncompleteHistory, Self::ChunkSize, Self::NullValue, Self::KeysOutOfOrder, Self::VersionsOutOfOrder, Self::VersionAfterHead];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::UntrustedHead => 0,
+            Self::MissingInitialHead => 1,
+            Self::RepeatedHead => 2,
+            Self::AfterHeadVersion => 3,
+            Self::StateAfterHistory => 4,
+            Self::WrongHeadStateRoot => 5,
+            Self::IncompleteHistory => 6,
+            Self::ChunkSize => 7,
+            Self::NullValue => 8,
+            Self::KeysOutOfOrder => 9,
+            Self::VersionsOutOfOrder => 10,
+            Self::VersionAfterHead => 11,
+        }
+    }
 }
 
 impl core::fmt::Display for VtSnapshotRefusalKind {
@@ -4695,6 +5044,14 @@ impl c::Model for VtSnapshotResource {
 impl VtSnapshotResource {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Items, Self::Bytes];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Items => 0,
+            Self::Bytes => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for VtSnapshotResource {
@@ -4741,6 +5098,15 @@ impl c::Model for VtTopSlot {
 impl VtTopSlot {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 3] = [Self::Version, Self::StateRoot, Self::HistoryRoot];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Version => 0,
+            Self::StateRoot => 1,
+            Self::HistoryRoot => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for VtTopSlot {

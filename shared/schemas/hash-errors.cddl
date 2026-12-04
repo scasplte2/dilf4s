@@ -4,8 +4,15 @@
 ; (Scala `xyz.kd5ujc.core.hash.HashError`, Rust `dilf4s_core::hash::HashError`, TypeScript `HashError`) and the kinds
 ; as a closed type, which canonical-vectors.cddl names. The family has the generated codec every model has.
 
-; Sizes, offsets and limits are `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`).
-; Caller text is held as a preview, never as itself.
+; Sizes, offsets and limits are `uint .le max-safe-integer` (Scala `Long`, Rust `u64`, TypeScript `number`), by the
+; integer rule (conformance.md section 6); a digest's `actual` length keeps `uint .le 9223372036854775807` (TypeScript
+; `bigint`): the reference measures a caller's ByteVector, which may be a lazy view. Caller text is held as a preview,
+; never as itself.
+
+; 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): every error family's sizes, counts, offsets, indexes, depths, bit
+; lengths and limits are at most this, every implementation's own being far below it (conformance.md section 6, the
+; integer rule). Every error schema names it here, the one schema they all may import.
+max-safe-integer = 9007199254740991
 
 hash-error-kind = "InvalidLength" / "InvalidHex" / "InvalidDomainTag" / "InvalidExpansion" / "UnknownAlgorithm"
 
@@ -14,11 +21,11 @@ hash-error-kind = "InvalidLength" / "InvalidHex" / "InvalidDomainTag" / "Invalid
 ; number); a domain tag outside the grammar; an `expand_message_xmd` the reference refuses (`refusal`, and `limit`,
 ; the most bytes the algorithm expands to); a hash function name that is not one of the seven.
 hash-error = {
-  "kind": "InvalidLength", "algorithm": hash-algorithm, "expected": uint .le 9223372036854775807,
+  "kind": "InvalidLength", "algorithm": hash-algorithm, "expected": uint .le max-safe-integer,
     "actual": uint .le 9223372036854775807 //
-  "kind": "InvalidHex", "offset": uint .le 9223372036854775807 //
+  "kind": "InvalidHex", "offset": uint .le max-safe-integer //
   "kind": "InvalidDomainTag", "tag": preview //
-  "kind": "InvalidExpansion", "refusal": expansion-refusal, "algorithm": hash-algorithm, "limit": uint .le 9223372036854775807 //
+  "kind": "InvalidExpansion", "refusal": expansion-refusal, "algorithm": hash-algorithm, "limit": uint .le max-safe-integer //
   "kind": "UnknownAlgorithm", "name": preview
 }
 

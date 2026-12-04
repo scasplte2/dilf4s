@@ -33,6 +33,7 @@ from dilf4s.errors import jlvm as jlvm_errors
 from dilf4s.jlvm import (
     AmbiguousPath,
     JlvmError,
+    JlvmWarning,
     Outcome,
     Program,
     decode,
@@ -102,10 +103,16 @@ def recorded(outcome: Json) -> Recorded:
     return Err(row_error(outcome)) if "error" in outcome else Ok(outcome["cbor"])
 
 
-def warned(case: Json) -> tuple[AmbiguousPath, ...]:
+def warning(row: Json) -> JlvmWarning:
+    """A row's warning, read as the generated family's dataclass."""
+    w = wire(JlvmWarning, row)
+    assert isinstance(w, AmbiguousPath), f"{row!r} is a JLVM warning"
+    return w
+
+
+def warned(case: Json) -> tuple[JlvmWarning, ...]:
     """A case's warnings, as the SDK's."""
-    assert all(w["kind"] == "AmbiguousPath" for w in case["warnings"]), case["name"]
-    return tuple(AmbiguousPath(path=Preview(**w["path"])) for w in case["warnings"])
+    return tuple(map(warning, case["warnings"]))
 
 
 def mismatch(case: Json) -> Mismatch | None:

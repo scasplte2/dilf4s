@@ -148,8 +148,8 @@ describe("BIP-39", { timeout: 60_000 }, () => {
     expect(refusalOf(toEntropy(`${abandon(11)} abou`))).toStrictEqual(mnemonic({ kind: "UnknownWord", word: 11 }));
     expect(refusalOf(toEntropy(abandon(11)))).toStrictEqual(mnemonic({ kind: "WordCount", actual: 11 }));
     expect(refusalOf(toEntropy(`${abandon(11)} \uFDD0`))).toStrictEqual(mnemonic({ kind: "UnassignedCodePoint" }));
-    expect(refusalOf(toMnemonic(new Uint8Array(17)))).toStrictEqual({ kind: "InvalidEntropy", actual: 17 });
-    expect(refusalOf(generateMnemonic(17))).toStrictEqual({ kind: "InvalidEntropy", actual: 17 });
+    expect(refusalOf(toMnemonic(new Uint8Array(17)))).toStrictEqual({ kind: "InvalidEntropy", actual: 17n });
+    expect(refusalOf(generateMnemonic(17))).toStrictEqual({ kind: "InvalidEntropy", actual: 17n });
     // a requested length that is no size has none
     expect(refusalOf(generateMnemonic(16.5))).toStrictEqual({ kind: "InvalidEntropy" });
     expect(refusalOf(generateMnemonic(-16))).toStrictEqual({ kind: "InvalidEntropy" });
@@ -317,8 +317,8 @@ describe("SLIP-10 Ed25519", { timeout: 60_000 }, () => {
     expect(hexOf(c.key.bytes)).toBe("68e0fe46dfb67e368c75379acec591dad19df3cde26e63b93a8e704f1dade7a3");
     expect(hexOf(c.chainCode)).toBe("8b59aa11380b624e81507a27fedda59fea6d0b779a778918a2fd3590e16e9c69");
     expect(refusalOf(slip10Ed25519.derive(seed, path("m/0")))).toStrictEqual(derivation({ kind: "HardenedOnly" }));
-    expect(refusalOf(slip10Ed25519.master(new Uint8Array(15)))).toStrictEqual(derivation({ kind: "SeedLength", actual: 15 }));
-    expect(refusalOf(slip10Ed25519.master(new Uint8Array(65)))).toStrictEqual(derivation({ kind: "SeedLength", actual: 65 }));
+    expect(refusalOf(slip10Ed25519.master(new Uint8Array(15)))).toStrictEqual(derivation({ kind: "SeedLength", actual: 15n }));
+    expect(refusalOf(slip10Ed25519.master(new Uint8Array(65)))).toStrictEqual(derivation({ kind: "SeedLength", actual: 65n }));
   });
 });
 
@@ -363,7 +363,7 @@ describe("BIP32 secp256k1", { timeout: 60_000 }, () => {
     // HMAC takes a key of any length, so a chain code of the wrong length must be refused before it is used
     for (const cc of [new Uint8Array(0), parent.chainCode.subarray(0, 31), new Uint8Array(33)])
       expect(refusalOf(bip32Secp256k1.publicChild(expectOk(secp256k1Ecdsa.publicKey(parent.key), "publicKey"), cc, expectOk(ChildIndex.soft(1), "1"))), String(cc.length)).toStrictEqual(
-        derivation({ kind: "ChainCodeLength", actual: cc.length }),
+        derivation({ kind: "ChainCodeLength", actual: BigInt(cc.length) }),
       );
   });
 });
@@ -395,7 +395,7 @@ describe("BIP32-Ed25519 (Icarus)", { timeout: 60_000 }, () => {
     const soft0 = expectOk(ChildIndex.soft(0), "0");
     for (const cc of [new Uint8Array(0), account.chainCode.subarray(0, 31), new Uint8Array(33)])
       expect(refusalOf(icarus.publicChild(expectOk(ed25519Bip32.publicKey(account.key), "publicKey"), cc, soft0)), String(cc.length)).toStrictEqual(
-        derivation({ kind: "ChainCodeLength", actual: cc.length }),
+        derivation({ kind: "ChainCodeLength", actual: BigInt(cc.length) }),
       );
   });
 
@@ -443,12 +443,12 @@ describe("BIP32-Ed25519 (Icarus)", { timeout: 60_000 }, () => {
     // y = p + 1 decodes (to the identity) under ZIP-215 but is not canonical
     const nonCanonical = expectOk(ed25519Bip32.verifyingKey(h("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")), "vk");
     expect(refusalOf(icarus.publicChild(nonCanonical, root.chainCode, expectOk(ChildIndex.soft(0), "0")))).toStrictEqual(derivation({ kind: "NonCanonicalPoint" }));
-    expect(refusalOf(icarus.root(new Uint8Array(95)))).toStrictEqual(derivation({ kind: "RootLength", actual: 95 }));
+    expect(refusalOf(icarus.root(new Uint8Array(95)))).toStrictEqual(derivation({ kind: "RootLength", actual: 95n }));
     const raw = new Uint8Array(96).fill(0xff);
     const clamped = expectOk(icarus.root(raw), "clamped");
     expect(raw[0]).toBe(0xff);
     expect(hexOf(clamped.key.bytes.subarray(0, 1)) + hexOf(clamped.key.bytes.subarray(31, 32))).toBe("f85f");
-    expect(refusalOf(ExtendedKey.of(root.key, new Uint8Array(31)))).toStrictEqual(derivation({ kind: "ChainCodeLength", actual: 31 }));
+    expect(refusalOf(ExtendedKey.of(root.key, new Uint8Array(31)))).toStrictEqual(derivation({ kind: "ChainCodeLength", actual: 31n }));
     expect(String(root)).not.toContain(hexOf(root.chainCode));
   });
 });

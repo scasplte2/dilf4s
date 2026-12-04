@@ -7,7 +7,7 @@ and bit length, never its digits.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 VersionKeyFormat: TypeAlias = Literal["configured", "unsignedLong", "bytes"]
 
@@ -86,3 +86,6 @@ class CallerKey:
 
 
 VersionRefusal: TypeAlias = Width | EncodedWidth | ValueRange | EncodedRange | CallerKey
+
+CLASSES: Final = (Width, EncodedWidth, ValueRange, EncodedRange, CallerKey)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

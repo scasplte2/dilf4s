@@ -12,7 +12,7 @@ const leaves = vectors.leaves.map(bytes);
 const leafHashes = vectors.leafHashes.map(bytes);
 
 /** The hash family's refusal of a SHA-256 digest of `actual` bytes. */
-const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
+const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(actual) });
 /** A digest of `actual` bytes refused as `subject`. */
 const digestWidth = (subject: models.proofsErrors.MerkleDigestSubject, actual: number): merkle.MerkleError => ({ kind: "Encoding", reason: { kind: "InvalidDigest", subject, error: width(actual) } });
 /** A proof whose value does not decode, at the root. */

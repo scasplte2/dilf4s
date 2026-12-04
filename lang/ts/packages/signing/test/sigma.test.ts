@@ -105,7 +105,7 @@ function check(c: SigmaCase, tally: Tally): void {
     tally.valid += 1;
   } else if (c.kind === "trailing-byte" || c.kind === "truncated") {
     const offBy = c.kind === "trailing-byte" ? prop.proofLength + 1 : prop.proofLength - 1;
-    expect(ours, `${what}: malformed by its length`).toEqual({ ok: false, error: { kind: "ProofLength", expected: prop.proofLength, actual: offBy } });
+    expect(ours, `${what}: malformed by its length`).toEqual({ ok: false, error: { kind: "ProofLength", expected: prop.proofLength, actual: BigInt(offBy) } });
     tally.wrongLength += 1;
     if (c.kind === "trailing-byte" && c.ergo) tally.ergoAcceptsTrailing += 1;
   } else {
@@ -201,13 +201,13 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
     // x = p, the field modulus itself
     const atP = Uint8Array.from([2, ...h("0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f")]);
     expect(decode(g)).toBe("Ok");
-    expect(decode(uncompressed), "uncompressed").toEqual(point("pk", { kind: "Width", expected: 33, actual: 65 }));
+    expect(decode(uncompressed), "uncompressed").toEqual(point("pk", { kind: "Width", expected: 33, actual: 65n }));
     expect(decode(prefix04), "prefix 04 at 33 bytes").toEqual(point("pk", { kind: "InvalidPrefix", actual: 4 }));
     // x is checked below the field modulus before it is decompressed (sigma.md section 1)
     expect(decode(beyond), "x beyond the field").toEqual(point("pk", { kind: "CoordinateRange" }));
     expect(decode(atP), "x = p").toEqual(point("pk", { kind: "CoordinateRange" }));
     expect(decode(offCurve()), "x = 5 has no y").toEqual(pkOffCurve);
-    expect(decode(g.subarray(1)), "short").toEqual(point("pk", { kind: "Width", expected: 33, actual: 32 }));
+    expect(decode(g.subarray(1)), "short").toEqual(point("pk", { kind: "Width", expected: 33, actual: 32n }));
     expect(decode(Uint8Array.from(g, (b, i) => (i === 0 ? 3 : b))), "-G").toBe("Ok");
     // a proof of dlog(G) is no proof of dlog(-G)
     const [, message, proof] = validDlog();
@@ -221,7 +221,7 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
     expect(reason(dhTupleOf(o, g, g, g)), "an identity base").toEqual(identity("g"));
     expect(reason(dhTupleOf(o, g, g, offCurve())), "an identity g, then v off the curve").toEqual(point("v", { kind: "NotOnCurve" }));
     expect(sigma.verifyDlogBytes(o, Uint8Array.of(0x6d), new Uint8Array(56))).toEqual({ ok: false, error: identity("pk") });
-    expect(refused(sigma.verifyDlogBytes(g.subarray(1), Uint8Array.of(0x6d), new Uint8Array(56))), "a short key").toEqual(point("pk", { kind: "Width", expected: 33, actual: 32 }));
+    expect(refused(sigma.verifyDlogBytes(g.subarray(1), Uint8Array.of(0x6d), new Uint8Array(56))), "a short key").toEqual(point("pk", { kind: "Width", expected: 33, actual: 32n }));
   });
 
   it("connectives are bounded and never trivial", () => {
@@ -231,8 +231,8 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
     const tooWide = proposition({ kind: "Children", max: 255 });
     expect(decode(connective("and", [])), "empty and").toEqual(proposition({ kind: "EmptyChildren" }));
     expect(decode(connective("or", [])), "empty or").toEqual(proposition({ kind: "EmptyChildren" }));
-    expect(decode(thresholdOf(0n, leaves(1))), "k = 0").toEqual(proposition({ kind: "Threshold", k: 0, children: 1 }));
-    expect(decode(thresholdOf(2n, leaves(1))), "k > n").toEqual(proposition({ kind: "Threshold", k: 2, children: 1 }));
+    expect(decode(thresholdOf(0n, leaves(1))), "k = 0").toEqual(proposition({ kind: "Threshold", k: 0n, children: 1 }));
+    expect(decode(thresholdOf(2n, leaves(1))), "k > n").toEqual(proposition({ kind: "Threshold", k: 2n, children: 1 }));
     expect(decode(connective("and", leaves(255))), "255 children").toBe("Ok");
     expect(decode(connective("and", leaves(256))), "256 children").toEqual(tooWide);
     expect(decode(thresholdOf(1n, leaves(256))), "a threshold of 256").toEqual(tooWide);
@@ -262,11 +262,11 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
     expect(decode(map([["type", text("and")], ["children", dlog]]))).toEqual(proposition({ kind: "ChildrenArray" }));
     const threshold = (k: Value): Value => map([["type", text("threshold")], ["k", k], ["children", array([dlog, dlog])]]);
     expect(decode(threshold(int(2n))), "2-of-2").toBe("Ok");
-    expect(decode(threshold(int(3n))), "3-of-2").toEqual(proposition({ kind: "Threshold", k: 3, children: 2 }));
-    expect(decode(threshold(int(-1n))), "k = -1").toEqual(proposition({ kind: "Threshold", k: -1, children: 2 }));
+    expect(decode(threshold(int(3n))), "3-of-2").toEqual(proposition({ kind: "Threshold", k: 3n, children: 2 }));
+    expect(decode(threshold(int(-1n))), "k = -1").toEqual(proposition({ kind: "Threshold", k: -1n, children: 2 }));
     expect(reason(threshold(int(1n << 40n))), "k beyond an Int").toEqual(integer);
     expect(reason(threshold(int(2n ** 31n))), "k = 2^31").toEqual(integer);
-    expect(reason(threshold(int(-(2n ** 31n)))), "k = -2^31 fits, and is out of range").toEqual(proposition({ kind: "Threshold", k: -2147483648, children: 2 }));
+    expect(reason(threshold(int(-(2n ** 31n)))), "k = -2^31 fits, and is out of range").toEqual(proposition({ kind: "Threshold", k: -2147483648n, children: 2 }));
     expect(reason(threshold(text("2"))), "k text").toEqual(integer);
   });
 
@@ -329,7 +329,7 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
     // a dlog weighs 15 plus its key's length
     const at = (n: bigint): Value => dlogOf(new Uint8Array(Number(n)).fill(2));
     expect(at(MAX_WEIGHT - 15n).weight).toBe(MAX_WEIGHT);
-    expect(reason(at(MAX_WEIGHT - 15n)), "at the bound, the key is decoded (and refused by its length)").toEqual(point("pk", { kind: "Width", expected: 33, actual: Number(MAX_WEIGHT - 15n) }));
+    expect(reason(at(MAX_WEIGHT - 15n)), "at the bound, the key is decoded (and refused by its length)").toEqual(point("pk", { kind: "Width", expected: 33, actual: MAX_WEIGHT - 15n }));
     const over = proposition({ kind: "Weight", max: 7_900_416 });
     expect(reason(at(MAX_WEIGHT - 14n)), "one over the bound, before the key is decoded").toEqual(over);
     expect(reason(connective("and", [dlogOf(offCurve()), dlogOf(new Uint8Array(7_900_400).fill(2))])), "before the first child").toEqual(over);
@@ -345,8 +345,8 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
   it("proofs of the wrong length or with z beyond the order are malformed", () => {
     const [pk, message, proof] = validDlog();
     expect(sigma.verifyDlogBytes(pk, message, proof)).toEqual({ ok: true, value: true });
-    expect(sigma.verifyDlogBytes(pk, message, proof.subarray(0, 55))).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 55 } });
-    expect(sigma.verifyDlogBytes(pk, message, new Uint8Array(0))).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 0 } });
+    expect(sigma.verifyDlogBytes(pk, message, proof.subarray(0, 55))).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 55n } });
+    expect(sigma.verifyDlogBytes(pk, message, new Uint8Array(0))).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 0n } });
     const high = Uint8Array.from(proof, (b, i) => (i >= 24 ? 0xff : b));
     expect(sigma.verifyDlogBytes(pk, message, high)).toEqual({ ok: false, error: { kind: "ResponseOutOfRange" } });
     // q itself is out of range; q - 1 is a response
@@ -378,7 +378,7 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
     expect(or.proofLength).toBe(24 + 24 + 64);
     const twoOfThree = expectOk(Proposition.fromValue(thresholdOf(2n, [leaf, leaf, leaf])), "2-of-3");
     expect(twoOfThree.proofLength).toBe(24 + 24 + 96);
-    expect(sigma.verify(or, proof, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 112, actual: 56 } });
+    expect(sigma.verify(or, proof, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 112, actual: 56n } });
   });
 });
 
@@ -478,10 +478,10 @@ describe("sigma: what a caller passes past the types", { timeout: 60_000 }, () =
 
   it("a proof is measured before it is read: one past its length is refused by that length, uncopied", () => {
     const huge = new Uint8Array(new SharedArrayBuffer(16 << 20));
-    expect(sigma.verify(prop, huge, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 16 << 20 } });
-    expect(sigma.verifyValue(dlogOf(pk), huge, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 16 << 20 } });
-    expect(sigma.verifyDlogBytes(pk, message, huge)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 16 << 20 } });
-    expect(sigma.verifyDlogBytes(new Uint8Array(1 << 20), message, proof)).toEqual({ ok: false, error: point("pk", { kind: "Width", expected: 33, actual: 1_048_576 }) });
+    expect(sigma.verify(prop, huge, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: BigInt(16 << 20) } });
+    expect(sigma.verifyValue(dlogOf(pk), huge, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: BigInt(16 << 20) } });
+    expect(sigma.verifyDlogBytes(pk, message, huge)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: BigInt(16 << 20) } });
+    expect(sigma.verifyDlogBytes(new Uint8Array(1 << 20), message, proof)).toEqual({ ok: false, error: point("pk", { kind: "Width", expected: 33, actual: 1_048_576n }) });
   });
 
   it("bytes are read by their internal length; another realm's and shared bytes are bytes", () => {

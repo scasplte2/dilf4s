@@ -24,9 +24,9 @@ export type CryptoEncodingReason =
   | {
       readonly kind: "Width";
       /** The subject's length in bytes. */
-      readonly expected: number;
+      readonly expected: bigint;
       /** The length given. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A signature's scalar outside its range: an ECDSA `r` or `s` outside [1, n), a ristretto255 `z` not below L. */
   | { readonly kind: "ScalarRange" }
@@ -56,7 +56,7 @@ export type CryptoEncodingReason =
     };
 
 export const CryptoEncodingReason: c.Codec<CryptoEncodingReason> = c.family<CryptoEncodingReason>("CryptoEncodingReason", {
-  Width: c.record<Extract<CryptoEncodingReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Width: c.record<Extract<CryptoEncodingReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), expected: c.required("expected", c.intRange(0n, 9223372036854775807n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   ScalarRange: c.record<Extract<CryptoEncodingReason, { readonly kind: "ScalarRange" }>>({ kind: c.required("kind", c.literalText("ScalarRange")) }),
   HighS: c.record<Extract<CryptoEncodingReason, { readonly kind: "HighS" }>>({ kind: c.required("kind", c.literalText("HighS")) }),
   NotAPoint: c.record<Extract<CryptoEncodingReason, { readonly kind: "NotAPoint" }>>({ kind: c.required("kind", c.literalText("NotAPoint")) }),
@@ -168,7 +168,7 @@ export type CryptoKeyReason =
   | {
       readonly kind: "Eip2333SeedLength";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** An EIP-2333 child index that is not a 32-bit unsigned integer. */
   | { readonly kind: "Eip2333Index" }
@@ -191,7 +191,7 @@ export const CryptoKeyReason: c.Codec<CryptoKeyReason> = c.family<CryptoKeyReaso
   NotAPoint: c.record<Extract<CryptoKeyReason, { readonly kind: "NotAPoint" }>>({ kind: c.required("kind", c.literalText("NotAPoint")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
   NotInGroup: c.record<Extract<CryptoKeyReason, { readonly kind: "NotInGroup" }>>({ kind: c.required("kind", c.literalText("NotInGroup")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
   Identity: c.record<Extract<CryptoKeyReason, { readonly kind: "Identity" }>>({ kind: c.required("kind", c.literalText("Identity")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
-  Eip2333SeedLength: c.record<Extract<CryptoKeyReason, { readonly kind: "Eip2333SeedLength" }>>({ kind: c.required("kind", c.literalText("Eip2333SeedLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Eip2333SeedLength: c.record<Extract<CryptoKeyReason, { readonly kind: "Eip2333SeedLength" }>>({ kind: c.required("kind", c.literalText("Eip2333SeedLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   Eip2333Index: c.record<Extract<CryptoKeyReason, { readonly kind: "Eip2333Index" }>>({ kind: c.required("kind", c.literalText("Eip2333Index")) }),
   ZeroNonce: c.record<Extract<CryptoKeyReason, { readonly kind: "ZeroNonce" }>>({ kind: c.required("kind", c.literalText("ZeroNonce")) }),
   Recovery: c.record<Extract<CryptoKeyReason, { readonly kind: "Recovery" }>>({ kind: c.required("kind", c.literalText("Recovery")), error: c.required("error", c.defer(() => EcrecoverError)) }),
@@ -279,19 +279,19 @@ export type DerivationReason =
   | {
       readonly kind: "SeedLength";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** An Icarus root that is not 96 bytes. */
   | {
       readonly kind: "RootLength";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A chain code that is not 32 bytes. */
   | {
       readonly kind: "ChainCodeLength";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A soft index for SLIP-10 Ed25519, which derives hardened children only. */
   | { readonly kind: "HardenedOnly" }
@@ -315,9 +315,9 @@ export type DerivationReason =
 
 export const DerivationReason: c.Codec<DerivationReason> = c.family<DerivationReason>("DerivationReason", {
   IndexRange: c.record<Extract<DerivationReason, { readonly kind: "IndexRange" }>>({ kind: c.required("kind", c.literalText("IndexRange")) }),
-  SeedLength: c.record<Extract<DerivationReason, { readonly kind: "SeedLength" }>>({ kind: c.required("kind", c.literalText("SeedLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  RootLength: c.record<Extract<DerivationReason, { readonly kind: "RootLength" }>>({ kind: c.required("kind", c.literalText("RootLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  ChainCodeLength: c.record<Extract<DerivationReason, { readonly kind: "ChainCodeLength" }>>({ kind: c.required("kind", c.literalText("ChainCodeLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  SeedLength: c.record<Extract<DerivationReason, { readonly kind: "SeedLength" }>>({ kind: c.required("kind", c.literalText("SeedLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  RootLength: c.record<Extract<DerivationReason, { readonly kind: "RootLength" }>>({ kind: c.required("kind", c.literalText("RootLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  ChainCodeLength: c.record<Extract<DerivationReason, { readonly kind: "ChainCodeLength" }>>({ kind: c.required("kind", c.literalText("ChainCodeLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   HardenedOnly: c.record<Extract<DerivationReason, { readonly kind: "HardenedOnly" }>>({ kind: c.required("kind", c.literalText("HardenedOnly")) }),
   PrivateKeyRequired: c.record<Extract<DerivationReason, { readonly kind: "PrivateKeyRequired" }>>({ kind: c.required("kind", c.literalText("PrivateKeyRequired")) }),
   NonCanonicalPoint: c.record<Extract<DerivationReason, { readonly kind: "NonCanonicalPoint" }>>({ kind: c.required("kind", c.literalText("NonCanonicalPoint")) }),
@@ -342,13 +342,13 @@ export type EcrecoverError =
   | {
       readonly kind: "DigestLength";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A signature that is not 65 bytes (`r || s || v`). */
   | {
       readonly kind: "SignatureLength";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A `v` other than 27, 28, 0 and 1. */
   | {
@@ -364,8 +364,8 @@ export type EcrecoverError =
     };
 
 export const EcrecoverError: c.Codec<EcrecoverError> = c.family<EcrecoverError>("EcrecoverError", {
-  DigestLength: c.record<Extract<EcrecoverError, { readonly kind: "DigestLength" }>>({ kind: c.required("kind", c.literalText("DigestLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  SignatureLength: c.record<Extract<EcrecoverError, { readonly kind: "SignatureLength" }>>({ kind: c.required("kind", c.literalText("SignatureLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  DigestLength: c.record<Extract<EcrecoverError, { readonly kind: "DigestLength" }>>({ kind: c.required("kind", c.literalText("DigestLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  SignatureLength: c.record<Extract<EcrecoverError, { readonly kind: "SignatureLength" }>>({ kind: c.required("kind", c.literalText("SignatureLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   InvalidRecoveryId: c.record<Extract<EcrecoverError, { readonly kind: "InvalidRecoveryId" }>>({ kind: c.required("kind", c.literalText("InvalidRecoveryId")), actual: c.required("actual", c.safeInteger(0n, 255n)) }),
   InvalidPublicKey: c.record<Extract<EcrecoverError, { readonly kind: "InvalidPublicKey" }>>({ kind: c.required("kind", c.literalText("InvalidPublicKey")), fault: c.required("fault", c.defer(() => EcrecoverKeyFault)) }),
 });
@@ -386,7 +386,7 @@ export type EcrecoverKeyFault =
   | {
       readonly kind: "Length";
       /** The length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A first byte that is not the tag of the form of that length. */
   | {
@@ -400,8 +400,8 @@ export type EcrecoverKeyFault =
   | { readonly kind: "NotOnCurve" };
 
 export const EcrecoverKeyFault: c.Codec<EcrecoverKeyFault> = c.family<EcrecoverKeyFault>("EcrecoverKeyFault", {
-  Length: c.record<Extract<EcrecoverKeyFault, { readonly kind: "Length" }>>({ kind: c.required("kind", c.literalText("Length")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  Prefix: c.record<Extract<EcrecoverKeyFault, { readonly kind: "Prefix" }>>({ kind: c.required("kind", c.literalText("Prefix")), actual: c.required("actual", c.safeInteger(0n, 255n)), length: c.required("length", c.safeInteger(0n, 9223372036854775807n)) }),
+  Length: c.record<Extract<EcrecoverKeyFault, { readonly kind: "Length" }>>({ kind: c.required("kind", c.literalText("Length")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  Prefix: c.record<Extract<EcrecoverKeyFault, { readonly kind: "Prefix" }>>({ kind: c.required("kind", c.literalText("Prefix")), actual: c.required("actual", c.safeInteger(0n, 255n)), length: c.required("length", c.safeInteger(0n, 9007199254740991n)) }),
   NotOnCurve: c.record<Extract<EcrecoverKeyFault, { readonly kind: "NotOnCurve" }>>({ kind: c.required("kind", c.literalText("NotOnCurve")) }),
 });
 
@@ -495,7 +495,7 @@ export type Groth16InvalidReason =
 
 export const Groth16InvalidReason: c.Codec<Groth16InvalidReason> = c.family<Groth16InvalidReason>("Groth16InvalidReason", {
   Identity: c.record<Extract<Groth16InvalidReason, { readonly kind: "Identity" }>>({ kind: c.required("kind", c.literalText("Identity")), point: c.required("point", c.defer(() => Groth16ProofPoint)) }),
-  InputNotInField: c.record<Extract<Groth16InvalidReason, { readonly kind: "InputNotInField" }>>({ kind: c.required("kind", c.literalText("InputNotInField")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
+  InputNotInField: c.record<Extract<Groth16InvalidReason, { readonly kind: "InputNotInField" }>>({ kind: c.required("kind", c.literalText("InputNotInField")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
   Curve: c.record<Extract<Groth16InvalidReason, { readonly kind: "Curve" }>>({ kind: c.required("kind", c.literalText("Curve")), reason: c.required("reason", c.defer(() => ZkPointReason)) }),
 });
 
@@ -527,9 +527,9 @@ export type Groth16MalformedReason =
       /** The IC point's or public input's position, from 0: present for those subjects only. */
       readonly index?: number;
       /** Its width, in bytes. */
-      readonly expected: number;
+      readonly expected: bigint;
       /** The input's width, in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A verifying key without the constant IC point. */
   | { readonly kind: "EmptyIc" }
@@ -563,11 +563,11 @@ export type Groth16MalformedReason =
     };
 
 export const Groth16MalformedReason: c.Codec<Groth16MalformedReason> = c.family<Groth16MalformedReason>("Groth16MalformedReason", {
-  Width: c.record<Extract<Groth16MalformedReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), subject: c.required("subject", c.defer(() => Groth16Subject)), index: c.optional("index", c.safeInteger(0n, 9223372036854775807n)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Width: c.record<Extract<Groth16MalformedReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), subject: c.required("subject", c.defer(() => Groth16Subject)), index: c.optional("index", c.safeInteger(0n, 9007199254740991n)), expected: c.required("expected", c.intRange(0n, 9223372036854775807n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   EmptyIc: c.record<Extract<Groth16MalformedReason, { readonly kind: "EmptyIc" }>>({ kind: c.required("kind", c.literalText("EmptyIc")) }),
-  KeyIdentity: c.record<Extract<Groth16MalformedReason, { readonly kind: "KeyIdentity" }>>({ kind: c.required("kind", c.literalText("KeyIdentity")), point: c.required("point", c.defer(() => Groth16KeyPoint)), index: c.optional("index", c.safeInteger(0n, 9223372036854775807n)) }),
+  KeyIdentity: c.record<Extract<Groth16MalformedReason, { readonly kind: "KeyIdentity" }>>({ kind: c.required("kind", c.literalText("KeyIdentity")), point: c.required("point", c.defer(() => Groth16KeyPoint)), index: c.optional("index", c.safeInteger(0n, 9007199254740991n)) }),
   NonCanonical: c.record<Extract<Groth16MalformedReason, { readonly kind: "NonCanonical" }>>({ kind: c.required("kind", c.literalText("NonCanonical")), coordinate: c.required("coordinate", c.defer(() => Groth16Coordinate)) }),
-  InputCount: c.record<Extract<Groth16MalformedReason, { readonly kind: "InputCount" }>>({ kind: c.required("kind", c.literalText("InputCount")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  InputCount: c.record<Extract<Groth16MalformedReason, { readonly kind: "InputCount" }>>({ kind: c.required("kind", c.literalText("InputCount")), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)) }),
   Curve: c.record<Extract<Groth16MalformedReason, { readonly kind: "Curve" }>>({ kind: c.required("kind", c.literalText("Curve")), reason: c.required("reason", c.defer(() => ZkMalformedReason)) }),
 });
 
@@ -609,7 +609,7 @@ export type GroupDecodeReason =
       /** An element's width, 33 bytes. */
       readonly expected: number;
       /** The bytes' width. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A prefix other than 02 or 03. */
   | {
@@ -625,7 +625,7 @@ export type GroupDecodeReason =
   | { readonly kind: "NonCanonicalEncoding" };
 
 export const GroupDecodeReason: c.Codec<GroupDecodeReason> = c.family<GroupDecodeReason>("GroupDecodeReason", {
-  Width: c.record<Extract<GroupDecodeReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Width: c.record<Extract<GroupDecodeReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   InvalidPrefix: c.record<Extract<GroupDecodeReason, { readonly kind: "InvalidPrefix" }>>({ kind: c.required("kind", c.literalText("InvalidPrefix")), actual: c.required("actual", c.safeInteger(0n, 255n)) }),
   CoordinateRange: c.record<Extract<GroupDecodeReason, { readonly kind: "CoordinateRange" }>>({ kind: c.required("kind", c.literalText("CoordinateRange")) }),
   NotOnCurve: c.record<Extract<GroupDecodeReason, { readonly kind: "NotOnCurve" }>>({ kind: c.required("kind", c.literalText("NotOnCurve")) }),
@@ -654,7 +654,7 @@ export type KesError =
   | {
       readonly kind: "PeriodOutOfRange";
       /** The period asked for: the caller's integer as given. */
-      readonly period: number;
+      readonly period: bigint;
       /** The first period allowed: 0, or a key's own period when it is evolved forward to the period. */
       readonly first: number;
       /** The construction's number of periods. */
@@ -675,8 +675,8 @@ export type KesError =
 
 export const KesError: c.Codec<KesError> = c.family<KesError>("KesError", {
   Malformed: c.record<Extract<KesError, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), reason: c.required("reason", c.defer(() => KesMalformedReason)) }),
-  PeriodOutOfRange: c.record<Extract<KesError, { readonly kind: "PeriodOutOfRange" }>>({ kind: c.required("kind", c.literalText("PeriodOutOfRange")), period: c.required("period", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), first: c.required("first", c.safeInteger(0n, 9223372036854775807n)), total: c.required("total", c.safeInteger(0n, 9223372036854775807n)) }),
-  Exhausted: c.record<Extract<KesError, { readonly kind: "Exhausted" }>>({ kind: c.required("kind", c.literalText("Exhausted")), period: c.required("period", c.safeInteger(0n, 9223372036854775807n)) }),
+  PeriodOutOfRange: c.record<Extract<KesError, { readonly kind: "PeriodOutOfRange" }>>({ kind: c.required("kind", c.literalText("PeriodOutOfRange")), period: c.required("period", c.intRange(-9223372036854775808n, 9223372036854775807n)), first: c.required("first", c.safeInteger(0n, 9007199254740991n)), total: c.required("total", c.safeInteger(0n, 9007199254740991n)) }),
+  Exhausted: c.record<Extract<KesError, { readonly kind: "Exhausted" }>>({ kind: c.required("kind", c.literalText("Exhausted")), period: c.required("period", c.safeInteger(0n, 9007199254740991n)) }),
   InconsistentKey: c.record<Extract<KesError, { readonly kind: "InconsistentKey" }>>({ kind: c.required("kind", c.literalText("InconsistentKey")), reason: c.required("reason", c.defer(() => KesInconsistency)) }),
 });
 
@@ -739,7 +739,7 @@ export type KesInconsistency =
 
 export const KesInconsistency: c.Codec<KesInconsistency> = c.family<KesInconsistency>("KesInconsistency", {
   RightSeed: c.record<Extract<KesInconsistency, { readonly kind: "RightSeed" }>>({ kind: c.required("kind", c.literalText("RightSeed")), height: c.required("height", c.safeInteger(0n, 255n)) }),
-  RightSeedState: c.record<Extract<KesInconsistency, { readonly kind: "RightSeedState" }>>({ kind: c.required("kind", c.literalText("RightSeedState")), period: c.required("period", c.safeInteger(0n, 9223372036854775807n)), height: c.required("height", c.safeInteger(0n, 255n)) }),
+  RightSeedState: c.record<Extract<KesInconsistency, { readonly kind: "RightSeedState" }>>({ kind: c.required("kind", c.literalText("RightSeedState")), period: c.required("period", c.safeInteger(0n, 9007199254740991n)), height: c.required("height", c.safeInteger(0n, 255n)) }),
   ActiveSubtree: c.record<Extract<KesInconsistency, { readonly kind: "ActiveSubtree" }>>({ kind: c.required("kind", c.literalText("ActiveSubtree")), height: c.required("height", c.safeInteger(0n, 255n)) }),
   LeafKey: c.record<Extract<KesInconsistency, { readonly kind: "LeafKey" }>>({ kind: c.required("kind", c.literalText("LeafKey")) }),
   LeafNotErased: c.record<Extract<KesInconsistency, { readonly kind: "LeafNotErased" }>>({ kind: c.required("kind", c.literalText("LeafNotErased")), tree: c.required("tree", c.defer(() => KesTree)) }),
@@ -775,15 +775,15 @@ export type KesMalformedReason =
       /** Which input. */
       readonly subject: KesSubject;
       /** Its width under these parameters, in bytes. */
-      readonly expected: number;
+      readonly expected: bigint;
       /** The input's width, in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A Cardano SumKES depth outside [0, max]. */
   | {
       readonly kind: "Depth";
       /** The depth given. */
-      readonly actual: number;
+      readonly actual: bigint;
       /** The greatest depth (limits.cddl cardano-kes-max-depth). */
       readonly max: number;
     }
@@ -791,7 +791,7 @@ export type KesMalformedReason =
   | {
       readonly kind: "Height";
       /** The height given. */
-      readonly actual: number;
+      readonly actual: bigint;
       /** The greatest height (limits.cddl kes-max-height). */
       readonly max: number;
     }
@@ -799,9 +799,9 @@ export type KesMalformedReason =
   | {
       readonly kind: "Heights";
       /** The super tree's height given. */
-      readonly superHeight: number;
+      readonly superHeight: bigint;
       /** The sub trees' height given. */
-      readonly subHeight: number;
+      readonly subHeight: bigint;
       /** The greatest sum (limits.cddl kes-max-height). */
       readonly max: number;
     }
@@ -815,11 +815,11 @@ export type KesMalformedReason =
     };
 
 export const KesMalformedReason: c.Codec<KesMalformedReason> = c.family<KesMalformedReason>("KesMalformedReason", {
-  Width: c.record<Extract<KesMalformedReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), subject: c.required("subject", c.defer(() => KesSubject)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  Depth: c.record<Extract<KesMalformedReason, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), actual: c.required("actual", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 255n)) }),
-  Height: c.record<Extract<KesMalformedReason, { readonly kind: "Height" }>>({ kind: c.required("kind", c.literalText("Height")), actual: c.required("actual", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 255n)) }),
-  Heights: c.record<Extract<KesMalformedReason, { readonly kind: "Heights" }>>({ kind: c.required("kind", c.literalText("Heights")), superHeight: c.required("superHeight", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), subHeight: c.required("subHeight", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 255n)) }),
-  HashOutput: c.record<Extract<KesMalformedReason, { readonly kind: "HashOutput" }>>({ kind: c.required("kind", c.literalText("HashOutput")), outputSize: c.required("outputSize", c.safeInteger(0n, 9223372036854775807n)), minimum: c.required("minimum", c.safeInteger(0n, 9223372036854775807n)) }),
+  Width: c.record<Extract<KesMalformedReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), subject: c.required("subject", c.defer(() => KesSubject)), expected: c.required("expected", c.intRange(0n, 9223372036854775807n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  Depth: c.record<Extract<KesMalformedReason, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), actual: c.required("actual", c.intRange(-9223372036854775808n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 255n)) }),
+  Height: c.record<Extract<KesMalformedReason, { readonly kind: "Height" }>>({ kind: c.required("kind", c.literalText("Height")), actual: c.required("actual", c.intRange(-9223372036854775808n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 255n)) }),
+  Heights: c.record<Extract<KesMalformedReason, { readonly kind: "Heights" }>>({ kind: c.required("kind", c.literalText("Heights")), superHeight: c.required("superHeight", c.intRange(-9223372036854775808n, 9223372036854775807n)), subHeight: c.required("subHeight", c.intRange(-9223372036854775808n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 255n)) }),
+  HashOutput: c.record<Extract<KesMalformedReason, { readonly kind: "HashOutput" }>>({ kind: c.required("kind", c.literalText("HashOutput")), outputSize: c.required("outputSize", c.safeInteger(0n, 9007199254740991n)), minimum: c.required("minimum", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `kes-malformed-reason-kind` (`shared/schemas/crypto-errors.cddl`). */
@@ -855,7 +855,7 @@ export type KeyError =
   | {
       readonly kind: "InvalidEntropy";
       /** Its length in bytes; absent for a requested length that is no size (negative, or in TypeScript not an integer). */
-      readonly actual?: number;
+      readonly actual?: bigint;
     }
   /** A BIP-39 phrase refused. */
   | {
@@ -898,12 +898,12 @@ export type KeyError =
     };
 
 export const KeyError: c.Codec<KeyError> = c.family<KeyError>("KeyError", {
-  InvalidEntropy: c.record<Extract<KeyError, { readonly kind: "InvalidEntropy" }>>({ kind: c.required("kind", c.literalText("InvalidEntropy")), actual: c.optional("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidEntropy: c.record<Extract<KeyError, { readonly kind: "InvalidEntropy" }>>({ kind: c.required("kind", c.literalText("InvalidEntropy")), actual: c.optional("actual", c.intRange(0n, 9223372036854775807n)) }),
   InvalidMnemonic: c.record<Extract<KeyError, { readonly kind: "InvalidMnemonic" }>>({ kind: c.required("kind", c.literalText("InvalidMnemonic")), reason: c.required("reason", c.defer(() => MnemonicReason)) }),
   InvalidWordList: c.record<Extract<KeyError, { readonly kind: "InvalidWordList" }>>({ kind: c.required("kind", c.literalText("InvalidWordList")), reason: c.required("reason", c.defer(() => WordListReason)), separator: c.optional("separator", c.preview) }),
   InvalidPassphrase: c.record<Extract<KeyError, { readonly kind: "InvalidPassphrase" }>>({ kind: c.required("kind", c.literalText("InvalidPassphrase")), reason: c.required("reason", c.defer(() => PassphraseReason)) }),
   InvalidDerivation: c.record<Extract<KeyError, { readonly kind: "InvalidDerivation" }>>({ kind: c.required("kind", c.literalText("InvalidDerivation")), reason: c.required("reason", c.defer(() => DerivationReason)) }),
-  InvalidPath: c.record<Extract<KeyError, { readonly kind: "InvalidPath" }>>({ kind: c.required("kind", c.literalText("InvalidPath")), refusal: c.required("refusal", c.defer(() => PathRefusal)), segment: c.optional("segment", c.safeInteger(0n, 9223372036854775807n)), digits: c.optional("digits", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidPath: c.record<Extract<KeyError, { readonly kind: "InvalidPath" }>>({ kind: c.required("kind", c.literalText("InvalidPath")), refusal: c.required("refusal", c.defer(() => PathRefusal)), segment: c.optional("segment", c.safeInteger(0n, 9007199254740991n)), digits: c.optional("digits", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `key-error-kind` (`shared/schemas/crypto-errors.cddl`). */
@@ -943,8 +943,8 @@ export type MnemonicReason =
 export const MnemonicReason: c.Codec<MnemonicReason> = c.family<MnemonicReason>("MnemonicReason", {
   UnassignedCodePoint: c.record<Extract<MnemonicReason, { readonly kind: "UnassignedCodePoint" }>>({ kind: c.required("kind", c.literalText("UnassignedCodePoint")) }),
   RuntimeUnicode: c.record<Extract<MnemonicReason, { readonly kind: "RuntimeUnicode" }>>({ kind: c.required("kind", c.literalText("RuntimeUnicode")) }),
-  WordCount: c.record<Extract<MnemonicReason, { readonly kind: "WordCount" }>>({ kind: c.required("kind", c.literalText("WordCount")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  UnknownWord: c.record<Extract<MnemonicReason, { readonly kind: "UnknownWord" }>>({ kind: c.required("kind", c.literalText("UnknownWord")), word: c.required("word", c.safeInteger(0n, 9223372036854775807n)) }),
+  WordCount: c.record<Extract<MnemonicReason, { readonly kind: "WordCount" }>>({ kind: c.required("kind", c.literalText("WordCount")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)) }),
+  UnknownWord: c.record<Extract<MnemonicReason, { readonly kind: "UnknownWord" }>>({ kind: c.required("kind", c.literalText("UnknownWord")), word: c.required("word", c.safeInteger(0n, 9007199254740991n)) }),
   Checksum: c.record<Extract<MnemonicReason, { readonly kind: "Checksum" }>>({ kind: c.required("kind", c.literalText("Checksum")) }),
 });
 
@@ -1003,7 +1003,7 @@ export type SigmaError =
       /** The length the proposition fixes (section 5), in bytes. */
       readonly expected: number;
       /** The proof's length, in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A response z not below the group order q. */
   | { readonly kind: "ResponseOutOfRange" };
@@ -1011,7 +1011,7 @@ export type SigmaError =
 export const SigmaError: c.Codec<SigmaError> = c.family<SigmaError>("SigmaError", {
   InvalidProposition: c.record<Extract<SigmaError, { readonly kind: "InvalidProposition" }>>({ kind: c.required("kind", c.literalText("InvalidProposition")), reason: c.required("reason", c.defer(() => SigmaPropositionReason)) }),
   InvalidPoint: c.record<Extract<SigmaError, { readonly kind: "InvalidPoint" }>>({ kind: c.required("kind", c.literalText("InvalidPoint")), role: c.required("role", c.defer(() => SigmaPointRole)), reason: c.required("reason", c.defer(() => GroupDecodeReason)) }),
-  ProofLength: c.record<Extract<SigmaError, { readonly kind: "ProofLength" }>>({ kind: c.required("kind", c.literalText("ProofLength")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  ProofLength: c.record<Extract<SigmaError, { readonly kind: "ProofLength" }>>({ kind: c.required("kind", c.literalText("ProofLength")), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   ResponseOutOfRange: c.record<Extract<SigmaError, { readonly kind: "ResponseOutOfRange" }>>({ kind: c.required("kind", c.literalText("ResponseOutOfRange")) }),
 });
 
@@ -1060,7 +1060,7 @@ export type SigmaPropositionReason =
   | {
       readonly kind: "Threshold";
       /** The k given. */
-      readonly k: number;
+      readonly k: bigint;
       /** Its number of children. */
       readonly children: number;
     }
@@ -1105,18 +1105,18 @@ export type SigmaPropositionReason =
 
 export const SigmaPropositionReason: c.Codec<SigmaPropositionReason> = c.family<SigmaPropositionReason>("SigmaPropositionReason", {
   Identity: c.record<Extract<SigmaPropositionReason, { readonly kind: "Identity" }>>({ kind: c.required("kind", c.literalText("Identity")), role: c.required("role", c.defer(() => SigmaPointRole)) }),
-  Depth: c.record<Extract<SigmaPropositionReason, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  Leaves: c.record<Extract<SigmaPropositionReason, { readonly kind: "Leaves" }>>({ kind: c.required("kind", c.literalText("Leaves")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  Threshold: c.record<Extract<SigmaPropositionReason, { readonly kind: "Threshold" }>>({ kind: c.required("kind", c.literalText("Threshold")), k: c.required("k", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), children: c.required("children", c.safeInteger(0n, 9223372036854775807n)) }),
+  Depth: c.record<Extract<SigmaPropositionReason, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  Leaves: c.record<Extract<SigmaPropositionReason, { readonly kind: "Leaves" }>>({ kind: c.required("kind", c.literalText("Leaves")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  Threshold: c.record<Extract<SigmaPropositionReason, { readonly kind: "Threshold" }>>({ kind: c.required("kind", c.literalText("Threshold")), k: c.required("k", c.intRange(-9223372036854775808n, 9223372036854775807n)), children: c.required("children", c.safeInteger(0n, 9007199254740991n)) }),
   EmptyChildren: c.record<Extract<SigmaPropositionReason, { readonly kind: "EmptyChildren" }>>({ kind: c.required("kind", c.literalText("EmptyChildren")) }),
-  Children: c.record<Extract<SigmaPropositionReason, { readonly kind: "Children" }>>({ kind: c.required("kind", c.literalText("Children")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  Weight: c.record<Extract<SigmaPropositionReason, { readonly kind: "Weight" }>>({ kind: c.required("kind", c.literalText("Weight")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
+  Children: c.record<Extract<SigmaPropositionReason, { readonly kind: "Children" }>>({ kind: c.required("kind", c.literalText("Children")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  Weight: c.record<Extract<SigmaPropositionReason, { readonly kind: "Weight" }>>({ kind: c.required("kind", c.literalText("Weight")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
   PointBytes: c.record<Extract<SigmaPropositionReason, { readonly kind: "PointBytes" }>>({ kind: c.required("kind", c.literalText("PointBytes")), role: c.required("role", c.defer(() => SigmaPointRole)), actual: c.optional("actual", c.defer(() => codecErrors.ValueKind)) }),
   ChildrenArray: c.record<Extract<SigmaPropositionReason, { readonly kind: "ChildrenArray" }>>({ kind: c.required("kind", c.literalText("ChildrenArray")) }),
   ThresholdInteger: c.record<Extract<SigmaPropositionReason, { readonly kind: "ThresholdInteger" }>>({ kind: c.required("kind", c.literalText("ThresholdInteger")) }),
   UnknownType: c.record<Extract<SigmaPropositionReason, { readonly kind: "UnknownType" }>>({ kind: c.required("kind", c.literalText("UnknownType")) }),
   ExpectedObject: c.record<Extract<SigmaPropositionReason, { readonly kind: "ExpectedObject" }>>({ kind: c.required("kind", c.literalText("ExpectedObject")) }),
-  Fields: c.record<Extract<SigmaPropositionReason, { readonly kind: "Fields" }>>({ kind: c.required("kind", c.literalText("Fields")), proposition: c.required("proposition", c.defer(() => SigmaPropositionType)), count: c.required("count", c.safeInteger(0n, 9223372036854775807n)) }),
+  Fields: c.record<Extract<SigmaPropositionReason, { readonly kind: "Fields" }>>({ kind: c.required("kind", c.literalText("Fields")), proposition: c.required("proposition", c.defer(() => SigmaPropositionType)), count: c.required("count", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `sigma-proposition-reason-kind` (`shared/schemas/crypto-errors.cddl`). */
@@ -1162,7 +1162,7 @@ export type SigmaProverError =
       /** A challenge's width, 24 bytes. */
       readonly expected: number;
       /** The width given. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A real leaf with no witness. */
   | {
@@ -1195,9 +1195,9 @@ export type SigmaProverError =
 
 export const SigmaProverError: c.Codec<SigmaProverError> = c.family<SigmaProverError>("SigmaProverError", {
   InvalidProposition: c.record<Extract<SigmaProverError, { readonly kind: "InvalidProposition" }>>({ kind: c.required("kind", c.literalText("InvalidProposition")), error: c.required("error", c.defer(() => SigmaError)) }),
-  InvalidChildren: c.record<Extract<SigmaProverError, { readonly kind: "InvalidChildren" }>>({ kind: c.required("kind", c.literalText("InvalidChildren")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidChildren: c.record<Extract<SigmaProverError, { readonly kind: "InvalidChildren" }>>({ kind: c.required("kind", c.literalText("InvalidChildren")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
   UnsatisfiedProposition: c.record<Extract<SigmaProverError, { readonly kind: "UnsatisfiedProposition" }>>({ kind: c.required("kind", c.literalText("UnsatisfiedProposition")) }),
-  InvalidChallengeLength: c.record<Extract<SigmaProverError, { readonly kind: "InvalidChallengeLength" }>>({ kind: c.required("kind", c.literalText("InvalidChallengeLength")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidChallengeLength: c.record<Extract<SigmaProverError, { readonly kind: "InvalidChallengeLength" }>>({ kind: c.required("kind", c.literalText("InvalidChallengeLength")), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   MissingWitness: c.record<Extract<SigmaProverError, { readonly kind: "MissingWitness" }>>({ kind: c.required("kind", c.literalText("MissingWitness")), path: c.required("path", c.vector(c.safeInteger(0n, 254n), 0, 63)) }),
   ExpectedRealNode: c.record<Extract<SigmaProverError, { readonly kind: "ExpectedRealNode" }>>({ kind: c.required("kind", c.literalText("ExpectedRealNode")), path: c.required("path", c.vector(c.safeInteger(0n, 254n), 0, 63)) }),
   UnexpectedRealChild: c.record<Extract<SigmaProverError, { readonly kind: "UnexpectedRealChild" }>>({ kind: c.required("kind", c.literalText("UnexpectedRealChild")), index: c.required("index", c.safeInteger(0n, 254n)) }),
@@ -1250,7 +1250,7 @@ export type VrfError =
       /** The suite's length for it, in bytes. */
       readonly expected: number;
       /** The input's length, in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** The public key does not decode to a curve point. */
   | { readonly kind: "InvalidPublicKey" }
@@ -1272,7 +1272,7 @@ export type VrfError =
     };
 
 export const VrfError: c.Codec<VrfError> = c.family<VrfError>("VrfError", {
-  Malformed: c.record<Extract<VrfError, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), subject: c.required("subject", c.defer(() => VrfSubject)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Malformed: c.record<Extract<VrfError, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), subject: c.required("subject", c.defer(() => VrfSubject)), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   InvalidPublicKey: c.record<Extract<VrfError, { readonly kind: "InvalidPublicKey" }>>({ kind: c.required("kind", c.literalText("InvalidPublicKey")) }),
   SmallOrderPublicKey: c.record<Extract<VrfError, { readonly kind: "SmallOrderPublicKey" }>>({ kind: c.required("kind", c.literalText("SmallOrderPublicKey")) }),
   InvalidGamma: c.record<Extract<VrfError, { readonly kind: "InvalidGamma" }>>({ kind: c.required("kind", c.literalText("InvalidGamma")) }),
@@ -1347,9 +1347,9 @@ export type WordListReason =
 
 export const WordListReason: c.Codec<WordListReason> = c.family<WordListReason>("WordListReason", {
   Separator: c.record<Extract<WordListReason, { readonly kind: "Separator" }>>({ kind: c.required("kind", c.literalText("Separator")) }),
-  Count: c.record<Extract<WordListReason, { readonly kind: "Count" }>>({ kind: c.required("kind", c.literalText("Count")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  UnassignedCodePoint: c.record<Extract<WordListReason, { readonly kind: "UnassignedCodePoint" }>>({ kind: c.required("kind", c.literalText("UnassignedCodePoint")), word: c.required("word", c.safeInteger(0n, 9223372036854775807n)) }),
-  RuntimeUnicode: c.record<Extract<WordListReason, { readonly kind: "RuntimeUnicode" }>>({ kind: c.required("kind", c.literalText("RuntimeUnicode")), word: c.required("word", c.safeInteger(0n, 9223372036854775807n)) }),
+  Count: c.record<Extract<WordListReason, { readonly kind: "Count" }>>({ kind: c.required("kind", c.literalText("Count")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)) }),
+  UnassignedCodePoint: c.record<Extract<WordListReason, { readonly kind: "UnassignedCodePoint" }>>({ kind: c.required("kind", c.literalText("UnassignedCodePoint")), word: c.required("word", c.safeInteger(0n, 9007199254740991n)) }),
+  RuntimeUnicode: c.record<Extract<WordListReason, { readonly kind: "RuntimeUnicode" }>>({ kind: c.required("kind", c.literalText("RuntimeUnicode")), word: c.required("word", c.safeInteger(0n, 9007199254740991n)) }),
   InvalidWords: c.record<Extract<WordListReason, { readonly kind: "InvalidWords" }>>({ kind: c.required("kind", c.literalText("InvalidWords")) }),
   MissingResource: c.record<Extract<WordListReason, { readonly kind: "MissingResource" }>>({ kind: c.required("kind", c.literalText("MissingResource")) }),
 });
@@ -1430,13 +1430,13 @@ export type ZkMalformedReason =
       /** Its width, in bytes. */
       readonly expected: number;
       /** The input's width, in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** Pairing input that is not whole 192-byte (G1, G2) pairs (the reference's flat ECPAIRING input only). */
   | {
       readonly kind: "PairingInputWidth";
       /** The input's width, in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A coordinate not below p. */
   | {
@@ -1456,7 +1456,7 @@ export type ZkMalformedReason =
       /** The library's status. */
       readonly status: number;
       /** The input's width, in bytes. */
-      readonly inputWidth: number;
+      readonly inputWidth: bigint;
     }
   /** The reference's gnark engine only: the native call failed, its failure kept as the native cause. */
   | {
@@ -1464,15 +1464,15 @@ export type ZkMalformedReason =
       /** The operation. */
       readonly operation: ZkOperation;
       /** The input's width, in bytes. */
-      readonly inputWidth: number;
+      readonly inputWidth: bigint;
     };
 
 export const ZkMalformedReason: c.Codec<ZkMalformedReason> = c.family<ZkMalformedReason>("ZkMalformedReason", {
-  Width: c.record<Extract<ZkMalformedReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), encoding: c.required("encoding", c.defer(() => ZkEncoding)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  PairingInputWidth: c.record<Extract<ZkMalformedReason, { readonly kind: "PairingInputWidth" }>>({ kind: c.required("kind", c.literalText("PairingInputWidth")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Width: c.record<Extract<ZkMalformedReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), encoding: c.required("encoding", c.defer(() => ZkEncoding)), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  PairingInputWidth: c.record<Extract<ZkMalformedReason, { readonly kind: "PairingInputWidth" }>>({ kind: c.required("kind", c.literalText("PairingInputWidth")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   NonCanonical: c.record<Extract<ZkMalformedReason, { readonly kind: "NonCanonical" }>>({ kind: c.required("kind", c.literalText("NonCanonical")), coordinate: c.required("coordinate", c.defer(() => ZkCoordinate)) }),
-  Backend: c.record<Extract<ZkMalformedReason, { readonly kind: "Backend" }>>({ kind: c.required("kind", c.literalText("Backend")), operation: c.required("operation", c.defer(() => ZkOperation)), status: c.required("status", c.safeInteger(-2147483648n, 2147483647n)), inputWidth: c.required("inputWidth", c.safeInteger(0n, 9223372036854775807n)) }),
-  BackendFailure: c.record<Extract<ZkMalformedReason, { readonly kind: "BackendFailure" }>>({ kind: c.required("kind", c.literalText("BackendFailure")), operation: c.required("operation", c.defer(() => ZkOperation)), inputWidth: c.required("inputWidth", c.safeInteger(0n, 9223372036854775807n)) }),
+  Backend: c.record<Extract<ZkMalformedReason, { readonly kind: "Backend" }>>({ kind: c.required("kind", c.literalText("Backend")), operation: c.required("operation", c.defer(() => ZkOperation)), status: c.required("status", c.safeInteger(-2147483648n, 2147483647n)), inputWidth: c.required("inputWidth", c.intRange(0n, 9223372036854775807n)) }),
+  BackendFailure: c.record<Extract<ZkMalformedReason, { readonly kind: "BackendFailure" }>>({ kind: c.required("kind", c.literalText("BackendFailure")), operation: c.required("operation", c.defer(() => ZkOperation)), inputWidth: c.required("inputWidth", c.intRange(0n, 9223372036854775807n)) }),
 });
 
 /** `zk-malformed-reason-kind` (`shared/schemas/crypto-errors.cddl`). */
@@ -1515,13 +1515,13 @@ export type ZkPointReason =
       /** The library's status. */
       readonly status: number;
       /** The input's width, in bytes. */
-      readonly inputWidth: number;
+      readonly inputWidth: bigint;
     };
 
 export const ZkPointReason: c.Codec<ZkPointReason> = c.family<ZkPointReason>("ZkPointReason", {
   NotOnCurve: c.record<Extract<ZkPointReason, { readonly kind: "NotOnCurve" }>>({ kind: c.required("kind", c.literalText("NotOnCurve")), group: c.required("group", c.defer(() => ZkGroup)) }),
   NotInSubgroup: c.record<Extract<ZkPointReason, { readonly kind: "NotInSubgroup" }>>({ kind: c.required("kind", c.literalText("NotInSubgroup")) }),
-  Backend: c.record<Extract<ZkPointReason, { readonly kind: "Backend" }>>({ kind: c.required("kind", c.literalText("Backend")), operation: c.required("operation", c.defer(() => ZkOperation)), status: c.required("status", c.safeInteger(-2147483648n, 2147483647n)), inputWidth: c.required("inputWidth", c.safeInteger(0n, 9223372036854775807n)) }),
+  Backend: c.record<Extract<ZkPointReason, { readonly kind: "Backend" }>>({ kind: c.required("kind", c.literalText("Backend")), operation: c.required("operation", c.defer(() => ZkOperation)), status: c.required("status", c.safeInteger(-2147483648n, 2147483647n)), inputWidth: c.required("inputWidth", c.intRange(0n, 9223372036854775807n)) }),
 });
 
 /** `zk-point-reason-kind` (`shared/schemas/crypto-errors.cddl`). */

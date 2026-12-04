@@ -64,9 +64,9 @@ describe("ecrecover", () => {
       reason: { kind: "Recovery", error },
     });
     const short = ecrecover(digest.subarray(1), sig.subarray(1));
-    expect(short.ok ? "ok" : short.error).toStrictEqual(refused("EcrecoverDigest", { kind: "DigestLength", actual: 31 }));
+    expect(short.ok ? "ok" : short.error).toStrictEqual(refused("EcrecoverDigest", { kind: "DigestLength", actual: 31n }));
     const longSig = ecrecover(digest, concat(sig, Uint8Array.of(0)));
-    expect(longSig.ok ? "ok" : longSig.error).toStrictEqual(refused("EcrecoverSignature", { kind: "SignatureLength", actual: 66 }));
+    expect(longSig.ok ? "ok" : longSig.error).toStrictEqual(refused("EcrecoverSignature", { kind: "SignatureLength", actual: 66n }));
     for (const v of [2, 26, 29, 30, 255]) {
       const bad = Uint8Array.from(sig);
       bad[64] = v;
@@ -127,7 +127,7 @@ describe("ecrecover", () => {
     expect(lying.ok ? "ok" : lying.error, "31 bytes claiming 32").toStrictEqual({
       kind: "InvalidEncoding",
       subject: { kind: "EcrecoverDigest" },
-      reason: { kind: "Recovery", error: { kind: "DigestLength", actual: 31 } },
+      reason: { kind: "Recovery", error: { kind: "DigestLength", actual: 31n } },
     });
     const recovered = ecrecover(new Liar(digest), new Liar(sig));
     expect(recovered.ok && recovered.value !== undefined ? hexOf(recovered.value) : kind(recovered), "a lying length is ignored").toBe(addressOf(sk));

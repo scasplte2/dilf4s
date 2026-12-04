@@ -7,7 +7,7 @@ asked to evolve, or a key whose parts disagree.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import kes_inconsistency, kes_malformed_reason
 
@@ -71,3 +71,6 @@ class InconsistentKey:
 
 
 KesError: TypeAlias = Malformed | PeriodOutOfRange | Exhausted | InconsistentKey
+
+CLASSES: Final = (Malformed, PeriodOutOfRange, Exhausted, InconsistentKey)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

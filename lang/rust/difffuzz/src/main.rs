@@ -281,7 +281,7 @@ fn record(name: &str, form: Option<String>, o: &Outcome) -> Result<String, Fault
         .warnings
         .iter()
         .map(|w| match w {
-            Warning::AmbiguousPath(p) => Value::array(vec![Value::text(p.head()), Value::int(p.length())]),
+            Warning::AmbiguousPath { path } => Value::array(vec![Value::text(path.head()), Value::int(path.length())]),
         })
         .collect::<Result<Vec<_>, _>>()
         .map_err(Fault::Record)?;

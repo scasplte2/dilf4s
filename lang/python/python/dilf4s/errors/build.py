@@ -7,7 +7,7 @@ is not canonical CBOR, or a built value past a canonical limit; or more copies t
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import canonical
 
@@ -43,3 +43,6 @@ class TooManyCopies:
 
 
 BuildError: TypeAlias = Canonical | TooManyCopies
+
+CLASSES: Final = (Canonical, TooManyCopies)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

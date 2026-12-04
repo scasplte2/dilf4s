@@ -694,7 +694,7 @@ fn an_ambiguous_long_path_warns_with_a_preview() {
     let k = "x".repeat(4096);
     let data = obj(vec![(k.as_str(), int(1)), ("items", arr(vec![obj(vec![(k.as_str(), int(2))])]))]);
     let o = eval(&format!("{{\"map\": [{{\"var\": \"items\"}}, {{\"var\": \"{k}\"}}]}}"), &data);
-    assert_eq!(o.warnings, vec![Warning::AmbiguousPath(dilf4s_core::Preview::of(&k))]);
+    assert_eq!(o.warnings, vec![Warning::AmbiguousPath { path: dilf4s_core::Preview::of(&k) }]);
     assert!(format!("{:?}", o.warnings).len() <= 256, "{:?}", o.warnings);
 }
 

@@ -130,7 +130,7 @@ func EncodeMerkleDigestSubject(x MerkleDigestSubject, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -140,7 +140,7 @@ func EncodeMerkleDigestSubject(x MerkleDigestSubject, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -185,7 +185,7 @@ func DecodeMerkleDigestSubject(v core.Value) (MerkleDigestSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -195,7 +195,7 @@ func DecodeMerkleDigestSubject(v core.Value) (MerkleDigestSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -420,7 +420,7 @@ func EncodeMerkleEncodingReason(x MerkleEncodingReason, at core.Encoding) (core.
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -483,7 +483,7 @@ func DecodeMerkleEncodingReason(v core.Value) (MerkleEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -733,7 +733,7 @@ func EncodeMerkleError(x MerkleError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -816,7 +816,7 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1280,7 +1280,7 @@ func EncodePoseidonElementSubject(x PoseidonElementSubject, at core.Encoding) (c
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1302,7 +1302,7 @@ func EncodePoseidonElementSubject(x PoseidonElementSubject, at core.Encoding) (c
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1323,7 +1323,7 @@ func DecodePoseidonElementSubject(v core.Value) (PoseidonElementSubject, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1343,7 +1343,7 @@ func DecodePoseidonElementSubject(v core.Value) (PoseidonElementSubject, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1610,11 +1610,11 @@ func EncodePoseidonError(x PoseidonError, at core.Encoding) (core.Value, error) 
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Count, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Count, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Max, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1624,7 +1624,7 @@ func EncodePoseidonError(x PoseidonError, at core.Encoding) (core.Value, error) 
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1645,11 +1645,11 @@ func DecodePoseidonError(v core.Value) (PoseidonError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1659,7 +1659,7 @@ func DecodePoseidonError(v core.Value) (PoseidonError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1826,11 +1826,11 @@ func EncodePoseidonMerkleError(x PoseidonMerkleError, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.PositionBits, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.PositionBits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Depth, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1844,7 +1844,7 @@ func EncodePoseidonMerkleError(x PoseidonMerkleError, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.DepthBits, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.DepthBits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1854,7 +1854,7 @@ func EncodePoseidonMerkleError(x PoseidonMerkleError, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.PositionBits, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.PositionBits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1874,7 +1874,7 @@ func EncodePoseidonMerkleError(x PoseidonMerkleError, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1899,11 +1899,11 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1917,7 +1917,7 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "depthBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "depthBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1927,7 +1927,7 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1947,7 +1947,7 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2087,7 +2087,7 @@ func EncodeTrieDigestSubject(x TrieDigestSubject, at core.Encoding) (core.Value,
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2101,7 +2101,7 @@ func EncodeTrieDigestSubject(x TrieDigestSubject, at core.Encoding) (core.Value,
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Index, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2127,7 +2127,7 @@ func DecodeTrieDigestSubject(v core.Value) (TrieDigestSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2141,7 +2141,7 @@ func DecodeTrieDigestSubject(v core.Value) (TrieDigestSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2816,7 +2816,7 @@ func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2911,7 +2911,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3031,7 +3031,7 @@ func EncodeTrieKeyMode(x TrieKeyMode, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bytes, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bytes, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3041,7 +3041,7 @@ func EncodeTrieKeyMode(x TrieKeyMode, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.MaxBytes, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.MaxBytes, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3062,7 +3062,7 @@ func DecodeTrieKeyMode(v core.Value) (TrieKeyMode, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3072,7 +3072,7 @@ func DecodeTrieKeyMode(v core.Value) (TrieKeyMode, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3250,7 +3250,7 @@ func EncodeTrieKeyReason(x TrieKeyReason, at core.Encoding) (core.Value, error) 
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bytes, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bytes, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3264,7 +3264,7 @@ func EncodeTrieKeyReason(x TrieKeyReason, at core.Encoding) (core.Value, error) 
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.MaxBytes, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.MaxBytes, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3278,7 +3278,7 @@ func EncodeTrieKeyReason(x TrieKeyReason, at core.Encoding) (core.Value, error) 
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Maximum, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3288,7 +3288,7 @@ func EncodeTrieKeyReason(x TrieKeyReason, at core.Encoding) (core.Value, error) 
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Maximum, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3329,7 +3329,7 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3343,7 +3343,7 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3357,7 +3357,7 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3367,7 +3367,7 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3901,7 +3901,7 @@ func EncodeTrustedRoot(x TrustedRoot, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bytes, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bytes, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3932,7 +3932,7 @@ func DecodeTrustedRoot(v core.Value) (TrustedRoot, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4161,7 +4161,7 @@ func EncodeVersionRefusal(x VersionRefusal, at core.Encoding) (core.Value, error
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Maximum, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4171,7 +4171,7 @@ func EncodeVersionRefusal(x VersionRefusal, at core.Encoding) (core.Value, error
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4189,7 +4189,7 @@ func EncodeVersionRefusal(x VersionRefusal, at core.Encoding) (core.Value, error
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4203,7 +4203,7 @@ func EncodeVersionRefusal(x VersionRefusal, at core.Encoding) (core.Value, error
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Bits, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4238,7 +4238,7 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4248,7 +4248,7 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4266,7 +4266,7 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4280,7 +4280,7 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4794,7 +4794,7 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4808,11 +4808,11 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Depth, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4978,7 +4978,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4992,11 +4992,11 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -6953,11 +6953,11 @@ func EncodeVtSnapshotRefusal(x VtSnapshotRefusal, at core.Encoding) (core.Value,
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Maximum, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -7065,11 +7065,11 @@ func DecodeVtSnapshotRefusal(v core.Value) (VtSnapshotRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}

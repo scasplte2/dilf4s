@@ -292,7 +292,7 @@ describe("VRF properties and typed errors", { timeout: 60_000 }, () => {
     const negZero = h("0100000000000000000000000000000000000000000000000000000000000080");
     const nonCanonical = h("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
     const empty = new Uint8Array(0);
-    const malformed = (subject: models.cryptoErrors.VrfSubject, expected: number, actual: number) => ({ ok: false, error: { kind: "Malformed", subject, expected, actual } });
+    const malformed = (subject: models.cryptoErrors.VrfSubject, expected: number, actual: number) => ({ ok: false, error: { kind: "Malformed", subject, expected, actual: BigInt(actual) } });
     expect(ecvrfTai.verifyBytes(vk.subarray(1), empty, pi)).toEqual(malformed("publicKey", 32, 31));
     expect(ecvrfTai.verifyBytes(vk, empty, pi.subarray(1))).toEqual(malformed("proof", 80, 79));
     // the proof's length is checked before the key's

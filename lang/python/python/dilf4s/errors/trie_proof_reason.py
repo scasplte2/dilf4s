@@ -8,7 +8,7 @@ and held exactly in every SDK (TypeScript a bigint).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import trie_key_mode
 
@@ -78,3 +78,6 @@ class IncompleteListing:
 
 
 TrieProofReason: TypeAlias = LeafEnd | BranchChildren | BranchValue | BranchDepth | IncompleteListing
+
+CLASSES: Final = (LeafEnd, BranchChildren, BranchValue, BranchDepth, IncompleteListing)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

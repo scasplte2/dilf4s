@@ -51,7 +51,11 @@ const invalid = (reason: Groth16InvalidReason): Err<Groth16Error> => err({ kind:
 const rejected = (framing: models.cryptoErrors.Groth16Framing): Err<Groth16Error> => err({ kind: "Rejected", framing });
 /** `Malformed`: `subject` (the IC point at `index`) is `actual` bytes where it is `expected`. */
 const wrongWidth = (subject: Groth16Subject, expected: number, actual: number, index?: number): Err<Groth16Error> =>
-  malformed(index === undefined ? { kind: "Width", subject, expected, actual } : { kind: "Width", subject, index, expected, actual });
+  malformed(
+    index === undefined
+      ? { kind: "Width", subject, expected: BigInt(expected), actual: BigInt(actual) }
+      : { kind: "Width", subject, index, expected: BigInt(expected), actual: BigInt(actual) },
+  );
 
 /** A BN254 refusal inside a Groth16 check: a malformed encoding is malformed, an invalid point an invalid proof. */
 const groth16Of = (e: ZkError): Err<Groth16Error> =>

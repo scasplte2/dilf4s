@@ -23,7 +23,6 @@ import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.CryptoCause;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.NotJson;
-import xyz.kd5ujc.dilf4s.error.Preview;
 import xyz.kd5ujc.dilf4s.error.RenderError;
 import xyz.kd5ujc.dilf4s.error.ZkError;
 
@@ -179,14 +178,8 @@ public class JlvmVectorsTest {
       final Jlvm.Outcome o = run(c);
       final Value.Map expected = map(get(c, "outcome"));
       assertEquals(num(c, "gasUsed"), o.gasUsed(), name + ": the gas used");
-      final List<Jlvm.Warning> warnings = arr(get(c, "warnings")).items().stream().map(v -> {
-        final Value.Map warning = map(v);
-        final Value.Map path = map(get(warning, "path"));
-        return switch (label(Labels.WarningKind.values(), str(warning, "kind"))) {
-          case AMBIGUOUS_PATH -> (Jlvm.Warning) new Jlvm.Warning.AmbiguousPath(new Preview(str(path, "head"), num(path, "length"), bool(path, "truncated")));
-        };
-      }).toList();
-      assertEquals(warnings, o.warnings(), name + ": the warnings in order");
+      // each warning whole, as jlvm-errors.cddl's jlvm-warning writes it: its kind and its preview's head and length
+      assertEquals(ErrorWire.row(c, "warnings"), o.warnings().stream().map(ErrorWire::jlvmWarning).toList(), name + ": the warnings in order");
       switch (o.result()) {
         case Result.Ok<Value, JlvmError> v -> {
           assertEquals(opt(expected, "cbor").map(V::text), Optional.of(hex(ok(Cbor.encode(v.value()), "encode"))), name + ": the value's CBOR");

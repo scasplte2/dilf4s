@@ -566,7 +566,7 @@ func EncodeStoreCorruptionReason(x StoreCorruptionReason, at core.Encoding) (cor
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -576,11 +576,11 @@ func EncodeStoreCorruptionReason(x StoreCorruptionReason, at core.Encoding) (cor
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -634,7 +634,7 @@ func EncodeStoreCorruptionReason(x StoreCorruptionReason, at core.Encoding) (cor
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Level, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Level, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -652,7 +652,7 @@ func EncodeStoreCorruptionReason(x StoreCorruptionReason, at core.Encoding) (cor
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Minimum, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Minimum, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -737,7 +737,7 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -747,11 +747,11 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -804,7 +804,7 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "level", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "level", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -822,7 +822,7 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1217,7 +1217,7 @@ func EncodeStoreEncodingReason(x StoreEncodingReason, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1237,11 +1237,11 @@ func EncodeStoreEncodingReason(x StoreEncodingReason, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Actual, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Maximum, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1255,11 +1255,11 @@ func EncodeStoreEncodingReason(x StoreEncodingReason, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Minimum, inner)
+		f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Minimum, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		f3, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Maximum, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1329,7 +1329,7 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1349,11 +1349,11 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1367,11 +1367,11 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}

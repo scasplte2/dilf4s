@@ -35,9 +35,9 @@ export type JlvmArgumentCount =
     };
 
 export const JlvmArgumentCount: c.Codec<JlvmArgumentCount> = c.family<JlvmArgumentCount>("JlvmArgumentCount", {
-  Exactly: c.record<Extract<JlvmArgumentCount, { readonly kind: "Exactly" }>>({ kind: c.required("kind", c.literalText("Exactly")), count: c.required("count", c.safeInteger(0n, 9223372036854775807n)) }),
-  Between: c.record<Extract<JlvmArgumentCount, { readonly kind: "Between" }>>({ kind: c.required("kind", c.literalText("Between")), min: c.required("min", c.safeInteger(0n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  AtLeast: c.record<Extract<JlvmArgumentCount, { readonly kind: "AtLeast" }>>({ kind: c.required("kind", c.literalText("AtLeast")), min: c.required("min", c.safeInteger(0n, 9223372036854775807n)) }),
+  Exactly: c.record<Extract<JlvmArgumentCount, { readonly kind: "Exactly" }>>({ kind: c.required("kind", c.literalText("Exactly")), count: c.required("count", c.safeInteger(0n, 9007199254740991n)) }),
+  Between: c.record<Extract<JlvmArgumentCount, { readonly kind: "Between" }>>({ kind: c.required("kind", c.literalText("Between")), min: c.required("min", c.safeInteger(0n, 9007199254740991n)), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  AtLeast: c.record<Extract<JlvmArgumentCount, { readonly kind: "AtLeast" }>>({ kind: c.required("kind", c.literalText("AtLeast")), min: c.required("min", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `jlvm-argument-count-kind` (`shared/schemas/jlvm-errors.cddl`). */
@@ -70,8 +70,8 @@ export type JlvmArithmeticReason =
 
 export const JlvmArithmeticReason: c.Codec<JlvmArithmeticReason> = c.family<JlvmArithmeticReason>("JlvmArithmeticReason", {
   DivisionByZero: c.record<Extract<JlvmArithmeticReason, { readonly kind: "DivisionByZero" }>>({ kind: c.required("kind", c.literalText("DivisionByZero")) }),
-  ExponentRange: c.record<Extract<JlvmArithmeticReason, { readonly kind: "ExponentRange" }>>({ kind: c.required("kind", c.literalText("ExponentRange")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  NonTerminatingDecimal: c.record<Extract<JlvmArithmeticReason, { readonly kind: "NonTerminatingDecimal" }>>({ kind: c.required("kind", c.literalText("NonTerminatingDecimal")), numeratorBits: c.required("numeratorBits", c.safeInteger(0n, 9223372036854775807n)), denominatorBits: c.required("denominatorBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  ExponentRange: c.record<Extract<JlvmArithmeticReason, { readonly kind: "ExponentRange" }>>({ kind: c.required("kind", c.literalText("ExponentRange")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  NonTerminatingDecimal: c.record<Extract<JlvmArithmeticReason, { readonly kind: "NonTerminatingDecimal" }>>({ kind: c.required("kind", c.literalText("NonTerminatingDecimal")), numeratorBits: c.required("numeratorBits", c.safeInteger(0n, 9007199254740991n)), denominatorBits: c.required("denominatorBits", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `jlvm-arithmetic-reason-kind` (`shared/schemas/jlvm-errors.cddl`). */
@@ -257,7 +257,7 @@ export type JlvmCryptoReason =
       /** The width it takes, in bytes. */
       readonly expected: number;
       /** Its width, in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** More pairing pairs than the bound. */
   | {
@@ -292,9 +292,9 @@ export const JlvmCryptoReason: c.Codec<JlvmCryptoReason> = c.family<JlvmCryptoRe
   Refused: c.record<Extract<JlvmCryptoReason, { readonly kind: "Refused" }>>({ kind: c.required("kind", c.literalText("Refused")), role: c.required("role", c.defer(() => JlvmRole)) }),
   Unavailable: c.record<Extract<JlvmCryptoReason, { readonly kind: "Unavailable" }>>({ kind: c.required("kind", c.literalText("Unavailable")) }),
   NoRecoveredKey: c.record<Extract<JlvmCryptoReason, { readonly kind: "NoRecoveredKey" }>>({ kind: c.required("kind", c.literalText("NoRecoveredKey")) }),
-  ByteWidth: c.record<Extract<JlvmCryptoReason, { readonly kind: "ByteWidth" }>>({ kind: c.required("kind", c.literalText("ByteWidth")), role: c.required("role", c.defer(() => JlvmRole)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  PairCount: c.record<Extract<JlvmCryptoReason, { readonly kind: "PairCount" }>>({ kind: c.required("kind", c.literalText("PairCount")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  PairWidth: c.record<Extract<JlvmCryptoReason, { readonly kind: "PairWidth" }>>({ kind: c.required("kind", c.literalText("PairWidth")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  ByteWidth: c.record<Extract<JlvmCryptoReason, { readonly kind: "ByteWidth" }>>({ kind: c.required("kind", c.literalText("ByteWidth")), role: c.required("role", c.defer(() => JlvmRole)), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
+  PairCount: c.record<Extract<JlvmCryptoReason, { readonly kind: "PairCount" }>>({ kind: c.required("kind", c.literalText("PairCount")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)) }),
+  PairWidth: c.record<Extract<JlvmCryptoReason, { readonly kind: "PairWidth" }>>({ kind: c.required("kind", c.literalText("PairWidth")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)) }),
   TreeSize: c.record<Extract<JlvmCryptoReason, { readonly kind: "TreeSize" }>>({ kind: c.required("kind", c.literalText("TreeSize")), head: c.required("head", c.defer(() => JlvmTreeHead)) }),
   TreeHead: c.record<Extract<JlvmCryptoReason, { readonly kind: "TreeHead" }>>({ kind: c.required("kind", c.literalText("TreeHead")), head: c.required("head", c.defer(() => JlvmTreeHead)) }),
 });
@@ -358,8 +358,8 @@ export const JlvmDomainReason: c.Codec<JlvmDomainReason> = c.family<JlvmDomainRe
   MerkleProfile: c.record<Extract<JlvmDomainReason, { readonly kind: "MerkleProfile" }>>({ kind: c.required("kind", c.literalText("MerkleProfile")) }),
   TrieModeShape: c.record<Extract<JlvmDomainReason, { readonly kind: "TrieModeShape" }>>({ kind: c.required("kind", c.literalText("TrieModeShape")) }),
   TrieMode: c.record<Extract<JlvmDomainReason, { readonly kind: "TrieMode" }>>({ kind: c.required("kind", c.literalText("TrieMode")), reason: c.required("reason", c.defer(() => proofsErrors.TrieKeyReason)) }),
-  IntegerWidth: c.record<Extract<JlvmDomainReason, { readonly kind: "IntegerWidth" }>>({ kind: c.required("kind", c.literalText("IntegerWidth")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  IntegerDoesNotFit: c.record<Extract<JlvmDomainReason, { readonly kind: "IntegerDoesNotFit" }>>({ kind: c.required("kind", c.literalText("IntegerDoesNotFit")), width: c.required("width", c.safeInteger(0n, 9223372036854775807n)) }),
+  IntegerWidth: c.record<Extract<JlvmDomainReason, { readonly kind: "IntegerWidth" }>>({ kind: c.required("kind", c.literalText("IntegerWidth")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  IntegerDoesNotFit: c.record<Extract<JlvmDomainReason, { readonly kind: "IntegerDoesNotFit" }>>({ kind: c.required("kind", c.literalText("IntegerDoesNotFit")), width: c.required("width", c.safeInteger(0n, 9007199254740991n)) }),
   ComputedPath: c.record<Extract<JlvmDomainReason, { readonly kind: "ComputedPath" }>>({ kind: c.required("kind", c.literalText("ComputedPath")), refusal: c.required("refusal", c.defer(() => JlvmPathRefusal)) }),
 });
 
@@ -449,12 +449,12 @@ export type JlvmError =
 export const JlvmError: c.Codec<JlvmError> = c.family<JlvmError>("JlvmError", {
   Malformed: c.record<Extract<JlvmError, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), reason: c.required("reason", c.defer(() => JlvmMalformedReason)) }),
   Type: c.record<Extract<JlvmError, { readonly kind: "Type" }>>({ kind: c.required("kind", c.literalText("Type")), op: c.required("op", c.defer(() => JlvmSite)), reason: c.required("reason", c.defer(() => JlvmTypeReason)) }),
-  Arity: c.record<Extract<JlvmError, { readonly kind: "Arity" }>>({ kind: c.required("kind", c.literalText("Arity")), op: c.required("op", c.defer(() => JlvmSite)), expected: c.required("expected", c.defer(() => JlvmArgumentCount)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Arity: c.record<Extract<JlvmError, { readonly kind: "Arity" }>>({ kind: c.required("kind", c.literalText("Arity")), op: c.required("op", c.defer(() => JlvmSite)), expected: c.required("expected", c.defer(() => JlvmArgumentCount)), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)) }),
   Arithmetic: c.record<Extract<JlvmError, { readonly kind: "Arithmetic" }>>({ kind: c.required("kind", c.literalText("Arithmetic")), op: c.required("op", c.defer(() => JlvmSite)), reason: c.required("reason", c.defer(() => JlvmArithmeticReason)) }),
   Domain: c.record<Extract<JlvmError, { readonly kind: "Domain" }>>({ kind: c.required("kind", c.literalText("Domain")), op: c.required("op", c.defer(() => JlvmSite)), reason: c.required("reason", c.defer(() => JlvmDomainReason)) }),
   Crypto: c.record<Extract<JlvmError, { readonly kind: "Crypto" }>>({ kind: c.required("kind", c.literalText("Crypto")), op: c.required("op", c.defer(() => JlvmSite)), reason: c.required("reason", c.defer(() => JlvmCryptoReason)), cause: c.optional("cause", c.defer(() => JlvmCryptoCause)) }),
   Limit: c.record<Extract<JlvmError, { readonly kind: "Limit" }>>({ kind: c.required("kind", c.literalText("Limit")), reason: c.required("reason", c.defer(() => JlvmLimitReason)) }),
-  OutOfGas: c.record<Extract<JlvmError, { readonly kind: "OutOfGas" }>>({ kind: c.required("kind", c.literalText("OutOfGas")), available: c.required("available", c.safeInteger(0n, 9223372036854775807n)) }),
+  OutOfGas: c.record<Extract<JlvmError, { readonly kind: "OutOfGas" }>>({ kind: c.required("kind", c.literalText("OutOfGas")), available: c.required("available", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `jlvm-error-kind` (`shared/schemas/jlvm-errors.cddl`). */
@@ -558,19 +558,19 @@ export type JlvmLimitReason =
     };
 
 export const JlvmLimitReason: c.Codec<JlvmLimitReason> = c.family<JlvmLimitReason>("JlvmLimitReason", {
-  NumberBits: c.record<Extract<JlvmLimitReason, { readonly kind: "NumberBits" }>>({ kind: c.required("kind", c.literalText("NumberBits")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  ValueWeight: c.record<Extract<JlvmLimitReason, { readonly kind: "ValueWeight" }>>({ kind: c.required("kind", c.literalText("ValueWeight")), construct: c.required("construct", c.defer(() => JlvmConstruct)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
+  NumberBits: c.record<Extract<JlvmLimitReason, { readonly kind: "NumberBits" }>>({ kind: c.required("kind", c.literalText("NumberBits")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  ValueWeight: c.record<Extract<JlvmLimitReason, { readonly kind: "ValueWeight" }>>({ kind: c.required("kind", c.literalText("ValueWeight")), construct: c.required("construct", c.defer(() => JlvmConstruct)), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
   Canonical: c.record<Extract<JlvmLimitReason, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), construct: c.required("construct", c.defer(() => JlvmConstruct)), cause: c.required("cause", c.defer(() => codecErrors.CanonicalError)) }),
-  ValueEncoding: c.record<Extract<JlvmLimitReason, { readonly kind: "ValueEncoding" }>>({ kind: c.required("kind", c.literalText("ValueEncoding")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  DedupElements: c.record<Extract<JlvmLimitReason, { readonly kind: "DedupElements" }>>({ kind: c.required("kind", c.literalText("DedupElements")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
+  ValueEncoding: c.record<Extract<JlvmLimitReason, { readonly kind: "ValueEncoding" }>>({ kind: c.required("kind", c.literalText("ValueEncoding")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  DedupElements: c.record<Extract<JlvmLimitReason, { readonly kind: "DedupElements" }>>({ kind: c.required("kind", c.literalText("DedupElements")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
   NegativeGas: c.record<Extract<JlvmLimitReason, { readonly kind: "NegativeGas" }>>({ kind: c.required("kind", c.literalText("NegativeGas")) }),
-  GasRange: c.record<Extract<JlvmLimitReason, { readonly kind: "GasRange" }>>({ kind: c.required("kind", c.literalText("GasRange")), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  SurfaceDepth: c.record<Extract<JlvmLimitReason, { readonly kind: "SurfaceDepth" }>>({ kind: c.required("kind", c.literalText("SurfaceDepth")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  ProgramSize: c.record<Extract<JlvmLimitReason, { readonly kind: "ProgramSize" }>>({ kind: c.required("kind", c.literalText("ProgramSize")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  ProgramDepth: c.record<Extract<JlvmLimitReason, { readonly kind: "ProgramDepth" }>>({ kind: c.required("kind", c.literalText("ProgramDepth")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  CanonicalDepth: c.record<Extract<JlvmLimitReason, { readonly kind: "CanonicalDepth" }>>({ kind: c.required("kind", c.literalText("CanonicalDepth")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  CanonicalWeight: c.record<Extract<JlvmLimitReason, { readonly kind: "CanonicalWeight" }>>({ kind: c.required("kind", c.literalText("CanonicalWeight")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  ProgramEncoding: c.record<Extract<JlvmLimitReason, { readonly kind: "ProgramEncoding" }>>({ kind: c.required("kind", c.literalText("ProgramEncoding")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
+  GasRange: c.record<Extract<JlvmLimitReason, { readonly kind: "GasRange" }>>({ kind: c.required("kind", c.literalText("GasRange")), bits: c.required("bits", c.safeInteger(0n, 9007199254740991n)), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  SurfaceDepth: c.record<Extract<JlvmLimitReason, { readonly kind: "SurfaceDepth" }>>({ kind: c.required("kind", c.literalText("SurfaceDepth")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  ProgramSize: c.record<Extract<JlvmLimitReason, { readonly kind: "ProgramSize" }>>({ kind: c.required("kind", c.literalText("ProgramSize")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  ProgramDepth: c.record<Extract<JlvmLimitReason, { readonly kind: "ProgramDepth" }>>({ kind: c.required("kind", c.literalText("ProgramDepth")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  CanonicalDepth: c.record<Extract<JlvmLimitReason, { readonly kind: "CanonicalDepth" }>>({ kind: c.required("kind", c.literalText("CanonicalDepth")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  CanonicalWeight: c.record<Extract<JlvmLimitReason, { readonly kind: "CanonicalWeight" }>>({ kind: c.required("kind", c.literalText("CanonicalWeight")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
+  ProgramEncoding: c.record<Extract<JlvmLimitReason, { readonly kind: "ProgramEncoding" }>>({ kind: c.required("kind", c.literalText("ProgramEncoding")), max: c.required("max", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `jlvm-limit-reason-kind` (`shared/schemas/jlvm-errors.cddl`). */
@@ -739,7 +739,7 @@ export type JlvmMalformedReason =
 export const JlvmMalformedReason: c.Codec<JlvmMalformedReason> = c.family<JlvmMalformedReason>("JlvmMalformedReason", {
   Canonical: c.record<Extract<JlvmMalformedReason, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), cause: c.required("cause", c.defer(() => codecErrors.CanonicalError)) }),
   Render: c.record<Extract<JlvmMalformedReason, { readonly kind: "Render" }>>({ kind: c.required("kind", c.literalText("Render")), cause: c.required("cause", c.defer(() => codecErrors.RenderError)) }),
-  Decode: c.record<Extract<JlvmMalformedReason, { readonly kind: "Decode" }>>({ kind: c.required("kind", c.literalText("Decode")), reason: c.required("reason", c.defer(() => codecErrors.DecodeReason)), path: c.required("path", c.vector(c.defer(() => codecErrors.PathSegment), 0, 16)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)) }),
+  Decode: c.record<Extract<JlvmMalformedReason, { readonly kind: "Decode" }>>({ kind: c.required("kind", c.literalText("Decode")), reason: c.required("reason", c.defer(() => codecErrors.DecodeReason)), path: c.required("path", c.vector(c.defer(() => codecErrors.PathSegment), 0, 16)), depth: c.required("depth", c.safeInteger(0n, 9007199254740991n)) }),
   NotJson: c.record<Extract<JlvmMalformedReason, { readonly kind: "NotJson" }>>({ kind: c.required("kind", c.literalText("NotJson")) }),
   HexTextSurface: c.record<Extract<JlvmMalformedReason, { readonly kind: "HexTextSurface" }>>({ kind: c.required("kind", c.literalText("HexTextSurface")) }),
   MissingSubexpression: c.record<Extract<JlvmMalformedReason, { readonly kind: "MissingSubexpression" }>>({ kind: c.required("kind", c.literalText("MissingSubexpression")) }),
@@ -755,7 +755,7 @@ export const JlvmMalformedReason: c.Codec<JlvmMalformedReason> = c.family<JlvmMa
   SpreadKind: c.record<Extract<JlvmMalformedReason, { readonly kind: "SpreadKind" }>>({ kind: c.required("kind", c.literalText("SpreadKind")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), actual: c.required("actual", c.defer(() => codecErrors.ValueKind)) }),
   BindingShadow: c.record<Extract<JlvmMalformedReason, { readonly kind: "BindingShadow" }>>({ kind: c.required("kind", c.literalText("BindingShadow")), path: c.required("path", c.preview), name: c.required("name", c.preview) }),
   ObjectKey: c.record<Extract<JlvmMalformedReason, { readonly kind: "ObjectKey" }>>({ kind: c.required("kind", c.literalText("ObjectKey")), cause: c.required("cause", c.defer(() => codecErrors.CanonicalError)) }),
-  FormArguments: c.record<Extract<JlvmMalformedReason, { readonly kind: "FormArguments" }>>({ kind: c.required("kind", c.literalText("FormArguments")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), expected: c.required("expected", c.defer(() => JlvmArgumentCount)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  FormArguments: c.record<Extract<JlvmMalformedReason, { readonly kind: "FormArguments" }>>({ kind: c.required("kind", c.literalText("FormArguments")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), expected: c.required("expected", c.defer(() => JlvmArgumentCount)), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)) }),
   BindingName: c.record<Extract<JlvmMalformedReason, { readonly kind: "BindingName" }>>({ kind: c.required("kind", c.literalText("BindingName")), name: c.required("name", c.preview) }),
   BindingShape: c.record<Extract<JlvmMalformedReason, { readonly kind: "BindingShape" }>>({ kind: c.required("kind", c.literalText("BindingShape")) }),
   BindingsShape: c.record<Extract<JlvmMalformedReason, { readonly kind: "BindingsShape" }>>({ kind: c.required("kind", c.literalText("BindingsShape")) }),
@@ -946,11 +946,11 @@ export const JlvmRole: c.Codec<JlvmRole> = c.family<JlvmRole>("JlvmRole", {
   Scalar: c.record<Extract<JlvmRole, { readonly kind: "Scalar" }>>({ kind: c.required("kind", c.literalText("Scalar")) }),
   Sum: c.record<Extract<JlvmRole, { readonly kind: "Sum" }>>({ kind: c.required("kind", c.literalText("Sum")) }),
   Pairing: c.record<Extract<JlvmRole, { readonly kind: "Pairing" }>>({ kind: c.required("kind", c.literalText("Pairing")) }),
-  Input: c.record<Extract<JlvmRole, { readonly kind: "Input" }>>({ kind: c.required("kind", c.literalText("Input")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
-  Sibling: c.record<Extract<JlvmRole, { readonly kind: "Sibling" }>>({ kind: c.required("kind", c.literalText("Sibling")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
-  Pair: c.record<Extract<JlvmRole, { readonly kind: "Pair" }>>({ kind: c.required("kind", c.literalText("Pair")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
-  PairG1: c.record<Extract<JlvmRole, { readonly kind: "PairG1" }>>({ kind: c.required("kind", c.literalText("PairG1")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
-  PairG2: c.record<Extract<JlvmRole, { readonly kind: "PairG2" }>>({ kind: c.required("kind", c.literalText("PairG2")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
+  Input: c.record<Extract<JlvmRole, { readonly kind: "Input" }>>({ kind: c.required("kind", c.literalText("Input")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
+  Sibling: c.record<Extract<JlvmRole, { readonly kind: "Sibling" }>>({ kind: c.required("kind", c.literalText("Sibling")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
+  Pair: c.record<Extract<JlvmRole, { readonly kind: "Pair" }>>({ kind: c.required("kind", c.literalText("Pair")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
+  PairG1: c.record<Extract<JlvmRole, { readonly kind: "PairG1" }>>({ kind: c.required("kind", c.literalText("PairG1")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
+  PairG2: c.record<Extract<JlvmRole, { readonly kind: "PairG2" }>>({ kind: c.required("kind", c.literalText("PairG2")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
   Path: c.record<Extract<JlvmRole, { readonly kind: "Path" }>>({ kind: c.required("kind", c.literalText("Path")) }),
   Segment: c.record<Extract<JlvmRole, { readonly kind: "Segment" }>>({ kind: c.required("kind", c.literalText("Segment")) }),
   Spread: c.record<Extract<JlvmRole, { readonly kind: "Spread" }>>({ kind: c.required("kind", c.literalText("Spread")) }),
@@ -1047,3 +1047,28 @@ export const JlvmTypeReason: c.Codec<JlvmTypeReason> = c.family<JlvmTypeReason>(
 export type JlvmTypeReasonKind = "Expected" | "Ordering" | "Length" | "TextRendering" | "Membership" | "ResultText" | "Entry";
 
 export const JlvmTypeReasonKind: c.Codec<JlvmTypeReasonKind> = c.union<JlvmTypeReasonKind>("JlvmTypeReasonKind", [], ["Expected", "Ordering", "Length", "TextRendering", "Membership", "ResultText", "Entry"]);
+
+/**
+ * `jlvm-warning` (`shared/schemas/jlvm-errors.cddl`): an error family, by `kind` (`JlvmWarningKind`).
+ *
+ * An evaluation's lint finding (jlvm.md section 2, "Inside a callback"), recorded beside its outcome: never a failure,
+ * it changes no result and no gas, and the SP1 statement commits none (zk-jlvm.md). A family of one kind: its one map
+ * is led by its kind, as a family of several is, so a kind added later is one more alternative. Two warnings are the
+ * same when their previews are; every field is normative.
+ */
+export type JlvmWarning =
+  /** Inside a callback, a plain path resolved in one frame while an outer frame or the data binds its first segment too. */
+  | {
+      readonly kind: "AmbiguousPath";
+      /** The path, previewed. */
+      readonly path: Preview;
+    };
+
+export const JlvmWarning: c.Codec<JlvmWarning> = c.family<JlvmWarning>("JlvmWarning", {
+  AmbiguousPath: c.record<Extract<JlvmWarning, { readonly kind: "AmbiguousPath" }>>({ kind: c.required("kind", c.literalText("AmbiguousPath")), path: c.required("path", c.preview) }),
+});
+
+/** `jlvm-warning-kind` (`shared/schemas/jlvm-errors.cddl`). */
+export type JlvmWarningKind = "AmbiguousPath";
+
+export const JlvmWarningKind: c.Codec<JlvmWarningKind> = c.union<JlvmWarningKind>("JlvmWarningKind", [], ["AmbiguousPath"]);

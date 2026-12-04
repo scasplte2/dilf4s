@@ -6,7 +6,7 @@ A CBOR item outside the data model.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 UnsupportedItemKind: TypeAlias = Literal[
     "FloatOrSimple",
@@ -87,3 +87,6 @@ class NonTextKey:
 
 
 UnsupportedItem: TypeAlias = FloatOrSimple | SimpleValue | IndefiniteLength | ReservedInfo | Tag | NonTextKey
+
+CLASSES: Final = (FloatOrSimple, SimpleValue, IndefiniteLength, ReservedInfo, Tag, NonTextKey)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

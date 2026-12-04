@@ -55,8 +55,8 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
       if (!same(want, got)) failures.push(`outcome ${c.name}: want ${shown(want)}, got ${shown(got)}`);
       else if (BigInt(o.gasUsed) !== c.gasUsed) failures.push(`gas ${c.name}: want ${c.gasUsed.toString()}, got ${o.gasUsed.toString()} (${shown(got)})`);
       else {
-        const warnings = o.warnings.map((w) => ({ kind: w.kind, path: { head: w.path.head, length: BigInt(w.path.length), truncated: w.path.truncated } }));
-        expect(warnings, `${c.name}: warnings in order`).toEqual(c.warnings);
+        // each warning is the generated type the row decodes to, compared whole: its kind and its preview's head and length
+        expect(o.warnings, `${c.name}: warnings in order`).toEqual(c.warnings);
         passed++;
       }
     }

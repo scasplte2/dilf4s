@@ -53,7 +53,7 @@ pub enum Expect {
         result: Result<Vec<u8>, (String, Option<String>, Option<String>)>,
         /// The gas used.
         gas: u64,
-        /// The warnings with every preview field, in order.
+        /// The warnings with every field, in order.
         warnings: Vec<Warning>,
     },
     /// One parity of a signature from the signing vectors: some address or none. The pair's two cases together must
@@ -746,19 +746,7 @@ fn jlvm_named(v: &JlvmVectors, c: &JlvmCase) -> Result<Named, Error> {
     Ok(named(
         format!("jlvm {}", c.name),
         case,
-        Expect::Jlvm {
-            result,
-            gas: c.gas_used,
-            warnings: c
-                .warnings
-                .iter()
-                .map(|w| Warning::AmbiguousPath {
-                    head: w.path.head.clone(),
-                    length: w.path.length,
-                    truncated: w.path.truncated,
-                })
-                .collect(),
-        },
+        Expect::Jlvm { result, gas: c.gas_used, warnings: c.warnings.iter().map(Warning::from).collect() },
     ))
 }
 

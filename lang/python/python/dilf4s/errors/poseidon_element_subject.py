@@ -7,7 +7,7 @@ leaf by the entry's index.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 PoseidonElementSubjectKind: TypeAlias = Literal["Sibling", "Leaf", "Root", "Entry"]
 
@@ -55,3 +55,6 @@ class Entry:
 
 
 PoseidonElementSubject: TypeAlias = Sibling | Leaf | Root | Entry
+
+CLASSES: Final = (Sibling, Leaf, Root, Entry)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

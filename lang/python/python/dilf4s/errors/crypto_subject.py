@@ -6,7 +6,7 @@ What bytes a crypto refusal read: a scheme's key or signature, or another input 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 SigningScheme: TypeAlias = Literal[
     "Ed25519",
@@ -150,3 +150,18 @@ CryptoSubject: TypeAlias = (
     | EcrecoverDigest
     | EcrecoverSignature
 )
+
+CLASSES: Final = (
+    SigningKey,
+    VerifyingKey,
+    Signature,
+    Bip340Message,
+    Bip340AuxiliaryRandomness,
+    NonceRandomness,
+    RistrettoSeed,
+    BlsAggregate,
+    HashToCurveDst,
+    EcrecoverDigest,
+    EcrecoverSignature,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

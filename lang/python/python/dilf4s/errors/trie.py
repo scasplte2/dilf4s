@@ -7,7 +7,7 @@ the query; the rest are malformed input, but MissingNode and InvalidNode, a stor
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import trie_encoding_reason, trie_key_reason, trie_proof_reason
 
@@ -138,3 +138,6 @@ class TooLarge:
 TrieError: TypeAlias = (
     InvalidKey | MissingNode | InvalidNode | InvalidProof | RootMismatch | Encoding | NotCovered | TooLarge
 )
+
+CLASSES: Final = (InvalidKey, MissingNode, InvalidNode, InvalidProof, RootMismatch, Encoding, NotCovered, TooLarge)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

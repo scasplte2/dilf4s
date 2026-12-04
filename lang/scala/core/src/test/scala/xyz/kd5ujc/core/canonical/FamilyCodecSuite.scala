@@ -132,7 +132,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Left(
             DecodeFailure(
               List(PathSegment.Key(Preview.of("bits"))),
-              DecodeReason.IntegerRange(2, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
+              DecodeReason.IntegerRange(2, Some(IntegerBound.of(129)), Some(IntegerBound.of(MaxSafe)))
             )
           ),
           decode(map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(true), "bits" -> int(-3)))
@@ -241,12 +241,84 @@ object FamilyCodecSuite extends SimpleIOSuite {
         Left(
           DecodeFailure(
             List(PathSegment.Key(Preview.of("bits"))),
-            DecodeReason.IntegerRange(8, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
+            DecodeReason.IntegerRange(8, Some(IntegerBound.of(129)), Some(IntegerBound.of(MaxSafe)))
           )
         ),
         wire.IntegerBound.codec.decoder.decode(at128)
       )
       .and(expect.same(Right(wire.IntegerBound.Wide(negative = false, 129L)), wire.IntegerBound.codec.decoder.decode(at129)))
+  }
+
+  /** 2^53 - 1: a size bounded by the integer rule is at most this (conformance.md section 6). */
+  private val MaxSafe: Long = (1L << 53) - 1
+
+  /** 2^53, which TypeScript holds as a number only inexactly. */
+  private val P: Long = 1L << 53
+
+  /** `a` reads back exactly from its canonical CBOR and JSON. */
+  private def holds[A](codec: Codec[A], a: A) = expect.same((Right(a), Right(a)), roundTrips(codec, a))
+
+  pureTest("the integer rule: a 64-bit field holds 2^53 exactly, through CBOR and JSON, in each family that has one") {
+    import xyz.kd5ujc.models.{bloom_errors => b, crypto_errors => c, hash_errors => h, jlvm_errors => j}
+    import xyz.kd5ujc.models.{proofs_errors => p, store_errors => s}
+    val families = Vector(
+      holds(wire.BuildError.codec, wire.BuildError.TooManyCopies(BigInt(P), BigInt(P))),
+      holds(wire.CanonicalError.codec, wire.CanonicalError.UnexpectedEnd(P)),
+      holds(wire.DecodeReason.codec, wire.DecodeReason.ByteLength(P, P, Some(Long.MaxValue))),
+      holds(wire.EncodeError.codec, wire.EncodeError.TooLarge(P)),
+      holds(wire.RenderError.codec, wire.RenderError.TooLarge(P)),
+      holds(wire.SchemaReason.codec, wire.SchemaReason.TextLength(1L, P, Some(Long.MaxValue))),
+      holds(h.HashError.codec, h.HashError.InvalidLength(h.HashAlgorithm.Sha256, 32L, P)),
+      holds(b.BloomError.codec, b.BloomError.ByteLength(16, P)),
+      holds(c.CryptoEncodingReason.codec, c.CryptoEncodingReason.Width(P, P + 1)),
+      holds(c.CryptoKeyReason.codec, c.CryptoKeyReason.Eip2333SeedLength(P)),
+      holds(c.DerivationReason.codec, c.DerivationReason.SeedLength(P)),
+      holds(c.EcrecoverError.codec, c.EcrecoverError.DigestLength(P)),
+      holds(c.EcrecoverKeyFault.codec, c.EcrecoverKeyFault.Length(P)),
+      holds(c.Groth16MalformedReason.codec, c.Groth16MalformedReason.Width(c.Groth16Subject.Proof, None, P, P)),
+      holds(c.GroupDecodeReason.codec, c.GroupDecodeReason.Width(33L, P)),
+      holds(c.KesError.codec, c.KesError.PeriodOutOfRange(P, 0L, 64L)),
+      holds(c.KesMalformedReason.codec, c.KesMalformedReason.Width(c.KesSubject.Signature, P, P)),
+      holds(c.KeyError.codec, c.KeyError.InvalidEntropy(Some(P))),
+      holds(c.SigmaError.codec, c.SigmaError.ProofLength(56L, P)),
+      holds(c.SigmaPropositionReason.codec, c.SigmaPropositionReason.Threshold(P, 2L)),
+      holds(c.SigmaProverError.codec, c.SigmaProverError.InvalidChallengeLength(24L, P)),
+      holds(c.VrfError.codec, c.VrfError.Malformed(c.VrfSubject.Proof, 80L, P)),
+      holds(c.ZkMalformedReason.codec, c.ZkMalformedReason.PairingInputWidth(P)),
+      holds(c.ZkPointReason.codec, c.ZkPointReason.Backend(c.ZkOperation.Pairing, -1, P)),
+      holds(p.MerkleError.codec, p.MerkleError.IndexOutOfRange(BigInt(P), BigInt(P))),
+      holds(p.PoseidonMerkleError.codec, p.PoseidonMerkleError.DepthMismatch(4L, P)),
+      holds(p.TrieEncodingReason.codec, p.TrieEncodingReason.SegmentLength(BigInt(P), P)),
+      holds(p.TrieKeyReason.codec, p.TrieKeyReason.FixedLength(2L, P)),
+      holds(p.VersionRefusal.codec, p.VersionRefusal.EncodedWidth(8L, P)),
+      holds(s.StoreConfigReason.codec, s.StoreConfigReason.BlockCacheBytes(P, P)),
+      holds(s.StoreCorruptionReason.codec, s.StoreCorruptionReason.MissingPerfectNode(1L, P)),
+      holds(s.StoreEncodingReason.codec, s.StoreEncodingReason.FixedWidth(P, P)),
+      holds(s.StoreError.codec, s.StoreError.NotFound(P, Preview.of("00"))),
+      holds(j.JlvmCryptoReason.codec, j.JlvmCryptoReason.ByteWidth(j.JlvmRole.Argument, 32L, P))
+    )
+    expect.same(34, families.size).and(families.reduce(_ and _))
+  }
+
+  pureTest("the integer rule: a 64-bit field refuses 2^63 and a bounded size 2^53, typed, both ways, never wrapped") {
+    import xyz.kd5ujc.models.{hash_errors => h}
+    def range(bits: Int, upper: BigInt) = DecodeReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(upper)))
+    def mismatch(bits: Int, upper: BigInt) =
+      CanonicalError.TypeMismatch(SchemaReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(upper))))
+    val at = (k: String) => List(PathSegment.Key(Preview.of(k)))
+    val invalidLength = (expected: BigInt) =>
+      map("kind" -> txt("InvalidLength"), "algorithm" -> txt("SHA-256"), "expected" -> int(expected), "actual" -> int(1))
+    holds(wire.CanonicalError.codec, wire.CanonicalError.UnexpectedEnd(Long.MaxValue))
+      .and(
+        expect.same(
+          Left(DecodeFailure(at("offset"), range(64, Long.MaxValue))),
+          wire.CanonicalError.codec.decoder.decode(map("kind" -> txt("UnexpectedEnd"), "offset" -> int(BigInt(1) << 63)))
+        )
+      )
+      .and(expect.same(Left(mismatch(0, Long.MaxValue)), wire.CanonicalError.codec.encode(wire.CanonicalError.UnexpectedEnd(-1L))))
+      .and(holds(h.HashError.codec, h.HashError.InvalidLength(h.HashAlgorithm.Sha256, MaxSafe, 1L)))
+      .and(expect.same(Left(DecodeFailure(at("expected"), range(54, MaxSafe))), h.HashError.codec.decoder.decode(invalidLength(BigInt(P)))))
+      .and(expect.same(Left(mismatch(54, MaxSafe)), h.HashError.codec.encode(h.HashError.InvalidLength(h.HashAlgorithm.Sha256, P, 1L))))
   }
 
   /** A closed native type of the test's own, projected case by case: no case falls into another's projection. */

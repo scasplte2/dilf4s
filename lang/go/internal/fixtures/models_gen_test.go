@@ -15,6 +15,8 @@ func models() []modelCodec {
 		model("fixture-a:item", fixturea.DecodeItem, fixturea.EncodeItem),
 		model("fixture-a:items", fixturea.DecodeItems, fixturea.EncodeItems),
 		model("fixture-a:mode", fixturea.DecodeMode, fixturea.EncodeMode),
+		model("fixture-a:notice", fixturea.DecodeNotice, fixturea.EncodeNotice),
+		model("fixture-a:notice-kind", fixturea.DecodeNoticeKind, fixturea.EncodeNoticeKind),
 		model("fixture-b:bounded-bytes", fixtureb.DecodeBoundedBytes, fixtureb.EncodeBoundedBytes),
 		model("fixture-b:branch", fixtureb.DecodeBranch, fixtureb.EncodeBranch),
 		model("fixture-b:choice", fixtureb.DecodeChoice, fixtureb.EncodeChoice),

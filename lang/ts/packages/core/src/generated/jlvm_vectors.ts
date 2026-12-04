@@ -89,7 +89,11 @@ export interface JlvmCase {
   readonly gasLimit?: bigint;
   readonly outcome: JlvmOutcome;
   readonly gasUsed: bigint;
-  readonly warnings: readonly JlvmWarning[];
+  /**
+   * The warnings (jlvm-errors.cddl's jlvm-warning), in first-observed order, after preview-based deduplication and
+   * the warning cap; every field of each is normative.
+   */
+  readonly warnings: readonly jlvmErrors.JlvmWarning[];
 }
 
 export const JlvmCase: c.Codec<JlvmCase> = c.record<JlvmCase>({
@@ -101,7 +105,7 @@ export const JlvmCase: c.Codec<JlvmCase> = c.record<JlvmCase>({
   gasLimit: c.optional("gasLimit", c.uint),
   outcome: c.required("outcome", c.defer(() => JlvmOutcome)),
   gasUsed: c.required("gasUsed", c.uint),
-  warnings: c.required("warnings", c.vector(c.defer(() => JlvmWarning), 0, null)),
+  warnings: c.required("warnings", c.vector(c.defer(() => jlvmErrors.JlvmWarning), 0, null)),
 });
 
 /**
@@ -178,33 +182,4 @@ export const JlvmVectors: c.Codec<JlvmVectors> = c.record<JlvmVectors>({
   cases: c.required("cases", c.vector(c.defer(() => JlvmCase), 0, null)),
   aliases: c.required("aliases", c.vector(c.defer(() => JlvmAlias), 0, null)),
   decodings: c.required("decodings", c.vector(c.defer(() => JlvmDecoding), 0, null)),
-});
-
-/**
- * `jlvm-warning` (`shared/schemas/jlvm-vectors.cddl`).
- *
- * Warnings in first-observed order, after preview-based deduplication and the warning cap. Every preview field is
- * normative, including whether the full path was truncated.
- */
-export interface JlvmWarning {
-  readonly kind: "AmbiguousPath";
-  readonly path: JlvmWarningPreview;
-}
-
-export const JlvmWarning: c.Codec<JlvmWarning> = c.record<JlvmWarning>({
-  kind: c.required("kind", c.literalText("AmbiguousPath")),
-  path: c.required("path", c.defer(() => JlvmWarningPreview)),
-});
-
-/** `jlvm-warning-preview` (`shared/schemas/jlvm-vectors.cddl`). */
-export interface JlvmWarningPreview {
-  readonly head: string;
-  readonly length: bigint;
-  readonly truncated: boolean;
-}
-
-export const JlvmWarningPreview: c.Codec<JlvmWarningPreview> = c.record<JlvmWarningPreview>({
-  head: c.required("head", c.text),
-  length: c.required("length", c.uint),
-  truncated: c.required("truncated", c.bool),
 });

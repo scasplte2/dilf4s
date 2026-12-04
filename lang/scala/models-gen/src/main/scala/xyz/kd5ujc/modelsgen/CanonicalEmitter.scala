@@ -14,8 +14,8 @@ import cats.syntax.all._
  *     only also lists them (`values`)
  *   - an error family is a sealed trait with a case class (or object) per kind, each giving its `kind`, and a codec of
  *     a map of its `"kind"` and that kind's fields. A family the reference implements natively
- *     ([[CanonicalEmitter.NativeErrorFamily]]) is emitted the same way, as its wire view. A family is emitted once it
- *     holds no free text at any depth: before, no vector can hold it, and the reference's own types are its errors
+ *     ([[CanonicalEmitter.NativeErrorFamily]]) is emitted the same way, as its wire view (the profile refuses free text
+ *     in a family, so every family has its view)
  *   - anything else in the profile (a primitive, a range, a sized string, a homogeneous array, a reference) is an alias
  *
  * Everything outside the profile (integer map keys, tags, floats, groups, inline choices) is a typed [[GenError]].
@@ -359,15 +359,13 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
     case ModelRule.Record(fs)                  => record(q, fs).map(Some(_))
     case ModelRule.Enumeration(cs)             => enumeration(q, cs).map(Some(_))
     case ModelRule.Union(alts, texts, choices) => union(q, alts, texts, choices).map(Some(_))
-    // a family (a native family's wire view) once it holds no free text at any depth: before, it could be no vector's,
-    // and would be a text-holding error type beside the reference's typed one
-    case ModelRule.ErrorFamily(kinds, cases) =>
-      profile.freeText(q).flatMap(text => text.fold(errorFamily(q, kinds, cases).map(Some(_)))(_ => None.asRight))
-    case ModelRule.Alias(t)            => Some(alias(q, t)).asRight
-    case ModelRule.Constant(v)         => Some(constant(q, v)).asRight
-    case ModelRule.PreviewType         => None.asRight
-    case ModelRule.NamedTexts(members) => namedTexts(q, members).map(Some(_))
-    case ModelRule.TextMember(_)       => None.asRight
+    // a family, or a native family's wire view
+    case ModelRule.ErrorFamily(kinds, cases) => errorFamily(q, kinds, cases).map(Some(_))
+    case ModelRule.Alias(t)                  => Some(alias(q, t)).asRight
+    case ModelRule.Constant(v)               => Some(constant(q, v)).asRight
+    case ModelRule.PreviewType               => None.asRight
+    case ModelRule.NamedTexts(members)       => namedTexts(q, members).map(Some(_))
+    case ModelRule.TextMember(_)             => None.asRight
   }
 
   /** A rule's documentation (its CDDL comment) as a Scaladoc comment, or nothing. */
@@ -427,6 +425,7 @@ object CanonicalEmitter {
     case Canonical extends NativeErrorFamily(QName("codec-errors", "canonical-error"), "xyz.kd5ujc.core.canonical.CanonicalError")
     case Jlvm extends NativeErrorFamily(QName("jlvm-errors", "jlvm-error"), "xyz.kd5ujc.jlvm.JlvmError")
     case JlvmCause extends NativeErrorFamily(QName("jlvm-errors", "jlvm-crypto-cause"), "xyz.kd5ujc.jlvm.CryptoCause")
+    case JlvmWarning extends NativeErrorFamily(QName("jlvm-errors", "jlvm-warning"), "xyz.kd5ujc.jlvm.Warning")
     case Sigma extends NativeErrorFamily(QName("crypto-errors", "sigma-error"), "xyz.kd5ujc.crypto.sigma.SigmaError")
     case SigmaProver extends NativeErrorFamily(QName("crypto-errors", "sigma-prover-error"), "xyz.kd5ujc.crypto.sigma.SigmaProver.Error")
     case Signing extends NativeErrorFamily(QName("crypto-errors", "crypto-error"), "xyz.kd5ujc.crypto.signing.CryptoError")

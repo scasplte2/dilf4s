@@ -81,7 +81,7 @@ function expected(c: Case): Compared {
   return {
     outcome: "cbor" in o ? { value: { cbor: o.cbor, ...(o.json === undefined ? { omitted: { json: "NoSurfaceForm" } } : { json: o.json }) } } : { error: record(o.error) },
     gas: c.gasUsed,
-    warnings: c.warnings.map((w) => ({ kind: w.kind, path: w.path.head, pathBytes: w.path.length, truncated: w.path.truncated })),
+    warnings: c.warnings.map((w) => ({ kind: w.kind, path: { head: w.path.head, length: w.path.length } })),
   };
 }
 
@@ -101,12 +101,7 @@ function actual(r: Called): Compared {
     return { outcome: { error: { error: refusal.kind } }, gas: 0n, warnings: [] };
   }
   const outcome = s["outcome"] as { readonly value?: Readonly<Record<string, unknown>>; readonly error?: Readonly<Record<string, unknown>> };
-  const warnings = (s["warnings"] as readonly { readonly kind: string; readonly path: string; readonly pathBytes: number }[]).map((w) => ({
-    kind: w.kind,
-    path: w.path,
-    pathBytes: BigInt(w.pathBytes),
-    truncated: new TextEncoder().encode(w.path).length < w.pathBytes,
-  }));
+  const warnings = s["warnings"] as readonly Readonly<Record<string, unknown>>[];
   const gas = BigInt(s["gasUsed"] as number);
   if (outcome.value !== undefined) {
     // a value's weight is the server's own measure, which no row records

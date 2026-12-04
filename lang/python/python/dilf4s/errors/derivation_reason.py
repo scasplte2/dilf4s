@@ -8,7 +8,7 @@ then the index's hardening, then the key's point; then the derivation itself.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import crypto
 
@@ -142,3 +142,17 @@ DerivationReason: TypeAlias = (
     | ZeroKey
     | Crypto
 )
+
+CLASSES: Final = (
+    IndexRange,
+    SeedLength,
+    RootLength,
+    ChainCodeLength,
+    HardenedOnly,
+    PrivateKeyRequired,
+    NonCanonicalPoint,
+    TweakRange,
+    ZeroKey,
+    Crypto,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

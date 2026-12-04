@@ -6,7 +6,7 @@ Why a cryptographic operation's input is malformed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import jlvm_role
 
@@ -127,3 +127,6 @@ class TreeHead:
 JlvmCryptoReason: TypeAlias = (
     Refused | Unavailable | NoRecoveredKey | ByteWidth | PairCount | PairWidth | TreeSize | TreeHead
 )
+
+CLASSES: Final = (Refused, Unavailable, NoRecoveredKey, ByteWidth, PairCount, PairWidth, TreeSize, TreeHead)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

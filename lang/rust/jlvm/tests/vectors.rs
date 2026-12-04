@@ -23,14 +23,12 @@ use std::path::PathBuf;
 use common::{Step, build};
 use dilf4s_core::codec::Model;
 use dilf4s_core::generated::jlvm_errors::{self as views, JlvmErrorKind};
-use dilf4s_core::generated::jlvm_vectors::{
-    BuiltStep, BuiltValue, JlvmCase, JlvmOutcome, JlvmVectors, JlvmWarning, JlvmWarningPreview,
-};
+use dilf4s_core::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmCase, JlvmOutcome, JlvmVectors};
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{cbor, hex, json};
 use dilf4s_jlvm::{
     Compiled, Config, ErrorSite as _, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorView, MAX_CANONICAL_WEIGHT,
-    Native, Op, OpClass, Outcome, Site, Value, Warning, decode, from_canonical, parse, parse_value,
+    Native, Op, OpClass, Outcome, Site, Value, decode, from_canonical, parse, parse_value,
 };
 
 fn load() -> JlvmVectors {
@@ -121,26 +119,14 @@ fn aliases_parse_to_their_operations() {
     }
 }
 
-fn warnings(o: &Outcome) -> Vec<JlvmWarning> {
-    o.warnings
-        .iter()
-        .map(|w| match w {
-            Warning::AmbiguousPath(p) => JlvmWarning {
-                path: JlvmWarningPreview { head: p.head().to_owned(), length: p.length(), truncated: p.is_truncated() },
-            },
-        })
-        .collect()
-}
-
 /// Where a case's outcome differs from the vector's, if it does: the bucket and a description.
 fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
     let (want, got) = (recorded(&case.outcome), actual(o));
-    let actual_warnings = warnings(o);
     let bucket = if want != got {
         "outcome"
     } else if o.gas_used.value() != case.gas_used {
         "gas"
-    } else if actual_warnings != case.warnings {
+    } else if o.warnings != case.warnings {
         "warnings"
     } else {
         return None;
@@ -153,7 +139,7 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
             case.gas_used,
             case.warnings,
             o.gas_used.value(),
-            actual_warnings,
+            o.warnings,
             o.result.as_ref().err()
         ),
     ))

@@ -19,8 +19,8 @@ use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
-    Answer, At, Fail, Fault, Module, at, bytes, call, entries, gas_limit_arg, instance, json_text, py_bool, py_bytes,
-    py_tuple, py_u64, text, value,
+    Answer, At, Fail, Fault, Module, at, bytes, call, entries, gas_limit_arg, instance, json_text, of_kind, py_bool,
+    py_bytes, py_tuple, py_u64, text, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::{Refusal, preview};
@@ -166,9 +166,11 @@ fn result<'py>(py: Python<'py>, r: &Result<Value, JlvmError>) -> Result<Bound<'p
     })
 }
 
+/// A warning as its generated family's dataclass (`dilf4s.errors.jlvm_warning`), found by its kind's position.
 fn warning<'py>(py: Python<'py>, w: &Warning) -> PyResult<Bound<'py, PyAny>> {
+    let k = w.kind().index();
     match w {
-        Warning::AmbiguousPath(p) => instance(py, Module::JlvmTypes, "AmbiguousPath", &[("path", preview(py, p)?)]),
+        Warning::AmbiguousPath { path } => of_kind(py, Module::JlvmWarning, k, &[("path", preview(py, path)?)]),
     }
 }
 

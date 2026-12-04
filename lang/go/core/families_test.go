@@ -176,7 +176,7 @@ func TestKindOfChecksTheKindFirst(t *testing.T) {
 	expectRefusal(t, "a kind's field out of range", err, keys("bits"), core.DecodeReasonIntegerRange{
 		Bits:  0,
 		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(129)}),
-		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<63 - 1)}),
+		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<53 - 1)}),
 	})
 }
 
@@ -186,7 +186,7 @@ func TestAWideBoundIsWiderThan128Bits(t *testing.T) {
 	expectRefusal(t, "128 bits", err, keys("bits"), core.DecodeReasonIntegerRange{
 		Bits:  8,
 		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(129)}),
-		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<63 - 1)}),
+		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<53 - 1)}),
 	})
 	got, err := core.DecodeIntegerBound(mustJSON(t, `{"kind":"Wide","negative":false,"bits":129}`))
 	if err != nil || got != core.IntegerBound(core.IntegerBoundWide{Negative: false, Bits: 129}) {
@@ -197,7 +197,7 @@ func TestAWideBoundIsWiderThan128Bits(t *testing.T) {
 	want := core.SchemaReasonIntegerRange{
 		Bits:  8,
 		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(129)}),
-		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<63 - 1)}),
+		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<53 - 1)}),
 	}
 	if !errors.As(err, &narrow) || !reflect.DeepEqual(narrow.Reason, core.SchemaReason(want)) {
 		t.Errorf("128 bits encodes: %#v", err)

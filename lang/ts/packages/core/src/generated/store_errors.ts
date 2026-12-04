@@ -31,14 +31,14 @@ export type StoreConfigReason =
   | {
       readonly kind: "BlockCacheBytes";
       /** The value given. */
-      readonly actual: number;
+      readonly actual: bigint;
       /** The least allowed. */
-      readonly minimum: number;
+      readonly minimum: bigint;
     };
 
 export const StoreConfigReason: c.Codec<StoreConfigReason> = c.family<StoreConfigReason>("StoreConfigReason", {
   ScanChunkSize: c.record<Extract<StoreConfigReason, { readonly kind: "ScanChunkSize" }>>({ kind: c.required("kind", c.literalText("ScanChunkSize")), actual: c.required("actual", c.safeInteger(-2147483648n, 2147483647n)), minimum: c.required("minimum", c.safeInteger(-2147483648n, 2147483647n)) }),
-  BlockCacheBytes: c.record<Extract<StoreConfigReason, { readonly kind: "BlockCacheBytes" }>>({ kind: c.required("kind", c.literalText("BlockCacheBytes")), actual: c.required("actual", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), minimum: c.required("minimum", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
+  BlockCacheBytes: c.record<Extract<StoreConfigReason, { readonly kind: "BlockCacheBytes" }>>({ kind: c.required("kind", c.literalText("BlockCacheBytes")), actual: c.required("actual", c.intRange(-9223372036854775808n, 9223372036854775807n)), minimum: c.required("minimum", c.intRange(-9223372036854775808n, 9223372036854775807n)) }),
 });
 
 /** `store-config-reason-kind` (`shared/schemas/store-errors.cddl`). */
@@ -68,7 +68,7 @@ export type StoreCorruptionReason =
       /** Which record. */
       readonly record: StoreRecord;
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
       /** Its layout's width. */
       readonly expected: number;
     }
@@ -110,13 +110,13 @@ export type StoreCorruptionReason =
       /** Its level. */
       readonly level: number;
       /** Its index at that level. */
-      readonly index: number;
+      readonly index: bigint;
     }
   /** A sequence index record shorter than its layout. */
   | {
       readonly kind: "SequenceRecordTooShort";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
       /** The least length. */
       readonly minimum: number;
     }
@@ -124,29 +124,29 @@ export type StoreCorruptionReason =
   | {
       readonly kind: "MissingSequenceEntry";
       /** The sequence. */
-      readonly sequence: number;
+      readonly sequence: bigint;
     }
   /** A sequence without its head. */
   | {
       readonly kind: "MissingHead";
       /** The sequence. */
-      readonly sequence: number;
+      readonly sequence: bigint;
     }
   /** The state, history and value stores at different generations. */
   | {
       readonly kind: "StoresOutOfStep";
       /** The state store's. */
-      readonly state: number;
+      readonly state: bigint;
       /** The history store's. */
-      readonly history: number;
+      readonly history: bigint;
       /** The value store's. */
-      readonly values: number;
+      readonly values: bigint;
     }
   /** The version index out of step with its sequence. */
   | {
       readonly kind: "IndexOutOfStep";
       /** The sequence. */
-      readonly sequence: number;
+      readonly sequence: bigint;
       /** Whether the current entry is present. */
       readonly currentPresent: boolean;
       /** Whether the next entry is present. */
@@ -154,18 +154,18 @@ export type StoreCorruptionReason =
     };
 
 export const StoreCorruptionReason: c.Codec<StoreCorruptionReason> = c.family<StoreCorruptionReason>("StoreCorruptionReason", {
-  Width: c.record<Extract<StoreCorruptionReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), record: c.required("record", c.defer(() => StoreRecord)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)) }),
-  VersionRecordCount: c.record<Extract<StoreCorruptionReason, { readonly kind: "VersionRecordCount" }>>({ kind: c.required("kind", c.literalText("VersionRecordCount")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)) }),
+  Width: c.record<Extract<StoreCorruptionReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), record: c.required("record", c.defer(() => StoreRecord)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)) }),
+  VersionRecordCount: c.record<Extract<StoreCorruptionReason, { readonly kind: "VersionRecordCount" }>>({ kind: c.required("kind", c.literalText("VersionRecordCount")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), expected: c.required("expected", c.safeInteger(0n, 9007199254740991n)) }),
   Value: c.record<Extract<StoreCorruptionReason, { readonly kind: "Value" }>>({ kind: c.required("kind", c.literalText("Value")), context: c.required("context", c.defer(() => StoreContext)), cause: c.required("cause", c.defer(() => codecErrors.DecodeRefusal)) }),
   Hash: c.record<Extract<StoreCorruptionReason, { readonly kind: "Hash" }>>({ kind: c.required("kind", c.literalText("Hash")), error: c.required("error", c.defer(() => hashErrors.HashError)) }),
   TrieBranchInvariant: c.record<Extract<StoreCorruptionReason, { readonly kind: "TrieBranchInvariant" }>>({ kind: c.required("kind", c.literalText("TrieBranchInvariant")) }),
   NodeHashMismatch: c.record<Extract<StoreCorruptionReason, { readonly kind: "NodeHashMismatch" }>>({ kind: c.required("kind", c.literalText("NodeHashMismatch")), expected: c.required("expected", c.defer(() => hashErrors.DigestHex)), computed: c.required("computed", c.defer(() => hashErrors.DigestHex)) }),
-  MissingPerfectNode: c.record<Extract<StoreCorruptionReason, { readonly kind: "MissingPerfectNode" }>>({ kind: c.required("kind", c.literalText("MissingPerfectNode")), level: c.required("level", c.safeInteger(0n, 9223372036854775807n)), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
-  SequenceRecordTooShort: c.record<Extract<StoreCorruptionReason, { readonly kind: "SequenceRecordTooShort" }>>({ kind: c.required("kind", c.literalText("SequenceRecordTooShort")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), minimum: c.required("minimum", c.safeInteger(0n, 9223372036854775807n)) }),
-  MissingSequenceEntry: c.record<Extract<StoreCorruptionReason, { readonly kind: "MissingSequenceEntry" }>>({ kind: c.required("kind", c.literalText("MissingSequenceEntry")), sequence: c.required("sequence", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
-  MissingHead: c.record<Extract<StoreCorruptionReason, { readonly kind: "MissingHead" }>>({ kind: c.required("kind", c.literalText("MissingHead")), sequence: c.required("sequence", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
-  StoresOutOfStep: c.record<Extract<StoreCorruptionReason, { readonly kind: "StoresOutOfStep" }>>({ kind: c.required("kind", c.literalText("StoresOutOfStep")), state: c.required("state", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), history: c.required("history", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), values: c.required("values", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
-  IndexOutOfStep: c.record<Extract<StoreCorruptionReason, { readonly kind: "IndexOutOfStep" }>>({ kind: c.required("kind", c.literalText("IndexOutOfStep")), sequence: c.required("sequence", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), currentPresent: c.required("currentPresent", c.bool), nextPresent: c.required("nextPresent", c.bool) }),
+  MissingPerfectNode: c.record<Extract<StoreCorruptionReason, { readonly kind: "MissingPerfectNode" }>>({ kind: c.required("kind", c.literalText("MissingPerfectNode")), level: c.required("level", c.safeInteger(0n, 9007199254740991n)), index: c.required("index", c.intRange(0n, 9223372036854775807n)) }),
+  SequenceRecordTooShort: c.record<Extract<StoreCorruptionReason, { readonly kind: "SequenceRecordTooShort" }>>({ kind: c.required("kind", c.literalText("SequenceRecordTooShort")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)), minimum: c.required("minimum", c.safeInteger(0n, 9007199254740991n)) }),
+  MissingSequenceEntry: c.record<Extract<StoreCorruptionReason, { readonly kind: "MissingSequenceEntry" }>>({ kind: c.required("kind", c.literalText("MissingSequenceEntry")), sequence: c.required("sequence", c.intRange(-9223372036854775808n, 9223372036854775807n)) }),
+  MissingHead: c.record<Extract<StoreCorruptionReason, { readonly kind: "MissingHead" }>>({ kind: c.required("kind", c.literalText("MissingHead")), sequence: c.required("sequence", c.intRange(-9223372036854775808n, 9223372036854775807n)) }),
+  StoresOutOfStep: c.record<Extract<StoreCorruptionReason, { readonly kind: "StoresOutOfStep" }>>({ kind: c.required("kind", c.literalText("StoresOutOfStep")), state: c.required("state", c.intRange(-9223372036854775808n, 9223372036854775807n)), history: c.required("history", c.intRange(-9223372036854775808n, 9223372036854775807n)), values: c.required("values", c.intRange(-9223372036854775808n, 9223372036854775807n)) }),
+  IndexOutOfStep: c.record<Extract<StoreCorruptionReason, { readonly kind: "IndexOutOfStep" }>>({ kind: c.required("kind", c.literalText("IndexOutOfStep")), sequence: c.required("sequence", c.intRange(-9223372036854775808n, 9223372036854775807n)), currentPresent: c.required("currentPresent", c.bool), nextPresent: c.required("nextPresent", c.bool) }),
 });
 
 /** `store-corruption-reason-kind` (`shared/schemas/store-errors.cddl`). */
@@ -183,9 +183,9 @@ export type StoreEncodingReason =
   | {
       readonly kind: "FixedWidth";
       /** The width. */
-      readonly expected: number;
+      readonly expected: bigint;
       /** The length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** Text that is not well-formed UTF-8. */
   | { readonly kind: "InvalidUtf8" }
@@ -237,16 +237,16 @@ export type StoreEncodingReason =
     };
 
 export const StoreEncodingReason: c.Codec<StoreEncodingReason> = c.family<StoreEncodingReason>("StoreEncodingReason", {
-  FixedWidth: c.record<Extract<StoreEncodingReason, { readonly kind: "FixedWidth" }>>({ kind: c.required("kind", c.literalText("FixedWidth")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  FixedWidth: c.record<Extract<StoreEncodingReason, { readonly kind: "FixedWidth" }>>({ kind: c.required("kind", c.literalText("FixedWidth")), expected: c.required("expected", c.intRange(0n, 9223372036854775807n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   InvalidUtf8: c.record<Extract<StoreEncodingReason, { readonly kind: "InvalidUtf8" }>>({ kind: c.required("kind", c.literalText("InvalidUtf8")) }),
   UnterminatedComponent: c.record<Extract<StoreEncodingReason, { readonly kind: "UnterminatedComponent" }>>({ kind: c.required("kind", c.literalText("UnterminatedComponent")) }),
   InvalidEscape: c.record<Extract<StoreEncodingReason, { readonly kind: "InvalidEscape" }>>({ kind: c.required("kind", c.literalText("InvalidEscape")) }),
   Value: c.record<Extract<StoreEncodingReason, { readonly kind: "Value" }>>({ kind: c.required("kind", c.literalText("Value")), cause: c.required("cause", c.defer(() => codecErrors.DecodeRefusal)) }),
   Hash: c.record<Extract<StoreEncodingReason, { readonly kind: "Hash" }>>({ kind: c.required("kind", c.literalText("Hash")), error: c.required("error", c.defer(() => hashErrors.HashError)) }),
-  EncodedSize: c.record<Extract<StoreEncodingReason, { readonly kind: "EncodedSize" }>>({ kind: c.required("kind", c.literalText("EncodedSize")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  EncodedSize: c.record<Extract<StoreEncodingReason, { readonly kind: "EncodedSize" }>>({ kind: c.required("kind", c.literalText("EncodedSize")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
   StateKey: c.record<Extract<StoreEncodingReason, { readonly kind: "StateKey" }>>({ kind: c.required("kind", c.literalText("StateKey")), error: c.required("error", c.defer(() => codecErrors.StateKeyError)) }),
-  NamespaceCharacters: c.record<Extract<StoreEncodingReason, { readonly kind: "NamespaceCharacters" }>>({ kind: c.required("kind", c.literalText("NamespaceCharacters")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), maximum: c.required("maximum", c.safeInteger(0n, 9223372036854775807n)) }),
-  NamespaceBytes: c.record<Extract<StoreEncodingReason, { readonly kind: "NamespaceBytes" }>>({ kind: c.required("kind", c.literalText("NamespaceBytes")), name: c.required("name", c.preview), minimum: c.required("minimum", c.safeInteger(0n, 9223372036854775807n)), maximum: c.required("maximum", c.safeInteger(0n, 9223372036854775807n)) }),
+  NamespaceCharacters: c.record<Extract<StoreEncodingReason, { readonly kind: "NamespaceCharacters" }>>({ kind: c.required("kind", c.literalText("NamespaceCharacters")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), maximum: c.required("maximum", c.safeInteger(0n, 9007199254740991n)) }),
+  NamespaceBytes: c.record<Extract<StoreEncodingReason, { readonly kind: "NamespaceBytes" }>>({ kind: c.required("kind", c.literalText("NamespaceBytes")), name: c.required("name", c.preview), minimum: c.required("minimum", c.safeInteger(0n, 9007199254740991n)), maximum: c.required("maximum", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `store-encoding-reason-kind` (`shared/schemas/store-errors.cddl`). */
@@ -272,7 +272,7 @@ export type StoreError =
   | {
       readonly kind: "NotFound";
       /** The key's length in bytes. */
-      readonly keyBytes: number;
+      readonly keyBytes: bigint;
       /** The hex of at most the key's first 16 bytes. */
       readonly prefix: Preview;
     }
@@ -280,25 +280,25 @@ export type StoreError =
   | {
       readonly kind: "VersionConflict";
       /** The version the caller committed against. */
-      readonly expected: number;
+      readonly expected: bigint;
       /** The latest version. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /** A version above the latest. */
   | {
       readonly kind: "UnknownVersion";
       /** The version asked for. */
-      readonly requested: number;
+      readonly requested: bigint;
       /** The latest version. */
-      readonly latest: number;
+      readonly latest: bigint;
     }
   /** The requested version is older than the pruning floor, so its history is gone. */
   | {
       readonly kind: "Pruned";
       /** The version asked for. */
-      readonly requested: number;
+      readonly requested: bigint;
       /** The floor. */
-      readonly floor: number;
+      readonly floor: bigint;
     }
   /** The backend reported a failure (I/O, corruption, lock contention): its own failure is kept natively. */
   | {
@@ -321,10 +321,10 @@ export type StoreError =
 
 export const StoreError: c.Codec<StoreError> = c.family<StoreError>("StoreError", {
   Encoding: c.record<Extract<StoreError, { readonly kind: "Encoding" }>>({ kind: c.required("kind", c.literalText("Encoding")), context: c.required("context", c.defer(() => StoreContext)), reason: c.required("reason", c.defer(() => StoreEncodingReason)) }),
-  NotFound: c.record<Extract<StoreError, { readonly kind: "NotFound" }>>({ kind: c.required("kind", c.literalText("NotFound")), keyBytes: c.required("keyBytes", c.safeInteger(0n, 9223372036854775807n)), prefix: c.required("prefix", c.preview) }),
-  VersionConflict: c.record<Extract<StoreError, { readonly kind: "VersionConflict" }>>({ kind: c.required("kind", c.literalText("VersionConflict")), expected: c.required("expected", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
-  UnknownVersion: c.record<Extract<StoreError, { readonly kind: "UnknownVersion" }>>({ kind: c.required("kind", c.literalText("UnknownVersion")), requested: c.required("requested", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), latest: c.required("latest", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
-  Pruned: c.record<Extract<StoreError, { readonly kind: "Pruned" }>>({ kind: c.required("kind", c.literalText("Pruned")), requested: c.required("requested", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), floor: c.required("floor", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
+  NotFound: c.record<Extract<StoreError, { readonly kind: "NotFound" }>>({ kind: c.required("kind", c.literalText("NotFound")), keyBytes: c.required("keyBytes", c.intRange(0n, 9223372036854775807n)), prefix: c.required("prefix", c.preview) }),
+  VersionConflict: c.record<Extract<StoreError, { readonly kind: "VersionConflict" }>>({ kind: c.required("kind", c.literalText("VersionConflict")), expected: c.required("expected", c.intRange(-9223372036854775808n, 9223372036854775807n)), actual: c.required("actual", c.intRange(-9223372036854775808n, 9223372036854775807n)) }),
+  UnknownVersion: c.record<Extract<StoreError, { readonly kind: "UnknownVersion" }>>({ kind: c.required("kind", c.literalText("UnknownVersion")), requested: c.required("requested", c.intRange(-9223372036854775808n, 9223372036854775807n)), latest: c.required("latest", c.intRange(-9223372036854775808n, 9223372036854775807n)) }),
+  Pruned: c.record<Extract<StoreError, { readonly kind: "Pruned" }>>({ kind: c.required("kind", c.literalText("Pruned")), requested: c.required("requested", c.intRange(-9223372036854775808n, 9223372036854775807n)), floor: c.required("floor", c.intRange(-9223372036854775808n, 9223372036854775807n)) }),
   Backend: c.record<Extract<StoreError, { readonly kind: "Backend" }>>({ kind: c.required("kind", c.literalText("Backend")), operation: c.required("operation", c.defer(() => StoreBackendOperation)) }),
   Corrupt: c.record<Extract<StoreError, { readonly kind: "Corrupt" }>>({ kind: c.required("kind", c.literalText("Corrupt")), reason: c.required("reason", c.defer(() => StoreCorruptionReason)) }),
   InvalidConfig: c.record<Extract<StoreError, { readonly kind: "InvalidConfig" }>>({ kind: c.required("kind", c.literalText("InvalidConfig")), reason: c.required("reason", c.defer(() => StoreConfigReason)) }),

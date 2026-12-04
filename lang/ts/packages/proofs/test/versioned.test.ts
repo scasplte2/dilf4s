@@ -18,7 +18,7 @@ const finalHead = expectOk(vt.decodeHead(valueOf(vectors.head.cbor)), "head deco
 /** A version's key, as a refusal names it: its full lowercase hex at the profile's width. */
 const vhex = (v: bigint): string => hexOf(expectOk(versionKey.encode(v), "a version key"));
 /** The hash family's refusal of a SHA-256 digest of `actual` bytes. */
-const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
+const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(actual) });
 const malformed = (reason: models.proofsErrors.VtMalformedReason): versioned.VersionedTrieError => ({ kind: "Malformed", reason });
 const snapshot = (refusal: models.proofsErrors.VtSnapshotRefusal): versioned.VersionedTrieError => malformed({ kind: "Snapshot", refusal });
 /** The largest version of an 8-byte `Long` key, 2^63 - 1. */
@@ -232,13 +232,13 @@ describe("versioned trie checks", () => {
 
   it("decoding: malformed shapes, digests and keys", () => {
     expect(expectErr(vt.decodeProof(Value.null), "not a map")).toEqual(malformed({ kind: "Value", cause: { kind: "Decode", reason: { kind: "ExpectedType", expected: ["map"], actual: "null" }, path: [], depth: 0 } }));
-    expect(expectErr(vt.decodeHead(expectOk(models.versionedTrie.VersionedTrieHead.encode({ v: new Uint8Array(7), s: new Uint8Array(32), h: new Uint8Array(32) }), "head")), "short vkey")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 7 } });
+    expect(expectErr(vt.decodeHead(expectOk(models.versionedTrie.VersionedTrieHead.encode({ v: new Uint8Array(7), s: new Uint8Array(32), h: new Uint8Array(32) }), "head")), "short vkey")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 7n } });
     expect(expectErr(vt.decodeHead(expectOk(models.versionedTrie.VersionedTrieHead.encode({ v: new Uint8Array(8), s: new Uint8Array(31), h: new Uint8Array(32) }), "head")), "short root")).toEqual(malformed({ kind: "InvalidDigest", subject: "encoded", error: width(31) }));
     expect(expectErr(vt.decodeHead(expectOk(models.versionedTrie.VersionedTrieHead.encode({ v: Uint8Array.of(0x80, 0, 0, 0, 0, 0, 0, 0), s: new Uint8Array(32), h: new Uint8Array(32) }), "head")), "2^63")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedRange", bits: 64, maximum: LONG_MAX } });
     const delta = models.versionedTrie.VersionedTrieDelta.encode({ head: { v: new Uint8Array(8), s: new Uint8Array(32), h: new Uint8Array(32) }, upserts: [], removes: ["a".repeat(65)] });
     expect(expectErr(vt.decodeDelta(expectOk(delta, "delta")), "long segment")).toEqual({ kind: "Key", error: { kind: "SegmentTooLong", key: Preview.of("a".repeat(65)), segment: 0, limit: versioned.MAX_SEGMENT_LENGTH } });
     expect(expectErr(vt.decodeChunk(new Uint8Array(versioned.MAX_CHUNK_BYTES + 1)), "too large")).toEqual({ kind: "TooLarge", subject: { kind: "SnapshotChunk" }, limit: versioned.MAX_CHUNK_BYTES });
-    expect(expectErr(vt.decodeChunk(Uint8Array.of(0xff)), "not CBOR")).toEqual(malformed({ kind: "Value", cause: { kind: "Canonical", cause: { kind: "Unsupported", item: { kind: "FloatOrSimple", info: 31 }, offset: 0 } } }));
+    expect(expectErr(vt.decodeChunk(Uint8Array.of(0xff)), "not CBOR")).toEqual(malformed({ kind: "Value", cause: { kind: "Canonical", cause: { kind: "Unsupported", item: { kind: "FloatOrSimple", info: 31 }, offset: 0n } } }));
   });
 
   it("state keys and namespaces", () => {
@@ -288,7 +288,7 @@ describe("versioned trie checks", () => {
     const w2 = expectOk(versioned.VersionKey.unsignedLong(2), "width 2");
     expect(hexOf(expectOk(w2.encode(65535n), "encodes"))).toBe("ffff");
     expect(expectErr(w2.encode(65536n), "too big")).toEqual({ kind: "InvalidVersion", reason: { kind: "ValueRange", negative: false, bits: 17, maximum: 65535n } });
-    expect(expectErr(w2.decode(Uint8Array.of(1)), "one byte")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 2, actual: 1 } });
+    expect(expectErr(w2.decode(Uint8Array.of(1)), "one byte")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 2, actual: 1n } });
     expect(expectErr(versioned.VersionKey.long.decode(bytes("8000000000000000")), "top bit set")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedRange", bits: 64, maximum: LONG_MAX } });
     expect(expectOk(versioned.VersionKey.long.decode(bytes("7fffffffffffffff")), "decodes")).toBe(2n ** 63n - 1n);
     const longWidth = { kind: "InvalidVersion", reason: { kind: "Width", format: "unsignedLong", maximum: 8 } };
@@ -531,7 +531,7 @@ const VERSION_ERRORS: Readonly<Record<string, versioned.VersionedTrieError>> = O
   // under the bytes key a version of another width reaches the verifier, which refuses it before binding the proof
   ...[32, 1024].map((w): readonly [string, versioned.VersionedTrieError] => [
     `historical precedence: a version one byte short, against another root: the version first, width ${w.toString()}`,
-    { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: w, actual: w - 1 } },
+    { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: w, actual: BigInt(w - 1) } },
   ]),
 ]);
 
@@ -571,7 +571,7 @@ describe("versioned_trie_v1.json versionErrors: a refusal names versions by thei
       const other = p.hashing.empty;
       const at = bytes(required(row.at, "at"));
       const [short, long] = [new Uint8Array(w - 1), new Uint8Array(w + 1)];
-      const width = (actual: number): versioned.VersionedTrieError => ({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: w, actual } });
+      const width = (actual: number): versioned.VersionedTrieError => ({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: w, actual: BigInt(actual) } });
       expect(expectErr(p.verifyVersion(other, proof, short), "verifyVersion"), `${w.toString()}: verifyVersion`).toEqual(width(w - 1));
       expect(expectErr(p.verifyHistoricalKey(other, proof, long), "verifyHistoricalKey"), `${w.toString()}: verifyHistoricalKey`).toEqual(width(w + 1));
       expect(expectErr(p.verifyAsOf(other, proof, short), "verifyAsOf"), `${w.toString()}: verifyAsOf`).toEqual(width(w - 1));
@@ -586,7 +586,7 @@ describe("versioned_trie_v1.json versionErrors: a refusal names versions by thei
       // never a listing that does not match
       const rootWidth = (actual: number): versioned.VersionedTrieError => ({
         kind: "Malformed",
-        reason: { kind: "InvalidDigest", subject: "stateRoot", error: { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual } },
+        reason: { kind: "InvalidDigest", subject: "stateRoot", error: { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(actual) } },
       });
       expect(expectErr(p.verifyVersions(other, proof, at, null, [[at, new Uint8Array(31)]]), "a 31-byte claimed root"), `${w.toString()}: a short claimed root`).toEqual(rootWidth(31));
       expect(expectErr(p.verifyVersions(other, proof, at, null, [[at, new Uint8Array(33)]]), "a 33-byte claimed root"), `${w.toString()}: a long claimed root`).toEqual(rootWidth(33));
@@ -599,7 +599,7 @@ describe("versioned_trie_v1.json versionErrors: a refusal names versions by thei
     expect(expectErr(versioned.VersionedTrie.of("SHA-256", own(1025)), "width 1025")).toStrictEqual(argMismatch("versionKey", 1));
     expect(expectErr(versioned.VersionKey.bytes(1025), "bytes key 1025")).toEqual({ kind: "InvalidVersion", reason: { kind: "Width", format: "bytes", maximum: 1024 } });
     expect(expectErr(versioned.VersionKey.bytes(0), "bytes key 0")).toEqual({ kind: "InvalidVersion", reason: { kind: "Width", format: "bytes", maximum: 1024 } });
-    expect(expectErr(expectOk(versioned.VersionKey.bytes(4), "bytes key").encode(new Uint8Array(5)), "5 bytes")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 4, actual: 5 } });
+    expect(expectErr(expectOk(versioned.VersionKey.bytes(4), "bytes key").encode(new Uint8Array(5)), "5 bytes")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 4, actual: 5n } });
   });
 });
 

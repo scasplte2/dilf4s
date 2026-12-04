@@ -111,7 +111,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       val declaration = """export (?:interface|type) .*|export \* as [A-Za-z][A-Za-z0-9]* from .*""".r
       val loose = exported.filterNot { case (_, line) => constant.matches(line) || declaration.matches(line) }
       expect(loose.isEmpty, s"exports neither a combinator's codec, a number nor a type: ${loose.take(5).mkString(", ")}")
-        .and(expect.same(537, exported.count { case (_, line) => constant.matches(line) }))
+        .and(expect.same(538, exported.count { case (_, line) => constant.matches(line) }))
     }
   }
 
@@ -451,11 +451,23 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(expect(scala.exists(s => !s.contains("import ")), "a constants module imports nothing"))
   }
 
-  pureTest("Rust: a choice of text literals lists every alternative in ALL; a choice with records lists its texts") {
+  pureTest("Rust: a choice of text literals lists every alternative in ALL, and each its index; a choice with records lists its texts") {
     val out = gen("kind = \"a\" / \"b-c\"\nr = { \"x\": uint }\nmixed = r / \"d\"\nrecords = r\n").map(_.rust.toMap.getOrElse("t.rs", ""))
     expect(out.exists(_.contains("pub const ALL: [Self; 2] = [Self::A, Self::BC];")), out.map(identity).fixtureAt("the generated sources"))
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "    /// This alternative's position in [`Self::ALL`].\n    pub const fn index(self) -> usize {\n        match self {\n" +
+              "            Self::A => 0,\n            Self::BC => 1,\n        }\n    }\n}"
+            )
+          ),
+          "each text's position in ALL"
+        )
+      )
       .and(expect(out.exists(_.contains("pub const TEXTS: [Self; 1] = [Self::D];")), "the texts beside a record"))
       .and(expect(out.exists(s => !s.contains("pub const ALL: [Self; 1]")), "no ALL for a choice with a record"))
+      .and(expect(out.exists(s => s.split("pub const fn index").length == 2), "and no index beside a record"))
   }
 
   pureTest("a constant bounds a range or a size, and is never a field's type") {
@@ -470,7 +482,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   private val family =
     "e-kind = \"Bad\" / \"Gone\" / \"Hit\"\n" +
-    "e = { \"kind\": \"Bad\", \"what\": text, ? \"count\": uint .le 10 // \"kind\": \"Gone\" // \"kind\": \"Hit\", \"r\": refusal }\n" +
+    "e = { \"kind\": \"Bad\", \"what\": text .regexp \"([0-9a-f]{2})*\", ? \"count\": uint .le 10 // \"kind\": \"Gone\" // \"kind\": \"Hit\", \"r\": refusal }\n" +
     "refusal = \"a\" / \"b\"\n" +
     "outcome = \"fine\" / e-kind\n"
 
@@ -478,13 +490,13 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val out = gen(family)
     val rust = out.map(_.rust.toMap.getOrElse("t.rs", ""))
     val ts = out.map(_.typescript.toMap.getOrElse("t.ts", ""))
-    // Scala emits a family once it holds no free text: the reference's own types hold its reasons until then
-    val textual = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
-    val scala = Main.generate(Vector("t" -> family.replace("\"what\": text", "\"what\": uint .le 9")), "p").map(_.foldMap(_._2))
-    expect(
-      textual.exists(s => !s.contains("sealed trait E ") && s.contains("enum EKind(val wire: String)")),
-      textual.map(identity).fixtureAt("a family holding free text, in Scala")
-    )
+    val scala = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
+    // G2: free text in a family is refused in every language, by the family, kind and field holding it
+    val textual = Vector("t" -> family.replace("\"what\": text .regexp \"([0-9a-f]{2})*\"", "\"what\": text"))
+    val refused = Left(GenError.Unsupported("t:e", UnsupportedFeature.OutsideProfile(ProfileRefusal.FreeTextInError("Bad", "what"))))
+    expect
+      .same(refused, Main.generate(textual, "p").map(_ => ()))
+      .and(expect.same(refused, SdkSources.generate(textual).map(_ => ())))
       .and(
         expect(
           scala.exists(_.contains("sealed trait E extends Product with Serializable {")),
@@ -493,7 +505,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       )
       .and(
         expect(
-          scala.exists(_.contains("final case class Bad(what: Int, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
+          scala.exists(_.contains("final case class Bad(what: String, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
           "a kind with fields"
         )
       )
@@ -503,7 +515,8 @@ object SdkSourcesSuite extends SimpleIOSuite {
           scala.exists(
             _.contains(
               "  lazy val codec: Codec[E] = Codec(\n    {\n      case a: E.Bad =>\n        Codec.record(List(\n" +
-              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n          Codec.field(\"what\", Codec.intIn(0, 9), a.what),\n" +
+              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n" +
+              "          Codec.field(\"what\", Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex), a.what),\n" +
               "          Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count)\n        ))\n      case E.Gone =>\n" +
               "        Codec.record(List(\n          Codec.field(\"kind\", Codec.text, \"Gone\")\n        ))"
             )
@@ -546,7 +559,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
             _.contains(
               "            Self::Bad { what: a0, count: a1 } => c::record([\n" +
               "                c::field(\"kind\", &c::LiteralText(\"Bad\"), &(), inner)?,\n" +
-              "                c::field(\"what\", &c::Text, a0, inner)?,\n" +
+              "                c::field(\"what\", &c::Matching(c::TextPattern::Hex), a0, inner)?,\n" +
               "                c::optional_field(\"count\", &c::U32In { lo: 0, hi: 10 }, a1.as_ref(), inner)?,\n            ]),"
             )
           ),
@@ -586,7 +599,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
             _.contains(
               "export const E: c.Codec<E> = c.family<E>(\"E\", {\n" +
               "  Bad: c.record<Extract<E, { readonly kind: \"Bad\" }>>({ kind: c.required(\"kind\", c.literalText(\"Bad\")), " +
-              "what: c.required(\"what\", c.text), count: c.optional(\"count\", c.safeInteger(0n, 10n)) }),\n" +
+              "what: c.required(\"what\", c.matching(\"([0-9a-f]{2})*\")), count: c.optional(\"count\", c.safeInteger(0n, 10n)) }),\n" +
               "  Gone: c.record<Extract<E, { readonly kind: \"Gone\" }>>({ kind: c.required(\"kind\", c.literalText(\"Gone\")) }),\n"
             )
           ),
@@ -778,7 +791,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(
         expect(
           Main
-            .generate(Vector("t" -> "e-kind = \"String\" / \"B\"\ne = { \"kind\": \"String\", \"a\": text // \"kind\": \"B\" }\n"), "p")
+            .generate(Vector("t" -> "e-kind = \"String\" / \"B\"\ne = { \"kind\": \"String\", \"a\": uint // \"kind\": \"B\" }\n"), "p")
             .swap
             .exists {
               case GenError.ReservedName(_, Language.Scala, "String") => true

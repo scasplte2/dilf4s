@@ -6,7 +6,7 @@ Why a snapshot is refused (versioned-trie.md section 7), chunk by chunk.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 
@@ -171,3 +171,19 @@ VtSnapshotRefusal: TypeAlias = (
     | VersionsOutOfOrder
     | VersionAfterHead
 )
+
+CLASSES: Final = (
+    UntrustedHead,
+    MissingInitialHead,
+    RepeatedHead,
+    AfterHeadVersion,
+    StateAfterHistory,
+    WrongHeadStateRoot,
+    IncompleteHistory,
+    ChunkSize,
+    NullValue,
+    KeysOutOfOrder,
+    VersionsOutOfOrder,
+    VersionAfterHead,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

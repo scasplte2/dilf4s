@@ -34,7 +34,7 @@ export type ZkCoordinate = models.cryptoErrors.ZkCoordinate;
 
 /** `Malformed`: `encoding` is `actual` bytes where it is `expected`. */
 export const wrongWidth = (encoding: ZkEncoding, expected: number, actual: number): Err<ZkError> =>
-  err({ kind: "Malformed", reason: { kind: "Width", encoding, expected, actual } });
+  err({ kind: "Malformed", reason: { kind: "Width", encoding, expected, actual: BigInt(actual) } });
 const invalid = (reason: models.cryptoErrors.ZkPointReason): Err<ZkError> => err({ kind: "InvalidPoint", reason });
 
 /**

@@ -393,9 +393,9 @@ type Frame =
   | { readonly map: false; remaining: number; readonly items: Value[] }
   | { readonly map: true; remaining: number; readonly entries: Entry[]; lastKey: Uint8Array | undefined; pending: PendingKey | undefined };
 
-const nonCanonical = (offset: number, reason: NonCanonicalReason): CanonicalError => ({ kind: "NonCanonical", offset, reason });
-const unsupported = (offset: number, item: UnsupportedItem): CanonicalError => ({ kind: "Unsupported", offset, item });
-const unexpectedEnd = (offset: number): CanonicalError => ({ kind: "UnexpectedEnd", offset });
+const nonCanonical = (offset: number, reason: NonCanonicalReason): CanonicalError => ({ kind: "NonCanonical", offset: BigInt(offset), reason });
+const unsupported = (offset: number, item: UnsupportedItem): CanonicalError => ({ kind: "Unsupported", offset: BigInt(offset), item });
+const unexpectedEnd = (offset: number): CanonicalError => ({ kind: "UnexpectedEnd", offset: BigInt(offset) });
 
 /**
  * Strictly decodes one canonical value: any other encoding of a value, trailing bytes, or nesting deeper than
@@ -460,7 +460,7 @@ class Decoder {
     let from = start;
     for (;;) {
       const frame = this.#stack.at(-1);
-      if (frame === undefined) return end === this.input.length ? ok({ done: true, value: current }) : err({ kind: "TrailingBytes", offset: end });
+      if (frame === undefined) return end === this.input.length ? ok({ done: true, value: current }) : err({ kind: "TrailingBytes", offset: BigInt(end) });
       if (!frame.map) {
         frame.items.push(current);
         frame.remaining--;
@@ -512,7 +512,7 @@ class Decoder {
         const s = this.span(end, argument);
         if (!s.ok) return s;
         const text = utf8Text(s.value.bytes);
-        if (text === undefined) return err({ kind: "InvalidUtf8", offset: end });
+        if (text === undefined) return err({ kind: "InvalidUtf8", offset: BigInt(end) });
         const t = TextValue.of(text);
         return t.ok ? scalar(t.value, s.value.end) : t;
       }

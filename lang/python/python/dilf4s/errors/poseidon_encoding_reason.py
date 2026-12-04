@@ -6,7 +6,7 @@ Why a Poseidon Merkle proof or element is malformed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import decode_refusal, poseidon, poseidon_element_subject
 
@@ -42,3 +42,6 @@ class Element:
 
 
 PoseidonEncodingReason: TypeAlias = Value | Element
+
+CLASSES: Final = (Value, Element)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

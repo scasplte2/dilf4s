@@ -608,16 +608,15 @@ fn the_jlvm_sample_keeps_every_warning_row() {
 
 #[test]
 fn warning_expectations_reject_changed_contents_with_the_same_count() {
-    let warning = |head: &str, length, truncated| Warning::AmbiguousPath { head: head.into(), length, truncated };
-    let wanted = vec![warning("x", 1, false), warning("y", 1, false)];
+    let warning = |head: &str, length| Warning::AmbiguousPath { head: head.into(), length };
+    let wanted = vec![warning("x", 1), warning("y", 1)];
     let expected = Expect::Jlvm { result: Ok(Vec::new()), gas: 1, warnings: wanted.clone() };
     let outcome = |warnings| Ok(Output::Jlvm { result: Ok(Vec::new()), gas: 1, warnings });
     assert!(expected.holds(&outcome(wanted)));
     for altered in [
-        vec![warning("z", 1, false), warning("y", 1, false)],
-        vec![warning("x", 2, false), warning("y", 1, false)],
-        vec![warning("x", 1, true), warning("y", 1, false)],
-        vec![warning("y", 1, false), warning("x", 1, false)],
+        vec![warning("z", 1), warning("y", 1)],
+        vec![warning("x", 2), warning("y", 1)],
+        vec![warning("y", 1), warning("x", 1)],
     ] {
         assert!(!expected.holds(&outcome(altered)));
     }

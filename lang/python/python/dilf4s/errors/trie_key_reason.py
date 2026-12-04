@@ -6,7 +6,7 @@ Why a key, or a key mode, is refused (trie.md section 1).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 from dilf4s.errors import trie_key_mode
 
@@ -100,3 +100,6 @@ class KeyOrder:
 
 
 TrieKeyReason: TypeAlias = FixedLength | VariableLength | FixedWidth | VariableWidth | StoreMode | KeyOrder
+
+CLASSES: Final = (FixedLength, VariableLength, FixedWidth, VariableWidth, StoreMode, KeyOrder)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

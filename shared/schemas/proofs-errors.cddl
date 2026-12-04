@@ -14,11 +14,14 @@
 
 ; Every reason is typed: which check failed, which part of the input, and the sizes and bounds involved, in the order
 ; each spec checks them (conformance.md section 5, "Decoding order"). Sizes, depths and limits are
-; `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`). Caller input is described by its
-; size, position or bit length, or held as a preview, never as itself (conformance.md section 8). A version is named by
-; its version key's full hex (`version-key-hex`), digests by their hex (`hash.digest-hex`). A value that does not decode
-; as its schema's model keeps the decoder's refusal (`codec.decode-refusal`): a proof over MaxProofWeight is one, its
-; reason `OverWeight` at the root.
+; `uint .le hash.max-safe-integer` (2^53 - 1; Scala `Long`, Rust `u64`, TypeScript `number`), by the integer rule
+; (conformance.md section 6). A field a caller's 64-bit value can reach keeps `uint .le 9223372036854775807`
+; (TypeScript `bigint`): a key's or segment's length, which the reference measures on a caller's ByteVector, possibly a
+; lazy view, and a depth Rust's `check_depth` takes; a Merkle position is `merkle-position`. Caller input is
+; described by its size, position or bit length, or held as a preview, never as itself (conformance.md section 8). A
+; version is named by its version key's full hex (`version-key-hex`), digests by their hex (`hash.digest-hex`). A value
+; that does not decode as its schema's model keeps the decoder's refusal (`codec.decode-refusal`): a proof over
+; MaxProofWeight is one, its reason `OverWeight` at the root.
 
 ; A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
 ; and 2^63 or above in Rust (a `u64`), so every SDK holds it whole (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
@@ -57,7 +60,7 @@ merkle-error = {
   ; A claimed leaf heavier than the limit, refused before it is hashed.
   "kind": "TooLarge",
   ; The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
-  "limit": uint .le 9223372036854775807
+  "limit": uint .le hash.max-safe-integer
 }
 
 ; Every kind of MerkleError, in the family's order.
@@ -94,11 +97,11 @@ merkle-digest-subject = {
   ; A proof path's element.
   "kind": "Path",
   ; Its index, from 0.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; A caller's leaf hash.
   "kind": "LeafHashes",
   ; Its index in the list of leaves, from 0.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; The leaf hash an inclusion is checked for.
   "kind": "LeafHash" //
   ; The trusted root.
@@ -138,7 +141,7 @@ merkle-encoding-reason = {
   ; Whether the size is negative.
   "negative": bool,
   ; The size's bit length (of its magnitude), never its digits.
-  "bits": uint .le 9223372036854775807
+  "bits": uint .le hash.max-safe-integer
 }
 
 merkle-encoding-reason-kind = "Value" / "InvalidDigest" / "HeadShape" / "HeadSize"
@@ -180,7 +183,7 @@ trie-error = {
   ; verifier refuses.
   "kind": "TooLarge",
   ; The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
-  "limit": uint .le 9223372036854775807
+  "limit": uint .le hash.max-safe-integer
 }
 
 ; Every kind of TrieError, in the family's order.
@@ -191,11 +194,11 @@ trie-key-mode = {
   ; Keys of exactly `bytes` bytes.
   "kind": "Fixed",
   ; The key length, 1 to 1024.
-  "bytes": uint .le 9223372036854775807 //
+  "bytes": uint .le hash.max-safe-integer //
   ; Keys of at most `maxBytes` bytes.
   "kind": "Variable",
   ; The longest key, 0 to 65535.
-  "maxBytes": uint .le 9223372036854775807
+  "maxBytes": uint .le hash.max-safe-integer
 }
 
 trie-key-mode-kind = "Fixed" / "Variable"
@@ -205,23 +208,23 @@ trie-key-reason = {
   ; A key of another length than a `fixed(bytes)` mode's.
   "kind": "FixedLength",
   ; The mode's key length.
-  "bytes": uint .le 9223372036854775807,
+  "bytes": uint .le hash.max-safe-integer,
   ; The key's length in bytes.
   "actual": uint .le 9223372036854775807 //
   ; A key longer than a `variable(maxBytes)` mode allows.
   "kind": "VariableLength",
   ; The mode's longest key.
-  "maxBytes": uint .le 9223372036854775807,
+  "maxBytes": uint .le hash.max-safe-integer,
   ; The key's length in bytes.
   "actual": uint .le 9223372036854775807 //
   ; A `fixed` key length outside 1 to `maximum`.
   "kind": "FixedWidth",
   ; The largest key length (TrieMaxFixedKeyBytes).
-  "maximum": uint .le 9223372036854775807 //
+  "maximum": uint .le hash.max-safe-integer //
   ; A `variable` key limit outside 0 to `maximum`.
   "kind": "VariableWidth",
   ; The largest key limit (TrieMaxVariableKeyBytes).
-  "maximum": uint .le 9223372036854775807 //
+  "maximum": uint .le hash.max-safe-integer //
   ; A trie restored into a store of another mode.
   "kind": "StoreMode",
   ; The store's mode.
@@ -281,13 +284,13 @@ trie-digest-subject = {
   ; A proof record's digest.
   "kind": "Record",
   ; The record's pre-order index, from 0.
-  "index": uint .le 9223372036854775807,
+  "index": uint .le hash.max-safe-integer,
   ; Its field.
   "field": trie-record-field //
   ; A caller's value hash.
   "kind": "ValueHash",
   ; Its entry's index, from 0.
-  "index": uint .le 9223372036854775807
+  "index": uint .le hash.max-safe-integer
 }
 
 trie-digest-subject-kind = "Root" / "Record" / "ValueHash"
@@ -338,14 +341,14 @@ poseidon-error = {
   ; Not 1 to `max` inputs.
   "kind": "InputCount",
   ; The inputs given.
-  "count": uint .le 9223372036854775807,
+  "count": uint .le hash.max-safe-integer,
   ; The most allowed (PoseidonMaxInputs).
-  "max": uint .le 9223372036854775807 //
+  "max": uint .le hash.max-safe-integer //
   ; A value outside `[0, r)`: malformed, never reduced.
   "kind": "NonCanonical",
   ; The value's bit length, never its digits, whose size the caller chose; a negative value's is that of -v - 1 (Java's
   ; BigInteger.bitLength), so -1 has 0 bits and -2^k has k.
-  "bits": uint .le 9223372036854775807
+  "bits": uint .le hash.max-safe-integer
 }
 
 ; Every kind of PoseidonError, in the family's order.
@@ -356,9 +359,9 @@ poseidon-merkle-error = {
   ; A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
   "kind": "Position",
   ; The position's bit length, never the position, whose size the caller chose.
-  "positionBits": uint .le 9223372036854775807,
+  "positionBits": uint .le hash.max-safe-integer,
   ; The depth: the number of siblings, or the tree's depth.
-  "depth": uint .le 9223372036854775807 //
+  "depth": uint .le hash.max-safe-integer //
   ; A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never by
   ; its value (conformance.md section 8).
   "kind": "Depth",
@@ -366,11 +369,11 @@ poseidon-merkle-error = {
   "negative": bool,
   ; The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
   ; BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
-  "depthBits": uint .le 9223372036854775807 //
+  "depthBits": uint .le hash.max-safe-integer //
   ; A position that already holds a leaf, where an insertion needs an empty one.
   "kind": "OccupiedPosition",
   ; The position's bit length.
-  "positionBits": uint .le 9223372036854775807 //
+  "positionBits": uint .le hash.max-safe-integer //
   ; A proof that does not decode, or a field element outside `[0, r)`.
   "kind": "Encoding",
   ; What is malformed.
@@ -378,7 +381,7 @@ poseidon-merkle-error = {
   ; A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
   "kind": "DepthMismatch",
   ; The verifier's depth, in 1 to PoseidonMaxDepth.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; The proof's number of siblings.
   "actual": uint .le 9223372036854775807
 }
@@ -392,7 +395,7 @@ poseidon-element-subject = {
   ; A proof's sibling.
   "kind": "Sibling",
   ; Its index, from 0.
-  "index": uint .le 9223372036854775807 //
+  "index": uint .le hash.max-safe-integer //
   ; The leaf a proof is checked for.
   "kind": "Leaf" //
   ; The trusted root.
@@ -400,7 +403,7 @@ poseidon-element-subject = {
   ; A tree entry's leaf.
   "kind": "Entry",
   ; The entry's index, from 0.
-  "index": uint .le 9223372036854775807
+  "index": uint .le hash.max-safe-integer
 }
 
 poseidon-element-subject-kind = "Sibling" / "Leaf" / "Root" / "Entry"
@@ -441,7 +444,7 @@ trusted-root = {
   ; A root of another width than the digest's.
   "kind": "Width",
   ; Its width in bytes.
-  "bytes": uint .le 9223372036854775807
+  "bytes": uint .le hash.max-safe-integer
 }
 
 trusted-root-kind = "Digest" / "Width"
@@ -458,11 +461,11 @@ version-refusal = {
   ; Which key.
   "format": version-key-format,
   ; The widest allowed.
-  "maximum": uint .le 9223372036854775807 //
+  "maximum": uint .le hash.max-safe-integer //
   ; A key of another length than the key's width.
   "kind": "EncodedWidth",
   ; The key's width.
-  "expected": uint .le 9223372036854775807,
+  "expected": uint .le hash.max-safe-integer,
   ; The key's length in bytes.
   "actual": uint .le 9223372036854775807 //
   ; A version outside 0 to `maximum`.
@@ -470,14 +473,14 @@ version-refusal = {
   ; Whether it is negative.
   "negative": bool,
   ; Its bit length (of its magnitude).
-  "bits": uint .le 9223372036854775807,
+  "bits": uint .le hash.max-safe-integer,
   ; The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a bigint), up
   ; to 2^63 - 1 for the default key.
   "maximum": uint //
   ; A key whose version is above `maximum` (for the default key, one whose top bit is set).
   "kind": "EncodedRange",
   ; The bit length of the version the key spells.
-  "bits": uint .le 9223372036854775807,
+  "bits": uint .le hash.max-safe-integer,
   ; The largest version the key decodes, exactly (TypeScript a bigint).
   "maximum": uint //
   ; A version key of the caller's own (TypeScript) refused a version: its reason is the caller's, never recorded.
@@ -563,9 +566,9 @@ vt-snapshot-refusal = {
   ; Which part.
   "part": vt-snapshot-part,
   ; Its number of items.
-  "actual": uint .le 9223372036854775807,
+  "actual": uint .le hash.max-safe-integer,
   ; The most a chunk holds (MaxChunkEntries).
-  "maximum": uint .le 9223372036854775807 //
+  "maximum": uint .le hash.max-safe-integer //
   ; A state entry whose value is null.
   "kind": "NullValue",
   ; Its key.
@@ -758,15 +761,15 @@ versioned-trie-error = {
   ; What.
   "subject": vt-limit-subject,
   ; The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; A value nested deeper than every wire format can carry (versioned-trie.md section 4).
   "kind": "TooDeep",
   ; What.
   "subject": vt-limit-subject,
   ; The value's depth.
-  "depth": uint .le 9223372036854775807,
+  "depth": uint .le hash.max-safe-integer,
   ; The limit: MaxValueDepth.
-  "limit": uint .le 9223372036854775807 //
+  "limit": uint .le hash.max-safe-integer //
   ; The reference store's storage failure.
   "kind": "Store",
   ; The store's refusal.

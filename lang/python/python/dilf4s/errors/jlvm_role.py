@@ -6,7 +6,7 @@ Which argument, or which part of one, a refusal is about.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 JlvmTreeHead: TypeAlias = Literal["head", "oldHead", "newHead"]
 
@@ -386,3 +386,41 @@ JlvmRole: TypeAlias = (
     | Segment
     | Spread
 )
+
+CLASSES: Final = (
+    Argument,
+    Key,
+    Keys,
+    Mode,
+    Entries,
+    Prefix,
+    From,
+    Until,
+    Root,
+    Leaf,
+    Rfc6962Leaf,
+    HeadRoot,
+    Index,
+    Siblings,
+    Depth,
+    Vkey,
+    PublicValues,
+    Proof,
+    PublicKey,
+    Alpha,
+    A,
+    B,
+    Point,
+    Scalar,
+    Sum,
+    Pairing,
+    Input,
+    Sibling,
+    Pair,
+    PairG1,
+    PairG2,
+    Path,
+    Segment,
+    Spread,
+)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

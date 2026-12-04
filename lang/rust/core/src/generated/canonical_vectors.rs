@@ -392,6 +392,14 @@ impl c::Model for CanonicalLimitEncoding {
 impl CanonicalLimitEncoding {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Cbor, Self::Json];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Cbor => 0,
+            Self::Json => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for CanonicalLimitEncoding {

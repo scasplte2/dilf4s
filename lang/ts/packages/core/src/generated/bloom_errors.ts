@@ -43,7 +43,7 @@ export type BloomError =
       /** The bytes `m` needs. */
       readonly expected: number;
       /** The bytes given. */
-      readonly actual: number;
+      readonly actual: bigint;
     }
   /**
    * An encoding whose `m`, `k` or `b` is not of its type (an integer, an integer, bytes), or whose `m` or `k` is outside
@@ -57,7 +57,7 @@ export const BloomError: c.Codec<BloomError> = c.family<BloomError>("BloomError"
   InvalidBits: c.record<Extract<BloomError, { readonly kind: "InvalidBits" }>>({ kind: c.required("kind", c.literalText("InvalidBits")), actual: c.required("actual", c.safeInteger(-2147483648n, 2147483647n)), minimum: c.required("minimum", c.safeInteger(0n, 2147483647n)), maximum: c.required("maximum", c.safeInteger(0n, 2147483647n)) }),
   InvalidHashes: c.record<Extract<BloomError, { readonly kind: "InvalidHashes" }>>({ kind: c.required("kind", c.literalText("InvalidHashes")), actual: c.required("actual", c.safeInteger(-2147483648n, 2147483647n)), maximum: c.required("maximum", c.safeInteger(0n, 2147483647n)) }),
   Mismatch: c.record<Extract<BloomError, { readonly kind: "Mismatch" }>>({ kind: c.required("kind", c.literalText("Mismatch")), leftBits: c.required("leftBits", c.safeInteger(0n, 2147483647n)), leftHashes: c.required("leftHashes", c.safeInteger(0n, 2147483647n)), rightBits: c.required("rightBits", c.safeInteger(0n, 2147483647n)), rightHashes: c.required("rightHashes", c.safeInteger(0n, 2147483647n)) }),
-  ByteLength: c.record<Extract<BloomError, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), expected: c.required("expected", c.safeInteger(0n, 2147483647n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  ByteLength: c.record<Extract<BloomError, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), expected: c.required("expected", c.safeInteger(0n, 2147483647n)), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)) }),
   InvalidFields: c.record<Extract<BloomError, { readonly kind: "InvalidFields" }>>({ kind: c.required("kind", c.literalText("InvalidFields")) }),
   InvalidShape: c.record<Extract<BloomError, { readonly kind: "InvalidShape" }>>({ kind: c.required("kind", c.literalText("InvalidShape")) }),
 });

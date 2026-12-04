@@ -54,7 +54,11 @@ def test_each_family_is_the_rust_sdks_kind_for_kind_and_field_for_field(schema: 
     assert rust is not None, f"no Rust family {family}"
     kinds = get_args(getattr(module, f"{family}Kind"))
     assert list(kinds) == list(rust), f"{family}: the kinds, in the family's order"
-    union = set(get_args(getattr(module, family)))
+    # a family of one kind is its one class; a family of several, the union of theirs
+    union = set(get_args(getattr(module, family))) or {getattr(module, family)}
+    classes = module.CLASSES
+    assert [c.__dataclass_fields__["kind"].default for c in classes] == list(kinds), f"{family}: CLASSES, by kind"
+    assert set(classes) == union, f"{family}: CLASSES is the family's classes"
     for kind, fields in rust.items():
         cls = getattr(module, kind)
         assert cls in union, f"{family}.{kind} is in the family"
@@ -133,6 +137,45 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
         with pytest.raises(gen.UnboundedErrorArray) as refused:
             gen.innermost(unbounded)
         assert refused.value == gen.UnboundedErrorArray(refused_layer), unbounded
+
+
+def test_the_generator_reads_a_family_of_one_kind_only_beside_its_kind_rule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    (tmp_path / "x-errors.cddl").write_text(
+        'x-warning = {\n  "kind": "Only",\n  "n": uint .le 9,\n  "m": 129..hash.max-safe-integer\n}\n\nx-warning-kind = "Only"\n\n'
+        'x-record = { "kind": "Plain", "n": uint }\n\n'
+        'x-error = {\n  "kind": "A" //\n  "kind": "B"\n}\n\nx-error-kind = "A" / "B"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+    written = {path.name: text for path, text in gen.outputs().items()}
+    assert set(written) == {"x_warning.py", "x.py", "__init__.py"}, (
+        "a family of one is a module; a record beside no kind rule is not"
+    )
+    one = written["x_warning.py"]
+    assert 'XWarningKind: TypeAlias = Literal["Only"]\n' in one, "its kinds, a closed choice of one"
+    assert "class Only:\n" in one
+    assert "XWarning: TypeAlias = Only\n" in one, "the family, its one class"
+    assert "CLASSES: Final = (Only,)\n" in one, "its classes, a tuple of one"
+    assert "    m: int\n" in one, "a range whose end names another schema's constant is an integer"
+    several = written["x.py"]
+    assert "CLASSES: Final = (A, B)\n" in several, "every kind's class, in the family's order"
+    for name, text in written.items():
+        compile(text, name, "exec")
+    (tmp_path / "x-errors.cddl").write_text(
+        'x-error = {\n  "kind": "CLASSES" //\n  "kind": "B"\n}\n\nx-error-kind = "CLASSES" / "B"\n', encoding="utf-8"
+    )
+    with pytest.raises(gen.NameClash) as refused:
+        gen.outputs()
+    assert refused.value == gen.NameClash("x-error", "CLASSES"), "a kind named as the classes' tuple"
 
 
 def test_the_generator_refuses_two_declarations_of_one_name_in_a_module(

@@ -384,7 +384,7 @@ function keyOf(op: JlvmOp, value: Value): Out<RadixKey> {
   const encoded = cbor.encodeWithin(value, cap);
   return encoded.ok
     ? good(radixKey(rank, encoded.value.length, (i) => encoded.value[i] ?? 0))
-    : bad(limit({ kind: "ValueEncoding", op, max: encoded.error.kind === "TooLarge" ? encoded.error.limit : cap, cause: encoded.error }));
+    : bad(limit({ kind: "ValueEncoding", op, max: encoded.error.kind === "TooLarge" ? Number(encoded.error.limit) : cap, cause: encoded.error }));
 }
 
 /**

@@ -6,7 +6,7 @@ Why an arithmetic operation has no result.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 JlvmArithmeticReasonKind: TypeAlias = Literal["DivisionByZero", "ExponentRange", "NonTerminatingDecimal"]
 
@@ -48,3 +48,6 @@ class NonTerminatingDecimal:
 
 
 JlvmArithmeticReason: TypeAlias = DivisionByZero | ExponentRange | NonTerminatingDecimal
+
+CLASSES: Final = (DivisionByZero, ExponentRange, NonTerminatingDecimal)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

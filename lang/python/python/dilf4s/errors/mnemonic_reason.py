@@ -7,7 +7,7 @@ split) its word count, each word's membership in order, and the checksum.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias, final
+from typing import Final, Literal, TypeAlias, final
 
 MnemonicReasonKind: TypeAlias = Literal["UnassignedCodePoint", "RuntimeUnicode", "WordCount", "UnknownWord", "Checksum"]
 
@@ -65,3 +65,6 @@ class Checksum:
 
 
 MnemonicReason: TypeAlias = UnassignedCodePoint | RuntimeUnicode | WordCount | UnknownWord | Checksum
+
+CLASSES: Final = (UnassignedCodePoint, RuntimeUnicode, WordCount, UnknownWord, Checksum)
+"""Every kind's class, in the order of the family's kinds: the binding finds a class by its kind's position."""

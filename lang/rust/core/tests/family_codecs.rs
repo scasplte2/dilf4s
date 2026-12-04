@@ -321,11 +321,11 @@ fn a_wide_bound_is_wider_than_any_exact_one() {
             DecodeReason::IntegerRange {
                 bits: 8,
                 lower: Some(IntegerBound::Exact { value: BigInt::from(129u8) }),
-                upper: Some(IntegerBound::Exact { value: BigInt::from(i64::MAX) }),
+                upper: Some(IntegerBound::Exact { value: BigInt::from(P - 1) }),
             },
             &["bits"]
         )),
-        "an end of 128 bits is held exactly"
+        "an end of 128 bits is held exactly, and a bit length is a size at most 2^53 - 1"
     );
     assert!(
         matches!(IntegerBound::Wide { negative: true, bits: 128 }.to_value(), Err(CanonicalError::TypeMismatch { .. })),
@@ -401,4 +401,105 @@ fn a_sized_pattern_checks_its_size_before_its_pattern() {
     assert_eq!(codec.encode(&String::from("abcd")).unwrap(), Value::text("abcd"));
     assert_eq!(codec.encode(&String::from("zzzzzz")).unwrap_err().kind(), CanonicalErrorKind::TypeMismatch);
     assert_eq!(codec.encode(&String::from("abc")).unwrap_err().kind(), CanonicalErrorKind::TypeMismatch);
+}
+
+/// `x` reads back from its canonical value, its CBOR and its JSON, exactly.
+fn holds<T: Model + PartialEq + core::fmt::Debug>(x: &T) -> &'static str {
+    let v = x.to_value().unwrap();
+    assert_eq!(&T::from_value(&v).unwrap(), x, "{x:?} decodes back");
+    assert_eq!(&T::from_cbor(&x.to_cbor().unwrap()).unwrap(), x, "{x:?} through CBOR");
+    assert_eq!(&T::from_json(&json::render_within(&v, 1 << 16).unwrap()).unwrap(), x, "{x:?} through JSON");
+    core::any::type_name::<T>()
+}
+
+/// 2^53, which TypeScript holds as a number only inexactly.
+const P: u64 = 1 << 53;
+
+#[test]
+fn the_integer_rule_a_64_bit_field_holds_2_to_the_53_in_each_family_that_has_one() {
+    use dilf4s_core::error::{BuildError, EncodeError, RenderError, SchemaReason};
+    use dilf4s_core::generated::{bloom_errors as b, crypto_errors as c, jlvm_errors as j, proofs_errors as p};
+    use dilf4s_core::generated::{hash_errors as h, store_errors as s};
+    let signed = i64::try_from(P).unwrap();
+    let families = [
+        holds(&BuildError::TooManyCopies { copies: P, limit: P }),
+        holds(&CanonicalError::UnexpectedEnd { offset: P }),
+        holds(&DecodeReason::ByteLength { actual: P, lower: P, upper: Some(i64::MAX.unsigned_abs()) }),
+        holds(&EncodeError::TooLarge { limit: P }),
+        holds(&RenderError::TooLarge { limit: P }),
+        holds(&SchemaReason::TextLength { actual: 1, lower: P, upper: Some(i64::MAX.unsigned_abs()) }),
+        holds(&h::HashError::InvalidLength { algorithm: h::HashAlgorithm::Sha256, expected: 32, actual: P }),
+        holds(&b::BloomError::ByteLength { expected: 16, actual: P }),
+        holds(&c::CryptoEncodingReason::Width { expected: P, actual: P + 1 }),
+        holds(&c::CryptoKeyReason::Eip2333SeedLength { actual: P }),
+        holds(&c::DerivationReason::SeedLength { actual: P }),
+        holds(&c::EcrecoverError::DigestLength { actual: P }),
+        holds(&c::EcrecoverKeyFault::Length { actual: P }),
+        holds(&c::Groth16MalformedReason::Width {
+            subject: c::Groth16Subject::Proof,
+            index: None,
+            expected: P,
+            actual: P,
+        }),
+        holds(&c::GroupDecodeReason::Width { expected: 33, actual: P }),
+        holds(&c::KesError::PeriodOutOfRange { period: signed, first: 0, total: 64 }),
+        holds(&c::KesMalformedReason::Width { subject: c::KesSubject::Signature, expected: P, actual: P }),
+        holds(&c::KeyError::InvalidEntropy { actual: Some(P) }),
+        holds(&c::SigmaError::ProofLength { expected: 56, actual: P }),
+        holds(&c::SigmaPropositionReason::Threshold { k: signed, children: 2 }),
+        holds(&c::SigmaProverError::InvalidChallengeLength { expected: 24, actual: P }),
+        holds(&c::VrfError::Malformed { subject: c::VrfSubject::Proof, expected: 80, actual: P }),
+        holds(&c::ZkMalformedReason::PairingInputWidth { actual: P }),
+        holds(&c::ZkPointReason::Backend { operation: c::ZkOperation::Pairing, status: -1, input_width: P }),
+        holds(&p::MerkleError::IndexOutOfRange { index: i128::from(P), size: i128::from(P) }),
+        holds(&p::PoseidonMerkleError::DepthMismatch { expected: 4, actual: P }),
+        holds(&p::TrieEncodingReason::SegmentLength { bits: P, bytes: P }),
+        holds(&p::TrieKeyReason::FixedLength { bytes: 2, actual: P }),
+        holds(&p::VersionRefusal::EncodedWidth { expected: 8, actual: P }),
+        holds(&s::StoreConfigReason::BlockCacheBytes { actual: signed, minimum: signed }),
+        holds(&s::StoreCorruptionReason::MissingPerfectNode { level: 1, index: P }),
+        holds(&s::StoreEncodingReason::FixedWidth { expected: P, actual: P }),
+        holds(&s::StoreError::NotFound { key_bytes: P, prefix: Preview::of("00") }),
+        holds(&j::JlvmCryptoReason::ByteWidth { role: j::JlvmRole::Argument, expected: 32, actual: P }),
+    ];
+    assert_eq!(families.len(), 34, "the families with a 64-bit field");
+}
+
+#[test]
+fn the_integer_rule_a_64_bit_field_refuses_2_to_the_63_and_a_bounded_size_2_to_the_53() {
+    use dilf4s_core::error::SchemaReason;
+    use dilf4s_core::generated::hash_errors::{HashAlgorithm, HashError};
+    let exact = |n: u64| Some(IntegerBound::Exact { value: BigInt::from(n) });
+    holds(&CanonicalError::UnexpectedEnd { offset: i64::MAX.unsigned_abs() });
+    assert_eq!(
+        CanonicalError::from_value(&value(r#"{"kind":"UnexpectedEnd","offset":9223372036854775808}"#)).unwrap_err(),
+        failure(
+            DecodeReason::IntegerRange { bits: 64, lower: exact(0), upper: exact(i64::MAX.unsigned_abs()) },
+            &["offset"]
+        ),
+        "2^63 is past a 64-bit field"
+    );
+    assert_eq!(
+        CanonicalError::UnexpectedEnd { offset: 1 << 63 }.to_value().unwrap_err(),
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange { bits: 64, lower: exact(0), upper: exact(i64::MAX.unsigned_abs()) }
+        },
+        "and refused when encoded, never wrapped"
+    );
+    holds(&HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: P - 1, actual: 1 });
+    assert_eq!(
+        HashError::from_value(&value(
+            r#"{"kind":"InvalidLength","algorithm":"SHA-256","expected":9007199254740992,"actual":1}"#
+        ))
+        .unwrap_err(),
+        failure(DecodeReason::IntegerRange { bits: 54, lower: exact(0), upper: exact(P - 1) }, &["expected"]),
+        "a size bounded by the rule holds 2^53 - 1 and refuses 2^53"
+    );
+    assert_eq!(
+        HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: P, actual: 1 }.to_value().unwrap_err(),
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange { bits: 54, lower: exact(0), upper: exact(P - 1) }
+        },
+        "and refuses it when encoded, typed"
+    );
 }
