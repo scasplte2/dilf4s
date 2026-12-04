@@ -354,7 +354,7 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
         (CaseSource.Text, JlvmErrorKind.Malformed)         -> 200,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 332,
+        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 333,
         (CaseSource.Form, JlvmErrorKind.Limit)             -> 30
       )
       expect

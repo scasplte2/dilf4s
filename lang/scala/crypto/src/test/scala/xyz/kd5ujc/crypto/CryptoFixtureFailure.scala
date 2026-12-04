@@ -15,7 +15,7 @@ final case class CryptoFixtureFailure(error: CryptoError | KeyError | VrfError |
 }
 
 private[crypto] enum VerificationVerdict {
-  case Valid, Invalid, MalformedKey, MalformedSignature
+  case Valid, Invalid, MalformedKey, MalformedMessage, MalformedSignature
 }
 
 private[crypto] enum FixtureInvariant {

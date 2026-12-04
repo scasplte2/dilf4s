@@ -1,10 +1,9 @@
 //! Child indices and derivation paths (`signing.md` section 3).
 
-use alloc::format;
-use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::error::{KeyError, PathError, PathRefusal};
+use crate::error::{DerivationReason, KeyError, PathError, PathRefusal};
+use crate::util::size;
 
 /// The first hardened index, `2^31`.
 pub const HARDENED_OFFSET: u32 = 0x8000_0000;
@@ -24,7 +23,7 @@ impl ChildIndex {
         if i < HARDENED_OFFSET {
             Ok(Self { hardened: false, index: i })
         } else {
-            Err(KeyError::InvalidDerivation { reason: format!("index {i} out of range") })
+            Err(KeyError::InvalidDerivation { reason: DerivationReason::IndexRange })
         }
     }
 
@@ -33,7 +32,7 @@ impl ChildIndex {
         if i < HARDENED_OFFSET {
             Ok(Self { hardened: true, index: i })
         } else {
-            Err(KeyError::InvalidDerivation { reason: format!("index {i} out of range") })
+            Err(KeyError::InvalidDerivation { reason: DerivationReason::IndexRange })
         }
     }
 
@@ -74,24 +73,29 @@ pub const MAX_DEPTH: usize = dilf4s_core::generated::limits::as_usize::PATH_MAX_
 /// spelling; anything else, a leading zero, an empty segment (`m/1/`, `m//1`) or surrounding whitespace included, is
 /// a [`PathError`], typed by the first rule broken (a [`PathRefusal`]). A segment of more than [`MAX_SEGMENT_DIGITS`]
 /// digits is refused before any conversion, and the scan stops at segment [`MAX_DEPTH`], so parsing is linear in the
-/// path and never holds more than [`MAX_DEPTH`] indices. The message names a segment by its position (0 is the first
-/// after `m`) and, past the digit bound, its length; never by its text.
+/// path and never holds more than [`MAX_DEPTH`] indices. The error names a segment by its position (0 is the first
+/// after `m`) and, past the digit bound, its number of digits; never by its text.
 pub fn parse(path: &str) -> Result<Vec<ChildIndex>, PathError> {
-    let mut segments = path.split('/');
-    if segments.next() != Some("m") {
-        return Err(refuse(PathRefusal::MissingMaster, "path must start with m".into()));
+    if path == "m" {
+        return Ok(Vec::new());
     }
-    // collecting into a Result stops at the first error, so a long path is never split past segment MAX_DEPTH
-    segments
-        .enumerate()
-        .map(|(at, segment)| {
-            if at < MAX_DEPTH {
-                parse_segment(segment, at)
-            } else {
-                Err(refuse(PathRefusal::TooDeep, format!("path has more than {MAX_DEPTH} segments")))
-            }
-        })
-        .collect()
+    let Some(mut rest) = path.strip_prefix("m/") else {
+        return Err(PathError { refusal: PathRefusal::MissingMaster, segment: None, digits: None });
+    };
+    let mut out = Vec::new();
+    loop {
+        // segment MAX_DEPTH is refused before its text is looked at, so a long path is never scanned past it
+        let at = out.len();
+        if at >= MAX_DEPTH {
+            return Err(PathError { refusal: PathRefusal::TooDeep, segment: None, digits: None });
+        }
+        let (segment, next) = rest.split_once('/').map_or((rest, None), |(s, n)| (s, Some(n)));
+        out.push(parse_segment(segment, at)?);
+        match next {
+            Some(n) => rest = n,
+            None => return Ok(out),
+        }
+    }
 }
 
 fn parse_segment(segment: &str, at: usize) -> Result<ChildIndex, PathError> {
@@ -99,20 +103,18 @@ fn parse_segment(segment: &str, at: usize) -> Result<ChildIndex, PathError> {
         Some(d) => (d, true),
         None => (segment, false),
     };
+    let refuse = |refusal| PathError { refusal, segment: Some(size(at)), digits: None };
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(refuse(PathRefusal::Malformed, format!("path segment {at} is malformed")));
+        return Err(refuse(PathRefusal::Malformed));
     }
     if digits != "0" && digits.starts_with('0') {
-        return Err(refuse(PathRefusal::LeadingZero, format!("path segment {at} has a leading zero")));
+        return Err(refuse(PathRefusal::LeadingZero));
     }
     if digits.len() > MAX_SEGMENT_DIGITS {
-        return Err(refuse(
-            PathRefusal::TooManyDigits,
-            format!("path segment {at} has {} digits, more than {MAX_SEGMENT_DIGITS}", digits.len()),
-        ));
+        return Err(PathError { digits: Some(size(digits.len())), ..refuse(PathRefusal::TooManyDigits) });
     }
     // at most ten ASCII digits: the fold cannot overflow a u64, and checked arithmetic says so without a panic
-    let out_of_range = || refuse(PathRefusal::OutOfRange, format!("path segment {at} is out of range"));
+    let out_of_range = || refuse(PathRefusal::OutOfRange);
     let index = digits
         .bytes()
         .try_fold(0u64, |acc, b| acc.checked_mul(10)?.checked_add(u64::from(b.wrapping_sub(b'0'))))
@@ -120,8 +122,4 @@ fn parse_segment(segment: &str, at: usize) -> Result<ChildIndex, PathError> {
         .filter(|&i| i < HARDENED_OFFSET)
         .ok_or_else(out_of_range)?;
     Ok(ChildIndex { hardened, index })
-}
-
-const fn refuse(refusal: PathRefusal, reason: String) -> PathError {
-    PathError { refusal, reason }
 }

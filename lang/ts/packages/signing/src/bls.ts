@@ -8,7 +8,7 @@ import { expand, extract } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 
-import { invalidEncoding, invalidKey, lengthError, type CryptoError } from "./errors.js";
+import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject, type CryptoError } from "./errors.js";
 import { signatureBytes, signingKeyBytes, verifyingKeyBytes } from "./keys.js";
 import { readArray, verdict, viewOf } from "./internal/check.js";
 import type { KeyPair, Signature, SigningKey, VerifyingKey } from "./keys.js";
@@ -26,6 +26,7 @@ import {
   checkedPublicKey,
   checkedSign,
   checkedVerify,
+  encodingsOf,
   signatureOf,
   signingKeyOf,
   sized,
@@ -55,20 +56,23 @@ export const R: bigint = bls12_381.fields.Fr.ORDER;
 /** The compressed identity of G2: flags `c0`, then zeros. */
 const G2_INFINITY = concat(Uint8Array.of(0xc0), new Uint8Array(95));
 
-/** KeyValidate: a compressed G1 point in the subgroup, not the identity. */
+/**
+ * KeyValidate: a compressed point of G1's subgroup (`NotInGroup`: noble checks the subgroup while decoding, so a point
+ * outside it is one coarse reason with a non-point), then not the identity.
+ */
 function g1(bytes: Uint8Array): Result<G1Point, CryptoError> {
-  if (bytes.length !== 48) return err(lengthError("BLS public key", 48, bytes.length));
+  if (bytes.length !== 48) return err(lengthError(verifyingKeySubject(NAME), 48, bytes.length));
   const p = attempt(() => G1.fromBytes(bytes));
-  if (p === undefined) return err(invalidKey("BLS public key does not decode"));
-  return !p.is0() && attempt(() => p.isTorsionFree()) === true ? ok(p) : err(invalidKey("BLS public key is the identity or outside G1"));
+  if (p === undefined || attempt(() => p.isTorsionFree()) !== true) return err(invalidKey({ kind: "NotInGroup", scheme: NAME }));
+  return p.is0() ? err(invalidKey({ kind: "Identity", scheme: NAME })) : ok(p);
 }
 
 /** A compressed G2 point in the subgroup; the identity decodes (and never verifies). */
 function g2(bytes: Uint8Array): Result<G2Point, CryptoError> {
-  if (bytes.length !== 96) return err(lengthError("BLS signature", 96, bytes.length));
+  if (bytes.length !== 96) return err(lengthError(signatureSubject(NAME), 96, bytes.length));
   const p = attempt(() => sigs.Signature.fromBytes(bytes));
-  if (p === undefined) return err(invalidEncoding("BLS signature", "does not decode"));
-  return p.is0() || attempt(() => p.isTorsionFree()) === true ? ok(p) : err(invalidEncoding("BLS signature", "outside G2"));
+  // noble checks the subgroup while decoding: a point outside it is one coarse reason with a non-point
+  return p !== undefined && (p.is0() || attempt(() => p.isTorsionFree()) === true) ? ok(p) : err(invalidEncoding(signatureSubject(NAME), { kind: "NotInGroup" }));
 }
 
 const encodeG2 = (p: G2Point): Uint8Array => (p.is0() ? G2_INFINITY.slice() : sigs.Signature.toBytes(p));
@@ -76,19 +80,19 @@ const encodeG2 = (p: G2Point): Uint8Array => (p.is0() ? G2_INFINITY.slice() : si
 const codec = Object.freeze<SchemeCodec<typeof NAME>>({
   name: NAME,
   signingKey: (bytes) => {
-    const b = sized("BLS signing key", 32, bytes);
+    const b = sized(signingKeySubject(NAME), 32, bytes);
     if (!b.ok) return b;
     const x = beToBig(b.value);
-    return x > 0n && x < R ? ok(signingKeyOf(NAME, b.value)) : err(invalidKey("BLS secret key must be a 32-byte scalar in [1, r)"));
+    return x > 0n && x < R ? ok(signingKeyOf(NAME, b.value)) : err(invalidKey({ kind: "ScalarRange", scheme: NAME }));
   },
   verifyingKey: (bytes) => {
-    const b = sized("BLS public key", 48, bytes);
+    const b = sized(verifyingKeySubject(NAME), 48, bytes);
     if (!b.ok) return b;
     const p = g1(b.value);
     return p.ok ? ok(verifyingKeyOf(NAME, b.value)) : p;
   },
   signature: (bytes) => {
-    const b = sized("BLS signature", 96, bytes);
+    const b = sized(signatureSubject(NAME), 96, bytes);
     if (!b.ok) return b;
     const p = g2(b.value);
     return p.ok ? ok(signatureOf(NAME, b.value)) : p;
@@ -209,7 +213,7 @@ export interface BlsScheme extends SchemeCodec<typeof NAME>, Verifier<typeof NAM
 function deriveMasterSk(seed: Uint8Array): Result<SigningKey<typeof NAME>, CryptoRefusal> {
   const view = viewOf(seed);
   if (view === undefined) return err(argumentType("bytes", 0));
-  return view.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(Uint8Array.from(view)), 32)) : err(invalidKey("EIP-2333 seeds are at least 32 bytes"));
+  return view.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(Uint8Array.from(view)), 32)) : err(invalidKey({ kind: "Eip2333SeedLength", actual: view.length }));
 }
 
 
@@ -217,14 +221,14 @@ export const blsPop: BlsScheme = Object.freeze({
   ...codec,
   sign: checkedSign(NAME, (sk, message) => signRaw(sk, message, SIGNATURE_DST_BYTES)),
   verify: checkedVerify(NAME, verifiedMessage, verifyRaw),
-  verifyBytes: verifyBytesWith(codec, verifiedMessage, verifyRaw),
+  verifyBytes: verifyBytesWith(codec, encodingsOf(NAME, 48, 96), verifiedMessage, verifyRaw),
   aggregate: (signatures: readonly Signature<typeof NAME>[]) => {
     const given = readArray(signatures, "array", 0, (s, i) => {
       const b = signatureBytes(s, NAME, 0);
       return b.ok ? b : { ok: false as const, error: argumentType("signature", 0, i) };
     });
     if (!given.ok) return given;
-    if (given.value.length === 0) return err(invalidEncoding("BLS aggregate", "at least one signature is required"));
+    if (given.value.length === 0) return err(invalidEncoding({ kind: "BlsAggregate" }, { kind: "EmptyAggregate" }));
     let acc = G2.ZERO;
     for (const s of given.value) {
       const p = g2(s);
@@ -296,7 +300,7 @@ export const blsPop: BlsScheme = Object.freeze({
     const d = ownBytes(dst, 255);
     if (m === undefined) return err(argumentType("bytes", 0));
     if (d === undefined) return err(argumentType("bytes", 1));
-    if (typeof d === "number" || d.length === 0) return err(invalidEncoding("hash-to-curve DST", "must be 1 to 255 bytes"));
+    if (typeof d === "number" || d.length === 0) return err(invalidEncoding({ kind: "HashToCurveDst" }, { kind: "InvalidDst" }));
     const p = bls12_381.G2.hashToCurve(m, { DST: Uint8Array.from(d) });
     return ok(p.toBytes(false));
   },
@@ -307,7 +311,7 @@ export const blsPop: BlsScheme = Object.freeze({
     if (typeof (index as unknown) !== "number") return err(argumentType("number", 1));
     return Number.isInteger(index) && index >= 0 && index < 2 ** 32
       ? codec.signingKey(bigToBE(hkdfModR(lamportPublicKey(k.value, index)), 32))
-      : err(invalidKey("EIP-2333 indices are 32-bit"));
+      : err(invalidKey({ kind: "Eip2333Index" }));
   },
   fromSeed: (seed: Uint8Array) => {
     const sk = deriveMasterSk(seed);

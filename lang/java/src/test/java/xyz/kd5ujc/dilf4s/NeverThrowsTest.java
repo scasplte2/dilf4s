@@ -319,7 +319,7 @@ public class NeverThrowsTest {
   }
 
   // the exact sizes of the scan: a method added to the API, or a parameter, changes them
-  private static final int STATIC_METHODS = 235;
+  private static final int STATIC_METHODS = 236;
   private static final long STATIC_NULLS = 334;
   private static final int INSTANCE_CALLS = 77;
   private static final long INSTANCE_NULLS = 13;

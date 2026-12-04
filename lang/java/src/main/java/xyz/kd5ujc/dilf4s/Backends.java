@@ -1,7 +1,5 @@
 package xyz.kd5ujc.dilf4s;
 
-import java.util.Optional;
-
 import cats.effect.SyncIO;
 import scala.util.Either;
 
@@ -27,9 +25,6 @@ public final class Backends {
     this.secp256k1 = secp256k1;
     this.bls = bls;
   }
-
-  /** The most code points of a throwable's message a {@link LoadError} keeps. */
-  public static final int MAX_MESSAGE = 256;
 
   /**
    * The native backends, loaded once per process: the first call runs the loads, and every call returns that outcome.
@@ -73,19 +68,12 @@ public final class Backends {
     try {
       return load.unsafeRunSync().<Result<T, LoadError>>fold(e -> Result.err(failed(backend, e)), Result::ok);
     } catch (LinkageError e) {
-      return Result.err(new LoadError.Unlinked(backend, e.getClass().getName(), bounded(e.getMessage())));
+      return Result.err(new LoadError.Unlinked(backend, e));
     }
   }
 
   private static LoadError failed(LoadError.Backend backend, Throwable e) {
-    return new LoadError.Failed(backend, e.getClass().getName(), bounded(e.getMessage()));
-  }
-
-  /** At most {@link #MAX_MESSAGE} code points of {@code message}, and an ellipsis if it was longer; none is empty. */
-  static String bounded(String message) {
-    final String m = Optional.ofNullable(message).orElse("");
-    final String head = m.codePoints().limit(MAX_MESSAGE).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
-    return head.length() < m.length() ? head + "…" : head;
+    return new LoadError.Failed(backend, e);
   }
 
   @Override

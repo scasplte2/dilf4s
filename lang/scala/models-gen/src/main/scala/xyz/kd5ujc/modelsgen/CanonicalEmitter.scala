@@ -457,8 +457,20 @@ object CanonicalEmitter {
           ViewProjection.Written
         )
     case Signing
-        extends NativeErrorFamily(QName("crypto-errors", "crypto-error"), "xyz.kd5ujc.crypto.signing.CryptoError", ViewProjection.Pending)
-    case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"), "xyz.kd5ujc.crypto.keys.KeyError", ViewProjection.Pending)
+        extends NativeErrorFamily(QName("crypto-errors", "crypto-error"), "xyz.kd5ujc.crypto.signing.CryptoError", ViewProjection.Written)
+    case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"), "xyz.kd5ujc.crypto.keys.KeyError", ViewProjection.Written)
+    case Ecrecover
+        extends NativeErrorFamily(
+          QName("crypto-errors", "ecrecover-error"),
+          "xyz.kd5ujc.crypto.signing.Ecrecover.Error",
+          ViewProjection.Written
+        )
+    case EcrecoverKeyFault
+        extends NativeErrorFamily(
+          QName("crypto-errors", "ecrecover-key-fault"),
+          "xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault",
+          ViewProjection.Written
+        )
     case Vrf extends NativeErrorFamily(QName("crypto-errors", "vrf-error"), "xyz.kd5ujc.crypto.vrf.VrfError", ViewProjection.Written)
     case Kes extends NativeErrorFamily(QName("crypto-errors", "kes-error"), "xyz.kd5ujc.crypto.kes.KesError", ViewProjection.Written)
     case Zk extends NativeErrorFamily(QName("crypto-errors", "zk-error"), "xyz.kd5ujc.crypto.zk.ZkError", ViewProjection.Written)

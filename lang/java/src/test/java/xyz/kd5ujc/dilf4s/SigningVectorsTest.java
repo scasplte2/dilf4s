@@ -24,7 +24,6 @@ import org.junit.jupiter.api.function.Executable;
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
-import xyz.kd5ujc.dilf4s.error.PathRefusal;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
 import xyz.kd5ujc.dilf4s.error.VrfError;
 
@@ -67,64 +66,122 @@ public class SigningVectorsTest {
   @Test
   void verification() {
     final List<Value.Map> rows = rows(signing, "verification");
-    assertEquals(676, rows.size());
+    assertEquals(708, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final String what = str(r, "scheme") + " " + str(r, "name");
-      final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));
+      final byte[] k = hexAt(r, "verifyingKey");
+      final byte[] m = hexAt(r, "message");
+      final byte[] s = hexAt(r, "signature");
+      final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(k, m, s);
+      if (scheme(r) == Labels.Scheme.ED25519) {
+        // Ed25519-BIP32's keys and signatures are Ed25519's, verified under ZIP-215: each row gives Icarus the same
+        assertEquals(got, Icarus.verify(k, m, s), what + " through Icarus.verify");
+      }
       final Value result = get(r, "result");
       if (result instanceof Value.Text t) {
         assertEquals(label(Labels.Verdict.values(), t.value()).holds(), ok(got, what), what);
       } else {
         final Value.Map expected = map(result);
         final CryptoError e = err(got, what);
+        // the part refused and the whole error, as the row records them
         assertEquals(
-          new Refusal(Optional.of(label(Labels.Part.values(), str(expected, "part"))), kind(CRYPTO_KINDS, str(expected, "kind"))),
-          new Refusal(part(scheme(r), e), e.kind()),
+          new Refusal(Optional.of(label(Labels.Part.values(), str(expected, "part"))), get(expected, "error")),
+          new Refusal(part(scheme(r), e), WireViews.of(e)),
           what
         );
       }
     }));
   }
 
+  /** A BLS call, what it gives, and the whole error the row of its first fault records. */
+  private record BlsCase(String what, Result<Boolean, CryptoError> got, Value expected) {}
+
+  /**
+   * BLS verification of several keys, and of a proof of possession, refuses a call with several faults for the first
+   * in conformance.md section 5's order (signing.md section 1): every key's width and the signature's, then each key's
+   * point, then the signature's rules. Each refusal is the whole error a {@code verification} row records for the
+   * fault.
+   */
+  @Test
+  void blsSeveralKeysRefuseInSectionFiveOrder() {
+    final Map<String, Value.Map> bls = rows(signing, "verification").stream()
+      .filter(r -> scheme(r) == Labels.Scheme.BLS_POP)
+      .collect(Collectors.toMap(r -> str(r, "name"), r -> r));
+    final byte[] vk = hexAt(bls.get("valid"), "verifyingKey");
+    final byte[] m = hexAt(bls.get("valid"), "message");
+    final byte[] sig = hexAt(bls.get("valid"), "signature");
+    final byte[] offCurve = hexAt(bls.get("key-off-curve"), "verifyingKey");
+    final byte[] notG1 = hexAt(bls.get("key-not-in-G1"), "verifyingKey");
+    final byte[] notG2 = hexAt(bls.get("signature-not-in-G2"), "signature");
+    final byte[] shortKey = Arrays.copyOf(vk, 47);
+    final byte[] shortSig = Arrays.copyOf(sig, 95);
+    final Function<String, Value> error = name -> get(map(get(bls.get(name), "result")), "error");
+    final Value sigWidth = error.apply("short-signature");
+    final Value keyWidth = error.apply("short-key-short-signature");
+    final Value keyGroup = error.apply("key-not-in-G1");
+    final Backends b = V.backends();
+    final List<BlsCase> cases = List.of(
+      new BlsCase("fast: a later short signature, a key off the curve", Bls.fastAggregateVerify(b, List.of(offCurve), m, shortSig), sigWidth),
+      new BlsCase("fast: a later short signature, a key not in G1", Bls.fastAggregateVerify(b, List.of(notG1), m, shortSig), sigWidth),
+      new BlsCase("fast: a later short key, an earlier key not in G1", Bls.fastAggregateVerify(b, List.of(vk, notG1, shortKey), m, sig), keyWidth),
+      new BlsCase("fast: a short key, a short signature", Bls.fastAggregateVerify(b, List.of(vk, shortKey), m, shortSig), keyWidth),
+      new BlsCase("fast: a key not in G1, a signature not in G2", Bls.fastAggregateVerify(b, List.of(notG1), m, notG2), keyGroup),
+      new BlsCase("aggregate: a later short signature, a key off the curve", Bls.aggregateVerify(b, List.of(Map.entry(offCurve, m)), shortSig), sigWidth),
+      new BlsCase(
+        "aggregate: a later short key, an earlier key not in G1",
+        Bls.aggregateVerify(b, List.of(Map.entry(notG1, m), Map.entry(shortKey, m)), sig),
+        keyWidth
+      ),
+      new BlsCase(
+        "aggregate: a short key, a short signature",
+        Bls.aggregateVerify(b, List.of(Map.entry(vk, m), Map.entry(shortKey, m)), shortSig),
+        keyWidth
+      ),
+      new BlsCase("aggregate: a key not in G1, a signature not in G2", Bls.aggregateVerify(b, List.of(Map.entry(notG1, m)), notG2), keyGroup),
+      new BlsCase("pop: a key not in G1, a short proof", Bls.popVerify(b, notG1, shortSig), sigWidth),
+      new BlsCase("pop: a key off the curve, a short proof", Bls.popVerify(b, offCurve, shortSig), sigWidth),
+      new BlsCase("pop: a short key, a short proof", Bls.popVerify(b, shortKey, shortSig), keyWidth),
+      new BlsCase("pop: a key not in G1, a proof not in G2", Bls.popVerify(b, notG1, notG2), keyGroup)
+    );
+    assertEquals(13, cases.size());
+    assertAll(cases.stream().map(c -> () -> assertEquals(c.expected(), WireViews.of(err(c.got(), c.what())), c.what())));
+  }
+
   /**
    * The P-256 verifying keys of {@code keyDecoding} through {@code P256.checkVerifyingKey}: each is accepted or refused
-   * with the row's kind. A key at {@code x = 0} is accepted under both tags.
+   * with the row's whole error. A key at {@code x = 0} is accepted under both tags.
    */
   @Test
   void p256VerifyingKeyDecoding() {
     final List<Value.Map> all = rows(signing, "keyDecoding");
-    assertEquals(103, all.size());
+    assertEquals(105, all.size());
     final List<Value.Map> rows = all.stream()
       .filter(r -> label(Labels.KeyPart.values(), str(r, "part")) == Labels.KeyPart.VERIFYING_KEY)
       .filter(r -> find(Labels.Scheme.values(), str(r, "scheme")).filter(s -> s == Labels.Scheme.P256).isPresent())
       .toList();
     assertEquals(16, rows.size());
     assertAll(rows.stream().map(r -> () -> assertEquals(
-      Optional.of(label(Labels.KeyDecoding.values(), str(r, "result"))),
+      get(r, "result"),
       decoded(P256.checkVerifyingKey(hexAt(r, "bytes"))),
       str(r, "name")
     )));
   }
 
-  /** What a key decoder gave, by the variant it returned; none for a null argument, which no row holds. */
-  private static Optional<Labels.KeyDecoding> decoded(Result<byte[], CryptoError> r) {
+  /** What a key decoder gave, as a row records it: {@code "accepted"}, or its whole error. */
+  private static Value decoded(Result<byte[], CryptoError> r) {
     return switch (r) {
-      case Result.Ok<byte[], CryptoError> o -> Optional.of(Labels.KeyDecoding.ACCEPTED);
-      case Result.Err<byte[], CryptoError> e -> switch (e.error()) {
-        case CryptoError.InvalidEncoding x -> Optional.of(Labels.KeyDecoding.INVALID_ENCODING);
-        case CryptoError.InvalidKey x -> Optional.of(Labels.KeyDecoding.INVALID_KEY);
-        case CryptoError.BackendFailure x -> Optional.of(Labels.KeyDecoding.BACKEND_FAILURE);
-        case CryptoError.TypeMismatch x -> Optional.empty();
-      };
+      case Result.Ok<byte[], CryptoError> o -> textValue(Labels.KeyDecoding.ACCEPTED.wire());
+      case Result.Err<byte[], CryptoError> e -> ok(Value.map(Map.of("error", WireViews.of(e.error()))), "refusal");
     };
   }
 
-  /** A verification refusal: the input it names (none for one that names no input), and its kind. */
-  private record Refusal(Optional<Labels.Part> part, CryptoError.Kind kind) {}
+  /** A verification refusal: the input it names (none for one that names no input), and its whole error. */
+  private record Refusal(Optional<Labels.Part> part, Value error) {}
 
   /**
-   * The input a refusal names: an encoding refusal's subject, read as this scheme's verifying key or signature (none
-   * for another subject); a key refusal's, the verifying key, the only key verification takes.
+   * The input a refusal names: an encoding refusal's subject, read as this scheme's verifying key, message (BIP-340's
+   * 32 bytes) or signature (none for another subject); a key refusal's, the verifying key, the only key verification
+   * takes. With several faults the refusal is the first in conformance.md section 5's order, so the part is the error's.
    */
   private static Optional<Labels.Part> part(Labels.Scheme scheme, CryptoError e) {
     return switch (e) {
@@ -134,7 +191,9 @@ public class SigningVectorsTest {
         case CryptoError.Subject.Signature g ->
           g.scheme() == scheme.scheme() ? Optional.of(Labels.Part.SIGNATURE) : Optional.<Labels.Part>empty();
         case CryptoError.Subject.SigningKey k -> Optional.<Labels.Part>empty();
-        case CryptoError.Subject.Input i -> Optional.<Labels.Part>empty();
+        case CryptoError.Subject.Input i -> i == CryptoError.Subject.Input.BIP340_MESSAGE && scheme == Labels.Scheme.BIP340
+          ? Optional.of(Labels.Part.MESSAGE)
+          : Optional.<Labels.Part>empty();
       };
       case CryptoError.InvalidKey x -> Optional.of(Labels.Part.VERIFYING_KEY);
       case CryptoError.BackendFailure x -> Optional.empty();
@@ -204,15 +263,15 @@ public class SigningVectorsTest {
   }
 
   /**
-   * The word-list rows' exact refusals. The binding gives the reason only as its message, and names no separator for a
-   * list refused by its size or code points.
+   * The word-list rows' exact refusals as the binding's records. The reference names no separator for a list refused by
+   * its size or code points.
    */
   private static final Map<String, KeyError> WORD_LIST_REFUSALS = Map.of(
-    "two-words", new KeyError.InvalidWordList("english: expected 2048 words, got 2", Optional.empty()),
-    "unassigned-code-point", new KeyError.InvalidWordList("english: a word holds a code point Unicode 15.0 does not assign", Optional.empty())
+    "two-words", new KeyError.InvalidWordList(new KeyError.WordListReason.Count(2), Optional.empty()),
+    "unassigned-code-point", new KeyError.InvalidWordList(new KeyError.WordListReason.UnassignedCodePoint(0), Optional.empty())
   );
 
-  /** Every keyRefusals row the binding can call, each with its exact refusal kind, and the word-list rows' exact refusals. */
+  /** Every keyRefusals row the binding can call, each with its whole error, and the word-list rows' exact records. */
   @Test
   void keyRefusals() throws IOException {
     final Bip39.WordList words = english();
@@ -226,10 +285,10 @@ public class SigningVectorsTest {
       all.stream().collect(Collectors.groupingBy(SigningVectorsTest::check, Collectors.counting())),
       "the rows of each check"
     );
-    // the binding has no Icarus public-child derivation: the one such row, by name and the refusal it records
+    // the binding has no Icarus public-child derivation: the one such row, by name and the whole refusal it records
     assertEquals(
-      List.of(Map.entry("hardened", KeyError.Kind.INVALID_DERIVATION)),
-      all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), kind(KEY_KINDS, str(r, "kind")))).toList(),
+      List.of(Map.entry("hardened", WireViews.of(new KeyError.InvalidDerivation(new KeyError.DerivationReason.PrivateKeyRequired())))),
+      all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), get(r, "error"))).toList(),
       "the rows left out"
     );
     // the word-list rows are exactly the named refusals, checked before any row runs and looks its refusal up by name
@@ -253,8 +312,8 @@ public class SigningVectorsTest {
         case ICARUS_PUBLIC -> throw new MisplacedLabel("the rows the binding calls", check(r));
       };
       assertEquals(
-        Optional.of(kind(KEY_KINDS, str(r, "kind"))),
-        got.failure().map(e -> e.kind()),
+        Optional.of(get(r, "error")),
+        got.failure().map(WireViews::of),
         str(r, "check") + " " + str(r, "name")
       );
       if (check(r) == Labels.KeyCheck.WORD_LIST) {
@@ -264,8 +323,8 @@ public class SigningVectorsTest {
     // a lone surrogate, which JSON vectors cannot carry
     final Bip39.Mnemonic m = ok(Bip39.toMnemonic(new byte[16], words), "mnemonic");
     assertEquals(
-      Optional.of(KeyError.Kind.INVALID_PASSPHRASE),
-      Bip39.seed(m, "dilf4s\ud800").failure().map(e -> e.kind()),
+      Optional.of(new KeyError.InvalidPassphrase(KeyError.PassphraseReason.UNASSIGNED_CODE_POINT)),
+      Bip39.seed(m, "dilf4s\ud800").failure(),
       "a lone surrogate"
     );
   }
@@ -296,22 +355,16 @@ public class SigningVectorsTest {
     final List<Value.Map> paths = rows(signing, "paths");
     assertEquals(54, paths.size());
     assertAll(paths.stream().map(p -> () -> {
-      final Value result = get(p, "result");
+      final Value.Map result = map(get(p, "result"));
       final var parsed = Signing.path(str(p, "path"));
-      if (result instanceof Value.Map indices) {
+      final Optional<Value> refusal = opt(result, "error");
+      if (refusal.isEmpty()) {
         final List<Long> serialized = ok(parsed, str(p, "path")).stream().map(i -> i.hardened() ? i.value() | 0x80000000L : i.value()).toList();
-        assertEquals(items(get(indices, "indices")).stream().map(i -> big(i).longValueExact()).toList(), serialized, str(p, "path"));
+        assertEquals(items(get(result, "indices")).stream().map(i -> big(i).longValueExact()).toList(), serialized, str(p, "path"));
       } else {
+        // a refused path's row is its whole InvalidPath
         final KeyError e = err(parsed, str(p, "path"));
-        final PathRefusal refusal = Arrays.stream(PathRefusal.values())
-          .filter(x -> x.wire().equals(text(result)))
-          .findFirst()
-          .orElseThrow(() -> new UnknownLabel("path refusal", text(result)));
-        assertEquals(
-          Optional.of(refusal),
-          Optional.of(e).filter(KeyError.InvalidPath.class::isInstance).map(KeyError.InvalidPath.class::cast).map(KeyError.InvalidPath::refusal),
-          str(p, "path") + ": " + e
-        );
+        assertEquals(refusal.get(), WireViews.of(e), str(p, "path") + ": " + e);
       }
     }));
   }

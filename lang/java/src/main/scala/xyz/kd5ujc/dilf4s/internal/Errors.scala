@@ -1,7 +1,8 @@
 package xyz.kd5ujc.dilf4s.internal
 
+import xyz.kd5ujc.crypto.keys.{KeyError => SK}
 import xyz.kd5ujc.crypto.signing.{CryptoError => SC}
-import xyz.kd5ujc.dilf4s.error.{CryptoError => JC}
+import xyz.kd5ujc.dilf4s.error.{CryptoError => JC, KeyError => JK}
 import xyz.kd5ujc.jlvm.wire
 
 /**
@@ -303,7 +304,8 @@ object Errors {
   def encodingReason(r: xyz.kd5ujc.crypto.signing.CryptoError.EncodingReason): xyz.kd5ujc.dilf4s.error.CryptoError.EncodingReason =
     r match {
       case SC.EncodingReason.Length(expected, actual) => new JC.EncodingReason.Length(expected, actual)
-      case SC.EncodingReason.NonCanonicalEcdsa        => new JC.EncodingReason.NonCanonicalEcdsa()
+      case SC.EncodingReason.EcdsaScalarRange         => new JC.EncodingReason.EcdsaScalarRange()
+      case SC.EncodingReason.HighS                    => new JC.EncodingReason.HighS()
       case SC.EncodingReason.RistrettoLength(actual)  => new JC.EncodingReason.RistrettoLength(actual)
       case SC.EncodingReason.RistrettoElement(cause)  => new JC.EncodingReason.RistrettoElement(decodeFailure(cause))
       case SC.EncodingReason.RistrettoScalar(cause)   => new JC.EncodingReason.RistrettoScalar(decodeFailure(cause))
@@ -339,17 +341,64 @@ object Errors {
 
   def keyError(e: xyz.kd5ujc.crypto.keys.KeyError): xyz.kd5ujc.dilf4s.error.KeyError =
     e match {
-      case xyz.kd5ujc.crypto.keys.KeyError.InvalidEntropy(_)  => new xyz.kd5ujc.dilf4s.error.KeyError.InvalidEntropy(e.message)
-      case xyz.kd5ujc.crypto.keys.KeyError.InvalidMnemonic(_) => new xyz.kd5ujc.dilf4s.error.KeyError.InvalidMnemonic(e.message)
-      case xyz.kd5ujc.crypto.keys.KeyError.InvalidWordList(_, _) =>
-        new xyz.kd5ujc.dilf4s.error.KeyError.InvalidWordList(e.message, java.util.Optional.empty[xyz.kd5ujc.dilf4s.error.Preview]())
-      case xyz.kd5ujc.crypto.keys.KeyError.InvalidPassphrase(_) =>
-        new xyz.kd5ujc.dilf4s.error.KeyError.InvalidPassphrase(e.message)
-      case xyz.kd5ujc.crypto.keys.KeyError.InvalidDerivation(_) =>
-        new xyz.kd5ujc.dilf4s.error.KeyError.InvalidDerivation(e.message)
-      case xyz.kd5ujc.crypto.keys.KeyError.InvalidPath(reason) =>
-        new xyz.kd5ujc.dilf4s.error.KeyError.InvalidPath(pathRefusal(reason.refusal), e.message)
+      case SK.InvalidEntropy(actual)  => new JK.InvalidEntropy(actual)
+      case SK.InvalidMnemonic(reason) => new JK.InvalidMnemonic(mnemonicReason(reason))
+      case SK.InvalidWordList(_, reason) =>
+        new JK.InvalidWordList(wordListReason(reason), java.util.Optional.empty[xyz.kd5ujc.dilf4s.error.Preview]())
+      case SK.InvalidPassphrase(reason) => new JK.InvalidPassphrase(passphraseReason(reason))
+      case SK.InvalidDerivation(reason) => new JK.InvalidDerivation(derivationReason(reason))
+      case SK.InvalidPath(reason)       => pathError(reason)
     }
+
+  private def mnemonicReason(r: SK.MnemonicReason): JK.MnemonicReason =
+    r match {
+      case SK.MnemonicReason.UnassignedCodePoint => new JK.MnemonicReason.UnassignedCodePoint()
+      case SK.MnemonicReason.WordCount(actual)   => new JK.MnemonicReason.WordCount(actual)
+      case SK.MnemonicReason.UnknownWord(word)   => new JK.MnemonicReason.UnknownWord(word)
+      case SK.MnemonicReason.Checksum            => new JK.MnemonicReason.Checksum()
+    }
+
+  private def wordListReason(r: SK.WordListReason): JK.WordListReason =
+    r match {
+      case SK.WordListReason.Count(actual)             => new JK.WordListReason.Count(actual)
+      case SK.WordListReason.UnassignedCodePoint(word) => new JK.WordListReason.UnassignedCodePoint(word)
+      case SK.WordListReason.InvalidWords              => new JK.WordListReason.InvalidWords()
+      case SK.WordListReason.MissingResource           => new JK.WordListReason.MissingResource()
+    }
+
+  private def passphraseReason(r: SK.PassphraseReason): JK.PassphraseReason =
+    r match {
+      case SK.PassphraseReason.UnassignedCodePoint => JK.PassphraseReason.UNASSIGNED_CODE_POINT
+      case SK.PassphraseReason.LoneSurrogate       => JK.PassphraseReason.LONE_SURROGATE
+    }
+
+  private def derivationReason(r: SK.DerivationReason): JK.DerivationReason =
+    r match {
+      case SK.DerivationReason.IndexOutOfRange(actual)  => new JK.DerivationReason.IndexOutOfRange(actual)
+      case SK.DerivationReason.ChainCodeLength(actual)  => new JK.DerivationReason.ChainCodeLength(actual)
+      case SK.DerivationReason.SeedLength(actual)       => new JK.DerivationReason.SeedLength(actual)
+      case SK.DerivationReason.RootSecretLength(actual) => new JK.DerivationReason.RootSecretLength(actual)
+      case SK.DerivationReason.HardenedOnly             => new JK.DerivationReason.HardenedOnly()
+      case SK.DerivationReason.TweakOutOfRange          => new JK.DerivationReason.TweakOutOfRange()
+      case SK.DerivationReason.PrivateKeyRequired       => new JK.DerivationReason.PrivateKeyRequired()
+      case SK.DerivationReason.NonCanonicalPoint        => new JK.DerivationReason.NonCanonicalPoint()
+      case SK.DerivationReason.ZeroKey(cause)           => new JK.DerivationReason.ZeroKey(cryptoError(cause))
+      case SK.DerivationReason.Crypto(cause)            => new JK.DerivationReason.Crypto(cryptoError(cause))
+      case SK.DerivationReason.PointDecode(cause)       => new JK.DerivationReason.PointDecode(cause)
+    }
+
+  private def pathError(r: SK.PathReason): JK.InvalidPath = {
+    def at(segment: Int) = java.util.OptionalInt.of(segment)
+    val none = java.util.OptionalInt.empty()
+    r match {
+      case SK.PathReason.MissingMaster             => new JK.InvalidPath(pathRefusal(r.refusal), none, none)
+      case SK.PathReason.TooDeep                   => new JK.InvalidPath(pathRefusal(r.refusal), none, none)
+      case SK.PathReason.Malformed(segment)        => new JK.InvalidPath(pathRefusal(r.refusal), at(segment), none)
+      case SK.PathReason.LeadingZero(segment)      => new JK.InvalidPath(pathRefusal(r.refusal), at(segment), none)
+      case SK.PathReason.TooManyDigits(segment, n) => new JK.InvalidPath(pathRefusal(r.refusal), at(segment), at(n))
+      case SK.PathReason.OutOfRange(segment)       => new JK.InvalidPath(pathRefusal(r.refusal), at(segment), none)
+    }
+  }
 
   def vrfError(e: xyz.kd5ujc.crypto.vrf.VrfError): xyz.kd5ujc.dilf4s.error.VrfError =
     e match {

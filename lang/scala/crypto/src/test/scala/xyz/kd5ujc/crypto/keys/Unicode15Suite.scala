@@ -52,7 +52,7 @@ object Unicode15Suite extends SimpleIOSuite {
         )
         .and(
           expect.same(
-            Left(KeyError.InvalidWordList(Bip39.Language.English, KeyError.WordListReason.UnassignedCodePoint)),
+            Left(KeyError.InvalidWordList(Bip39.Language.English, KeyError.WordListReason.UnassignedCodePoint(0))),
             WordList(Bip39.Language.English, english.words.updated(0, s"abandon$lone"))
           )
         )

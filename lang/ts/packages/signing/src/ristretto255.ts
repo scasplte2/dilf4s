@@ -3,12 +3,12 @@
  * hedged-nonce signer (`signing.md` 1.5).
  */
 import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ristretto255 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
-import { invalidEncoding, invalidKey, lengthError } from "./errors.js";
+import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { signedOf } from "./internal/check.js";
 import { attempt } from "./internal/attempt.js";
@@ -17,6 +17,7 @@ import { L, scalarBytes } from "./internal/edwards.js";
 import {
   checkedPublicKey,
   checkedVerify,
+  encodingsOf,
   signatureOf,
   signingKeyOf,
   sized,
@@ -39,10 +40,22 @@ const HN = utf8ToBytes(`${CONTEXT}hedged-nonce-v1`);
 
 const hashToScalar = (label: Uint8Array, ...parts: readonly Uint8Array[]): bigint => mod(leToBig(sha512(concat(label, ...parts))), L);
 
+/** Why bytes are no element `DeserializeElement` accepts: not a canonical encoding (checked first), or the identity. */
+type ElementFault = { readonly kind: "NotAPoint" } | { readonly kind: "Identity" };
+
+const NOT_A_POINT: Err<ElementFault> = Object.freeze(err(Object.freeze({ kind: "NotAPoint" as const })));
+const IDENTITY: Err<ElementFault> = Object.freeze(err(Object.freeze({ kind: "Identity" as const })));
+
+/** RFC 9591 `DeserializeElement`: the element, or why the bytes are none. */
+function decodeElement(b: Uint8Array): Result<RistrettoPoint, ElementFault> {
+  const e = b.length === 32 ? attempt(() => RPoint.fromBytes(b)) : undefined;
+  return e === undefined ? NOT_A_POINT : e.is0() ? IDENTITY : ok(e);
+}
+
 /** RFC 9591 `DeserializeElement`: a canonical encoding of a non-identity element. */
 function element(b: Uint8Array): RistrettoPoint | undefined {
-  const e = b.length === 32 ? attempt(() => RPoint.fromBytes(b)) : undefined;
-  return e === undefined || e.is0() ? undefined : e;
+  const e = decodeElement(b);
+  return e.ok ? e.value : undefined;
 }
 
 function canonicalScalar(b: Uint8Array): bigint | undefined {
@@ -55,24 +68,24 @@ const mulBase = (s: bigint): RistrettoPoint => (s === 0n ? RPoint.ZERO : RPoint.
 const codec = Object.freeze<SchemeCodec<typeof NAME>>({
   name: NAME,
   signingKey: (bytes) => {
-    const b = sized("ristretto255 signing key", 32, bytes);
+    const b = sized(signingKeySubject(NAME), 32, bytes);
     if (!b.ok) return b;
     const s = canonicalScalar(b.value);
-    return s !== undefined && s !== 0n ? ok(signingKeyOf(NAME, b.value)) : err(invalidKey("ristretto255 secret key must be a canonical non-zero scalar"));
+    return s !== undefined && s !== 0n ? ok(signingKeyOf(NAME, b.value)) : err(invalidKey({ kind: "ScalarRange", scheme: NAME }));
   },
   verifyingKey: (bytes) => {
-    const b = sized("ristretto255 verifying key", 32, bytes);
+    const b = sized(verifyingKeySubject(NAME), 32, bytes);
     if (!b.ok) return b;
-    return element(b.value) === undefined
-      ? err(invalidKey("ristretto255 verifying key is not a canonical non-identity element"))
-      : ok(verifyingKeyOf(NAME, b.value));
+    const e = decodeElement(b.value);
+    return e.ok ? ok(verifyingKeyOf(NAME, b.value)) : err(invalidKey({ kind: e.error.kind, scheme: NAME }));
   },
+  // R's encoding, then R the identity, then z
   signature: (bytes) => {
-    const b = sized("ristretto255 signature", 64, bytes);
+    const b = sized(signatureSubject(NAME), 64, bytes);
     if (!b.ok) return b;
-    return element(b.value.subarray(0, 32)) !== undefined && canonicalScalar(b.value.subarray(32)) !== undefined
-      ? ok(signatureOf(NAME, b.value))
-      : err(invalidEncoding("ristretto255 signature", "expected R (non-identity element) || z (canonical scalar)"));
+    const r = decodeElement(b.value.subarray(0, 32));
+    if (!r.ok) return err(invalidEncoding(signatureSubject(NAME), r.error));
+    return canonicalScalar(b.value.subarray(32)) !== undefined ? ok(signatureOf(NAME, b.value)) : err(invalidEncoding(signatureSubject(NAME), { kind: "ScalarRange" }));
   },
   publicKey: checkedPublicKey(NAME, (sk) => publicOf(sk)),
 });
@@ -103,7 +116,7 @@ function randomnessOf(x: unknown): Uint8Array | Err<CryptoRefusal> {
   const own = ownCopy(x, 32);
   if (own === undefined) return NOT_RANDOMNESS;
   const got = typeof own === "number" ? own : own.length;
-  return typeof own !== "number" && got === 32 ? own : err(lengthError("nonce randomness", 32, got));
+  return typeof own !== "number" && got === 32 ? own : err(lengthError({ kind: "NonceRandomness" }, 32, got));
 }
 
 /** Fresh nonce randomness from `@noble/hashes` `randomBytes`: it has nothing of the caller's to check. */
@@ -111,16 +124,18 @@ const freshRandomness = (): Uint8Array | Err<never> => randomBytes(32);
 
 /**
  * A signature by `key` over `message` with the nonce randomness `randomness` reads from `given`, each checked in turn:
- * the key must be the scheme's (a copy of its bytes read), the message is copied once, then the randomness. The
- * functions are the module's own, made once: a passing check allocates the three copies and no wrapper or closure.
+ * the key must be the scheme's (a copy of its bytes read), the message bytes (nothing read), then the randomness; only
+ * then is the message copied, once. The functions are the module's own, made once: a passing check allocates the three
+ * copies and no wrapper or closure.
  */
 function signChecked<E>(key: unknown, message: unknown, given: unknown, randomness: (x: unknown) => Uint8Array | Err<E>): Result<Signature<typeof NAME>, TypeMismatch | E> {
   const k = ownSigningKey(key, NAME);
   if (k === undefined) return NOT_A_KEY;
-  const m = signedOf(message);
-  if (m === undefined) return NOT_A_MESSAGE;
+  if (bytesLength(message) === undefined) return NOT_A_MESSAGE;
   const r = randomness(given);
-  return r instanceof Uint8Array ? ok(signWith(k, m, r)) : r;
+  if (!(r instanceof Uint8Array)) return r;
+  const m = signedOf(message);
+  return m === undefined ? NOT_A_MESSAGE : ok(signWith(k, m, r));
 }
 
 const verify = (kb: Uint8Array, message: Uint8Array, sb: Uint8Array): boolean => {
@@ -148,10 +163,10 @@ export const ristretto255Schnorr: Ristretto255Scheme = Object.freeze({
   sign: (key: SigningKey<typeof NAME>, message: Uint8Array, randomness: Uint8Array) => signChecked(key, message, randomness, randomnessOf),
   signRandom: (key: SigningKey<typeof NAME>, message: Uint8Array) => signChecked(key, message, undefined, freshRandomness),
   verify: checkedVerify(NAME, verifiedMessage, verify),
-  verifyBytes: verifyBytesWith(codec, verifiedMessage, verify),
+  verifyBytes: verifyBytesWith(codec, encodingsOf(NAME, 32, 64), verifiedMessage, verify),
   /** `SHA-512(seed) mod L`, rejecting the (negligible) zero scalar. */
   fromSeed: (seed: Uint8Array) => {
-    const s = sized("ristretto255 seed", 32, seed);
+    const s = sized({ kind: "RistrettoSeed" }, 32, seed);
     if (!s.ok) return s;
     const sk = codec.signingKey(scalarBytes(leToBig(sha512(s.value))));
     if (!sk.ok) return sk;

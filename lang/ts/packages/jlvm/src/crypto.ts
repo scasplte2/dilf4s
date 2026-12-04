@@ -19,7 +19,7 @@
 import { BytesValue, MapValue, digestFromBytes, models, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { bytesView } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, zk } from "@kd5ujc/dilf4s-proofs";
-import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, Message32, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
+import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
 
 import { arity, between, cryptoError, domain, exactly, expectedKind, typeError, type CryptoReason, type HeadRole, type JlvmError, type Role } from "./error.js";
 import type { CryptoOp } from "./op.js";
@@ -127,7 +127,10 @@ function triple(op: CryptoOp, args: readonly Value[]): Out<readonly [Uint8Array,
 
 type BytesVerify = (key: Uint8Array, message: Uint8Array, signature: Uint8Array) => { readonly ok: true; readonly value: boolean } | { readonly ok: false; readonly error: ErrorOf<"Signing"> | TypeMismatch };
 
-/** `[key, message, signature]`: the scheme decodes the key, then the signature, then verifies. */
+/**
+ * `[key, message, signature]` over raw encodings: every width in argument order, then the key's rules, then the
+ * signature's (`conformance.md` section 5), then the verdict.
+ */
 const signature =
   (op: CryptoOp, verify: BytesVerify): CryptoHandler =>
   (args) => {
@@ -137,21 +140,6 @@ const signature =
     return r.ok ? good(bool(r.value)) : r;
   };
 
-/** Standard BIP-340: the key, then the message (exactly 32 bytes), then the signature are decoded, then verified. */
-const bip340Verify: CryptoHandler = (args) => {
-  const op = "bip340_verify";
-  const t = triple(op, args);
-  if (!t.ok) return t;
-  const [k, m, s] = t.value;
-  const key = from(op, "Signing", bip340.verifyingKey(k));
-  if (!key.ok) return key;
-  const message = from(op, "Signing", Message32.of(m));
-  if (!message.ok) return message;
-  const sig = from(op, "Signing", bip340.signature(s));
-  if (!sig.ok) return sig;
-  const r = from(op, "Signing", bip340.verify(key.value, message.value, sig.value));
-  return r.ok ? good(bool(r.value)) : r;
-};
 
 /**
  * `[digest32, signature65]`: the signer's 20-byte Ethereum address. A signature that recovers no key is an error with no
@@ -626,7 +614,7 @@ export const CRYPTO: Readonly<Record<CryptoOp, CryptoHandler>> = Object.freeze({
   ed25519_verify: signature("ed25519_verify", ed25519.verifyBytes),
   ed25519_verify_strict: signature("ed25519_verify_strict", ed25519.verifyStrictBytes),
   secp256k1_verify: signature("secp256k1_verify", secp256k1Ecdsa.verifyBytes),
-  bip340_verify: bip340Verify,
+  bip340_verify: signature("bip340_verify", bip340.verifyBytes),
   ecrecover: ecrecoverOp,
   bls_verify: signature("bls_verify", blsPop.verifyBytes),
   bls_aggregate_verify: blsAggregate,

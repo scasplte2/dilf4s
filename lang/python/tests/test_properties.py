@@ -15,7 +15,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from dilf4s import Err, Ok, Value, _native, core, jlvm, proofs, signing
+from dilf4s import Err, Ok, Preview, Value, _native, core, jlvm, proofs, signing
 from dilf4s.core import (
     MAX_DEPTH,
     MAX_INTEGER_BITS,
@@ -29,6 +29,8 @@ from dilf4s.core import (
 from dilf4s.errors import (
     build,
     canonical,
+    crypto_encoding_reason,
+    crypto_subject,
     decode_reason,
     decode_refusal,
     encode,
@@ -37,8 +39,10 @@ from dilf4s.errors import (
     render,
     schema_reason,
     vt_malformed_reason,
+    word_list_reason,
     zk_malformed_reason,
 )
+from dilf4s.errors import crypto as crypto_errors
 from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import hash as hash_errors
 from dilf4s.errors import kes as kes_errors
@@ -507,9 +511,7 @@ def test_a_proofs_position_is_refused_against_its_depth_before_any_sibling_is_re
 
 def test_a_word_list_of_another_count_is_refused_by_rust_from_its_count_alone() -> None:
     def count_refusal(n: int) -> key_errors.InvalidWordList:
-        return key_errors.InvalidWordList(
-            reason=f"expected 2048 distinct words without separators, got {n}", separator=None
-        )
+        return key_errors.InvalidWordList(reason=word_list_reason.Count(actual=n), separator=None)
 
     assert signing.WordList.of(untyped([1] * 5)) == Err(count_refusal(5)), "the words are not read"
     assert signing.WordList.of(["x" * 10**6] * 10**6) == Err(count_refusal(10**6)), "nor copied"
@@ -517,11 +519,13 @@ def test_a_word_list_of_another_count_is_refused_by_rust_from_its_count_alone() 
     assert isinstance(signing.WordList.of(untyped([1] * 2048)), Err), "2048 are read"
     assert signing.WordList.of(untyped([1] * 2048)) == mismatch(argument("text", 0, 0)), "the first word"
     assert signing.WordList.of(untyped(["a", *([1] * 2047)])) == mismatch(argument("text", 0, 1)), "by its place"
-    assert signing.WordList.of(["x"] * 5, untyped("ab")) == mismatch(argument("character", 1)), (
-        "the separator first, as Rust checks it first"
-    )
-    assert signing.WordList.of(["x"] * 5, untyped(1)) == mismatch(argument("character", 1)), "no str"
-    assert signing.WordList.of(["x"] * 5, "\ud800") == mismatch(argument("character", 1)), "no Rust character"
+    assert signing.WordList.of(["x"] * 5, untyped("ab")) == Err(
+        key_errors.InvalidWordList(reason=word_list_reason.Separator(), separator=None)
+    ), "the separator first, by its length, as Rust checks it first"
+    assert signing.WordList.of(["x"] * 5, untyped(1)) == mismatch(argument("text", 1)), "no str"
+    assert signing.WordList.of(["x"] * 5, "\ud800") == Err(
+        key_errors.InvalidWordList(reason=word_list_reason.Separator(), separator=None)
+    ), "no Rust character"
 
 
 def test_a_connective_is_refused_as_rust_refuses_it() -> None:
@@ -690,14 +694,24 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
     said = [r.reason if isinstance(getattr(r, "reason", None), str) else r for r in refusals]
     too_deep = canonical.DepthExceeded(limit=MAX_DEPTH)
     children = sigma_errors.InvalidProposition(reason=sigma_reasons.Children(max=255))
+
+    def words(reason: word_list_reason.WordListReason, separator: Preview | None = None) -> object:
+        return key_errors.InvalidWordList(reason=reason, separator=separator)
+
+    def bls_width(actual: int) -> crypto_errors.InvalidEncoding:
+        subject = crypto_subject.Signature(scheme="BLS12-381-PoP")
+        return crypto_errors.InvalidEncoding(
+            subject=subject, reason=crypto_encoding_reason.Width(expected=96, actual=actual)
+        )
+
     assert said == [
         children,
         sigma_errors.InvalidProposition(reason=sigma_reasons.Leaves(max=4096)),
-        "expected 2048 distinct words without separators, got 2000000",
+        words(word_list_reason.Count(actual=2_000_000)),
         groth16_errors.Malformed(reason=groth16_malformed_reason.InputCount(expected=5, actual=2_000_000)),
         children,
-        "the separator is not one phrases are split on",
-        "expected 2048 distinct words without separators, got 2048 (1 distinct)",
+        words(word_list_reason.Separator(), Preview(head="x", length=1, truncated=False)),
+        words(word_list_reason.InvalidWords()),
         merkle_errors.Encoding(
             reason=merkle_encoding.InvalidDigest(subject=merkle_subject.LeafHashes(index=0), error=width(1_000_000))
         ),
@@ -706,7 +720,7 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
             reason=trie_encoding.InvalidDigest(subject=trie_subject.ValueHash(index=0), error=width(1_000_000))
         ),
         hash_errors.InvalidExpansion(refusal="outputLength", algorithm="SHA-256", limit=8160),
-        "expected 96 bytes, got 5",
+        bls_width(5),
         build.Canonical(cause=canonical.UnexpectedEnd(offset=0)),
         canonical.TypeMismatch(reason=schema_reason.ValueType(expected="value")),
         too_deep,
@@ -714,10 +728,13 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
         vt_errors.Malformed(
             reason=vt_malformed_reason.Value(cause=decode_refusal.Decode(reason=not_a_map, path=(), depth=0))
         ),
-        "expected 96 bytes, got 0",
-        "expected 96 bytes, got 0",
+        bls_width(0),
+        bls_width(0),
         groth16_errors.Malformed(reason=groth16_malformed_reason.KeyIdentity(point="alpha", index=None)),
-        "expected 32 bytes, got 12582912",
+        crypto_errors.InvalidEncoding(
+            subject=crypto_subject.VerifyingKey(scheme="Ed25519"),
+            reason=crypto_encoding_reason.Width(expected=32, actual=12 * 2**20),
+        ),
         hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=16 * 2**20),
         zk_width("g1Point", 64, 20 * 2**20),
         zk_width("g1Point", 64, 20 * 2**20),

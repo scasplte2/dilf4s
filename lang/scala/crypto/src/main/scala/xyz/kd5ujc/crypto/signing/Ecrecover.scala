@@ -2,8 +2,10 @@ package xyz.kd5ujc.crypto.signing
 
 import cats.syntax.all._
 
+import xyz.kd5ujc.core.canonical.WireProjection
 import xyz.kd5ujc.core.hash.{Hasher, Keccak256}
 import xyz.kd5ujc.crypto.signing.CryptoError.{EncodingReason, KeyReason, Subject}
+import xyz.kd5ujc.models.{crypto_errors => wire}
 
 import org.bouncycastle.crypto.ec.CustomNamedCurves
 import org.bouncycastle.math.ec.{ECAlgorithms, ECPoint}
@@ -35,6 +37,16 @@ object Ecrecover {
     case NotOnCurve(cause: Throwable)
   }
 
+  object KeyFault {
+
+    /** The fault as the schema writes it: the decoder's refusal stays native. */
+    given WireProjection[KeyFault, wire.EcrecoverKeyFault] = {
+      case Length(actual)         => wire.EcrecoverKeyFault.Length(actual)
+      case Prefix(actual, length) => wire.EcrecoverKeyFault.Prefix(actual, length)
+      case NotOnCurve(_)          => wire.EcrecoverKeyFault.NotOnCurve
+    }
+  }
+
   enum Error {
     case DigestLength(actual: Long)
     case SignatureLength(actual: Long)
@@ -54,6 +66,20 @@ object Ecrecover {
         CryptoError.InvalidEncoding(Subject.EcrecoverSignature, EncodingReason.Recovery(this))
       case InvalidPublicKey(_) => CryptoError.InvalidKey(KeyReason.Recovery(this))
     }
+  }
+
+  object Error {
+
+    /** The refusal as the schema writes it (`ecrecover-error`). */
+    given WireProjection[Error, wire.EcrecoverError] = {
+      case DigestLength(actual)      => wire.EcrecoverError.DigestLength(actual)
+      case SignatureLength(actual)   => wire.EcrecoverError.SignatureLength(actual)
+      case InvalidRecoveryId(actual) => wire.EcrecoverError.InvalidRecoveryId(actual)
+      case InvalidPublicKey(fault)   => wire.EcrecoverError.InvalidPublicKey(WireProjection[KeyFault, wire.EcrecoverKeyFault].wire(fault))
+    }
+
+    /** `e`'s wire view. */
+    def view(e: Error): wire.EcrecoverError = WireProjection[Error, wire.EcrecoverError].wire(e)
   }
 
   val DigestSize: Int = 32

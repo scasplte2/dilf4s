@@ -11,8 +11,8 @@ use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::ed25519::{Signature, VerifyingKey, sign_expanded};
-use crate::error::CryptoError;
-use crate::util::{exact, halves};
+use crate::error::{CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
+use crate::util::{exact, halves, invalid_key};
 
 /// Signing key length (`kL || kR`).
 pub const SIGNING_KEY_LENGTH: usize = 64;
@@ -32,13 +32,9 @@ pub(crate) fn valid_kl(kl: &[u8; 32]) -> bool {
 impl SigningKey {
     /// Decodes `kL || kR`: a wrong length is `InvalidEncoding`, an unclamped `kL` is `InvalidKey`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        let bytes: [u8; 64] = exact("Ed25519-BIP32 signing key", bytes)?;
+        let bytes: [u8; 64] = exact(CryptoSubject::SigningKey { scheme: SigningScheme::Ed25519Bip32 }, bytes)?;
         let (kl, kr) = halves(&bytes);
-        if valid_kl(&kl) {
-            Ok(Self { kl, kr })
-        } else {
-            Err(CryptoError::InvalidKey { reason: "kL must be a multiple of 8 with bit 255 clear".into() })
-        }
+        if valid_kl(&kl) { Ok(Self { kl, kr }) } else { Err(invalid_key(CryptoKeyReason::Ed25519Bip32Scalar)) }
     }
 
     /// A key with any `kL`, clamped or not. Only for interoperating with legacy test data whose keys are

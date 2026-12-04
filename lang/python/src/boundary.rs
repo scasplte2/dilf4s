@@ -136,8 +136,8 @@ macro_rules! modules {
     };
 }
 
-// the base's modules, then proofs' and store's (L3), then crypto's (L2b), then the codec families' (L1): no module is
-// numbered, so an appended one needs nothing else
+// the base's modules, then proofs' and store's (L3), then crypto's (L2b), then the codec families' (L1), then the
+// signing families' (L2a): no module is numbered, so an appended one needs nothing else
 modules! {
     Result => "dilf4s._result",
     Preview => "dilf4s._preview",
@@ -201,6 +201,14 @@ modules! {
     Render => "dilf4s.errors.render",
     Number => "dilf4s.errors.number",
     Build => "dilf4s.errors.build",
+    CryptoSubject => "dilf4s.errors.crypto_subject",
+    CryptoEncodingReason => "dilf4s.errors.crypto_encoding_reason",
+    CryptoKeyReason => "dilf4s.errors.crypto_key_reason",
+    Ecrecover => "dilf4s.errors.ecrecover",
+    EcrecoverKeyFault => "dilf4s.errors.ecrecover_key_fault",
+    MnemonicReason => "dilf4s.errors.mnemonic_reason",
+    WordListReason => "dilf4s.errors.word_list_reason",
+    DerivationReason => "dilf4s.errors.derivation_reason",
 }
 
 static OK: PyOnceLock<Py<PyType>> = PyOnceLock::new();

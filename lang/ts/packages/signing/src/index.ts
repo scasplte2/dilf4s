@@ -11,7 +11,27 @@
  * (BIP32 and Icarus child keys, VRF and ristretto255 responses) is plain `bigint`. Verification is unaffected; sign
  * where an attacker can time you (a server, a shared host) with the Rust SDK, whose secret scalars are constant time.
  */
-export type { CryptoError, InvalidPath, KesError, KeyError, PathRefusal, SigmaError, VrfError } from "./errors.js";
+export type {
+  BackendFailure,
+  CryptoEncodingReason,
+  CryptoError,
+  InvalidEncoding,
+  CryptoKeyReason,
+  CryptoSubject,
+  DerivationReason,
+  EcrecoverError,
+  InvalidPath,
+  KesError,
+  KeyError,
+  MnemonicReason,
+  PassphraseReason,
+  PathRefusal,
+  SigmaError,
+  SignerFailure,
+  SigningScheme,
+  VrfError,
+  WordListReason,
+} from "./errors.js";
 export { Secret, Signature, SigningKey, VerifyingKey, type KeyPair, type SchemeName } from "./keys.js";
 export type { CryptoRefusal, SchemeCodec, SeedDerivation, Verifier } from "./scheme.js";
 export type { Bip39Refusal } from "./bip39.js";
@@ -21,7 +41,7 @@ export type { KesRefusal } from "./kes.js";
 
 export { ed25519, ed25519Bip32, type Ed25519Bip32Scheme, type Ed25519Scheme } from "./ed25519.js";
 export { p256Ecdsa, secp256k1Ecdsa, type EcdsaScheme, type EcdsaSchemeName } from "./ecdsa.js";
-export { bip340, Message32, taggedSchnorr, type Bip340Scheme, type TaggedSchnorrScheme } from "./schnorr.js";
+export { bip340, Message32, taggedSchnorr, type Bip340Scheme, type SchnorrSignRefusal, type TaggedSchnorrScheme } from "./schnorr.js";
 export { ristretto255Schnorr, type Ristretto255Scheme } from "./ristretto255.js";
 export { blsPop, POP_DST, SIGNATURE_DST, type BlsScheme } from "./bls.js";
 export { ECRECOVER_ADDRESS_BYTES, ECRECOVER_DIGEST_BYTES, ecrecover, ECRECOVER_SIGNATURE_BYTES } from "./ecrecover.js";

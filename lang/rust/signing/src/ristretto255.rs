@@ -6,8 +6,11 @@ use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
 use curve25519_dalek::scalar::Scalar;
 use curve25519_dalek::traits::IsIdentity as _;
 
-use crate::error::CryptoError;
-use crate::util::{exact, halves, sha512};
+use crate::error::{CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
+use crate::util::{exact, halves, invalid_key, malformed, sha512};
+
+/// The scheme, as an error names it.
+const SCHEME: SigningScheme = SigningScheme::Ristretto255Schnorr;
 
 /// Verifying key length.
 pub const VERIFYING_KEY_LENGTH: usize = 32;
@@ -27,9 +30,18 @@ fn hash_to_scalar(label: &[u8], parts: &[&[u8]]) -> Scalar {
     Scalar::from_bytes_mod_order_wide(&sha512(&all))
 }
 
-/// RFC 9591 `DeserializeElement`: a canonical encoding of a non-identity element.
-fn element(bytes: &[u8; 32]) -> Option<RistrettoPoint> {
-    CompressedRistretto(*bytes).decompress().filter(|p| !p.is_identity())
+/// Why bytes are no element `DeserializeElement` accepts.
+enum ElementFault {
+    /// Not a canonical encoding.
+    NotAPoint,
+    /// The identity.
+    Identity,
+}
+
+/// RFC 9591 `DeserializeElement`: a canonical encoding (checked first) of a non-identity element.
+fn element(bytes: &[u8; 32]) -> Result<RistrettoPoint, ElementFault> {
+    let point = CompressedRistretto(*bytes).decompress().ok_or(ElementFault::NotAPoint)?;
+    if point.is_identity() { Err(ElementFault::Identity) } else { Ok(point) }
 }
 
 /// A canonical, non-identity ristretto255 element.
@@ -40,11 +52,15 @@ pub struct VerifyingKey {
 }
 
 impl VerifyingKey {
-    /// Decodes 32 bytes: a wrong length is `InvalidEncoding`; a non-canonical encoding or the identity `InvalidKey`.
+    /// Decodes 32 bytes: a wrong length is `InvalidEncoding`; a non-canonical encoding (`NotAPoint`), then the identity
+    /// (`Identity`), `InvalidKey`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        let bytes: [u8; 32] = exact("ristretto255 verifying key", bytes)?;
-        let point = element(&bytes).ok_or_else(|| CryptoError::InvalidKey {
-            reason: "ristretto255 verifying key is not a canonical non-identity element".into(),
+        let bytes: [u8; 32] = exact(CryptoSubject::VerifyingKey { scheme: SCHEME }, bytes)?;
+        let point = element(&bytes).map_err(|fault| {
+            invalid_key(match fault {
+                ElementFault::NotAPoint => CryptoKeyReason::NotAPoint { scheme: SCHEME },
+                ElementFault::Identity => CryptoKeyReason::Identity { scheme: SCHEME },
+            })
         })?;
         Ok(Self { bytes, point })
     }
@@ -72,20 +88,24 @@ pub struct Signature {
 }
 
 impl Signature {
-    /// Decodes 64 bytes; anything but `R (canonical, non-identity) || z (canonical)` is `InvalidEncoding`.
+    /// Decodes 64 bytes; anything but `R (canonical, non-identity) || z (canonical)` is `InvalidEncoding`, checked in
+    /// that order: `R`'s encoding (`NotAPoint`), `R` the identity (`Identity`), then `z` (`ScalarRange`).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        const WHAT: &str = "ristretto255 signature";
-        let bytes: [u8; 64] = exact(WHAT, bytes)?;
+        const SUBJECT: CryptoSubject = CryptoSubject::Signature { scheme: SCHEME };
+        let bytes: [u8; 64] = exact(SUBJECT, bytes)?;
         let (r_bytes, z_bytes) = halves(&bytes);
-        let r = element(&r_bytes);
-        let z: Option<Scalar> = Scalar::from_canonical_bytes(z_bytes).into();
-        match (r, z) {
-            (Some(r), Some(z)) => Ok(Self { bytes, r, z }),
-            _ => Err(CryptoError::InvalidEncoding {
-                what: WHAT.into(),
-                reason: "expected R (non-identity element) || z (canonical scalar)".into(),
-            }),
-        }
+        let r = element(&r_bytes).map_err(|fault| {
+            malformed(
+                SUBJECT,
+                match fault {
+                    ElementFault::NotAPoint => CryptoEncodingReason::NotAPoint,
+                    ElementFault::Identity => CryptoEncodingReason::Identity,
+                },
+            )
+        })?;
+        let z = Option::<Scalar>::from(Scalar::from_canonical_bytes(z_bytes))
+            .ok_or_else(|| malformed(SUBJECT, CryptoEncodingReason::ScalarRange))?;
+        Ok(Self { bytes, r, z })
     }
 
     /// The encoding.
@@ -109,11 +129,10 @@ pub fn verify(key: &VerifyingKey, message: &[u8], signature: &Signature) -> bool
     RistrettoPoint::mul_base(&signature.z) == signature.r + key.point * c
 }
 
-/// Verification over raw encodings: the key is decoded first, then the signature.
+/// Verification over raw encodings: the key's and the signature's widths, then the key, then the signature
+/// ([`crate::scheme::Scheme::verify_bytes`]).
 pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-    let key = VerifyingKey::from_bytes(key)?;
-    let signature = Signature::from_bytes(signature)?;
-    Ok(verify(&key, message, &signature))
+    <crate::scheme::Ristretto255Schnorr as crate::scheme::Scheme>::verify_bytes(key, message, signature)
 }
 
 #[cfg(feature = "sign")]
@@ -128,9 +147,9 @@ mod signing {
     use subtle::ConstantTimeEq as _;
     use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-    use super::{Signature, VerifyingKey, hash_to_scalar};
-    use crate::error::CryptoError;
-    use crate::util::{exact, join, sha512};
+    use super::{SCHEME, Signature, VerifyingKey, hash_to_scalar};
+    use crate::error::{CryptoError, CryptoKeyReason, CryptoSubject};
+    use crate::util::{exact, invalid_key, join, sha512};
 
     /// A canonical, non-zero scalar.
     #[derive(Clone, Zeroize, ZeroizeOnDrop)]
@@ -142,11 +161,12 @@ mod signing {
         /// Decodes 32 little-endian bytes: a wrong length is `InvalidEncoding`, a non-canonical or zero scalar
         /// `InvalidKey`.
         pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-            let bytes = Zeroizing::new(exact::<32>("ristretto255 signing key", bytes)?);
+            let bytes = Zeroizing::new(exact::<32>(CryptoSubject::SigningKey { scheme: SCHEME }, bytes)?);
             let scalar: Option<Scalar> = Scalar::from_canonical_bytes(*bytes).into();
-            scalar.filter(|s| *s != Scalar::ZERO).map(|scalar| Self { scalar }).ok_or_else(|| CryptoError::InvalidKey {
-                reason: "ristretto255 secret key must be a canonical non-zero scalar".into(),
-            })
+            scalar
+                .filter(|s| *s != Scalar::ZERO)
+                .map(|scalar| Self { scalar })
+                .ok_or_else(|| invalid_key(CryptoKeyReason::ScalarRange { scheme: SCHEME }))
         }
 
         /// The little-endian scalar.
@@ -202,7 +222,7 @@ mod signing {
 
     /// Seed derivation (`signing.md` section 1.7): `SHA-512(seed) mod L`, which must be non-zero.
     pub fn from_seed(seed: &[u8]) -> Result<(SigningKey, VerifyingKey), CryptoError> {
-        let seed = Zeroizing::new(exact::<32>("ristretto255 seed", seed)?);
+        let seed = Zeroizing::new(exact::<32>(CryptoSubject::RistrettoSeed, seed)?);
         let wide = Zeroizing::new(sha512(&[&*seed]));
         let scalar = Scalar::from_bytes_mod_order_wide(&wide);
         let sk = SigningKey::from_bytes(&*Zeroizing::new(scalar.to_bytes()))?;

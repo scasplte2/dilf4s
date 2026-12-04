@@ -409,6 +409,7 @@ final class Labels {
   /** The input a verification refusal names ({@code verification-part} of signing-vectors.cddl). */
   enum Part implements V.Wire {
     VERIFYING_KEY("verifyingKey"),
+    MESSAGE("message"),
     SIGNATURE("signature");
 
     private final String wire;

@@ -246,6 +246,23 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("bls_batch_verify triple", lambda: signing.bls_batch_verify(untyped([(1, 2, 3, 4)])), arg("array", 0, 0)),
     ("bls_batch_verify key", lambda: signing.bls_batch_verify(untyped([(1, b"", b"")])), arg("bytes", 0, 0)),
     ("bls_pop_verify key", lambda: signing.bls_pop_verify(untyped(1), b""), arg("bytes", 0)),
+    # every argument's type before any width: a later argument of another type, after an earlier one of another width
+    (
+        "bls_fast_aggregate_verify message after a short key",
+        lambda: signing.bls_fast_aggregate_verify([b""], untyped(1), b""),
+        arg("bytes", 1),
+    ),
+    (
+        "bls_aggregate_verify signature after a short key",
+        lambda: signing.bls_aggregate_verify([(b"", b"")], untyped(1)),
+        arg("bytes", 1),
+    ),
+    (
+        "bls_batch_verify later triple after a short key",
+        lambda: signing.bls_batch_verify(untyped([(b"", b"", b""), (1, b"", b"")])),
+        arg("bytes", 0, 1),
+    ),
+    ("bls_pop_verify proof after a short key", lambda: signing.bls_pop_verify(b"", untyped(1)), arg("bytes", 1)),
     ("ecrecover_address digest", lambda: signing.ecrecover_address(untyped(1), b""), arg("bytes", 0)),
     ("eth_address_of_key", lambda: signing.eth_address_of_key(untyped(1)), arg("bytes", 0)),
     ("SigningKey.from_seed scheme", lambda: signing.SigningKey.from_seed(untyped(1), R32), arg("signingScheme", 0)),
@@ -255,9 +272,7 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("sign message", lambda: ED25519.sign(untyped(1)), arg("bytes", 0)),
     ("sign no randomness", lambda: ED25519.sign(b"", R32), arg("noRandomness", 1)),
     ("sign randomness absent", lambda: BIP340.sign(R32), arg("randomness", 1)),
-    ("sign randomness short", lambda: BIP340.sign(R32, b"short"), arg("randomness", 1)),
     ("sign randomness not bytes", lambda: BIP340.sign(R32, untyped(1)), arg("randomness", 1)),
-    ("sign randomness long view", lambda: BIP340.sign(R32, memoryview(bytes(33))), arg("randomness", 1)),
     ("sign randomness released", lambda: BIP340.sign(R32, RELEASED), arg("randomness", 1)),
     ("pop_prove receiver", ED25519.pop_prove, mismatch(schema_reason.ReceiverType(expected="blsSigningKey"))),
     (
@@ -265,10 +280,10 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         lambda: ED25519.bls_derive_child(0),
         mismatch(schema_reason.ReceiverType(expected="blsSigningKey")),
     ),
-    ("bls_derive_child index", lambda: BLS.bls_derive_child(-1), arg("uint32", 0)),
+    ("bls_derive_child index", lambda: BLS.bls_derive_child(untyped("0")), arg("integer", 0)),
     ("parse_path", lambda: signing.parse_path(untyped(1)), arg("text", 0)),
     ("WordList.of words", lambda: signing.WordList.of(untyped("words")), arg("array", 0)),
-    ("WordList.of separator", lambda: signing.WordList.of(["x"] * 5, "ab"), arg("character", 1)),
+    ("WordList.of separator", lambda: signing.WordList.of(["x"] * 5, untyped(1)), arg("text", 1)),
     ("mnemonic_from_entropy entropy", lambda: signing.mnemonic_from_entropy(untyped(1)), arg("bytes", 0)),
     ("mnemonic_from_entropy words", lambda: signing.mnemonic_from_entropy(bytes(16), untyped([])), arg("wordList", 1)),
     ("mnemonic_to_entropy phrase", lambda: signing.mnemonic_to_entropy(untyped(1)), arg("text", 0)),
@@ -282,28 +297,13 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         lambda: signing.ExtendedKey.icarus_from_entropy(bytes(16), untyped(1)),
         arg("text", 1),
     ),
-    (
-        "icarus_from_entropy surrogate",
-        lambda: signing.ExtendedKey.icarus_from_entropy(bytes(16), "\ud800"),
-        arg("scalarText", 1),
-    ),
     ("ExtendedKey.icarus_root", lambda: signing.ExtendedKey.icarus_root(untyped(1)), arg("bytes", 0)),
-    ("ExtendedKey.child negative", lambda: EXTENDED.child(-1), arg("childIndex", 0)),
-    ("ExtendedKey.child wide", lambda: EXTENDED.child(2**32), arg("childIndex", 0)),
+    ("ExtendedKey.child str", lambda: EXTENDED.child(untyped("0")), arg("childIndex", 0)),
+    ("ExtendedKey.child bool", lambda: EXTENDED.child(untyped(True)), arg("childIndex", 0)),
     ("ExtendedKey.derive", lambda: EXTENDED.derive(untyped(1)), arg("text", 0)),
     ("bip32_public_child key", lambda: signing.bip32_public_child(untyped(1), R32, 0), arg("bytes", 0)),
     ("bip32_public_child chain code", lambda: signing.bip32_public_child(G, untyped(1), 0), arg("bytes", 1)),
-    (
-        "bip32_public_child chain code length",
-        lambda: signing.bip32_public_child(G, b"x", 0),
-        mismatch(schema_reason.ByteLength(actual=1, lower=32, upper=32)),
-    ),
-    ("bip32_public_child index", lambda: signing.bip32_public_child(G, R32, -1), arg("childIndex", 2)),
-    (
-        "icarus_public_child chain code length",
-        lambda: signing.icarus_public_child(ok(ED25519.verifying_key(), "vk"), bytes(33), 0),
-        mismatch(schema_reason.ByteLength(actual=33, lower=32, upper=32)),
-    ),
+    ("bip32_public_child index", lambda: signing.bip32_public_child(G, R32, untyped("0")), arg("childIndex", 2)),
     ("vrf_verify suite", lambda: signing.vrf_verify(untyped("x"), b"", b"", b""), arg("vrfSuite", 0)),
     (
         "vrf_verify proof",
@@ -564,7 +564,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 267
+    assert len(CASES) == 266
 
 
 def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:
@@ -584,7 +584,6 @@ def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:
         "boolean",
         "buildStep",
         "bytes",
-        "character",
         "childIndex",
         "consistencyProof",
         "domainTag",
@@ -610,7 +609,6 @@ def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:
         "proofOfAlgorithm",
         "randomness",
         "safeSize",
-        "scalarText",
         "segment",
         "sigmaProposition",
         "signatureScheme",
