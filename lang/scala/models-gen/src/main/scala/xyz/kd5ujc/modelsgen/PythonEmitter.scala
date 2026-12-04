@@ -18,9 +18,10 @@ import cats.syntax.all._
  *     alias in the module of the first family, in schema order, whose fields name it
  *   - `__init__.py` imports every module and lists them by family in `FAMILIES`
  *
- * Every name a module declares is checked: two that are one name, or one the module refers to, are a typed
- * [[GenError]], never a module that shadows a name. The output is what ruff formats, at 120 columns, its prose wrapped
- * as Python's `textwrap` wraps it.
+ * Every name is checked, so no module shadows or rebinds a name: two declarations of one name, a declaration, module
+ * or attribute that Python keeps or that a module, its classes' annotations or the package refers to, and an attribute
+ * every class inherits are each a typed [[GenError]]. The output is what ruff formats, at 120 columns, its prose
+ * wrapped as Python's `textwrap` (3.13 on) wraps it; a declaration whose line ruff would rewrite is refused.
  */
 final class PythonEmitter(
   models:   Map[QName, ModelRule],
@@ -105,14 +106,35 @@ final class PythonEmitter(
       case other => outside(rule, ProfileRefusal.ErrorField(other)).asLeft
     }
 
-  /** One kind's dataclass, opening with the blank lines before it; `helper` is how the module names `dataclasses.field`. */
-  private def dataclass(c: ErrorCase, fields: Vector[(String, String, Vector[String], String)], helper: String): String = {
-    val attributes = fields.map { case (attr, _, doc, key) => attr -> fieldDoc(attr, key, doc) }
-    (Vector("", "", "", "@final", "@dataclass(frozen=True, slots=True)", s"class ${c.kind}:") ++
-    docstring(comment(c.doc), "    ", attributes) ++
-    Vector("") ++
-    fields.map { case (attr, tpe, _, _) => s"    $attr: $tpe" } :+
-    s"""    kind: Literal["${c.kind}"] = $helper(default="${c.kind}", init=False)""").mkString("\n")
+  /** A kind's field: its attribute, its type's annotation (`| None` when optional) and its model. */
+  private final case class Typed(attribute: String, annotation: Annotation, field: ProfileField) {
+    def text: String = if (field.optional) s"${annotation.text} | None" else annotation.text
+  }
+
+  /** A line of family `rule`'s module, if it fits the width ruff formats at, else what declares it, refused. */
+  private def fitting(rule: QName, name: String)(line: String): Either[GenError, String] =
+    Either.cond(length(line) <= Width, line, outside(rule, ProfileRefusal.LineWidth(name, length(line), Width)))
+
+  /**
+   * Kind `c`'s `kind` field, on one line when it fits, else its call's arguments on a line of their own, as ruff
+   * formats it.
+   */
+  private def kindField(rule: QName, c: ErrorCase, helper: Helper): Either[GenError, Vector[String]] = {
+    val declared = s"""    kind: Literal["${c.kind}"] = ${helper.name}("""
+    val arguments = s"""default="${c.kind}", init=False"""
+    val one = s"$declared$arguments)"
+    if (length(one) <= Width) Vector(one).asRight
+    else Vector(declared, s"        $arguments", "    )").traverse(fitting(rule, c.kind))
+  }
+
+  /** Kind `c`'s dataclass, opening with the blank lines before it. */
+  private def dataclass(rule: QName, c: ErrorCase, fields: Vector[Typed], helper: Helper): Either[GenError, String] = {
+    val attributes = fields.map(t => t.attribute -> fieldDoc(t.attribute, t.field.key, t.field.doc))
+    (fields.traverse(t => fitting(rule, t.field.key)(s"    ${t.attribute}: ${t.text}")), kindField(rule, c, helper)).mapN { (typed, kind) =>
+      (Vector("", "", "", "@final", "@dataclass(frozen=True, slots=True)", s"class ${c.kind}:") ++
+      docstring(comment(c.doc), "    ", attributes) ++
+      Vector("") ++ typed ++ kind).mkString("\n")
+    }
   }
 
   /** A field's documentation: an escaped name's keeps its wire key in sight. */
@@ -128,70 +150,106 @@ final class PythonEmitter(
     Vector(s"${CanonicalEmitter.pascal(rule.name)}Kind" -> s"${rule.name}-kind", CanonicalEmitter.pascal(rule.name) -> rule.name) ++
     kinds.map(c => c.kind -> CanonicalEmitter.literal(c.kind))
 
-  /** The first name module `rule` would declare twice, or declare over a name it refers to. */
+  /** The first name module `rule` would declare twice, or declare over a name it refers to or Python keeps. */
   private def nameProblem(rule: QName, declared: Vector[(String, String)]): Option[GenError] =
     declared.collectFirst {
       case (n, _) if declared.count(_._1 == n) > 1 => GenError.NameClash(rule.toString, n, declared.filter(_._1 == n).map(_._2))
     }
-      .orElse(declared.collectFirst { case (n, _) if ModuleNames(n) => GenError.ReservedName(rule.toString, Language.Python, n) })
+      .orElse(declared.collectFirst {
+        case (n, _) if ModuleNames(n) || Keywords(n) => GenError.ReservedName(rule.toString, Language.Python, n)
+      })
       .orElse(declared.collectFirst { case (n, s) if !Profile.isIdentifier(n) => outside(rule, ProfileRefusal.InvalidMemberIdentifier(s)) })
+
+  /** Each family's module, to the family. */
+  private val familyOf: Map[String, QName] = families.map { case (q, _) => moduleOf(q.name) -> q }.toMap
+
+  /**
+   * The first module `rule` imports over a name it declares, or attribute of `typed` that its class's annotations would
+   * read for a name the module refers to (a type, an imported module, `dataclasses.field` by another name), or that a
+   * class inherits (`mro`, which a dataclass would take as the field's default).
+   */
+  private def bindingProblem(
+    rule:     QName,
+    declared: Vector[(String, String)],
+    modules:  Vector[String],
+    typed:    Vector[Typed],
+    helper:   Helper
+  ): Option[GenError] = {
+    val referred = AnnotationNames ++ modules ++ (helper match {
+      case Helper.Field   => Set.empty[String]
+      case Helper.Renamed => Set(Helper.Renamed.name)
+    })
+    modules
+      .collectFirst(Function.unlift { m =>
+        declared.collectFirst {
+          case (n, s) if n == m => GenError.NameClash(rule.toString, m, Vector(s) ++ familyOf.get(m).map(_.toString))
+        }
+      })
+      .orElse(typed.collectFirst {
+        case t if Inherited(t.attribute) => outside(rule, ProfileRefusal.InheritedMember(t.field.key))
+        case t if referred(t.attribute)  => GenError.ReservedName(rule.toString, Language.Python, t.attribute)
+      })
+  }
 
   /** The module of family `rule`, a kind of each of `cases`. */
   private def module(rule: QName, cases: Vector[ErrorCase]): Either[GenError, (String, String)] = {
     val home = moduleOf(rule.name)
     val aliases = homes.collect { case (q, m) if m == home => q }
-    nameProblem(rule, declarations(rule, cases, aliases))
+    val names = declarations(rule, cases, aliases)
+    nameProblem(rule, names)
       .toLeft(())
       .flatMap { _ =>
         cases.traverse { c =>
           c.fields.traverse { f =>
             val attr = attribute(f.key)
             annotation(rule, c.kind, f.key, f.tpe, home, Set.empty).flatMap { a =>
-              Either.cond(attr != "kind", (attr, a, f), GenError.ReservedName(rule.toString, Language.Python, attr))
+              Either.cond(attr != "kind", Typed(attr, a, f), GenError.ReservedName(rule.toString, Language.Python, attr))
             }
           }.flatMap { fs =>
-            fs.groupBy(_._1)
+            fs.groupBy(_.attribute)
               .toVector
               .sortBy(_._1)
               .collectFirst {
-                case (n, xs) if xs.size > 1 => GenError.NameClash(rule.toString, n, xs.map(_._3.key))
+                case (n, xs) if xs.size > 1 => GenError.NameClash(rule.toString, n, xs.map(_.field.key))
               }
               .toLeft(c -> fs)
           }
         }
       }
-      .map { typed =>
+      .flatMap { typed =>
+        val fields = typed.flatMap(_._2)
         // a field named `field` would read as `dataclasses.field` in its class: the module then imports it by another name
-        val helper = if (typed.exists(_._2.exists(_._1 == "field"))) "dataclass_field" else "field"
-        val annotations = typed.flatMap(_._2.map(_._2))
-        val modules = annotations.flatMap(_.modules).distinct.sorted
-        val preview = annotations.exists(_.preview)
-        val classes = typed.map {
-          case (c, fs) =>
-            dataclass(c, fs.map { case (attr, a, f) => (attr, if (f.optional) s"${a.text} | None" else a.text, f.doc, f.key) }, helper)
-        }
-        val header = Vector(
-          s"${Quotes}GENERATED by models-gen from shared/schemas/${rule.module}.cddl (`${rule.name}`). Do not edit.",
-          ""
-        ) ++ wrap(escaped(nonEmpty(comment(docs(rule)), "An error family.")), Width) ++ Vector(
-          Quotes,
-          "",
-          // the families refer to each other (a decode reason holds a canonical error, whose type mismatch holds a schema
-          // reason, which holds decode reasons' texts): annotations are read only once every module is loaded
-          "from __future__ import annotations",
-          "",
-          if (helper == "field") "from dataclasses import dataclass, field"
-          else s"from dataclasses import dataclass\nfrom dataclasses import field as $helper",
-          "from typing import Final, Literal, TypeAlias, final"
-        ) ++ (if (preview) Vector("", "from dilf4s._preview import Preview") else Vector.empty) ++
-          (if (modules.isEmpty) Vector.empty else (if (preview) Vector.empty else Vector("")) ++ imported("dilf4s.errors", modules))
-        val kindTexts = cases.map(_.kind)
-        val body = header ++ aliases.flatMap(a => "" +: literal(CanonicalEmitter.pascal(a.name), texts(a))) ++
-          ("" +: literal(s"${CanonicalEmitter.pascal(rule.name)}Kind", kindTexts))
-        val source = body.mkString("\n") + classes.mkString + "\n\n\n" +
-          union(CanonicalEmitter.pascal(rule.name), kindTexts).mkString("\n") + "\n" +
-          "\n" + classesOf(kindTexts).mkString("\n") + "\n" + ClassesDoc
-        s"$home.py" -> source
+        val helper = if (fields.exists(_.attribute == Helper.Field.name)) Helper.Renamed else Helper.Field
+        val modules = fields.flatMap(_.annotation.modules).distinct.sorted
+        bindingProblem(rule, names, modules, fields, helper)
+          .toLeft(())
+          .flatMap(_ => typed.traverse { case (c, fs) => dataclass(rule, c, fs, helper) })
+          .map { classes =>
+            val preview = fields.exists(_.annotation.preview)
+            val header = Vector(
+              s"${Quotes}GENERATED by models-gen from shared/schemas/${rule.module}.cddl (`${rule.name}`). Do not edit.",
+              ""
+            ) ++ wrap(escaped(nonEmpty(comment(docs(rule)), "An error family.")), Width) ++ Vector(
+              Quotes,
+              "",
+              // the families refer to each other (a decode reason holds a canonical error, whose type mismatch holds a
+              // schema reason, which holds decode reasons' texts): annotations are read only once every module is loaded
+              "from __future__ import annotations",
+              ""
+            ) ++ (helper match {
+              case Helper.Field   => Vector("from dataclasses import dataclass, field")
+              case Helper.Renamed => Vector("from dataclasses import dataclass", s"from dataclasses import field as ${Helper.Renamed.name}")
+            }) ++ Vector("from typing import Final, Literal, TypeAlias, final") ++
+              (if (preview) Vector("", "from dilf4s._preview import Preview") else Vector.empty) ++
+              (if (modules.isEmpty) Vector.empty else (if (preview) Vector.empty else Vector("")) ++ imported("dilf4s.errors", modules))
+            val kindTexts = cases.map(_.kind)
+            val body = header ++ aliases.flatMap(a => "" +: literal(CanonicalEmitter.pascal(a.name), texts(a))) ++
+              ("" +: literal(s"${CanonicalEmitter.pascal(rule.name)}Kind", kindTexts))
+            val source = body.mkString("\n") + classes.mkString + "\n\n\n" +
+              union(CanonicalEmitter.pascal(rule.name), kindTexts).mkString("\n") + "\n" +
+              "\n" + classesOf(kindTexts).mkString("\n") + "\n" + ClassesDoc
+            s"$home.py" -> source
+          }
       }
   }
 
@@ -218,14 +276,16 @@ final class PythonEmitter(
   }
 
   /**
-   * The first family whose module has no Python name, or is the package's own (`__init__`), or that shares its module
-   * with another family.
+   * The first family whose module has no Python name, or a name Python keeps (a keyword, or a name of the form
+   * `__name__`, the package's own), or a name a module or the package refers to, which importing it would rebind; or
+   * that shares its module with another family.
    */
   private def moduleProblem: Option[GenError] = {
     val named = families.map { case (q, _) => q -> moduleOf(q.name) }
     named.collectFirst {
-      case (q, m) if !Profile.isIdentifier(m)       => outside(q, ProfileRefusal.InvalidMemberIdentifier(m))
-      case (q, m) if Keywords(m) || m == "__init__" => GenError.ReservedName(q.toString, Language.Python, m)
+      case (q, m) if !Profile.isIdentifier(m) => outside(q, ProfileRefusal.InvalidMemberIdentifier(m))
+      case (q, m) if Keywords(m) || (m.length >= 4 && m.startsWith("__") && m.endsWith("__")) || ImportedNames(m) =>
+        GenError.ReservedName(q.toString, Language.Python, m)
     }
       .orElse(named.groupBy(_._2).toVector.sortBy(_._1).collectFirst {
         case (m, qs) if qs.size > 1 => GenError.NameClash("Python modules", m, qs.map(_._1.toString))
@@ -303,6 +363,25 @@ object PythonEmitter {
   /** The names a module refers to or declares itself, which no kind, family or alias may be. */
   val ModuleNames: Set[String] = Set("Final", "Literal", "TypeAlias", "Preview", "CLASSES")
 
+  /** The types a field's annotation names, which no attribute may be: its class's annotations would read the attribute. */
+  val AnnotationNames: Set[String] = Set("int", "bool", "str", "tuple")
+
+  /** The attributes every class inherits outside the `__name__` form (`type.mro`), which a dataclass reads as a default. */
+  val Inherited: Set[String] = Set("mro")
+
+  /**
+   * The names a module or the package (`__init__.py`) binds or refers to, which no module may be, since importing it
+   * would rebind the name (or, for `kind`, every class's last attribute would hide it from mypy).
+   */
+  val ImportedNames: Set[String] = ModuleNames ++ AnnotationNames ++
+    Set("annotations", "dataclass", "field", Helper.Renamed.name, "final", "kind", "FAMILIES", "ModuleType", "dict")
+
+  /** How a module names `dataclasses.field`: as itself, or by another name when a kind has a field named `field`. */
+  enum Helper(val name: String) {
+    case Field extends Helper("field")
+    case Renamed extends Helper("dataclass_field")
+  }
+
   /** What opens and closes a docstring. */
   private val Quotes: String = "\"\"\""
 
@@ -318,17 +397,22 @@ object PythonEmitter {
   /** Prose for a docstring: a backslash doubled, and three quotes, which would end it, escaped. */
   private def escaped(text: String): String = text.replace("\\", "\\\\").replace(Quotes, "\\\"" * 3)
 
-  /** A Python string literal, double-quoted: a control character escaped. */
-  def text(s: String): String =
-    "\"" + s.flatMap {
-      case '"'          => "\\\""
-      case '\\'         => "\\\\"
-      case '\n'         => "\\n"
-      case '\t'         => "\\t"
-      case '\r'         => "\\r"
-      case c if c < ' ' => f"\\x${c.toInt}%02x"
-      case c            => c.toString
-    } + "\""
+  /**
+   * A Python string literal, quoted as ruff quotes it: in double quotes, unless the text holds more of them than single
+   * quotes; the quote and a backslash escaped, and a control character.
+   */
+  def text(s: String): String = {
+    val quote = if (s.count(_ == '"') > s.count(_ == '\'')) '\'' else '"'
+    quote.toString + s.flatMap {
+      case c if c == quote => s"\\$c"
+      case '\\'            => "\\\\"
+      case '\n'            => "\\n"
+      case '\t'            => "\\t"
+      case '\r'            => "\\r"
+      case c if c < ' '    => f"\\x${c.toInt}%02x"
+      case c               => c.toString
+    } + quote.toString
+  }
 
   /** A text's length as Python counts it: in code points. */
   private def length(s: String): Int = s.codePointCount(0, s.length)
@@ -379,8 +463,9 @@ object PythonEmitter {
     }
   }
 
-  // Python's textwrap (CPython 3.12 to 3.14), with its defaults: tabs expanded, whitespace as spaces, a long word
-  // broken (after a hyphen when it can be), whitespace dropped at a line's ends, and words broken after hyphens
+  // Python's textwrap (CPython 3.13 and 3.14), with its defaults: tabs expanded, whitespace as spaces, a long word
+  // broken (after a hyphen when it can be), whitespace dropped at a line's ends, and words broken after hyphens. Unlike
+  // 3.12, a line that is full when a long word comes drops its trailing whitespace
 
   /** textwrap's whitespace: what separates words, and what it replaces with a space. */
   private val Whitespace: String = "\t\n\u000b\u000c\r "
@@ -399,15 +484,16 @@ object PythonEmitter {
 
   /** textwrap's chunks of `text`: its tabs expanded, its whitespace made spaces, split by [[WordSeparator]]. */
   private def chunks(text: String): List[String] = {
-    val expanded = text
-      .foldLeft((Vector.empty[Char], 0)) {
-        case ((out, column), '\t')         => (out ++ Vector.fill(8 - column % 8)(' '), column + 8 - column % 8)
-        case ((out, _), c @ ('\n' | '\r')) => (out :+ c, 0)
-        case ((out, column), c)            => (out :+ c, column + 1)
+    // a tab advances to the next multiple of 8 code points, as `str.expandtabs` counts
+    val points = text.codePoints.toArray.toVector
+      .foldLeft((Vector.empty[Int], 0)) {
+        case ((out, column), c) if c == '\t'.toInt               => (out ++ Vector.fill(8 - column % 8)(' '.toInt), column + 8 - column % 8)
+        case ((out, _), c) if c == '\n'.toInt || c == '\r'.toInt => (out :+ c, 0)
+        case ((out, column), c)                                  => (out :+ c, column + 1)
       }
       ._1
-      .map(c => if (Whitespace.contains(c)) ' ' else c)
-      .mkString
+      .map(c => if (c < 0x80 && Whitespace.contains(c.toChar)) ' '.toInt else c)
+    val expanded = new String(points.toArray, 0, points.size)
     val (end, pieces) = WordSeparator.findAllMatchIn(expanded).foldLeft((0, Vector.empty[String])) {
       case ((from, acc), m) => (m.end, acc :+ expanded.substring(from, m.start) :+ m.group(1))
     }
@@ -450,7 +536,8 @@ object PythonEmitter {
         }
         val (filled, left) = fill(start, Vector.empty, 0)
         val (line, remaining) = left match {
-          case long :: more if length(long) > room =>
+          // a full line takes nothing of the long word (3.13 on)
+          case long :: more if length(long) > room && (room < 1 || room > filled.map(length).sum) =>
             val (head, tail) = broken(long, if (room < 1) 1 else room - filled.map(length).sum)
             (filled :+ head, tail :: more)
           case _ => (filled, left)

@@ -337,15 +337,19 @@ object SdkSourcesSuite extends SimpleIOSuite {
     )
     // a map default whose arrow has no value is no CDDL: the shared parser refuses it, where the reader typed a tuple
     val unparsed = xFamily("names", "names = [0*2 name]\nname = (text .default {text =>}) .regexp \"0|[1-9][0-9]*\"\n")
-    def parse(e: Either[GenError, ?]) = e.swap.toOption.collect { case GenError.Parse(m, f) => (m, f.line, f.column, f.near) }
+    // the parser's own failure, its cause retained whole: where it failed, and what it expected there
+    val failure = CddlParser.parse(unparsed).swap.toOption
+    def parse(e: Either[GenError, ?]) = e.swap.toOption.collect { case GenError.Parse(m, f) => (m, f) }
     cases.foldMap { case (cddl, expected) => refusedEverywhere(cddl, expected) }
       .and(expect.same(10, cases.size))
       .and(
-        expect.same(Some(("x-errors", 4, 31, "}) .regexp \"0|[1-9][0-9]*\"")), parse(SdkSources.generate(Vector("x-errors" -> unparsed))))
+        expect.same(
+          Some((4, 31, "}) .regexp \"0|[1-9][0-9]*\"", unparsed.indexOf("}) .regexp"))),
+          failure.map(f => (f.line, f.column, f.near, f.cause.failedAtOffset))
+        )
       )
-      .and(
-        expect.same(Some(("x-errors", 4, 31, "}) .regexp \"0|[1-9][0-9]*\"")), parse(Main.generate(Vector("x-errors" -> unparsed), "p")))
-      )
+      .and(expect.same(failure.map("x-errors" -> _), parse(SdkSources.generate(Vector("x-errors" -> unparsed)))))
+      .and(expect.same(failure.map("x-errors" -> _), parse(Main.generate(Vector("x-errors" -> unparsed), "p"))))
   }
 
   // the Python reader's own refusal tests, now the profile's: each case's exact refusal, the same in every SDK

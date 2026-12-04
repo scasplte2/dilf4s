@@ -268,7 +268,68 @@ object PythonEmitterSuite extends FunSuite {
       Vector("a version-", "    key-hex-", "    of-", "    forty-ch", "    aracters", "    -and-", "    more", "    here"),
       ("x ----------------- y", 8, "")        -> Vector("x ------", "--------", "--- y"),
       ("tab\tseparated  and  spaced", 12, "") -> Vector("tab", "separated", "and  spaced"),
-      ("aaaaaaaaaaaaaaaaaaaaaaaaa", 10, "")   -> Vector("aaaaaaaaaa", "aaaaaaaaaa", "aaaaa")
+      ("aaaaaaaaaaaaaaaaaaaaaaaaa", 10, "")   -> Vector("aaaaaaaaaa", "aaaaaaaaaa", "aaaaa"),
+      // a tab after a character outside the BMP: one code point, so seven spaces
+      ("\uD83D\uDE00\tQ", 120, "") -> Vector("\uD83D\uDE00       Q"),
+      // a line full when a long word comes keeps nothing of it and drops its trailing space (3.13 on; 3.12 keeps it)
+      ("abcd efghijklmnop", 5, "")         -> Vector("abcd", "efghi", "jklmn", "op"),
+      ("ab cd efghijklmnopqr st", 6, "  ") -> Vector("ab cd", "  efgh", "  ijkl", "  mnop", "  qr", "  st")
     ).foldMap { case ((text, width, indent), lines) => expect.same(lines, PythonEmitter.wrap(text, width, indent)) }
+  }
+
+  test("a text is double-quoted unless it holds more double quotes than single ones, as ruff quotes it") {
+    expect
+      .same(
+        Vector("\"ab\"", "'a\"b'", "\"a\\\"b'c\"", "'a\"\"b\\'c'", "\"a'b\"", "\"a\\\\b\\n\\x01\""),
+        Vector("ab", "a\"b", "a\"b'c", "a\"\"b'c", "a'b", "a\\b\n\u0001").map(PythonEmitter.text)
+      )
+      .and(
+        holds(module(family("\"site\": site", "site = \"a\\\"b\" / \"c\"\n")), "\nSite: TypeAlias = Literal['a\"b', \"c\"]\n", "a Literal")
+      )
+  }
+
+  test("a kind field past the width puts its call's arguments on a line of their own; a line that cannot fit is refused") {
+    val long = "K" + "a" * 39
+    val longer = "K" + "a" * 99
+    def kinds(k: String) = s"x-error = { \"kind\": \"$k\", \"n\": uint // \"kind\": \"B\" }\nx-error-kind = \"$k\" / \"B\"\n"
+    val nested = (1 to 12).foldLeft("uint")((t, _) => s"[0*2 $t]")
+    def wide(name: String, columns: Int) = python("x-errors:x-error", ProfileRefusal.LineWidth(name, columns, PythonEmitter.Width))
+    holds(
+      module(kinds(long)),
+      s"""    kind: Literal["$long"] = field(\n        default="$long", init=False\n    )\n""",
+      "the arguments, a line of their own"
+    ).and(expect.same(wide(longer, "    kind: Literal[\"".length + 100 + "\"] = field(".length), module(kinds(longer))))
+      .and(
+        expect
+          .same(wide("n", "    n: ".length + 12 * "tuple[".length + "int".length + 12 * ", ...]".length), module(family(s"\"n\": $nested")))
+      )
+  }
+
+  test("a name Python keeps, or one a module refers to, is no kind, alias, module or attribute") {
+    val pair = (name: String, k: String) => s"$name = { \"kind\": \"${k}1\" // \"kind\": \"${k}2\" }\n$name-kind = \"${k}1\" / \"${k}2\"\n"
+    val reserved = (rule: String, name: String) => Left(GenError.ReservedName(s"x-errors:$rule", Language.Python, name))
+    val y = "y-error = { \"kind\": \"C\" // \"kind\": \"D\" }\ny-error-kind = \"C\" / \"D\"\n"
+    expect
+      .same(
+        reserved("x-error", "False"),
+        module("x-error = { \"kind\": \"False\" // \"kind\": \"B\" }\nx-error-kind = \"False\" / \"B\"\n")
+      )
+      .and(expect.same(reserved("x-error", "None"), module(family("\"n\": none", "none = \"a\" / \"b\"\n"))))
+      .and(Vector("__debug__", "__path__", "field", "int", "Final", "FAMILIES", "dict", "annotations", "kind").foldMap { m =>
+        expect.same(reserved(s"$m-error", m), module(pair(s"$m-error", "C")))
+      })
+      .and(
+        expect.same(
+          Left(GenError.NameClash("x-errors:x-error", "Y", Vector("y", "x-errors:Y-error"))),
+          module(family("\"n\": Y-error, \"m\": y", "y = \"a\" / \"b\"\n" + pair("Y-error", "C")))
+        )
+      )
+      .and(Vector("int", "bool", "str", "tuple").foldMap(a => expect.same(reserved("x-error", a), module(family(s"\"$a\": uint")))))
+      .and(expect.same(reserved("x-error", "y"), module(family("\"why\": y-error, \"y\": uint", y))))
+      .and(expect.same(reserved("x-error", "dataclass_field"), module(family("\"field\": uint, \"dataclassField\": uint"))))
+      .and(expect.same(python("x-errors:x-error", ProfileRefusal.InheritedMember("mro")), module(family("\"mro\": uint, \"n\": uint"))))
+      .and(
+        holds(module(family("\"dataclassField\": uint")), "    dataclass_field: int\n", "harmless while the module imports field as itself")
+      )
   }
 }
