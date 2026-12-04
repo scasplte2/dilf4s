@@ -161,14 +161,14 @@ export const KesVector: c.Codec<KesVector> = c.record<KesVector>({
 /** `kes-vectors` (`shared/schemas/kes-vectors.cddl`). */
 export interface KesVectors {
   readonly spec: "docs/specs/kes.md";
-  readonly version: 1n;
+  readonly version: 2n;
   readonly vectors: readonly KesVector[];
   readonly refusals: readonly KesRefusal[];
 }
 
 export const KesVectors: c.Codec<KesVectors> = c.record<KesVectors>({
   spec: c.required("spec", c.literalText("docs/specs/kes.md")),
-  version: c.required("version", c.literalInt(1n)),
+  version: c.required("version", c.literalInt(2n)),
   vectors: c.required("vectors", c.vector(c.defer(() => KesVector), 0, null)),
   refusals: c.required("refusals", c.vector(c.defer(() => KesRefusal), 0, null)),
 });

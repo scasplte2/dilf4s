@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/merkle.md",
-  "version" : 1,
+  "version" : 2,
   "hash" : "SHA-256",
   "leaves" : [
     "",
@@ -481,6 +481,43 @@
                 "value" : 0
               },
               "negative" : false,
+              "upper" : {
+                "kind" : "Exact",
+                "value" : 9223372036854775807
+              }
+            }
+          },
+          "kind" : "Value"
+        }
+      }
+    },
+    {
+      "name" : "index-minus-2-64",
+      "kind" : "inclusion",
+      "cbor" : "a3647061746881582011111111111111111111111111111111111111111111111111111111111111116473697a650265696e6465783bffffffffffffffff",
+      "error" : {
+        "kind" : "Encoding",
+        "reason" : {
+          "cause" : {
+            "depth" : 1,
+            "kind" : "Decode",
+            "path" : [
+              {
+                "key" : {
+                  "head" : "index",
+                  "length" : 5
+                },
+                "kind" : "Key"
+              }
+            ],
+            "reason" : {
+              "bits" : 65,
+              "kind" : "IntegerRange",
+              "lower" : {
+                "kind" : "Exact",
+                "value" : 0
+              },
+              "negative" : true,
               "upper" : {
                 "kind" : "Exact",
                 "value" : 9223372036854775807

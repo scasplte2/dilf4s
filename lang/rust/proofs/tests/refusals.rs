@@ -1,4 +1,4 @@
-//! `shared/vectors/refusals_v1.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
+//! `shared/vectors/refusals_v2.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
 //! check, and its outcome compared with the vector's whole: "accepted", or the refusal, its family holding the
 //! family's whole error (the reference's exact refusal, typed reasons and wrapped refusals included).
 
@@ -355,7 +355,7 @@ const REFUSED: [&str; 66] = [
 
 #[test]
 fn every_refusal_case_gives_its_whole_outcome() {
-    let v: RefusalVectors = load("refusals_v1.json");
+    let v: RefusalVectors = load("refusals_v2.json");
     let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
     assert_eq!(v.cases.len(), 80, "refusal cases");
     let of = |family| v.cases.iter().filter(|c| outcome_family(&c.outcome) == family).count();
@@ -389,20 +389,20 @@ const EXEMPT_VT: [VersionedTrieErrorKind; 5] = [
     VersionedTrieErrorKind::Store,
 ];
 const EXEMPT_TRIE: [TrieErrorKind; 2] = [TrieErrorKind::MissingNode, TrieErrorKind::InvalidNode];
-/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v1.json`'s `pmt_verify`
+/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v2.json`'s `pmt_verify`
 /// rows pin it.
 const EXEMPT_POSEIDON: [PoseidonMerkleErrorKind; 3] =
     [PoseidonMerkleErrorKind::Depth, PoseidonMerkleErrorKind::OccupiedPosition, PoseidonMerkleErrorKind::DepthMismatch];
 
 /// The gate of conformance.md section 6, total over each family's generated kinds (`ALL`): every kind has a row in
-/// `refusals_v1.json`, the malformed sections of `merkle_v1.json` and `trie_v1.json`, or `versioned_trie_v1.json`'s
+/// `refusals_v2.json`, the malformed sections of `merkle_v2.json` and `trie_v2.json`, or `versioned_trie_v2.json`'s
 /// version errors, or is exempt; no exempt kind has one; and every row is of its check's family.
 #[test]
 fn every_kind_of_the_proof_families_has_a_row_or_is_exempt() {
-    let v: RefusalVectors = load("refusals_v1.json");
-    let m: MerkleVectors = load("merkle_v1.json");
-    let t: TrieVectors = load("trie_v1.json");
-    let vtv: VersionedTrieVectors = load("versioned_trie_v1.json");
+    let v: RefusalVectors = load("refusals_v2.json");
+    let m: MerkleVectors = load("merkle_v2.json");
+    let t: TrieVectors = load("trie_v2.json");
+    let vtv: VersionedTrieVectors = load("versioned_trie_v2.json");
     let (mut vts, mut merkles, mut tries, mut poseidons) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for c in &v.cases {
         let family = outcome_family(&c.outcome);

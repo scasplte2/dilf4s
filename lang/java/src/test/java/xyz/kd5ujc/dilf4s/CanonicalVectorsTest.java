@@ -19,7 +19,7 @@ import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.HashError;
 import xyz.kd5ujc.dilf4s.error.RenderError;
 
-/** {@code shared/vectors/canonical_encoding_v1.json}, every section, through the Java API. */
+/** {@code shared/vectors/canonical_encoding_v2.json}, every section, through the Java API. */
 public class CanonicalVectorsTest {
 
   private static Value.Map vectors;
@@ -28,7 +28,7 @@ public class CanonicalVectorsTest {
 
   @BeforeAll
   static void load() throws IOException {
-    vectors = file("canonical_encoding_v1.json");
+    vectors = file("canonical_encoding_v2.json");
     contentAlgorithm = ok(Hashing.algorithm(str(vectors, "contentHashAlgorithm")), "the content hash algorithm");
     contentTag = ok(Hashing.domainTag(str(vectors, "contentHashTag")), "the content hash tag");
   }

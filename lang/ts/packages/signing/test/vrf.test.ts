@@ -10,7 +10,7 @@ import { bigToLE, concat, leToBig } from "../src/internal/bytes.js";
 import { decodeDraft03, isSmallOrder, L, P, Point } from "../src/internal/edwards.js";
 import { expectOk, h, loadVectors, readDoc, readDocBytes, tsv, utf8, hexOf } from "./vectors.js";
 
-const vectors = loadVectors("vrf_v1.json", models.vrfVectors.VrfVectors);
+const vectors = loadVectors("vrf_v2.json", models.vrfVectors.VrfVectors);
 const suites: Record<string, Vrf<VrfSuiteName>> = {
   "ECVRF-EDWARDS25519-SHA512-TAI": ecvrfTai as Vrf<VrfSuiteName>,
   "ECVRF-EDWARDS25519-SHA512-ELL2": ecvrfEll2 as Vrf<VrfSuiteName>,
@@ -37,7 +37,7 @@ const affine = (x: bigint, y: bigint): string => {
   return hexOf(b);
 };
 
-describe("vrf_v1.json", { timeout: 60_000 }, () => {
+describe("vrf_v2.json", { timeout: 60_000 }, () => {
   test("covers the three suites", () => {
     expect(vectors.suites.map((s) => s.suite)).toEqual(Object.keys(suites));
   });

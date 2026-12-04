@@ -235,7 +235,7 @@ describe("the size caps", { timeout: 120_000 }, () => {
 
 describe("a typed reason the wire cannot hold", () => {
   it("is left out and said to be NotEncodable: a count past the safe integers, which the generated codec refuses", () => {
-    // no input reaches this: every reason the JLVM gives encodes, as jlvm_v1.json's rows show (conformance.test.ts)
+    // no input reaches this: every reason the JLVM gives encodes, as jlvm_v2.json's rows show (conformance.test.ts)
     const e: JlvmError = { kind: "Arity", op: "abs", expected: { kind: "Exactly", count: 1 }, actual: 2 ** 53 };
     expect(models.jlvmErrors.JlvmError.encode(toWire(e)), "the codec's refusal").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "wholeNumber" } } });
     expect(reasonOf(e)).toStrictEqual({ omitted: { reason: "NotEncodable" } });

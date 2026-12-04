@@ -1,4 +1,4 @@
-//! `shared/vectors/merkle_v1.json` under both profiles, and malformed and invalid proofs.
+//! `shared/vectors/merkle_v2.json` under both profiles, and malformed and invalid proofs.
 
 #![allow(
     clippy::unwrap_used,
@@ -111,7 +111,7 @@ fn tags_are_domain_tags_and_match_core() {
 
 #[test]
 fn vectors_under_both_profiles() {
-    let v: MerkleVectors = load("merkle_v1.json");
+    let v: MerkleVectors = load("merkle_v2.json");
     let tagged = Tagged::<H>::new();
     let rfc = Rfc6962::<H>::new();
     let leaves: Vec<Vec<u8>> = v.leaves.iter().map(|l| bytes(l)).collect();
@@ -165,7 +165,7 @@ fn vectors_under_both_profiles() {
 
 #[test]
 fn value_commitments() {
-    let v: MerkleVectors = load("merkle_v1.json");
+    let v: MerkleVectors = load("merkle_v2.json");
     let tagged = Tagged::<H>::new();
     for c in &v.value_commitments {
         let x = value(&c.cbor);
@@ -201,7 +201,7 @@ fn first_tree_with_size(v: &MerkleVectors, n: u64) -> &dilf4s_core::generated::m
 
 #[test]
 fn tampered_and_malformed_proofs() {
-    let v: MerkleVectors = load("merkle_v1.json");
+    let v: MerkleVectors = load("merkle_v2.json");
     let tagged = Tagged::<H>::new();
     let t = first_tree_with_size(&v, 7);
     let leaf = d(&v.leaf_hashes[3]);
@@ -309,7 +309,7 @@ fn tampered_and_malformed_proofs() {
 /// The rules of RFC 9162 section 2.1.4.2, each by its reason.
 #[test]
 fn consistency_rules_each_have_their_reason() {
-    let v: MerkleVectors = load("merkle_v1.json");
+    let v: MerkleVectors = load("merkle_v2.json");
     let tagged = Tagged::<H>::new();
     let t = first_tree_with_size(&v, 7);
     let root = d(&t.root);
@@ -387,13 +387,14 @@ fn heads_decode_from_values() {
 }
 
 /// The `malformed` rows, by name, in order.
-const MALFORMED: [&str; 12] = [
+const MALFORMED: [&str; 13] = [
     "index-equals-size",
     "index-above-size",
     "empty-tree",
     "short-digest",
     "negative-index",
     "index-2-63",
+    "index-minus-2-64",
     "missing-size",
     "old-above-new",
     "old-above-empty",
@@ -406,7 +407,7 @@ const MALFORMED: [&str; 12] = [
 /// (`MerkleVectors.scala`).
 #[test]
 fn malformed_vectors() {
-    let v: MerkleVectors = load("merkle_v1.json");
+    let v: MerkleVectors = load("merkle_v2.json");
     assert_eq!(
         v.malformed.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
         MALFORMED,

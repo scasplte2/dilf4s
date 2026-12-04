@@ -40,22 +40,22 @@ func readVectors(t testing.TB, file string) string {
 // schemas is every vector file and the rule of its schema (shared/schemas/<name>-vectors.cddl).
 func schemas() map[string]string {
 	return map[string]string{
-		"canonical_encoding_v1.json": "canonical-vectors:canonical-vectors",
+		"canonical_encoding_v2.json": "canonical-vectors:canonical-vectors",
 		"diagnostics_v1.json":        "diagnostic-vectors:diagnostic-vectors",
-		"jlvm_v1.json":               "jlvm-vectors:jlvm-vectors",
-		"kes_v1.json":                "kes-vectors:kes-vectors",
-		"merkle_v1.json":             "merkle-vectors:merkle-vectors",
+		"jlvm_v2.json":               "jlvm-vectors:jlvm-vectors",
+		"kes_v2.json":                "kes-vectors:kes-vectors",
+		"merkle_v2.json":             "merkle-vectors:merkle-vectors",
 		"poseidon_v1.json":           "poseidon-vectors:poseidon-vectors",
-		"refusals_v1.json":           "refusal-vectors:refusal-vectors",
+		"refusals_v2.json":           "refusal-vectors:refusal-vectors",
 		"sigma_dilf4s_v1.json":       "sigma-vectors:sigma-vectors",
-		"sigma_refusals_v1.json":     "sigma-refusal-vectors:sigma-refusal-vectors",
+		"sigma_refusals_v2.json":     "sigma-refusal-vectors:sigma-refusal-vectors",
 		"sigma_v1.json":              "sigma-vectors:sigma-vectors",
-		"signing_v1.json":            "signing-vectors:signing-vectors",
-		"trie_v1.json":               "trie-vectors:trie-vectors",
-		"versioned_trie_v1.json":     "versioned-trie-vectors:versioned-trie-vectors",
-		"vrf_v1.json":                "vrf-vectors:vrf-vectors",
-		"zk_jlvm_v1.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
-		"zk_v1.json":                 "zk-vectors:zk-vectors",
+		"signing_v2.json":            "signing-vectors:signing-vectors",
+		"trie_v2.json":               "trie-vectors:trie-vectors",
+		"versioned_trie_v2.json":     "versioned-trie-vectors:versioned-trie-vectors",
+		"vrf_v2.json":                "vrf-vectors:vrf-vectors",
+		"zk_jlvm_v2.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
+		"zk_v2.json":                 "zk-vectors:zk-vectors",
 	}
 }
 
@@ -123,8 +123,8 @@ func TestEveryVectorFileRoundTripsThroughItsType(t *testing.T) {
 }
 
 func TestASchemaViolationNamesTheFailingPath(t *testing.T) {
-	bad := regexp.MustCompile(`"leaves"\s*:\s*\[\s*"`).ReplaceAllLiteralString(readVectors(t, "merkle_v1.json"), `"leaves": ["zz`)
-	if bad == readVectors(t, "merkle_v1.json") {
+	bad := regexp.MustCompile(`"leaves"\s*:\s*\[\s*"`).ReplaceAllLiteralString(readVectors(t, "merkle_v2.json"), `"leaves": ["zz`)
+	if bad == readVectors(t, "merkle_v2.json") {
 		t.Fatal("the vector file changed shape: no leaves to break")
 	}
 	value, err := core.ParseJSON(bad)
@@ -396,11 +396,11 @@ func jlvmRecipe(t *testing.T, b jlvmvectors.BuiltValue) recipe {
 	return r
 }
 
-// The core rows of refusals_v1.json and jlvm_v1.json: every built value (conformance.md section 6) builds with core's
+// The core rows of refusals_v2.json and jlvm_v2.json: every built value (conformance.md section 6) builds with core's
 // one builder, with sharing, within the depth limit, its weight read from its cache, never by expanding it. The
 // verifier checks that refuse them are the proofs' and the JLVM's.
 func TestEveryBuiltValueBuilds(t *testing.T) {
-	value, err := core.ParseJSON(readVectors(t, "refusals_v1.json"))
+	value, err := core.ParseJSON(readVectors(t, "refusals_v2.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 			built++
 		}
 	}
-	value, err = core.ParseJSON(readVectors(t, "jlvm_v1.json"))
+	value, err = core.ParseJSON(readVectors(t, "jlvm_v2.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,9 +448,9 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		heaviest = max(heaviest, buildRecipe(t, d.Name, jlvmRecipe(t, d.Form)).Weight())
 		built++
 	}
-	// 125 in refusals_v1.json; 27 bindings and 15 decodings in jlvm_v1.json
-	if built != 167 {
-		t.Fatalf("%d built values, not 167", built)
+	// 125 in refusals_v2.json; 27 bindings and 18 decodings in jlvm_v2.json
+	if built != 170 {
+		t.Fatalf("%d built values, not 170", built)
 	}
 	// some recipe describes a value far heavier than any encoding of it could be held
 	if heaviest <= core.MaxEncodedBytes {

@@ -13,6 +13,7 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.codec_errors.PathSegment
+import xyz.kd5ujc.models.jlvm_vectors.JlvmSweep
 import xyz.kd5ujc.models.{jlvm_errors => views, zk_jlvm => zkModel}
 import xyz.kd5ujc.test.{fixture, fixtureAt, unexpected}
 
@@ -26,15 +27,16 @@ import weaver.IOSuite
  */
 object JlvmVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "jlvm_v1.json")
-  val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v1.tsv")
+  val path: Path = Paths.get("shared", "vectors", "jlvm_v2.json")
+  val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v2.tsv")
 
   def renderParseRefusals(in: Inputs): String =
     in.cases.flatMap(i => Parser.parse(i.program).left.toOption.map(e => s"${i.name}\t${e.kind.wire}\n")).mkString
 
   /**
    * `env` holds host bindings as JSON surface text, and `built` host bindings too heavy to write out, as `built-value`
-   * recipes (shared/schemas/jlvm-vectors.cddl); `gasLimit` replaces the default limit.
+   * recipes (shared/schemas/jlvm-vectors.cddl); `gasLimit` replaces the default limit; `sweep` marks a row of the
+   * operation sweep (`jlvm-sweep`), which holds no real input.
    */
   final case class Input(
     name:     String,
@@ -42,11 +44,16 @@ object JlvmVectors {
     data:     String,
     env:      Option[Map[String, String]],
     built:    Option[Map[String, Json]],
-    gasLimit: Option[Long]
+    gasLimit: Option[Long],
+    sweep:    Option[JlvmSweep]
   )
   final case class Inputs(source: String, cases: List[Input])
 
-  given Decoder[Input] = Decoder.forProduct6("name", "program", "data", "env", "built", "gasLimit")(Input.apply)
+  /** A `jlvm-sweep` read through its generated codec: a fixture that does not decode is a broken input file. */
+  private given Decoder[JlvmSweep] =
+    Decoder[Json].map(j => CanonicalCirce.fromCirce(j).flatMap(JlvmSweep.codec.decoder.decode).fixtureAt("sweep"))
+
+  given Decoder[Input] = Decoder.forProduct7("name", "program", "data", "env", "built", "gasLimit", "sweep")(Input.apply)
   given Decoder[Inputs] = Decoder.forProduct2("source", "cases")(Inputs.apply)
 
   /**
@@ -166,7 +173,7 @@ object JlvmVectors {
       }
     )
 
-  /** A committed error as `zk_jlvm_v1.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
+  /** A committed error as `zk_jlvm_v2.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
   def committedJson(c: zkModel.ZkJlvmError): Json =
     Json.fromFields(
       List("error" -> c.error.wire.asJson) ++ c.op.map(s => "op" -> s.wire.asJson) ++ c.cause.map(x => "cause" -> committedCause(x))
@@ -228,6 +235,11 @@ object JlvmVectors {
         surface("""{"jlvm": 2, "expr": "$"}""")
       ),
       "a map with a wrong version is Malformed" -> BuiltValues.of(surface("""{"jlvm": 2, "expr": {}}""")),
+      // the version's sign and bit length (conformance.md section 8): 0, -1 and -2^64 beside 2 above
+      "a map with version 0 is Malformed, by its 0 bits"           -> BuiltValues.of(surface("""{"jlvm": 0, "expr": {}}""")),
+      "a map with version -1 is Malformed, negative, by its 1 bit" -> BuiltValues.of(surface("""{"jlvm": -1, "expr": {}}""")),
+      "a map with version -2^64 is Malformed, negative, by its 65 bits" ->
+      BuiltValues.of(surface("""{"jlvm": -18446744073709551616, "expr": {}}""")),
       "a program too large with a var path that does not parse is Malformed: paths come before the size bound" ->
       nulls.wrap(surface("""{"jlvm": 1, "expr": {"arr": [{"var": "a..b"}, {"arr": "$"}]}}""")),
       "a program too large by its size, 140,000 shared nulls, is Limit" -> nulls.wrap(surface("""{"jlvm": 1, "expr": {"arr": "$"}}""")),
@@ -282,7 +294,8 @@ object JlvmVectors {
     Json
       .obj(
         "spec"     -> "docs/specs/jlvm.md".asJson,
-        "version"  -> Program.Version.asJson,
+        "version"  -> 2.asJson,
+        "language" -> Program.Version.asJson,
         "schedule" -> GasSchedule.Latest.version.asJson,
         "gasLimit" -> GasLimit.Default.amount.value.asJson,
         "source"   -> in.source.asJson,
@@ -293,6 +306,7 @@ object JlvmVectors {
             i.env.map(e => "env" -> Json.fromFields(e.toList.sortBy(_._1).map { case (k, v) => k -> v.asJson })) ++
             i.built.map(b => "built" -> Json.fromFields(b.toList.sortBy(_._1))) ++
             i.gasLimit.map(l => "gasLimit" -> l.asJson) ++
+            i.sweep.map(w => "sweep" -> JlvmSweep.codec.encode(w).flatMap(CanonicalCirce.toCirce).fixture) ++
             List("outcome" -> outcome(o), "gasUsed" -> o.gasUsed.value.asJson, "warnings" -> o.warnings.map(warningJson).asJson)
           )
         }.asJson,
@@ -351,7 +365,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3484, in.cases.size))
+        }.and(expect.same(3488, in.cases.size))
       }
   }
 

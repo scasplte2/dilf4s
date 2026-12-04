@@ -1,4 +1,4 @@
-"""`canonical_encoding_v1.json` and `diagnostics_v1.json` through the Python API."""
+"""`canonical_encoding_v2.json` and `diagnostics_v1.json` through the Python API."""
 
 import re
 from typing import Final, get_args
@@ -26,7 +26,7 @@ from dilf4s.errors import canonical, decode_reason, encode, render, schema_reaso
 from dilf4s.errors import hash as hash_errors
 from tests.support import Json, Mismatch, differs, err, failures, kind_of, load, ok, wire
 
-V: Final = load("canonical_encoding_v1.json")
+V: Final = load("canonical_encoding_v2.json")
 TAG: Final = V["contentHashTag"]
 ALGORITHM: Final = V["contentHashAlgorithm"]
 
@@ -110,7 +110,7 @@ def test_cbor_rejections() -> None:
 
 EXEMPT: Final = {"TypeMismatch"}
 """The kinds no canonical row this harness executes reaches. TypeMismatch is a typed encoder's refusal: its rows are
-`versioned_trie_v1.json`'s state-key "schema" outcomes, whose producer is the generated STATE_KEY codec (run by
+`versioned_trie_v2.json`'s state-key "schema" outcomes, whose producer is the generated STATE_KEY codec (run by
 lang/rust/core/tests/conformance.rs). Python binds no generated model codec, so it accounts for those rows as an
 exclusion (`test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome`), never as coverage."""
 
@@ -132,7 +132,7 @@ def test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome() -> No
     lang/rust/core/tests/conformance.rs), which Python does not bind. Each row's outcome is still asserted whole:
     "accepted" for a key the pattern matches, else the TypeMismatch of that pattern and the key's preview."""
     assert STATE_KEY_PATTERN in get_args(decode_reason.ProfilePattern)
-    rows = load("versioned_trie_v1.json")["stateKeys"]
+    rows = load("versioned_trie_v2.json")["stateKeys"]
     assert len(rows) == 33, "excluded: every state-key row's schema outcome"
     assert sum(c["schema"] != "accepted" for c in rows) == 21, "of which refused"
 

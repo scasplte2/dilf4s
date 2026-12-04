@@ -456,7 +456,7 @@ impl c::Model for KesVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/kes.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("vectors", &c::VecOf { element: c::ModelOf::<KesVector>::NEW, min: 0, max: None }, &self.vectors, inner)?,
             c::field("refusals", &c::VecOf { element: c::ModelOf::<KesRefusal>::NEW, min: 0, max: None }, &self.refusals, inner)?,
         ])
@@ -465,7 +465,7 @@ impl c::Model for KesVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "vectors", "refusals"])?;
         fields.required("spec", &c::LiteralText("docs/specs/kes.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         let f2 = fields.required("vectors", &c::VecOf { element: c::ModelOf::<KesVector>::NEW, min: 0, max: None })?;
         let f3 = fields.required("refusals", &c::VecOf { element: c::ModelOf::<KesRefusal>::NEW, min: 0, max: None })?;
         Ok(Self { vectors: f2, refusals: f3 })

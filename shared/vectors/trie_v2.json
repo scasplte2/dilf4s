@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/trie.md",
-  "version" : 1,
+  "version" : 2,
   "hash" : "SHA-256",
   "emptyRoot" : "fa45c59da4e14bf0042dfeadde89c591e0293e53e657d7eee6d42b6f0ed052a4",
   "nodeHashes" : {
@@ -875,6 +875,126 @@
               },
               "kind" : "UnknownEnumInteger",
               "negative" : false
+            }
+          },
+          "kind" : "Value"
+        }
+      }
+    },
+    {
+      "name" : "branch-children-minus-1",
+      "mode" : {
+        "variable" : 1
+      },
+      "root" : "fa45c59da4e14bf0042dfeadde89c591e0293e53e657d7eee6d42b6f0ed052a4",
+      "cbor" : "81a26163206173a2616240616e00",
+      "error" : {
+        "kind" : "Encoding",
+        "reason" : {
+          "cause" : {
+            "depth" : 2,
+            "kind" : "Decode",
+            "path" : [
+              {
+                "index" : 0,
+                "kind" : "Index"
+              },
+              {
+                "key" : {
+                  "head" : "c",
+                  "length" : 1
+                },
+                "kind" : "Key"
+              }
+            ],
+            "reason" : {
+              "actualBits" : 1,
+              "enumName" : {
+                "head" : "TrieChildren",
+                "length" : 12
+              },
+              "kind" : "UnknownEnumInteger",
+              "negative" : true
+            }
+          },
+          "kind" : "Value"
+        }
+      }
+    },
+    {
+      "name" : "branch-children-4",
+      "mode" : {
+        "variable" : 1
+      },
+      "root" : "fa45c59da4e14bf0042dfeadde89c591e0293e53e657d7eee6d42b6f0ed052a4",
+      "cbor" : "81a26163046173a2616240616e00",
+      "error" : {
+        "kind" : "Encoding",
+        "reason" : {
+          "cause" : {
+            "depth" : 2,
+            "kind" : "Decode",
+            "path" : [
+              {
+                "index" : 0,
+                "kind" : "Index"
+              },
+              {
+                "key" : {
+                  "head" : "c",
+                  "length" : 1
+                },
+                "kind" : "Key"
+              }
+            ],
+            "reason" : {
+              "actualBits" : 3,
+              "enumName" : {
+                "head" : "TrieChildren",
+                "length" : 12
+              },
+              "kind" : "UnknownEnumInteger",
+              "negative" : false
+            }
+          },
+          "kind" : "Value"
+        }
+      }
+    },
+    {
+      "name" : "branch-children-minus-4",
+      "mode" : {
+        "variable" : 1
+      },
+      "root" : "fa45c59da4e14bf0042dfeadde89c591e0293e53e657d7eee6d42b6f0ed052a4",
+      "cbor" : "81a26163236173a2616240616e00",
+      "error" : {
+        "kind" : "Encoding",
+        "reason" : {
+          "cause" : {
+            "depth" : 2,
+            "kind" : "Decode",
+            "path" : [
+              {
+                "index" : 0,
+                "kind" : "Index"
+              },
+              {
+                "key" : {
+                  "head" : "c",
+                  "length" : 1
+                },
+                "kind" : "Key"
+              }
+            ],
+            "reason" : {
+              "actualBits" : 3,
+              "enumName" : {
+                "head" : "TrieChildren",
+                "length" : 12
+              },
+              "kind" : "UnknownEnumInteger",
+              "negative" : true
             }
           },
           "kind" : "Value"

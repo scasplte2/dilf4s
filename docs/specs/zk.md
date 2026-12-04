@@ -1,6 +1,6 @@
 # dilf4s zero-knowledge verification (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/zk_v1.json` (sections 1 and 2: the BN254 operations on
+Status: normative. Conformance vectors: `shared/vectors/zk_v2.json` (sections 1 and 2: the BN254 operations on
 exact-width bytes, and SP1 Groth16 with tamperings, each with its outcome) and `shared/vectors/poseidon_v1.json`
 (Poseidon in `core.hash`, the tree in `accumulators.poseidon`). Reference vectors are in `docs/test-vectors/zk/`:
 go-ethereum's EIP-196/197 precompile vectors, and two real SP1 v6.1.0 proofs.
@@ -22,7 +22,7 @@ BN254 is byte-compatible with the EVM precompiles (EIP-196/197).
 **Order.** An operation with several faults is refused for the first met: every argument's width first (addition's
 two points, multiplication's point then scalar, each pair's G1 then G2 point in order), then each point in the same
 order, whole: its coordinates below `p`, then on its curve, then for G2 in the subgroup. So a point off the curve
-beside an argument of the wrong width is refused for the width. `zk_v1.json` pins one such row per operation.
+beside an argument of the wrong width is refused for the width. `zk_v2.json` pins one such row per operation.
 
 ## 2. Groth16
 
@@ -50,11 +50,11 @@ A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.
    then for `B` in the subgroup (invalid proof).
 
 So an `A` off the curve is an invalid proof even when a coordinate of `B` is `≥ p`, and a `B` off the twist even when
-a coordinate of `C` is. `zk_v1.json` pins those two pairs. Every width (the proof's, each input's, SP1's program key's
+a coordinate of `C` is. `zk_v2.json` pins those two pairs. Every width (the proof's, each input's, SP1's program key's
 and framed proof's, each BN254 argument's) is measured before its bytes are copied or read, so a refusal of a width
 costs nothing in proportion to the argument.
 
-Each refusal carries its typed reason (`crypto-errors.cddl`), and `zk_v1.json` pins each whole: a BN254 refusal names
+Each refusal carries its typed reason (`crypto-errors.cddl`), and `zk_v2.json` pins each whole: a BN254 refusal names
 the encoding and its width, the coordinate not below `p` (`g1X` to `g2YReal`), or the group of a point off its curve,
 or the subgroup; a Groth16 refusal names the input and its width, `A`'s coordinate (step 3), the inputs' count, the
 first input outside `[0, r)` by its position, the identity among `A`, `B` and `C`, or the BN254 refusal met decoding a

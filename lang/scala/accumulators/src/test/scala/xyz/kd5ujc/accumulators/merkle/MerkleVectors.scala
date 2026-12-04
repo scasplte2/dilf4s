@@ -19,7 +19,7 @@ import weaver.SimpleIOSuite
 /** Conformance vectors for docs/specs/merkle.md, over the Certificate Transparency test leaves. */
 object MerkleVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "merkle_v1.json")
+  val path: Path = Paths.get("shared", "vectors", "merkle_v2.json")
 
   val leaves: Vector[ByteVector] = Vector(
     hex"",
@@ -113,6 +113,12 @@ object MerkleVectors {
         treeIndex("index", false, 64)
       ),
       (
+        "index-minus-2-64",
+        Inclusion,
+        proofValue("index" -> int(-BigInt(2).pow(64)), "size" -> int(2), "path" -> digests(32)),
+        treeIndex("index", true, 65)
+      ),
+      (
         "missing-size",
         Inclusion,
         proofValue("index" -> int(0), "path" -> digests(32)),
@@ -154,7 +160,7 @@ object MerkleVectors {
     val trees = (0 to leaves.size).map(n => MerkleTree.fromLeafHashes[Sha256](leaves.take(n).map(m.leaf)))
     Json.obj(
       "spec"       -> "docs/specs/merkle.md".asJson,
-      "version"    -> 1.asJson,
+      "version"    -> 2.asJson,
       "hash"       -> "SHA-256".asJson,
       "leaves"     -> leaves.map(_.toHex).asJson,
       "leafHashes" -> leaves.map(l => m.leaf(l).hex).asJson,

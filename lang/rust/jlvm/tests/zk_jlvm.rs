@@ -1,4 +1,4 @@
-//! `shared/vectors/zk_jlvm_v1.json` (docs/specs/zk-jlvm.md): each call's statement, computed here from its texts with
+//! `shared/vectors/zk_jlvm_v2.json` (docs/specs/zk-jlvm.md): each call's statement, computed here from its texts with
 //! this crate's JLVM, is the file's, and its public values are that statement's canonical CBOR; each real SP1 Groth16
 //! proof the file pins verifies under the guest's key, by the Rust SDK's verifier and through the JLVM's
 //! `groth16_verify`, and a proof of other public values does not. The SP1 guest harness (`lang/rust/zk`) checks the guest
@@ -31,7 +31,7 @@ use dilf4s_jlvm::{
 use dilf4s_proofs::zk::groth16;
 
 fn load() -> ZkJlvmVectors {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../shared/vectors/zk_jlvm_v1.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../shared/vectors/zk_jlvm_v2.json");
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     ZkJlvmVectors::from_value(&json::parse(&text).unwrap()).unwrap()
 }
@@ -133,7 +133,7 @@ fn as_hex(s: &ZkJlvmStatement) -> ZkJlvmStatementHex {
 fn each_statement_is_its_calls_and_the_public_values_are_its_encoding() {
     let v = load();
     let jlvm = Jlvm::new(Native::new().unwrap());
-    assert_eq!(v.calls.len(), 8, "zk_jlvm_v1.json call coverage");
+    assert_eq!(v.calls.len(), 8, "zk_jlvm_v2.json call coverage");
     for c in &v.calls {
         assert_eq!(statement(&jlvm, c), c.statement, "{}: the statement", c.name);
         let public = hex::decode(&c.public_values).unwrap();

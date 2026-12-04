@@ -762,7 +762,7 @@ impl c::Model for SigningVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/signing.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("randomness", &HEX, &self.randomness, inner)?,
             c::field("signing", &c::VecOf { element: c::ModelOf::<SigningScheme>::NEW, min: 0, max: None }, &self.signing, inner)?,
             c::field("bip39", &c::VecOf { element: c::ModelOf::<Bip39Vector>::NEW, min: 0, max: None }, &self.bip39, inner)?,
@@ -780,7 +780,7 @@ impl c::Model for SigningVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "verification", "keyDecoding", "paths", "keyRefusals"])?;
         fields.required("spec", &c::LiteralText("docs/specs/signing.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         let f2 = fields.required("randomness", &HEX)?;
         let f3 = fields.required("signing", &c::VecOf { element: c::ModelOf::<SigningScheme>::NEW, min: 0, max: None })?;
         let f4 = fields.required("bip39", &c::VecOf { element: c::ModelOf::<Bip39Vector>::NEW, min: 0, max: None })?;

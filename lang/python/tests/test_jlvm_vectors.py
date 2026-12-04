@@ -1,4 +1,4 @@
-"""`shared/vectors/jlvm_v1.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
+"""`shared/vectors/jlvm_v2.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
 
 Each case: parse the program, the data and the host bindings (the first failure is the outcome, with no gas), add the
 bindings built with shared parts, then evaluate with the case's gas limit (the file's when absent). Every case must give
@@ -46,7 +46,7 @@ from tests.support import VECTORS as VECTOR_DIR
 from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, wire
 from tests.support import mismatch as type_mismatch
 
-VECTORS: Final = load("jlvm_v1.json")
+VECTORS: Final = load("jlvm_v2.json")
 
 
 def failed(error: JlvmError | TypeMismatch) -> Outcome:
@@ -126,11 +126,12 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3484
+    assert n == len(VECTORS["cases"]) == 3488
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
-    assert VECTORS["version"] == jlvm.VERSION, "language version"
+    assert VECTORS["version"] == 2, "vector version"
+    assert VECTORS["language"] == jlvm.VERSION, "language version"
     assert VECTORS["schedule"] == jlvm.GAS_SCHEDULE, "gas schedule"
 
 
@@ -140,7 +141,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
     assert len(cases) == 2325, f"{len(cases)} case error rows"
-    assert len(decodings) == 13, f"{len(decodings)} decoding error rows"
+    assert len(decodings) == 16, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
     families = {e.cause.kind for e in cases if isinstance(e, jlvm_errors.Crypto) and e.cause is not None}
@@ -178,7 +179,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
     Every form but the two too heavy to write out is read from its CBOR alike; those two are refused from their
     weight, before anything reads them."""
     rows = VECTORS["decodings"]
-    assert len(rows) == 15, f"{len(rows)} decodings rows"
+    assert len(rows) == 18, f"{len(rows)} decodings rows"
     unwritten: list[tuple[str, Recorded]] = []
     written = 0
     for row in rows:
@@ -197,13 +198,13 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
         ("an overweight form that is not a map is Limit, before its shape is read", overweight),
         ("an overweight map with a wrong version is Limit, before its version is read", overweight),
     ], "the forms too heavy to write out as CBOR, each refused from its weight"
-    assert written == 13, f"{written} decodings rows also read from their CBOR"
+    assert written == 16, f"{written} decodings rows also read from their CBOR"
 
 
 def test_every_program_round_trips_through_its_canonical_form() -> None:
-    expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v1.tsv").read_text().splitlines())
+    expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v2.tsv").read_text().splitlines())
     assert len(expected) == 74, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3484
+    assert len(VECTORS["cases"]) == 3488
     assert len(VECTORS["aliases"]) == 4
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}

@@ -4,9 +4,9 @@ use dilf4s_core::generated::jlvm_errors::JlvmErrorKind;
 use dilf4s_core::generated::jlvm_vectors::JlvmVectors;
 
 pub fn read<P>(vectors: &JlvmVectors, parse: impl Fn(&str) -> Result<P, JlvmErrorKind>) -> Vec<P> {
-    assert_eq!(vectors.cases.len(), 3484, "conformance corpus");
+    assert_eq!(vectors.cases.len(), 3488, "conformance corpus");
     assert_eq!(vectors.aliases.len(), 4, "alias rows");
-    let expected: BTreeMap<_, _> = include_str!("../../../../../shared/vectors/jlvm_parse_refusals_v1.tsv")
+    let expected: BTreeMap<_, _> = include_str!("../../../../../shared/vectors/jlvm_parse_refusals_v2.tsv")
         .lines()
         .map(|line| line.split_once('\t').unwrap_or_else(|| panic!("invalid refusal row: {line}")))
         .map(|(name, kind)| {

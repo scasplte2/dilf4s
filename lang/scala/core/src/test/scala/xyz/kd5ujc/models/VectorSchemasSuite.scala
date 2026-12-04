@@ -18,22 +18,22 @@ object VectorSchemasSuite extends SimpleIOSuite {
   private def read(path: String): String = new String(Files.readAllBytes(Paths.get(path)), UTF_8)
 
   private val files: List[(String, Codec[?])] = List(
-    "canonical_encoding_v1.json" -> canonical_vectors.CanonicalVectors.codec,
+    "canonical_encoding_v2.json" -> canonical_vectors.CanonicalVectors.codec,
     "diagnostics_v1.json"        -> diagnostic_vectors.DiagnosticVectors.codec,
-    "merkle_v1.json"             -> merkle_vectors.MerkleVectors.codec,
-    "trie_v1.json"               -> trie_vectors.TrieVectors.codec,
+    "merkle_v2.json"             -> merkle_vectors.MerkleVectors.codec,
+    "trie_v2.json"               -> trie_vectors.TrieVectors.codec,
     "poseidon_v1.json"           -> poseidon_vectors.PoseidonVectors.codec,
-    "refusals_v1.json"           -> refusal_vectors.RefusalVectors.codec,
-    "jlvm_v1.json"               -> jlvm_vectors.JlvmVectors.codec,
-    "signing_v1.json"            -> signing_vectors.SigningVectors.codec,
-    "vrf_v1.json"                -> vrf_vectors.VrfVectors.codec,
-    "kes_v1.json"                -> kes_vectors.KesVectors.codec,
+    "refusals_v2.json"           -> refusal_vectors.RefusalVectors.codec,
+    "jlvm_v2.json"               -> jlvm_vectors.JlvmVectors.codec,
+    "signing_v2.json"            -> signing_vectors.SigningVectors.codec,
+    "vrf_v2.json"                -> vrf_vectors.VrfVectors.codec,
+    "kes_v2.json"                -> kes_vectors.KesVectors.codec,
     "sigma_v1.json"              -> sigma_vectors.SigmaVectors.codec,
     "sigma_dilf4s_v1.json"       -> sigma_vectors.SigmaVectors.codec,
-    "sigma_refusals_v1.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
-    "versioned_trie_v1.json"     -> versioned_trie_vectors.VersionedTrieVectors.codec,
-    "zk_jlvm_v1.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
-    "zk_v1.json"                 -> zk_vectors.ZkVectors.codec
+    "sigma_refusals_v2.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
+    "versioned_trie_v2.json"     -> versioned_trie_vectors.VersionedTrieVectors.codec,
+    "zk_jlvm_v2.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
+    "zk_v2.json"                 -> zk_vectors.ZkVectors.codec
   )
 
   private def lossless[A](codec: Codec[A], json: String): Either[CanonicalError | DecodeFailure | CanonicalJson.RenderError, Boolean] =
@@ -58,7 +58,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
   }
 
   pureTest("schema violations are reported with the failing path") {
-    val bad = read("shared/vectors/merkle_v1.json").replaceFirst("\"leaves\"\\s*:\\s*\\[\\s*\"", "\"leaves\": [\"zz")
+    val bad = read("shared/vectors/merkle_v2.json").replaceFirst("\"leaves\"\\s*:\\s*\\[\\s*\"", "\"leaves\": [\"zz")
     val result =
       CanonicalJson.parse(bad).flatMap(merkle_vectors.MerkleVectors.codec.decoder.decode(_))
     result match {

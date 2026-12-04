@@ -11,7 +11,7 @@ import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { built, expected, expectOk, loadVectors, readBindings, refused as refusalOf } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v2.json", models.jlvmVectors.JlvmVectors);
 
 const int = (n: number): V => expectOk(Value.int(BigInt(n)), "an integer");
 

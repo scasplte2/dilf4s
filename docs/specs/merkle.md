@@ -1,6 +1,6 @@
 # dilf4s Merkle tree (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/merkle_v1.json`.
+Status: normative. Conformance vectors: `shared/vectors/merkle_v2.json`.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 ## 1. Construction

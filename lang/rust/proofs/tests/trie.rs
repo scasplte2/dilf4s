@@ -1,4 +1,4 @@
-//! `shared/vectors/trie_v1.json`, the JLVM-shaped verifiers, and malformed, invalid and uncovered proofs.
+//! `shared/vectors/trie_v2.json`, the JLVM-shaped verifiers, and malformed, invalid and uncovered proofs.
 
 #![allow(
     clippy::unwrap_used,
@@ -109,7 +109,7 @@ fn tags_match_core() {
 
 #[test]
 fn node_hashes_and_empty_root() {
-    let v: TrieVectors = load("trie_v1.json");
+    let v: TrieVectors = load("trie_v2.json");
     let t = TrieHashing::<H>::new();
     assert_eq!(t.empty(), d(&v.empty_root));
     let leaf = &v.node_hashes.leaf;
@@ -122,7 +122,7 @@ fn node_hashes_and_empty_root() {
 
 #[test]
 fn fixtures() {
-    let v: TrieVectors = load("trie_v1.json");
+    let v: TrieVectors = load("trie_v2.json");
     let t = TrieHashing::<H>::new();
     let (mut lookups, mut prefixes, mut ranges) = (0, 0, 0);
     for f in &v.fixtures {
@@ -587,7 +587,7 @@ fn structural_checks() {
 
 #[test]
 fn tampered_vector_proofs_are_root_mismatches() {
-    let v: TrieVectors = load("trie_v1.json");
+    let v: TrieVectors = load("trie_v2.json");
     let t = TrieHashing::<H>::new();
     for f in &v.fixtures {
         let mode = mode_of(&f.mode);
@@ -695,10 +695,13 @@ fn a_segment_count_past_the_schema_is_refused_as_its_encoding() {
 }
 
 /// The `malformed` rows, by name, in order.
-const MALFORMED: [&str; 15] = [
+const MALFORMED: [&str; 18] = [
     "branch-one-child-no-value",
     "branch-one-child-no-value-fixed",
     "branch-no-children",
+    "branch-children-minus-1",
+    "branch-children-4",
+    "branch-children-minus-4",
     "non-zero-padding",
     "segment-length-mismatch",
     "short-digest",
@@ -718,7 +721,7 @@ const MALFORMED: [&str; 15] = [
 /// is exactly the one the row records whole, the reference's (`TrieVectors.scala`).
 #[test]
 fn malformed_vectors() {
-    let v: TrieVectors = load("trie_v1.json");
+    let v: TrieVectors = load("trie_v2.json");
     let t = TrieHashing::<H>::new();
     assert_eq!(
         v.malformed.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),

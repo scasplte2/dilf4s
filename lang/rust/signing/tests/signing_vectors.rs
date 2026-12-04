@@ -1,4 +1,4 @@
-//! The signing side of `shared/vectors/signing_v1.json`: each scheme's keys and signatures (re-signed byte for byte,
+//! The signing side of `shared/vectors/signing_v2.json`: each scheme's keys and signatures (re-signed byte for byte,
 //! and verified), proofs of possession, and every key derivation. The verdicts are in `verification_vectors.rs`.
 
 #![cfg(feature = "sign")]
@@ -112,7 +112,7 @@ fn check_key(
 
 #[test]
 fn every_scheme_signs_and_verifies_byte_for_byte() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let aux: [u8; 32] = bytes(&v.randomness).try_into().unwrap();
     let mut count = 0;
     for scheme in &v.signing {
@@ -124,7 +124,7 @@ fn every_scheme_signs_and_verifies_byte_for_byte() {
 #[test]
 fn ristretto255_nonces_are_bound_to_the_message() {
     // one key and one randomness: the hedged nonce gives each message its own commitment R
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let aux: [u8; 32] = bytes(&v.randomness).try_into().unwrap();
     let scheme =
         v.signing.iter().find(|s| SchemeId::from_name(&s.scheme) == Some(SchemeId::Ristretto255Schnorr)).unwrap();
@@ -142,7 +142,7 @@ fn ristretto255_nonces_are_bound_to_the_message() {
 
 #[test]
 fn bls_proofs_of_possession() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let n = run(&v.bls_pop, |p| {
         let sk = bls::SigningKey::from_bytes(&bytes(&p.signing_key)).map_err(|e| e.to_string())?;
         let vk = sk.verifying_key();
@@ -157,7 +157,7 @@ fn bls_proofs_of_possession() {
 
 #[test]
 fn bip39_mnemonics_and_seeds() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let english = bip39::WordList::english();
     let n = run(&v.bip39, |c| {
         let entropy = bytes(&c.entropy);
@@ -173,7 +173,7 @@ fn bip39_mnemonics_and_seeds() {
 
 #[test]
 fn slip10_bip32_and_icarus_derivations() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
 
     let s = &v.slip10_ed25519;
     let master = slip10::master(&bytes(&s.seed)).unwrap();
@@ -256,7 +256,7 @@ fn signing_key_decodes(scheme: &str, b: &[u8]) -> Option<Result<(), CryptoError>
 /// scalar (or an unclamped `kL`) `InvalidKey`, each with its reason.
 #[test]
 fn signing_key_decoding() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let rows: Vec<_> = v.key_decoding.iter().filter(|c| c.part == KeyPart::SigningKey).collect();
     let n = run(&rows, |c| {
         let actual = signing_key_decodes(&c.scheme, &bytes(&c.bytes))
@@ -310,7 +310,7 @@ fn key_call(c: &KeyRefusal) -> Result<(), KeyError> {
 /// Every `keyRefusals` row is refused with its whole error.
 #[test]
 fn key_derivation_refusals() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let n = run(&v.key_refusals, |c| match key_call(c) {
         Ok(()) => Err(format!("{:?} {}: accepted, expected {:?}", c.check, c.name, c.error)),
         Err(e) if e == c.error => Ok(()),
@@ -324,7 +324,7 @@ fn key_derivation_refusals() {
 /// schema is a variant here, and needs a row.
 #[test]
 fn every_key_error_kind_has_a_row() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     for kind in KeyErrorKind::ALL.into_iter().filter(|k| *k != KeyErrorKind::InvalidPath) {
         assert!(v.key_refusals.iter().any(|c| c.error.kind() == kind), "no keyRefusals row pins {kind:?}");
     }

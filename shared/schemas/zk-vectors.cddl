@@ -1,4 +1,4 @@
-; Schema of shared/vectors/zk_v1.json (conformance vectors for docs/specs/zk.md sections 1 and 2). BN254 operations on
+; Schema of shared/vectors/zk_v2.json (conformance vectors for docs/specs/zk.md sections 1 and 2). BN254 operations on
 ; exact-width bytes: the go-ethereum EIP-196/197 vectors (docs/test-vectors/zk) at the widths the operations take, then
 ; malformed and invalid points. SP1 Groth16: two real SP1 v6.1.0 proofs and tamperings of them. Each refusal is the
 ; whole error, its kind and every field, normative (conformance.md section 2).
@@ -6,7 +6,7 @@
 
 zk-vectors = {
   "spec": "docs/specs/zk.md",
-  "version": 1,
+  "version": 2,
   "source": text,
   "add": [* zk-add],
   "mul": [* zk-mul],

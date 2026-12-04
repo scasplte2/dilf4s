@@ -690,7 +690,7 @@ func EncodeKesVectors(x KesVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -714,7 +714,7 @@ func DecodeKesVectors(v core.Value) (KesVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/kes.md")); err != nil {
 		return KesVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return KesVectors{}, err
 	}
 	f2, err := core.Required(f, "vectors", core.VecOf[KesVector]{Lo: 0, Hi: -1, Enc: EncodeKesVector, Dec: DecodeKesVector}.Decode)

@@ -1,5 +1,5 @@
 /**
- * `shared/vectors/zk_jlvm_v1.json` (docs/specs/zk-jlvm.md), as the reference's `ZkJlvmVectorsSuite` and Rust's
+ * `shared/vectors/zk_jlvm_v2.json` (docs/specs/zk-jlvm.md), as the reference's `ZkJlvmVectorsSuite` and Rust's
  * `zk_jlvm.rs` run it: each call's statement, computed here from its texts with this package's JLVM, core's value
  * commitment and tagged hashing, is the file's, and its public values are that statement's canonical CBOR; each real SP1
  * Groth16 proof the file pins verifies under the guest's key, by the proofs package's verifier and through the JLVM's
@@ -15,7 +15,7 @@ import { bytes, expectOk, hex, loadVectors } from "./vectors.js";
 type Call = models.zkJlvmVectors.ZkJlvmCall;
 type StatementHex = models.zkJlvmVectors.ZkJlvmStatementHex;
 
-const file = loadVectors("zk_jlvm_v1.json", models.zkJlvmVectors.ZkJlvmVectors);
+const file = loadVectors("zk_jlvm_v2.json", models.zkJlvmVectors.ZkJlvmVectors);
 
 const tagged = (tag: string, message: Uint8Array): Uint8Array => expectOk(taggedHash("SHA-256", expectOk(DomainTag.of(tag), tag), message), tag);
 const commit = (v: Value): Uint8Array => expectOk(valueCommitment(v), "a value commitment");
@@ -63,9 +63,9 @@ function asHex(s: models.zkJlvm.ZkJlvmStatement): StatementHex {
   return { language, schedule, program: hex(s.program), input: hex(s.input), bindings: hex(s.bindings), gasLimit, gasUsed, outcome: "result" in outcome ? { result: hex(outcome.result) } : outcome };
 }
 
-describe("zk_jlvm_v1.json", { timeout: 120_000 }, () => {
+describe("zk_jlvm_v2.json", { timeout: 120_000 }, () => {
   it("each statement is its call's, and the public values are its canonical CBOR", () => {
-    expect(file.calls.length, "zk_jlvm_v1.json has calls").toBe(8);
+    expect(file.calls.length, "zk_jlvm_v2.json has calls").toBe(8);
     for (const c of file.calls) {
       expect(statement(c), `${c.name}: the statement`).toEqual(c.statement);
       const decoded = expectOk(models.zkJlvm.ZkJlvmStatement.decode(expectOk(cbor.decode(bytes(c.publicValues)), "canonical CBOR")), "a statement");
@@ -83,7 +83,7 @@ describe("zk_jlvm_v1.json", { timeout: 120_000 }, () => {
 
   it("each pinned proof verifies under the guest's key, by the verifier and through groth16_verify, and only for its public values", () => {
     const proved = file.calls.flatMap((c) => (c.proofBytes === undefined ? [] : [[c, c.proofBytes] as const]));
-    expect(proved.length, 'zk_jlvm_v1.json pins no Groth16 proof: prove one on euler (lang/rust/zk/README.md, "On euler")').toBe(1);
+    expect(proved.length, 'zk_jlvm_v2.json pins no Groth16 proof: prove one on euler (lang/rust/zk/README.md, "On euler")').toBe(1);
     for (const [c, proof] of proved) {
       expect(zk.groth16.sp1.verify(bytes(file.programVKey), bytes(c.publicValues), bytes(proof)), `${c.name}: the verifier`).toEqual({ ok: true, value: undefined });
       expect(run(file.programVKey, c.publicValues, proof), `${c.name}: groth16_verify`).toBe(TRUE);

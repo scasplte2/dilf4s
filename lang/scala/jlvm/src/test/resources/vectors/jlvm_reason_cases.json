@@ -177,6 +177,11 @@
       "data": "null"
     },
     {
+      "name": "reason: cat of four thirds is Arithmetic NonTerminatingDecimal, a numerator of 2^2 by its 3 bits",
+      "program": "{\"cat\":[{\"/\":[4,3]}]}",
+      "data": "null"
+    },
+    {
       "name": "reason: trie_verify with a key of another width than its fixed mode's is Crypto Trie InvalidKey, role Argument",
       "program": "{\"trie_verify\":[{\"literal\":{\"fixed\":2}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x00\",null,\"0x\"]}",
       "data": "null"

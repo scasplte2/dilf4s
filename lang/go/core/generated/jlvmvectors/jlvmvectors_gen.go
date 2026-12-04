@@ -299,6 +299,9 @@ type JlvmCase struct {
 	// GasLimit is the `gasLimit` entry.
 	GasLimit core.Optional[uint64]
 
+	// Sweep is the `sweep` entry.
+	Sweep core.Optional[JlvmSweep]
+
 	// Outcome is the `outcome` entry.
 	Outcome JlvmOutcome
 
@@ -340,24 +343,28 @@ func EncodeJlvmCase(x JlvmCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := EncodeJlvmOutcome(x.Outcome, inner)
+	f6, err := core.EncodeOptional(x.Sweep, inner, EncodeJlvmSweep)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.EncodeUint(x.GasUsed, inner)
+	f7, err := EncodeJlvmOutcome(x.Outcome, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: -1, Enc: jlvmerrors.EncodeJlvmWarning, Dec: jlvmerrors.DecodeJlvmWarning}.Encode(x.Warnings, inner)
+	f8, err := core.EncodeUint(x.GasUsed, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("name", f0), core.Req("program", f1), core.Req("data", f2), core.Opt("env", f3), core.Opt("built", f4), core.Opt("gasLimit", f5), core.Req("outcome", f6), core.Req("gasUsed", f7), core.Req("warnings", f8))
+	f9, err := core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: -1, Enc: jlvmerrors.EncodeJlvmWarning, Dec: jlvmerrors.DecodeJlvmWarning}.Encode(x.Warnings, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("program", f1), core.Req("data", f2), core.Opt("env", f3), core.Opt("built", f4), core.Opt("gasLimit", f5), core.Opt("sweep", f6), core.Req("outcome", f7), core.Req("gasUsed", f8), core.Req("warnings", f9))
 }
 
 // DecodeJlvmCase is the JlvmCase of v.
 func DecodeJlvmCase(v core.Value) (JlvmCase, error) {
-	f, err := core.RecordFields(v, "name", "program", "data", "env", "built", "gasLimit", "outcome", "gasUsed", "warnings")
+	f, err := core.RecordFields(v, "name", "program", "data", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed", "warnings")
 	if err != nil {
 		return JlvmCase{}, err
 	}
@@ -385,19 +392,23 @@ func DecodeJlvmCase(v core.Value) (JlvmCase, error) {
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f6, err := core.Required(f, "outcome", DecodeJlvmOutcome)
+	f6, err := core.OptionalField(f, "sweep", DecodeJlvmSweep)
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f7, err := core.Required(f, "gasUsed", core.DecodeUint)
+	f7, err := core.Required(f, "outcome", DecodeJlvmOutcome)
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f8, err := core.Required(f, "warnings", core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: -1, Enc: jlvmerrors.EncodeJlvmWarning, Dec: jlvmerrors.DecodeJlvmWarning}.Decode)
+	f8, err := core.Required(f, "gasUsed", core.DecodeUint)
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	return JlvmCase{Name: f0, Program: f1, Data: f2, Env: f3, Built: f4, GasLimit: f5, Outcome: f6, GasUsed: f7, Warnings: f8}, nil
+	f9, err := core.Required(f, "warnings", core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: -1, Enc: jlvmerrors.EncodeJlvmWarning, Dec: jlvmerrors.DecodeJlvmWarning}.Decode)
+	if err != nil {
+		return JlvmCase{}, err
+	}
+	return JlvmCase{Name: f0, Program: f1, Data: f2, Env: f3, Built: f4, GasLimit: f5, Sweep: f6, Outcome: f7, GasUsed: f8, Warnings: f9}, nil
 }
 
 // JlvmDecoding is `jlvm-decoding` (shared/schemas/jlvm-vectors.cddl).
@@ -537,6 +548,124 @@ func DecodeJlvmOutcome(v core.Value) (JlvmOutcome, error) {
 	}
 }
 
+// JlvmSweep is `jlvm-sweep` (shared/schemas/jlvm-vectors.cddl): a choice of JlvmSweepEmpty and JlvmSweepRepeated, each held by value (a pointer to one is no alternative).
+//
+// A row of the operation sweep: its program calls one operation at its root on no arguments, or on 1 to 3 copies of
+// one sample value of a kind, read from the data. A sweep row pins argument counts, type checks, the order they run in
+// and what they cost, and holds no real input; every other row has no "sweep".
+type JlvmSweep interface {
+	isJlvmSweep()
+}
+
+func (JlvmSweepEmpty) isJlvmSweep() {}
+
+func (JlvmSweepRepeated) isJlvmSweep() {}
+
+// EncodeJlvmSweep is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
+// a TypeMismatch.
+func EncodeJlvmSweep(x JlvmSweep, at core.Encoding) (core.Value, error) {
+	switch alt := x.(type) {
+	case JlvmSweepEmpty:
+		return EncodeJlvmSweepEmpty(alt, at)
+	case JlvmSweepRepeated:
+		return EncodeJlvmSweepRepeated(alt, at)
+	}
+	return core.Value{}, core.NoAlternative("JlvmSweep")
+}
+
+// DecodeJlvmSweep is the alternative of JlvmSweep that v is: a record by its keys, a text by itself.
+func DecodeJlvmSweep(v core.Value) (JlvmSweep, error) {
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"arguments"}, Allowed: []string{"arguments"}}, {Required: []string{"arguments", "kind"}, Allowed: []string{"arguments", "kind"}}}, []string{})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		rec, err := DecodeJlvmSweepEmpty(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
+		rec, err := DecodeJlvmSweepRepeated(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	}
+}
+
+// JlvmSweepEmpty is `jlvm-sweep-empty` (shared/schemas/jlvm-vectors.cddl).
+type JlvmSweepEmpty struct{}
+
+// EncodeJlvmSweepEmpty is the canonical value of x, encoded at at.
+func EncodeJlvmSweepEmpty(x JlvmSweepEmpty, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeLiteralInt(0, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("arguments", f0))
+}
+
+// DecodeJlvmSweepEmpty is the JlvmSweepEmpty of v.
+func DecodeJlvmSweepEmpty(v core.Value) (JlvmSweepEmpty, error) {
+	f, err := core.RecordFields(v, "arguments")
+	if err != nil {
+		return JlvmSweepEmpty{}, err
+	}
+	if _, err := core.Required(f, "arguments", core.LiteralInt(0)); err != nil {
+		return JlvmSweepEmpty{}, err
+	}
+	return JlvmSweepEmpty{}, nil
+}
+
+// JlvmSweepRepeated is `jlvm-sweep-repeated` (shared/schemas/jlvm-vectors.cddl).
+type JlvmSweepRepeated struct {
+	// Arguments is the `arguments` entry.
+	Arguments uint32
+
+	// Kind is the `kind` entry.
+	Kind core.ValueKind
+}
+
+// EncodeJlvmSweepRepeated is the canonical value of x, encoded at at.
+func EncodeJlvmSweepRepeated(x JlvmSweepRepeated, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.Uint32In{Lo: 1, Hi: 3}.Encode(x.Arguments, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.EncodeValueKind(x.Kind, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("arguments", f0), core.Req("kind", f1))
+}
+
+// DecodeJlvmSweepRepeated is the JlvmSweepRepeated of v.
+func DecodeJlvmSweepRepeated(v core.Value) (JlvmSweepRepeated, error) {
+	f, err := core.RecordFields(v, "arguments", "kind")
+	if err != nil {
+		return JlvmSweepRepeated{}, err
+	}
+	f0, err := core.Required(f, "arguments", core.Uint32In{Lo: 1, Hi: 3}.Decode)
+	if err != nil {
+		return JlvmSweepRepeated{}, err
+	}
+	f1, err := core.Required(f, "kind", core.DecodeValueKind)
+	if err != nil {
+		return JlvmSweepRepeated{}, err
+	}
+	return JlvmSweepRepeated{Arguments: f0, Kind: f1}, nil
+}
+
 // JlvmValue is `jlvm-value` (shared/schemas/jlvm-vectors.cddl).
 type JlvmValue struct {
 	// Cbor is the `cbor` entry.
@@ -608,7 +737,7 @@ func EncodeJlvmVectors(x JlvmVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -616,63 +745,70 @@ func EncodeJlvmVectors(x JlvmVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeUint(x.GasLimit, inner)
+	f3, err := core.EncodeLiteralInt(1, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.EncodeText(x.Source, inner)
+	f4, err := core.EncodeUint(x.GasLimit, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[JlvmCase]{Lo: 0, Hi: -1, Enc: EncodeJlvmCase, Dec: DecodeJlvmCase}.Encode(x.Cases, inner)
+	f5, err := core.EncodeText(x.Source, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[JlvmAlias]{Lo: 0, Hi: -1, Enc: EncodeJlvmAlias, Dec: DecodeJlvmAlias}.Encode(x.Aliases, inner)
+	f6, err := core.VecOf[JlvmCase]{Lo: 0, Hi: -1, Enc: EncodeJlvmCase, Dec: DecodeJlvmCase}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[JlvmDecoding]{Lo: 0, Hi: -1, Enc: EncodeJlvmDecoding, Dec: DecodeJlvmDecoding}.Encode(x.Decodings, inner)
+	f7, err := core.VecOf[JlvmAlias]{Lo: 0, Hi: -1, Enc: EncodeJlvmAlias, Dec: DecodeJlvmAlias}.Encode(x.Aliases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("spec", f0), core.Req("version", f1), core.Req("schedule", f2), core.Req("gasLimit", f3), core.Req("source", f4), core.Req("cases", f5), core.Req("aliases", f6), core.Req("decodings", f7))
+	f8, err := core.VecOf[JlvmDecoding]{Lo: 0, Hi: -1, Enc: EncodeJlvmDecoding, Dec: DecodeJlvmDecoding}.Encode(x.Decodings, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("spec", f0), core.Req("version", f1), core.Req("language", f2), core.Req("schedule", f3), core.Req("gasLimit", f4), core.Req("source", f5), core.Req("cases", f6), core.Req("aliases", f7), core.Req("decodings", f8))
 }
 
 // DecodeJlvmVectors is the JlvmVectors of v.
 func DecodeJlvmVectors(v core.Value) (JlvmVectors, error) {
-	f, err := core.RecordFields(v, "spec", "version", "schedule", "gasLimit", "source", "cases", "aliases", "decodings")
+	f, err := core.RecordFields(v, "spec", "version", "language", "schedule", "gasLimit", "source", "cases", "aliases", "decodings")
 	if err != nil {
 		return JlvmVectors{}, err
 	}
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/jlvm.md")); err != nil {
 		return JlvmVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+		return JlvmVectors{}, err
+	}
+	if _, err := core.Required(f, "language", core.LiteralInt(1)); err != nil {
 		return JlvmVectors{}, err
 	}
 	if _, err := core.Required(f, "schedule", core.LiteralInt(1)); err != nil {
 		return JlvmVectors{}, err
 	}
-	f3, err := core.Required(f, "gasLimit", core.DecodeUint)
+	f4, err := core.Required(f, "gasLimit", core.DecodeUint)
 	if err != nil {
 		return JlvmVectors{}, err
 	}
-	f4, err := core.Required(f, "source", core.DecodeText)
+	f5, err := core.Required(f, "source", core.DecodeText)
 	if err != nil {
 		return JlvmVectors{}, err
 	}
-	f5, err := core.Required(f, "cases", core.VecOf[JlvmCase]{Lo: 0, Hi: -1, Enc: EncodeJlvmCase, Dec: DecodeJlvmCase}.Decode)
+	f6, err := core.Required(f, "cases", core.VecOf[JlvmCase]{Lo: 0, Hi: -1, Enc: EncodeJlvmCase, Dec: DecodeJlvmCase}.Decode)
 	if err != nil {
 		return JlvmVectors{}, err
 	}
-	f6, err := core.Required(f, "aliases", core.VecOf[JlvmAlias]{Lo: 0, Hi: -1, Enc: EncodeJlvmAlias, Dec: DecodeJlvmAlias}.Decode)
+	f7, err := core.Required(f, "aliases", core.VecOf[JlvmAlias]{Lo: 0, Hi: -1, Enc: EncodeJlvmAlias, Dec: DecodeJlvmAlias}.Decode)
 	if err != nil {
 		return JlvmVectors{}, err
 	}
-	f7, err := core.Required(f, "decodings", core.VecOf[JlvmDecoding]{Lo: 0, Hi: -1, Enc: EncodeJlvmDecoding, Dec: DecodeJlvmDecoding}.Decode)
+	f8, err := core.Required(f, "decodings", core.VecOf[JlvmDecoding]{Lo: 0, Hi: -1, Enc: EncodeJlvmDecoding, Dec: DecodeJlvmDecoding}.Decode)
 	if err != nil {
 		return JlvmVectors{}, err
 	}
-	return JlvmVectors{GasLimit: f3, Source: f4, Cases: f5, Aliases: f6, Decodings: f7}, nil
+	return JlvmVectors{GasLimit: f4, Source: f5, Cases: f6, Aliases: f7, Decodings: f8}, nil
 }

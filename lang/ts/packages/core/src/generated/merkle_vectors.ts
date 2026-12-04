@@ -81,7 +81,7 @@ export const MerkleVectorTree: c.Codec<MerkleVectorTree> = c.record<MerkleVector
 /** `merkle-vectors` (`shared/schemas/merkle-vectors.cddl`). */
 export interface MerkleVectors {
   readonly spec: "docs/specs/merkle.md";
-  readonly version: 1n;
+  readonly version: 2n;
   readonly hash: "SHA-256";
   readonly leaves: readonly Hex[];
   readonly leafHashes: readonly Hex[];
@@ -92,7 +92,7 @@ export interface MerkleVectors {
 
 export const MerkleVectors: c.Codec<MerkleVectors> = c.record<MerkleVectors>({
   spec: c.required("spec", c.literalText("docs/specs/merkle.md")),
-  version: c.required("version", c.literalInt(1n)),
+  version: c.required("version", c.literalInt(2n)),
   hash: c.required("hash", c.literalText("SHA-256")),
   leaves: c.required("leaves", c.vector(c.defer(() => Hex), 0, null)),
   leafHashes: c.required("leafHashes", c.vector(c.defer(() => Hex), 0, null)),

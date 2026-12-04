@@ -219,12 +219,12 @@ object DiffFuzzSuite extends IOSuite {
       }
   }
 
-  test("the reference's record of every jlvm_v1.json case is the case's row: its outcome, gas and warnings") { res =>
+  test("the reference's record of every jlvm_v2.json case is the case's row: its outcome, gas and warnings") { res =>
     val cases = res.corpus.all
     cases.traverse(c => IO.defer(res.attempt(c).leftMap(Fault.Failure(_)).liftTo[IO]).tupleLeft(c)).map { records =>
       val coverage = expect
-        .same(3484, cases.size)
-        .and(expect.same(3484, res.rows.size))
+        .same(3488, cases.size)
+        .and(expect.same(3488, res.rows.size))
         .and(expect.same(res.rows.keySet, cases.map(_.name).toSet))
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>

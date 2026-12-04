@@ -176,6 +176,8 @@ pub struct JlvmCase {
     pub built: Option<BTreeMap<String, BuiltValue>>,
     /// The `gasLimit` entry.
     pub gas_limit: Option<u64>,
+    /// The `sweep` entry.
+    pub sweep: Option<JlvmSweep>,
     /// The `outcome` entry.
     pub outcome: JlvmOutcome,
     /// The `gasUsed` entry.
@@ -195,6 +197,7 @@ impl c::Model for JlvmCase {
             c::optional_field("env", &c::TextMapOf(c::Text), self.env.as_ref(), inner)?,
             c::optional_field("built", &c::TextMapOf(c::ModelOf::<BuiltValue>::NEW), self.built.as_ref(), inner)?,
             c::optional_field("gasLimit", &c::UINT, self.gas_limit.as_ref(), inner)?,
+            c::optional_field("sweep", &c::ModelOf::<JlvmSweep>::NEW, self.sweep.as_ref(), inner)?,
             c::field("outcome", &c::ModelOf::<JlvmOutcome>::NEW, &self.outcome, inner)?,
             c::field("gasUsed", &c::UINT, &self.gas_used, inner)?,
             c::field("warnings", &c::VecOf { element: c::ModelOf::<super::jlvm_errors::JlvmWarning>::NEW, min: 0, max: None }, &self.warnings, inner)?,
@@ -202,17 +205,18 @@ impl c::Model for JlvmCase {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["name", "program", "data", "env", "built", "gasLimit", "outcome", "gasUsed", "warnings"])?;
+        let fields = c::Fields::of(value, &["name", "program", "data", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed", "warnings"])?;
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("program", &c::Text)?;
         let f2 = fields.required("data", &c::Text)?;
         let f3 = fields.optional("env", &c::TextMapOf(c::Text))?;
         let f4 = fields.optional("built", &c::TextMapOf(c::ModelOf::<BuiltValue>::NEW))?;
         let f5 = fields.optional("gasLimit", &c::UINT)?;
-        let f6 = fields.required("outcome", &c::ModelOf::<JlvmOutcome>::NEW)?;
-        let f7 = fields.required("gasUsed", &c::UINT)?;
-        let f8 = fields.required("warnings", &c::VecOf { element: c::ModelOf::<super::jlvm_errors::JlvmWarning>::NEW, min: 0, max: None })?;
-        Ok(Self { name: f0, program: f1, data: f2, env: f3, built: f4, gas_limit: f5, outcome: f6, gas_used: f7, warnings: f8 })
+        let f6 = fields.optional("sweep", &c::ModelOf::<JlvmSweep>::NEW)?;
+        let f7 = fields.required("outcome", &c::ModelOf::<JlvmOutcome>::NEW)?;
+        let f8 = fields.required("gasUsed", &c::UINT)?;
+        let f9 = fields.required("warnings", &c::VecOf { element: c::ModelOf::<super::jlvm_errors::JlvmWarning>::NEW, min: 0, max: None })?;
+        Ok(Self { name: f0, program: f1, data: f2, env: f3, built: f4, gas_limit: f5, sweep: f6, outcome: f7, gas_used: f8, warnings: f9 })
     }
 }
 
@@ -301,6 +305,80 @@ impl c::Model for JlvmOutcome {
     }
 }
 
+/// `jlvm-sweep` (`shared/schemas/jlvm-vectors.cddl`).
+///
+/// A row of the operation sweep: its program calls one operation at its root on no arguments, or on 1 to 3 copies of
+/// one sample value of a kind, read from the data. A sweep row pins argument counts, type checks, the order they run in
+/// and what they cost, and holds no real input; every other row has no "sweep".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JlvmSweep {
+    /// A [`JlvmSweepEmpty`].
+    JlvmSweepEmpty(JlvmSweepEmpty),
+    /// A [`JlvmSweepRepeated`].
+    JlvmSweepRepeated(JlvmSweepRepeated),
+}
+
+impl c::Model for JlvmSweep {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::JlvmSweepEmpty(a) => c::Model::to_value_at(a, depth),
+            Self::JlvmSweepRepeated(a) => c::Model::to_value_at(a, depth),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[(&["arguments"], &["arguments"]), (&["arguments", "kind"], &["arguments", "kind"])], &[])? {
+            0 => <JlvmSweepEmpty as c::Model>::from_value(value).map(Self::JlvmSweepEmpty),
+            _ => <JlvmSweepRepeated as c::Model>::from_value(value).map(Self::JlvmSweepRepeated),
+        }
+    }
+}
+
+/// `jlvm-sweep-empty` (`shared/schemas/jlvm-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JlvmSweepEmpty;
+
+impl c::Model for JlvmSweepEmpty {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("arguments", &c::LiteralInt(0), &(), inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["arguments"])?;
+        fields.required("arguments", &c::LiteralInt(0))?;
+        Ok(Self)
+    }
+}
+
+/// `jlvm-sweep-repeated` (`shared/schemas/jlvm-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JlvmSweepRepeated {
+    /// The `arguments` entry.
+    pub arguments: u32,
+    /// The `kind` entry.
+    pub kind: super::codec_errors::ValueKind,
+}
+
+impl c::Model for JlvmSweepRepeated {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("arguments", &c::U32In { lo: 1, hi: 3 }, &self.arguments, inner)?,
+            c::field("kind", &c::ModelOf::<super::codec_errors::ValueKind>::NEW, &self.kind, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["arguments", "kind"])?;
+        let f0 = fields.required("arguments", &c::U32In { lo: 1, hi: 3 })?;
+        let f1 = fields.required("kind", &c::ModelOf::<super::codec_errors::ValueKind>::NEW)?;
+        Ok(Self { arguments: f0, kind: f1 })
+    }
+}
+
 /// `jlvm-value` (`shared/schemas/jlvm-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JlvmValue {
@@ -347,7 +425,8 @@ impl c::Model for JlvmVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/jlvm.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
+            c::field("language", &c::LiteralInt(1), &(), inner)?,
             c::field("schedule", &c::LiteralInt(1), &(), inner)?,
             c::field("gasLimit", &c::UINT, &self.gas_limit, inner)?,
             c::field("source", &c::Text, &self.source, inner)?,
@@ -358,15 +437,16 @@ impl c::Model for JlvmVectors {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["spec", "version", "schedule", "gasLimit", "source", "cases", "aliases", "decodings"])?;
+        let fields = c::Fields::of(value, &["spec", "version", "language", "schedule", "gasLimit", "source", "cases", "aliases", "decodings"])?;
         fields.required("spec", &c::LiteralText("docs/specs/jlvm.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
+        fields.required("language", &c::LiteralInt(1))?;
         fields.required("schedule", &c::LiteralInt(1))?;
-        let f3 = fields.required("gasLimit", &c::UINT)?;
-        let f4 = fields.required("source", &c::Text)?;
-        let f5 = fields.required("cases", &c::VecOf { element: c::ModelOf::<JlvmCase>::NEW, min: 0, max: None })?;
-        let f6 = fields.required("aliases", &c::VecOf { element: c::ModelOf::<JlvmAlias>::NEW, min: 0, max: None })?;
-        let f7 = fields.required("decodings", &c::VecOf { element: c::ModelOf::<JlvmDecoding>::NEW, min: 0, max: None })?;
-        Ok(Self { gas_limit: f3, source: f4, cases: f5, aliases: f6, decodings: f7 })
+        let f4 = fields.required("gasLimit", &c::UINT)?;
+        let f5 = fields.required("source", &c::Text)?;
+        let f6 = fields.required("cases", &c::VecOf { element: c::ModelOf::<JlvmCase>::NEW, min: 0, max: None })?;
+        let f7 = fields.required("aliases", &c::VecOf { element: c::ModelOf::<JlvmAlias>::NEW, min: 0, max: None })?;
+        let f8 = fields.required("decodings", &c::VecOf { element: c::ModelOf::<JlvmDecoding>::NEW, min: 0, max: None })?;
+        Ok(Self { gas_limit: f4, source: f5, cases: f6, aliases: f7, decodings: f8 })
     }
 }

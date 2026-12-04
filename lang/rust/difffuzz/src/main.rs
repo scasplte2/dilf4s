@@ -2,7 +2,7 @@
 //! lines, from a file named as its one argument or from standard input, and writes one record line per case to
 //! standard output, flushed per record, so a driver can stream to it.
 //!
-//! A case is a `jlvm_v1.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
+//! A case is a `jlvm_v2.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
 //! the JLVM's own parser does): `name`; `program` (surface text) or `form` (a canonical form's CBOR, read by
 //! [`decode`]); `data`; `env`, `[name, text]` pairs; `built`, `[name, built-value]` pairs; `gasLimit`. It is run as
 //! the reference's `JlvmVectors.run` runs a vector case: the program, then the data, then each binding in order; the
@@ -365,7 +365,7 @@ mod tests {
         r#"{"gasUsed":0,"name":"d","outcome":{"error":{"kind":"Malformed","reason":"#,
         r#"{"cause":{"kind":"UnexpectedEnd","offset":36},"kind":"Canonical"}}},"warnings":[]}"#
     );
-    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v1.json` holds it for the row
+    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v2.json` holds it for the row
     /// `dilf4s ed25519_verify: 3 × bytes`.
     const ED25519_RECORD: &str = concat!(
         r#"{"gasUsed":20036,"name":"f","outcome":{"error":{"cause":{"error":{"kind":"InvalidEncoding","reason":"#,

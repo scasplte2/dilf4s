@@ -1,4 +1,4 @@
-//! The verification side of `shared/vectors/signing_v1.json`, without the `sign` feature (the SP1 guest's build):
+//! The verification side of `shared/vectors/signing_v2.json`, without the `sign` feature (the SP1 guest's build):
 //! every committed signature and proof of possession verifies, and every `verification` verdict is reproduced.
 
 #![allow(
@@ -70,7 +70,7 @@ const fn part(e: &CryptoError) -> Option<VerificationPart> {
 
 #[test]
 fn verification_verdicts() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let failures: Vec<String> = v
         .verification
         .iter()
@@ -99,7 +99,7 @@ fn verification_verdicts() {
 
 #[test]
 fn every_committed_signature_verifies() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let mut count = 0;
     for scheme in &v.signing {
         let id = SchemeId::from_name(&scheme.scheme).unwrap();
@@ -128,7 +128,7 @@ fn every_committed_signature_verifies() {
 
 #[test]
 fn proofs_of_possession_verify() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     for p in &v.bls_pop {
         let vk = bls::VerifyingKey::from_bytes(&bytes(&p.verifying_key)).unwrap();
         let proof = bls::Signature::from_bytes(&bytes(&p.proof)).unwrap();
@@ -143,7 +143,7 @@ fn proofs_of_possession_verify() {
 /// SDK's `CryptoError` is generated with those kinds, so a kind added to the schema is a variant here, and needs rows.
 #[test]
 fn every_signing_error_kind_has_a_row() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let exempt = |k: &CryptoErrorKind| *k == CryptoErrorKind::BackendFailure;
     for kind in CryptoErrorKind::ALL {
         let decoded = v
@@ -167,7 +167,7 @@ fn every_signing_error_kind_has_a_row() {
 /// bytes that are no key (an ECDSA key not tagged 02 or 03 among them) are `InvalidKey`, each with its reason.
 #[test]
 fn verifying_key_decoding() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let rows: Vec<_> = v.key_decoding.iter().filter(|c| c.part == KeyPart::VerifyingKey).collect();
     let failures: Vec<String> = rows
         .iter()
@@ -191,7 +191,7 @@ fn verifying_key_decoding() {
 /// the segment and its digits where the refusal names them).
 #[test]
 fn path_strictness() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     assert_eq!(v.paths.len(), 54, "path rows");
     for c in &v.paths {
         let actual = path::parse(&c.path).map_or_else(
@@ -211,7 +211,7 @@ fn path_strictness() {
 /// row too.
 #[test]
 fn every_path_refusal_has_a_row() {
-    let v: SigningVectors = load("signing_v1.json");
+    let v: SigningVectors = load("signing_v2.json");
     let refused: Vec<&KeyError> = v
         .paths
         .iter()

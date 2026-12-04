@@ -70,7 +70,7 @@ func EncodeVersionedTrieVectors(x VersionedTrieVectors, at core.Encoding) (core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -138,7 +138,7 @@ func DecodeVersionedTrieVectors(v core.Value) (VersionedTrieVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/versioned-trie.md")); err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return VersionedTrieVectors{}, err
 	}
 	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {

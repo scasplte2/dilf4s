@@ -1,7 +1,7 @@
 # dilf4s JLVM (language v1, gas schedule v1; schedule v2 in preparation)
 
 Status: normative. Every operation of language version 1 is specified and available.
-Conformance vectors: `shared/vectors/jlvm_v1.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
+Conformance vectors: `shared/vectors/jlvm_v2.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
 and its data, with the outcome (a value's canonical CBOR, or an error's kind and `op`, §3) and the gas used under
 schedule v1. Most are metakit's own test programs, rewritten into this surface and stored as its text. They agree with
 metakit's results, except where §8 says otherwise.
@@ -42,7 +42,7 @@ string's or a number's span is read, so reading costs at most twice the text how
   - Any other single-key object is a parse error.
   - Any other object is a map expression, whose fields are evaluated.
 - **Aliases.** `getKey`, `setKey`, `deleteKey` and `size` are accepted for `get`, `set`, `unset` and `length`. The
-  canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v1.json`'s
+  canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v2.json`'s
   `aliases` pin each one: the program it writes, the same program with the own name, their one canonical form and
   its identity.
 - **Arrays** are evaluated element-wise. There are no array-form operations.
@@ -114,7 +114,7 @@ that form's CBOR (`Parser.decode`). The refusals come in this order, which is no
    `{"var": "a"}`.
 7. The rendered surface's depth, and the canonical form itself, as for every program.
 
-`jlvm_v1.json`'s `decodings` pin the order, each a form built with shared parts.
+`jlvm_v2.json`'s `decodings` pin the order, each a form built with shared parts.
 
 **Compilation.** Before evaluation, a program is checked into its evaluation form. These are parse errors
 (`Malformed`), reported with no gas used:
@@ -235,7 +235,7 @@ An evaluation ends with a value or one of the following errors. **Either way it 
 | `OutOfGas` | The gas limit was reached. |
 
 **What conformance compares** (`conformance.md` §1-3). The whole error, as `shared/schemas/jlvm-errors.cddl` types
-it and `jlvm_v1.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
+it and `jlvm_v2.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
 **`op`**: where it arose, the wire name of the operation that refused (its own name, never an alias), or `var` for the
 read of a computed path (§4.1: a path that is neither text nor an array, text that does not parse as a path, or a
 segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
@@ -264,7 +264,7 @@ wherever a vector records it, and never free text:
   or a gas limit that is negative or over the maximum (`GasRange`, by its bit length).
 
 Every reason, role, construct, path refusal, call name and argument count a program's text or canonical form can
-reach has a row of `jlvm_v1.json`. The other reasons no input reaches, and no row holds them:
+reach has a row of `jlvm_v2.json`. The other reasons no input reaches, and no row holds them:
 - the evaluator's own faults: `NotJson`, `MissingSubexpression` and `UnsupportedOperation` (`Malformed`), which a
   parsed program never reaches, `Unavailable` (`Crypto`), a cryptographic operation the evaluator has no
   implementation of, and `IndexFault` (`Malformed`), an operation's deduplicating index found inconsistent (the Rust
@@ -321,7 +321,7 @@ then the claims' weight, then the proof. A well-formed proof that
 proves something else is `false`, never a cause. The cause is **normative** whole, as its family's schema types it:
 the vectors record it as `{"kind": family, "error": the family's error}` (`{"kind": "Sigma", "error": {"kind":
 "InvalidPoint", …}}`), present exactly when the reason is `Refused`. A BN254 cause is the pure engines' refusal, as in
-`zk_v1.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
+`zk_v2.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
 §6), which no row holds. An SP1 statement commits less: the error's kind, its `op` and the cause's family and kind
 (`zk-jlvm.md` §2), the same for both engines.
 
@@ -841,7 +841,7 @@ a 4096-bit rational result.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
   past 2^31 - 9 bytes (the reference's encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys
-  its second array whole, then its first only up to the first element missing from the second. `jlvm_v1.json` pins
+  its second array whole, then its first only up to the first element missing from the second. `jlvm_v2.json` pins
   both, past the ceiling.
 
 GasCalibration measures these with the argument `metering`.

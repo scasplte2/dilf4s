@@ -8,14 +8,14 @@ import { describe, expect, it } from "vitest";
 import { fromCanonical, parse, render } from "../src/index.js";
 import { expectErr, expectOk, hex, loadVectors, readRepoFile } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v2.json", models.jlvmVectors.JlvmVectors);
 
 describe("rendering", { timeout: 120_000 }, () => {
   it("reads back as the same program, for every program of the vectors that parses", () => {
     const cases = vectors.cases;
-    expect(cases).toHaveLength(3484);
+    expect(cases).toHaveLength(3488);
     expect(vectors.aliases).toHaveLength(4);
-    const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v1.tsv").trimEnd().split("\n").map(line => line.split("\t"));
+    const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v2.tsv").trimEnd().split("\n").map(line => line.split("\t"));
     expect(expected).toHaveLength(74);
     const parsed = cases.map(c => ({ name: c.name, result: parse(c.program) }));
     expect(parsed.flatMap(c => c.result.ok ? [] : [[c.name, c.result.error.kind]])).toEqual(expected);

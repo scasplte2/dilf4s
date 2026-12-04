@@ -1,6 +1,7 @@
 ;# import jlvm-errors as errors
 ;# import jlvm as jlvm
-; Schema of shared/vectors/jlvm_v1.json (conformance vectors for docs/specs/jlvm.md, language v1, gas schedule v1).
+;# import codec-errors as codec
+; Schema of shared/vectors/jlvm_v2.json (conformance vectors for docs/specs/jlvm.md, language v1, gas schedule v1).
 ; Each case is a program in the strict surface and its input data, both as JSON surface text, evaluated with the
 ; case's host bindings (none if absent; each value is JSON surface text, or, under "built", a value built with shared
 ; parts), its gas limit (the file's gasLimit if absent) and the default schedule. The program's text is read first,
@@ -10,7 +11,10 @@
 
 jlvm-vectors = {
   "spec": "docs/specs/jlvm.md",
-  "version": 1,
+  "version": 2,
+  ; the JLVM language version the cases run under (jlvm.md)
+  "language": 1,
+  ; the gas schedule version the cases run under (jlvm.md section 7)
   "schedule": 1,
   "gasLimit": uint,
   "source": text,
@@ -26,12 +30,22 @@ jlvm-case = {
   ? "env": { * text => text },
   ? "built": { * text => built-value },
   ? "gasLimit": uint,
+  ? "sweep": jlvm-sweep,
   "outcome": jlvm-outcome,
   "gasUsed": uint,
   ; The warnings (jlvm-errors.cddl's jlvm-warning), in first-observed order, after preview-based deduplication and
   ; the warning cap; every field of each is normative.
   "warnings": [* errors.jlvm-warning],
 }
+
+; A row of the operation sweep: its program calls one operation at its root on no arguments, or on 1 to 3 copies of
+; one sample value of a kind, read from the data. A sweep row pins argument counts, type checks, the order they run in
+; and what they cost, and holds no real input; every other row has no "sweep".
+jlvm-sweep = jlvm-sweep-empty / jlvm-sweep-repeated
+
+jlvm-sweep-empty = { "arguments": 0 }
+
+jlvm-sweep-repeated = { "arguments": 1..3, "kind": codec.value-kind }
 
 ; A value as its canonical CBOR (canonical-encoding.md), with its JSON surface text when it has one; or the whole
 ; typed error (jlvm-errors.cddl), every field of which is normative (jlvm.md section 3). OutOfGas is pinned by its kind,

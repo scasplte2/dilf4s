@@ -1,6 +1,6 @@
 /**
  * The section 6 operations on arguments the machine built: the vectors pass their arguments as data, literals and host
- * bindings (core's values), and only a few build one at run time. Here every `jlvm_v1.json` case that reaches an
+ * bindings (core's values), and only a few build one at run time. Here every `jlvm_v2.json` case that reaches an
  * operation taking a map or an array is run again with each of the operation's arguments rebuilt by the machine (a map
  * merged with itself, an array and each array or map in it rebuilt by `map` and `merge`), so its heads, modes, entries,
  * keys, pairs and proofs are containers built at run time (a merged map holds the tree its updates built, never the
@@ -16,7 +16,7 @@ import { built, compared, expected as expectedOf, expectErr, expectOk, loadVecto
 
 type Case = models.jlvmVectors.JlvmCase;
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v2.json", models.jlvmVectors.JlvmVectors);
 
 /** The operations whose arguments are, or hold, maps and arrays. */
 const CONTAINERS = ["merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify", "bls_aggregate_verify", "bn254_pairing", "pmt_verify", "poseidon", "ecvrf_verify", "sigma_verify"] as const;
@@ -57,7 +57,7 @@ function run(c: Case, program: string): Outcome {
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3484);
+    expect(vectors.cases).toHaveLength(3488);
     const skipped = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];

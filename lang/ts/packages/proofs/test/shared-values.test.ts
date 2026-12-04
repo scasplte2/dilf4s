@@ -5,7 +5,7 @@ import { cbor, MAX_WEIGHT, models, Value } from "@kd5ujc/dilf4s-core";
 import { MAX_PROOF_WEIGHT, merkle, trie, versioned } from "../src/index.js";
 import { bytes, expectErr, expectOk, int, loadVectors, valueOf, snapshotBudget } from "./vectors.js";
 
-const vectors = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
+const vectors = loadVectors("versioned_trie_v2.json", models.versionedTrieVectors.VersionedTrieVectors);
 const versionKey = expectOk(versioned.VersionKey.unsignedLong(Number(vectors.width)), "version key");
 const vt = expectOk(versioned.VersionedTrie.of("SHA-256", versionKey), "profile");
 const key = (s: string): versioned.StateKey => expectOk(versioned.StateKey.parse(s), `state key ${s}`);

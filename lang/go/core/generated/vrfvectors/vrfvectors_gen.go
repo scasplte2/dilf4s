@@ -482,7 +482,7 @@ func EncodeVrfVectors(x VrfVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -510,7 +510,7 @@ func DecodeVrfVectors(v core.Value) (VrfVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/vrf.md")); err != nil {
 		return VrfVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return VrfVectors{}, err
 	}
 	f2, err := core.Required(f, "suites", core.VecOf[VrfSuite]{Lo: 0, Hi: -1, Enc: EncodeVrfSuite, Dec: DecodeVrfSuite}.Decode)

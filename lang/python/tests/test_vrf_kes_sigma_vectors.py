@@ -1,4 +1,4 @@
-"""`vrf_v1.json`, `kes_v1.json`, `sigma_v1.json`, `sigma_dilf4s_v1.json` and `sigma_refusals_v1.json` through the
+"""`vrf_v2.json`, `kes_v2.json`, `sigma_v1.json`, `sigma_dilf4s_v1.json` and `sigma_refusals_v2.json` through the
 Python API."""
 
 from typing import Final, get_args
@@ -20,9 +20,9 @@ from dilf4s.signing import (
 )
 from tests.support import Json, Mismatch, differs, err, failures, load, ok, refusal
 
-VRF: Final = load("vrf_v1.json")
-KES: Final = load("kes_v1.json")
-SIGMA_REFUSALS: Final = load("sigma_refusals_v1.json")
+VRF: Final = load("vrf_v2.json")
+KES: Final = load("kes_v2.json")
+SIGMA_REFUSALS: Final = load("sigma_refusals_v2.json")
 
 
 # ------------------------------------------------------------------------------------------------ VRF

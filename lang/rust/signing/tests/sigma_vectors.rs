@@ -517,10 +517,10 @@ fn sigma_outcome(r: &Result<bool, SigmaError>) -> SigmaOutcome {
     }
 }
 
-/// Every `sigma_refusals_v1.json` case gives its whole outcome, the proposition decoded from its canonical CBOR.
+/// Every `sigma_refusals_v2.json` case gives its whole outcome, the proposition decoded from its canonical CBOR.
 #[test]
 fn refusals_whole() {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v1.json");
+    let v: SigmaRefusalVectors = load("sigma_refusals_v2.json");
     let failures: Vec<String> = v
         .cases
         .iter()
@@ -538,7 +538,7 @@ fn refusals_whole() {
 /// `false` or an error.
 #[test]
 fn ergo_checked_cases_whole() {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v1.json");
+    let v: SigmaRefusalVectors = load("sigma_refusals_v2.json");
     for (file, outcomes) in [("sigma_v1.json", &v.ergo_cases), ("sigma_dilf4s_v1.json", &v.dilf4s_cases)] {
         let cases: SigmaVectors = load(file);
         assert_eq!(cases.cases.len(), outcomes.len(), "{file}: one outcome per case");
@@ -555,7 +555,7 @@ fn ergo_checked_cases_whole() {
 /// added to the schema is a variant here, and needs a row.
 #[test]
 fn every_sigma_error_kind_has_a_row() {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v1.json");
+    let v: SigmaRefusalVectors = load("sigma_refusals_v2.json");
     let kind = |o: &SigmaOutcome| match o {
         SigmaOutcome::SigmaFailure(SigmaFailure { error }) => Some(error.kind()),
         SigmaOutcome::Accepted | SigmaOutcome::Rejected => None,
@@ -563,10 +563,10 @@ fn every_sigma_error_kind_has_a_row() {
     for k in SigmaErrorKind::ALL {
         assert!(
             v.cases.iter().any(|c| kind(&c.outcome) == Some(k)),
-            "no sigma_refusals_v1.json row has a {k:?} outcome"
+            "no sigma_refusals_v2.json row has a {k:?} outcome"
         );
     }
     for result in [SigmaOutcome::Accepted, SigmaOutcome::Rejected] {
-        assert!(v.cases.iter().any(|c| c.outcome == result), "no sigma_refusals_v1.json row has outcome {result:?}");
+        assert!(v.cases.iter().any(|c| c.outcome == result), "no sigma_refusals_v2.json row has outcome {result:?}");
     }
 }

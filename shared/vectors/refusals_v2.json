@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/conformance.md",
-  "version" : 1,
+  "version" : 2,
   "hash" : "SHA-256",
   "cases" : [
     {

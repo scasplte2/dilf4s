@@ -1,6 +1,6 @@
 # dilf4s key-evolving signatures (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/kes_v1.json`. Reference data for Cardano is in
+Status: normative. Conformance vectors: `shared/vectors/kes_v2.json`. Reference data for Cardano is in
 `docs/test-vectors/kes/cardano/`. The vectors' `refusals` pin every `KesError` kind, each refusal whole with its typed
 reason (`crypto-errors.cddl`): the parameter checks (each height, and a product's two heights summed without overflow,
 at most 30; a Cardano depth at most 7), generation, loading, evolution, and verification's checks in their order (the
