@@ -321,6 +321,25 @@ object PythonEmitterSuite extends FunSuite {
       )
   }
 
+  test("imported modules and __all__ are in ruff's natural order: a run of digits by its value") {
+    val pair = (name: String, k: String) => s"$name = { \"kind\": \"${k}1\" // \"kind\": \"${k}2\" }\n$name-kind = \"${k}1\" / \"${k}2\"\n"
+    val out = emit("x-errors" -> (family("\"p\": a10-error, \"q\": a2-error") + pair("a10-error", "C") + pair("a2-error", "D")))
+    expect
+      .same(
+        Vector("a01", "a1", "a2", "a10", "a_b", "ab"),
+        Vector("a10", "ab", "a_b", "a1", "a2", "a01").sorted(using PythonEmitter.Natural)
+      )
+      .and(holds(out.map(_.getOrElse("x.py", "")), "\nfrom dilf4s.errors import a2, a10\n", "a module's import"))
+      .and(holds(out.map(_.getOrElse("__init__.py", "")), "from dilf4s.errors import (\n    a2,\n    a10,\n    x,\n)\n", "the package's"))
+      .and(
+        holds(
+          out.map(_.getOrElse("__init__.py", "")),
+          "__all__ = [\n    \"FAMILIES\",\n    \"a2\",\n    \"a10\",\n    \"x\",\n]\n",
+          "__all__"
+        )
+      )
+  }
+
   test("a text is double-quoted unless it holds more double quotes than single ones, as ruff quotes it") {
     expect
       .same(

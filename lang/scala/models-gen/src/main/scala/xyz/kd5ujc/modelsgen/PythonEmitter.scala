@@ -207,7 +207,7 @@ final class PythonEmitter(
         val fields = typed.flatMap(_._2)
         // a field named `field` would read as `dataclasses.field` in its class: the module then imports it by another name
         val helper = if (fields.exists(_.attribute == Helper.Field.name)) Helper.Renamed else Helper.Field
-        val modules = fields.flatMap(_.annotation.modules).distinct.sorted
+        val modules = fields.flatMap(_.annotation.modules).distinct.sorted(using Natural)
         bindingProblem(rule, modules, fields, helper)
           .toLeft(())
           .flatMap(_ => typed.traverse { case (c, fs) => dataclass(rule, c, fs, helper) })
@@ -242,7 +242,7 @@ final class PythonEmitter(
 
   /** `__init__.py`: every family's module, imported, and listed by the family's schema name in `FAMILIES`. */
   private def index: String = {
-    val modules = families.map { case (q, _) => moduleOf(q.name) }.sorted
+    val modules = families.map { case (q, _) => moduleOf(q.name) }.sorted(using Natural)
     val byName = families.map { case (q, _) => q.name }.sorted
     // with no family, nothing is imported from the package and the registry is empty, as ruff writes them
     val imports = if (modules.isEmpty) Vector.empty else ("" +: "from dilf4s.errors import (" +: modules.map(m => s"    $m,")) :+ ")"
@@ -372,6 +372,29 @@ object PythonEmitter {
   enum Helper(val name: String) {
     case Field extends Helper("field")
     case Renamed extends Helper("dataclass_field")
+  }
+
+  /**
+   * The order ruff sorts imported names and `__all__` in (isort's, and RUF022's within a kind of name): natural, a run
+   * of digits by its value, so `a2` comes before `a10`; equal values (`a01`, `a1`) by their text.
+   */
+  val Natural: Ordering[String] = {
+    def runs(s:    String): List[String] = "[0-9]+|[^0-9]+".r.findAllIn(s).toList
+    def numeric(r: String): Boolean = r.headOption.exists(_.isDigit)
+    @scala.annotation.tailrec
+    def compare(a: List[String], b: List[String]): Int = (a, b) match {
+      case (Nil, Nil) => 0
+      case (Nil, _)   => -1
+      case (_, Nil)   => 1
+      case (x :: xs, y :: ys) =>
+        val c = if (numeric(x) && numeric(y)) BigInt(x).compare(BigInt(y)) else x.compare(y)
+        if (c != 0) c else compare(xs, ys)
+    }
+    (a, b) =>
+      compare(runs(a), runs(b)).sign match {
+        case 0     => a.compare(b)
+        case other => other
+      }
   }
 
   /** What opens and closes a docstring. */

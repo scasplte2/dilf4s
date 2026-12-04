@@ -352,6 +352,30 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(expect.same(failure.map("x-errors" -> _), parse(Main.generate(Vector("x-errors" -> unparsed), "p"))))
   }
 
+  // a size's largest end is 2^31 - 1: a sized pattern there, behind an alias and an array, is typed in every SDK; one past
+  // it is refused in every SDK
+  pureTest("a size ends at 2^31 - 1 in every SDK: a pattern sized there is a field, one past it is refused") {
+    val pattern = (end: String) => xFamily("names", s"names = [0*2 name]\nname = (text .size (0..$end)) .regexp \"0|[1-9][0-9]*\"\n")
+    val sized = (end: String) => xFamily("names", s"names = [0*2 name]\nname = tstr .size (0..$end)\n")
+    val past = Ast.Ty.Range(Ast.Ty.Literal(Ast.Lit.IntL(0)), Ast.Ty.Literal(Ast.Lit.IntL(BigInt(1) << 31)), true)
+    val largest = SdkSources.generate(Vector("x-errors" -> pattern("0x7fffffff")))
+    expect(largest.exists(_.python.toMap.get("x.py").exists(_.contains("    n: tuple[str, ...]\n"))), largest.map(_ => ()).toString)
+      .and(expect.same(Right(()), Main.generate(Vector("x-errors" -> pattern("0x7fffffff")), "p").map(_ => ())))
+      // a pattern on a size that is no size is no pattern: the enclosing control is what is refused
+      .and(
+        refusedEverywhere(
+          pattern("0x80000000"),
+          xRefusal("name", ProfileRefusal.FieldTypeInPosition(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Regexp))))
+        )
+      )
+      .and(
+        refusedEverywhere(
+          sized("0x80000000"),
+          xRefusal("name", ProfileRefusal.FieldTypeInPosition(RT.Unsupported(UnsupportedFeature.SizeBound(past))))
+        )
+      )
+  }
+
   // the Python reader's own refusal tests, now the profile's: each case's exact refusal, the same in every SDK
   pureTest("a family the profile refuses is refused, exactly, in Scala and every SDK") {
     val two = "x-error-kind = \"A\" / \"B\"\n"
