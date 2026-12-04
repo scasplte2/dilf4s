@@ -102,7 +102,7 @@ final class ProofErrorWire {
   static Map<String, Object> poseidon(PoseidonError e) {
     return switch (e) {
       case PoseidonError.InputCount x -> kind("InputCount", "count", x.count(), "max", x.max());
-      case PoseidonError.NonCanonical x -> kind("NonCanonical", "bits", x.bits());
+      case PoseidonError.NonCanonical x -> kind("NonCanonical", "negative", x.negative(), "bits", x.bits());
       case PoseidonError.TypeMismatch x -> noWire(x);
     };
   }
@@ -136,7 +136,7 @@ final class ProofErrorWire {
       case DecodeReason.ExpectedType x ->
         kind("ExpectedType", "expected", x.expected().stream().map(ProofErrorWire::valueKind).toList(), "actual", valueKind(x.actual()));
       case DecodeReason.IntegerRange x ->
-        with(with(kind("IntegerRange", "bits", (long) x.bits()), "lower", x.lower().map(ProofErrorWire::integerBound)), "upper",
+        with(with(kind("IntegerRange", "negative", x.negative(), "bits", (long) x.bits()), "lower", x.lower().map(ProofErrorWire::integerBound)), "upper",
           x.upper().map(ProofErrorWire::integerBound));
       case DecodeReason.ByteLength x -> with(kind("ByteLength", "actual", x.actual(), "lower", x.lower()), "upper", boxed(x.upper()));
       case DecodeReason.TextLength x -> with(kind("TextLength", "actual", x.actual(), "lower", (long) x.lower()), "upper", boxed(x.upper()));
@@ -145,13 +145,13 @@ final class ProofErrorWire {
       case DecodeReason.MissingKey x -> kind("MissingKey", "key", preview(x.key()));
       case DecodeReason.UnknownKeys x -> kind("UnknownKeys", "count", (long) x.count(), "first", preview(x.first()));
       case DecodeReason.IntegerLiteral x ->
-        kind("IntegerLiteral", "expected", kind("Exact", "value", (long) x.expected()), "actualBits", (long) x.actualBits());
+        kind("IntegerLiteral", "expected", kind("Exact", "value", (long) x.expected()), "negative", x.negative(), "actualBits", (long) x.actualBits());
       case DecodeReason.TextLiteral x -> kind("TextLiteral", "expected", preview(x.expected()), "actual", preview(x.actual()));
       case DecodeReason.PatternMismatch x -> kind("PatternMismatch", "pattern", x.pattern().wire(), "actual", preview(x.actual()));
       case DecodeReason.UnknownTextAlternative x -> kind("UnknownTextAlternative", "actual", preview(x.actual()));
       case DecodeReason.NoMapAlternative x -> kind("NoMapAlternative", "keys", (long) x.keys());
       case DecodeReason.UnknownEnumInteger x ->
-        kind("UnknownEnumInteger", "enumName", preview(x.enumName()), "actualBits", (long) x.actualBits());
+        kind("UnknownEnumInteger", "enumName", preview(x.enumName()), "negative", x.negative(), "actualBits", (long) x.actualBits());
       case DecodeReason.InvalidPreview x -> kind("InvalidPreview", "refusal", x.refusal().wire());
       case DecodeReason.Canonical x -> kind("Canonical", "cause", canonical(x.cause()));
       case DecodeReason.Misuse x -> kind("Misuse", "misuse", x.misuse().wire());
@@ -327,7 +327,7 @@ final class ProofErrorWire {
 
   static Map<String, Object> poseidonMerkle(PoseidonMerkleError e) {
     return switch (e) {
-      case PoseidonMerkleError.Position x -> kind("Position", "positionBits", x.positionBits(), "depth", x.depth());
+      case PoseidonMerkleError.Position x -> kind("Position", "negative", x.negative(), "positionBits", x.positionBits(), "depth", x.depth());
       case PoseidonMerkleError.Depth x -> kind("Depth", "negative", x.negative(), "depthBits", x.depthBits());
       case PoseidonMerkleError.OccupiedPosition x -> kind("OccupiedPosition", "positionBits", x.positionBits());
       case PoseidonMerkleError.Encoding x -> kind("Encoding", "reason", switch (x.reason()) {

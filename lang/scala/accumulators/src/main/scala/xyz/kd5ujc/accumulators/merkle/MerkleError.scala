@@ -1,6 +1,6 @@
 package xyz.kd5ujc.accumulators.merkle
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, WireProjection}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, MagnitudeBits, WireProjection}
 import xyz.kd5ujc.core.hash.HashError
 
 import scodec.bits.ByteVector
@@ -85,7 +85,7 @@ object MerkleError {
       wire.MerkleEncodingReason.InvalidDigest(WireProjection[DigestSubject, wire.MerkleDigestSubject].wire(subject), cause)
     case EncodingReason.ProofWeight(limit) => wire.MerkleEncodingReason.Value(CanonicalWire.overWeight(limit))
     case EncodingReason.HeadSize(head, size) =>
-      wire.MerkleEncodingReason.HeadSize(head, size < 0, BigInt(size).abs.bitLength.toLong)
+      wire.MerkleEncodingReason.HeadSize(head, size < 0, MagnitudeBits.of(size).toLong)
   }
 
   given WireProjection[MerkleError, wire.MerkleError] = {
@@ -178,7 +178,7 @@ object MerkleError {
       case Decode(cause)                 => cause.message
       case InvalidDigest(subject, cause) => s"${subject.label}: $cause"
       case ProofWeight(limit)            => s"the input weighs over $limit"
-      case HeadSize(head, size)          => s"${head.wire}.size of ${BigInt(size).abs.bitLength} bits is not a tree size"
+      case HeadSize(head, size)          => s"${head.wire}.size of ${MagnitudeBits.of(size)} bits is not a tree size"
     }
   }
 }

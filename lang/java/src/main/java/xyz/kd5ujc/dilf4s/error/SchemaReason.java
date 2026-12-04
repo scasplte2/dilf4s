@@ -35,13 +35,15 @@ public sealed interface SchemaReason
   record JsonDecoderRefusal(JsonDecoderReason reason, JsonDecoderPath path) implements SchemaReason {}
 
   /**
-   * An integer outside its schema's range.
+   * An integer outside its schema's range, by its sign and bit length ({@code docs/specs/conformance.md} section 8),
+   * never its digits.
    *
-   * @param bits the integer's bit length, never its digits
+   * @param negative whether the integer is negative
+   * @param bits the integer's magnitude's bit length
    * @param lower the range's lower end, if it has one
    * @param upper the range's upper end, if it has one
    */
-  record IntegerRange(long bits, java.util.Optional<IntegerBound> lower, java.util.Optional<IntegerBound> upper)
+  record IntegerRange(boolean negative, long bits, java.util.Optional<IntegerBound> lower, java.util.Optional<IntegerBound> upper)
     implements SchemaReason {}
 
   /**
@@ -145,7 +147,7 @@ public sealed interface SchemaReason
     }
   }
 
-  /** An end of a schema's integer range: exactly within 128 bits, and a wider end by its sign and bit length. */
+  /** An end of a schema's integer range: exactly from -2^128 to 2^128 - 1, and an end past that by its sign and bit length. */
   sealed interface IntegerBound permits IntegerBound.Exact, IntegerBound.Wide {
 
     /**
@@ -156,10 +158,10 @@ public sealed interface SchemaReason
     record Exact(java.math.BigInteger value) implements IntegerBound {}
 
     /**
-     * An end wider than 128 bits.
+     * An end past {@code -2^128..2^128 - 1}.
      *
      * @param negative whether it is negative
-     * @param bits its bit length
+     * @param bits its magnitude's bit length
      */
     record Wide(boolean negative, long bits) implements IntegerBound {}
   }

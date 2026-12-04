@@ -92,7 +92,8 @@ enum SchemaReason {
    * names no path from the root.
    */
   case JsonDecoderRefusal(reason: JsonDecoderReason, path: Option[JsonDecoderPath])
-  case IntegerRange(bits: Int, lower: Option[IntegerBound], upper: Option[IntegerBound])
+  /** An integer outside the range, by its sign and [[MagnitudeBits]]. */
+  case IntegerRange(negative: Boolean, bits: Int, lower: Option[IntegerBound], upper: Option[IntegerBound])
   case ByteLength(actual: Long, lower: Long, upper: Option[Long])
   case TextLength(actual: Long, lower: Long, upper: Option[Long])
   case ArrayLength(actual: Long, lower: Long, upper: Option[Long])
@@ -101,7 +102,7 @@ enum SchemaReason {
   def message: String = this match {
     case ScaleBound(_, maximum)           => s"the scale bound is not an integer from 0 to $maximum"
     case JsonDecoderRefusal(reason, path) => s"JSON decoder refusal: ${reason.message}${path.fold("")(p => s" at ${p.short}")}"
-    case IntegerRange(bits, lo, hi)       => s"integer of $bits bits outside ${lo.fold("")(_.short)}..${hi.fold("")(_.short)}"
+    case IntegerRange(neg, bits, lo, hi)  => s"${DecodeReason.integer(neg, bits)} outside ${lo.fold("")(_.short)}..${hi.fold("")(_.short)}"
     case ByteLength(actual, _, _)         => s"byte string of $actual bytes outside the schema size"
     case TextLength(actual, _, _)         => s"text of $actual UTF-8 bytes outside the schema size"
     case ArrayLength(actual, _, _)        => s"array of $actual elements outside the schema size"

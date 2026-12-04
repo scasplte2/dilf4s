@@ -103,9 +103,12 @@ object TypedCanonicalErrorSuite extends FunSuite {
   test("schema refusals retain exact range and size bounds") {
     val cases: Vector[(Either[CanonicalError, CanonicalValue], SchemaReason)] = Vector(
       Codec.intRange(Some(BigInt(0)), Some(BigInt(7))).encode(BigInt(8)) -> SchemaReason
-        .IntegerRange(4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7)))),
-      Codec.intIn(0, 12).encode(13)  -> SchemaReason.IntegerRange(4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
-      Codec.longIn(0, 12).encode(-1) -> SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+        .IntegerRange(false, 4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7)))),
+      Codec.intIn(0, 12).encode(13)  -> SchemaReason.IntegerRange(false, 4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.longIn(0, 12).encode(-1) -> SchemaReason.IntegerRange(true, 1, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.intIn(0, 12).encode(-16) -> SchemaReason.IntegerRange(true, 5, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.longIn(0, 12).encode(Long.MinValue) ->
+        SchemaReason.IntegerRange(true, 64, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
       Codec.sizedBytes(2, Some(4)).encode(ByteVector.empty)     -> SchemaReason.ByteLength(0, 2, Some(4)),
       Codec.sizedText(2, Some(4)).encode("éé€")                 -> SchemaReason.TextLength(7, 2, Some(4)),
       Codec.vector(Codec.bool, 1, Some(2)).encode(Vector.empty) -> SchemaReason.ArrayLength(0, 1, Some(2)),
@@ -161,14 +164,14 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .same(
         Left(
           CanonicalError.TypeMismatch(
-            SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001)))
+            SchemaReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001)))
           )
         ),
         codec.encode(BigInt(0))
       )
       .and(
         expect.same(
-          Left(DecodeFailure(Nil, DecodeReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001))))),
+          Left(DecodeFailure(Nil, DecodeReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001))))),
           codec.decoder.decode(CanonicalValue.CInt(0L))
         )
       )
@@ -176,7 +179,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
         expect.same(
           Left(
             CanonicalError.TypeMismatch(
-              SchemaReason.IntegerRange(1, Some(IntegerBound.Wide(true, 1000000)), Some(IntegerBound.of(BigInt(-1))))
+              SchemaReason.IntegerRange(false, 1, Some(IntegerBound.Wide(true, 1000001)), Some(IntegerBound.of(BigInt(-1))))
             )
           ),
           negative.encode(BigInt(1))
@@ -187,16 +190,18 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect.same(IntegerBound.Wide(false, 129), IntegerBound.of(widest + 1)))
       .and(expect.same(Some(-widest - 1), Some(IntegerBound.of(-widest - 1)).collect { case IntegerBound.Exact(v) => v }))
       .and(expect.same(IntegerBound.Wide(true, 129), IntegerBound.of(-widest - 2)))
+      .and(expect.same(IntegerBound.Wide(true, 130), IntegerBound.of(-(BigInt(1) << 129))))
+      .and(expect.same(IntegerBound.Wide(false, 130), IntegerBound.of(BigInt(1) << 129)))
       .and(
         expect.same(
-          Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(129, Some(IntegerBound.of(-widest)), Some(IntegerBound.of(widest))))),
+          Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(false, 129, Some(IntegerBound.of(-widest)), Some(IntegerBound.of(widest))))),
           exact.encode(widest + 1)
         )
       )
       .and(
         expect.same(
-          "integer of 0 bits outside 1..<1000001-bit integer>",
-          SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.of(wide))).message
+          "an integer of 0 bits outside 1..<1000001-bit integer>",
+          SchemaReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.of(wide))).message
         )
       )
   }
@@ -218,11 +223,11 @@ object TypedCanonicalErrorSuite extends FunSuite {
     val supplied = BigInt(new Heavy)
     val refused = Codec.intRange(Some(supplied), None).encode(BigInt(0))
     val held = refused match {
-      case Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(_, Some(IntegerBound.Exact(v)), None))) => Some(v)
-      case _                                                                                                  => None
+      case Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(_, _, Some(IntegerBound.Exact(v)), None))) => Some(v)
+      case _                                                                                                     => None
     }
     expect
-      .same(Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1) << 64)), None))), refused)
+      .same(Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1) << 64)), None))), refused)
       .and(expect.same(Some(BigInt(1) << 64), held))
       .and(expect.same(Some(false), held.map(_.bigInteger.isInstanceOf[Heavy])))
       .and(expect.same(1 << 20, new Heavy().payload.length))
@@ -238,7 +243,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
 
   test("a generated enumeration refuses an unknown integer by its bit length and previewed name") {
     expect.same(
-      Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 3))),
+      Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), false, 3))),
       xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(CanonicalValue.CInt(4L))
     )
   }
@@ -249,7 +254,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .same(
         Left(
           CanonicalError.TypeMismatch(
-            SchemaReason.IntegerRange(huge.bitLength, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7))))
+            SchemaReason.IntegerRange(false, huge.bitLength, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7))))
           )
         ),
         Codec.intRange(Some(BigInt(0)), Some(BigInt(7))).encode(huge)

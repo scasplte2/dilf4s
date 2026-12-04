@@ -195,10 +195,12 @@ export type DecodeReason =
       /** The value's kind. */
       readonly actual: ValueKind;
     }
-  /** An integer outside the schema's range. */
+  /** An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits. */
   | {
       readonly kind: "IntegerRange";
-      /** Its bit length, never its digits. */
+      /** Whether it is negative. */
+      readonly negative: boolean;
+      /** Its magnitude's bit length. */
       readonly bits: number;
       /** The range's lower end, if it has one. */
       readonly lower?: IntegerBound;
@@ -252,9 +254,11 @@ export type DecodeReason =
   /** An integer other than the schema's literal. */
   | {
       readonly kind: "IntegerLiteral";
-      /** The literal, exactly within 128 bits (a range's end is held the same way). */
+      /** The literal, held as a range's end is. */
       readonly expected: IntegerBound;
-      /** The integer's bit length. */
+      /** Whether the integer is negative (conformance.md section 8). */
+      readonly negative: boolean;
+      /** The integer's magnitude's bit length. */
       readonly actualBits: number;
     }
   /** A text other than the schema's literal. */
@@ -290,7 +294,9 @@ export type DecodeReason =
       readonly kind: "UnknownEnumInteger";
       /** The enumeration's type name. */
       readonly enumName: Preview;
-      /** The integer's bit length. */
+      /** Whether the integer is negative (conformance.md section 8). */
+      readonly negative: boolean;
+      /** The integer's magnitude's bit length. */
       readonly actualBits: number;
     }
   /** A canonical value that is not a value of its schema's type: a decoded preview that `Preview.of` could not produce. */
@@ -320,18 +326,18 @@ export type DecodeReason =
 
 export const DecodeReason: c.Codec<DecodeReason> = c.family<DecodeReason>("DecodeReason", {
   ExpectedType: c.record<Extract<DecodeReason, { readonly kind: "ExpectedType" }>>({ kind: c.required("kind", c.literalText("ExpectedType")), expected: c.required("expected", c.vector(c.defer(() => ValueKind), 1, 8)), actual: c.required("actual", c.defer(() => ValueKind)) }),
-  IntegerRange: c.record<Extract<DecodeReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
+  IntegerRange: c.record<Extract<DecodeReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
   ByteLength: c.record<Extract<DecodeReason, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   TextLength: c.record<Extract<DecodeReason, { readonly kind: "TextLength" }>>({ kind: c.required("kind", c.literalText("TextLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   ArrayLength: c.record<Extract<DecodeReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   MissingKey: c.record<Extract<DecodeReason, { readonly kind: "MissingKey" }>>({ kind: c.required("kind", c.literalText("MissingKey")), key: c.required("key", c.preview) }),
   UnknownKeys: c.record<Extract<DecodeReason, { readonly kind: "UnknownKeys" }>>({ kind: c.required("kind", c.literalText("UnknownKeys")), count: c.required("count", c.safeInteger(0n, 9223372036854775807n)), first: c.required("first", c.preview) }),
-  IntegerLiteral: c.record<Extract<DecodeReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  IntegerLiteral: c.record<Extract<DecodeReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), negative: c.required("negative", c.bool), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
   TextLiteral: c.record<Extract<DecodeReason, { readonly kind: "TextLiteral" }>>({ kind: c.required("kind", c.literalText("TextLiteral")), expected: c.required("expected", c.preview), actual: c.required("actual", c.preview) }),
   PatternMismatch: c.record<Extract<DecodeReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)), actual: c.required("actual", c.preview) }),
   UnknownTextAlternative: c.record<Extract<DecodeReason, { readonly kind: "UnknownTextAlternative" }>>({ kind: c.required("kind", c.literalText("UnknownTextAlternative")), actual: c.required("actual", c.preview) }),
   NoMapAlternative: c.record<Extract<DecodeReason, { readonly kind: "NoMapAlternative" }>>({ kind: c.required("kind", c.literalText("NoMapAlternative")), keys: c.required("keys", c.safeInteger(0n, 9223372036854775807n)) }),
-  UnknownEnumInteger: c.record<Extract<DecodeReason, { readonly kind: "UnknownEnumInteger" }>>({ kind: c.required("kind", c.literalText("UnknownEnumInteger")), enumName: c.required("enumName", c.preview), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  UnknownEnumInteger: c.record<Extract<DecodeReason, { readonly kind: "UnknownEnumInteger" }>>({ kind: c.required("kind", c.literalText("UnknownEnumInteger")), enumName: c.required("enumName", c.preview), negative: c.required("negative", c.bool), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
   InvalidPreview: c.record<Extract<DecodeReason, { readonly kind: "InvalidPreview" }>>({ kind: c.required("kind", c.literalText("InvalidPreview")), refusal: c.required("refusal", c.defer(() => PreviewRefusal)) }),
   OverWeight: c.record<Extract<DecodeReason, { readonly kind: "OverWeight" }>>({ kind: c.required("kind", c.literalText("OverWeight")), limit: c.required("limit", c.uint) }),
   Canonical: c.record<Extract<DecodeReason, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), cause: c.required("cause", c.defer(() => CanonicalError)) }),
@@ -440,22 +446,22 @@ export const HostType: c.Codec<HostType> = c.union<HostType>("HostType", [], ["b
 /**
  * `integer-bound` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`IntegerBoundKind`).
  *
- * An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
- * type, and a wider end by its sign and bit length.
+ * An end of a schema's integer range as a refusal holds it: exactly from -2^128 to 2^128 - 1, which covers every CDDL
+ * integer type, and an end past that by its sign and bit length (conformance.md section 8).
  */
 export type IntegerBound =
-  /** An end of at most 128 bits. */
+  /** An end from -2^128 to 2^128 - 1. */
   | {
       readonly kind: "Exact";
       /** The end. */
       readonly value: bigint;
     }
-  /** An end wider than 128 bits. */
+  /** An end past that range. */
   | {
       readonly kind: "Wide";
       /** Whether it is negative. */
       readonly negative: boolean;
-      /** Its bit length, past 128. */
+      /** Its magnitude's bit length, past 128. */
       readonly bits: number;
     };
 
@@ -776,10 +782,12 @@ export type SchemaReason =
       /** Where. */
       readonly path: JsonDecoderPath;
     }
-  /** An integer outside the schema's range. */
+  /** An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits. */
   | {
       readonly kind: "IntegerRange";
-      /** Its bit length, never its digits. */
+      /** Whether it is negative. */
+      readonly negative: boolean;
+      /** Its magnitude's bit length. */
       readonly bits: number;
       /** The range's lower end, if it has one. */
       readonly lower?: IntegerBound;
@@ -829,7 +837,9 @@ export type SchemaReason =
       readonly kind: "IntegerLiteral";
       /** The literal. */
       readonly expected: IntegerBound;
-      /** The integer's bit length. */
+      /** Whether the integer is negative (conformance.md section 8). */
+      readonly negative: boolean;
+      /** The integer's magnitude's bit length. */
       readonly actualBits: number;
     }
   /** A text other than the schema's literal. */
@@ -896,12 +906,12 @@ export type SchemaReason =
 export const SchemaReason: c.Codec<SchemaReason> = c.family<SchemaReason>("SchemaReason", {
   ScaleBound: c.record<Extract<SchemaReason, { readonly kind: "ScaleBound" }>>({ kind: c.required("kind", c.literalText("ScaleBound")), actual: c.required("actual", c.safeInteger(-2147483648n, 2147483647n)), maximum: c.required("maximum", c.safeInteger(-2147483648n, 2147483647n)) }),
   JsonDecoderRefusal: c.record<Extract<SchemaReason, { readonly kind: "JsonDecoderRefusal" }>>({ kind: c.required("kind", c.literalText("JsonDecoderRefusal")), reason: c.required("reason", c.defer(() => JsonDecoderReason)), path: c.required("path", c.defer(() => JsonDecoderPath)) }),
-  IntegerRange: c.record<Extract<SchemaReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
+  IntegerRange: c.record<Extract<SchemaReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
   ByteLength: c.record<Extract<SchemaReason, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   TextLength: c.record<Extract<SchemaReason, { readonly kind: "TextLength" }>>({ kind: c.required("kind", c.literalText("TextLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   ArrayLength: c.record<Extract<SchemaReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   PatternMismatch: c.record<Extract<SchemaReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)), actual: c.required("actual", c.preview) }),
-  IntegerLiteral: c.record<Extract<SchemaReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  IntegerLiteral: c.record<Extract<SchemaReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), negative: c.required("negative", c.bool), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
   TextLiteral: c.record<Extract<SchemaReason, { readonly kind: "TextLiteral" }>>({ kind: c.required("kind", c.literalText("TextLiteral")), expected: c.required("expected", c.preview), actual: c.required("actual", c.preview) }),
   UnknownTextAlternative: c.record<Extract<SchemaReason, { readonly kind: "UnknownTextAlternative" }>>({ kind: c.required("kind", c.literalText("UnknownTextAlternative")), actual: c.required("actual", c.preview) }),
   UnknownEnumCase: c.record<Extract<SchemaReason, { readonly kind: "UnknownEnumCase" }>>({ kind: c.required("kind", c.literalText("UnknownEnumCase")), enumName: c.required("enumName", c.preview) }),

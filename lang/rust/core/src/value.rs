@@ -90,6 +90,13 @@ fn sized_weight(len: usize) -> u64 {
     add_weight(1, u64::try_from(len).unwrap_or(MAX_WEIGHT))
 }
 
+/// A number's bit length as a refusal names it (docs/specs/conformance.md section 8), beside its sign: its magnitude's,
+/// `|n|`'s, so 0 has 0 bits, 1 and -1 have 1, and `2^k` and `-2^k` have `k + 1`. Never its digits. Not [`bit_length`]
+/// (Java's), which the data model's width bounds and weights keep.
+pub fn magnitude_bits(n: &BigInt) -> u64 {
+    n.bits()
+}
+
 /// Java's `BigInteger.bitLength` (the Scala reference's): the bits of the minimal two's-complement form without its
 /// sign bit, which for a negative `n` is the bit length of `|n| - 1`. That is one less than `|n|`'s exactly when `|n|`
 /// is a power of two (`-2^63` has 63).

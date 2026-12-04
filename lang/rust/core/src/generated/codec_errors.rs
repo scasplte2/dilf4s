@@ -653,9 +653,11 @@ pub enum DecodeReason {
         /// The value's kind.
         actual: ValueKind,
     },
-    /// An integer outside the schema's range.
+    /// An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
     IntegerRange {
-        /// Its bit length, never its digits.
+        /// Whether it is negative.
+        negative: bool,
+        /// Its magnitude's bit length.
         bits: u64,
         /// The range's lower end, if it has one.
         lower: Option<IntegerBound>,
@@ -703,9 +705,11 @@ pub enum DecodeReason {
     },
     /// An integer other than the schema's literal.
     IntegerLiteral {
-        /// The literal, exactly within 128 bits (a range's end is held the same way).
+        /// The literal, held as a range's end is.
         expected: IntegerBound,
-        /// The integer's bit length.
+        /// Whether the integer is negative (conformance.md section 8).
+        negative: bool,
+        /// The integer's magnitude's bit length.
         actual_bits: u64,
     },
     /// A text other than the schema's literal.
@@ -736,7 +740,9 @@ pub enum DecodeReason {
     UnknownEnumInteger {
         /// The enumeration's type name.
         enum_name: c::Preview,
-        /// The integer's bit length.
+        /// Whether the integer is negative (conformance.md section 8).
+        negative: bool,
+        /// The integer's magnitude's bit length.
         actual_bits: u64,
     },
     /// A canonical value that is not a value of its schema's type: a decoded preview that `Preview.of` could not produce.
@@ -790,18 +796,18 @@ impl core::fmt::Display for DecodeReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::ExpectedType { expected: a0, actual: a1 } => write!(f, "ExpectedType (expected: {a0:?}, actual: {a1})"),
-            Self::IntegerRange { bits: a0, lower: a1, upper: a2 } => write!(f, "IntegerRange (bits: {a0}, lower: {a1:?}, upper: {a2:?})"),
+            Self::IntegerRange { negative: a0, bits: a1, lower: a2, upper: a3 } => write!(f, "IntegerRange (negative: {a0}, bits: {a1}, lower: {a2:?}, upper: {a3:?})"),
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ByteLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::TextLength { actual: a0, lower: a1, upper: a2 } => write!(f, "TextLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ArrayLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::MissingKey { key: a0 } => write!(f, "MissingKey (key: {a0})"),
             Self::UnknownKeys { count: a0, first: a1 } => write!(f, "UnknownKeys (count: {a0}, first: {a1})"),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => write!(f, "IntegerLiteral (expected: {a0}, actualBits: {a1})"),
+            Self::IntegerLiteral { expected: a0, negative: a1, actual_bits: a2 } => write!(f, "IntegerLiteral (expected: {a0}, negative: {a1}, actualBits: {a2})"),
             Self::TextLiteral { expected: a0, actual: a1 } => write!(f, "TextLiteral (expected: {a0}, actual: {a1})"),
             Self::PatternMismatch { pattern: a0, actual: a1 } => write!(f, "PatternMismatch (pattern: {a0}, actual: {a1})"),
             Self::UnknownTextAlternative { actual: a0 } => write!(f, "UnknownTextAlternative (actual: {a0})"),
             Self::NoMapAlternative { keys: a0 } => write!(f, "NoMapAlternative (keys: {a0})"),
-            Self::UnknownEnumInteger { enum_name: a0, actual_bits: a1 } => write!(f, "UnknownEnumInteger (enumName: {a0}, actualBits: {a1})"),
+            Self::UnknownEnumInteger { enum_name: a0, negative: a1, actual_bits: a2 } => write!(f, "UnknownEnumInteger (enumName: {a0}, negative: {a1}, actualBits: {a2})"),
             Self::InvalidPreview { refusal: a0 } => write!(f, "InvalidPreview (refusal: {a0})"),
             Self::OverWeight { limit: a0 } => write!(f, "OverWeight (limit: {a0})"),
             Self::Canonical { cause: a0 } => write!(f, "Canonical (cause: {a0})"),
@@ -821,11 +827,12 @@ impl c::Model for DecodeReason {
                 c::field("expected", &c::VecOf { element: c::ModelOf::<ValueKind>::NEW, min: 1, max: Some(8) }, a0, inner)?,
                 c::field("actual", &c::ModelOf::<ValueKind>::NEW, a1, inner)?,
             ]),
-            Self::IntegerRange { bits: a0, lower: a1, upper: a2 } => c::record([
+            Self::IntegerRange { negative: a0, bits: a1, lower: a2, upper: a3 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerRange"), &(), inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::optional_field("lower", &c::ModelOf::<IntegerBound>::NEW, a1.as_ref(), inner)?,
-                c::optional_field("upper", &c::ModelOf::<IntegerBound>::NEW, a2.as_ref(), inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::optional_field("lower", &c::ModelOf::<IntegerBound>::NEW, a2.as_ref(), inner)?,
+                c::optional_field("upper", &c::ModelOf::<IntegerBound>::NEW, a3.as_ref(), inner)?,
             ]),
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ByteLength"), &(), inner)?,
@@ -854,10 +861,11 @@ impl c::Model for DecodeReason {
                 c::field("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
                 c::field("first", &c::Previewed, a1, inner)?,
             ]),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => c::record([
+            Self::IntegerLiteral { expected: a0, negative: a1, actual_bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerLiteral"), &(), inner)?,
                 c::field("expected", &c::ModelOf::<IntegerBound>::NEW, a0, inner)?,
-                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("negative", &c::Bool, a1, inner)?,
+                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
             ]),
             Self::TextLiteral { expected: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("TextLiteral"), &(), inner)?,
@@ -877,10 +885,11 @@ impl c::Model for DecodeReason {
                 c::field("kind", &c::LiteralText("NoMapAlternative"), &(), inner)?,
                 c::field("keys", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
             ]),
-            Self::UnknownEnumInteger { enum_name: a0, actual_bits: a1 } => c::record([
+            Self::UnknownEnumInteger { enum_name: a0, negative: a1, actual_bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("UnknownEnumInteger"), &(), inner)?,
                 c::field("enumName", &c::Previewed, a0, inner)?,
-                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("negative", &c::Bool, a1, inner)?,
+                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
             ]),
             Self::InvalidPreview { refusal: a0 } => c::record([
                 c::field("kind", &c::LiteralText("InvalidPreview"), &(), inner)?,
@@ -910,11 +919,12 @@ impl c::Model for DecodeReason {
                 Ok(Self::ExpectedType { expected: f0, actual: f1 })
             },
             1 => {
-                let fields = c::Fields::of(value, &["kind", "bits", "lower", "upper"])?;
-                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.optional("lower", &c::ModelOf::<IntegerBound>::NEW)?;
-                let f2 = fields.optional("upper", &c::ModelOf::<IntegerBound>::NEW)?;
-                Ok(Self::IntegerRange { bits: f0, lower: f1, upper: f2 })
+                let fields = c::Fields::of(value, &["kind", "negative", "bits", "lower", "upper"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.optional("lower", &c::ModelOf::<IntegerBound>::NEW)?;
+                let f3 = fields.optional("upper", &c::ModelOf::<IntegerBound>::NEW)?;
+                Ok(Self::IntegerRange { negative: f0, bits: f1, lower: f2, upper: f3 })
             },
             2 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
@@ -949,10 +959,11 @@ impl c::Model for DecodeReason {
                 Ok(Self::UnknownKeys { count: f0, first: f1 })
             },
             7 => {
-                let fields = c::Fields::of(value, &["kind", "expected", "actualBits"])?;
+                let fields = c::Fields::of(value, &["kind", "expected", "negative", "actualBits"])?;
                 let f0 = fields.required("expected", &c::ModelOf::<IntegerBound>::NEW)?;
-                let f1 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                Ok(Self::IntegerLiteral { expected: f0, actual_bits: f1 })
+                let f1 = fields.required("negative", &c::Bool)?;
+                let f2 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::IntegerLiteral { expected: f0, negative: f1, actual_bits: f2 })
             },
             8 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
@@ -977,10 +988,11 @@ impl c::Model for DecodeReason {
                 Ok(Self::NoMapAlternative { keys: f0 })
             },
             12 => {
-                let fields = c::Fields::of(value, &["kind", "enumName", "actualBits"])?;
+                let fields = c::Fields::of(value, &["kind", "enumName", "negative", "actualBits"])?;
                 let f0 = fields.required("enumName", &c::Previewed)?;
-                let f1 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                Ok(Self::UnknownEnumInteger { enum_name: f0, actual_bits: f1 })
+                let f1 = fields.required("negative", &c::Bool)?;
+                let f2 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::UnknownEnumInteger { enum_name: f0, negative: f1, actual_bits: f2 })
             },
             13 => {
                 let fields = c::Fields::of(value, &["kind", "refusal"])?;
@@ -1868,20 +1880,20 @@ impl core::fmt::Display for HostType {
 
 /// `integer-bound` (`shared/schemas/codec-errors.cddl`). An error family: its kinds are [`IntegerBoundKind`].
 ///
-/// An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
-/// type, and a wider end by its sign and bit length.
+/// An end of a schema's integer range as a refusal holds it: exactly from -2^128 to 2^128 - 1, which covers every CDDL
+/// integer type, and an end past that by its sign and bit length (conformance.md section 8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IntegerBound {
-    /// An end of at most 128 bits.
+    /// An end from -2^128 to 2^128 - 1.
     Exact {
         /// The end.
         value: c::BigInt,
     },
-    /// An end wider than 128 bits.
+    /// An end past that range.
     Wide {
         /// Whether it is negative.
         negative: bool,
-        /// Its bit length, past 128.
+        /// Its magnitude's bit length, past 128.
         bits: u64,
     },
 }
@@ -3140,9 +3152,11 @@ pub enum SchemaReason {
         /// Where.
         path: JsonDecoderPath,
     },
-    /// An integer outside the schema's range.
+    /// An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits.
     IntegerRange {
-        /// Its bit length, never its digits.
+        /// Whether it is negative.
+        negative: bool,
+        /// Its magnitude's bit length.
         bits: u64,
         /// The range's lower end, if it has one.
         lower: Option<IntegerBound>,
@@ -3187,7 +3201,9 @@ pub enum SchemaReason {
     IntegerLiteral {
         /// The literal.
         expected: IntegerBound,
-        /// The integer's bit length.
+        /// Whether the integer is negative (conformance.md section 8).
+        negative: bool,
+        /// The integer's magnitude's bit length.
         actual_bits: u64,
     },
     /// A text other than the schema's literal.
@@ -3273,12 +3289,12 @@ impl core::fmt::Display for SchemaReason {
         match self {
             Self::ScaleBound { actual: a0, maximum: a1 } => write!(f, "ScaleBound (actual: {a0}, maximum: {a1})"),
             Self::JsonDecoderRefusal { reason: a0, path: a1 } => write!(f, "JsonDecoderRefusal (reason: {a0}, path: {a1})"),
-            Self::IntegerRange { bits: a0, lower: a1, upper: a2 } => write!(f, "IntegerRange (bits: {a0}, lower: {a1:?}, upper: {a2:?})"),
+            Self::IntegerRange { negative: a0, bits: a1, lower: a2, upper: a3 } => write!(f, "IntegerRange (negative: {a0}, bits: {a1}, lower: {a2:?}, upper: {a3:?})"),
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ByteLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::TextLength { actual: a0, lower: a1, upper: a2 } => write!(f, "TextLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ArrayLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::PatternMismatch { pattern: a0, actual: a1 } => write!(f, "PatternMismatch (pattern: {a0}, actual: {a1})"),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => write!(f, "IntegerLiteral (expected: {a0}, actualBits: {a1})"),
+            Self::IntegerLiteral { expected: a0, negative: a1, actual_bits: a2 } => write!(f, "IntegerLiteral (expected: {a0}, negative: {a1}, actualBits: {a2})"),
             Self::TextLiteral { expected: a0, actual: a1 } => write!(f, "TextLiteral (expected: {a0}, actual: {a1})"),
             Self::UnknownTextAlternative { actual: a0 } => write!(f, "UnknownTextAlternative (actual: {a0})"),
             Self::UnknownEnumCase { enum_name: a0 } => write!(f, "UnknownEnumCase (enumName: {a0})"),
@@ -3308,11 +3324,12 @@ impl c::Model for SchemaReason {
                 c::field("reason", &c::ModelOf::<JsonDecoderReason>::NEW, a0, inner)?,
                 c::field("path", &c::ModelOf::<JsonDecoderPath>::NEW, a1, inner)?,
             ]),
-            Self::IntegerRange { bits: a0, lower: a1, upper: a2 } => c::record([
+            Self::IntegerRange { negative: a0, bits: a1, lower: a2, upper: a3 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerRange"), &(), inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::optional_field("lower", &c::ModelOf::<IntegerBound>::NEW, a1.as_ref(), inner)?,
-                c::optional_field("upper", &c::ModelOf::<IntegerBound>::NEW, a2.as_ref(), inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::optional_field("lower", &c::ModelOf::<IntegerBound>::NEW, a2.as_ref(), inner)?,
+                c::optional_field("upper", &c::ModelOf::<IntegerBound>::NEW, a3.as_ref(), inner)?,
             ]),
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ByteLength"), &(), inner)?,
@@ -3337,10 +3354,11 @@ impl c::Model for SchemaReason {
                 c::field("pattern", &c::ModelOf::<ProfilePattern>::NEW, a0, inner)?,
                 c::field("actual", &c::Previewed, a1, inner)?,
             ]),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => c::record([
+            Self::IntegerLiteral { expected: a0, negative: a1, actual_bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerLiteral"), &(), inner)?,
                 c::field("expected", &c::ModelOf::<IntegerBound>::NEW, a0, inner)?,
-                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("negative", &c::Bool, a1, inner)?,
+                c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
             ]),
             Self::TextLiteral { expected: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("TextLiteral"), &(), inner)?,
@@ -3399,11 +3417,12 @@ impl c::Model for SchemaReason {
                 Ok(Self::JsonDecoderRefusal { reason: f0, path: f1 })
             },
             2 => {
-                let fields = c::Fields::of(value, &["kind", "bits", "lower", "upper"])?;
-                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.optional("lower", &c::ModelOf::<IntegerBound>::NEW)?;
-                let f2 = fields.optional("upper", &c::ModelOf::<IntegerBound>::NEW)?;
-                Ok(Self::IntegerRange { bits: f0, lower: f1, upper: f2 })
+                let fields = c::Fields::of(value, &["kind", "negative", "bits", "lower", "upper"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.optional("lower", &c::ModelOf::<IntegerBound>::NEW)?;
+                let f3 = fields.optional("upper", &c::ModelOf::<IntegerBound>::NEW)?;
+                Ok(Self::IntegerRange { negative: f0, bits: f1, lower: f2, upper: f3 })
             },
             3 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
@@ -3433,10 +3452,11 @@ impl c::Model for SchemaReason {
                 Ok(Self::PatternMismatch { pattern: f0, actual: f1 })
             },
             7 => {
-                let fields = c::Fields::of(value, &["kind", "expected", "actualBits"])?;
+                let fields = c::Fields::of(value, &["kind", "expected", "negative", "actualBits"])?;
                 let f0 = fields.required("expected", &c::ModelOf::<IntegerBound>::NEW)?;
-                let f1 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                Ok(Self::IntegerLiteral { expected: f0, actual_bits: f1 })
+                let f1 = fields.required("negative", &c::Bool)?;
+                let f2 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::IntegerLiteral { expected: f0, negative: f1, actual_bits: f2 })
             },
             8 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;

@@ -70,7 +70,7 @@ object MerkleVectors {
       MerkleError.EncodingReason.Decode(
         DecodeFailure(
           List(PathSegment.Key(Preview.of(field))),
-          DecodeReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
+          DecodeReason.IntegerRange(false, bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
         )
       )
     )

@@ -51,17 +51,19 @@ public sealed interface DecodeReason
   }
 
   /**
-   * An integer outside the schema's range.
+   * An integer outside the schema's range, by its sign and bit length ({@code docs/specs/conformance.md} section 8),
+   * never its digits.
    *
-   * @param bits its bit length, never its digits
+   * @param negative whether it is negative
+   * @param bits its magnitude's bit length
    * @param lower the range's lower end, if it has one
    * @param upper the range's upper end, if it has one
    */
-  record IntegerRange(int bits, java.util.Optional<SchemaReason.IntegerBound> lower, java.util.Optional<SchemaReason.IntegerBound> upper)
+  record IntegerRange(boolean negative, int bits, java.util.Optional<SchemaReason.IntegerBound> lower, java.util.Optional<SchemaReason.IntegerBound> upper)
     implements DecodeReason {
     @Override
     public String message() {
-      return "integer of " + bits + " bits outside " + lower.map(Diagnostics::brief).orElse("") + ".." + upper.map(Diagnostics::brief).orElse("");
+      return Diagnostics.integer(negative, bits) + " outside " + lower.map(Diagnostics::brief).orElse("") + ".." + upper.map(Diagnostics::brief).orElse("");
     }
   }
 
@@ -133,15 +135,17 @@ public sealed interface DecodeReason
   }
 
   /**
-   * An integer other than the schema's literal.
+   * An integer other than the schema's literal, by its sign and bit length ({@code docs/specs/conformance.md} section
+   * 8).
    *
    * @param expected the literal
-   * @param actualBits the integer's bit length
+   * @param negative whether the integer is negative
+   * @param actualBits the integer's magnitude's bit length
    */
-  record IntegerLiteral(int expected, int actualBits) implements DecodeReason {
+  record IntegerLiteral(int expected, boolean negative, int actualBits) implements DecodeReason {
     @Override
     public String message() {
-      return "expected " + expected + ", got an integer of " + actualBits + " bits";
+      return "expected " + expected + ", got " + Diagnostics.integer(negative, actualBits);
     }
   }
 
@@ -196,15 +200,17 @@ public sealed interface DecodeReason
   }
 
   /**
-   * An integer that is none of an enumeration's values.
+   * An integer that is none of an enumeration's values, by its sign and bit length ({@code docs/specs/conformance.md}
+   * section 8).
    *
    * @param enumName the enumeration's name, previewed
-   * @param actualBits the integer's bit length
+   * @param negative whether the integer is negative
+   * @param actualBits the integer's magnitude's bit length
    */
-  record UnknownEnumInteger(Preview enumName, int actualBits) implements DecodeReason {
+  record UnknownEnumInteger(Preview enumName, boolean negative, int actualBits) implements DecodeReason {
     @Override
     public String message() {
-      return "an integer of " + actualBits + " bits is not a " + Diagnostics.brief(enumName);
+      return Diagnostics.integer(negative, actualBits) + " is not a " + Diagnostics.brief(enumName);
     }
   }
 

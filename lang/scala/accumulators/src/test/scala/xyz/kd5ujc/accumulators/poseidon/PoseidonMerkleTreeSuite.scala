@@ -29,18 +29,23 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
     val huge = BigInt(1) << 1000000
     // the fields are the bit lengths themselves (positionBits, bits), so a diagnostic holds no digit of the value
     expect
-      .same(Left(PoseidonMerkleError.Position(1000001L, 0L)), PoseidonMerkleProof.from(huge, Vector.empty))
-      .and(expect.same(Left(PoseidonError.NonCanonical(1000001L)), Fr.from(huge)))
+      .same(Left(PoseidonMerkleError.Position(false, 1000001L, 0L)), PoseidonMerkleProof.from(huge, Vector.empty))
+      .and(expect.same(Left(PoseidonError.NonCanonical(false, 1000001L)), Fr.from(huge)))
+      .and(expect.same(Left(PoseidonMerkleError.Position(true, 1000001L, 0L)), PoseidonMerkleProof.from(-huge, Vector.empty)))
+      .and(expect.same(Left(PoseidonMerkleError.Position(true, 1L, 1L)), PoseidonMerkleProof.from(-1, Vector(Fr.Zero))))
       .and(
         expect.same(
           Left("a position of 1000001 bits is outside a tree of depth 0"),
           PoseidonMerkleProof.from(huge, Vector.empty).left.map(_.message)
         )
       )
-      // a negative value's bit length is that of -v - 1, as Rust's and TypeScript's (proofs-errors.cddl)
-      .and(List(-1 -> 0L, -2 -> 1L, -256 -> 8L, -257 -> 9L).foldMap {
-        case (v, bits) => expect.same(Left(PoseidonError.NonCanonical(bits)), Fr.from(BigInt(v)))
+      // a negative value by its sign and its magnitude's bit length (conformance.md section 8)
+      .and(List(-1 -> 1L, -2 -> 2L, -255 -> 8L, -256 -> 9L, -257 -> 9L).foldMap {
+        case (v, bits) => expect.same(Left(PoseidonError.NonCanonical(true, bits)), Fr.from(BigInt(v)))
       })
+      .and(expect.same(Left(PoseidonMerkleError.Depth(true, 1L)), PoseidonMerkleTree.empty(-1)))
+      .and(expect.same(Left(PoseidonMerkleError.Depth(true, 9L)), PoseidonMerkleTree.empty(-256)))
+      .and(expect.same(Left(PoseidonMerkleError.Depth(false, 9L)), PoseidonMerkleTree.empty(257)))
   }
 
   pureTest("zero hashes chain, and the empty root is zero(depth)") {
@@ -88,8 +93,9 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Left(PoseidonMerkleError.OccupiedPosition(3)), t.absenceProof(5)))
       .and(expect.same(Right(false), PoseidonMerkleTree.verifyAbsence(tree0.absenceProof(5).toOption.get, t.root, depth)))
       .and(expect.same(tree0.root, cleared.root))
-      .and(expect.same(Left(PoseidonMerkleError.Position(9L, 8L)), t.insert(256, fr(1))))
-      .and(expect.same(Left(PoseidonMerkleError.Position(3L, 2L)), PoseidonMerkleProof.from(4, Vector(Fr.Zero, Fr.Zero))))
+      .and(expect.same(Left(PoseidonMerkleError.Position(false, 9L, 8L)), t.insert(256, fr(1))))
+      .and(expect.same(Left(PoseidonMerkleError.Position(false, 3L, 2L)), PoseidonMerkleProof.from(4, Vector(Fr.Zero, Fr.Zero))))
+      .and(expect.same(Left(PoseidonMerkleError.Position(true, 3L, 8L)), t.insert(-4, fr(1))))
   }
 
   pureTest("a verifier binds the depth: a path of any other length is refused, an inner node is no leaf") {

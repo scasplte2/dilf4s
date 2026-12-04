@@ -31,12 +31,12 @@ object DecodeFailureAdapterSuite extends SimpleIOSuite {
         java.util.List.of(JDecodeReason.ValueKind.INT, JDecodeReason.ValueKind.TEXT),
         JDecodeReason.ValueKind.MAP
       ),
-      DecodeReason.IntegerRange(9, Some(IntegerBound.of(0)), Some(IntegerBound.of(255))) ->
-      new JDecodeReason.IntegerRange(9, exact(0L), exact(255L)),
-      DecodeReason.IntegerRange(202, Some(IntegerBound.Wide(true, 201)), None) ->
-      new JDecodeReason.IntegerRange(202, java.util.Optional.of(new JSchema.IntegerBound.Wide(true, 201)), java.util.Optional.empty()),
-      DecodeReason.IntegerRange(202, None, Some(IntegerBound.of(BigInt(1) << 200))) ->
-      new JDecodeReason.IntegerRange(202, java.util.Optional.empty(), java.util.Optional.of(new JSchema.IntegerBound.Wide(false, 201))),
+      DecodeReason.IntegerRange(false, 9, Some(IntegerBound.of(0)), Some(IntegerBound.of(255))) ->
+      new JDecodeReason.IntegerRange(false, 9, exact(0L), exact(255L)),
+      DecodeReason.IntegerRange(true, 202, Some(IntegerBound.Wide(true, 201)), None) ->
+      new JDecodeReason.IntegerRange(true, 202, java.util.Optional.of(new JSchema.IntegerBound.Wide(true, 201)), java.util.Optional.empty()),
+      DecodeReason.IntegerRange(false, 202, None, Some(IntegerBound.of(BigInt(1) << 200))) ->
+      new JDecodeReason.IntegerRange(false, 202, java.util.Optional.empty(), java.util.Optional.of(new JSchema.IntegerBound.Wide(false, 201))),
       DecodeReason.ByteLength(33L, 32L, Some(32L))               -> new JDecodeReason.ByteLength(33L, 32L, java.util.OptionalLong.of(32L)),
       DecodeReason.ByteLength(0L, 1L, None)                      -> new JDecodeReason.ByteLength(0L, 1L, java.util.OptionalLong.empty()),
       DecodeReason.TextLength(5L, 0, Some(4))                    -> new JDecodeReason.TextLength(5L, 0, java.util.OptionalInt.of(4)),
@@ -44,14 +44,17 @@ object DecodeFailureAdapterSuite extends SimpleIOSuite {
       DecodeReason.MissingKey(Preview.of("index"))               -> new JDecodeReason.MissingKey(preview("index")),
       DecodeReason.UnknownKeys(1, Preview.of("x"))               -> new JDecodeReason.UnknownKeys(1, preview("x")),
       DecodeReason.UnknownKeys(2, Preview.of("y"))               -> new JDecodeReason.UnknownKeys(2, preview("y")),
-      DecodeReason.IntegerLiteral(1, 2)                          -> new JDecodeReason.IntegerLiteral(1, 2),
+      DecodeReason.IntegerLiteral(1, false, 2)                   -> new JDecodeReason.IntegerLiteral(1, false, 2),
+      DecodeReason.IntegerLiteral(1, true, 1)                    -> new JDecodeReason.IntegerLiteral(1, true, 1),
       DecodeReason.TextLiteral(Preview.of("a"), Preview.of("b")) -> new JDecodeReason.TextLiteral(preview("a"), preview("b")),
       DecodeReason.PatternMismatch(TextPattern.Hex, Preview.of("xyz")) ->
       new JDecodeReason.PatternMismatch(JProfilePattern.HEX, preview("xyz")),
       DecodeReason.UnknownTextAlternative(Preview.of("nope")) -> new JDecodeReason.UnknownTextAlternative(preview("nope")),
       DecodeReason.NoMapAlternative(3)                        -> new JDecodeReason.NoMapAlternative(3),
-      DecodeReason.UnknownEnumInteger(Preview.of("hash-algorithm"), 8) ->
-      new JDecodeReason.UnknownEnumInteger(preview("hash-algorithm"), 8),
+      DecodeReason.UnknownEnumInteger(Preview.of("hash-algorithm"), false, 8) ->
+      new JDecodeReason.UnknownEnumInteger(preview("hash-algorithm"), false, 8),
+      DecodeReason.UnknownEnumInteger(Preview.of("hash-algorithm"), true, 1) ->
+      new JDecodeReason.UnknownEnumInteger(preview("hash-algorithm"), true, 1),
       DecodeReason.InvalidPreview(PreviewRefusal.HeadNotFull) -> new JDecodeReason.InvalidPreview(
         JDecodeReason.PreviewRefusal.HEAD_NOT_FULL
       ),

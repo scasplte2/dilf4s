@@ -120,7 +120,7 @@ object TypedProofErrorSuite extends FunSuite {
       TrieError.TooLarge(1)
     )
     val poseidon = Vector(
-      PoseidonMerkleError.Position(1, 0),
+      PoseidonMerkleError.Position(false, 1, 0),
       PoseidonMerkleError.Depth(false, 0),
       PoseidonMerkleError.OccupiedPosition(1),
       PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Decode(cause)),

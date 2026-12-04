@@ -178,7 +178,7 @@ object TypedRefusalSuite extends FunSuite {
   }
 
   test("crypto cause presence is derived from its refusal, not supplied independently") {
-    val cause = CryptoCause.Poseidon(xyz.kd5ujc.core.hash.PoseidonError.NonCanonical(255))
+    val cause = CryptoCause.Poseidon(xyz.kd5ujc.core.hash.PoseidonError.NonCanonical(false, 255))
     val e = JlvmError.Crypto(Op.Poseidon, CryptoReason.Refused(cause, Role.Input(2)))
     expect
       .same(Some(cause), e.cause)

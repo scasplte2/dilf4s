@@ -77,14 +77,17 @@ export type MerkleEncodingReason =
       /** Which head. */
       readonly head: MerkleHead;
     }
-  /** A head's size outside the tree-index range, 0 to 2^63 - 1. */
+  /**
+   * A head's size outside the tree-index range, 0 to 2^63 - 1, by its sign and bit length (conformance.md section 8),
+   * never its digits.
+   */
   | {
       readonly kind: "HeadSize";
       /** Which head. */
       readonly head: MerkleHead;
       /** Whether the size is negative. */
       readonly negative: boolean;
-      /** The size's bit length (of its magnitude), never its digits. */
+      /** The size's magnitude's bit length. */
       readonly bits: number;
     };
 
@@ -289,7 +292,7 @@ export type PoseidonEncodingReason =
       readonly kind: "Element";
       /** Which element. */
       readonly subject: PoseidonElementSubject;
-      /** The Poseidon refusal (NonCanonical, by the value's bit length). */
+      /** The Poseidon refusal (NonCanonical, by the value's sign and bit length). */
       readonly error: PoseidonError;
     };
 
@@ -317,19 +320,21 @@ export type PoseidonError =
       /** The most allowed (PoseidonMaxInputs). */
       readonly max: number;
     }
-  /** A value outside `[0, r)`: malformed, never reduced. */
+  /**
+   * A value outside `[0, r)`: malformed, never reduced. By its sign and bit length (conformance.md section 8), never
+   * its digits, whose size the caller chose.
+   */
   | {
       readonly kind: "NonCanonical";
-      /**
-       * The value's bit length, never its digits, whose size the caller chose; a negative value's is that of -v - 1 (Java's
-       * BigInteger.bitLength), so -1 has 0 bits and -2^k has k.
-       */
+      /** Whether the value is negative. */
+      readonly negative: boolean;
+      /** The value's magnitude's bit length. */
       readonly bits: number;
     };
 
 export const PoseidonError: c.Codec<PoseidonError> = c.family<PoseidonError>("PoseidonError", {
   InputCount: c.record<Extract<PoseidonError, { readonly kind: "InputCount" }>>({ kind: c.required("kind", c.literalText("InputCount")), count: c.required("count", c.safeInteger(0n, 9223372036854775807n)), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
-  NonCanonical: c.record<Extract<PoseidonError, { readonly kind: "NonCanonical" }>>({ kind: c.required("kind", c.literalText("NonCanonical")), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)) }),
+  NonCanonical: c.record<Extract<PoseidonError, { readonly kind: "NonCanonical" }>>({ kind: c.required("kind", c.literalText("NonCanonical")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)) }),
 });
 
 /**
@@ -347,10 +352,15 @@ export const PoseidonErrorKind: c.Codec<PoseidonErrorKind> = c.union<PoseidonErr
  * Why a Poseidon Merkle proof or tree operation was refused (zk.md section 4).
  */
 export type PoseidonMerkleError =
-  /** A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth. */
+  /**
+   * A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth. The position by its sign and bit length
+   * (conformance.md section 8), never by its value, whose size the caller chose.
+   */
   | {
       readonly kind: "Position";
-      /** The position's bit length, never the position, whose size the caller chose. */
+      /** Whether the position is negative. */
+      readonly negative: boolean;
+      /** The position's magnitude's bit length. */
       readonly positionBits: number;
       /** The depth: the number of siblings, or the tree's depth. */
       readonly depth: number;
@@ -364,15 +374,18 @@ export type PoseidonMerkleError =
       /** Whether the depth asked for is negative. */
       readonly negative: boolean;
       /**
-       * The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
-       * BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+       * The depth's magnitude's bit length, from the caller's integer before any bound: 0 has 0 bits, -1 and 1 have 1, 257
+       * has 9, and 2^100 and -2^100 have 101.
        */
       readonly depthBits: number;
     }
-  /** A position that already holds a leaf, where an insertion needs an empty one. */
+  /**
+   * A position that already holds a leaf, where an insertion needs an empty one: a position in range, so never
+   * negative.
+   */
   | {
       readonly kind: "OccupiedPosition";
-      /** The position's bit length. */
+      /** The position's bit length (conformance.md section 8). */
       readonly positionBits: number;
     }
   /** A proof that does not decode, or a field element outside `[0, r)`. */
@@ -391,7 +404,7 @@ export type PoseidonMerkleError =
     };
 
 export const PoseidonMerkleError: c.Codec<PoseidonMerkleError> = c.family<PoseidonMerkleError>("PoseidonMerkleError", {
-  Position: c.record<Extract<PoseidonMerkleError, { readonly kind: "Position" }>>({ kind: c.required("kind", c.literalText("Position")), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)) }),
+  Position: c.record<Extract<PoseidonMerkleError, { readonly kind: "Position" }>>({ kind: c.required("kind", c.literalText("Position")), negative: c.required("negative", c.bool), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)) }),
   Depth: c.record<Extract<PoseidonMerkleError, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), negative: c.required("negative", c.bool), depthBits: c.required("depthBits", c.safeInteger(0n, 9223372036854775807n)) }),
   OccupiedPosition: c.record<Extract<PoseidonMerkleError, { readonly kind: "OccupiedPosition" }>>({ kind: c.required("kind", c.literalText("OccupiedPosition")), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)) }),
   Encoding: c.record<Extract<PoseidonMerkleError, { readonly kind: "Encoding" }>>({ kind: c.required("kind", c.literalText("Encoding")), reason: c.required("reason", c.defer(() => PoseidonEncodingReason)) }),
@@ -830,12 +843,12 @@ export type VersionRefusal =
       /** The key's length in bytes. */
       readonly actual: number;
     }
-  /** A version outside 0 to `maximum`. */
+  /** A version outside 0 to `maximum`, by its sign and bit length (conformance.md section 8). */
   | {
       readonly kind: "ValueRange";
       /** Whether it is negative. */
       readonly negative: boolean;
-      /** Its bit length (of its magnitude). */
+      /** Its magnitude's bit length. */
       readonly bits: number;
       /**
        * The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a bigint), up
@@ -846,7 +859,7 @@ export type VersionRefusal =
   /** A key whose version is above `maximum` (for the default key, one whose top bit is set). */
   | {
       readonly kind: "EncodedRange";
-      /** The bit length of the version the key spells. */
+      /** The bit length of the version the key spells (an unsigned number, conformance.md section 8). */
       readonly bits: number;
       /** The largest version the key decodes, exactly (TypeScript a bigint). */
       readonly maximum: bigint;

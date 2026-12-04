@@ -246,13 +246,13 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
 
   pureTest("every Poseidon Merkle case maps to its exact Java record") {
     val cases: Vector[(PoseidonMerkleError, JPoseidonMerkle)] = Vector(
-      PoseidonMerkleError.Position(9L, 8L)     -> new JPoseidonMerkle.Position(9L, 8L),
+      PoseidonMerkleError.Position(true, 9L, 8L) -> new JPoseidonMerkle.Position(true, 9L, 8L),
       PoseidonMerkleError.Depth(false, 0L)     -> new JPoseidonMerkle.Depth(false, 0L),
       PoseidonMerkleError.OccupiedPosition(3L) -> new JPoseidonMerkle.OccupiedPosition(3L),
       PoseidonMerkleError.Encoding(
-        PoseidonMerkleError.EncodingReason.Element(PoseidonMerkleError.ElementSubject.Root, PoseidonError.NonCanonical(254L))
+        PoseidonMerkleError.EncodingReason.Element(PoseidonMerkleError.ElementSubject.Root, PoseidonError.NonCanonical(false, 254L))
       ) -> new JPoseidonMerkle.Encoding(
-        new JPoseidonMerkle.EncodingReason.Element(new JPoseidonMerkle.ElementSubject.Root(), new JPoseidon.NonCanonical(254L))
+        new JPoseidonMerkle.EncodingReason.Element(new JPoseidonMerkle.ElementSubject.Root(), new JPoseidon.NonCanonical(false, 254L))
       ),
       PoseidonMerkleError.DepthMismatch(16L, 1L) -> new JPoseidonMerkle.DepthMismatch(16L, 1L)
     )
@@ -273,7 +273,8 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       ElementSubject.Entry(4)   -> new JPoseidonMerkle.ElementSubject.Entry(4)
     )
     val causes: Vector[(PoseidonError, JPoseidon)] = Vector(
-      PoseidonError.NonCanonical(255L)   -> new JPoseidon.NonCanonical(255L),
+      PoseidonError.NonCanonical(false, 255L) -> new JPoseidon.NonCanonical(false, 255L),
+      PoseidonError.NonCanonical(true, 1L)    -> new JPoseidon.NonCanonical(true, 1L),
       PoseidonError.InputCount(17L, 16L) -> new JPoseidon.InputCount(17L, 16L)
     )
     val elements = for {
@@ -316,8 +317,8 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
   private def trieDigest(subject: JTrie.DigestSubject, actual: Long): Option[JTrie] =
     Some(new JTrie.Encoding(new JTrie.EncodingReason.InvalidDigest(subject, jshort(actual))))
 
-  private def element(subject: JPoseidonMerkle.ElementSubject, bits: Long): Option[JPoseidonMerkle] =
-    Some(new JPoseidonMerkle.Encoding(new JPoseidonMerkle.EncodingReason.Element(subject, new JPoseidon.NonCanonical(bits))))
+  private def element(subject: JPoseidonMerkle.ElementSubject, negative: Boolean, bits: Long): Option[JPoseidonMerkle] =
+    Some(new JPoseidonMerkle.Encoding(new JPoseidonMerkle.EncodingReason.Element(subject, new JPoseidon.NonCanonical(negative, bits))))
 
   pureTest("a refusal of the first element of a caller's list reads nothing past it") {
     val entry: java.util.Map.Entry[Array[Byte], Array[Byte]] = new java.util.AbstractMap.SimpleEntry(Array[Byte](0), new Array[Byte](31))
@@ -370,16 +371,16 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     val entry = new java.util.AbstractMap.SimpleEntry(BigInteger.ZERO, r)
     val inclusion = new Merkle.InclusionProof(0L, 1L, List.empty[Array[Byte]].asJava)
     expect
-      .same(element(new JPoseidonMerkle.ElementSubject.Sibling(1), 254L), err(Proofs.poseidonProofCheck(proof)))
+      .same(element(new JPoseidonMerkle.ElementSubject.Sibling(1), false, 254L), err(Proofs.poseidonProofCheck(proof)))
       .and(
         expect.same(
-          element(new JPoseidonMerkle.ElementSubject.Entry(0), 254L),
+          element(new JPoseidonMerkle.ElementSubject.Entry(0), false, 254L),
           err(Proofs.poseidonTreeRoot(2, List[java.util.Map.Entry[BigInteger, BigInteger]](entry).asJava))
         )
       )
       .and(
         expect.same(
-          element(new JPoseidonMerkle.ElementSubject.Leaf(), 1L),
+          element(new JPoseidonMerkle.ElementSubject.Leaf(), true, 2L),
           err(
             Proofs.poseidonVerifyInclusion(
               BigInteger.valueOf(-2),

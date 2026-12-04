@@ -146,7 +146,7 @@ public class TypeMismatchTest {
       ),
       () -> assertEquals(new PoseidonMerkleError.Depth(false, 0), err(Poseidon.treeRoot(0, nullEntries), "a tree of depth 0")),
       () -> assertEquals(new PoseidonMerkleError.Depth(false, 0), err(Poseidon.treeProof(0, nullEntries, BigInteger.ONE), "a proof in a tree of depth 0")),
-      () -> assertEquals(new PoseidonMerkleError.Position(2, 1), err(Poseidon.treeProof(1, nullEntries, BigInteger.TWO), "position 2 of depth 1")),
+      () -> assertEquals(new PoseidonMerkleError.Position(false, 2, 1), err(Poseidon.treeProof(1, nullEntries, BigInteger.TWO), "position 2 of depth 1")),
       () -> assertEquals(
         new MerkleError.IndexOutOfRange(BigInteger.TWO, BigInteger.ONE),
         err(Merkle.verifyInclusion(Merkle.Profile.DILF4S, SHA256, new byte[32], new byte[32], new Merkle.InclusionProof(2, 1, nullPath)), "index 2 of size 1")

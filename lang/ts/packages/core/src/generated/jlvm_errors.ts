@@ -59,19 +59,24 @@ export type JlvmArithmeticReason =
       /** The bound. */
       readonly limit: number;
     }
-  /** A rational with no finite decimal form, by its numerator's and denominator's bit lengths. */
+  /**
+   * A rational with no finite decimal form, by its sign and its numerator's and denominator's bit lengths
+   * (conformance.md section 8).
+   */
   | {
       readonly kind: "NonTerminatingDecimal";
-      /** The numerator's bit length. */
+      /** Whether it is negative. */
+      readonly negative: boolean;
+      /** The numerator's magnitude's bit length. */
       readonly numeratorBits: number;
-      /** The denominator's bit length. */
+      /** The denominator's bit length (a denominator is positive). */
       readonly denominatorBits: number;
     };
 
 export const JlvmArithmeticReason: c.Codec<JlvmArithmeticReason> = c.family<JlvmArithmeticReason>("JlvmArithmeticReason", {
   DivisionByZero: c.record<Extract<JlvmArithmeticReason, { readonly kind: "DivisionByZero" }>>({ kind: c.required("kind", c.literalText("DivisionByZero")) }),
   ExponentRange: c.record<Extract<JlvmArithmeticReason, { readonly kind: "ExponentRange" }>>({ kind: c.required("kind", c.literalText("ExponentRange")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  NonTerminatingDecimal: c.record<Extract<JlvmArithmeticReason, { readonly kind: "NonTerminatingDecimal" }>>({ kind: c.required("kind", c.literalText("NonTerminatingDecimal")), numeratorBits: c.required("numeratorBits", c.safeInteger(0n, 9223372036854775807n)), denominatorBits: c.required("denominatorBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  NonTerminatingDecimal: c.record<Extract<JlvmArithmeticReason, { readonly kind: "NonTerminatingDecimal" }>>({ kind: c.required("kind", c.literalText("NonTerminatingDecimal")), negative: c.required("negative", c.bool), numeratorBits: c.required("numeratorBits", c.safeInteger(0n, 9223372036854775807n)), denominatorBits: c.required("denominatorBits", c.safeInteger(0n, 9223372036854775807n)) }),
 });
 
 /** `jlvm-arithmetic-reason-kind` (`shared/schemas/jlvm-errors.cddl`). */
@@ -510,7 +515,7 @@ export type JlvmLimitReason =
     }
   /** A negative gas limit (a binding's caller can write one). */
   | { readonly kind: "NegativeGas" }
-  /** A gas limit past the largest, by its bit length. */
+  /** A gas limit past the largest, by its bit length (conformance.md section 8): a negative one is NegativeGas. */
   | {
       readonly kind: "GasRange";
       /** The limit's bit length. */

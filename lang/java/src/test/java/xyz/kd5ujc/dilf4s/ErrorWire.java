@@ -314,7 +314,7 @@ final class ErrorWire {
       case SchemaReason.ScaleBound x -> new Fields("ScaleBound").put("actual", x.actual()).put("maximum", x.maximum()).value();
       case SchemaReason.JsonDecoderRefusal x -> fail("no vector holds a JSON decoder's refusal: " + x);
       case SchemaReason.IntegerRange x -> {
-        final Fields f = new Fields("IntegerRange").put("bits", x.bits());
+        final Fields f = new Fields("IntegerRange").put("negative", Value.bool(x.negative())).put("bits", x.bits());
         x.lower().ifPresent(b -> f.put("lower", integerBound(b)));
         x.upper().ifPresent(b -> f.put("upper", integerBound(b)));
         yield f.value();
@@ -352,7 +352,7 @@ final class ErrorWire {
     return switch (r) {
       case DecodeReason.ExpectedType x -> new Fields("ExpectedType").put("expected", kinds(x.expected())).put("actual", valueKind(x.actual())).value();
       case DecodeReason.IntegerRange x -> {
-        final Fields f = new Fields("IntegerRange").put("bits", x.bits());
+        final Fields f = new Fields("IntegerRange").put("negative", Value.bool(x.negative())).put("bits", x.bits());
         x.lower().ifPresent(b -> f.put("lower", integerBound(b)));
         x.upper().ifPresent(b -> f.put("upper", integerBound(b)));
         yield f.value();
@@ -372,13 +372,18 @@ final class ErrorWire {
       case DecodeReason.UnknownKeys x -> new Fields("UnknownKeys").put("count", x.count()).put("first", preview(x.first())).value();
       case DecodeReason.IntegerLiteral x -> new Fields("IntegerLiteral")
         .put("expected", new Fields("Exact").put("value", x.expected()).value())
+        .put("negative", Value.bool(x.negative()))
         .put("actualBits", x.actualBits())
         .value();
       case DecodeReason.TextLiteral x -> new Fields("TextLiteral").put("expected", preview(x.expected())).put("actual", preview(x.actual())).value();
       case DecodeReason.PatternMismatch x -> new Fields("PatternMismatch").put("pattern", text(x.pattern().wire())).put("actual", preview(x.actual())).value();
       case DecodeReason.UnknownTextAlternative x -> new Fields("UnknownTextAlternative").put("actual", preview(x.actual())).value();
       case DecodeReason.NoMapAlternative x -> new Fields("NoMapAlternative").put("keys", x.keys()).value();
-      case DecodeReason.UnknownEnumInteger x -> new Fields("UnknownEnumInteger").put("enumName", preview(x.enumName())).put("actualBits", x.actualBits()).value();
+      case DecodeReason.UnknownEnumInteger x -> new Fields("UnknownEnumInteger")
+        .put("enumName", preview(x.enumName()))
+        .put("negative", Value.bool(x.negative()))
+        .put("actualBits", x.actualBits())
+        .value();
       case DecodeReason.InvalidPreview x -> new Fields("InvalidPreview").put("refusal", text(x.refusal().wire())).value();
       case DecodeReason.Canonical x -> new Fields("Canonical").put("cause", canonical(x.cause())).value();
       case DecodeReason.Misuse x -> fail("no vector holds a codec's misuse: " + x);
@@ -575,7 +580,11 @@ final class ErrorWire {
       case JlvmError.ArithmeticReason.DivisionByZero x -> new Fields("DivisionByZero").value();
       case JlvmError.ArithmeticReason.ExponentRange x -> new Fields("ExponentRange").put("limit", x.limit()).value();
       case JlvmError.ArithmeticReason.NonTerminatingDecimal x ->
-        new Fields("NonTerminatingDecimal").put("numeratorBits", x.numeratorBits()).put("denominatorBits", x.denominatorBits()).value();
+        new Fields("NonTerminatingDecimal")
+          .put("negative", Value.bool(x.negative()))
+          .put("numeratorBits", x.numeratorBits())
+          .put("denominatorBits", x.denominatorBits())
+          .value();
     };
   }
 

@@ -9,7 +9,7 @@ object MerkleCanonicalErrorSuite extends FunSuite {
   test("canonical proof encoders retain the schema refusal without a Merkle text round-trip") {
     val expected = Left(
       CanonicalError.TypeMismatch(
-        SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
+        SchemaReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
       )
     )
     expect

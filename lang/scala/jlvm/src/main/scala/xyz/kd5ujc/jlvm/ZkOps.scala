@@ -90,7 +90,7 @@ final class ZkOps(engine: Bn254Engine) {
           _ <- Either.cond(
             index >= 0 && index < (BigInt(1) << d),
             (),
-            poseidonMerkle(op, Role.Index, PoseidonMerkleError.Position(index.bitLength.toLong, d.toLong))
+            poseidonMerkle(op, Role.Index, PoseidonMerkleError.position(index, d.toLong))
           )
           sibs  <- raw.zipWithIndex.traverse { case (v, i) => fr(op, Role.Sibling(i), v) }
           proof <- PoseidonMerkleProof.from(index, sibs).leftMap(poseidonMerkle(op, Role.Index, _))

@@ -22,14 +22,16 @@ object CanonicalErrorAdapterSuite extends FunSuite {
 
   test("every schema reason maps to its Java record, sizes, bounds and previews typed") {
     val cases: Vector[(SchemaReason, JReason)] = Vector(
-      SchemaReason.IntegerRange(4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))) ->
-      new JReason.IntegerRange(4, exact(0), exact(12)),
-      SchemaReason.IntegerRange(65, Some(IntegerBound.of(BigInt(0))), None) ->
-      new JReason.IntegerRange(65, exact(0), Optional.empty[JReason.IntegerBound]()),
-      SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.of(-(BigInt(1) << 1000)))) ->
-      new JReason.IntegerRange(0, exact(1), Optional.of(new JReason.IntegerBound.Wide(true, 1000))),
-      SchemaReason.IntegerRange(65, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of((BigInt(1) << 64) - 1))) ->
-      new JReason.IntegerRange(65, exact(0), exact((BigInt(1) << 64) - 1)),
+      SchemaReason.IntegerRange(false, 4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))) ->
+      new JReason.IntegerRange(false, 4, exact(0), exact(12)),
+      SchemaReason.IntegerRange(true, 1, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))) ->
+      new JReason.IntegerRange(true, 1, exact(0), exact(12)),
+      SchemaReason.IntegerRange(false, 65, Some(IntegerBound.of(BigInt(0))), None) ->
+      new JReason.IntegerRange(false, 65, exact(0), Optional.empty[JReason.IntegerBound]()),
+      SchemaReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.of(-(BigInt(1) << 1000)))) ->
+      new JReason.IntegerRange(false, 0, exact(1), Optional.of(new JReason.IntegerBound.Wide(true, 1001))),
+      SchemaReason.IntegerRange(false, 65, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of((BigInt(1) << 64) - 1))) ->
+      new JReason.IntegerRange(false, 65, exact(0), exact((BigInt(1) << 64) - 1)),
       SchemaReason.ByteLength(0, 1, Some(8))  -> new JReason.ByteLength(0, 1, OptionalLong.of(8)),
       SchemaReason.TextLength(7, 2, Some(4))  -> new JReason.TextLength(7, 2, OptionalLong.of(4)),
       SchemaReason.TextLength(7, 2, None)     -> new JReason.TextLength(7, 2, OptionalLong.empty()),

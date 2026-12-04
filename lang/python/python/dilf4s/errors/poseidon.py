@@ -29,13 +29,15 @@ class InputCount:
 @final
 @dataclass(frozen=True, slots=True)
 class NonCanonical:
-    """A value outside `[0, r)`: malformed, never reduced.
+    """A value outside `[0, r)`: malformed, never reduced. By its sign and bit length (conformance.md section 8), never
+    its digits, whose size the caller chose.
 
     Attributes:
-        bits: The value's bit length, never its digits, whose size the caller chose; a negative value's is that of -v -
-            1 (Java's BigInteger.bitLength), so -1 has 0 bits and -2^k has k.
+        negative: Whether the value is negative.
+        bits: The value's magnitude's bit length.
     """
 
+    negative: bool
     bits: int
     kind: Literal["NonCanonical"] = field(default="NonCanonical", init=False)
 

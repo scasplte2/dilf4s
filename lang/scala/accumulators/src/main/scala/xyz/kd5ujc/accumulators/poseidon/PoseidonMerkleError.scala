@@ -1,6 +1,6 @@
 package xyz.kd5ujc.accumulators.poseidon
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, WireProjection}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, MagnitudeBits, WireProjection}
 import xyz.kd5ujc.core.hash.PoseidonError
 import xyz.kd5ujc.models.{proofs_errors => wire}
 
@@ -9,14 +9,17 @@ export xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind
 /**
  * Why a Poseidon Merkle proof or tree operation was refused. The kinds, in order, and the wire fields are
  * `shared/schemas/proofs-errors.cddl`'s; `Encoding` carries a native reason with its typed cause. A caller's position
- * can be any size: it is held by its bit length, never its digits (docs/specs/conformance.md §8).
+ * or depth can be any size: it is held by its sign and [[MagnitudeBits]], never its digits (docs/specs/conformance.md
+ * §8).
  */
 enum PoseidonMerkleError {
-  case Position(positionBits: Long, depth: Long)
+
+  /** A position outside the tree, by its sign and bit length. Build it with [[PoseidonMerkleError.position]]. */
+  case Position(negative: Boolean, positionBits: Long, depth: Long)
 
   /**
-   * A tree depth outside `1..MaxDepth`: the depth asked for, of any size, by its sign and bit length (Java's
-   * `BigInteger.bitLength`, a negative depth's that of `-d - 1`), never its value. Build it with [[PoseidonMerkleError.depth]].
+   * A tree depth outside `1..MaxDepth`: the depth asked for, of any size, by its sign and bit length, never its value.
+   * Build it with [[PoseidonMerkleError.depth]].
    */
   case Depth(negative: Boolean, depthBits: Long)
   case OccupiedPosition(positionBits: Long)
@@ -26,7 +29,7 @@ enum PoseidonMerkleError {
   case DepthMismatch(expected: Long, actual: Long)
 
   def kind: PoseidonMerkleErrorKind = this match {
-    case Position(_, _)      => PoseidonMerkleErrorKind.Position
+    case Position(_, _, _)   => PoseidonMerkleErrorKind.Position
     case Depth(_, _)         => PoseidonMerkleErrorKind.Depth
     case OccupiedPosition(_) => PoseidonMerkleErrorKind.OccupiedPosition
     case Encoding(_)         => PoseidonMerkleErrorKind.Encoding
@@ -35,9 +38,10 @@ enum PoseidonMerkleError {
 
   /** A diagnostic for presentation boundaries only. */
   def message: String = this match {
-    case Position(_, depth) if depth > PoseidonMerkleTree.MaxDepth =>
+    case Position(_, _, depth) if depth > PoseidonMerkleTree.MaxDepth =>
       s"$depth siblings, more than ${PoseidonMerkleTree.MaxDepth}"
-    case Position(bits, depth)  => s"a position of $bits bits is outside a tree of depth $depth"
+    case Position(negative, bits, depth) =>
+      s"a ${if (negative) "negative " else ""}position of $bits bits is outside a tree of depth $depth"
     case Depth(negative, bits)  => s"a ${if (negative) "negative " else ""}depth of $bits bits is outside 1..${PoseidonMerkleTree.MaxDepth}"
     case OccupiedPosition(bits) => s"the position of $bits bits holds a leaf"
     case Encoding(reason)       => reason.message
@@ -48,7 +52,11 @@ enum PoseidonMerkleError {
 object PoseidonMerkleError {
 
   /** The refusal of `depth` asked for, outside `1..MaxDepth`: its sign and bit length, from the caller's integer. */
-  def depth(depth: BigInt): PoseidonMerkleError = Depth(depth.signum < 0, depth.bitLength.toLong)
+  def depth(depth: BigInt): PoseidonMerkleError = Depth(depth.signum < 0, MagnitudeBits.of(depth).toLong)
+
+  /** The refusal of `position`, outside a tree of `depth` levels: its sign and bit length, from the caller's integer. */
+  def position(position: BigInt, depth: Long): PoseidonMerkleError =
+    Position(position.signum < 0, MagnitudeBits.of(position).toLong, depth)
 
   /**
    * The wire views of the family and its typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native
@@ -71,7 +79,7 @@ object PoseidonMerkleError {
   }
 
   given WireProjection[PoseidonMerkleError, wire.PoseidonMerkleError] = {
-    case Position(positionBits, depth)  => wire.PoseidonMerkleError.Position(positionBits, depth)
+    case Position(negative, bits, depth) => wire.PoseidonMerkleError.Position(negative, bits, depth)
     case Depth(negative, depthBits)     => wire.PoseidonMerkleError.Depth(negative, depthBits)
     case OccupiedPosition(positionBits) => wire.PoseidonMerkleError.OccupiedPosition(positionBits)
     case Encoding(reason) => wire.PoseidonMerkleError.Encoding(WireProjection[EncodingReason, wire.PoseidonEncodingReason].wire(reason))
@@ -114,7 +122,8 @@ object PoseidonMerkleError {
       case Canonical(cause)                                       => s"the proof does not encode: $cause"
       case Decode(cause)                                          => cause.message
       case ProofWeight(limit)                                     => s"the input weighs over $limit"
-      case Element(subject, PoseidonError.NonCanonical(bits))     => s"${subject.label} is outside [0, r) ($bits bits)"
+      case Element(subject, PoseidonError.NonCanonical(negative, bits)) =>
+        s"${subject.label} is outside [0, r) (${if (negative) "negative, " else ""}$bits bits)"
       case Element(subject, PoseidonError.InputCount(count, max)) => s"${subject.label}: $count inputs, not 1..$max"
     }
   }

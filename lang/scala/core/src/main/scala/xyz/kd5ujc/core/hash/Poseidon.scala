@@ -1,6 +1,7 @@
 package xyz.kd5ujc.core.hash
 
 import cats.{Eq, Show}
+import xyz.kd5ujc.core.canonical.MagnitudeBits
 
 import scala.annotation.tailrec
 
@@ -26,7 +27,7 @@ object Fr {
   val Zero: Fr = BigInt(0)
 
   def from(value: BigInt): Either[PoseidonError, Fr] =
-    Either.cond(value >= 0 && value < Modulus, value, PoseidonError.NonCanonical(value.bitLength))
+    Either.cond(value >= 0 && value < Modulus, value, PoseidonError.NonCanonical(value.signum < 0, MagnitudeBits.of(value).toLong))
 
   def reduce(value: BigInt): Fr = value.mod(Modulus)
 

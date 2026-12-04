@@ -12,7 +12,8 @@
 ; Every reason is typed: which check failed, which part of the program or of an operation's arguments, and the sizes
 ; and bounds involved, in the order jlvm.md and conformance.md section 5 ("Decoding order") check them. Sizes, counts,
 ; indexes and limits are `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`). Caller input is
-; described by its kind, size, position or bit length, or held as a preview, never as itself (conformance.md section 8).
+; described by its kind, size, position or sign and bit length, or held as a preview, never as itself (conformance.md
+; section 8).
 ; A few reasons are an evaluator's own faults, never an input's: no conforming evaluator gives one for any program, and
 ; no vector records one (each says so).
 
@@ -399,11 +400,14 @@ jlvm-arithmetic-reason = {
   "kind": "ExponentRange",
   ; The bound.
   "limit": uint .le 9223372036854775807 //
-  ; A rational with no finite decimal form, by its numerator's and denominator's bit lengths.
+  ; A rational with no finite decimal form, by its sign and its numerator's and denominator's bit lengths
+  ; (conformance.md section 8).
   "kind": "NonTerminatingDecimal",
-  ; The numerator's bit length.
+  ; Whether it is negative.
+  "negative": bool,
+  ; The numerator's magnitude's bit length.
   "numeratorBits": uint .le 9223372036854775807,
-  ; The denominator's bit length.
+  ; The denominator's bit length (a denominator is positive).
   "denominatorBits": uint .le 9223372036854775807
 }
 
@@ -537,7 +541,7 @@ jlvm-limit-reason = {
   "max": uint .le 9223372036854775807 //
   ; A negative gas limit (a binding's caller can write one).
   "kind": "NegativeGas" //
-  ; A gas limit past the largest, by its bit length.
+  ; A gas limit past the largest, by its bit length (conformance.md section 8): a negative one is NegativeGas.
   "kind": "GasRange",
   ; The limit's bit length.
   "bits": uint .le 9223372036854775807,

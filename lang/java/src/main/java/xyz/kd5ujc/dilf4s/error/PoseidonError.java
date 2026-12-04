@@ -22,8 +22,14 @@ public sealed interface PoseidonError
     }
   }
 
-  /** {@code NonCanonical}. */
-  record NonCanonical(long bits) implements PoseidonError {
+  /**
+   * {@code NonCanonical}: a value outside {@code [0, r)}, by its sign and bit length ({@code docs/specs/conformance.md}
+   * section 8), never its digits.
+   *
+   * @param negative whether the value is negative
+   * @param bits its magnitude's bit length
+   */
+  record NonCanonical(boolean negative, long bits) implements PoseidonError {
     @Override
     public Kind kind() {
       return Kind.NON_CANONICAL;

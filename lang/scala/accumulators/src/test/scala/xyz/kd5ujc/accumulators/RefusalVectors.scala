@@ -814,7 +814,7 @@ object RefusalVectors {
         "poseidon: position 4 of depth 2",
         RefusalCheck.PoseidonProof,
         List(input(literal(proof(4, 2)))),
-        refused(ProofRefusal.PoseidonMerkle(PoseidonMerkleError.Position(3L, 2L)))
+        refused(ProofRefusal.PoseidonMerkle(PoseidonMerkleError.Position(false, 3L, 2L)))
       ),
       Case(
         "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
@@ -835,7 +835,7 @@ object RefusalVectors {
               PoseidonMerkleError.EncodingReason.Decode(
                 DecodeFailure(
                   List(PathSegment.Key(Preview.of("siblings")), PathSegment.Index(1)),
-                  DecodeReason.IntegerRange(254, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Fr.Modulus - 1)))
+                  DecodeReason.IntegerRange(false, 254, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Fr.Modulus - 1)))
                 )
               )
             )
