@@ -177,7 +177,7 @@ async fn the_committed_vector_file_is_current() {
         vector::reprove()
     );
     let problems = vector::check_public_values(file);
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(problems.is_empty(), "{}", problems.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
     // the pinned proof verifies, under the pinned key, by dilf4s's verifier
     let proved = file.calls.iter().find(|c| c.name == vector::PROVED).expect("the proved call");
     let proof =
@@ -218,5 +218,8 @@ async fn a_proof_fixture_verifies_with_dilf4s_and_states_its_call() {
     if let Some(b) = other.last_mut() {
         *b ^= 1;
     }
-    assert!(vector::verify(&key, &other, &proof.bytes()).is_err(), "and only that");
+    assert!(
+        matches!(vector::verify(&key, &other, &proof.bytes()), Err(vector::VerifyError::Proof(_))),
+        "and only that"
+    );
 }

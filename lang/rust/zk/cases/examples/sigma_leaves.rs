@@ -12,9 +12,52 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use dilf4s_zk_cases::leaves::{Prepared, encode, lincomb, prepare, two_muls};
-use dilf4s_zk_cases::vectors::leaves;
+use dilf4s_zk_cases::leaves::{LeafError, Prepared, encode, lincomb, prepare, two_muls};
+use dilf4s_zk_cases::vectors::{VectorError, leaves};
 use k256::ProjectivePoint;
+
+/// Why the measurement did not run: the vectors, a leaf, or the two forms giving different commitments.
+#[derive(Debug)]
+enum Failed {
+    /// The sigma vectors do not load.
+    Vectors(VectorError),
+    /// A leaf does not decode.
+    Leaf(LeafError),
+    /// The forms disagree on this group of leaves.
+    Disagree(&'static str),
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Vectors(e) => write!(f, "the sigma vectors: {e}"),
+            Self::Leaf(e) => write!(f, "{e}"),
+            Self::Disagree(label) => write!(f, "{label}: the two forms disagree"),
+        }
+    }
+}
+
+impl std::error::Error for Failed {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Vectors(e) => Some(e),
+            Self::Leaf(e) => Some(e),
+            Self::Disagree(_) => None,
+        }
+    }
+}
+
+impl From<VectorError> for Failed {
+    fn from(e: VectorError) -> Self {
+        Self::Vectors(e)
+    }
+}
+
+impl From<LeafError> for Failed {
+    fn from(e: LeafError) -> Self {
+        Self::Leaf(e)
+    }
+}
 
 const ROUNDS: u32 = 2000;
 
@@ -27,12 +70,12 @@ fn per_leaf(leaves: &[Prepared], f: fn(&[Prepared]) -> Vec<ProjectivePoint>) -> 
     start.elapsed().as_secs_f64() * 1e6 / (f64::from(ROUNDS) * leaves.len() as f64)
 }
 
-fn main() -> Result<(), String> {
+fn main() -> Result<(), Failed> {
     let (generator, other) = leaves()?;
     for (label, raw) in [("generator (dlog)", generator), ("other (DH tuple)", other)] {
         let prepared = prepare(&raw)?;
         if encode(&two_muls(&prepared)) != encode(&lincomb(&prepared)) {
-            return Err(format!("{label}: the two forms disagree"));
+            return Err(Failed::Disagree(label));
         }
         // warm up, then alternate so neither form is favoured by frequency scaling
         per_leaf(&prepared, two_muls);
