@@ -163,7 +163,13 @@ object EcrecoverVectors {
       // several faults: the digest's length, then the signature's, then v
       recovery("31-byte digest and 64-byte signature", gethDigest.drop(1), low.dropRight(1), ofDigest(Refusal.DigestLength(31))),
       recovery("31-byte digest and v = 29", gethDigest.drop(1), low.dropRight(1) :+ 29.toByte, ofDigest(Refusal.DigestLength(31))),
-      recovery("66-byte signature ending in v = 29", gethDigest, low :+ 29.toByte, ofSignature(Refusal.SignatureLength(66)))
+      // v = 29 at byte 64 and at the end: the length is refused first, wherever a reader takes v from
+      recovery(
+        "66-byte signature with v = 29 at byte 64 and at its end",
+        gethDigest,
+        low.dropRight(1) ++ ByteVector(29, 29),
+        ofSignature(Refusal.SignatureLength(66))
+      )
     )
 
     val compressed = keys.map(_.verifying.bytes)

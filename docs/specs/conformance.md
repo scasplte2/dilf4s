@@ -127,7 +127,8 @@ A refusal costs no more than the spec says, whatever the input:
   reference paths do not meet this yet (`parity.md` GAP-29): its generated model encoders, which encode a recursive
   model's children before any depth check; `Sigma.proofLength` and the proposition constructors, given a child built
   around them; and `Trie.fromEntriesPar`, which builds its top `parallelDepth` levels by recursion, at a depth the
-  caller chooses.
+  caller chooses. Nor do Rust's generated recursive models, which drop, clone, compare and format through derived code
+  that recurses once per level, however deep a caller built them.
 - **Implementation ceilings.** An SDK whose runtime cannot hold an encoding of any length budgets its unbudgeted forms
   at a ceiling of its own and refuses past it as `TooLarge`, never with an exception.
   - **Encodings: 2^31 - 9 bytes** (`MaxEncodedBytes`), the largest array the JVM builds (`Int.MaxValue - 8`). The
@@ -230,7 +231,10 @@ a fixed order, the same in every implementation, in three stages:
    before the proof is bound to the root (`versioned_trie_v2.json`'s `versionErrors` pin a version one byte short
    against a root the proof does not bind to). A signature verification over raw encodings measures the key's, the
    message's (BIP-340's 32 bytes) and the signature's widths in argument order before it decodes the key's point,
-   then the signature's rules (`signing.md` §1; `signing_v2.json`'s `verification` rows with two faults). BN254's operations check every argument's width (addition's two
+   then the signature's rules (`signing.md` §1; `signing_v2.json`'s `verification` rows with two faults). ecrecover
+   measures the digest, then the signature, then reads `v` (`signing_v2.json`'s `ecrecover` rows with two faults), and
+   EIP-2333's child derivation from a parent given as bytes checks the parent's width, then the index, then the
+   parent's scalar (`signing.md` §1.6). BN254's operations check every argument's width (addition's two
    points, multiplication's point then scalar, each pair's G1 then G2 point) before any point is decoded, and Groth16
    makes the proof's own checks (its width, an identity among `A`, `B` and `C`, `A`'s coordinates) before the inputs'
    number, each input's width and its field membership (`zk.md` §1 and §2 Order).
