@@ -124,7 +124,7 @@ the port is a client that proves; see `parity.md` GAP-3), and ecrecover (`jlvm.m
 one, the port verifies only and says so; in Go that is secp256k1 and BLS12-381 today (section 4).
 
 **Vectors that must pass.**
-- `signing_v2.json`: all 10 sections.
+- `signing_v2.json`: all 12 sections (`ecrecover`'s `publicKeys` only where the port has an address of a key).
 - `vrf_v2.json`: all 3 sections.
 - `kes_v2.json`: both sections.
 - `sigma_v1.json` and `sigma_dilf4s_v1.json`, every case; and `sigma_refusals_v2.json`, all 3 sections.

@@ -333,7 +333,9 @@ object CryptoVectors {
       "verification" -> SigningRejections.signing(secp, bls).asJson,
       "keyDecoding"  -> SigningRejections.keyDecoding(secp, bls).asJson,
       "paths"        -> paths.asJson,
-      "keyRefusals"  -> keyRefusals(english, bip32, secp, Secret(hdSeed.bytes)).asJson
+      "keyRefusals"  -> keyRefusals(english, bip32, secp, Secret(hdSeed.bytes)).asJson,
+      "ecrecover"    -> EcrecoverVectors.build(secp),
+      "eip2333"      -> Eip2333Vectors.build(bls, english)
     )
   }
 

@@ -339,6 +339,558 @@ func DecodeCryptoRefusal(v core.Value) (CryptoRefusal, error) {
 	return CryptoRefusal{Error: f0}, nil
 }
 
+// EcrecoverAddress is `ecrecover-address` (shared/schemas/signing-vectors.cddl).
+//
+// An Ethereum address: the last 20 bytes of Keccak-256 over the uncompressed key's `x || y`.
+type EcrecoverAddress struct {
+	// Address is the `address` entry.
+	Address Hex
+}
+
+// EncodeEcrecoverAddress is the canonical value of x, encoded at at.
+func EncodeEcrecoverAddress(x EcrecoverAddress, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := EncodeHex(x.Address, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("address", f0))
+}
+
+// DecodeEcrecoverAddress is the EcrecoverAddress of v.
+func DecodeEcrecoverAddress(v core.Value) (EcrecoverAddress, error) {
+	f, err := core.RecordFields(v, "address")
+	if err != nil {
+		return EcrecoverAddress{}, err
+	}
+	f0, err := core.Required(f, "address", DecodeHex)
+	if err != nil {
+		return EcrecoverAddress{}, err
+	}
+	return EcrecoverAddress{Address: f0}, nil
+}
+
+// EcrecoverKeyResult is `ecrecover-key-result` (shared/schemas/signing-vectors.cddl): a choice of EcrecoverAddress and CryptoRefusal, each held by value (a pointer to one is no alternative).
+type EcrecoverKeyResult interface {
+	isEcrecoverKeyResult()
+}
+
+func (EcrecoverAddress) isEcrecoverKeyResult() {}
+
+func (CryptoRefusal) isEcrecoverKeyResult() {}
+
+// EncodeEcrecoverKeyResult is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
+// a TypeMismatch.
+func EncodeEcrecoverKeyResult(x EcrecoverKeyResult, at core.Encoding) (core.Value, error) {
+	switch alt := x.(type) {
+	case EcrecoverAddress:
+		return EncodeEcrecoverAddress(alt, at)
+	case CryptoRefusal:
+		return EncodeCryptoRefusal(alt, at)
+	}
+	return core.Value{}, core.NoAlternative("EcrecoverKeyResult")
+}
+
+// DecodeEcrecoverKeyResult is the alternative of EcrecoverKeyResult that v is: a record by its keys, a text by itself.
+func DecodeEcrecoverKeyResult(v core.Value) (EcrecoverKeyResult, error) {
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"address"}, Allowed: []string{"address"}}, {Required: []string{"error"}, Allowed: []string{"error"}}}, []string{})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		rec, err := DecodeEcrecoverAddress(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
+		rec, err := DecodeCryptoRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	}
+}
+
+// EcrecoverPublicKey is `ecrecover-public-key` (shared/schemas/signing-vectors.cddl).
+//
+// The address of "publicKey", SEC1's compressed (33 bytes, `02` or `03`) or uncompressed (65 bytes, `04`) form of a
+// point of the curve, or its refusal: InvalidKey whose ecrecover-error is InvalidPublicKey with the key's fault.
+type EcrecoverPublicKey struct {
+	// Name is the `name` entry.
+	Name string
+
+	// PublicKey is the `publicKey` entry.
+	PublicKey Hex
+
+	// Result is the `result` entry.
+	Result EcrecoverKeyResult
+}
+
+// EncodeEcrecoverPublicKey is the canonical value of x, encoded at at.
+func EncodeEcrecoverPublicKey(x EcrecoverPublicKey, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeText(x.Name, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := EncodeHex(x.PublicKey, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := EncodeEcrecoverKeyResult(x.Result, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("publicKey", f1), core.Req("result", f2))
+}
+
+// DecodeEcrecoverPublicKey is the EcrecoverPublicKey of v.
+func DecodeEcrecoverPublicKey(v core.Value) (EcrecoverPublicKey, error) {
+	f, err := core.RecordFields(v, "name", "publicKey", "result")
+	if err != nil {
+		return EcrecoverPublicKey{}, err
+	}
+	f0, err := core.Required(f, "name", core.DecodeText)
+	if err != nil {
+		return EcrecoverPublicKey{}, err
+	}
+	f1, err := core.Required(f, "publicKey", DecodeHex)
+	if err != nil {
+		return EcrecoverPublicKey{}, err
+	}
+	f2, err := core.Required(f, "result", DecodeEcrecoverKeyResult)
+	if err != nil {
+		return EcrecoverPublicKey{}, err
+	}
+	return EcrecoverPublicKey{Name: f0, PublicKey: f1, Result: f2}, nil
+}
+
+// EcrecoverRecovered is `ecrecover-recovered` (shared/schemas/signing-vectors.cddl): a choice of EcrecoverAddress, CryptoRefusal and EcrecoverRecoveredNoKey, each held by value (a pointer to one is no alternative).
+type EcrecoverRecovered interface {
+	isEcrecoverRecovered()
+}
+
+// EcrecoverRecoveredNoKey is the text "noKey", an alternative of EcrecoverRecovered.
+type EcrecoverRecoveredNoKey struct{}
+
+func (EcrecoverAddress) isEcrecoverRecovered() {}
+
+func (CryptoRefusal) isEcrecoverRecovered() {}
+
+func (EcrecoverRecoveredNoKey) isEcrecoverRecovered() {}
+
+// EncodeEcrecoverRecovered is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
+// a TypeMismatch.
+func EncodeEcrecoverRecovered(x EcrecoverRecovered, at core.Encoding) (core.Value, error) {
+	switch alt := x.(type) {
+	case EcrecoverAddress:
+		return EncodeEcrecoverAddress(alt, at)
+	case CryptoRefusal:
+		return EncodeCryptoRefusal(alt, at)
+	case EcrecoverRecoveredNoKey:
+		return core.EncodeLiteralText("noKey", at)
+	}
+	return core.Value{}, core.NoAlternative("EcrecoverRecovered")
+}
+
+// DecodeEcrecoverRecovered is the alternative of EcrecoverRecovered that v is: a record by its keys, a text by itself.
+func DecodeEcrecoverRecovered(v core.Value) (EcrecoverRecovered, error) {
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"address"}, Allowed: []string{"address"}}, {Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"noKey"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		rec, err := DecodeEcrecoverAddress(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 1:
+		rec, err := DecodeCryptoRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
+		return EcrecoverRecoveredNoKey{}, nil
+	}
+}
+
+// EcrecoverRecovery is `ecrecover-recovery` (shared/schemas/signing-vectors.cddl).
+//
+// The address of the key that made "signature" (`r || s || v`, `v` in {27, 28} or {0, 1}) over the 32-byte "digest".
+// A well-formed signature that recovers no key is "noKey": `r` or `s` zero or not below n, an `s` above n/2, an `r` that
+// is no point's x-coordinate, or a recovered identity. A call with several faults is refused for the first of the
+// digest's length, the signature's length, then `v`.
+type EcrecoverRecovery struct {
+	// Name is the `name` entry.
+	Name string
+
+	// Digest is the `digest` entry.
+	Digest Hex
+
+	// Signature is the `signature` entry.
+	Signature Hex
+
+	// Result is the `result` entry.
+	Result EcrecoverRecovered
+}
+
+// EncodeEcrecoverRecovery is the canonical value of x, encoded at at.
+func EncodeEcrecoverRecovery(x EcrecoverRecovery, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeText(x.Name, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := EncodeHex(x.Digest, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := EncodeHex(x.Signature, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f3, err := EncodeEcrecoverRecovered(x.Result, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("digest", f1), core.Req("signature", f2), core.Req("result", f3))
+}
+
+// DecodeEcrecoverRecovery is the EcrecoverRecovery of v.
+func DecodeEcrecoverRecovery(v core.Value) (EcrecoverRecovery, error) {
+	f, err := core.RecordFields(v, "name", "digest", "signature", "result")
+	if err != nil {
+		return EcrecoverRecovery{}, err
+	}
+	f0, err := core.Required(f, "name", core.DecodeText)
+	if err != nil {
+		return EcrecoverRecovery{}, err
+	}
+	f1, err := core.Required(f, "digest", DecodeHex)
+	if err != nil {
+		return EcrecoverRecovery{}, err
+	}
+	f2, err := core.Required(f, "signature", DecodeHex)
+	if err != nil {
+		return EcrecoverRecovery{}, err
+	}
+	f3, err := core.Required(f, "result", DecodeEcrecoverRecovered)
+	if err != nil {
+		return EcrecoverRecovery{}, err
+	}
+	return EcrecoverRecovery{Name: f0, Digest: f1, Signature: f2, Result: f3}, nil
+}
+
+// EcrecoverVectors is `ecrecover-vectors` (shared/schemas/signing-vectors.cddl).
+//
+// ecrecover (jlvm.md section 6): Ethereum's signer recovery over secp256k1, and the address of a public key. A refusal is
+// the whole CryptoError, its reason an ecrecover-error (crypto-errors.cddl): a digest's length is InvalidEncoding of
+// EcrecoverDigest, a signature's length or recovery ID InvalidEncoding of EcrecoverSignature, a public key InvalidKey.
+type EcrecoverVectors struct {
+	// Recoveries is the `recoveries` entry.
+	Recoveries []EcrecoverRecovery
+
+	// PublicKeys is the `publicKeys` entry.
+	PublicKeys []EcrecoverPublicKey
+}
+
+// EncodeEcrecoverVectors is the canonical value of x, encoded at at.
+func EncodeEcrecoverVectors(x EcrecoverVectors, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: -1, Enc: EncodeEcrecoverRecovery, Dec: DecodeEcrecoverRecovery}.Encode(x.Recoveries, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: -1, Enc: EncodeEcrecoverPublicKey, Dec: DecodeEcrecoverPublicKey}.Encode(x.PublicKeys, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("recoveries", f0), core.Req("publicKeys", f1))
+}
+
+// DecodeEcrecoverVectors is the EcrecoverVectors of v.
+func DecodeEcrecoverVectors(v core.Value) (EcrecoverVectors, error) {
+	f, err := core.RecordFields(v, "recoveries", "publicKeys")
+	if err != nil {
+		return EcrecoverVectors{}, err
+	}
+	f0, err := core.Required(f, "recoveries", core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: -1, Enc: EncodeEcrecoverRecovery, Dec: DecodeEcrecoverRecovery}.Decode)
+	if err != nil {
+		return EcrecoverVectors{}, err
+	}
+	f1, err := core.Required(f, "publicKeys", core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: -1, Enc: EncodeEcrecoverPublicKey, Dec: DecodeEcrecoverPublicKey}.Decode)
+	if err != nil {
+		return EcrecoverVectors{}, err
+	}
+	return EcrecoverVectors{Recoveries: f0, PublicKeys: f1}, nil
+}
+
+// Eip2333Case is `eip2333-case` (shared/schemas/signing-vectors.cddl).
+//
+// derive_master_SK of "seed" is "masterKey", and derive_child_SK of that key at "childIndex" is "childKey". Keys are
+// I2OSP(SK, 32), 32 bytes big-endian; the EIP writes them as decimal integers.
+type Eip2333Case struct {
+	// Seed is the `seed` entry.
+	Seed Hex
+
+	// MasterKey is the `masterKey` entry.
+	MasterKey Hex
+
+	// ChildIndex is the `childIndex` entry.
+	ChildIndex uint32
+
+	// ChildKey is the `childKey` entry.
+	ChildKey Hex
+}
+
+// EncodeEip2333Case is the canonical value of x, encoded at at.
+func EncodeEip2333Case(x Eip2333Case, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := EncodeHex(x.Seed, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := EncodeHex(x.MasterKey, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := core.Uint32In{Lo: 0, Hi: 4294967295}.Encode(x.ChildIndex, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f3, err := EncodeHex(x.ChildKey, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("seed", f0), core.Req("masterKey", f1), core.Req("childIndex", f2), core.Req("childKey", f3))
+}
+
+// DecodeEip2333Case is the Eip2333Case of v.
+func DecodeEip2333Case(v core.Value) (Eip2333Case, error) {
+	f, err := core.RecordFields(v, "seed", "masterKey", "childIndex", "childKey")
+	if err != nil {
+		return Eip2333Case{}, err
+	}
+	f0, err := core.Required(f, "seed", DecodeHex)
+	if err != nil {
+		return Eip2333Case{}, err
+	}
+	f1, err := core.Required(f, "masterKey", DecodeHex)
+	if err != nil {
+		return Eip2333Case{}, err
+	}
+	f2, err := core.Required(f, "childIndex", core.Uint32In{Lo: 0, Hi: 4294967295}.Decode)
+	if err != nil {
+		return Eip2333Case{}, err
+	}
+	f3, err := core.Required(f, "childKey", DecodeHex)
+	if err != nil {
+		return Eip2333Case{}, err
+	}
+	return Eip2333Case{Seed: f0, MasterKey: f1, ChildIndex: f2, ChildKey: f3}, nil
+}
+
+// Eip2333ChildRefusal is `eip2333-child-refusal` (shared/schemas/signing-vectors.cddl).
+//
+// derive_child_SK of "parentKey" at a "childIndex" that is not below 2^32: InvalidKey Eip2333Index. An SDK whose index
+// type holds only 32-bit unsigned integers (Rust's u32) cannot make the call.
+type Eip2333ChildRefusal struct {
+	// Name is the `name` entry.
+	Name string
+
+	// ParentKey is the `parentKey` entry.
+	ParentKey Hex
+
+	// ChildIndex is the `childIndex` entry.
+	ChildIndex uint64
+
+	// Error is the `error` entry.
+	Error cryptoerrors.CryptoError
+}
+
+// EncodeEip2333ChildRefusal is the canonical value of x, encoded at at.
+func EncodeEip2333ChildRefusal(x Eip2333ChildRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeText(x.Name, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := EncodeHex(x.ParentKey, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := core.EncodeUint(x.ChildIndex, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f3, err := cryptoerrors.EncodeCryptoError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("parentKey", f1), core.Req("childIndex", f2), core.Req("error", f3))
+}
+
+// DecodeEip2333ChildRefusal is the Eip2333ChildRefusal of v.
+func DecodeEip2333ChildRefusal(v core.Value) (Eip2333ChildRefusal, error) {
+	f, err := core.RecordFields(v, "name", "parentKey", "childIndex", "error")
+	if err != nil {
+		return Eip2333ChildRefusal{}, err
+	}
+	f0, err := core.Required(f, "name", core.DecodeText)
+	if err != nil {
+		return Eip2333ChildRefusal{}, err
+	}
+	f1, err := core.Required(f, "parentKey", DecodeHex)
+	if err != nil {
+		return Eip2333ChildRefusal{}, err
+	}
+	f2, err := core.Required(f, "childIndex", core.DecodeUint)
+	if err != nil {
+		return Eip2333ChildRefusal{}, err
+	}
+	f3, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+	if err != nil {
+		return Eip2333ChildRefusal{}, err
+	}
+	return Eip2333ChildRefusal{Name: f0, ParentKey: f1, ChildIndex: f2, Error: f3}, nil
+}
+
+// Eip2333MasterRefusal is `eip2333-master-refusal` (shared/schemas/signing-vectors.cddl).
+//
+// derive_master_SK of a "seed" shorter than 32 bytes: InvalidKey Eip2333SeedLength, with its length.
+type Eip2333MasterRefusal struct {
+	// Name is the `name` entry.
+	Name string
+
+	// Seed is the `seed` entry.
+	Seed Hex
+
+	// Error is the `error` entry.
+	Error cryptoerrors.CryptoError
+}
+
+// EncodeEip2333MasterRefusal is the canonical value of x, encoded at at.
+func EncodeEip2333MasterRefusal(x Eip2333MasterRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeText(x.Name, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := EncodeHex(x.Seed, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := cryptoerrors.EncodeCryptoError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("seed", f1), core.Req("error", f2))
+}
+
+// DecodeEip2333MasterRefusal is the Eip2333MasterRefusal of v.
+func DecodeEip2333MasterRefusal(v core.Value) (Eip2333MasterRefusal, error) {
+	f, err := core.RecordFields(v, "name", "seed", "error")
+	if err != nil {
+		return Eip2333MasterRefusal{}, err
+	}
+	f0, err := core.Required(f, "name", core.DecodeText)
+	if err != nil {
+		return Eip2333MasterRefusal{}, err
+	}
+	f1, err := core.Required(f, "seed", DecodeHex)
+	if err != nil {
+		return Eip2333MasterRefusal{}, err
+	}
+	f2, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+	if err != nil {
+		return Eip2333MasterRefusal{}, err
+	}
+	return Eip2333MasterRefusal{Name: f0, Seed: f1, Error: f2}, nil
+}
+
+// Eip2333Vectors is `eip2333-vectors` (shared/schemas/signing-vectors.cddl).
+//
+// EIP-2333 (signing.md section 1.6). "cases" are the EIP's published test cases, in its order; "masterRefusals" and
+// "childRefusals" are derivations the spec refuses, each with its whole CryptoError.
+type Eip2333Vectors struct {
+	// Cases is the `cases` entry.
+	Cases []Eip2333Case
+
+	// MasterRefusals is the `masterRefusals` entry.
+	MasterRefusals []Eip2333MasterRefusal
+
+	// ChildRefusals is the `childRefusals` entry.
+	ChildRefusals []Eip2333ChildRefusal
+}
+
+// EncodeEip2333Vectors is the canonical value of x, encoded at at.
+func EncodeEip2333Vectors(x Eip2333Vectors, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.VecOf[Eip2333Case]{Lo: 0, Hi: -1, Enc: EncodeEip2333Case, Dec: DecodeEip2333Case}.Encode(x.Cases, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: -1, Enc: EncodeEip2333MasterRefusal, Dec: DecodeEip2333MasterRefusal}.Encode(x.MasterRefusals, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: -1, Enc: EncodeEip2333ChildRefusal, Dec: DecodeEip2333ChildRefusal}.Encode(x.ChildRefusals, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("cases", f0), core.Req("masterRefusals", f1), core.Req("childRefusals", f2))
+}
+
+// DecodeEip2333Vectors is the Eip2333Vectors of v.
+func DecodeEip2333Vectors(v core.Value) (Eip2333Vectors, error) {
+	f, err := core.RecordFields(v, "cases", "masterRefusals", "childRefusals")
+	if err != nil {
+		return Eip2333Vectors{}, err
+	}
+	f0, err := core.Required(f, "cases", core.VecOf[Eip2333Case]{Lo: 0, Hi: -1, Enc: EncodeEip2333Case, Dec: DecodeEip2333Case}.Decode)
+	if err != nil {
+		return Eip2333Vectors{}, err
+	}
+	f1, err := core.Required(f, "masterRefusals", core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: -1, Enc: EncodeEip2333MasterRefusal, Dec: DecodeEip2333MasterRefusal}.Decode)
+	if err != nil {
+		return Eip2333Vectors{}, err
+	}
+	f2, err := core.Required(f, "childRefusals", core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: -1, Enc: EncodeEip2333ChildRefusal, Dec: DecodeEip2333ChildRefusal}.Decode)
+	if err != nil {
+		return Eip2333Vectors{}, err
+	}
+	return Eip2333Vectors{Cases: f0, MasterRefusals: f1, ChildRefusals: f2}, nil
+}
+
 // ExtendedKey is `extended-key` (shared/schemas/signing-vectors.cddl).
 type ExtendedKey struct {
 	// Key is the `key` entry.
@@ -1224,6 +1776,12 @@ type SigningVectors struct {
 
 	// KeyRefusals is the `keyRefusals` entry.
 	KeyRefusals []KeyRefusal
+
+	// Ecrecover is the `ecrecover` entry.
+	Ecrecover EcrecoverVectors
+
+	// Eip2333 is the `eip2333` entry.
+	Eip2333 Eip2333Vectors
 }
 
 // EncodeSigningVectors is the canonical value of x, encoded at at.
@@ -1284,12 +1842,20 @@ func EncodeSigningVectors(x SigningVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("spec", f0), core.Req("version", f1), core.Req("randomness", f2), core.Req("signing", f3), core.Req("bip39", f4), core.Req("slip10Ed25519", f5), core.Req("bip32Secp256k1", f6), core.Req("ed25519Bip32", f7), core.Req("blsPop", f8), core.Req("verification", f9), core.Req("keyDecoding", f10), core.Req("paths", f11), core.Req("keyRefusals", f12))
+	f13, err := EncodeEcrecoverVectors(x.Ecrecover, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f14, err := EncodeEip2333Vectors(x.Eip2333, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("spec", f0), core.Req("version", f1), core.Req("randomness", f2), core.Req("signing", f3), core.Req("bip39", f4), core.Req("slip10Ed25519", f5), core.Req("bip32Secp256k1", f6), core.Req("ed25519Bip32", f7), core.Req("blsPop", f8), core.Req("verification", f9), core.Req("keyDecoding", f10), core.Req("paths", f11), core.Req("keyRefusals", f12), core.Req("ecrecover", f13), core.Req("eip2333", f14))
 }
 
 // DecodeSigningVectors is the SigningVectors of v.
 func DecodeSigningVectors(v core.Value) (SigningVectors, error) {
-	f, err := core.RecordFields(v, "spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "verification", "keyDecoding", "paths", "keyRefusals")
+	f, err := core.RecordFields(v, "spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "verification", "keyDecoding", "paths", "keyRefusals", "ecrecover", "eip2333")
 	if err != nil {
 		return SigningVectors{}, err
 	}
@@ -1343,7 +1909,15 @@ func DecodeSigningVectors(v core.Value) (SigningVectors, error) {
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	return SigningVectors{Randomness: f2, Signing: f3, Bip39: f4, Slip10Ed25519: f5, Bip32Secp256k1: f6, Ed25519Bip32: f7, BlsPop: f8, Verification: f9, KeyDecoding: f10, Paths: f11, KeyRefusals: f12}, nil
+	f13, err := core.Required(f, "ecrecover", DecodeEcrecoverVectors)
+	if err != nil {
+		return SigningVectors{}, err
+	}
+	f14, err := core.Required(f, "eip2333", DecodeEip2333Vectors)
+	if err != nil {
+		return SigningVectors{}, err
+	}
+	return SigningVectors{Randomness: f2, Signing: f3, Bip39: f4, Slip10Ed25519: f5, Bip32Secp256k1: f6, Ed25519Bip32: f7, BlsPop: f8, Verification: f9, KeyDecoding: f10, Paths: f11, KeyRefusals: f12, Ecrecover: f13, Eip2333: f14}, nil
 }
 
 // Slip10Vector is `slip10-vector` (shared/schemas/signing-vectors.cddl).

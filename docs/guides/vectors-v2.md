@@ -39,7 +39,7 @@ Counts are rows, version 1 → version 2.
 | `merkle_v2.json` | renamed | `malformed` 12 → 13. Each `merkle-error` is recorded whole, its integers by sign and bit length (`negative`, `bits`). |
 | `refusals_v2.json` | renamed | Each proof family's refusal is recorded whole: Merkle, trie, Poseidon Merkle and versioned trie, with `negative`, `bits` and `positionBits` where they report a caller's integer. `cases` 80 → 81: a Poseidon proof's position 1 at depth 0. |
 | `sigma_refusals_v2.json` | renamed | `cases` 20 → 21. Each `sigma-error` is recorded whole. |
-| `signing_v2.json` | renamed | `keyDecoding` 103 → 105 and `verification` 676 → 708. Each `crypto-error` and `key-error` is recorded whole. |
+| `signing_v2.json` | renamed | `keyDecoding` 103 → 105 and `verification` 676 → 708. Each `crypto-error` and `key-error` is recorded whole. Two sections were added later without a new version, as no existing row changed: `ecrecover` (0 → 38 `recoveries` and 0 → 31 `publicKeys`) and `eip2333` (0 → 4 `cases`, 0 → 2 `masterRefusals` and 0 → 2 `childRefusals`). |
 | `trie_v2.json` | renamed | `malformed` 15 → 18. Each `trie-error` is recorded whole, with `actualBits`, `enumName` and `negative` for an unknown child encoding. |
 | `versioned_trie_v2.json` | renamed | `versionErrors` 6 → 8. Each `versioned-trie-error` and `state-key-error` is recorded whole. |
 | `vrf_v2.json` | renamed | Each `vrf-error` is recorded whole. Same row counts. |

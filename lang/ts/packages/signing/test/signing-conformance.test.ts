@@ -7,6 +7,7 @@ import {
   bip340,
   blsPop,
   type ChildIndex,
+  ecrecover,
   ed25519,
   ed25519Bip32,
   icarus,
@@ -356,5 +357,45 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
       expect(expectOk(blsPop.popVerify(vk, expectOk(blsPop.signature(h(v.proof)), "proof")), "popVerify")).toBe(true);
       expect(expectOk(blsPop.verify(vk, h(v.verifyingKey), proof), "verify"), "a PoP is not a message signature").toBe(false);
     }
+  });
+
+  test("ecrecover: each recovery gives the row's address, noKey or its whole refusal", () => {
+    const { recoveries, publicKeys } = vectors.ecrecover;
+    expect(recoveries.length).toBe(38);
+    const outcomes = recoveries.map((c) => {
+      const r = ecrecover(h(c.digest), h(c.signature));
+      const result: models.signingVectors.EcrecoverRecovered | CryptoRefusal = r.ok
+        ? r.value === undefined
+          ? "noKey"
+          : { address: hexOf(r.value) }
+        : r.error.kind === "TypeMismatch"
+          ? r.error
+          : { error: r.error };
+      return { name: c.name, result };
+    });
+    expect(outcomes).toEqual(recoveries.map((c) => ({ name: c.name, result: c.result })));
+    // this SDK has no address of a public key: those rows are Scala's, Rust's and the bindings', and are counted here
+    expect(publicKeys.length).toBe(31);
+  });
+
+  test("EIP-2333: the EIP's test cases, and a seed shorter than 32 bytes or an index past 32 bits refused whole", () => {
+    const { cases, masterRefusals, childRefusals } = vectors.eip2333;
+    expect(cases.length).toBe(4);
+    for (const [i, c] of cases.entries()) {
+      const master = expectOk(blsPop.deriveMasterSk(h(c.seed)), `test case ${String(i)}: master`);
+      expect(hexOf(master.bytes), `test case ${String(i)}: master key`).toBe(c.masterKey);
+      const child = expectOk(blsPop.deriveChildSk(master, Number(c.childIndex)), `test case ${String(i)}: child`);
+      expect(hexOf(child.bytes), `test case ${String(i)}: child key`).toBe(c.childKey);
+    }
+    expect(masterRefusals.length).toBe(2);
+    expect(masterRefusals.map((c) => ({ name: c.name, result: blsPop.deriveMasterSk(h(c.seed)) }))).toEqual(
+      masterRefusals.map((c) => ({ name: c.name, result: { ok: false, error: c.error } })),
+    );
+    expect(childRefusals.length).toBe(2);
+    const outcomes = childRefusals.map((c) => {
+      const parent = expectOk(blsPop.signingKey(h(c.parentKey)), "parent");
+      return { name: c.name, result: blsPop.deriveChildSk(parent, Number(c.childIndex)) };
+    });
+    expect(outcomes).toEqual(childRefusals.map((c) => ({ name: c.name, result: { ok: false, error: c.error } })));
   });
 });

@@ -335,3 +335,36 @@ fn every_key_error_kind_has_a_row() {
         "the paths rows pin InvalidPath"
     );
 }
+
+/// EIP-2333's published test cases: each seed's master key, and its child at the case's index.
+#[test]
+fn eip2333_test_cases() {
+    let v: SigningVectors = load("signing_v2.json");
+    assert_eq!(v.eip2333.cases.len(), 4, "EIP-2333's test cases 0 to 3");
+    for (i, c) in v.eip2333.cases.iter().enumerate() {
+        let master = bls::derive_master_sk(&bytes(&c.seed)).unwrap();
+        assert_eq!(hex::encode(master.as_bytes()), c.master_key, "test case {i}: master key");
+        let child = bls::derive_child_sk(&master, c.child_index).unwrap();
+        assert_eq!(hex::encode(child.as_bytes()), c.child_key, "test case {i}: child key");
+    }
+}
+
+/// A seed shorter than 32 bytes is refused with its whole error. A child index past 32 bits is not a `u32`, so this
+/// SDK cannot be given one: each such row is accounted for by its index and its recorded refusal.
+#[test]
+fn eip2333_refusals() {
+    let v: SigningVectors = load("signing_v2.json");
+    assert_eq!(v.eip2333.master_refusals.len(), 2, "master-key refusals");
+    for r in &v.eip2333.master_refusals {
+        assert_eq!(bls::derive_master_sk(&bytes(&r.seed)).err(), Some(r.error.clone()), "{}", r.name);
+    }
+    let unrepresentable: Vec<(u64, CryptoError)> =
+        v.eip2333.child_refusals.iter().map(|r| (r.child_index, r.error.clone())).collect();
+    let index_refusal = CryptoError::InvalidKey { reason: dilf4s_signing::CryptoKeyReason::Eip2333Index };
+    assert_eq!(
+        unrepresentable,
+        [(1 << 32, index_refusal.clone()), (i64::MAX.unsigned_abs(), index_refusal)],
+        "the child refusals, none of whose indices is a u32"
+    );
+    assert!(v.eip2333.child_refusals.iter().all(|r| u32::try_from(r.child_index).is_err()));
+}

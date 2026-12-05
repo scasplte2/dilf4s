@@ -24,6 +24,20 @@ The data model has no floating-point numbers, no NaN or infinity, no negative ze
 
 **Integers and rationals are one numeric domain.** A number whose value is an integer is always the integer kind. The rational kind only ever holds non-integers.
 
+**Host strings.** Text is Unicode scalar values, and a host's own string type may hold something else. What it can
+hold sets the refusal a text value, a map key, a model's text or JSON text given as that string gets:
+- A string of UTF-16 units or of code points (Scala, Java and TypeScript; Python's `str`) can hold a lone surrogate.
+  It is `UnpairedSurrogate`, with no fields. JSON text holding one unescaped is refused as its escape would be, in the
+  parser's order (§3): so a repeated member name is `DuplicateKey` first.
+- A Go string is bytes and can hold any sequence of them. One that is not well-formed UTF-8 is `InvalidUtf8`, with the
+  `offset` of its first ill-formed byte; that includes a surrogate's three-byte form (`ED A0 80` to `ED BF BF`), which
+  UTF-8 excludes. JSON text is checked whole before it is parsed, so an ill-formed byte anywhere in it is
+  `InvalidUtf8`, whatever other fault the text has. An escape `\ud800` is still `UnpairedSurrogate` (§3).
+- A Rust `&str` is well-formed UTF-8 and holds neither. In Rust a lone surrogate reaches the data model only as a JSON
+  escape (`UnpairedSurrogate`), and ill-formed UTF-8 only as CBOR text (`InvalidUtf8`, §2).
+
+No shared vector carries a host's string, so each implementation's own tests pin these refusals.
+
 **Number width.** Every integer, and a rational's numerator and its denominator, has a `bitLength` of at most
 33219: **`MaxIntegerBits` = 33219** (`canonical-max-integer-bits` in `shared/schemas/limits.cddl`) and
 **`MaxRationalBits` = 33219** (`canonical-max-rational-bits`), two names for one width. `bitLength` is Java's

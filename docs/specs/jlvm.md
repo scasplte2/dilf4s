@@ -389,6 +389,10 @@ path:
   - a callback name: `$current`, `$index` or `$accumulator`.
 - Inner bindings shadow outer ones.
 - An unbound name is `Malformed`, unless a default is given.
+- A name bound to null is bound, whether a host or a `let` binds it: it reads as null, and so does a path into it,
+  and a default replaces that null as it replaces a null in the data. Only a name with no binding at all is
+  `Malformed`. So a host passes a binding to null as it passes any other, never drops it, and `zk-jlvm.md` §2
+  commits it with the rest. The `dilf4s host bindings:` rows of `jlvm_v2.json` pin each case.
 - The host supplies its context this way (decision B): for example, the ottochain adapter binds `ordinal`,
   `epochProgress` and `lastSnapshotHash`, rather than putting them in the data.
 - Host bindings must be identical on every node that evaluates the program: consensus context such as the snapshot
