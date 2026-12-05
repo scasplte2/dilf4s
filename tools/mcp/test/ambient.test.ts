@@ -16,8 +16,8 @@ const src = fileURLToPath(new URL("../src", import.meta.url));
  * The modules each source may import, besides its own package's files. Core's internal entry point, which a sibling
  * `@kd5ujc/dilf4s-*` package may use, only where a module needs it: the framing's `attempt` (the one sanctioned catch,
  * for the engine's `JSON.parse`), the boundary's `attempt` (for `JSON.stringify`) and guarded reads of a caller's object,
- * the guarded array checks of admission's bound and the tools' arguments, and the tools' code-point order of a map's
- * members.
+ * the guarded checks and reads of admission's messages, the tools' arguments and a tool result the server answers with,
+ * and the tools' code-point order of a map's members.
  */
 const IMPORTS: Readonly<Record<string, readonly string[]>> = {
   "bin.ts": [],
@@ -25,7 +25,7 @@ const IMPORTS: Readonly<Record<string, readonly string[]>> = {
   "stdio.ts": ["@kd5ujc/dilf4s-core/internal", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
   "tools.ts": ["@kd5ujc/dilf4s-core/internal"],
   "admission.ts": ["@kd5ujc/dilf4s-core/internal", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
-  "server.ts": ["@modelcontextprotocol/sdk/server/index.js", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
+  "server.ts": ["@kd5ujc/dilf4s-core/internal", "@modelcontextprotocol/sdk/server/index.js", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
 };
 const LIBRARIES = ["@kd5ujc/dilf4s-core", "@kd5ujc/dilf4s-jlvm"];
 

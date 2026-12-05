@@ -9,8 +9,8 @@ import { thrownCause, type ForeignCall, type Result } from "@kd5ujc/dilf4s-core"
 
 import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, p256Ecdsa, ristretto255Schnorr, secp256k1Ecdsa, sigma } from "../src/index.js";
 
-/** What the mocked decoders throw, when set. */
-const state = vi.hoisted((): { throwing: Error | undefined } => ({ throwing: undefined }));
+/** What the mocked decoders, and the mocked ECDSA signers, throw, when set. */
+const state = vi.hoisted((): { throwing: Error | undefined; signing: Error | undefined } => ({ throwing: undefined, signing: undefined }));
 
 /** `decoder`'s owner, its `fromBytes` throwing what {@link state} holds when it holds something, noble's own otherwise. */
 const throwingWhenAsked = vi.hoisted(
@@ -26,13 +26,23 @@ const throwingWhenAsked = vi.hoisted(
       }) as T,
 );
 
+/** `curve`'s ECDSA signer, throwing what {@link state} holds for a signer when it holds something, noble's own otherwise. */
+const signingWhenAsked = vi.hoisted(
+  () =>
+    (curve: object): unknown =>
+    (...args: unknown[]): unknown => {
+      if (state.signing !== undefined) throw state.signing;
+      return Reflect.apply(Reflect.get(curve, "sign") as (...a: unknown[]) => unknown, curve, args);
+    },
+);
+
 vi.mock(import("@noble/curves/secp256k1.js"), async (original) => {
   const m = await original();
-  return { ...m, secp256k1: { ...m.secp256k1, Point: throwingWhenAsked(m.secp256k1.Point) } };
+  return { ...m, secp256k1: { ...m.secp256k1, Point: throwingWhenAsked(m.secp256k1.Point), sign: signingWhenAsked(m.secp256k1) as typeof m.secp256k1.sign } };
 });
 vi.mock(import("@noble/curves/nist.js"), async (original) => {
   const m = await original();
-  return { ...m, p256: { ...m.p256, Point: throwingWhenAsked(m.p256.Point) } };
+  return { ...m, p256: { ...m.p256, Point: throwingWhenAsked(m.p256.Point), sign: signingWhenAsked(m.p256) as typeof m.p256.sign } };
 });
 vi.mock(import("@noble/curves/ed25519.js"), async (original) => {
   const m = await original();
@@ -49,6 +59,7 @@ vi.mock(import("@noble/curves/bls12-381.js"), async (original) => {
 
 afterEach(() => {
   state.throwing = undefined;
+  state.signing = undefined;
 });
 
 /** The refusal `r` holds, which must be one. */
@@ -78,6 +89,12 @@ const edKey = keyOf(ed25519.fromSeed(seed), "Ed25519");
 const ristKey = keyOf(ristretto255Schnorr.fromSeed(seed), "ristretto255");
 const blsKey = keyOf(blsPop.fromSeed(seed), "BLS");
 const vrfKey = keyOf(ecvrfTai.fromSeed(seed), "VRF");
+const signingOf = <K>(r: Result<{ readonly signing: K }, unknown>): K => {
+  if (!r.ok) throw new Error("a key pair from a seed");
+  return r.value.signing;
+};
+const k1Signing = signingOf(secp256k1Ecdsa.fromSeed(seed));
+const p256Signing = signingOf(p256Ecdsa.fromSeed(seed));
 
 describe("a kept cause is the decoder's own throw", () => {
   test("ECDSA, BIP-340 and sigma keys, and ecrecover's no-key answer, under secp256k1's and P-256's decoders", () => {
@@ -104,6 +121,16 @@ describe("a kept cause is the decoder's own throw", () => {
     expectKept(ed25519.verifyingKey(edKey), { kind: "InvalidKey", reason: { kind: "NotAPoint", scheme: "Ed25519" } }, "ed25519PointFromBytes", known);
     expectKept(ecvrfTai.verifyingKey(vrfKey), { kind: "InvalidPublicKey" }, "ed25519PointFromBytes", known);
     expectKept(ristretto255Schnorr.verifyingKey(ristKey), { kind: "InvalidKey", reason: { kind: "NotAPoint", scheme: "ristretto255-Schnorr" } }, "ristretto255FromBytes", known);
+  });
+
+  test("ECDSA's signers, on both curves: a throw past the checks is the BackendFailure of ecdsaSign, keeping that throw", () => {
+    const known = new Error("noble's nonce search");
+    state.signing = known;
+    const message = new Uint8Array([1, 2, 3]);
+    expectKept(secp256k1Ecdsa.sign(k1Signing, message), { kind: "BackendFailure", operation: "ecdsaSign", cause: { call: "secp256k1EcdsaSign", thrown: known } }, "secp256k1EcdsaSign", known);
+    expectKept(p256Ecdsa.sign(p256Signing, message), { kind: "BackendFailure", operation: "ecdsaSign", cause: { call: "p256EcdsaSign", thrown: known } }, "p256EcdsaSign", known);
+    state.signing = undefined;
+    expect(secp256k1Ecdsa.sign(k1Signing, message).ok, "noble's own signer otherwise").toBe(true);
   });
 
   test("BLS keys and signatures under G1's and G2's decoders", () => {

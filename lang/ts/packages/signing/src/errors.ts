@@ -8,7 +8,8 @@ import type { models, Thrown } from "@kd5ujc/dilf4s-core";
 /**
  * A key or signature its scheme does not accept: what the bytes were read as (`subject`) and the first rule they break
  * (`reason`), or a key's reason. `BackendFailure` is a library's own failure: in this package only noble's BIP-340
- * signer refusing a signature it made (`s = 0`, which no input is known to reach).
+ * signer refusing a signature it made (`s = 0`), and noble's ECDSA signer giving up its RFC 6979 nonce search (past its
+ * retry limit), which no input is known to reach.
  */
 export type CryptoError = models.cryptoErrors.CryptoError;
 
@@ -31,6 +32,16 @@ export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailu
 export type SignerFailure =
   | { readonly kind: "InvalidKey"; readonly reason: { readonly kind: "ZeroNonce" }; readonly cause: Thrown<"secp256k1SignSchnorr"> }
   | BackendFailure;
+
+/**
+ * An ECDSA signer's own failure once its arguments passed: noble's RFC 6979 nonce search giving up past its retry limit
+ * (no input is known to reach it), the wire's `BackendFailure` of `ecdsaSign`, with what noble threw kept as `cause`
+ * (TypeScript only, as {@link BackendFailure}'s) and beside it for core's `thrownCause`.
+ */
+export type EcdsaSignerFailure = Extract<CryptoError, { readonly kind: "BackendFailure" }> & {
+  readonly operation: "ecdsaSign";
+  readonly cause: Thrown<"secp256k1EcdsaSign" | "p256EcdsaSign">;
+};
 
 /** A `CryptoError` of kind `InvalidEncoding`. */
 export type InvalidEncoding = Extract<CryptoError, { readonly kind: "InvalidEncoding" }>;

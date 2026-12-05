@@ -283,7 +283,7 @@ describe("a tool result's JSON text", () => {
   it("is refused, typed, for structured content that has none, never thrown", () => {
     const bigint = toCallToolResult({ structured: { n: 1n }, isError: false });
     expect(bigint.ok, "a bigint has no JSON text").toBe(false);
-    const threw = bigint.ok ? undefined : bigint.error;
+    const threw = bigint.ok || bigint.error.kind !== "NoJsonText" ? undefined : bigint.error.reason;
     expect(threw?.kind).toBe("Threw");
     const cause = threw?.kind === "Threw" ? threw.cause : undefined;
     expect(cause?.call, "the foreign call that threw").toBe("jsonStringify");
@@ -298,13 +298,48 @@ describe("a tool result's JSON text", () => {
       },
       isError: false,
     });
-    expect(own, "a toJSON's throw, kept as it is").toStrictEqual({ ok: false, error: { kind: "Threw", cause: { call: "jsonStringify", thrown: known } } });
-    expect(own.ok ? undefined : own.error.kind === "Threw" ? own.error.cause.thrown : undefined, "itself").toBe(known);
-    expect(toCallToolResult({ structured: { toJSON: () => undefined }, isError: false }), "no text, and nothing thrown").toStrictEqual({ ok: false, error: { kind: "NoText" } });
+    expect(own, "a toJSON's throw, kept as it is").toStrictEqual({ ok: false, error: { kind: "NoJsonText", reason: { kind: "Threw", cause: { call: "jsonStringify", thrown: known } } } });
+    expect(!own.ok && own.error.kind === "NoJsonText" && own.error.reason.kind === "Threw" ? own.error.reason.cause.thrown : undefined, "itself").toBe(known);
+    expect(toCallToolResult({ structured: { toJSON: () => undefined }, isError: false }), "no text, and nothing thrown").toStrictEqual({ ok: false, error: { kind: "NoJsonText", reason: { kind: "NoText" } } });
     expect(toCallToolResult({ structured: { ok: true }, isError: true }), "a result with its text").toStrictEqual({
       ok: true,
       value: { content: [{ type: "text", text: '{"ok":true}' }], structuredContent: { ok: true }, isError: true },
     });
+  });
+
+  it("reads each of the result's fields once, before serializing, and builds the answer of what it read", () => {
+    let reads = 0;
+    const changing = Object.defineProperty({ isError: false }, "structured", { enumerable: true, get: () => ({ n: ++reads }) });
+    expect(toCallToolResult(changing as unknown as ToolResult), "the text and the content agree").toStrictEqual({ ok: true, value: { content: [{ type: "text", text: '{"n":1}' }], structuredContent: { n: 1 } } });
+    expect(reads, "structured read once").toBe(1);
+    // a toJSON that revokes the result as it is serialized: both fields were read before
+    const outer = Proxy.revocable(
+      {
+        structured: {
+          toJSON: () => {
+            outer.revoke();
+            return { n: 2 };
+          },
+        },
+        isError: true,
+      },
+      {},
+    );
+    const answered = toCallToolResult(outer.proxy);
+    expect(answered.ok ? answered.value.content : undefined, "serialized whole, never thrown on").toStrictEqual([{ type: "text", text: '{"n":2}' }]);
+    expect(answered.ok ? answered.value.isError : undefined).toBe(true);
+    // no tool result: refused, typed, never thrown
+    const revoked = Proxy.revocable({ structured: {}, isError: false }, {});
+    revoked.revoke();
+    for (const [label, r] of [
+      ["a revoked result", revoked.proxy],
+      ["no object", 5],
+      ["structured that is no object", { structured: "x", isError: false }],
+      ["structured that is an array", { structured: [], isError: false }],
+      ["isError that is no boolean", { structured: {}, isError: 1 }],
+    ] as const) {
+      expect(toCallToolResult(r as unknown as ToolResult), label).toStrictEqual({ ok: false, error: { kind: "NotAToolResult" } });
+    }
   });
 });
 

@@ -395,6 +395,8 @@ describe("toWire and messageOf are total: what is not a JLVM error is NOT_A_JLVM
     ["a kind alone", "Type"],
     ["an empty object", {}],
     ["an unknown kind", { kind: "Nope" }],
+    ["a kind every object inherits", { kind: "toString" }],
+    ["a fault of a kind every object inherits", { kind: "Crypto", op: "sha256", reason: { kind: "Unavailable", fault: { kind: "constructor" } } }],
     ["a site that is none", { kind: "Type", op: "getKey", reason: { kind: "Operand", position: 0, expected: "int", actual: "text" } }],
     ["a count past its bound", { kind: "Arity", op: "abs", expected: { kind: "Exactly", count: 1 }, actual: 2 ** 53 }],
     ["a Refused reason with no cause", { kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused" } }],

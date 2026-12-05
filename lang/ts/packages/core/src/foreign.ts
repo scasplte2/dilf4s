@@ -35,6 +35,8 @@ import { err, ok, type Result } from "./result.js";
  *   included).
  * - `secp256k1SignSchnorr`: noble's BIP-340 signer; `secp256k1Bip340Nonce`: BIP-340's nonce, computed on noble's
  *   field and group to confirm a zero nonce.
+ * - `secp256k1EcdsaSign`, `p256EcdsaSign`: noble's ECDSA signers, whose RFC 6979 nonce search gives up past its retry
+ *   limit.
  * - `ed25519PointFromBytes`, `ed25519EncodeToCurve`: noble's edwards25519 point decoder and RFC 9380 hasher.
  * - `ristretto255FromBytes`: noble's ristretto255 decoder.
  * - `bls12381G1FromBytes`, `bls12381G2FromBytes`, `bls12381G1TorsionFree`, `bls12381G2TorsionFree`,
@@ -50,6 +52,8 @@ export type ForeignCall =
   | "p256PointFromBytes"
   | "secp256k1SignSchnorr"
   | "secp256k1Bip340Nonce"
+  | "secp256k1EcdsaSign"
+  | "p256EcdsaSign"
   | "ed25519PointFromBytes"
   | "ed25519EncodeToCurve"
   | "ristretto255FromBytes"

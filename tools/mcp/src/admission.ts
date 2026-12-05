@@ -18,7 +18,7 @@
  * stdio transport could not validate ({@link InvalidRequest}, given to `oninvalid`) is answered the same way, in its turn.
  */
 import { map } from "@kd5ujc/dilf4s-core";
-import { isArrayGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { isArrayGuarded, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import type { TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage, MessageExtraInfo, RequestId } from "@modelcontextprotocol/sdk/types.js";
 
@@ -31,9 +31,19 @@ export interface Flow {
   resume(): unknown;
 }
 
-const isRequest = (m: JSONRPCMessage): boolean => "method" in m && "id" in m;
-const isReply = (m: JSONRPCMessage): boolean => "id" in m && ("result" in m || "error" in m);
-const isCancellation = (m: JSONRPCMessage): boolean => "method" in m && !("id" in m) && m.method === "notifications/cancelled";
+/**
+ * Whether message `m` has `key`, asked once, guarded: a message a caller passes past the types may be no object, or a
+ * Proxy caller code (a `has` trap) revoked while it was asked, which has no keys; an exception a trap raises is the
+ * caller's own, and propagates.
+ */
+const has = (m: unknown, key: string): boolean => typeof m === "object" && m !== null && !isRevokedProxy(m) && Reflect.has(m, key);
+
+/** Message `m`'s `key`, read once, guarded as {@link has} asks. */
+const fieldOf = (m: unknown, key: string): unknown => (typeof m === "object" && m !== null ? readGuarded(m, key) : undefined);
+
+const isRequest = (m: JSONRPCMessage): boolean => has(m, "method") && has(m, "id");
+const isReply = (m: JSONRPCMessage): boolean => has(m, "id") && (has(m, "result") || has(m, "error"));
+const isCancellation = (m: JSONRPCMessage): boolean => !has(m, "id") && fieldOf(m, "method") === "notifications/cancelled";
 
 /** The most JSON values (each object, array, member and element) a message may hold for the SDK to validate it. */
 export const MAX_MESSAGE_VALUES = 4096;

@@ -97,14 +97,19 @@ export interface Input {
 
 /**
  * What the transport writes: a writable stream (Node's `Writable` is one). `written` is called once the stream has taken
- * the text, with the error it failed with, if it did; the stream's `error` event is reported as its own, and is listened
- * for until the stream can report nothing more of the transport's: after `close`, once no write is pending and none
- * failed, or one failed and the stream has reported its error (a Node stream reports one at most).
+ * the text, with the error it failed with, if it did. The stream's `error` event is reported as its own, and listened
+ * for whenever it may still report one of the transport's writes: while the transport is open, and while a write is
+ * pending, before or after `close` (a reply admitted before the close may be written after it); and, once a write has
+ * failed, until the stream has reported its error or has closed (`closed`, or its `close` event), after which a Node
+ * stream reports nothing more.
  */
 export interface Output {
   write(text: string, written: (error: Error | null | undefined) => void): boolean;
+  readonly closed: boolean;
   on(event: "error", listener: (e: Error) => void): unknown;
+  on(event: "close", listener: () => void): unknown;
   off(event: "error", listener: (e: Error) => void): unknown;
+  off(event: "close", listener: () => void): unknown;
 }
 
 /**
@@ -127,7 +132,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   let line = new Uint8Array(0);
   let held = 0;
   let closed = false;
-  // the output's error listener, kept while the stream may still report: writes it has not settled, whether one
+  // the output's listeners, kept while the stream may still report (Output): writes it has not settled, whether one
   // failed, and whether the stream has reported its error
   let listening = false;
   let pending = 0;
@@ -138,8 +143,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       input.on("data", onData);
       input.on("error", onInputError);
       input.on("end", onEnd);
-      if (!listening) output.on("error", onOutputError);
-      listening = true;
+      listen();
       return Promise.resolve();
     },
     // settled once the stream has taken the line, which is the output's backpressure: a write it fails rejects with the
@@ -148,6 +152,8 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     send: (message: JSONRPCMessage) => {
       const text = jsonText(message);
       if (!text.ok) return Promise.reject(new TransportError({ kind: "NotSerializable", reason: text.error }));
+      // listened to for this write, even one made after close
+      listen();
       pending += 1;
       return new Promise<void>((resolve, reject) => {
         output.write(`${text.value}\n`, (error) => {
@@ -183,10 +189,21 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     transport.onerror?.(e);
     release();
   }
+  function onOutputClose(): void {
+    release();
+  }
+  /** Listens to the output, if it does not already. */
+  function listen(): void {
+    if (listening) return;
+    output.on("error", onOutputError);
+    output.on("close", onOutputClose);
+    listening = true;
+  }
   /** Stops listening to the output once closed and the stream can report nothing more of the transport's writes. */
   function release(): void {
-    if (!closed || !listening || pending > 0 || (failed && !reported)) return;
+    if (!closed || !listening || pending > 0 || (failed && !reported && !output.closed)) return;
     output.off("error", onOutputError);
+    output.off("close", onOutputClose);
     listening = false;
   }
   function onEnd(): void {

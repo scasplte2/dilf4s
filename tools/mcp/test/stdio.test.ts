@@ -197,6 +197,81 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect(output.listenerCount("error"), "released once the stream has reported").toBe(0);
   });
 
+  it("listens again for a reply admission starts after close, so its failure is handled, then stops", async () => {
+    const finishes: ((error?: Error) => void)[] = [];
+    const output = new Writable({
+      write: (_chunk, _encoding, done) => {
+        finishes.push(done);
+      },
+    });
+    const input = new PassThrough();
+    const outer = admitted(stdioTransport(input, output, 1024), input);
+    const reported: Error[] = [];
+    outer.onerror = (e) => reported.push(e);
+    await outer.start();
+    // two requests the schema refuses: admission answers the second once the first's reply is written
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: 7 })}\n${JSON.stringify({ jsonrpc: "2.0", id: 2, method: 7 })}\n`);
+    await settle(() => finishes.length >= 1);
+    await outer.close();
+    finishes[0]?.();
+    await settle(() => finishes.length >= 2);
+    expect(finishes, "the second reply, started after close").toHaveLength(2);
+    expect(output.listenerCount("error"), "listened to for it").toBe(1);
+    const failure = new Error("the output failed after close");
+    finishes[1]?.(failure);
+    await settle(() => reported.length >= 2 && output.listenerCount("error") === 0);
+    expect(reported, "the stream's error, reported as it is").toContain(failure);
+    const unsent = reported.find((e) => e instanceof ReplyNotSent);
+    expect(unsent instanceof ReplyNotSent ? [unsent.id, unsent.refusal.kind, unsent.cause] : undefined, "the reply not sent, its cause the failure").toEqual([2, "NotAMessage", failure]);
+    expect(reported).toHaveLength(2);
+    expect(output.listenerCount("error"), "released once the stream has reported").toBe(0);
+  });
+
+  it("stops listening to an output that closed before a write it failed, which reports nothing more", async () => {
+    const output = new Writable({
+      write: (_chunk, _encoding, done) => {
+        done();
+      },
+    });
+    output.destroy();
+    await settle(() => output.closed);
+    const transport = stdioTransport(new PassThrough(), output, 64);
+    await transport.start();
+    const e: unknown = await transport.send({ jsonrpc: "2.0", id: 1, result: {} }).then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    expect(e instanceof Error ? Reflect.get(e, "code") : undefined, "the stream's own refusal").toBe("ERR_STREAM_DESTROYED");
+    await transport.close();
+    expect(output.listenerCount("error"), "released: a closed stream reports nothing more").toBe(0);
+    expect(output.listenerCount("close")).toBe(0);
+  });
+
+  it("refuses a revoked message through admission as the transport's typed NotSerializable, never a throw", async () => {
+    const written: string[] = [];
+    const output = new Writable({
+      write: (chunk: Buffer, _encoding, done) => {
+        written.push(chunk.toString("utf8"));
+        done();
+      },
+    });
+    const input = new PassThrough();
+    const outer = admitted(stdioTransport(input, output, 64), input);
+    await outer.start();
+    const revoked = Proxy.revocable({ jsonrpc: "2.0", id: 1, result: {} }, {});
+    revoked.revoke();
+    const e: unknown = await outer.send(revoked.proxy as never).then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    const fault = e instanceof TransportError ? e.fault : undefined;
+    const reason = fault?.kind === "NotSerializable" ? fault.reason : undefined;
+    expect(reason?.kind, "JSON.stringify threw").toBe("Threw");
+    expect(reason?.kind === "Threw" ? reason.cause.thrown : undefined, "the engine's TypeError, kept").toBeInstanceOf(TypeError);
+    expect(written, "nothing written").toEqual([]);
+    await outer.close();
+  });
+
   it("stops listening to the output at close, or once a pending write succeeds", async () => {
     const idle = new Writable({
       write: (_chunk, _encoding, done) => {

@@ -8,6 +8,7 @@
  * with a JSON-RPC error, and the server goes on.
  */
 import { err, ok, type Result } from "@kd5ujc/dilf4s-core";
+import { isArrayGuarded, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -46,20 +47,35 @@ export interface JlvmServer {
 }
 
 /**
- * A tool result as MCP's `CallToolResult`: the structured content, and the same as JSON text, as the spec asks; or why
- * the structured content has no JSON text (a bigint, a cycle, a `toJSON` of its own: never one of the tools' results).
+ * Why a tool result has no MCP form: it is no tool result (not an object holding an object `structured` and a boolean
+ * `isError`, or one caller code revoked while it was read), or its structured content has no JSON text (a bigint, a
+ * cycle, a `toJSON` of its own). No tool gives such a result: each is built of JSON's own values.
  */
-export function toCallToolResult(r: ToolResult): Result<CallToolResult, NoJsonText> {
-  const text = jsonText(r.structured);
-  if (!text.ok) return err(text.error);
-  return ok({ content: [{ type: "text", text: text.value }], structuredContent: r.structured, ...(r.isError ? { isError: true } : {}) });
+export type NoCallToolResult = { readonly kind: "NotAToolResult" } | { readonly kind: "NoJsonText"; readonly reason: NoJsonText };
+
+const NOT_A_TOOL_RESULT: NoCallToolResult = Object.freeze({ kind: "NotAToolResult" });
+
+/**
+ * A tool result as MCP's `CallToolResult`: the structured content, and the same as JSON text, as the spec asks; or why
+ * it has none. Each of the result's two fields is read once, guarded, before anything is serialized, and the result is
+ * built of what was read.
+ */
+export function toCallToolResult(r: ToolResult): Result<CallToolResult, NoCallToolResult> {
+  const given: unknown = r;
+  if (typeof given !== "object" || given === null || isRevokedProxy(given)) return err(NOT_A_TOOL_RESULT);
+  const structured: unknown = readGuarded(given, "structured");
+  const isError: unknown = readGuarded(given, "isError");
+  if (typeof structured !== "object" || structured === null || isArrayGuarded(structured) || typeof isError !== "boolean") return err(NOT_A_TOOL_RESULT);
+  const text = jsonText(structured);
+  if (!text.ok) return err({ kind: "NoJsonText", reason: text.error });
+  return ok({ content: [{ type: "text", text: text.value }], structuredContent: structured as Readonly<Record<string, unknown>>, ...(isError ? { isError: true } : {}) });
 }
 
 /**
- * The answer to a call whose result has no JSON text, the wire's presentation of {@link NoJsonText}: no tool gives such
- * a result (each is built of JSON's own values), so this is the boundary's answer, should one ever be made.
+ * The answer to a call whose result has no MCP form, the wire's presentation of {@link NoCallToolResult}: no tool gives
+ * such a result, so this is the boundary's answer, should one ever be made.
  */
-const noJsonText = (): CallToolResult => ({ content: [{ type: "text", text: "the tool's result has no JSON text" }], isError: true });
+const noCallToolResult = (): CallToolResult => ({ content: [{ type: "text", text: "the tool's result has no MCP form" }], isError: true });
 
 /** A server with these options; a gas cap that is not a whole number from 0 to {@link GAS_CAP_CEILING} is refused. */
 export function createServer(options: ServerOptions = {}): { readonly ok: true; readonly value: JlvmServer } | { readonly ok: false; readonly error: GasCapRange } {
@@ -70,7 +86,7 @@ export function createServer(options: ServerOptions = {}): { readonly ok: true; 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS.map((t) => ({ ...t })) }));
   server.setRequestHandler(CallToolRequestSchema, (request) => {
     const answer = toCallToolResult(callTool(request.params.name, request.params.arguments, cap));
-    return answer.ok ? answer.value : noJsonText();
+    return answer.ok ? answer.value : noCallToolResult();
   });
   return {
     ok: true,
