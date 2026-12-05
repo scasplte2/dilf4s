@@ -274,8 +274,11 @@ object Cbor {
    */
   private type Met = CArray | CMap
 
-  /** Containers of one depth that [[measured]] reads together: the first and the rest. */
-  final private case class Group(first: Met, rest: List[Met])
+  /**
+   * Where [[measured]] left a group to read the full group gathered from it: container `c`'s child `i` next, then the
+   * rest of its group. At most one is kept per depth, so what waits is bounded by the depth, not by any width.
+   */
+  final private case class Paused(c: Container, i: Int, group: List[Met])
 
   /** A met container as [[measured]] reads it: an array's items, or a map's values in the map's own order. */
   private def opened(m: Met): Container =
@@ -287,10 +290,12 @@ object Cbor {
   /**
    * The measure, in groups of up to [[Lockstep]] containers of one depth, each group's children read in turn: a scalar
    * or an empty container is measured where it is met, and a container with children joins the next group, its head
-   * (and a map's keys) measured as it does. The length does not depend on the order, so the walk need not follow the
-   * encoding's: it reads the nodes of a group's subtrees side by side, which a depth-first walk reads one path at a
-   * time. A value built (or copied by a collection) a level at a time lies with each level's nodes together, where a
-   * depth-first walk takes a cache miss at every node of a deep path and a group takes one per line.
+   * (and a map's keys) measured as it does. A next group read in full is read at once, and the group it was gathered
+   * from resumes after it; one gathered in part is read once its group is done. The length does not depend on the
+   * order, so the walk need not follow the encoding's: it reads the nodes of a group's subtrees side by side, which a
+   * depth-first walk reads one path at a time. A value built (or copied by a collection) a level at a time lies with
+   * each level's nodes together, where a depth-first walk takes a cache miss at every node of a deep path and a group
+   * takes one per line.
    *
    * @param c
    *   the container being read, whose child `i` is next
@@ -298,8 +303,8 @@ object Cbor {
    *   the rest of `c`'s group
    * @param next
    *   the containers gathered for the next group, `gathered` of them (fewer than [[Lockstep]])
-   * @param groups
-   *   the full groups gathered, the latest first
+   * @param paused
+   *   the groups left to read a full group, the deepest first
    */
   @tailrec
   private def measured(
@@ -308,30 +313,30 @@ object Cbor {
     group:    List[Met],
     next:     List[Met],
     gathered: Int,
-    groups:   List[Group],
+    paused:   List[Paused],
     acc:      Long
   ): Long =
     if (i < size(c))
       child(c, i) match {
-        case a: CArray if a.values.isEmpty => measured(c, i + 1, group, next, gathered, groups, Weight.add(acc, 1L)) // []
-        case m: CMap if m.entries.isEmpty  => measured(c, i + 1, group, next, gathered, groups, Weight.add(acc, 1L)) // {}
+        case a: CArray if a.values.isEmpty => measured(c, i + 1, group, next, gathered, paused, Weight.add(acc, 1L)) // []
+        case m: CMap if m.entries.isEmpty  => measured(c, i + 1, group, next, gathered, paused, Weight.add(acc, 1L)) // {}
         case m: Met =>
           val length = Weight.add(acc, metLength(m))
-          if (gathered + 1 < Lockstep) measured(c, i + 1, group, m :: next, gathered + 1, groups, length)
-          else measured(c, i + 1, group, Nil, 0, Group(m, next) :: groups, length)
-        case s: CanonicalValue.Scalar => measured(c, i + 1, group, next, gathered, groups, Weight.add(acc, scalarLength(s)))
+          if (gathered + 1 < Lockstep) measured(c, i + 1, group, m :: next, gathered + 1, paused, length)
+          else measured(opened(m), 0, next, Nil, 0, Paused(c, i + 1, group) :: paused, length)
+        case s: CanonicalValue.Scalar => measured(c, i + 1, group, next, gathered, paused, Weight.add(acc, scalarLength(s)))
       }
     else
       group match {
-        case g :: rest => measured(opened(g), 0, rest, next, gathered, groups, acc)
+        case g :: rest => measured(opened(g), 0, rest, next, gathered, paused, acc)
         case Nil       =>
-          // the group is read: the next one gathered from it, if any, and otherwise the latest full one
+          // the group is read: the next one gathered from it, if any, and otherwise the group left last
           next match {
-            case g :: rest => measured(opened(g), 0, rest, Nil, 0, groups, acc)
+            case g :: rest => measured(opened(g), 0, rest, Nil, 0, paused, acc)
             case Nil =>
-              groups match {
-                case Group(g, rest) :: more => measured(opened(g), 0, rest, Nil, 0, more, acc)
-                case Nil                    => acc
+              paused match {
+                case Paused(up, j, rest) :: more => measured(up, j, rest, Nil, 0, more, acc)
+                case Nil                         => acc
               }
           }
       }

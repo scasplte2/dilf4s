@@ -145,6 +145,8 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
 
   pureTest("the measure reads containers in groups, whatever their number per level: it is the oracle's length") {
     // around one group's size and past it, as arrays and as maps, and a wide level of uneven depths
+    val shared = CanonicalValue.map((1 to 20).map(k => s"k$k" -> arr(CInt(k.toLong), EmptyMap))).fixture
+    val wide = arr(Vector.fill(1 << 16)(arr(CInt(0)))*)
     def deep(i: Int): CanonicalValue =
       (0 until i % 7).foldLeft[CanonicalValue](txt("x" * i)) { (v, d) =>
         if (d % 2 == 0) arr(v, CInt(i.toLong)) else CanonicalValue.map(List(s"k$d" -> v, "n" -> CNull)).fixture
@@ -157,9 +159,9 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
     } ++ List(
       "1000 values of uneven depths" -> arr((0 until 1000).map(deep)*),
       // one map met 100 times: each is listed only when its group reads it
-      "a map of 20 arrays, 100 times" -> arr(
-        Vector.fill(100)(CanonicalValue.map((1 to 20).map(k => s"k$k" -> arr(CInt(k.toLong), EmptyMap))).fixture)*
-      )
+      "one map of 20 arrays, 100 times" -> arr(Vector.fill(100)(shared)*),
+      // one wide array met 16 times: a full group is read before the rest of its siblings are met
+      "one array of 65,536 one-element arrays, 16 times" -> arr(Vector.fill(16)(wide)*)
     )
     shapes.foldLeft(success) {
       case (acc, (name, v)) =>

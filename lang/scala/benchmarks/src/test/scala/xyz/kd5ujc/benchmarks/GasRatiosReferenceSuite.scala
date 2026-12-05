@@ -7,7 +7,7 @@ import cats.effect.{IO, Ref}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, JsonSyntaxReason, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, JsonSyntaxReason, Preview}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason, MalformedReason}
 import xyz.kd5ujc.jlvm.{IoCharges, Jlvm, JlvmError, JsonSurface, Op, Parser, Program}
 import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
@@ -34,21 +34,30 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       allowedCpus = Some(1)
     )
 
-  test("the export holds exactly 421 cases, and both nested results encode the same 257,027 bytes") {
-    // a chain is 250 one-element arrays around a zero, 251 one-byte heads; 1024 of them in an array with a 3-byte head.
-    // A result case is charged its bytes past its baseline's, `null`'s one
+  test("the export holds exactly 421 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
+    // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads. A result
+    // case is charged its bytes past its baseline's, `null`'s one
+    val chains = (ByteVector(0x99, 0x04, 0x00) +: Vector.fill(1024)(ByteVector.fill(250)(0x81) :+ 0.toByte)).reduce(_ ++ _)
     val nested = List(
       "encode result: 1024 chains of 250 nested arrays",
       "encode result: 1024 chains of 250 nested arrays, built a level at a time"
     )
     GasRatios.load.map {
-      case (_, cases) =>
+      case (jlvm, cases) =>
+        val encoded = nested.map { n =>
+          n -> cases.find(_.name == n).map { c =>
+            // the value the case encodes, as the measurement prepares it
+            val encoding = GasRatios.prepare(jlvm)(c).map(p => Option(p.program).collect { case Task.Result(v) => Cbor.encode(v) })
+            (c.adjust, c.work, encoding)
+          }
+        }
         expect
           .same(421, cases.size)
+          .and(expect.same(257027L, chains.size))
           .and(
             expect.same(
-              nested.map(_ -> Some((IoCharges.V2.result(3L + 1024L * 251L - 1L).value, Work.EncodeResult))),
-              nested.map(n => n -> cases.find(_.name == n).map(c => (c.adjust, c.work)))
+              nested.map(_ -> Some((IoCharges.V2.result(chains.size - 1L).value, Work.EncodeResult, Right(Some(Right(chains)))))),
+              encoded
             )
           )
     }
