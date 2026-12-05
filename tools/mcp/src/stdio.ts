@@ -99,13 +99,15 @@ export interface Input {
  * What the transport writes: a writable stream (Node's `Writable` is one). `written` is called once the stream has taken
  * the text, with the error it failed with, if it did. The stream's `error` event is reported as its own, and listened
  * for whenever it may still report one of the transport's writes: while the transport is open, and while a write is
- * pending, before or after `close` (a reply admitted before the close may be written after it); and, once a write has
- * failed, until the stream has reported its error or has closed (`closed`, or its `close` event), after which a Node
- * stream reports nothing more.
+ * pending, before or after `close` (a reply admitted before the close may be written after it); and, once a write the
+ * stream could still report has failed, until its `error` or `close` event. A Node stream emits `error` at most once,
+ * and nothing after `close`; one already `destroyed` or `errored` when a write begins reports none of that write's
+ * failure. Its `closed` flag is no such sign: Node sets it before the `error` event it has queued.
  */
 export interface Output {
   write(text: string, written: (error: Error | null | undefined) => void): boolean;
-  readonly closed: boolean;
+  readonly destroyed: boolean;
+  readonly errored: Error | null;
   on(event: "error", listener: (e: Error) => void): unknown;
   on(event: "close", listener: () => void): unknown;
   off(event: "error", listener: (e: Error) => void): unknown;
@@ -132,12 +134,12 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   let line = new Uint8Array(0);
   let held = 0;
   let closed = false;
-  // the output's listeners, kept while the stream may still report (Output): writes it has not settled, whether one
-  // failed, and whether the stream has reported its error
+  // the output's listeners, kept while the stream may still report (Output): writes it has not settled, whether one it
+  // could still report has failed, and whether it has given its `error` or `close` event, after which it reports nothing
   let listening = false;
   let pending = 0;
-  let failed = false;
-  let reported = false;
+  let awaiting = false;
+  let silent = false;
   const transport: StdioTransport = {
     start: () => {
       input.on("data", onData);
@@ -154,17 +156,26 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       if (!text.ok) return Promise.reject(new TransportError({ kind: "NotSerializable", reason: text.error }));
       // listened to for this write, even one made after close
       listen();
+      const reportable = !output.destroyed && output.errored === null;
       pending += 1;
+      let called = false;
       return new Promise<void>((resolve, reject) => {
         output.write(`${text.value}\n`, (error) => {
+          called = true;
           pending -= 1;
           if (error === null || error === undefined) resolve();
           else {
-            failed = true;
+            awaiting ||= reportable;
             reject(error);
           }
           release();
         });
+      }).finally(() => {
+        // a write that threw before it took its callback (an output's own exception, the sender's rejection as it is)
+        // is settled too: no stream event follows it
+        if (called) return;
+        pending -= 1;
+        release();
       });
     },
     close: () => {
@@ -185,11 +196,12 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     transport.onerror?.(e);
   }
   function onOutputError(e: Error): void {
-    reported = true;
+    silent = true;
     transport.onerror?.(e);
     release();
   }
   function onOutputClose(): void {
+    silent = true;
     release();
   }
   /** Listens to the output, if it does not already. */
@@ -201,7 +213,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   }
   /** Stops listening to the output once closed and the stream can report nothing more of the transport's writes. */
   function release(): void {
-    if (!closed || !listening || pending > 0 || (failed && !reported && !output.closed)) return;
+    if (!closed || !listening || pending > 0 || (awaiting && !silent)) return;
     output.off("error", onOutputError);
     output.off("close", onOutputClose);
     listening = false;

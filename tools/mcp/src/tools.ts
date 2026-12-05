@@ -28,7 +28,7 @@ import {
   type Warning,
 } from "@kd5ujc/dilf4s-jlvm";
 
-import { ownFields } from "./boundary.js";
+import { ownFields, ownProperties } from "./boundary.js";
 import { CATALOGUE, type Entry } from "./catalogue.js";
 import { DEFAULT_GAS_CAP, MAX_BINDINGS, MAX_BINDINGS_BYTES, MAX_OUTPUT_BYTES, MAX_TEXT_BYTES } from "./limits.js";
 import { measure } from "./measure.js";
@@ -100,23 +100,24 @@ const hex = (b: Uint8Array): string => {
 
 // ------------------------------------------------------------------ arguments
 
-/** The arguments as read once: each own enumerable field's value, by its name. */
+/** The arguments as read once: each allowed own data property's value, by its name. */
 type Args = ReadonlyMap<string, unknown>;
 
 const NO_ARGUMENTS: Args = new Map();
 
 /**
- * The arguments as an object holding only `allowed` fields: missing is none, anything else is refused. Its fields are
- * read once, here (`boundary.ts`), and every later read is of that snapshot: a revoked Proxy, before or while it is
- * read, is no object of arguments.
+ * The arguments as an object holding only `allowed` enumerable fields: missing is none, any other enumerable field is
+ * refused. Its own properties are read once, here (`boundary.ts`), and every later read is of that snapshot, which holds
+ * each allowed own data property, enumerable or not: a revoked Proxy, before or while it is read, is no object of
+ * arguments.
  */
 function argumentsOf(given: unknown, allowed: readonly string[]): Result<Args, Refused> {
   if (given === undefined) return { ok: true, value: NO_ARGUMENTS };
-  const fields = typeof given === "object" && given !== null && !isArrayGuarded(given) ? ownFields(given, Number.POSITIVE_INFINITY) : undefined;
-  if (fields?.ok !== true) return { ok: false, error: refused("InvalidArguments", "the arguments are not an object", { argument: "arguments" }) };
-  const unknown = fields.value.find(([k]) => !allowed.includes(k));
-  if (unknown !== undefined) return { ok: false, error: refused("InvalidArguments", `no argument is named ${named(unknown[0])}; the arguments are ${allowed.join(", ")}`, { argument: "arguments" }) };
-  return { ok: true, value: new Map(fields.value) };
+  const properties = typeof given === "object" && given !== null && !isArrayGuarded(given) ? ownProperties(given, Number.POSITIVE_INFINITY) : undefined;
+  if (properties?.ok !== true) return { ok: false, error: refused("InvalidArguments", "the arguments are not an object", { argument: "arguments" }) };
+  const unknown = properties.value.find((p) => p.enumerable && !allowed.includes(p.key));
+  if (unknown !== undefined) return { ok: false, error: refused("InvalidArguments", `no argument is named ${named(unknown.key)}; the arguments are ${allowed.join(", ")}`, { argument: "arguments" }) };
+  return { ok: true, value: new Map(properties.value.filter((p) => allowed.includes(p.key)).map((p) => [p.key, p.value])) };
 }
 
 /** A field's value, as the arguments' snapshot holds it: never one an object inherits (`__proto__`, `constructor`). */

@@ -7,7 +7,7 @@ import { argumentType, isAlgorithm, mint, outputSizeOf, ownCopy, receiverType } 
 import { ed25519 as noble } from "@noble/curves/ed25519.js";
 import { blake2b } from "@noble/hashes/blake2.js";
 
-import { verifyLibsodiumRule, verifyZip215 } from "./ed25519.js";
+import { signSeed, verifyLibsodiumRule, verifyZip215 } from "./ed25519.js";
 import type { KesError } from "./errors.js";
 import { INSPECT } from "./keys.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
@@ -22,7 +22,8 @@ const CARDANO_MAX_DEPTH = models.limits.CARDANO_KES_MAX_DEPTH;
 
 const ZERO32 = new Uint8Array(32);
 const leafVk = (seed: Uint8Array): Uint8Array => noble.getPublicKey(seed);
-const leafSign = (seed: Uint8Array, message: Uint8Array): Uint8Array => noble.sign(message, seed);
+// Ed25519's own signer: total, a nonce of zero included (signSeed)
+const leafSign = (seed: Uint8Array, message: Uint8Array): Uint8Array => signSeed(seed, message);
 
 type KesMalformedReason = models.cryptoErrors.KesMalformedReason;
 type KesInconsistency = models.cryptoErrors.KesInconsistency;

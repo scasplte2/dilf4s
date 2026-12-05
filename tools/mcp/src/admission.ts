@@ -42,6 +42,13 @@ const has = (m: unknown, key: string): boolean => typeof m === "object" && m !==
 const fieldOf = (m: unknown, key: string): unknown => (typeof m === "object" && m !== null ? readGuarded(m, key) : undefined);
 
 const isRequest = (m: JSONRPCMessage): boolean => has(m, "method") && has(m, "id");
+
+/** The id of request `m`, read once, guarded; none where it is one no reply can name. */
+function idOf(m: JSONRPCMessage): RequestId | undefined {
+  const id = fieldOf(m, "id");
+  return typeof id === "string" || typeof id === "number" ? id : undefined;
+}
+
 const isReply = (m: JSONRPCMessage): boolean => has(m, "id") && (has(m, "result") || has(m, "error"));
 const isCancellation = (m: JSONRPCMessage): boolean => !has(m, "id") && fieldOf(m, "method") === "notifications/cancelled";
 
@@ -106,8 +113,21 @@ function describeRefusal(refusal: AdmissionRefusal): string {
 /** The short `Invalid Request` reply to request `id`. */
 const invalid = (id: RequestId, refusal: AdmissionRefusal): JSONRPCMessage => ({ jsonrpc: "2.0", id, error: { code: -32600, message: describeRefusal(refusal) } });
 
-/** What waits to be admitted: a message the transport passed on, or a request it could not validate. */
-type Arrival = { readonly kind: "Message"; readonly message: JSONRPCMessage; readonly extra: MessageExtraInfo | undefined } | { readonly kind: "Invalid"; readonly request: InvalidRequest };
+/**
+ * What waits to be admitted: a message the transport passed on, classified once as it arrived (whether it is a request,
+ * its id, and whether it is within the bound), so nothing it holds is read again while it waits; or a request the
+ * transport could not validate.
+ */
+type Arrival =
+  | {
+      readonly kind: "Message";
+      readonly message: JSONRPCMessage;
+      readonly extra: MessageExtraInfo | undefined;
+      readonly request: boolean;
+      readonly id: RequestId | undefined;
+      readonly within: boolean;
+    }
+  | { readonly kind: "Invalid"; readonly request: InvalidRequest };
 
 /** `inner`, admitting one request at a time and pausing `input` while any waits. */
 export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
@@ -117,8 +137,11 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
     start: () => {
       inner.onmessage = (message, extra) => {
         if (isCancellation(message)) return;
-        if (!withinBound(message) && !isRequest(message)) return;
-        waiting.push({ kind: "Message", message, extra });
+        const request = isRequest(message);
+        const within = withinBound(message);
+        // a notification past the bound is dropped as it arrives
+        if (!within && !request) return;
+        waiting.push({ kind: "Message", message, extra, request, id: request ? idOf(message) : undefined, within });
         pump();
       };
       inner.oninvalid = (request) => {
@@ -151,12 +174,10 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
           answer(next.request.id, { kind: "NotAMessage", cause: next.request.cause });
           break;
         case "Message": {
-          const { message, extra } = next;
-          answering = isRequest(message);
-          const id = "id" in message ? message.id : undefined;
+          answering = next.request;
           // a notification past the bound was dropped as it arrived: one here is a request
-          if (answering && id !== undefined && !withinBound(message)) answer(id, { kind: "TooManyValues", max: MAX_MESSAGE_VALUES });
-          else outer.onmessage?.(message, extra);
+          if (next.id !== undefined && !next.within) answer(next.id, { kind: "TooManyValues", max: MAX_MESSAGE_VALUES });
+          else outer.onmessage?.(next.message, next.extra);
           break;
         }
       }

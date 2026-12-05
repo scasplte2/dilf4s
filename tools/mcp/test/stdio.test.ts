@@ -247,6 +247,49 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect(output.listenerCount("close")).toBe(0);
   });
 
+  it("keeps listening for the error Node queues after closing the stream, for a write after its end", async () => {
+    const output = new Writable({
+      write: (_chunk, _encoding, done) => {
+        done();
+      },
+    });
+    output.end();
+    const transport = stdioTransport(new PassThrough(), output, 64);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    await transport.start();
+    const sent = transport.send({ jsonrpc: "2.0", id: 1, result: {} }).then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    await transport.close();
+    const e = await sent;
+    expect(e instanceof Error ? Reflect.get(e, "code") : undefined, "the stream's own refusal").toBe("ERR_STREAM_WRITE_AFTER_END");
+    await settle(() => reported.length >= 1 && output.listenerCount("error") === 0);
+    expect(reported, "the stream's error event, reported as the transport's, never unhandled").toEqual([e]);
+    expect(reported[0], "that very error").toBe(e);
+    expect(output.listenerCount("close"), "released once reported").toBe(0);
+  });
+
+  it("settles a write whose output throws before taking its callback: the sender gets that throw, and close releases", async () => {
+    const known = new Error("the output's own write");
+    const output = Object.assign(new Writable(), {
+      write: (): boolean => {
+        throw known;
+      },
+    });
+    const transport = stdioTransport(new PassThrough(), output, 64);
+    await transport.start();
+    const e: unknown = await transport.send({ jsonrpc: "2.0", id: 1, result: {} }).then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    expect(e, "the output's throw, itself").toBe(known);
+    await transport.close();
+    expect(output.listenerCount("error"), "released: the write is settled").toBe(0);
+    expect(output.listenerCount("close")).toBe(0);
+  });
+
   it("refuses a revoked message through admission as the transport's typed NotSerializable, never a throw", async () => {
     const written: string[] = [];
     const output = new Writable({

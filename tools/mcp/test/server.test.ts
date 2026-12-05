@@ -196,6 +196,18 @@ describe("arguments of the wrong type, missing or unknown are structured refusal
     expect(check(revokedAt({ program: "1" }, "getOwnPropertyDescriptor")).isError, "read whole before the revocation").toBe(false);
   });
 
+  it("reads an allowed argument from an own data property, enumerable or not, and refuses only an unknown enumerable one", () => {
+    const hidden = (fields: object, key: string, value: unknown): object => Object.defineProperty({ ...fields }, key, { value, enumerable: false });
+    const given = evaluateCall(hidden({ program: "1" }, "gasLimit", 0));
+    expect(given, "the gas limit given, not the default").toStrictEqual(evaluateCall({ program: "1", gasLimit: 0 }));
+    expect([given.structured["gasLimit"], given.structured["gasUsed"], given.structured["outcome"]], "run under the limit given: out of gas at once").toStrictEqual([
+      0,
+      0,
+      { error: { error: "OutOfGas", reason: { available: 0, kind: "OutOfGas" }, required: 10, available: 0 } },
+    ]);
+    expect(evaluateCall(hidden({ program: "1" }, "extra", 1)), "an unknown field that is not enumerable is no argument").toStrictEqual(evaluateCall({ program: "1" }));
+  });
+
   it("an unknown field is named by its preview only", async () => {
     const r = await call("jlvm_check", { program: "1", ["k".repeat(100_000)]: 1 });
     expect([refusalKind(r), where(r)]).toEqual(["InvalidArguments", { argument: "arguments" }]);
@@ -307,6 +319,35 @@ describe("a tool result's JSON text", () => {
     });
   });
 
+  it("serializes the structured content once: the text and the content are one snapshot, numbers kept as their digits", () => {
+    // a getter inside the structured content, read once by the one serialization
+    let reads = 0;
+    const inner = Object.defineProperty({}, "n", { enumerable: true, get: () => ++reads });
+    const answered = expectOk(toCallToolResult({ structured: { inner }, isError: false }), "a result");
+    expect(answered, "the text and the content agree").toStrictEqual({ content: [{ type: "text", text: '{"inner":{"n":1}}' }], structuredContent: { inner: { n: 1 } } });
+    expect(reads, "read once").toBe(1);
+    expect(JSON.stringify(answered.structuredContent), "and stay so: the content is plain data").toBe('{"inner":{"n":1}}');
+    // numbers past a double: kept as their own digits in both
+    const rawJson = Reflect.get(JSON, "rawJSON") as (text: string) => unknown;
+    const digits = '{"max":9223372036854775807,"min":-9223372036854775808,"u64":[18446744073709551615],"decimal":0.10000000000000001,"n":5,"half":1.5}';
+    const exact = expectOk(
+      toCallToolResult({ structured: { max: rawJson("9223372036854775807"), min: rawJson("-9223372036854775808"), u64: [rawJson("18446744073709551615")], decimal: rawJson("0.10000000000000001"), n: 5, half: 1.5 }, isError: false }),
+      "a result of exact numbers",
+    );
+    expect(exact.content, "the text").toStrictEqual([{ type: "text", text: digits }]);
+    expect(JSON.stringify(exact.structuredContent), "the content writes the same digits").toBe(digits);
+    const isRawJson = Reflect.get(JSON, "isRawJSON") as (x: unknown) => boolean;
+    const content = exact.structuredContent as Readonly<Record<string, unknown>>;
+    expect(
+      ["max", "min", "decimal", "n", "half"].map((k) => isRawJson(content[k])),
+      "raw where a double would not write the digits, a number where it does",
+    ).toEqual([true, true, true, false, false]);
+    expect([content["n"], content["half"]]).toEqual([5, 1.5]);
+    // a toJSON giving no object: no structured content
+    expect(toCallToolResult({ structured: { toJSON: () => [1] }, isError: false }), "an array").toStrictEqual({ ok: false, error: { kind: "NotAToolResult" } });
+    expect(toCallToolResult({ structured: { toJSON: () => 5 }, isError: false }), "a number").toStrictEqual({ ok: false, error: { kind: "NotAToolResult" } });
+  });
+
   it("reads each of the result's fields once, before serializing, and builds the answer of what it read", () => {
     let reads = 0;
     const changing = Object.defineProperty({ isError: false }, "structured", { enumerable: true, get: () => ({ n: ++reads }) });
@@ -326,8 +367,7 @@ describe("a tool result's JSON text", () => {
       {},
     );
     const answered = toCallToolResult(outer.proxy);
-    expect(answered.ok ? answered.value.content : undefined, "serialized whole, never thrown on").toStrictEqual([{ type: "text", text: '{"n":2}' }]);
-    expect(answered.ok ? answered.value.isError : undefined).toBe(true);
+    expect(answered, "serialized whole, never thrown on, the content what the toJSON gave").toStrictEqual({ ok: true, value: { content: [{ type: "text", text: '{"n":2}' }], structuredContent: { n: 2 }, isError: true } });
     // no tool result: refused, typed, never thrown
     const revoked = Proxy.revocable({ structured: {}, isError: false }, {});
     revoked.revoke();
@@ -371,7 +411,9 @@ describe("a typed reason with an integer past 2^53", () => {
       },
     });
     const transport = stdioTransport(new PassThrough(), output, 1 << 20);
-    await transport.send({ jsonrpc: "2.0", id: 1, result: { structuredContent: { reason: reasonOf(e) } } } as never);
-    expect(lines).toEqual([`{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"reason":{"reason":${canonical}}}}}\n`]);
+    // the reply as the server sends it: the text block and the structured content, both with the canonical digits
+    await transport.send({ jsonrpc: "2.0", id: 1, result } as never);
+    const content = `{"ok":true,"outcome":{"error":{"reason":${canonical}}}}`;
+    expect(lines).toEqual([`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":${JSON.stringify(content)}}],"structuredContent":${content}}}\n`]);
   });
 });

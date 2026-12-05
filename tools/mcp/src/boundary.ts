@@ -14,24 +14,46 @@ export type NoParts = { readonly kind: "Revoked" } | { readonly kind: "TooMany";
 
 const REVOKED_PARTS: NoParts = Object.freeze({ kind: "Revoked" });
 
+/** An object's own string-keyed property, read once through its descriptor: its value (an accessor's is `undefined`), and whether it is enumerable. */
+export interface OwnProperty {
+  readonly key: string;
+  readonly value: unknown;
+  readonly enumerable: boolean;
+}
+
+/** Which of an object's own string-keyed properties a read takes: the enumerable ones, or all. */
+type Taken = "Enumerable" | "All";
+
 /**
- * `o`'s own enumerable string-keyed fields, in their order, at most `max`: each read once, through its descriptor, so
- * no getter runs (an accessor's value is `undefined`). `o` is an object; a revoked Proxy, or one revoked while it is
- * read, is `Revoked`.
+ * `o`'s own string-keyed properties that `taken` names, in their order, at most `max`: each read once, through its
+ * descriptor, so no getter runs. `o` is an object; a revoked Proxy, or one revoked while it is read, is `Revoked`.
  */
-export function ownFields(o: object, max: number): Result<readonly (readonly [string, unknown])[], NoParts> {
+function ownOf(o: object, max: number, taken: Taken): Result<OwnProperty[], NoParts> {
   if (isRevokedProxy(o)) return err(REVOKED_PARTS);
-  const out: (readonly [string, unknown])[] = [];
+  const out: OwnProperty[] = [];
   for (const key of Reflect.ownKeys(o)) {
     if (typeof key !== "string") continue;
-    // guarded: the keys' trap, or an earlier field's, may have revoked it
+    // guarded: the keys' trap, or an earlier property's, may have revoked it
     if (isRevokedProxy(o)) return err(REVOKED_PARTS);
-    const field = Object.getOwnPropertyDescriptor(o, key);
-    if (field?.enumerable !== true) continue;
+    const property = Object.getOwnPropertyDescriptor(o, key);
+    if (property === undefined) continue;
+    const enumerable = property.enumerable === true;
+    if (!enumerable && taken === "Enumerable") continue;
     if (out.length === max) return err({ kind: "TooMany", max });
-    out.push([key, field.value]);
+    out.push({ key, value: property.value, enumerable });
   }
   return ok(out);
+}
+
+/** `o`'s own enumerable string-keyed fields, read as {@link ownOf} reads them, at most `max`. */
+export function ownFields(o: object, max: number): Result<readonly (readonly [string, unknown])[], NoParts> {
+  const fields = ownOf(o, max, "Enumerable");
+  return fields.ok ? ok(fields.value.map((f) => [f.key, f.value] as const)) : fields;
+}
+
+/** All of `o`'s own string-keyed properties, enumerable or not, read as {@link ownOf} reads them, at most `max`. */
+export function ownProperties(o: object, max: number): Result<readonly OwnProperty[], NoParts> {
+  return ownOf(o, max, "All");
 }
 
 /**
@@ -69,4 +91,30 @@ export function jsonText(x: unknown): Result<string, NoJsonText> {
   const text = attempt("jsonStringify", stringify, x);
   if (!text.ok) return err({ kind: "Threw", cause: text.error });
   return text.value === undefined ? err(NO_TEXT) : ok(text.value);
+}
+
+/** The engine's `JSON.rawJSON` (Node 21 and later), read once: a value `JSON.stringify` writes as its text. */
+const rawJson: unknown = Reflect.get(JSON, "rawJSON");
+
+/**
+ * A number `JSON.parse` read, as data that writes as its own text: the number when `JSON.stringify` writes it as that
+ * text, else `JSON.rawJSON` of the text (an integer past 2^53, a decimal a double does not hold), never a rounded one.
+ * Without the engine's `JSON.rawJSON`, or the source text it gives a reviver, the number.
+ */
+function ownDigits(_key: string, value: unknown, context?: { readonly source?: unknown }): unknown {
+  const source = context?.source;
+  if (typeof value !== "number" || typeof source !== "string" || typeof rawJson !== "function" || JSON.stringify(value) === source) return value;
+  return Reflect.apply(rawJson, JSON, [source]) as unknown;
+}
+
+/** `JSON.parse` of `text`, its numbers kept as their own text: called through core's `attempt` alone. */
+const parseOwnDigits = (text: string): unknown => JSON.parse(text, ownDigits) as unknown;
+
+/**
+ * JSON text as plain data that `JSON.stringify` writes as that text again: objects, arrays, strings, booleans, null,
+ * and numbers, each kept as its own digits. For text a `JSON.stringify` gave, the data holds nothing but what the text
+ * does: no getter, no `toJSON`, no Proxy. `JSON.parse` has no form that does not throw: what it threw is kept.
+ */
+export function jsonData(text: string): Result<unknown, Thrown<"jsonParse">> {
+  return attempt("jsonParse", parseOwnDigits, text);
 }

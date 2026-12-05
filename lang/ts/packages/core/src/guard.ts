@@ -49,6 +49,23 @@ export function readGuarded(o: object, key: PropertyKey): unknown {
   return isRevokedProxy(o) ? REVOKED : Reflect.get(o, key);
 }
 
+/**
+ * `o`'s own enumerable string keys, in their order, as `Object.keys` gives them, or {@link REVOKED} when `o` is, or
+ * becomes while its keys are read, a revoked Proxy: `Object.keys` asks each key's descriptor after the keys' trap, and
+ * the engine throws for one asked of an object that trap (or an earlier descriptor's) revoked. Each descriptor is asked
+ * after the guard; no getter runs.
+ */
+export function ownKeysGuarded(o: object): readonly string[] | typeof REVOKED {
+  if (isRevokedProxy(o)) return REVOKED;
+  const out: string[] = [];
+  for (const key of Reflect.ownKeys(o)) {
+    if (typeof key !== "string") continue;
+    if (isRevokedProxy(o)) return REVOKED;
+    if (Object.getOwnPropertyDescriptor(o, key)?.enumerable === true) out.push(key);
+  }
+  return out;
+}
+
 const NO_ARGUMENTS: readonly unknown[] = Object.freeze([]);
 
 /** `ArrayBuffer.prototype`'s own `byteLength` getter, read once when this module loads. */

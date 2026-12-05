@@ -6,10 +6,12 @@
 import { PassThrough, Writable } from "node:stream";
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
 
 import { admitted, createServer } from "../src/index.js";
 import { MAX_MESSAGE_VALUES, withinBound } from "../src/admission.js";
+import type { StdioTransport } from "../src/stdio.js";
 
 /** An output whose reader can stall: it holds each write until released. */
 function stallable(): { readonly out: Writable; readonly lines: () => readonly string[]; readonly release: () => void } {
@@ -157,5 +159,41 @@ describe("admission", { timeout: 60_000 }, () => {
     // nested arrays: 4000 arrays of 4000, each short of the bound alone, refused before more than the bound waits
     const row = Array.from({ length: 4000 }, () => 0);
     expect(withinBound(Array.from({ length: 4000 }, () => row)), "arrays that only together pass the bound").toBe(false);
+  });
+
+  it("classifies a message once, as it arrives: one revoked before or while it waits is passed on, never thrown on", async () => {
+    const replies: unknown[] = [];
+    const inner: StdioTransport = {
+      start: () => Promise.resolve(),
+      send: (message) => {
+        replies.push(message);
+        return Promise.resolve();
+      },
+      close: () => Promise.resolve(),
+    };
+    const paused: boolean[] = [];
+    const outer = admitted(inner, { pause: () => paused.push(true), resume: () => paused.push(false) });
+    const delivered: unknown[] = [];
+    outer.onmessage = (m) => delivered.push(m);
+    await outer.start();
+    // a message a supplied transport passes on already revoked: no request, nothing to count, passed on as it is
+    const early = Proxy.revocable({ jsonrpc: "2.0", method: "notifications/initialized" }, {});
+    early.revoke();
+    inner.onmessage?.(early.proxy as JSONRPCMessage);
+    // compared by identity: an equality's reads would throw on the revoked Proxy
+    expect(delivered.length, "passed on, never thrown on").toBe(1);
+    expect(delivered[0], "itself").toBe(early.proxy);
+    // a request revoked while it waits behind another: admitted in its turn on what was read as it arrived
+    inner.onmessage?.({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const waiting = Proxy.revocable({ jsonrpc: "2.0", id: 2, method: "tools/list" }, {});
+    inner.onmessage?.(waiting.proxy as JSONRPCMessage);
+    expect(delivered, "the second waits for the first's reply").toHaveLength(2);
+    waiting.revoke();
+    await outer.send({ jsonrpc: "2.0", id: 1, result: {} });
+    expect(delivered.length, "admitted in its turn").toBe(3);
+    expect(delivered[1], "the first request").toStrictEqual({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(delivered[2], "the revoked one, itself").toBe(waiting.proxy);
+    expect(replies, "no reply of admission's own").toEqual([{ jsonrpc: "2.0", id: 1, result: {} }]);
+    expect(paused.at(-1), "the input resumed").toBe(false);
   });
 });

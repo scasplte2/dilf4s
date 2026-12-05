@@ -8,6 +8,7 @@ import { equal, leToBig } from "./internal/bytes.js";
 import {
   canonicalY,
   decodeZip215,
+  expandSeed,
   hashToScalar,
   keepingFault,
   pointOf,
@@ -126,7 +127,7 @@ const edCodec = Object.freeze<SchemeCodec<"Ed25519">>({
 export const ed25519: Ed25519Scheme = Object.freeze({
   ...edCodec,
   ...seedIsKey(edCodec),
-  sign: checkedSign("Ed25519", (sk, message) => noble.sign(message, sk)),
+  sign: checkedSign("Ed25519", (sk, message) => signSeed(sk, message)),
   encodings: ED25519,
   verify: checkedVerify("Ed25519", verifiedMessage, verifyZip215),
   verifyBytes: verifyBytesWith(edCodec, ED25519, verifiedMessage, verifyZip215),
@@ -144,18 +145,34 @@ export const validKL = (kL: Uint8Array): boolean => kL.length === 32 && ((kL[0] 
 /** `A = [kL mod L]B`. */
 export const extendedPublicKey = (kL: Uint8Array): Uint8Array => mulBase(leToBig(kL)).toBytes();
 
-/** `r = SHA-512(kR || M) mod L`, `R = [r]B`, `S = r + SHA-512(R || A || M) kL mod L`; any `kL`, validated or not. */
-export function signExtended(kL: Uint8Array, kR: Uint8Array, message: Uint8Array): Uint8Array {
-  const a = extendedPublicKey(kL);
-  const r = hashToScalar(kR, message);
+/**
+ * `A = [a]B`, `r = SHA-512(prefix || M) mod L`, `R = [r]B`, `S = r + SHA-512(R || A || M) a mod L`, for a secret
+ * scalar `a` reduced mod L: RFC 8032's signing (section 5.1.6) on the zero-aware {@link mulBase}, so a nonce of zero,
+ * which RFC 8032 allows, gives the identity as `R` (noble's signer refuses it by throwing).
+ */
+function signExpanded(a: bigint, prefix: Uint8Array, message: Uint8Array): Uint8Array {
+  const pub = mulBase(a).toBytes();
+  const r = hashToScalar(prefix, message);
   const rPoint = mulBase(r).toBytes();
-  const k = hashToScalar(rPoint, a, message);
-  const s = (r + k * (leToBig(kL) % L)) % L;
+  const k = hashToScalar(rPoint, pub, message);
+  const s = (r + k * a) % L;
   const out = new Uint8Array(SIG);
   out.set(rPoint, 0);
   out.set(scalarBytes(s), 32);
   return out;
 }
+
+/**
+ * Ed25519 signing of `message` by the 32-byte `seed`: its RFC 8032 expansion, signed by {@link signExpanded}, which is
+ * noble's signature byte for byte for every nonce but zero, and a signature for that one too.
+ */
+export const signSeed = (seed: Uint8Array, message: Uint8Array): Uint8Array => {
+  const { scalar, prefix } = expandSeed(seed);
+  return signExpanded(scalar, prefix, message);
+};
+
+/** `r = SHA-512(kR || M) mod L`, `R = [r]B`, `S = r + SHA-512(R || A || M) kL mod L`; any `kL`, validated or not. */
+export const signExtended = (kL: Uint8Array, kR: Uint8Array, message: Uint8Array): Uint8Array => signExpanded(leToBig(kL) % L, kR, message);
 
 export interface Ed25519Bip32Scheme extends SchemeCodec<"Ed25519-BIP32">, Verifier<"Ed25519-BIP32"> {
   /** A key that is not an Ed25519-BIP32 `SigningKey`, or a message that is not bytes, is a `TypeMismatch`. */

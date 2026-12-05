@@ -7,13 +7,13 @@
  * with unstructured text. A handler never throws; if the SDK's own code did, its protocol layer answers that request
  * with a JSON-RPC error, and the server goes on.
  */
-import { err, ok, type Result } from "@kd5ujc/dilf4s-core";
+import { err, ok, type Result, type Thrown } from "@kd5ujc/dilf4s-core";
 import { isArrayGuarded, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
-import { jsonText, type NoJsonText } from "./boundary.js";
+import { jsonData, jsonText, type NoJsonText } from "./boundary.js";
 import { DEFAULT_GAS_CAP, GAS_CAP_CEILING } from "./limits.js";
 import { TOOLS } from "./schemas.js";
 import { callTool, type ToolResult } from "./tools.js";
@@ -47,18 +47,24 @@ export interface JlvmServer {
 }
 
 /**
- * Why a tool result has no MCP form: it is no tool result (not an object holding an object `structured` and a boolean
- * `isError`, or one caller code revoked while it was read), or its structured content has no JSON text (a bigint, a
- * cycle, a `toJSON` of its own). No tool gives such a result: each is built of JSON's own values.
+ * Why a tool result has no MCP form: it is no tool result (not an object holding an object `structured` whose JSON is an
+ * object, and a boolean `isError`, or one caller code revoked while it was read); its structured content has no JSON
+ * text (a bigint, a cycle, a `toJSON` of its own); or `JSON.parse` threw on that text, what it threw kept (no engine is
+ * known to, on `JSON.stringify`'s own text). No tool gives such a result: each is built of JSON's own values.
  */
-export type NoCallToolResult = { readonly kind: "NotAToolResult" } | { readonly kind: "NoJsonText"; readonly reason: NoJsonText };
+export type NoCallToolResult =
+  | { readonly kind: "NotAToolResult" }
+  | { readonly kind: "NoJsonText"; readonly reason: NoJsonText }
+  | { readonly kind: "NotReparsed"; readonly cause: Thrown<"jsonParse"> };
 
 const NOT_A_TOOL_RESULT: NoCallToolResult = Object.freeze({ kind: "NotAToolResult" });
 
 /**
  * A tool result as MCP's `CallToolResult`: the structured content, and the same as JSON text, as the spec asks; or why
- * it has none. Each of the result's two fields is read once, guarded, before anything is serialized, and the result is
- * built of what was read.
+ * it has none. Each of the result's two fields is read once, guarded, and `structured` is serialized once: the text is
+ * that serialization, and the structured content is the text read back as plain data, each number kept as its own
+ * digits (`boundary.ts`), so the two are one snapshot and the reply writes the same JSON in both, whatever getters or
+ * `toJSON` the caller's object has.
  */
 export function toCallToolResult(r: ToolResult): Result<CallToolResult, NoCallToolResult> {
   const given: unknown = r;
@@ -68,7 +74,12 @@ export function toCallToolResult(r: ToolResult): Result<CallToolResult, NoCallTo
   if (typeof structured !== "object" || structured === null || isArrayGuarded(structured) || typeof isError !== "boolean") return err(NOT_A_TOOL_RESULT);
   const text = jsonText(structured);
   if (!text.ok) return err({ kind: "NoJsonText", reason: text.error });
-  return ok({ content: [{ type: "text", text: text.value }], structuredContent: structured as Readonly<Record<string, unknown>>, ...(isError ? { isError: true } : {}) });
+  const content = jsonData(text.value);
+  if (!content.ok) return err({ kind: "NotReparsed", cause: content.error });
+  // a `toJSON` may give what is no object: then there is no structured content
+  const data = content.value;
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return err(NOT_A_TOOL_RESULT);
+  return ok({ content: [{ type: "text", text: text.value }], structuredContent: data as Readonly<Record<string, unknown>>, ...(isError ? { isError: true } : {}) });
 }
 
 /**
