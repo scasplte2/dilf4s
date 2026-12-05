@@ -104,9 +104,11 @@ object RefusalCoverageSuite extends SimpleIOSuite {
     case RefusalCheck.VtValue | RefusalCheck.VtChunk | RefusalCheck.VtDelta | RefusalCheck.VtProof | RefusalCheck.VtState |
         RefusalCheck.VtHistorical | RefusalCheck.VtReplica | RefusalCheck.VtCommit =>
       FamilyName.VersionedTrie
-    case RefusalCheck.MerkleInclusion | RefusalCheck.MerkleConsistency | RefusalCheck.MerkleVerify => FamilyName.Merkle
-    case RefusalCheck.TrieLookup | RefusalCheck.TrieVerify | RefusalCheck.TriePrefixVerify         => FamilyName.Trie
-    case RefusalCheck.PoseidonProof                                                                => FamilyName.Poseidon
+    case RefusalCheck.MerkleInclusion | RefusalCheck.MerkleConsistency | RefusalCheck.MerkleVerify | RefusalCheck.MerkleConsistencyVerify =>
+      FamilyName.Merkle
+    case RefusalCheck.TrieLookup | RefusalCheck.TrieVerify | RefusalCheck.TriePrefixVerify | RefusalCheck.TrieRangeVerify =>
+      FamilyName.Trie
+    case RefusalCheck.PoseidonProof => FamilyName.Poseidon
   }
 
   /** Each refusal row's family (by its key) and kind, and the check's family: the two must agree. */

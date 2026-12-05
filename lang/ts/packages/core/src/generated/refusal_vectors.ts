@@ -79,7 +79,8 @@ export const PoseidonRefusal: c.Codec<PoseidonRefusal> = c.record<PoseidonRefusa
  * those. "input" is the caller's value (a proof, delta or value); "inputs" are deltas a replica applies in order;
  * "zeros" is a byte input of that many zero bytes, "chunk" one given as hex. "claim" is a claimed value (a Merkle leaf, a trie value; absent
  * claims absence), "entries" a claimed listing, "batch" the writes of a commit at version 1. "stateKey" is a versioned-trie state key; "key" a trie key; "at" a
- * version; "size" a Merkle tree size.
+ * version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each any integer (a size outside the
+ * tree-index range is the head's refusal); "from" and "until" a trie range's bounds, no "until" being unbounded.
  */
 export interface RefusalCase {
   readonly name: string;
@@ -96,7 +97,10 @@ export interface RefusalCase {
   readonly stateKey?: string;
   readonly at?: bigint;
   readonly size?: bigint;
+  readonly oldSize?: bigint;
   readonly prefix?: Hex;
+  readonly from?: Hex;
+  readonly until?: Hex;
   readonly claim?: BuiltValue;
   readonly entries?: readonly RefusalEntry[];
   readonly batch?: readonly RefusalUpsert[];
@@ -117,8 +121,11 @@ export const RefusalCase: c.Codec<RefusalCase> = c.record<RefusalCase>({
   key: c.optional("key", c.defer(() => Hex)),
   stateKey: c.optional("stateKey", c.text),
   at: c.optional("at", c.uint),
-  size: c.optional("size", c.uint),
+  size: c.optional("size", c.int),
+  oldSize: c.optional("oldSize", c.int),
   prefix: c.optional("prefix", c.defer(() => Hex)),
+  from: c.optional("from", c.defer(() => Hex)),
+  until: c.optional("until", c.defer(() => Hex)),
   claim: c.optional("claim", c.defer(() => BuiltValue)),
   entries: c.optional("entries", c.vector(c.defer(() => RefusalEntry), 0, null)),
   batch: c.optional("batch", c.vector(c.defer(() => RefusalUpsert), 0, null)),
@@ -126,9 +133,9 @@ export const RefusalCase: c.Codec<RefusalCase> = c.record<RefusalCase>({
 });
 
 /** `refusal-check` (`shared/schemas/refusal-vectors.cddl`). */
-export type RefusalCheck = "vt-value" | "vt-chunk" | "vt-delta" | "vt-proof" | "vt-state" | "vt-historical" | "vt-replica" | "merkle-inclusion" | "merkle-consistency" | "trie-lookup" | "poseidon-proof" | "merkle-verify" | "trie-verify" | "trie-prefix-verify" | "vt-commit";
+export type RefusalCheck = "vt-value" | "vt-chunk" | "vt-delta" | "vt-proof" | "vt-state" | "vt-historical" | "vt-replica" | "merkle-inclusion" | "merkle-consistency" | "trie-lookup" | "poseidon-proof" | "merkle-verify" | "trie-verify" | "trie-prefix-verify" | "vt-commit" | "merkle-consistency-verify" | "trie-range-verify";
 
-export const RefusalCheck: c.Codec<RefusalCheck> = c.union<RefusalCheck>("RefusalCheck", [], ["vt-value", "vt-chunk", "vt-delta", "vt-proof", "vt-state", "vt-historical", "vt-replica", "merkle-inclusion", "merkle-consistency", "trie-lookup", "poseidon-proof", "merkle-verify", "trie-verify", "trie-prefix-verify", "vt-commit"]);
+export const RefusalCheck: c.Codec<RefusalCheck> = c.union<RefusalCheck>("RefusalCheck", [], ["vt-value", "vt-chunk", "vt-delta", "vt-proof", "vt-state", "vt-historical", "vt-replica", "merkle-inclusion", "merkle-consistency", "trie-lookup", "poseidon-proof", "merkle-verify", "trie-verify", "trie-prefix-verify", "vt-commit", "merkle-consistency-verify", "trie-range-verify"]);
 
 /** `refusal-entry` (`shared/schemas/refusal-vectors.cddl`). */
 export interface RefusalEntry {

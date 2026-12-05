@@ -3,7 +3,7 @@ package xyz.kd5ujc.accumulators.merkle
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.{ProofInput, ValueCommitment}
-import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalValue, DecodeFailure}
+import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalValue, DecodeFailure, MagnitudeBits}
 import xyz.kd5ujc.core.hash.{Digest, Hasher}
 import xyz.kd5ujc.models.merkle.{MerkleConsistency, MerkleInclusion}
 
@@ -57,30 +57,70 @@ object MerkleCodec {
       proof <- ConsistencyProof.from(w.old, w.`new`, path)
     } yield proof
 
+  /** The subject a head's root is refused as: `merkle_verify`'s head's is the call's root, a consistency's the old and new. */
+  def headRoot(which: MerkleHead): MerkleError.DigestSubject =
+    which match {
+      case MerkleHead.Head    => MerkleError.DigestSubject.Root
+      case MerkleHead.OldHead => MerkleError.DigestSubject.OldRoot
+      case MerkleHead.NewHead => MerkleError.DigestSubject.NewRoot
+    }
+
+  /**
+   * A caller's trusted tree head (docs/specs/jlvm.md §6), checked whole before the next argument (conformance.md,
+   * "Decoding order"): its root a digest of `H` (`Encoding`, naming the head's root), then its size in the tree-index
+   * range, 0 to 2^63 - 1 (`Encoding` `HeadSize`, by its sign and the bit length of its magnitude).
+   */
+  def head[H: Hasher](which: MerkleHead)(root: ByteVector, size: BigInt): Either[MerkleError, (Digest[H], Long)] =
+    for {
+      r <- digest[H](headRoot(which))(root)
+      n <- Either.cond(
+        size.signum >= 0 && size.isValidLong,
+        size.toLong,
+        MerkleError.Encoding(MerkleError.EncodingReason.HeadSize(which, size.signum < 0, MagnitudeBits.of(size).toLong))
+      )
+    } yield (r, n)
+
+  /** A check's outcome as a verdict: a well-formed proof of something else (`InvalidProof`, `RootMismatch`) is `false`. */
+  private def verdict(r: Either[MerkleError, Unit]): Either[MerkleError, Boolean] =
+    r match {
+      case Right(())                                                          => true.asRight
+      case Left(MerkleError.InvalidProof(_) | MerkleError.RootMismatch(_, _)) => false.asRight
+      case Left(other)                                                        => other.asLeft
+    }
+
   /**
    * `merkle_verify [head, leaf, proof]` under `M` (docs/specs/jlvm.md §6): whether `leaf`, committed by `commit(v)`, is
-   * at the proof's index of the tree `(root, size)`. The leaf is a claim: heavier than `ProofInput.MaxProofWeight` it is
-   * `TooLarge`, before the proof is decoded. A proof of another size or root is `false`; a malformed one an error.
+   * at the proof's index of the tree `(root, size)`. The head is checked first ([[head]]); the leaf is a claim: heavier
+   * than `ProofInput.MaxProofWeight` it is `TooLarge`, before the proof is decoded. A proof of another size or root is
+   * `false`; a malformed one an error.
    */
-  def verifyLeaf[H](root: Digest[H], size: Long, leaf: CanonicalValue, proof: CanonicalValue)(
+  def verifyLeaf[H](root: ByteVector, size: BigInt, leaf: CanonicalValue, proof: CanonicalValue)(
     implicit H: Hasher[H],
     M:          MerkleHashing[H]
   ): Either[MerkleError, Boolean] =
     for {
-      // the head first, as every SDK checks it: a size outside the tree-index range is malformed, not a verdict
-      _ <- Either.cond(size >= 0, (), MerkleError.Encoding(MerkleError.EncodingReason.HeadSize(MerkleHead.Head, size)))
-      _ <- ProofInput.claimed(List(leaf))(MerkleError.TooLarge(_))
-      p <- decodeInclusion[H](proof)
-      c <- ValueCommitment.source(leaf).leftMap(e => MerkleError.TooLarge(e.limit))
-      verdict <-
-        if (p.size != size) false.asRight
-        else
-          MerkleVerifier.inclusion(root, M.leafOf(c), p) match {
-            case Right(())                                                          => true.asRight
-            case Left(MerkleError.InvalidProof(_) | MerkleError.RootMismatch(_, _)) => false.asRight
-            case Left(other)                                                        => other.asLeft
-          }
-    } yield verdict
+      hd <- head[H](MerkleHead.Head)(root, size)
+      _  <- ProofInput.claimed(List(leaf))(MerkleError.TooLarge(_))
+      p  <- decodeInclusion[H](proof)
+      c  <- ValueCommitment.source(leaf).leftMap(e => MerkleError.TooLarge(e.limit))
+      v  <- if (p.size != hd._2) false.asRight else verdict(MerkleVerifier.inclusion(hd._1, M.leafOf(c), p))
+    } yield v
+
+  /**
+   * `merkle_consistency_verify [oldHead, newHead, proof]` under `M` (docs/specs/jlvm.md §6): whether the tree of the new
+   * head extends the tree of the old one. Each head is checked whole, the old one first ([[head]]), before the proof is
+   * decoded. A proof of other sizes than the heads', or of another root, is `false`; a malformed one an error.
+   */
+  def verifyConsistency[H](oldRoot: ByteVector, oldSize: BigInt, newRoot: ByteVector, newSize: BigInt, proof: CanonicalValue)(
+    implicit H: Hasher[H],
+    M:          MerkleHashing[H]
+  ): Either[MerkleError, Boolean] =
+    for {
+      o <- head[H](MerkleHead.OldHead)(oldRoot, oldSize)
+      n <- head[H](MerkleHead.NewHead)(newRoot, newSize)
+      p <- decodeConsistency[H](proof)
+      v <- if (p.oldSize != o._2 || p.newSize != n._2) false.asRight else verdict(MerkleVerifier.consistency(o._1, n._1, p))
+    } yield v
 
   implicit def inclusionCanonical[H]: Canonical[InclusionProof[H]] =
     Canonical.instance(inclusionValue)

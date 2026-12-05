@@ -21,9 +21,9 @@ use common::{read_vectors, vectors_dir};
 use dilf4s_core::codec::Model;
 use dilf4s_core::error::PathSegment;
 use dilf4s_core::generated::{
-    canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle, merkle_vectors,
-    poseidon_vectors, refusal_vectors, sigma_refusal_vectors, sigma_vectors, signing_vectors, trie_vectors,
-    versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
+    bloom_vectors, canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle,
+    merkle_vectors, poseidon_vectors, refusal_vectors, sigma_refusal_vectors, sigma_vectors, signing_vectors,
+    trie_vectors, versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
 };
 use dilf4s_core::{Preview, Value, json};
 
@@ -34,7 +34,8 @@ fn round_trip<T: Model>(value: &Value) -> Result<Value, String> {
 
 type Check = fn(&Value) -> Result<Value, String>;
 
-const SCHEMAS: [(&str, Check); 16] = [
+const SCHEMAS: [(&str, Check); 17] = [
+    ("bloom_v1.json", round_trip::<bloom_vectors::BloomVectors>),
     ("canonical_encoding_v2.json", round_trip::<canonical_vectors::CanonicalVectors>),
     ("diagnostics_v1.json", round_trip::<diagnostic_vectors::DiagnosticVectors>),
     ("jlvm_v2.json", round_trip::<jlvm_vectors::JlvmVectors>),

@@ -68,7 +68,7 @@ object BloomError {
  */
 final case class BloomFilter[H] private (params: BloomParams, bits: BitVector) {
 
-  private def indices(item: ByteVector)(implicit H: Hasher[H]): List[Long] = indicesOf(BloomFilter.tagged[H].apply(item))
+  private[bloom] def indices(item: ByteVector)(implicit H: Hasher[H]): List[Long] = indicesOf(BloomFilter.tagged[H].apply(item))
 
   /**
    * A value's indices: the tagged hash of its canonical encoding, streamed into the hash, as `add(Cbor.encode(v))`, so an

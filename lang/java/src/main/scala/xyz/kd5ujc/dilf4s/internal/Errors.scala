@@ -715,8 +715,8 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.InvalidDigest(merkleDigestSubject(subject), hashError(cause))
       case xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason.ProofWeight(limit) =>
         new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.ProofWeight(limit)
-      case xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason.HeadSize(head, size) =>
-        new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.HeadSize(merkleHead(head), size)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason.HeadSize(head, negative, bits) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.HeadSize(merkleHead(head), negative, bits)
     }
 
   /** A decoder's refusal: its typed path as the reference holds it, and its typed reason. */

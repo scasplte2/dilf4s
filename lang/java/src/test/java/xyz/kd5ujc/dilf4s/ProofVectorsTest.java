@@ -309,8 +309,13 @@ public class ProofVectorsTest {
 
   /** Why the binding runs no call for a case of {@code refusals_v2.json}. */
   private enum Unbound {
-    /** It has no call for the check: the versioned trie's value check, chunk and delta decoding, replica and commit. */
+    /**
+     * It has no call for the check: the versioned trie's value check, chunk and delta decoding, replica and commit, and
+     * the boolean consistency of two heads.
+     */
     NO_CALL,
+    /** It takes a Merkle head's size as a {@code long}: a size past a long's range has no argument to give. */
+    SIZE_PAST_LONG,
     /** It answers a Merkle proof that proves something else ({@code InvalidProof}, {@code RootMismatch}) {@code false}. */
     ANSWERED_FALSE,
     /**
@@ -320,7 +325,7 @@ public class ProofVectorsTest {
     DECODED_FIRST
   }
 
-  /** The Merkle cases the binding cannot run, by exact name: every other case of the two checks runs. */
+  /** The Merkle cases the binding cannot run, by exact name: every other case of the three checks runs. */
   private static final Map<String, Unbound> MERKLE_GAPS = Map.of(
     "merkle inclusion: against another root", Unbound.ANSWERED_FALSE,
     "merkle inclusion: a path one digest short", Unbound.ANSWERED_FALSE,
@@ -328,7 +333,9 @@ public class ProofVectorsTest {
     "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first", Unbound.DECODED_FIRST,
     "merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first", Unbound.DECODED_FIRST,
     "merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first", Unbound.DECODED_FIRST,
-    "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first", Unbound.DECODED_FIRST
+    "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first", Unbound.DECODED_FIRST,
+    // refused HeadSize(Head, false, 64) by the reference; a long holds no such size
+    "merkle verify: a head size of 2^63", Unbound.SIZE_PAST_LONG
   );
 
   private static Labels.RefusalCheck refusalCheck(Value.Map c) {
@@ -337,9 +344,9 @@ public class ProofVectorsTest {
 
   private static Optional<Unbound> unbound(Value.Map c) {
     return switch (refusalCheck(c)) {
-      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_REPLICA, VT_COMMIT -> Optional.of(Unbound.NO_CALL);
-      case MERKLE_INCLUSION, MERKLE_CONSISTENCY -> Optional.ofNullable(MERKLE_GAPS.get(str(c, "name")));
-      case VT_PROOF, VT_STATE, VT_HISTORICAL, TRIE_LOOKUP, POSEIDON_PROOF, MERKLE_VERIFY, TRIE_VERIFY, TRIE_PREFIX_VERIFY -> Optional.empty();
+      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_REPLICA, VT_COMMIT, MERKLE_CONSISTENCY_VERIFY -> Optional.of(Unbound.NO_CALL);
+      case MERKLE_INCLUSION, MERKLE_CONSISTENCY, MERKLE_VERIFY -> Optional.ofNullable(MERKLE_GAPS.get(str(c, "name")));
+      case VT_PROOF, VT_STATE, VT_HISTORICAL, TRIE_LOOKUP, POSEIDON_PROOF, TRIE_VERIFY, TRIE_PREFIX_VERIFY, TRIE_RANGE_VERIFY -> Optional.empty();
     };
   }
 
@@ -410,7 +417,13 @@ public class ProofVectorsTest {
         final List<Map.Entry<byte[], Value>> entries = rows(c, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), built(get(e, "value")))).toList();
         yield refusal(Trie.verifyPrefix(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "prefix"), entries, input), "trie", ProofErrorWire::trie);
       }
-      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_REPLICA, VT_COMMIT -> throw new MisplacedLabel("the refusal cases the binding calls", check);
+      case TRIE_RANGE_VERIFY -> {
+        final List<Map.Entry<byte[], Value>> entries = rows(c, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), built(get(e, "value")))).toList();
+        // no "until" is unbounded above
+        final Optional<byte[]> until = opt(c, "until").map(u -> hexAt(c, "until"));
+        yield refusal(Trie.verifyRange(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "from"), until, entries, input), "trie", ProofErrorWire::trie);
+      }
+      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_REPLICA, VT_COMMIT, MERKLE_CONSISTENCY_VERIFY -> throw new MisplacedLabel("the refusal cases the binding calls", check);
     };
   }
 
@@ -439,15 +452,17 @@ public class ProofVectorsTest {
             Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY, 5L),
             Map.entry(Labels.RefusalCheck.TRIE_LOOKUP, 8L),
             Map.entry(Labels.RefusalCheck.POSEIDON_PROOF, 5L),
-            Map.entry(Labels.RefusalCheck.MERKLE_VERIFY, 5L),
+            Map.entry(Labels.RefusalCheck.MERKLE_VERIFY, 9L),
             Map.entry(Labels.RefusalCheck.TRIE_VERIFY, 10L),
-            Map.entry(Labels.RefusalCheck.TRIE_PREFIX_VERIFY, 5L)
+            Map.entry(Labels.RefusalCheck.TRIE_PREFIX_VERIFY, 5L),
+            Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY_VERIFY, 12L),
+            Map.entry(Labels.RefusalCheck.TRIE_RANGE_VERIFY, 17L)
           ),
           cases.stream().collect(Collectors.groupingBy(ProofVectorsTest::refusalCheck, Collectors.counting())),
           "the cases of each check"
         ),
         () -> assertEquals(
-          Map.of(Unbound.NO_CALL, 21L, Unbound.ANSWERED_FALSE, 3L, Unbound.DECODED_FIRST, 4L),
+          Map.of(Unbound.NO_CALL, 33L, Unbound.ANSWERED_FALSE, 3L, Unbound.DECODED_FIRST, 4L, Unbound.SIZE_PAST_LONG, 1L),
           cases.stream().flatMap(c -> unbound(c).stream()).collect(Collectors.groupingBy(Function.identity(), Collectors.counting())),
           "the cases left out, by why"
         ),
@@ -456,7 +471,7 @@ public class ProofVectorsTest {
           cases.stream().map(c -> str(c, "name")).filter(MERKLE_GAPS::containsKey).collect(Collectors.toSet()),
           "every Merkle case left out names a case"
         ),
-        () -> assertEquals(53, bound.size(), "the cases the binding calls")
+        () -> assertEquals(73, bound.size(), "the cases the binding calls")
       ),
       bound.stream().map(c -> (Executable) () -> assertEquals(ErrorWire.row(c, "outcome"), refusalOutcome(refusalCheck(c), c), str(c, "name")))
     ));

@@ -6,6 +6,7 @@
 
 pub mod bloom;
 pub mod bloom_errors;
+pub mod bloom_vectors;
 pub mod canonical_vectors;
 pub mod codec_errors;
 pub mod crypto;

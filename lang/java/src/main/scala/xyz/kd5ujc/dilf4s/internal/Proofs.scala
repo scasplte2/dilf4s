@@ -4,11 +4,11 @@ import cats.syntax.all._
 
 import scala.jdk.CollectionConverters._
 
+import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle._
 import xyz.kd5ujc.accumulators.poseidon.{PoseidonMerkleError, PoseidonMerkleProof, PoseidonMerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieHashing, TrieProofs}
 import xyz.kd5ujc.accumulators.versioned._
-import xyz.kd5ujc.accumulators.{ProofInput, ValueCommitment}
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.hash.{Digest, Fr, Hasher, Poseidon}
 import xyz.kd5ujc.crypto.zk.{Bn254Engine, Sp1Groth16}
@@ -345,14 +345,12 @@ object Proofs {
   ): Result[java.lang.Boolean, JMerkleError] =
     verifyLeafOf(Hashes.hasher(a), root, size, leaf, proof)
 
-  private def verifyLeafOf[H](h: Hasher[H], root: Array[Byte], size: Long, leaf: CanonicalValue, proof: CanonicalValue) = {
-    given Hasher[H] = h
+  private def verifyLeafOf[H](h: Hasher[H], root: Array[Byte], size: Long, leaf: CanonicalValue, proof: CanonicalValue) =
     merkle(
-      digest[H](root, MerkleError.DigestSubject.Root)
-        .flatMap(r => MerkleCodec.verifyLeaf[H](r, size, leaf, proof)(using h, MerkleHashing.tagged[H]))
+      MerkleCodec
+        .verifyLeaf[H](rootBytes[H](root)(using h), BigInt(size), leaf, proof)(using h, MerkleHashing.tagged[H](using h))
         .map(java.lang.Boolean.valueOf)
     )
-  }
 
   // ---- binary Patricia tries (docs/specs/trie.md), tagged hashing
 
@@ -500,8 +498,9 @@ object Proofs {
     )
 
   /**
-   * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries in `[from, until)`, checked in
-   * the order of `verifyPrefixClaims`: the root, each entry's key against the mode, the claims' weight, then the proof.
+   * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries in `[from, until)`
+   * (`TrieProofs.verifyRangeClaims`): the root, each entry (its null value, then its key), the claims' weight, then the
+   * proof.
    */
   def trieRangeVerify(
     a:       Algorithm,
@@ -521,33 +520,19 @@ object Proofs {
     until:   java.util.Optional[Array[Byte]],
     entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
     proof:   CanonicalValue
-  ) = {
-    given Hasher[H] = h
-    given TrieHashing[H] = TrieHashing.tagged[H]
-    val upper = Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv(_).bits)
+  ) =
     trie(
-      for {
-        r <- TrieProofs.trustedRoot[H](rootBytes[H](root))
-        paths <- pairs(entries).traverse {
-          case (k, v) =>
-            if (v == CanonicalValue.CNull) (TrieError.Encoding(TrieError.EncodingReason.NullEntryValue): TrieError).asLeft
-            else m.path(k).map(_ -> v)
-        }
-        _ <- ProofInput.claimed(paths.map(_._2))(TrieError.TooLarge(_))
-        claimed <- paths.traverse {
-          case (p, v) =>
-            ValueCommitment.source(v).bimap(e => TrieError.TooLarge(e.limit): TrieError, s => p -> summon[TrieHashing[H]].valueOf(s))
-        }
-        p <- TrieProofs.decode[H](proof)
-        v <- TrieProofs.verify(m, r, p) match {
-          case Right(v)                           => Option(v).asRight
-          case Left(TrieError.RootMismatch(_, _)) => None.asRight
-          case Left(other)                        => other.asLeft
-        }
-        listed <- v.fold(false.asRight[TrieError])(_.listsRange(bv(from).bits, upper, claimed))
-      } yield java.lang.Boolean.valueOf(listed)
+      TrieProofs
+        .verifyRangeClaims[H](
+          m,
+          rootBytes[H](root)(using h),
+          bv(from),
+          Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv),
+          pairs(entries),
+          proof
+        )(using h, TrieHashing.tagged[H](using h))
+        .map(java.lang.Boolean.valueOf)
     )
-  }
 
   // ---- versioned tries (docs/specs/versioned-trie.md), versions as unsigned integers of a fixed width
 

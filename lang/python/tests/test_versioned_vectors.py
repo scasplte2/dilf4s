@@ -30,6 +30,7 @@ from dilf4s.proofs import (
     NotCovered,
     PoseidonMerkleProof,
     Replica,
+    SnapshotBudgetExceeded,
     StateChunk,
     TrieHashing,
     VersionedHead,
@@ -37,12 +38,14 @@ from dilf4s.proofs import (
     VersionKey,
     merkle_check_consistency,
     merkle_check_inclusion,
+    merkle_consistency_verify,
     merkle_verify,
     state_key_from_bytes,
     state_key_parse,
     state_namespace_parse,
     trie_check,
     trie_prefix_verify,
+    trie_range_verify,
     trie_verify,
 )
 from tests.support import (
@@ -174,18 +177,66 @@ def snapshot_totals(chunks: list[bytes]) -> tuple[int, int]:
 
 def test_restore_is_bounded_by_the_callers_budget() -> None:
     """Exactly at the budget a snapshot restores; one under either limit it is refused, by the last chunk, as the
-    family's TooLarge with the budget's limit."""
+    family's TooLarge with the budget's limit, and the total the chunk would reach."""
     chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
     items, size = snapshot_totals(chunks)
     replica = ok(Replica.restore(VT, FINAL, chunks, items, size), "at the budget")
     assert ok(replica.root(), "root") == ROOT
     over_items = err(Replica.restore(VT, FINAL, chunks, items - 1, size), "one item over")
-    assert over_items == vt_errors.TooLarge(subject=ITEMS, limit=items - 1)
+    assert over_items == SnapshotBudgetExceeded(error=vt_errors.TooLarge(subject=ITEMS, limit=items - 1), reached=items)
     over_bytes = err(Replica.restore(VT, FINAL, chunks, items, size - 1), "one byte over")
-    assert over_bytes == vt_errors.TooLarge(subject=vt_limit_subject.SnapshotTotal(resource="bytes"), limit=size - 1)
+    assert over_bytes == SnapshotBudgetExceeded(
+        error=vt_errors.TooLarge(subject=vt_limit_subject.SnapshotTotal(resource="bytes"), limit=size - 1), reached=size
+    )
     # the first state chunk over a zero budget is refused before a later chunk that does not decode is read
+    first = snapshot_totals(chunks[:2])[0]
     nothing = err(Replica.restore(VT, FINAL, [*chunks[:2], b"\xff"], 0, 0), "zero budget")
-    assert nothing == vt_errors.TooLarge(subject=ITEMS, limit=0)
+    assert nothing == SnapshotBudgetExceeded(error=vt_errors.TooLarge(subject=ITEMS, limit=0), reached=first)
+
+
+BUDGET_ROWS: Final = [
+    "items and bytes at the snapshot's totals",
+    "items one under the snapshot's total",
+    "items one over the snapshot's total",
+    "bytes one under the snapshot's total",
+    "bytes one over the snapshot's total",
+    "items and bytes each one under: the items first",
+    "a zero budget: the first state chunk's items first",
+    "bytes up to the first state chunk: the second is refused",
+    "items up to the state: the first history chunk is refused",
+    "items up to the first state chunk, and bytes one under: the second state chunk's items",
+    "the largest budget, 2^53 - 1 of each",
+]
+"""The `snapshot.budgets` rows, by exact name, in order."""
+
+
+def budgeted(chunks: Sequence[bytes], max_items: int, max_bytes: int) -> object:
+    """A restore of the chunks, streamed, within the budget, as a `snapshot.budgets` row records it: Accepted, or the
+    refused chunk's index (the last one taken), its refusal in the family and the total it would reach."""
+    pulls = Pulls(chunks)
+    match Replica.restore(VT, FINAL, pulls, max_items, max_bytes):
+        case Ok(_):
+            return Accepted()
+        case Err(SnapshotBudgetExceeded(error=error, reached=reached)):
+            return {"chunk": pulls.taken[-1], "error": error, "reached": reached}
+        case Err(other):
+            return other
+
+
+def test_every_snapshot_budget_row_is_the_restores_outcome_whole() -> None:
+    rows = VECTORS["snapshot"]["budgets"]
+    assert [r["name"] for r in rows] == BUDGET_ROWS, "the rows"
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+
+    def row_outcome(o: Json) -> object:
+        if o == "accepted":
+            return Accepted()
+        return {"chunk": o["chunk"], "error": wire(vt_errors.VersionedTrieError, o["error"]), "reached": o["reached"]}
+
+    def check(r: Json) -> Mismatch | None:
+        return differs(r["name"], "outcome", row_outcome(r["outcome"]), budgeted(chunks, r["items"], r["bytes"]))
+
+    assert failures(rows, check) == 11
 
 
 def test_a_budget_limit_is_an_int_up_to_2_53_minus_1() -> None:
@@ -229,7 +280,9 @@ def test_restore_streams_its_chunks_taking_none_after_a_refusal() -> None:
     # the head, then the first state chunk, which passes a zero item budget
     over = Pulls(chunks)
     refusal = err(Replica.restore(VT, FINAL, over, 0, ANY), "zero items")
-    assert refusal == vt_errors.TooLarge(subject=ITEMS, limit=0)
+    assert refusal == SnapshotBudgetExceeded(
+        error=vt_errors.TooLarge(subject=ITEMS, limit=0), reached=snapshot_totals(chunks[:2])[0]
+    )
     assert len(chunks) == 6, "the snapshot's six chunks: four follow the refused one"
     assert over.taken == [0, 1], "no chunk after the refused one is taken"
 
@@ -576,6 +629,8 @@ class Check(Enum):
     MERKLE_VERIFY = "merkle-verify"
     TRIE_VERIFY = "trie-verify"
     TRIE_PREFIX_VERIFY = "trie-prefix-verify"
+    MERKLE_CONSISTENCY_VERIFY = "merkle-consistency-verify"
+    TRIE_RANGE_VERIFY = "trie-range-verify"
 
 
 FAMILIES: Final[dict[str, object]] = {
@@ -715,13 +770,39 @@ def run(c: Json) -> object:
                     built(c["input"]),
                 )
             )
+        case Check.MERKLE_CONSISTENCY_VERIFY:
+            # each head whole, in argument order, before the proof is decoded
+            return refused(
+                merkle_consistency_verify(
+                    TAGGED,
+                    bytes.fromhex(c["oldRoot"]),
+                    c["oldSize"],
+                    bytes.fromhex(c["root"]),
+                    c["size"],
+                    built(c["input"]),
+                )
+            )
+        case Check.TRIE_RANGE_VERIFY:
+            entries = [(bytes.fromhex(e["key"]), built(e["value"])) for e in c["entries"]]
+            # no "until" is unbounded above
+            return refused(
+                trie_range_verify(
+                    T,
+                    mode_of(c["mode"]),
+                    bytes.fromhex(c["root"]),
+                    bytes.fromhex(c["from"]),
+                    bytes.fromhex(c["until"]) if "until" in c else None,
+                    entries,
+                    built(c["input"]),
+                )
+            )
         case _:
             assert_never(check)
 
 
 def test_every_refusal_case_gives_its_whole_outcome() -> None:
     cases = REFUSALS["cases"]
-    assert len(cases) == 81, "refusal cases"
+    assert len(cases) == 114, "refusal cases"
     assert {Check(c["check"]) for c in cases} == set(Check), "a case for every check"
     rows = [recorded(c["outcome"]) for c in cases]
     families = (
@@ -731,8 +812,8 @@ def test_every_refusal_case_gives_its_whole_outcome() -> None:
         sum(isinstance(o, trie_errors.TrieError) for o in rows),
         sum(isinstance(o, pmt_errors.PoseidonMerkleError) for o in rows),
     )
-    assert families == (14, 28, 16, 19, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
-    assert failures(cases, lambda c: differs(c["name"], "outcome", recorded(c["outcome"]), run(c))) == 81
+    assert families == (25, 28, 28, 29, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
+    assert failures(cases, lambda c: differs(c["name"], "outcome", recorded(c["outcome"]), run(c))) == 114
 
 
 def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:

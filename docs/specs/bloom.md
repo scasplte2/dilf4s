@@ -32,3 +32,26 @@ bloom-filter = {
   "b": bytes,
 }
 ```
+
+**Parameters.** Filter parameters are refused with `bloom-errors.cddl`'s `bloom-error`: a size that is not a power of
+two in `64..2^24` as `InvalidBits` (the size given and the bounds), checked before the hash count, then a count outside
+`1..32` as `InvalidHashes` (the count given and its maximum).
+
+**Combining.** Two filters of the same `m` and `k` combine bitwise: the union ORs their bits (the filter of the union of
+their items) and the intersection ANDs them (at least as precise as the filter of the intersection of their items).
+Filters of different parameters are refused as `Mismatch`, the left filter's bits and hashes first.
+
+**Decoding.** A canonical value decodes as a filter only if each check passes, in this order:
+
+1. it is a map of exactly the keys `m`, `k` and `b`, else `InvalidShape`;
+2. `m` and `k` are integers within the signed 32-bit range and `b` is bytes, else `InvalidFields`;
+3. `m` and `k` are valid parameters, else `InvalidBits` or `InvalidHashes`, as above;
+4. `b` is `m / 8` bytes, else `ByteLength` (the bytes `m` needs, then the bytes given).
+
+A filter that decodes encodes to the same canonical bytes again.
+
+**Vectors.** `shared/vectors/bloom_v1.json` (schema `shared/schemas/bloom-vectors.cddl`), written by the reference's
+`BloomVectorGen`, pins indices (each item's digest and its `k` indices), filters built from items and typed values
+(their encoding, set bits and membership queries), unions and intersections with their `Mismatch` refusals, parameter
+refusals, and decodings in the order above, each refusal recorded whole. Scala, Rust, TypeScript and Go implement the
+filter independently and each checks every row.

@@ -163,7 +163,8 @@ object MerkleErrorSuite extends FunSuite {
       .and(expect.same("path is too long for the sizes", MerkleError.InvalidProof(ProofReason.PathTooLong(ProofForm.Consistency)).message))
       .and(expect.same("the proof's root is 02, not 01", MerkleError.RootMismatch(ByteVector(1), ByteVector(2)).message))
       .and(
-        expect.same("head.size of 1 bits is not a tree size", MerkleError.Encoding(EncodingReason.HeadSize(MerkleHead.Head, -1L)).message)
+        expect
+          .same("head.size of 1 bits is not a tree size", MerkleError.Encoding(EncodingReason.HeadSize(MerkleHead.Head, true, 1L)).message)
       )
   }
 }

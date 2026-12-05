@@ -195,6 +195,48 @@ func DecodeVersionedTrieVectors(v core.Value) (VersionedTrieVectors, error) {
 	return VersionedTrieVectors{Width: f3, EmptyStateRoot: f4, Head: f5, Commits: f6, Root: f7, Proofs: f8, Snapshot: f9, StateKeys: f10, StateKeyBytes: f11, Namespaces: f12, VersionKeys: f13, VersionErrors: f14}, nil
 }
 
+// VtBudgetOutcome is `vt-budget-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtOverBudget and VtBudgetOutcomeAccepted, each held by value (a pointer to one is no alternative).
+type VtBudgetOutcome interface {
+	isVtBudgetOutcome()
+}
+
+// VtBudgetOutcomeAccepted is the text "accepted", an alternative of VtBudgetOutcome.
+type VtBudgetOutcomeAccepted struct{}
+
+func (VtOverBudget) isVtBudgetOutcome() {}
+
+func (VtBudgetOutcomeAccepted) isVtBudgetOutcome() {}
+
+// EncodeVtBudgetOutcome is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
+// a TypeMismatch.
+func EncodeVtBudgetOutcome(x VtBudgetOutcome, at core.Encoding) (core.Value, error) {
+	switch alt := x.(type) {
+	case VtOverBudget:
+		return EncodeVtOverBudget(alt, at)
+	case VtBudgetOutcomeAccepted:
+		return core.EncodeLiteralText("accepted", at)
+	}
+	return core.Value{}, core.NoAlternative("VtBudgetOutcome")
+}
+
+// DecodeVtBudgetOutcome is the alternative of VtBudgetOutcome that v is: a record by its keys, a text by itself.
+func DecodeVtBudgetOutcome(v core.Value) (VtBudgetOutcome, error) {
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"chunk", "error", "reached"}, Allowed: []string{"chunk", "error", "reached"}}}, []string{"accepted"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		rec, err := DecodeVtOverBudget(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
+		return VtBudgetOutcomeAccepted{}, nil
+	}
+}
+
 // VtClaim is `vt-claim` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // A key's value (canonical CBOR) or, with no "value", its absence.
@@ -644,6 +686,64 @@ func DecodeVtNamespace(v core.Value) (VtNamespace, error) {
 	return VtNamespace{Namespace: f0, Outcome: f1}, nil
 }
 
+// VtOverBudget is `vt-over-budget` (shared/schemas/versioned-trie-vectors.cddl).
+//
+// The chunk that would take a total over its limit, by its index in "chunks" (from 0); the whole refusal ("error":
+// TooLarge, its subject the SnapshotTotal of the resource, its limit the budget's); and the total that chunk would
+// reach ("reached"), which every native refusal holds beside the wire's. Nothing in the chunk is kept.
+type VtOverBudget struct {
+	// Chunk is the `chunk` entry.
+	Chunk uint64
+
+	// Error is the `error` entry.
+	Error proofserrors.VersionedTrieError
+
+	// Reached is the `reached` entry.
+	Reached uint64
+}
+
+// EncodeVtOverBudget is the canonical value of x, encoded at at.
+func EncodeVtOverBudget(x VtOverBudget, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeUint(x.Chunk, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := proofserrors.EncodeVersionedTrieError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := core.EncodeUint(x.Reached, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("chunk", f0), core.Req("error", f1), core.Req("reached", f2))
+}
+
+// DecodeVtOverBudget is the VtOverBudget of v.
+func DecodeVtOverBudget(v core.Value) (VtOverBudget, error) {
+	f, err := core.RecordFields(v, "chunk", "error", "reached")
+	if err != nil {
+		return VtOverBudget{}, err
+	}
+	f0, err := core.Required(f, "chunk", core.DecodeUint)
+	if err != nil {
+		return VtOverBudget{}, err
+	}
+	f1, err := core.Required(f, "error", proofserrors.DecodeVersionedTrieError)
+	if err != nil {
+		return VtOverBudget{}, err
+	}
+	f2, err := core.Required(f, "reached", core.DecodeUint)
+	if err != nil {
+		return VtOverBudget{}, err
+	}
+	return VtOverBudget{Chunk: f0, Error: f1, Reached: f2}, nil
+}
+
 // VtProof is `vt-proof` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // "at" is the version a historical, version or as-of query names, or the start of a "versions" query: the committed
@@ -844,13 +944,17 @@ func DecodeVtSchemaRefusal(v core.Value) (VtSchemaRefusal, error) {
 // VtSnapshot is `vt-snapshot` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // The final commit's snapshot, in chunks of at most "chunkEntries" items: each is the hex of a canonical
-// versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root".
+// versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root". "budgets" read it within a
+// receiver's budget (section 7).
 type VtSnapshot struct {
 	// ChunkEntries is the `chunkEntries` entry.
 	ChunkEntries uint64
 
 	// Chunks is the `chunks` entry.
 	Chunks []Hex
+
+	// Budgets is the `budgets` entry.
+	Budgets []VtSnapshotBudget
 }
 
 // EncodeVtSnapshot is the canonical value of x, encoded at at.
@@ -867,12 +971,16 @@ func EncodeVtSnapshot(x VtSnapshot, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("chunkEntries", f0), core.Req("chunks", f1))
+	f2, err := core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: -1, Enc: EncodeVtSnapshotBudget, Dec: DecodeVtSnapshotBudget}.Encode(x.Budgets, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("chunkEntries", f0), core.Req("chunks", f1), core.Req("budgets", f2))
 }
 
 // DecodeVtSnapshot is the VtSnapshot of v.
 func DecodeVtSnapshot(v core.Value) (VtSnapshot, error) {
-	f, err := core.RecordFields(v, "chunkEntries", "chunks")
+	f, err := core.RecordFields(v, "chunkEntries", "chunks", "budgets")
 	if err != nil {
 		return VtSnapshot{}, err
 	}
@@ -884,7 +992,80 @@ func DecodeVtSnapshot(v core.Value) (VtSnapshot, error) {
 	if err != nil {
 		return VtSnapshot{}, err
 	}
-	return VtSnapshot{ChunkEntries: f0, Chunks: f1}, nil
+	f2, err := core.Required(f, "budgets", core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: -1, Enc: EncodeVtSnapshotBudget, Dec: DecodeVtSnapshotBudget}.Decode)
+	if err != nil {
+		return VtSnapshot{}, err
+	}
+	return VtSnapshot{ChunkEntries: f0, Chunks: f1, Budgets: f2}, nil
+}
+
+// VtSnapshotBudget is `vt-snapshot-budget` (shared/schemas/versioned-trie-vectors.cddl).
+//
+// The snapshot's chunks, in order, read against the final head ("head") within a budget of at most "items" items and
+// "bytes" bytes, each a total over the state and the history together (section 7). "outcome" is "accepted" (every
+// chunk is read and the restored root is "root"), or the first chunk's refusal.
+type VtSnapshotBudget struct {
+	// Name is the `name` entry.
+	Name string
+
+	// Items is the `items` entry.
+	Items uint64
+
+	// Bytes is the `bytes` entry.
+	Bytes uint64
+
+	// Outcome is the `outcome` entry.
+	Outcome VtBudgetOutcome
+}
+
+// EncodeVtSnapshotBudget is the canonical value of x, encoded at at.
+func EncodeVtSnapshotBudget(x VtSnapshotBudget, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeText(x.Name, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(x.Items, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(x.Bytes, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f3, err := EncodeVtBudgetOutcome(x.Outcome, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("items", f1), core.Req("bytes", f2), core.Req("outcome", f3))
+}
+
+// DecodeVtSnapshotBudget is the VtSnapshotBudget of v.
+func DecodeVtSnapshotBudget(v core.Value) (VtSnapshotBudget, error) {
+	f, err := core.RecordFields(v, "name", "items", "bytes", "outcome")
+	if err != nil {
+		return VtSnapshotBudget{}, err
+	}
+	f0, err := core.Required(f, "name", core.DecodeText)
+	if err != nil {
+		return VtSnapshotBudget{}, err
+	}
+	f1, err := core.Required(f, "items", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+	if err != nil {
+		return VtSnapshotBudget{}, err
+	}
+	f2, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+	if err != nil {
+		return VtSnapshotBudget{}, err
+	}
+	f3, err := core.Required(f, "outcome", DecodeVtBudgetOutcome)
+	if err != nil {
+		return VtSnapshotBudget{}, err
+	}
+	return VtSnapshotBudget{Name: f0, Items: f1, Bytes: f2, Outcome: f3}, nil
 }
 
 // VtStateKey is `vt-state-key` (shared/schemas/versioned-trie-vectors.cddl).

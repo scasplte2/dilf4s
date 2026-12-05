@@ -165,7 +165,8 @@ impl c::Model for PoseidonRefusal {
 /// those. "input" is the caller's value (a proof, delta or value); "inputs" are deltas a replica applies in order;
 /// "zeros" is a byte input of that many zero bytes, "chunk" one given as hex. "claim" is a claimed value (a Merkle leaf, a trie value; absent
 /// claims absence), "entries" a claimed listing, "batch" the writes of a commit at version 1. "stateKey" is a versioned-trie state key; "key" a trie key; "at" a
-/// version; "size" a Merkle tree size.
+/// version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each any integer (a size outside the
+/// tree-index range is the head's refusal); "from" and "until" a trie range's bounds, no "until" being unbounded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusalCase {
     /// The `name` entry.
@@ -195,9 +196,15 @@ pub struct RefusalCase {
     /// The `at` entry.
     pub at: Option<u64>,
     /// The `size` entry.
-    pub size: Option<u64>,
+    pub size: Option<i128>,
+    /// The `oldSize` entry.
+    pub old_size: Option<i128>,
     /// The `prefix` entry.
     pub prefix: Option<Hex>,
+    /// The `from` entry.
+    pub from: Option<Hex>,
+    /// The `until` entry.
+    pub until: Option<Hex>,
     /// The `claim` entry.
     pub claim: Option<BuiltValue>,
     /// The `entries` entry.
@@ -225,8 +232,11 @@ impl c::Model for RefusalCase {
             c::optional_field("key", &HEX, self.key.as_ref(), inner)?,
             c::optional_field("stateKey", &c::Text, self.state_key.as_ref(), inner)?,
             c::optional_field("at", &c::UINT, self.at.as_ref(), inner)?,
-            c::optional_field("size", &c::UINT, self.size.as_ref(), inner)?,
+            c::optional_field("size", &c::INT, self.size.as_ref(), inner)?,
+            c::optional_field("oldSize", &c::INT, self.old_size.as_ref(), inner)?,
             c::optional_field("prefix", &HEX, self.prefix.as_ref(), inner)?,
+            c::optional_field("from", &HEX, self.from.as_ref(), inner)?,
+            c::optional_field("until", &HEX, self.until.as_ref(), inner)?,
             c::optional_field("claim", &c::ModelOf::<BuiltValue>::NEW, self.claim.as_ref(), inner)?,
             c::optional_field("entries", &c::VecOf { element: c::ModelOf::<RefusalEntry>::NEW, min: 0, max: None }, self.entries.as_ref(), inner)?,
             c::optional_field("batch", &c::VecOf { element: c::ModelOf::<RefusalUpsert>::NEW, min: 0, max: None }, self.batch.as_ref(), inner)?,
@@ -235,7 +245,7 @@ impl c::Model for RefusalCase {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["name", "check", "input", "inputs", "zeros", "chunk", "mode", "root", "oldRoot", "leafHash", "key", "stateKey", "at", "size", "prefix", "claim", "entries", "batch", "outcome"])?;
+        let fields = c::Fields::of(value, &["name", "check", "input", "inputs", "zeros", "chunk", "mode", "root", "oldRoot", "leafHash", "key", "stateKey", "at", "size", "oldSize", "prefix", "from", "until", "claim", "entries", "batch", "outcome"])?;
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("check", &c::ModelOf::<RefusalCheck>::NEW)?;
         let f2 = fields.optional("input", &c::ModelOf::<BuiltValue>::NEW)?;
@@ -249,13 +259,16 @@ impl c::Model for RefusalCase {
         let f10 = fields.optional("key", &HEX)?;
         let f11 = fields.optional("stateKey", &c::Text)?;
         let f12 = fields.optional("at", &c::UINT)?;
-        let f13 = fields.optional("size", &c::UINT)?;
-        let f14 = fields.optional("prefix", &HEX)?;
-        let f15 = fields.optional("claim", &c::ModelOf::<BuiltValue>::NEW)?;
-        let f16 = fields.optional("entries", &c::VecOf { element: c::ModelOf::<RefusalEntry>::NEW, min: 0, max: None })?;
-        let f17 = fields.optional("batch", &c::VecOf { element: c::ModelOf::<RefusalUpsert>::NEW, min: 0, max: None })?;
-        let f18 = fields.required("outcome", &c::ModelOf::<RefusalOutcome>::NEW)?;
-        Ok(Self { name: f0, check: f1, input: f2, inputs: f3, zeros: f4, chunk: f5, mode: f6, root: f7, old_root: f8, leaf_hash: f9, key: f10, state_key: f11, at: f12, size: f13, prefix: f14, claim: f15, entries: f16, batch: f17, outcome: f18 })
+        let f13 = fields.optional("size", &c::INT)?;
+        let f14 = fields.optional("oldSize", &c::INT)?;
+        let f15 = fields.optional("prefix", &HEX)?;
+        let f16 = fields.optional("from", &HEX)?;
+        let f17 = fields.optional("until", &HEX)?;
+        let f18 = fields.optional("claim", &c::ModelOf::<BuiltValue>::NEW)?;
+        let f19 = fields.optional("entries", &c::VecOf { element: c::ModelOf::<RefusalEntry>::NEW, min: 0, max: None })?;
+        let f20 = fields.optional("batch", &c::VecOf { element: c::ModelOf::<RefusalUpsert>::NEW, min: 0, max: None })?;
+        let f21 = fields.required("outcome", &c::ModelOf::<RefusalOutcome>::NEW)?;
+        Ok(Self { name: f0, check: f1, input: f2, inputs: f3, zeros: f4, chunk: f5, mode: f6, root: f7, old_root: f8, leaf_hash: f9, key: f10, state_key: f11, at: f12, size: f13, old_size: f14, prefix: f15, from: f16, until: f17, claim: f18, entries: f19, batch: f20, outcome: f21 })
     }
 }
 
@@ -292,6 +305,10 @@ pub enum RefusalCheck {
     TriePrefixVerify,
     /// The text `vt-commit`.
     VtCommit,
+    /// The text `merkle-consistency-verify`.
+    MerkleConsistencyVerify,
+    /// The text `trie-range-verify`.
+    TrieRangeVerify,
 }
 
 impl c::Model for RefusalCheck {
@@ -312,11 +329,13 @@ impl c::Model for RefusalCheck {
             Self::TrieVerify => Ok(c::Value::text("trie-verify")),
             Self::TriePrefixVerify => Ok(c::Value::text("trie-prefix-verify")),
             Self::VtCommit => Ok(c::Value::text("vt-commit")),
+            Self::MerkleConsistencyVerify => Ok(c::Value::text("merkle-consistency-verify")),
+            Self::TrieRangeVerify => Ok(c::Value::text("trie-range-verify")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["vt-value", "vt-chunk", "vt-delta", "vt-proof", "vt-state", "vt-historical", "vt-replica", "merkle-inclusion", "merkle-consistency", "trie-lookup", "poseidon-proof", "merkle-verify", "trie-verify", "trie-prefix-verify", "vt-commit"])? {
+        match c::select_alternative(value, &[], &["vt-value", "vt-chunk", "vt-delta", "vt-proof", "vt-state", "vt-historical", "vt-replica", "merkle-inclusion", "merkle-consistency", "trie-lookup", "poseidon-proof", "merkle-verify", "trie-verify", "trie-prefix-verify", "vt-commit", "merkle-consistency-verify", "trie-range-verify"])? {
             0 => Ok(Self::VtValue),
             1 => Ok(Self::VtChunk),
             2 => Ok(Self::VtDelta),
@@ -331,14 +350,16 @@ impl c::Model for RefusalCheck {
             11 => Ok(Self::MerkleVerify),
             12 => Ok(Self::TrieVerify),
             13 => Ok(Self::TriePrefixVerify),
-            _ => Ok(Self::VtCommit),
+            14 => Ok(Self::VtCommit),
+            15 => Ok(Self::MerkleConsistencyVerify),
+            _ => Ok(Self::TrieRangeVerify),
         }
     }
 }
 
 impl RefusalCheck {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 15] = [Self::VtValue, Self::VtChunk, Self::VtDelta, Self::VtProof, Self::VtState, Self::VtHistorical, Self::VtReplica, Self::MerkleInclusion, Self::MerkleConsistency, Self::TrieLookup, Self::PoseidonProof, Self::MerkleVerify, Self::TrieVerify, Self::TriePrefixVerify, Self::VtCommit];
+    pub const ALL: [Self; 17] = [Self::VtValue, Self::VtChunk, Self::VtDelta, Self::VtProof, Self::VtState, Self::VtHistorical, Self::VtReplica, Self::MerkleInclusion, Self::MerkleConsistency, Self::TrieLookup, Self::PoseidonProof, Self::MerkleVerify, Self::TrieVerify, Self::TriePrefixVerify, Self::VtCommit, Self::MerkleConsistencyVerify, Self::TrieRangeVerify];
 
     /// This alternative's position in [`Self::ALL`].
     pub const fn index(self) -> usize {
@@ -358,6 +379,8 @@ impl RefusalCheck {
             Self::TrieVerify => 12,
             Self::TriePrefixVerify => 13,
             Self::VtCommit => 14,
+            Self::MerkleConsistencyVerify => 15,
+            Self::TrieRangeVerify => 16,
         }
     }
 }
@@ -380,6 +403,8 @@ impl core::fmt::Display for RefusalCheck {
             Self::TrieVerify => f.write_str("trie-verify"),
             Self::TriePrefixVerify => f.write_str("trie-prefix-verify"),
             Self::VtCommit => f.write_str("vt-commit"),
+            Self::MerkleConsistencyVerify => f.write_str("merkle-consistency-verify"),
+            Self::TrieRangeVerify => f.write_str("trie-range-verify"),
         }
     }
 }

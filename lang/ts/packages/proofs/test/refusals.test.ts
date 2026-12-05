@@ -208,6 +208,13 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
       const head = { root: root(), size: required(c.size, "size") };
       return merkleRan(merkle.merkleVerify(hashing, head, built(required(c.claim, "claim")), input()));
     }
+    case "merkle-consistency-verify": {
+      // each head whole, in argument order (its root's width, then its size's range), before the proof is decoded
+      const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
+      const oldHead = { root: bytes(required(c.oldRoot, "oldRoot")), size: required(c.oldSize, "oldSize") };
+      const newHead = { root: root(), size: required(c.size, "size") };
+      return merkleRan(merkle.merkleConsistencyVerify(hashing, oldHead, newHead, input()));
+    }
     case "trie-verify": {
       const claim = c.claim === undefined ? null : built(c.claim);
       return trieRan(trie.trieVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.key, "key")), claim, input()));
@@ -215,6 +222,12 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
     case "trie-prefix-verify": {
       const entries: readonly trie.ClaimedEntry[] = required(c.entries, "entries").map((e) => [bytes(e.key), built(e.value)] as const);
       return trieRan(trie.triePrefixVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.prefix, "prefix")), entries, input()));
+    }
+    case "trie-range-verify": {
+      const entries: readonly trie.ClaimedEntry[] = required(c.entries, "entries").map((e) => [bytes(e.key), built(e.value)] as const);
+      // no "until" is unbounded above
+      const until = c.until === undefined ? null : bytes(c.until);
+      return trieRan(trie.trieRangeVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.from, "from")), until, entries, input()));
     }
     case "poseidon-proof":
       return poseidonRan(poseidon.PoseidonMerkleProof.decode(input()));
@@ -238,9 +251,11 @@ const FAMILY: Readonly<Record<Check, Family>> = {
   "merkle-inclusion": "merkle",
   "merkle-consistency": "merkle",
   "merkle-verify": "merkle",
+  "merkle-consistency-verify": "merkle",
   "trie-lookup": "trie",
   "trie-verify": "trie",
   "trie-prefix-verify": "trie",
+  "trie-range-verify": "trie",
   "poseidon-proof": "poseidonMerkle",
 };
 
@@ -267,10 +282,12 @@ function rootRefusal(check: Check, actual: number): Refusal | undefined {
     case "merkle-verify":
       return { merkle: { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error } } };
     case "merkle-consistency":
+    case "merkle-consistency-verify":
       return { merkle: { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "NewRoot" }, error } } };
     case "trie-lookup":
     case "trie-verify":
     case "trie-prefix-verify":
+    case "trie-range-verify":
       return { trie: { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error } } };
     case "vt-value":
     case "vt-chunk":
@@ -284,12 +301,12 @@ function rootRefusal(check: Check, actual: number): Refusal | undefined {
 }
 
 describe("refusals_v2.json", { timeout: 120_000 }, () => {
-  it("has 81 cases over every check: 14 accepted, and 28, 16, 19 and 4 refusals of each family", () => {
-    expect(vectors.cases.length, "the corpus's cases").toBe(81);
+  it("has 114 cases over every check: 25 accepted, and 28, 28, 29 and 4 refusals of each family", () => {
+    expect(vectors.cases.length, "the corpus's cases").toBe(114);
     expect(new Set(vectors.cases.map((c) => c.check)), "the checks").toEqual(new Set(Object.keys(FAMILY)));
     const counts = new Map<Family | "accepted", number>();
     for (const c of vectors.cases) counts.set(outcomeKind(c.outcome), (counts.get(outcomeKind(c.outcome)) ?? 0) + 1);
-    expect(Object.fromEntries(counts), "the outcomes").toEqual({ accepted: 14, versionedTrie: 28, merkle: 16, trie: 19, poseidonMerkle: 4 });
+    expect(Object.fromEntries(counts), "the outcomes").toEqual({ accepted: 25, versionedTrie: 28, merkle: 28, trie: 29, poseidonMerkle: 4 });
   });
 
   for (const c of vectors.cases) {
@@ -305,8 +322,10 @@ describe("refusals_v2.json", { timeout: 120_000 }, () => {
   // too long to copy
   it("each precedence pinned with a 31-byte root holds with a 33-byte root and with a 64 MiB shared one, uncopied", () => {
     const pinned = vectors.cases.filter((c) => c.root !== undefined && bytes(c.root).length === 31);
-    expect(new Set(pinned.map((c) => c.check)), "the checks pinning it").toEqual(new Set(["merkle-inclusion", "trie-lookup", "trie-verify", "trie-prefix-verify", "merkle-verify", "vt-state"]));
-    expect(pinned.length, "the cases pinning it").toBe(9);
+    expect(new Set(pinned.map((c) => c.check)), "the checks pinning it").toEqual(
+      new Set(["merkle-inclusion", "trie-lookup", "trie-verify", "trie-prefix-verify", "trie-range-verify", "merkle-verify", "merkle-consistency-verify", "vt-state"]),
+    );
+    expect(pinned.length, "the cases pinning it").toBe(11);
     const huge = new Uint8Array(new SharedArrayBuffer(64 << 20));
     for (const c of pinned) {
       expect(c.outcome, `${c.name}: the row refuses its root`).toEqual(rootRefusal(c.check, 31));

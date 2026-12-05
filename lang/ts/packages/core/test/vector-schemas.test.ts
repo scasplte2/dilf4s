@@ -19,6 +19,7 @@ function roundTrip<T>(codec: Codec<T>): (value: Value) => Result<Value, RoundTri
 
 /** Every vector file and the generated type of its schema (shared/schemas/<name>-vectors.cddl). */
 const schemas: Readonly<Record<string, (value: Value) => Result<Value, RoundTripError>>> = {
+  "bloom_v1.json": roundTrip(models.bloomVectors.BloomVectors),
   "canonical_encoding_v2.json": roundTrip(models.canonicalVectors.CanonicalVectors),
   "diagnostics_v1.json": roundTrip(models.diagnosticVectors.DiagnosticVectors),
   "jlvm_v2.json": roundTrip(models.jlvmVectors.JlvmVectors),

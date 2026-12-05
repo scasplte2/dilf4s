@@ -427,6 +427,7 @@ const HOST_TYPES: Readonly<Record<HostType, string>> = Object.freeze({
   buildStep: "a built-value step",
   callerResult: "a result of the type the function must give",
   backends: "the native backends the SDK loaded (Java's Backends)",
+  bloomFilter: "a BloomFilter",
   signatureScheme: "a signature scheme's name",
   signingScheme: "a signing scheme's name",
   vrfSuite: "a VRF suite's name",

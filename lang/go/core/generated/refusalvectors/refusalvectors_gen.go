@@ -258,7 +258,8 @@ func DecodePoseidonRefusal(v core.Value) (PoseidonRefusal, error) {
 // those. "input" is the caller's value (a proof, delta or value); "inputs" are deltas a replica applies in order;
 // "zeros" is a byte input of that many zero bytes, "chunk" one given as hex. "claim" is a claimed value (a Merkle leaf, a trie value; absent
 // claims absence), "entries" a claimed listing, "batch" the writes of a commit at version 1. "stateKey" is a versioned-trie state key; "key" a trie key; "at" a
-// version; "size" a Merkle tree size.
+// version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each any integer (a size outside the
+// tree-index range is the head's refusal); "from" and "until" a trie range's bounds, no "until" being unbounded.
 type RefusalCase struct {
 	// Name is the `name` entry.
 	Name string
@@ -300,10 +301,19 @@ type RefusalCase struct {
 	At core.Optional[uint64]
 
 	// Size is the `size` entry.
-	Size core.Optional[uint64]
+	Size core.Optional[core.Int]
+
+	// OldSize is the `oldSize` entry.
+	OldSize core.Optional[core.Int]
 
 	// Prefix is the `prefix` entry.
 	Prefix core.Optional[Hex]
+
+	// From is the `from` entry.
+	From core.Optional[Hex]
+
+	// Until is the `until` entry.
+	Until core.Optional[Hex]
 
 	// Claim is the `claim` entry.
 	Claim core.Optional[BuiltValue]
@@ -376,36 +386,48 @@ func EncodeRefusalCase(x RefusalCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f13, err := core.EncodeOptional(x.Size, inner, core.EncodeUint)
+	f13, err := core.EncodeOptional(x.Size, inner, core.EncodeInt)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f14, err := core.EncodeOptional(x.Prefix, inner, EncodeHex)
+	f14, err := core.EncodeOptional(x.OldSize, inner, core.EncodeInt)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f15, err := core.EncodeOptional(x.Claim, inner, EncodeBuiltValue)
+	f15, err := core.EncodeOptional(x.Prefix, inner, EncodeHex)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f16, err := core.EncodeOptional(x.Entries, inner, core.VecOf[RefusalEntry]{Lo: 0, Hi: -1, Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Encode)
+	f16, err := core.EncodeOptional(x.From, inner, EncodeHex)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f17, err := core.EncodeOptional(x.Batch, inner, core.VecOf[RefusalUpsert]{Lo: 0, Hi: -1, Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Encode)
+	f17, err := core.EncodeOptional(x.Until, inner, EncodeHex)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f18, err := EncodeRefusalOutcome(x.Outcome, inner)
+	f18, err := core.EncodeOptional(x.Claim, inner, EncodeBuiltValue)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("name", f0), core.Req("check", f1), core.Opt("input", f2), core.Opt("inputs", f3), core.Opt("zeros", f4), core.Opt("chunk", f5), core.Opt("mode", f6), core.Opt("root", f7), core.Opt("oldRoot", f8), core.Opt("leafHash", f9), core.Opt("key", f10), core.Opt("stateKey", f11), core.Opt("at", f12), core.Opt("size", f13), core.Opt("prefix", f14), core.Opt("claim", f15), core.Opt("entries", f16), core.Opt("batch", f17), core.Req("outcome", f18))
+	f19, err := core.EncodeOptional(x.Entries, inner, core.VecOf[RefusalEntry]{Lo: 0, Hi: -1, Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Encode)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f20, err := core.EncodeOptional(x.Batch, inner, core.VecOf[RefusalUpsert]{Lo: 0, Hi: -1, Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Encode)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f21, err := EncodeRefusalOutcome(x.Outcome, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("check", f1), core.Opt("input", f2), core.Opt("inputs", f3), core.Opt("zeros", f4), core.Opt("chunk", f5), core.Opt("mode", f6), core.Opt("root", f7), core.Opt("oldRoot", f8), core.Opt("leafHash", f9), core.Opt("key", f10), core.Opt("stateKey", f11), core.Opt("at", f12), core.Opt("size", f13), core.Opt("oldSize", f14), core.Opt("prefix", f15), core.Opt("from", f16), core.Opt("until", f17), core.Opt("claim", f18), core.Opt("entries", f19), core.Opt("batch", f20), core.Req("outcome", f21))
 }
 
 // DecodeRefusalCase is the RefusalCase of v.
 func DecodeRefusalCase(v core.Value) (RefusalCase, error) {
-	f, err := core.RecordFields(v, "name", "check", "input", "inputs", "zeros", "chunk", "mode", "root", "oldRoot", "leafHash", "key", "stateKey", "at", "size", "prefix", "claim", "entries", "batch", "outcome")
+	f, err := core.RecordFields(v, "name", "check", "input", "inputs", "zeros", "chunk", "mode", "root", "oldRoot", "leafHash", "key", "stateKey", "at", "size", "oldSize", "prefix", "from", "until", "claim", "entries", "batch", "outcome")
 	if err != nil {
 		return RefusalCase{}, err
 	}
@@ -461,31 +483,43 @@ func DecodeRefusalCase(v core.Value) (RefusalCase, error) {
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f13, err := core.OptionalField(f, "size", core.DecodeUint)
+	f13, err := core.OptionalField(f, "size", core.DecodeInt)
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f14, err := core.OptionalField(f, "prefix", DecodeHex)
+	f14, err := core.OptionalField(f, "oldSize", core.DecodeInt)
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f15, err := core.OptionalField(f, "claim", DecodeBuiltValue)
+	f15, err := core.OptionalField(f, "prefix", DecodeHex)
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f16, err := core.OptionalField(f, "entries", core.VecOf[RefusalEntry]{Lo: 0, Hi: -1, Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Decode)
+	f16, err := core.OptionalField(f, "from", DecodeHex)
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f17, err := core.OptionalField(f, "batch", core.VecOf[RefusalUpsert]{Lo: 0, Hi: -1, Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Decode)
+	f17, err := core.OptionalField(f, "until", DecodeHex)
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f18, err := core.Required(f, "outcome", DecodeRefusalOutcome)
+	f18, err := core.OptionalField(f, "claim", DecodeBuiltValue)
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	return RefusalCase{Name: f0, Check: f1, Input: f2, Inputs: f3, Zeros: f4, Chunk: f5, Mode: f6, Root: f7, OldRoot: f8, LeafHash: f9, Key: f10, StateKey: f11, At: f12, Size: f13, Prefix: f14, Claim: f15, Entries: f16, Batch: f17, Outcome: f18}, nil
+	f19, err := core.OptionalField(f, "entries", core.VecOf[RefusalEntry]{Lo: 0, Hi: -1, Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Decode)
+	if err != nil {
+		return RefusalCase{}, err
+	}
+	f20, err := core.OptionalField(f, "batch", core.VecOf[RefusalUpsert]{Lo: 0, Hi: -1, Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Decode)
+	if err != nil {
+		return RefusalCase{}, err
+	}
+	f21, err := core.Required(f, "outcome", DecodeRefusalOutcome)
+	if err != nil {
+		return RefusalCase{}, err
+	}
+	return RefusalCase{Name: f0, Check: f1, Input: f2, Inputs: f3, Zeros: f4, Chunk: f5, Mode: f6, Root: f7, OldRoot: f8, LeafHash: f9, Key: f10, StateKey: f11, At: f12, Size: f13, OldSize: f14, Prefix: f15, From: f16, Until: f17, Claim: f18, Entries: f19, Batch: f20, Outcome: f21}, nil
 }
 
 // RefusalCheck is `refusal-check` (shared/schemas/refusal-vectors.cddl).
@@ -536,10 +570,16 @@ const RefusalCheckTriePrefixVerify RefusalCheck = "trie-prefix-verify"
 // RefusalCheckVtCommit is the text "vt-commit".
 const RefusalCheckVtCommit RefusalCheck = "vt-commit"
 
+// RefusalCheckMerkleConsistencyVerify is the text "merkle-consistency-verify".
+const RefusalCheckMerkleConsistencyVerify RefusalCheck = "merkle-consistency-verify"
+
+// RefusalCheckTrieRangeVerify is the text "trie-range-verify".
+const RefusalCheckTrieRangeVerify RefusalCheck = "trie-range-verify"
+
 // Valid reports whether x is a member of RefusalCheck.
 func (x RefusalCheck) Valid() bool {
 	switch x {
-	case RefusalCheckVtValue, RefusalCheckVtChunk, RefusalCheckVtDelta, RefusalCheckVtProof, RefusalCheckVtState, RefusalCheckVtHistorical, RefusalCheckVtReplica, RefusalCheckMerkleInclusion, RefusalCheckMerkleConsistency, RefusalCheckTrieLookup, RefusalCheckPoseidonProof, RefusalCheckMerkleVerify, RefusalCheckTrieVerify, RefusalCheckTriePrefixVerify, RefusalCheckVtCommit:
+	case RefusalCheckVtValue, RefusalCheckVtChunk, RefusalCheckVtDelta, RefusalCheckVtProof, RefusalCheckVtState, RefusalCheckVtHistorical, RefusalCheckVtReplica, RefusalCheckMerkleInclusion, RefusalCheckMerkleConsistency, RefusalCheckTrieLookup, RefusalCheckPoseidonProof, RefusalCheckMerkleVerify, RefusalCheckTrieVerify, RefusalCheckTriePrefixVerify, RefusalCheckVtCommit, RefusalCheckMerkleConsistencyVerify, RefusalCheckTrieRangeVerify:
 		return true
 	}
 	return false
@@ -547,7 +587,7 @@ func (x RefusalCheck) Valid() bool {
 
 // AllRefusalCheck is every member of RefusalCheck, in schema order: a fresh slice.
 func AllRefusalCheck() []RefusalCheck {
-	return []RefusalCheck{RefusalCheckVtValue, RefusalCheckVtChunk, RefusalCheckVtDelta, RefusalCheckVtProof, RefusalCheckVtState, RefusalCheckVtHistorical, RefusalCheckVtReplica, RefusalCheckMerkleInclusion, RefusalCheckMerkleConsistency, RefusalCheckTrieLookup, RefusalCheckPoseidonProof, RefusalCheckMerkleVerify, RefusalCheckTrieVerify, RefusalCheckTriePrefixVerify, RefusalCheckVtCommit}
+	return []RefusalCheck{RefusalCheckVtValue, RefusalCheckVtChunk, RefusalCheckVtDelta, RefusalCheckVtProof, RefusalCheckVtState, RefusalCheckVtHistorical, RefusalCheckVtReplica, RefusalCheckMerkleInclusion, RefusalCheckMerkleConsistency, RefusalCheckTrieLookup, RefusalCheckPoseidonProof, RefusalCheckMerkleVerify, RefusalCheckTrieVerify, RefusalCheckTriePrefixVerify, RefusalCheckVtCommit, RefusalCheckMerkleConsistencyVerify, RefusalCheckTrieRangeVerify}
 }
 
 // EncodeRefusalCheck is the canonical value of x; a value that is not a member is a TypeMismatch.

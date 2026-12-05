@@ -373,6 +373,23 @@ object TrieProofs {
       held     <- verified.fold(false.asRight[TrieError])(v => present.traverse(claimHash[H]).flatMap(v.holds(path, _)))
     } yield held
 
+  /**
+   * A claimed listing's entries, in order: each entry's null value, then its key against the mode; then their values'
+   * weight together (`TooLarge`), before any is hashed.
+   */
+  private def claimedEntries[H](mode: KeyMode, entries: List[(ByteVector, CanonicalValue)])(
+    implicit T: TrieHashing[H]
+  ): Either[TrieError, List[(BitVector, Digest[H])]] =
+    for {
+      paths <- entries.traverse {
+        case (k, v) =>
+          if (v == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
+          else mode.path(k).map(_ -> v)
+      }
+      _       <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
+      claimed <- paths.traverse { case (p, v) => claimHash[H](v).map(p -> _) }
+    } yield claimed
+
   /** `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`. */
   def verifyPrefixClaims[H](
     mode:    KeyMode,
@@ -385,16 +402,33 @@ object TrieProofs {
     T:          TrieHashing[H]
   ): Either[TrieError, Boolean] =
     for {
-      r <- trustedRoot[H](root)
-      paths <- entries.traverse {
-        case (k, v) =>
-          if (v == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
-          else mode.path(k).map(_ -> v)
-      }
-      _        <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
-      claimed  <- paths.traverse { case (p, v) => claimHash[H](v).map(p -> _) }
+      r        <- trustedRoot[H](root)
+      claimed  <- claimedEntries[H](mode, entries)
       verified <- verifiedOrNone(mode, r, proof)
       listed   <- verified.fold(false.asRight[TrieError])(_.listsPrefix(prefix.bits, claimed))
+    } yield listed
+
+  /**
+   * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries from `from` (inclusive) to
+   * `until` (exclusive; `None` is unbounded), checked as [[verifyPrefixClaims]] is: the root, the entries, their weight,
+   * then the proof. Nothing refuses the bounds, which are bytes.
+   */
+  def verifyRangeClaims[H](
+    mode:    KeyMode,
+    root:    ByteVector,
+    from:    ByteVector,
+    until:   Option[ByteVector],
+    entries: List[(ByteVector, CanonicalValue)],
+    proof:   CanonicalValue
+  )(
+    implicit H: Hasher[H],
+    T:          TrieHashing[H]
+  ): Either[TrieError, Boolean] =
+    for {
+      r        <- trustedRoot[H](root)
+      claimed  <- claimedEntries[H](mode, entries)
+      verified <- verifiedOrNone(mode, r, proof)
+      listed   <- verified.fold(false.asRight[TrieError])(_.listsRange(from.bits, until.map(_.bits), claimed))
     } yield listed
 
   /** Recomputes the root, enforcing the branch invariant, the mode, and the key-length bound. */

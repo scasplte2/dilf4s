@@ -3463,6 +3463,1872 @@
       }
     },
     {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "bits" : 1,
+            "head" : "head",
+            "kind" : "HeadSize",
+            "negative" : true
+          }
+        }
+      },
+      "name" : "merkle verify: precedence: a head size of -1, and a leaf over the cap: the head first",
+      "check" : "merkle-verify",
+      "root" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "size" : -1,
+      "claim" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8361246124f6",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          }
+        ]
+      },
+      "input" : {
+        "leaf" : "a36470617468806473697a650165696e64657800"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "bits" : 64,
+            "head" : "head",
+            "kind" : "HeadSize",
+            "negative" : false
+          }
+        }
+      },
+      "name" : "merkle verify: a head size of 2^63",
+      "check" : "merkle-verify",
+      "root" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "size" : 9223372036854775808,
+      "claim" : {
+        "leaf" : "01"
+      },
+      "input" : {
+        "leaf" : "a36470617468806473697a650165696e64657800"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "bits" : 64,
+            "head" : "head",
+            "kind" : "HeadSize",
+            "negative" : true
+          }
+        }
+      },
+      "name" : "merkle verify: a head size of -2^63",
+      "check" : "merkle-verify",
+      "root" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "size" : -9223372036854775808,
+      "claim" : {
+        "leaf" : "01"
+      },
+      "input" : {
+        "leaf" : "a36470617468806473697a650165696e64657800"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "merkle verify: a head size of 2^63 - 1, not the proof's",
+      "check" : "merkle-verify",
+      "root" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "size" : 9223372036854775807,
+      "claim" : {
+        "leaf" : "01"
+      },
+      "input" : {
+        "leaf" : "a36470617468806473697a650165696e64657800"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "merkle consistency verify: 1 to 3",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : 1,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : 3,
+      "input" : {
+        "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "merkle consistency verify: heads of sizes 2 and 3, against a proof from 1: false",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "747064cc7b5acbbee230be16fd3faad34883f4c619a283631934a20e29a85970",
+      "oldSize" : 2,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : 3,
+      "input" : {
+        "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "merkle consistency verify: against another new root: false",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : 1,
+      "root" : "747064cc7b5acbbee230be16fd3faad34883f4c619a283631934a20e29a85970",
+      "size" : 3,
+      "input" : {
+        "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "cause" : {
+              "depth" : 0,
+              "kind" : "Decode",
+              "path" : [
+              ],
+              "reason" : {
+                "kind" : "OverWeight",
+                "limit" : 16777216
+              }
+            },
+            "kind" : "Value"
+          }
+        }
+      },
+      "name" : "merkle consistency verify: a saturated weight",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : 1,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : 3,
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "bits" : 65,
+            "head" : "newHead",
+            "kind" : "HeadSize",
+            "negative" : true
+          }
+        }
+      },
+      "name" : "merkle consistency verify: a new size of -2^64",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : 1,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : -18446744073709551616,
+      "input" : {
+        "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "bits" : 64,
+            "head" : "oldHead",
+            "kind" : "HeadSize",
+            "negative" : true
+          }
+        }
+      },
+      "name" : "merkle consistency verify: an old size of -2^63",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : -9223372036854775808,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : 3,
+      "input" : {
+        "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "bits" : 64,
+            "head" : "oldHead",
+            "kind" : "HeadSize",
+            "negative" : false
+          }
+        }
+      },
+      "name" : "merkle consistency verify: precedence: an old size of 2^63, and a saturated weight: the head first",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : 9223372036854775808,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : 3,
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "bits" : 64,
+            "head" : "oldHead",
+            "kind" : "HeadSize",
+            "negative" : false
+          }
+        }
+      },
+      "name" : "merkle consistency verify: precedence: an old size of 2^63, and a 33-byte new root: the old head first",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : 9223372036854775808,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d00",
+      "size" : 3,
+      "input" : {
+        "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "error" : {
+              "actual" : 31,
+              "algorithm" : "SHA-256",
+              "expected" : 32,
+              "kind" : "InvalidLength"
+            },
+            "kind" : "InvalidDigest",
+            "subject" : {
+              "kind" : "OldRoot"
+            }
+          }
+        }
+      },
+      "name" : "merkle consistency verify: precedence: a 31-byte old root, and an old size of -1: the root first",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5",
+      "oldSize" : -1,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : 3,
+      "input" : {
+        "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "bits" : 1,
+            "head" : "newHead",
+            "kind" : "HeadSize",
+            "negative" : true
+          }
+        }
+      },
+      "name" : "merkle consistency verify: precedence: a new size of -1, and a saturated weight: the head first",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : 1,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : -1,
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "error" : {
+              "actual" : 31,
+              "algorithm" : "SHA-256",
+              "expected" : 32,
+              "kind" : "InvalidLength"
+            },
+            "kind" : "InvalidDigest",
+            "subject" : {
+              "kind" : "NewRoot"
+            }
+          }
+        }
+      },
+      "name" : "merkle consistency verify: precedence: a 31-byte new root, and a saturated weight: the root first",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "oldSize" : 1,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b",
+      "size" : 3,
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidSizes",
+          "newSize" : 1,
+          "oldSize" : 3
+        }
+      },
+      "name" : "merkle consistency verify: precedence: a proof from 3 to 1, against heads of 3 and 1: the proof first",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "oldSize" : 3,
+      "root" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "size" : 1,
+      "input" : {
+        "leaf" : "a3636e657701636f6c6403647061746880"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "trie range verify: [0x01, 0x02) lists key 0x01",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "until" : "02",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "01"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "trie range verify: [0x01, unbounded) lists both keys",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "01"
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "02"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "trie range verify: [0x01, 0x02) claimed empty: false",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "until" : "02",
+      "entries" : [
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "trie range verify: against another root: false",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "cb75cb1f6264a7997f978ee3a9d203e1e97607287cb583bfde146fab2fd353f3",
+      "from" : "01",
+      "until" : "02",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "01"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "trie range verify: [0x02, 0x01), an empty range, listed by no entries",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "02",
+      "until" : "01",
+      "entries" : [
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "trie range verify: [0x0100, unbounded), a bound longer than a key: key 0x01 sorts before it",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "0100",
+      "entries" : [
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "02"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "NotCovered",
+          "query" : "range"
+        }
+      },
+      "name" : "trie range verify: [0x00, unbounded), against a proof of key 0x01 whose sibling is a stub",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "00",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "01"
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "02"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a161685820021c687a9f07aab5b071e49a8d277cb128fbb16fcec532658bc3b87c08484552"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "trie range verify: two values of 2^23, together 2^24",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              }
+            ]
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              }
+            ]
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "TooLarge",
+          "limit" : 16777216
+        }
+      },
+      "name" : "trie range verify: values of 2^23 and 2^23 + 1, each under the cap, together over it",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              }
+            ]
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              }
+            ]
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "TooLarge",
+          "limit" : 16777216
+        }
+      },
+      "name" : "trie range verify: precedence: values together over the cap, and a saturated weight: the claims first",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              }
+            ]
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              }
+            ]
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "kind" : "NullEntryValue"
+          }
+        }
+      },
+      "name" : "trie range verify: precedence: an entry with a null value, and a saturated weight: the entry first",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "f6"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "actual" : 2,
+            "bytes" : 1,
+            "kind" : "FixedLength"
+          }
+        }
+      },
+      "name" : "trie range verify: precedence: a two-byte key in a fixed(1) trie, and values together over the cap: the key first",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "0100",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              }
+            ]
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              }
+            ]
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "kind" : "NullEntryValue"
+          }
+        }
+      },
+      "name" : "trie range verify: precedence: an entry with a null value and a two-byte key: the null first",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "0100",
+          "value" : {
+            "leaf" : "f6"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "actual" : 2,
+            "bytes" : 1,
+            "kind" : "FixedLength"
+          }
+        }
+      },
+      "name" : "trie range verify: precedence: a first entry's two-byte key, and a second entry's null value: in order",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "0100",
+          "value" : {
+            "leaf" : "01"
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "f6"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "error" : {
+              "actual" : 31,
+              "algorithm" : "SHA-256",
+              "expected" : 32,
+              "kind" : "InvalidLength"
+            },
+            "kind" : "InvalidDigest",
+            "subject" : {
+              "kind" : "Root"
+            }
+          }
+        }
+      },
+      "name" : "trie range verify: precedence: values together over the cap, against a 31-byte root: the root first",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              }
+            ]
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              }
+            ]
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "error" : {
+              "actual" : 33,
+              "algorithm" : "SHA-256",
+              "expected" : 32,
+              "kind" : "InvalidLength"
+            },
+            "kind" : "InvalidDigest",
+            "subject" : {
+              "kind" : "Root"
+            }
+          }
+        }
+      },
+      "name" : "trie range verify: precedence: an entry with a null value, against a 33-byte root: the root first",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c0400",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "f6"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "Encoding",
+          "reason" : {
+            "cause" : {
+              "depth" : 0,
+              "kind" : "Decode",
+              "path" : [
+              ],
+              "reason" : {
+                "kind" : "OverWeight",
+                "limit" : 16777216
+              }
+            },
+            "kind" : "Value"
+          }
+        }
+      },
+      "name" : "trie range verify: a saturated weight",
+      "check" : "trie-range-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "from" : "01",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "01"
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "02"
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
+      }
+    },
+    {
       "outcome" : "accepted",
       "name" : "commit: a batch whose delta weighs exactly 2^24",
       "check" : "vt-commit",

@@ -84,8 +84,26 @@ vt-state-key-outcome = vt-state-key-refusal / "accepted"
 vt-state-key-refusal = { "error": codec.state-key-error }
 
 ; The final commit's snapshot, in chunks of at most "chunkEntries" items: each is the hex of a canonical
-; versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root".
-vt-snapshot = { "chunkEntries": uint, "chunks": [+ hex] }
+; versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root". "budgets" read it within a
+; receiver's budget (section 7).
+vt-snapshot = { "chunkEntries": uint, "chunks": [+ hex], "budgets": [+ vt-snapshot-budget] }
+
+; The snapshot's chunks, in order, read against the final head ("head") within a budget of at most "items" items and
+; "bytes" bytes, each a total over the state and the history together (section 7). "outcome" is "accepted" (every
+; chunk is read and the restored root is "root"), or the first chunk's refusal.
+vt-snapshot-budget = {
+  "name": text,
+  "items": uint .le 9007199254740991,
+  "bytes": uint .le 9007199254740991,
+  "outcome": vt-budget-outcome,
+}
+
+vt-budget-outcome = vt-over-budget / "accepted"
+
+; The chunk that would take a total over its limit, by its index in "chunks" (from 0); the whole refusal ("error":
+; TooLarge, its subject the SnapshotTotal of the resource, its limit the budget's); and the total that chunk would
+; reach ("reached"), which every native refusal holds beside the wire's. Nothing in the chunk is kept.
+vt-over-budget = { "chunk": uint, "error": errors.versioned-trie-error, "reached": uint }
 
 ; The top trie for one head, slot by slot: "root" is the commitment root.
 vt-head-kat = {
