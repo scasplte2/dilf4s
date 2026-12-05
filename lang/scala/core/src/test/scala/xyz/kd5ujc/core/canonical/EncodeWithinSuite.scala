@@ -154,7 +154,13 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
         s"$n arrays of arrays" -> arr(Vector.fill(n)(arr(arr(CInt(1)), EmptyArray))*),
         s"$n maps of arrays"   -> CanonicalValue.map((1 to n).map(k => s"k$k" -> arr(arr(CBool(true))))).fixture
       )
-    } :+ ("1000 values of uneven depths" -> arr((0 until 1000).map(deep)*))
+    } ++ List(
+      "1000 values of uneven depths" -> arr((0 until 1000).map(deep)*),
+      // one map met 100 times: each is listed only when its group reads it
+      "a map of 20 arrays, 100 times" -> arr(
+        Vector.fill(100)(CanonicalValue.map((1 to 20).map(k => s"k$k" -> arr(CInt(k.toLong), EmptyMap))).fixture)*
+      )
+    )
     shapes.foldLeft(success) {
       case (acc, (name, v)) =>
         val length = BufferedCbor.encode(v).size

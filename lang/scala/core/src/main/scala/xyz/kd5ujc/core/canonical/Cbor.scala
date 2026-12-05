@@ -216,12 +216,12 @@ object Cbor {
         case _               => s
       }
       child(c, next) match {
-        case a: CArray if a.values.nonEmpty => walk(a, 0, above(c, next, outer), head(keyed, 4, a.values.size.toLong))
-        case m: CMap if m.entries.nonEmpty =>
+        case a: CArray if a.values.isEmpty => walk(c, next + 1, outer, out.byte(keyed, 0x80)) // []
+        case m: CMap if m.entries.isEmpty  => walk(c, next + 1, outer, out.byte(keyed, 0xa0)) // {}
+        case a: CArray                     => walk(a, 0, above(c, next, outer), head(keyed, 4, a.values.size.toLong))
+        case m: CMap =>
           val entries = sorted(m)
           walk(entries, 0, above(c, next, outer), head(keyed, 5, entries.entries.size.toLong))
-        case _: CArray                     => walk(c, next + 1, outer, out.byte(keyed, 0x80)) // []
-        case _: CMap                       => walk(c, next + 1, outer, out.byte(keyed, 0xa0)) // {}
         case scalar: CanonicalValue.Scalar => walk(c, next + 1, outer, writeScalar(keyed, scalar))
       }
     }
@@ -268,16 +268,29 @@ object Cbor {
    */
   private val Lockstep: Int = 16
 
+  /**
+   * An array or a map with children that [[measured]] has met and not yet read. A map is kept as it is, and its values
+   * are listed only when it is read ([[opened]]), so the maps waiting hold no copies, however often one map repeats.
+   */
+  private type Met = CArray | CMap
+
   /** Containers of one depth that [[measured]] reads together: the first and the rest. */
-  final private case class Group(first: Container, rest: List[Container])
+  final private case class Group(first: Met, rest: List[Met])
+
+  /** A met container as [[measured]] reads it: an array's items, or a map's values in the map's own order. */
+  private def opened(m: Met): Container =
+    m match {
+      case a: CArray => a
+      case m: CMap   => Values(m.entries.values)
+    }
 
   /**
    * The measure, in groups of up to [[Lockstep]] containers of one depth, each group's children read in turn: a scalar
-   * is measured where it is met, and a container with children joins the next group. The length does not depend on the
-   * order, so the walk need not follow the encoding's: it reads the nodes of a group's subtrees side by side, which a
-   * depth-first walk reads one path at a time. A value built (or copied by a collection) a level at a time lies with
-   * each level's nodes together, where a depth-first walk takes a cache miss at every node of a deep path and a group
-   * takes one per line. A map's keys are measured when it is met, and its values read in the map's own order.
+   * or an empty container is measured where it is met, and a container with children joins the next group, its head
+   * (and a map's keys) measured as it does. The length does not depend on the order, so the walk need not follow the
+   * encoding's: it reads the nodes of a group's subtrees side by side, which a depth-first walk reads one path at a
+   * time. A value built (or copied by a collection) a level at a time lies with each level's nodes together, where a
+   * depth-first walk takes a cache miss at every node of a deep path and a group takes one per line.
    *
    * @param c
    *   the container being read, whose child `i` is next
@@ -292,48 +305,53 @@ object Cbor {
   private def measured(
     c:        Container,
     i:        Int,
-    group:    List[Container],
-    next:     List[Container],
+    group:    List[Met],
+    next:     List[Met],
     gathered: Int,
     groups:   List[Group],
     acc:      Long
   ): Long =
     if (i < size(c))
       child(c, i) match {
-        case a: CArray if a.values.nonEmpty =>
-          val length = Weight.add(acc, headLength(a.values.size.toLong))
-          if (gathered + 1 < Lockstep) measured(c, i + 1, group, a :: next, gathered + 1, groups, length)
-          else measured(c, i + 1, group, Nil, 0, Group(a, next) :: groups, length)
-        case m: CMap if m.entries.nonEmpty =>
-          val keys = m.entries.keysIterator.foldLeft(headLength(m.entries.size.toLong))((n, k) => Weight.add(n, textLength(k)))
-          val values = Values(m.entries.values)
-          if (gathered + 1 < Lockstep) measured(c, i + 1, group, values :: next, gathered + 1, groups, Weight.add(acc, keys))
-          else measured(c, i + 1, group, Nil, 0, Group(values, next) :: groups, Weight.add(acc, keys))
-        case v => measured(c, i + 1, group, next, gathered, groups, Weight.add(acc, scalarLength(v)))
+        case a: CArray if a.values.isEmpty => measured(c, i + 1, group, next, gathered, groups, Weight.add(acc, 1L)) // []
+        case m: CMap if m.entries.isEmpty  => measured(c, i + 1, group, next, gathered, groups, Weight.add(acc, 1L)) // {}
+        case m: Met =>
+          val length = Weight.add(acc, metLength(m))
+          if (gathered + 1 < Lockstep) measured(c, i + 1, group, m :: next, gathered + 1, groups, length)
+          else measured(c, i + 1, group, Nil, 0, Group(m, next) :: groups, length)
+        case s: CanonicalValue.Scalar => measured(c, i + 1, group, next, gathered, groups, Weight.add(acc, scalarLength(s)))
       }
     else
       group match {
-        case g :: rest => measured(g, 0, rest, next, gathered, groups, acc)
+        case g :: rest => measured(opened(g), 0, rest, next, gathered, groups, acc)
         case Nil       =>
           // the group is read: the next one gathered from it, if any, and otherwise the latest full one
           next match {
-            case g :: rest => measured(g, 0, rest, Nil, 0, groups, acc)
+            case g :: rest => measured(opened(g), 0, rest, Nil, 0, groups, acc)
             case Nil =>
               groups match {
-                case Group(g, rest) :: more => measured(g, 0, rest, Nil, 0, more, acc)
+                case Group(g, rest) :: more => measured(opened(g), 0, rest, Nil, 0, more, acc)
                 case Nil                    => acc
               }
           }
       }
 
-  private def scalarLength(v: CanonicalValue): Long =
+  /** A container's own bytes, without its children's: its head, and a map's keys with theirs. */
+  private def metLength(m: Met): Long =
+    m match {
+      case a: CArray => headLength(a.values.size.toLong)
+      case m: CMap   => m.entries.keysIterator.foldLeft(headLength(m.entries.size.toLong))((n, k) => Weight.add(n, textLength(k)))
+    }
+
+  private def scalarLength(v: CanonicalValue.Scalar): Long =
     v match {
       case CInt(n) => integerLength(n)
       case r: CRational =>
         headLength(TagRational.toLong) + headLength(2L) + integerLength(r.value.numerator) + integerLength(r.value.denominator)
       case t: CText  => headLength(t.weight - 1) + t.weight - 1 // a text weighs 1 plus its UTF-8 length
       case CBytes(b) => Weight.add(headLength(b.size), b.size)
-      case _         => 1L // null, a boolean, [] or {}
+      case CNull     => 1L
+      case CBool(_)  => 1L
     }
 
   private def textLength(s: String): Long = {

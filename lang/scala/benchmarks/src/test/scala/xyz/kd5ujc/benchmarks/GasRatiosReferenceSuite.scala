@@ -9,7 +9,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, JsonSyntaxReason, Preview}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason, MalformedReason}
-import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, JsonSurface, Op, Parser, Program}
+import xyz.kd5ujc.jlvm.{IoCharges, Jlvm, JlvmError, JsonSurface, Op, Parser, Program}
 import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
 
 import scodec.bits.ByteVector
@@ -33,6 +33,26 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       collectors = Reference.Collectors,
       allowedCpus = Some(1)
     )
+
+  test("the export holds exactly 421 cases, and both nested results encode the same 257,027 bytes") {
+    // a chain is 250 one-element arrays around a zero, 251 one-byte heads; 1024 of them in an array with a 3-byte head.
+    // A result case is charged its bytes past its baseline's, `null`'s one
+    val nested = List(
+      "encode result: 1024 chains of 250 nested arrays",
+      "encode result: 1024 chains of 250 nested arrays, built a level at a time"
+    )
+    GasRatios.load.map {
+      case (_, cases) =>
+        expect
+          .same(421, cases.size)
+          .and(
+            expect.same(
+              nested.map(_ -> Some((IoCharges.V2.result(3L + 1024L * 251L - 1L).value, Work.EncodeResult))),
+              nested.map(n => n -> cases.find(_.name == n).map(c => (c.adjust, c.work)))
+            )
+          )
+    }
+  }
 
   test("the BN254, Poseidon and Merkle path cases take their fixtures from the committed jlvm_v2.json: exactly these") {
     // the export reads the committed vectors' outcomes, so a change in their format fails here, not in a campaign's bundle
