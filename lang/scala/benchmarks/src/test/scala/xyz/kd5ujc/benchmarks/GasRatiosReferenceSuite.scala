@@ -34,6 +34,31 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       allowedCpus = Some(1)
     )
 
+  test("the BN254, Poseidon and Merkle path cases take their fixtures from the committed jlvm_v2.json: exactly these") {
+    // the export reads the committed vectors' outcomes, so a change in their format fails here, not in a campaign's bundle
+    GasCases.zk.map { cases =>
+      expect.same(
+        List(
+          "groth16_verify: SP1 proof",
+          "bn254_add: two points",
+          "bn254_mul: a point and a scalar",
+          "bn254_mul: G1 times a 250-bit scalar",
+          "bn254_pairing: 1 pairs",
+          "bn254_pairing: 2 pairs",
+          "bn254_pairing: 8 pairs",
+          "bn254_pairing: 64 pairs",
+          "poseidon: 1 inputs",
+          "poseidon: 2 inputs",
+          "poseidon: 4 inputs",
+          "pmt_verify: 8 siblings",
+          "pmt_verify: 64 siblings",
+          "pmt_verify: 256 siblings"
+        ),
+        cases.map(_.name)
+      )
+    }
+  }
+
   pureTest("the reference configuration passes, and is named") {
     expect
       .same(Right(Reference.Verified(Reference.Heap)), Reference.verify(reference))
