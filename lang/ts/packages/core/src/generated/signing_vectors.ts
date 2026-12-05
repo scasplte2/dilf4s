@@ -198,8 +198,9 @@ export const Eip2333Case: c.Codec<Eip2333Case> = c.record<Eip2333Case>({
 /**
  * `eip2333-child-refusal` (`shared/schemas/signing-vectors.cddl`).
  *
- * derive_child_SK of "parentKey" at a "childIndex" that is not below 2^32: InvalidKey Eip2333Index. An SDK whose index
- * type holds only 32-bit unsigned integers (Rust's u32) cannot make the call.
+ * derive_child_SK of "parentKey" at a "childIndex" outside [0, 2^32), negative or not below 2^32: InvalidKey
+ * Eip2333Index. An SDK whose index type holds only 32-bit unsigned integers (Rust's u32) cannot make the call, and
+ * accounts for each such row by its index and its refusal.
  */
 export interface Eip2333ChildRefusal {
   readonly name: string;
@@ -211,7 +212,7 @@ export interface Eip2333ChildRefusal {
 export const Eip2333ChildRefusal: c.Codec<Eip2333ChildRefusal> = c.record<Eip2333ChildRefusal>({
   name: c.required("name", c.text),
   parentKey: c.required("parentKey", c.defer(() => Hex)),
-  childIndex: c.required("childIndex", c.uint),
+  childIndex: c.required("childIndex", c.intRange(-9223372036854775808n, 9223372036854775807n)),
   error: c.required("error", c.defer(() => cryptoErrors.CryptoError)),
 });
 

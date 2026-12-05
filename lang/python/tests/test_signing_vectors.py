@@ -643,4 +643,4 @@ def test_eip2333_test_cases_and_refusals() -> None:
         failures(section["masterRefusals"], master),
         failures(section["childRefusals"], child),
     )
-    assert counts == (4, 2, 2), "EIP-2333's test cases, and the master-key and child-key refusals"
+    assert counts == (4, 2, 3), "EIP-2333's test cases, and the master-key and child-key refusals"

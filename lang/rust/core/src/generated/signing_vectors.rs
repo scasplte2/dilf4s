@@ -404,8 +404,9 @@ impl c::Model for Eip2333Case {
 
 /// `eip2333-child-refusal` (`shared/schemas/signing-vectors.cddl`).
 ///
-/// derive_child_SK of "parentKey" at a "childIndex" that is not below 2^32: InvalidKey Eip2333Index. An SDK whose index
-/// type holds only 32-bit unsigned integers (Rust's u32) cannot make the call.
+/// derive_child_SK of "parentKey" at a "childIndex" outside \[0, 2^32), negative or not below 2^32: InvalidKey
+/// Eip2333Index. An SDK whose index type holds only 32-bit unsigned integers (Rust's u32) cannot make the call, and
+/// accounts for each such row by its index and its refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Eip2333ChildRefusal {
     /// The `name` entry.
@@ -413,7 +414,7 @@ pub struct Eip2333ChildRefusal {
     /// The `parentKey` entry.
     pub parent_key: Hex,
     /// The `childIndex` entry.
-    pub child_index: u64,
+    pub child_index: i64,
     /// The `error` entry.
     pub error: super::crypto_errors::CryptoError,
 }
@@ -424,7 +425,7 @@ impl c::Model for Eip2333ChildRefusal {
         c::record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("parentKey", &HEX, &self.parent_key, inner)?,
-            c::field("childIndex", &c::UINT, &self.child_index, inner)?,
+            c::field("childIndex", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, &self.child_index, inner)?,
             c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, &self.error, inner)?,
         ])
     }
@@ -433,7 +434,7 @@ impl c::Model for Eip2333ChildRefusal {
         let fields = c::Fields::of(value, &["name", "parentKey", "childIndex", "error"])?;
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("parentKey", &HEX)?;
-        let f2 = fields.required("childIndex", &c::UINT)?;
+        let f2 = fields.required("childIndex", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
         let f3 = fields.required("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW)?;
         Ok(Self { name: f0, parent_key: f1, child_index: f2, error: f3 })
     }

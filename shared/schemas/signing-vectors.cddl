@@ -135,9 +135,15 @@ eip2333-case = { "seed": hex, "masterKey": hex, "childIndex": uint .le 429496729
 ; derive_master_SK of a "seed" shorter than 32 bytes: InvalidKey Eip2333SeedLength, with its length.
 eip2333-master-refusal = { "name": text, "seed": hex, "error": errors.crypto-error }
 
-; derive_child_SK of "parentKey" at a "childIndex" that is not below 2^32: InvalidKey Eip2333Index. An SDK whose index
-; type holds only 32-bit unsigned integers (Rust's u32) cannot make the call.
-eip2333-child-refusal = { "name": text, "parentKey": hex, "childIndex": uint, "error": errors.crypto-error }
+; derive_child_SK of "parentKey" at a "childIndex" outside [0, 2^32), negative or not below 2^32: InvalidKey
+; Eip2333Index. An SDK whose index type holds only 32-bit unsigned integers (Rust's u32) cannot make the call, and
+; accounts for each such row by its index and its refusal.
+eip2333-child-refusal = {
+  "name": text,
+  "parentKey": hex,
+  "childIndex": -9223372036854775808..9223372036854775807,
+  "error": errors.crypto-error,
+}
 
 signing-scheme = { "scheme": text, "keys": [* signing-key] }
 

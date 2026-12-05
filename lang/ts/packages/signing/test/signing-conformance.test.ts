@@ -416,7 +416,7 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
     );
   });
 
-  test("EIP-2333: the EIP's test cases, and a seed shorter than 32 bytes or an index past 32 bits refused whole", () => {
+  test("EIP-2333: the EIP's test cases, and a seed shorter than 32 bytes or an index outside [0, 2^32) refused whole", () => {
     const { cases, masterRefusals, childRefusals } = vectors.eip2333;
     // a row's index as the number TypeScript takes: exactly, never rounded
     const index = (i: bigint): number => {
@@ -435,7 +435,7 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
     expect(masterRefusals.map((c) => ({ name: c.name, result: blsPop.deriveMasterSk(h(c.seed)) }))).toEqual(
       masterRefusals.map((c) => ({ name: c.name, result: { ok: false, error: c.error } })),
     );
-    expect(childRefusals.length).toBe(2);
+    expect(childRefusals.length).toBe(3);
     const outcomes = childRefusals.map((c) => {
       const parent = expectOk(blsPop.signingKey(h(c.parentKey)), "parent");
       return { name: c.name, result: blsPop.deriveChildSk(parent, index(c.childIndex)) };

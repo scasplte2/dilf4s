@@ -243,7 +243,7 @@ public class SigningVectorsTest {
     assertAll(
       () -> assertEquals(4, cases.size(), "EIP-2333's test cases"),
       () -> assertEquals(2, masters.size(), "master-key refusals"),
-      () -> assertEquals(2, children.size(), "child-key refusals")
+      () -> assertEquals(3, children.size(), "child-key refusals")
     );
     assertAll(Stream.of(
       cases.stream().map(c -> (Executable) () -> {

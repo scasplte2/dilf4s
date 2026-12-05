@@ -349,8 +349,8 @@ fn eip2333_test_cases() {
     }
 }
 
-/// A seed shorter than 32 bytes is refused with its whole error. A child index past 32 bits is not a `u32`, so this
-/// SDK cannot be given one: each such row is accounted for by its index and its recorded refusal.
+/// A seed shorter than 32 bytes is refused with its whole error. A child index outside [0, 2^32) is not a `u32`, so
+/// this SDK cannot be given one: each such row is accounted for by its index and its recorded refusal, as an exact set.
 #[test]
 fn eip2333_refusals() {
     let v: SigningVectors = load("signing_v2.json");
@@ -358,13 +358,13 @@ fn eip2333_refusals() {
     for r in &v.eip2333.master_refusals {
         assert_eq!(bls::derive_master_sk(&bytes(&r.seed)).err(), Some(r.error.clone()), "{}", r.name);
     }
-    let unrepresentable: Vec<(u64, CryptoError)> =
+    let unrepresentable: Vec<(i64, CryptoError)> =
         v.eip2333.child_refusals.iter().map(|r| (r.child_index, r.error.clone())).collect();
     let index_refusal = CryptoError::InvalidKey { reason: dilf4s_signing::CryptoKeyReason::Eip2333Index };
     assert_eq!(
         unrepresentable,
-        [(1 << 32, index_refusal.clone()), ((1 << 53) - 1, index_refusal)],
-        "the child refusals, none of whose indices is a u32"
+        [(-1, index_refusal.clone()), (1 << 32, index_refusal.clone()), ((1 << 53) - 1, index_refusal)],
+        "the child refusals, all 3 of them, none of whose indices is a u32"
     );
     assert!(v.eip2333.child_refusals.iter().all(|r| u32::try_from(r.child_index).is_err()));
 }

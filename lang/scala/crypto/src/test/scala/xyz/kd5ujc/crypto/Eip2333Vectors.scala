@@ -97,8 +97,9 @@ object Eip2333Vectors {
     }
 
     val parent = get(bls.eip2333Master(published.head.seed))
-    // 2^53 - 1, the greatest integer every SDK's index type holds exactly (TypeScript's is a number)
-    val childRefusals = List("2^32" -> (1L << 32), "2^53 - 1" -> ((1L << 53) - 1)).map {
+    // either side of [0, 2^32): -1, 2^32, and 2^53 - 1, the greatest integer every SDK's index type holds exactly
+    // (TypeScript's is a number)
+    val childRefusals = List("-1" -> -1L, "2^32" -> (1L << 32), "2^53 - 1" -> ((1L << 53) - 1)).map {
       case (name, index) =>
         refused(
           name,

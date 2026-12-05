@@ -712,8 +712,9 @@ func DecodeEip2333Case(v core.Value) (Eip2333Case, error) {
 
 // Eip2333ChildRefusal is `eip2333-child-refusal` (shared/schemas/signing-vectors.cddl).
 //
-// derive_child_SK of "parentKey" at a "childIndex" that is not below 2^32: InvalidKey Eip2333Index. An SDK whose index
-// type holds only 32-bit unsigned integers (Rust's u32) cannot make the call.
+// derive_child_SK of "parentKey" at a "childIndex" outside [0, 2^32), negative or not below 2^32: InvalidKey
+// Eip2333Index. An SDK whose index type holds only 32-bit unsigned integers (Rust's u32) cannot make the call, and
+// accounts for each such row by its index and its refusal.
 type Eip2333ChildRefusal struct {
 	// Name is the `name` entry.
 	Name string
@@ -722,7 +723,7 @@ type Eip2333ChildRefusal struct {
 	ParentKey Hex
 
 	// ChildIndex is the `childIndex` entry.
-	ChildIndex uint64
+	ChildIndex int64
 
 	// Error is the `error` entry.
 	Error cryptoerrors.CryptoError
@@ -742,7 +743,7 @@ func EncodeEip2333ChildRefusal(x Eip2333ChildRefusal, at core.Encoding) (core.Va
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.EncodeUint(x.ChildIndex, inner)
+	f2, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(x.ChildIndex, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -767,7 +768,7 @@ func DecodeEip2333ChildRefusal(v core.Value) (Eip2333ChildRefusal, error) {
 	if err != nil {
 		return Eip2333ChildRefusal{}, err
 	}
-	f2, err := core.Required(f, "childIndex", core.DecodeUint)
+	f2, err := core.Required(f, "childIndex", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
 	if err != nil {
 		return Eip2333ChildRefusal{}, err
 	}
