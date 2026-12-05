@@ -128,10 +128,8 @@ object EcrecoverVectors {
     // r^-1 (-G - G); a digest of n + 1 is e = 1 too
     val oddR = recovered(1, gx, 1, 1)
     val noPoint = BigInt(5)
-    FixtureViolation.ensure(
-      Either.catchNonFatal(curve.getCurve.decodePoint((hex"02" ++ be32(noPoint)).toArray)).isLeft,
-      FixtureInvariant.MissingOffCurvePoint
-    )
+    // x = 5 is no point's x-coordinate: 5^3 + 7 is a quadratic nonresidue mod p (Euler's criterion)
+    FixtureViolation.ensure((noPoint.pow(3) + 7).modPow((p - 1) / 2, p) == p - 1, FixtureInvariant.MissingOffCurvePoint)
     val wellFormed = List(
       recovery("go-ethereum ValidKey, low-s twin", gethDigest, signature(gethR, n - gethS, 27), Recovers(gethAddress)),
       recovery("go-ethereum ValidKey, high s", gethDigest, signature(gethR, gethS, 28), NoKey),

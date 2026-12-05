@@ -397,11 +397,17 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
       const tag = key[0] ?? 0;
       if (key.length !== 33 && key.length !== 65) return refused({ kind: "Length", actual: BigInt(key.length) });
       if (key.length === 33 ? tag !== 2 && tag !== 3 : tag !== 4) return refused({ kind: "Prefix", actual: tag, length: key.length });
+      // coordinates within the field first, then the curve: a compressed key's y is the root of its parity
       const x = num(key.subarray(1, 33));
+      const given = key.length === 65 ? num(key.subarray(33)) : undefined;
+      if (x >= p || (given !== undefined && given >= p)) return refused({ kind: "NotOnCurve" });
       const rhs = (pow(x, 3n) + 7n) % p;
-      const root = pow(rhs, (p + 1n) / 4n);
-      const y = key.length === 65 ? num(key.subarray(33)) : (root & 1n) === BigInt(tag - 2) ? root : (p - root) % p;
-      if (x >= p || y >= p || (y * y) % p !== rhs) return refused({ kind: "NotOnCurve" });
+      const root = (): bigint => {
+        const r = pow(rhs, (p + 1n) / 4n);
+        return (r & 1n) === BigInt(tag - 2) ? r : (p - r) % p;
+      };
+      const y = given ?? root();
+      if ((y * y) % p !== rhs) return refused({ kind: "NotOnCurve" });
       return { address: hexOf(keccak_256(Uint8Array.from([...be32(x), ...be32(y)])).subarray(12)) };
     };
     expect(publicKeys.length).toBe(31);
