@@ -416,6 +416,29 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
     );
   });
 
+  test("coverage (conformance.md section 6): every EcrecoverError and EcrecoverKeyFault kind has an ecrecover row", () => {
+    // both types are generated from the schema with their kinds (models.cryptoErrors), and these Records over them do
+    // not compile until a kind added there is listed here
+    const recovery: Record<models.cryptoErrors.EcrecoverError["kind"], "rows"> = {
+      DigestLength: "rows",
+      SignatureLength: "rows",
+      InvalidRecoveryId: "rows",
+      InvalidPublicKey: "rows",
+    };
+    const faults: Record<models.cryptoErrors.EcrecoverKeyFault["kind"], "rows"> = {
+      Length: "rows",
+      Prefix: "rows",
+      NotOnCurve: "rows",
+    };
+    const { recoveries, publicKeys } = vectors.ecrecover;
+    const pinned = [...recoveries.map((c) => c.result), ...publicKeys.map((c) => c.result)].flatMap((r) => {
+      if (r === "noKey" || !("error" in r) || r.error.kind === "BackendFailure") return [];
+      return r.error.reason.kind === "Recovery" ? [r.error.reason.error] : [];
+    });
+    expect(Object.keys(recovery).filter((k) => !pinned.some((e) => e.kind === k))).toEqual([]);
+    expect(Object.keys(faults).filter((k) => !pinned.some((e) => e.kind === "InvalidPublicKey" && e.fault.kind === k))).toEqual([]);
+  });
+
   test("EIP-2333: the EIP's test cases, and a seed shorter than 32 bytes or an index outside [0, 2^32) refused whole", () => {
     const { cases, masterRefusals, childRefusals } = vectors.eip2333;
     // a row's index as the number TypeScript takes: exactly, never rounded
