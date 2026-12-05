@@ -127,8 +127,8 @@ A refusal costs no more than the spec says, whatever the input:
   reference paths do not meet this yet (`parity.md` GAP-29): its generated model encoders, which encode a recursive
   model's children before any depth check; `Sigma.proofLength` and the proposition constructors, given a child built
   around them; and `Trie.fromEntriesPar`, which builds its top `parallelDepth` levels by recursion, at a depth the
-  caller chooses. Nor do Rust's generated recursive models, which drop, clone, compare and format through derived code
-  that recurses once per level, however deep a caller built them.
+  caller chooses. Nor do Rust's generated recursive models (the same gap), which drop, clone, compare and format
+  through derived code that recurses once per level, however deep a caller built them.
 - **Implementation ceilings.** An SDK whose runtime cannot hold an encoding of any length budgets its unbudgeted forms
   at a ceiling of its own and refuses past it as `TooLarge`, never with an exception.
   - **Encodings: 2^31 - 9 bytes** (`MaxEncodedBytes`), the largest array the JVM builds (`Int.MaxValue - 8`). The
