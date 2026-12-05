@@ -6,11 +6,10 @@
 import { PassThrough, Writable } from "node:stream";
 
 import { thrownCause } from "@kd5ujc/dilf4s-core";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
 
-import { admitted, ReplyNotSent, TransportError } from "../src/index.js";
+import { admitted, ReplyNotSent, TransportError, type NotAMessage, type StdioTransport } from "../src/index.js";
 import { stdioTransport } from "../src/stdio.js";
 import { serve, settle } from "./support.js";
 
@@ -24,8 +23,17 @@ describe("stdio transport", { timeout: 60_000 }, () => {
     input.write(`${JSON.stringify(call)}\n${ping(2)}`);
     await settle(() => replies().length >= 2);
     expect(replies().map((r) => r.id)).toEqual([1, 2]);
-    expect(replies()[0]?.error?.code, "Invalid Request").toBe(-32600);
+    expect(replies()[0]?.error, "Invalid Request").toStrictEqual({ code: -32600, message: "the request is not a valid JSON-RPC message" });
     expect(replies()[1]?.result, "the next request is answered").toEqual({});
+    await close();
+  });
+
+  it("dispatches a valid request by its method alone: no method name stands for an invalid one", async () => {
+    const { input, replies, close } = await serve();
+    // the name the transport once gave an invalid request: a valid request of that method is an unknown method's
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 5, method: "dilf4s/invalid-request" })}\n`);
+    await settle(() => replies().length >= 1);
+    expect(replies().map((r) => [r.id, r.error?.code]), "Method not found, never Invalid Request").toEqual([[5, -32601]]);
     await close();
   });
 
@@ -121,6 +129,101 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect(input.destroyed, "the over-long line closes the transport").toBe(true);
   });
 
+  it("reports a request it cannot validate as NotJsonRpc while no one answers it, the schema's refusal kept", async () => {
+    const input = new PassThrough();
+    const transport = stdioTransport(input, sink(), 1024);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    await transport.start();
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: 7 })}\n`);
+    await settle(() => reported.length >= 1);
+    const fault = reported[0] instanceof TransportError ? reported[0].fault : undefined;
+    expect(fault?.kind).toBe("NotJsonRpc");
+    expect(fault?.kind === "NotJsonRpc" ? fault.cause : undefined).toStrictEqual(JSONRPCMessageSchema.safeParse({ jsonrpc: "2.0", id: 3, method: 7 }).error);
+    await transport.close();
+  });
+
+  it("refuses to send a message that has no JSON text, typed, writing nothing", async () => {
+    const written: string[] = [];
+    const output = new Writable({
+      write: (chunk: Buffer, _encoding, done) => {
+        written.push(chunk.toString("utf8"));
+        done();
+      },
+    });
+    const transport = stdioTransport(new PassThrough(), output, 64);
+    await transport.start();
+    const sent = transport.send({ jsonrpc: "2.0", id: 1, result: { n: 1n } } as never);
+    await expect(sent, "a TransportError").rejects.toBeInstanceOf(TransportError);
+    const e: unknown = await sent.then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    const fault = e instanceof TransportError ? e.fault : undefined;
+    const reason = fault?.kind === "NotSerializable" ? fault.reason : undefined;
+    const cause = reason?.kind === "Threw" ? reason.cause : undefined;
+    expect(cause?.call, "JSON.stringify's tag").toBe("jsonStringify");
+    expect(cause?.thrown, "what it threw, kept whole").toBeInstanceOf(TypeError);
+    expect(e instanceof Error ? e.cause : undefined, "the report's own cause").toBe(cause);
+    const none: unknown = await transport.send({ toJSON: () => undefined } as never).then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    expect(none instanceof TransportError ? none.fault : undefined, "no text, nothing thrown").toStrictEqual({ kind: "NotSerializable", reason: { kind: "NoText" } });
+    expect(written, "nothing written").toEqual([]);
+    await transport.close();
+  });
+
+  it("keeps listening to the output after close while a write is pending, so a failure it reports is handled", async () => {
+    const failure = new Error("the output failed after close");
+    const finishes: ((error?: Error) => void)[] = [];
+    const output = new Writable({
+      write: (_chunk, _encoding, done) => {
+        finishes.push(done);
+      },
+    });
+    const transport = stdioTransport(new PassThrough(), output, 64);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    await transport.start();
+    const sent = transport.send({ jsonrpc: "2.0", id: 1, result: {} });
+    await transport.close();
+    expect(output.listenerCount("error"), "still listening: a write is pending").toBe(1);
+    finishes[0]?.(failure);
+    await expect(sent, "the sender's rejection").rejects.toBe(failure);
+    await settle(() => reported.length >= 1 && output.listenerCount("error") === 0);
+    expect(reported, "the stream's error, reported after close").toEqual([failure]);
+    expect(reported[0]).toBe(failure);
+    expect(output.listenerCount("error"), "released once the stream has reported").toBe(0);
+  });
+
+  it("stops listening to the output at close, or once a pending write succeeds", async () => {
+    const idle = new Writable({
+      write: (_chunk, _encoding, done) => {
+        done();
+      },
+    });
+    const first = stdioTransport(new PassThrough(), idle, 64);
+    await first.start();
+    expect(idle.listenerCount("error"), "listening while open").toBe(1);
+    await first.close();
+    expect(idle.listenerCount("error"), "no write pending: released at close").toBe(0);
+    const finishes: ((error?: Error) => void)[] = [];
+    const slow = new Writable({
+      write: (_chunk, _encoding, done) => {
+        finishes.push(done);
+      },
+    });
+    const second = stdioTransport(new PassThrough(), slow, 64);
+    await second.start();
+    const sent = second.send({ jsonrpc: "2.0", id: 1, result: {} });
+    await second.close();
+    expect(slow.listenerCount("error"), "a write pending").toBe(1);
+    finishes[0]?.();
+    await sent;
+    expect(slow.listenerCount("error"), "released once it succeeded").toBe(0);
+  });
+
   it("rejects a send the output fails with the stream's own error, and reports it", async () => {
     const failure = new Error("the output failed");
     const transport = stdioTransport(new PassThrough(), sink(failure), 64);
@@ -134,22 +237,27 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     await transport.close();
   });
 
-  it("reports an Invalid Request reply the transport did not send, with what the send rejected with kept whole", async () => {
+  it("reports an Invalid Request reply the transport did not send, with why it was answered and what the send rejected with kept whole", async () => {
     // not an Error: kept as it is, never replaced by one
     const failure = { not: "an Error" };
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the point is a rejection that is no Error
     const rejecting = (): Promise<void> => Promise.reject(failure);
-    const inner: Transport = { start: () => Promise.resolve(), send: rejecting, close: () => Promise.resolve() };
+    const inner: StdioTransport = { start: () => Promise.resolve(), send: rejecting, close: () => Promise.resolve() };
     const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
     const reported: Error[] = [];
     outer.onerror = (e) => reported.push(e);
     await outer.start();
-    inner.onmessage?.({ jsonrpc: "2.0", id: 9, method: "dilf4s/invalid-request" });
+    const refused = JSONRPCMessageSchema.safeParse({ jsonrpc: "2.0", id: 9, method: 7 });
+    const cause: NotAMessage | undefined = refused.success ? undefined : refused.error;
+    if (cause === undefined) throw new Error("the schema refuses a method that is no string");
+    inner.oninvalid?.({ id: 9, cause });
     await settle(() => reported.length >= 1);
     expect(reported).toHaveLength(1);
     const [e] = reported;
     expect(e).toBeInstanceOf(ReplyNotSent);
     expect(e instanceof ReplyNotSent ? e.id : undefined, "the request it answered").toBe(9);
+    expect(e instanceof ReplyNotSent ? e.refusal : undefined, "why: the schema's refusal, kept").toStrictEqual({ kind: "NotAMessage", cause });
+    expect(e instanceof ReplyNotSent && e.refusal.kind === "NotAMessage" ? e.refusal.cause : undefined, "itself").toBe(cause);
     expect(e?.cause, "what the send rejected with").toBe(failure);
     // a reply's own send rejection reaches its sender as the inner transport gave it
     await expect(outer.send({ jsonrpc: "2.0", id: 1, result: {} })).rejects.toBe(failure);

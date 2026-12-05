@@ -2,11 +2,11 @@
  * A refusal noble's throw leads to keeps what noble threw, under the foreign call's closed tag (core's `thrownCause`),
  * beside a refusal whose wire shape is unchanged; a refusal no throw led to keeps nothing.
  */
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { thrownCause, type ForeignCall, type Result } from "@kd5ujc/dilf4s-core";
 
-import { bip340, blsPop, ecvrfTai, ed25519, ed25519Bip32, p256Ecdsa, ristretto255Schnorr as ristretto255, secp256k1Ecdsa, sigma } from "../src/index.js";
+import { bip340, blsPop, ecvrfTai, ed25519, ed25519Bip32, generateMnemonic, Message32, p256Ecdsa, ristretto255Schnorr as ristretto255, secp256k1Ecdsa, sigma, taggedSchnorr } from "../src/index.js";
 
 /** `length` bytes, `head` first and `last` at the end, zeros between. */
 function bytes(length: number, head: number, last: number): Uint8Array {
@@ -111,5 +111,74 @@ describe("a refusal no throw led to keeps nothing", () => {
     const e = refusal(ecvrfTai.verifyingKey(nonCanonical));
     expect(e).toStrictEqual({ kind: "InvalidPublicKey" });
     expect(thrownCause(e)).toBeUndefined();
+  });
+});
+
+describe("the SDK's own randomness, from a host with none: the randomness refused, what was thrown kept", () => {
+  /** The refusal of the randomness at argument 2: the source gave no bytes. */
+  const noRandomness = { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "randomness", position: 2 } };
+  // keys and a message made while the host has randomness: noble blinds a key's multiplication with it
+  const seed = new Uint8Array(32).fill(7);
+  const keyOf = <K>(r: Result<{ readonly signing: K }, unknown>): K => {
+    if (!r.ok) throw new Error("a key pair from a seed");
+    return r.value.signing;
+  };
+  const bipKey = keyOf(bip340.fromSeed(seed));
+  const taggedKey = keyOf(taggedSchnorr.fromSeed(seed));
+  const ristKey = keyOf(ristretto255.fromSeed(seed));
+  const message = ((): Message32 => {
+    const m = Message32.of(new Uint8Array(32));
+    if (!m.ok) throw new Error("a 32-byte message");
+    return m.value;
+  })();
+
+  /** Each of the SDK's own draws refused as {@link noRandomness}, a refusal made for its call keeping `call`'s throw. */
+  function expectRefused(thrown: (t: unknown) => void): void {
+    const refusals = [
+      refusal(generateMnemonic(16)),
+      refusal(bip340.signRandom(bipKey, message)),
+      refusal(taggedSchnorr.signRandom(taggedKey, new Uint8Array(3))),
+      refusal(ristretto255.signRandom(ristKey, new Uint8Array(3))),
+    ];
+    for (const e of refusals) {
+      expect(e, "the randomness refused").toStrictEqual(noRandomness);
+      expect(thrownCause(e)?.call, "noble's randomBytes").toBe("randomBytes");
+      thrown(thrownCause(e)?.thrown);
+    }
+    expect(new Set(refusals).size, "each refusal made for its call").toBe(refusals.length);
+  }
+
+  test("a host generator that throws: that very throw is kept", () => {
+    const known = new Error("the host's generator");
+    vi.stubGlobal("crypto", {
+      getRandomValues: () => {
+        throw known;
+      },
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    expectRefused((t) => {
+      expect(t, "the generator's own throw").toBe(known);
+    });
+  });
+
+  test("no host generator at all (Node's --no-experimental-global-webcrypto): noble's refusal of it is kept", () => {
+    vi.stubGlobal("crypto", undefined);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    expectRefused((t) => {
+      expect(t, "noble's own Error").toBeInstanceOf(Error);
+    });
+  });
+
+  test("a caller's source is the caller's code: what it throws propagates, never kept", () => {
+    const own = new RangeError("the caller's source");
+    expect(() =>
+      generateMnemonic(16, undefined, () => {
+        throw own;
+      }),
+    ).toThrow(own);
   });
 });

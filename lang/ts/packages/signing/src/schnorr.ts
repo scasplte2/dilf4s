@@ -8,7 +8,6 @@
 import { err, ok, type Err, type Result, type Thrown, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { argumentType, attempt, bytesLength, keepThrown, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
-import { randomBytes } from "@noble/hashes/utils.js";
 
 import {
   invalidKey,
@@ -21,7 +20,7 @@ import {
 } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { beToBig, bigToBE, concat, copy } from "./internal/bytes.js";
-import { signedOf } from "./internal/check.js";
+import { freshBytes, signedOf } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 import { literalTaggedHash, TAGS } from "./internal/tags.js";
 import {
@@ -158,8 +157,11 @@ function auxOf(aux: unknown): Uint8Array | Err<TypeMismatch | InvalidEncoding> {
   return typeof own !== "number" && got === 32 ? own : err(lengthError({ kind: "Bip340AuxiliaryRandomness" }, 32, got));
 }
 
-/** Fresh auxiliary randomness from `@noble/hashes` `randomBytes`: it has nothing of the caller's to check. */
-const freshAux = (): Uint8Array | Err<never> => randomBytes(32);
+/**
+ * Fresh auxiliary randomness from the host: nothing of the caller's to check, and a host with none refused as the
+ * auxiliary randomness `sign` takes (argument 2), what was thrown kept.
+ */
+const freshAux = (): Uint8Array | Err<TypeMismatch> => freshBytes(32, 2);
 
 const verifyRaw = (key: Uint8Array, message32: Uint8Array, signature: Uint8Array): boolean =>
   signature.length === 64 && key.length === 32 && schnorr.verify(signature, message32, key);
@@ -226,7 +228,7 @@ export function signRefusal(key: Uint8Array, message32: Uint8Array, aux: Uint8Ar
 export interface Bip340Scheme extends SchemeCodec<"BIP-340">, Verifier<"BIP-340", Message32>, SeedDerivation<"BIP-340"> {
   /** With caller-supplied 32-byte auxiliary randomness (known answers, external RNGs). */
   readonly sign: (key: SigningKey<"BIP-340">, message: Message32, aux: Uint8Array) => Result<Signature<"BIP-340">, SchnorrSignRefusal>;
-  /** With fresh auxiliary randomness from `@noble/hashes` `randomBytes`. */
+  /** With fresh auxiliary randomness from the host (`@noble/hashes` `randomBytes`); a host with none is the `TypeMismatch` of the randomness `sign` takes (argument 2), what was thrown kept (core's `thrownCause`). */
   readonly signRandom: (key: SigningKey<"BIP-340">, message: Message32) => Result<Signature<"BIP-340">, TypeMismatch | SignerFailure>;
 }
 
@@ -253,7 +255,7 @@ export interface TaggedSchnorrScheme
     SeedDerivation<"secp256k1-tagged-Schnorr"> {
   /** With caller-supplied 32-byte auxiliary randomness; arguments of the wrong type are a `TypeMismatch`. */
   readonly sign: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array, aux: Uint8Array) => Result<Signature<"secp256k1-tagged-Schnorr">, SchnorrSignRefusal>;
-  /** With fresh auxiliary randomness from `@noble/hashes` `randomBytes`. */
+  /** With fresh auxiliary randomness from the host (`@noble/hashes` `randomBytes`); a host with none is the `TypeMismatch` of the randomness `sign` takes (argument 2), what was thrown kept (core's `thrownCause`). */
   readonly signRandom: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array) => Result<Signature<"secp256k1-tagged-Schnorr">, TypeMismatch | SignerFailure>;
 }
 

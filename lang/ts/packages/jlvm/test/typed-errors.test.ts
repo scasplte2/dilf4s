@@ -400,6 +400,7 @@ describe("toWire and messageOf are total: what is not a JLVM error is NOT_A_JLVM
     ["a Refused reason with no cause", { kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused" } }],
     ["a negative gas limit that is not negative", { kind: "Limit", reason: { kind: "NegativeGas", requested: 1n } }],
     ["a gas limit within the bound said to be past it", { kind: "Limit", reason: { kind: "GasRange", requested: 1n, max: MAX_GAS_LIMIT } }],
+    ["a gas limit past a bound the evaluator does not have", { kind: "Limit", reason: { kind: "GasRange", requested: 2n, max: 1 } }],
     ["gas needed past the meter's saturation", { kind: "OutOfGas", required: 2 ** 53 + 2, available: 5 }],
     ["gas needed that is no more than the gas there is", { kind: "OutOfGas", required: 5, available: 5 }],
   ];
@@ -454,5 +455,65 @@ describe("toWire and messageOf are total: what is not a JLVM error is NOT_A_JLVM
       },
     });
     expect(() => toWire(raising as JlvmError)).toThrow(RangeError);
+  });
+
+  it("reads a reason as the caller's object is read: a getter's receiver is the object itself, and a revocation within a read is no throw", () => {
+    class ProgramSize {
+      readonly kind = "ProgramSize";
+      readonly #max: number;
+      constructor(max: number) {
+        this.#max = max;
+      }
+      get max(): number {
+        return this.#max;
+      }
+    }
+    const plain = { kind: "Limit", reason: { kind: "ProgramSize", max: 5 } } as const;
+    expect(messageOf(plain), "the message of the plain error").toBe("the program is larger than 5");
+    const privately = { kind: "Limit", reason: new ProgramSize(5) };
+    expect(toWire(privately as JlvmError), "a getter reading its own private field").toStrictEqual(plain);
+    expect(messageOf(privately as JlvmError)).toBe(messageOf(plain));
+    // a reason whose trap revokes it as it gives its last field: read whole, and nothing read of it after
+    const revokingAtMax = (): object => {
+      const r = Proxy.revocable({ kind: "ProgramSize", max: 5 }, {
+        get: (t, k) => {
+          const v: unknown = Reflect.get(t, k);
+          if (k === "max") r.revoke();
+          return v;
+        },
+      });
+      return r.proxy;
+    };
+    expect(toWire({ kind: "Limit", reason: revokingAtMax() } as JlvmError), "revoked as it gives max").toStrictEqual(plain);
+    expect(messageOf({ kind: "Limit", reason: revokingAtMax() } as JlvmError)).toBe(messageOf(plain));
+    // revoked before a field the codec still reads: refused, never thrown
+    const revokingAtKind = Proxy.revocable({ kind: "ProgramSize", max: 5 }, {
+      get: (t, k) => {
+        const v: unknown = Reflect.get(t, k);
+        if (k === "kind") revokingAtKind.revoke();
+        return v;
+      },
+    });
+    expect(toWire({ kind: "Limit", reason: revokingAtKind.proxy } as JlvmError), "revoked before max is read").toBe(NOT_A_JLVM_ERROR);
+  });
+
+  it("reads a key mode's cause by its one discriminant, read once, through the one codec it chooses", () => {
+    const read: PropertyKey[] = [];
+    const watched = <T extends object>(o: T, name: string): T => new Proxy(o, { get: (t, k, r) => (read.push(`${name}.${String(k)}`), Reflect.get(t, k, r) as unknown) });
+    const typeMismatch = { kind: "TypeMismatch", reason: { kind: "ScaleBound", actual: 3, maximum: 2 } } as const;
+    const keyMode = (cause: object): JlvmError => ({ kind: "Crypto", op: "sha256", reason: { kind: "Unavailable", fault: { kind: "KeyMode", cause } } }) as unknown as JlvmError;
+    const wire = toWire(keyMode(typeMismatch));
+    expect(wire, "a TypeMismatch cause, read").not.toBe(NOT_A_JLVM_ERROR);
+    expect(toWire(keyMode(watched({ ...typeMismatch }, "cause"))), "the same through a watched cause").toStrictEqual(wire);
+    expect(read, "each of the cause's fields once").toEqual(["cause.kind", "cause.reason"]);
+    read.length = 0;
+    const trie = { kind: "TooLarge", limit: 64 } as const;
+    const trieWire = toWire(keyMode(trie));
+    expect(trieWire, "a trie's refusal, read").not.toBe(NOT_A_JLVM_ERROR);
+    expect(toWire(keyMode(watched({ ...trie }, "cause")))).toStrictEqual(trieWire);
+    expect(read, "the trie refusal's fields once").toEqual(["cause.kind", "cause.limit"]);
+    read.length = 0;
+    expect(toWire(keyMode(watched({ kind: "Nope" }, "cause"))), "a kind of neither").toBe(NOT_A_JLVM_ERROR);
+    expect(read, "its kind once, and the codec it chose refuses it").toEqual(["cause.kind"]);
   });
 });

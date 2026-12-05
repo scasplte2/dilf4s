@@ -12,12 +12,15 @@
  * verification's `false` for bytes that are no point, as the specification defines it), the answer is the outcome and
  * no refusal is made.
  *
- * Calls whose arguments are checked first, so that nothing they are given can make them throw, are not attempted. Nor
- * is the host's randomness, which noble draws for every secret-scalar multiplication (a public key, a signature) and
- * which is the default source of a mnemonic's entropy and a random signer's auxiliary bytes: `crypto.getRandomValues`
- * does not throw for the lengths asked on any engine this SDK supports (`engines`), and one a caller replaces is caller
- * code, whose exception propagates. A typed refusal for a failing host generator would need backend operations and
- * kinds the shared error schemas do not have.
+ * Calls whose arguments are checked first, so that nothing they are given can make them throw, are not attempted.
+ *
+ * The host's randomness: the SDK's own draws (a mnemonic's default entropy, a random signer's fresh bytes) are attempted
+ * (`randomBytes`, which throws where the host has no `crypto.getRandomValues`), and refused as the randomness that gave
+ * no bytes, the throw kept. noble's draws for blinding a secret-scalar multiplication are not: noble probes the
+ * generator once, when a curve is made, and multiplies unblinded, in constant time, where the probe fails
+ * (`@noble/curves` `abstract/curve.js`, `ScalarMultiplier`), so a host with no generator makes no SDK call throw. A
+ * generator that worked when the curves were made and fails later has been replaced or broken by caller code, whose
+ * exception propagates (`docs/specs/canonical-encoding.md` §1, "Caller code").
  */
 import { err, ok, type Result } from "./result.js";
 
@@ -36,7 +39,9 @@ import { err, ok, type Result } from "./result.js";
  * - `ristretto255FromBytes`: noble's ristretto255 decoder.
  * - `bls12381G1FromBytes`, `bls12381G2FromBytes`, `bls12381G1TorsionFree`, `bls12381G2TorsionFree`,
  *   `bls12381Verify`, `bls12381VerifyBatch`: noble's BLS12-381 point decoders, subgroup checks and verifiers.
- * - `jsonParse`: the engine's `JSON.parse` (the MCP server's stdio framing).
+ * - `randomBytes`: `@noble/hashes`' `randomBytes`, the host's `crypto.getRandomValues` (the SDK's own fresh randomness).
+ * - `jsonParse`, `jsonStringify`: the engine's `JSON.parse` and `JSON.stringify` (the MCP server's stdio framing and
+ *   its tool results).
  */
 export type ForeignCall =
   | "arrayIsArray"
@@ -54,7 +59,9 @@ export type ForeignCall =
   | "bls12381G2TorsionFree"
   | "bls12381Verify"
   | "bls12381VerifyBatch"
-  | "jsonParse";
+  | "randomBytes"
+  | "jsonParse"
+  | "jsonStringify";
 
 /** What foreign call `call` threw, kept whole: TypeScript only, never on the wire, read, rendered or compared by text. */
 export interface Thrown<C extends ForeignCall = ForeignCall> {

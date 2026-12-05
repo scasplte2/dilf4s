@@ -14,11 +14,16 @@
  * A message holding more than {@link MAX_MESSAGE_VALUES} JSON values never reaches the SDK: its validation reports every
  * issue it finds, so a short message of many wrong values (an `initialize` with 25,000 nulls) would make a reply of
  * megabytes, or a string past the engine's limit. Such a request is answered with a short error, in its turn; such a
- * notification is dropped. No tool's arguments come near the bound (each text argument is one value).
+ * notification is dropped. No tool's arguments come near the bound (each text argument is one value). A request the
+ * stdio transport could not validate ({@link InvalidRequest}, given to `oninvalid`) is answered the same way, in its turn.
  */
-import { isArrayGuarded, isRevokedProxy } from "@kd5ujc/dilf4s-core/internal";
-import type { Transport, TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { map } from "@kd5ujc/dilf4s-core";
+import { isArrayGuarded } from "@kd5ujc/dilf4s-core/internal";
+import type { TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage, MessageExtraInfo, RequestId } from "@modelcontextprotocol/sdk/types.js";
+
+import { elementsOf, ownFields } from "./boundary.js";
+import type { InvalidRequest, NotAMessage, StdioTransport } from "./stdio.js";
 
 /** The input's flow control: a readable stream's. */
 export interface Flow {
@@ -33,28 +38,23 @@ const isCancellation = (m: JSONRPCMessage): boolean => "method" in m && !("id" i
 /** The most JSON values (each object, array, member and element) a message may hold for the SDK to validate it. */
 export const MAX_MESSAGE_VALUES = 4096;
 
-/** Whether `m` holds at most {@link MAX_MESSAGE_VALUES} values: counted without recursion, stopping at the bound. */
+/**
+ * Whether `m` holds at most {@link MAX_MESSAGE_VALUES} values: counted without recursion, stopping at the bound. Each
+ * array's elements are read once, by index, and each object's own enumerable fields once, through their descriptors
+ * (`boundary.ts`); an object caller code revoked, before or while it is read, holds nothing more to count.
+ */
 export function withinBound(m: unknown): boolean {
   const pending: unknown[] = [m];
   let seen = 0;
   for (let v = pending.pop(); seen <= MAX_MESSAGE_VALUES; v = pending.pop()) {
     seen += 1;
-    // a revoked Proxy, which every question but core's guarded one throws on, holds nothing to count
-    if (typeof v === "object" && v !== null && isRevokedProxy(v)) {
-      if (pending.length === 0) return true;
-      continue;
-    }
-    if (isArrayGuarded(v)) {
+    if (typeof v === "object" && v !== null) {
       // what waits is counted with what was seen: everything pushed is counted in the end, so the verdict is the same,
-      // and what waits never exceeds the bound (nested arrays cannot fill it past the bound before the refusal)
-      if (v.length > MAX_MESSAGE_VALUES - seen - pending.length) return false;
-      pending.push(...v);
-    } else if (typeof v === "object" && v !== null) {
-      for (const key in v) {
-        if (!Object.hasOwn(v, key)) continue;
-        if (pending.length >= MAX_MESSAGE_VALUES - seen) return false;
-        pending.push((v as Record<string, unknown>)[key]);
-      }
+      // and what waits never exceeds the bound (nested parts cannot fill it past the bound before the refusal)
+      const room = MAX_MESSAGE_VALUES - seen - pending.length;
+      const parts = isArrayGuarded(v) ? elementsOf(v, room) : map(ownFields(v, room), (fields) => fields.map(([, x]) => x));
+      if (!parts.ok && parts.error.kind === "TooMany") return false;
+      if (parts.ok) pending.push(...parts.value);
     }
     if (pending.length === 0) return true;
   }
@@ -62,36 +62,57 @@ export function withinBound(m: unknown): boolean {
 }
 
 /**
+ * Why admission answers a request itself, with `Invalid Request`: it is not a valid JSON-RPC message (the schema's
+ * refusal kept), or it holds more than `max` JSON values.
+ */
+export type AdmissionRefusal = { readonly kind: "NotAMessage"; readonly cause: NotAMessage } | { readonly kind: "TooManyValues"; readonly max: number };
+
+/**
  * Admission's own `Invalid Request` reply to request `id` that the transport did not send, as the SDK's `onerror` takes
- * it: `id` names the request, and what the send rejected with is kept whole as the cause. The message is presentation.
+ * it: `id` names the request, `refusal` why it was answered so, and what the send rejected with is kept whole as the
+ * cause. The message is presentation.
  */
 export class ReplyNotSent extends Error {
   readonly id: RequestId;
-  constructor(id: RequestId, cause: unknown) {
+  readonly refusal: AdmissionRefusal;
+  constructor(id: RequestId, refusal: AdmissionRefusal, cause: unknown) {
     super(`the Invalid Request reply to request ${JSON.stringify(id)} was not sent`, { cause });
     this.name = "ReplyNotSent";
     this.id = id;
+    this.refusal = refusal;
   }
 }
 
-/** The method the stdio transport gives a request that is not a valid message, so that it is answered in its turn. */
-export const INVALID_REQUEST = "dilf4s/invalid-request";
+/** A refusal's presentation, as the reply's message. */
+function describeRefusal(refusal: AdmissionRefusal): string {
+  switch (refusal.kind) {
+    case "NotAMessage":
+      return "the request is not a valid JSON-RPC message";
+    case "TooManyValues":
+      return `the request holds more than ${refusal.max.toString()} JSON values`;
+  }
+}
 
-/** The short `Invalid Request` reply to a request too large to validate, or not a valid message. */
-const invalid = (id: RequestId, message: string): JSONRPCMessage => ({ jsonrpc: "2.0", id, error: { code: -32600, message } });
-const TOO_LARGE = `the request holds more than ${MAX_MESSAGE_VALUES.toString()} JSON values`;
-const NOT_VALID = "the request is not a valid JSON-RPC message";
+/** The short `Invalid Request` reply to request `id`. */
+const invalid = (id: RequestId, refusal: AdmissionRefusal): JSONRPCMessage => ({ jsonrpc: "2.0", id, error: { code: -32600, message: describeRefusal(refusal) } });
+
+/** What waits to be admitted: a message the transport passed on, or a request it could not validate. */
+type Arrival = { readonly kind: "Message"; readonly message: JSONRPCMessage; readonly extra: MessageExtraInfo | undefined } | { readonly kind: "Invalid"; readonly request: InvalidRequest };
 
 /** `inner`, admitting one request at a time and pausing `input` while any waits. */
-export function admitted(inner: Transport, input: Flow): Transport {
-  const waiting: (readonly [JSONRPCMessage, MessageExtraInfo | undefined])[] = [];
+export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
+  const waiting: Arrival[] = [];
   let answering = false;
-  const outer: Transport = {
+  const outer: StdioTransport = {
     start: () => {
-      inner.onmessage = (m, extra) => {
-        if (isCancellation(m)) return;
-        if (!withinBound(m) && !isRequest(m)) return;
-        waiting.push([m, extra]);
+      inner.onmessage = (message, extra) => {
+        if (isCancellation(message)) return;
+        if (!withinBound(message) && !isRequest(message)) return;
+        waiting.push({ kind: "Message", message, extra });
+        pump();
+      };
+      inner.oninvalid = (request) => {
+        waiting.push({ kind: "Invalid", request });
         pump();
       };
       inner.onerror = (e) => outer.onerror?.(e);
@@ -114,16 +135,28 @@ export function admitted(inner: Transport, input: Flow): Transport {
   function pump(): void {
     for (let next = waiting[0]; next !== undefined && !answering; next = waiting[0]) {
       waiting.shift();
-      const [message, extra] = next;
-      answering = isRequest(message);
-      const id = "id" in message ? message.id : undefined;
-      const refusal = "method" in message && message.method === INVALID_REQUEST ? NOT_VALID : withinBound(message) ? undefined : TOO_LARGE;
-      // a reply that could not be sent is reported on the error channel, what the send rejected with kept as the cause
-      if (answering && id !== undefined && refusal !== undefined) void outer.send(invalid(id, refusal)).then(undefined, (e: unknown) => outer.onerror?.(new ReplyNotSent(id, e)));
-      else outer.onmessage?.(message, extra);
+      switch (next.kind) {
+        case "Invalid":
+          answering = true;
+          answer(next.request.id, { kind: "NotAMessage", cause: next.request.cause });
+          break;
+        case "Message": {
+          const { message, extra } = next;
+          answering = isRequest(message);
+          const id = "id" in message ? message.id : undefined;
+          // a notification past the bound was dropped as it arrived: one here is a request
+          if (answering && id !== undefined && !withinBound(message)) answer(id, { kind: "TooManyValues", max: MAX_MESSAGE_VALUES });
+          else outer.onmessage?.(message, extra);
+          break;
+        }
+      }
     }
     if (waiting.length > 0) input.pause();
     else input.resume();
+  }
+  /** Answers request `id` with `Invalid Request`; a reply that could not be sent is reported, the rejection its cause. */
+  function answer(id: RequestId, refusal: AdmissionRefusal): void {
+    void outer.send(invalid(id, refusal)).then(undefined, (e: unknown) => outer.onerror?.(new ReplyNotSent(id, refusal, e)));
   }
   return outer;
 }

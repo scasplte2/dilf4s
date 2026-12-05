@@ -179,6 +179,21 @@ describe("arguments of the wrong type, missing or unknown are structured refusal
     expect(refusalOf(check(revoked())), "check's arguments").toEqual([true, "InvalidArguments", { argument: "arguments" }]);
     expect(refusalOf(evaluateCall(revoked())), "evaluate's arguments").toEqual([true, "InvalidArguments", { argument: "arguments" }]);
     expect(refusalOf(evaluateCall({ program: "1", bindings: revoked() })), "the bindings").toEqual([true, "InvalidArguments", { argument: "bindings" }]);
+    // revoked by its own trap while its keys or its fields are read: no field of it is read after, and nothing throws
+    const revokedAt = (fields: object, trap: "ownKeys" | "getOwnPropertyDescriptor"): object => {
+      const r = Proxy.revocable(fields, {
+        [trap]: (t: object, k?: PropertyKey) => {
+          r.revoke();
+          return trap === "ownKeys" ? Reflect.ownKeys(t) : Reflect.getOwnPropertyDescriptor(t, k ?? "");
+        },
+      });
+      return r.proxy;
+    };
+    expect(refusalOf(check(revokedAt({ program: "1" }, "ownKeys"))), "check's arguments, revoked listing its keys").toEqual([true, "InvalidArguments", { argument: "arguments" }]);
+    expect(refusalOf(evaluateCall(revokedAt({ program: "1", data: "2" }, "getOwnPropertyDescriptor"))), "evaluate's, revoked reading a field").toEqual([true, "InvalidArguments", { argument: "arguments" }]);
+    expect(refusalOf(evaluateCall({ program: "1", bindings: revokedAt({ a: "1", b: "2" }, "getOwnPropertyDescriptor") })), "the bindings, revoked reading one").toEqual([true, "InvalidArguments", { argument: "bindings" }]);
+    // revoked as its last field is read: every field was read, so the arguments are whole
+    expect(check(revokedAt({ program: "1" }, "getOwnPropertyDescriptor")).isError, "read whole before the revocation").toBe(false);
   });
 
   it("an unknown field is named by its preview only", async () => {
@@ -264,6 +279,35 @@ describe("a typed reason the wire cannot hold", () => {
   });
 });
 
+describe("a tool result's JSON text", () => {
+  it("is refused, typed, for structured content that has none, never thrown", () => {
+    const bigint = toCallToolResult({ structured: { n: 1n }, isError: false });
+    expect(bigint.ok, "a bigint has no JSON text").toBe(false);
+    const threw = bigint.ok ? undefined : bigint.error;
+    expect(threw?.kind).toBe("Threw");
+    const cause = threw?.kind === "Threw" ? threw.cause : undefined;
+    expect(cause?.call, "the foreign call that threw").toBe("jsonStringify");
+    expect(cause?.thrown, "what it threw, kept whole").toBeInstanceOf(TypeError);
+    expect(Object.keys(cause ?? {}), "a tag and what was thrown").toEqual(["call", "thrown"]);
+    const known = new RangeError("a toJSON of its own");
+    const own = toCallToolResult({
+      structured: {
+        toJSON: () => {
+          throw known;
+        },
+      },
+      isError: false,
+    });
+    expect(own, "a toJSON's throw, kept as it is").toStrictEqual({ ok: false, error: { kind: "Threw", cause: { call: "jsonStringify", thrown: known } } });
+    expect(own.ok ? undefined : own.error.kind === "Threw" ? own.error.cause.thrown : undefined, "itself").toBe(known);
+    expect(toCallToolResult({ structured: { toJSON: () => undefined }, isError: false }), "no text, and nothing thrown").toStrictEqual({ ok: false, error: { kind: "NoText" } });
+    expect(toCallToolResult({ structured: { ok: true }, isError: true }), "a result with its text").toStrictEqual({
+      ok: true,
+      value: { content: [{ type: "text", text: '{"ok":true}' }], structuredContent: { ok: true }, isError: true },
+    });
+  });
+});
+
 describe("a typed reason with an integer past 2^53", () => {
   // a width no input reaches (2^63 - 1, the schema's bound), built by hand: the JLVM's own reasons hold no such number
   const e: JlvmError = { kind: "Crypto", op: "ed25519_verify", reason: { kind: "ByteWidth", role: { kind: "Argument" }, expected: 32, actual: 2n ** 63n - 1n } };
@@ -282,7 +326,7 @@ describe("a typed reason with an integer past 2^53", () => {
   });
 
   it("keeps its digits through the server's text block and the stdio transport's line", async () => {
-    const result = toCallToolResult({ structured: { ok: true, outcome: { error: reasonOf(e) } }, isError: false });
+    const result = expectOk(toCallToolResult({ structured: { ok: true, outcome: { error: reasonOf(e) } }, isError: false }), "a result with JSON text");
     expect((result.content[0] as { readonly text: string }).text).toBe(`{"ok":true,"outcome":{"error":{"reason":${canonical}}}}`);
     const lines: string[] = [];
     const output = new Writable({

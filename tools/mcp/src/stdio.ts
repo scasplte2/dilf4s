@@ -2,32 +2,46 @@
  * The stdio transport: one JSON-RPC message per line, as the SDK's, but owning the framing, so that no request goes
  * unanswered. The SDK's transport validates each message's envelope before anything else sees it and, when that fails,
  * only reports the error: a request with, say, `params._meta: null` would never be answered. Here a line that parses as
- * JSON but is not a valid message is passed on, when it carries a request id, as an {@link INVALID_REQUEST} request,
- * which admission answers with a short error in its turn (keeping the output's backpressure); without an id there is no
- * one to answer, and it is reported as the SDK's are. A line longer than its cap cannot be answered (its id is past
- * the cap), so it closes the transport, releasing the input: the client then rejects every call it waits on, never
- * left waiting for a reply that will not come.
+ * JSON but is not a valid message is passed on, when it carries a request id, as an {@link InvalidRequest} (its id and
+ * the schema's refusal) to `oninvalid`, which admission answers with a short error in its turn (keeping the output's
+ * backpressure); without an id there is no one to answer, and it is reported as the SDK's are. A line longer than its
+ * cap cannot be answered (its id is past the cap), so it closes the transport, releasing the input: the client then
+ * rejects every call it waits on, never left waiting for a reply that will not come.
  */
 import type { Thrown } from "@kd5ujc/dilf4s-core";
 import { attempt } from "@kd5ujc/dilf4s-core/internal";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 
-import { INVALID_REQUEST } from "./admission.js";
+import { jsonText, type NoJsonText } from "./boundary.js";
 
 /** Why the SDK's schema refuses a message: its validator's own error, kept whole. */
 export type NotAMessage = Extract<ReturnType<typeof JSONRPCMessageSchema.safeParse>, { readonly success: false }>["error"];
 
+/** A line that names a request to answer but is not a valid JSON-RPC message: the request's id, and the schema's refusal. */
+export interface InvalidRequest {
+  readonly id: string | number;
+  readonly cause: NotAMessage;
+}
+
+/** The stdio transport: the SDK's `Transport`, which also passes on, typed, each {@link InvalidRequest} it reads. */
+export interface StdioTransport extends Transport {
+  /** Given each request that is not a valid message, to answer; while it is unset, one is reported as `NotJsonRpc`. */
+  oninvalid?: (request: InvalidRequest) => void;
+}
+
 /**
- * Why the transport reported a line it read instead of passing it on (the SDK's `onerror` takes an `Error`, so each is a
- * {@link TransportError} holding its typed fault): a line past the cap, which closes the transport; text that is not
- * JSON, what `JSON.parse` threw kept; or JSON that is not a JSON-RPC message and names no request to answer, the
- * schema's refusal kept.
+ * Why the transport reported a line it read instead of passing it on, or refused a message to send (the SDK's `onerror`
+ * takes an `Error`, and a send rejects with one, so each is a {@link TransportError} holding its typed fault): a line
+ * past the cap, which closes the transport; text that is not JSON, what `JSON.parse` threw kept; JSON that is not a
+ * JSON-RPC message and names no request to answer (or has no one to answer it), the schema's refusal kept; or a message
+ * to send that has no JSON text.
  */
 export type TransportFault =
   | { readonly kind: "LineTooLong"; readonly maxBytes: number }
   | { readonly kind: "NotJson"; readonly cause: Thrown<"jsonParse"> }
-  | { readonly kind: "NotJsonRpc"; readonly cause: NotAMessage };
+  | { readonly kind: "NotJsonRpc"; readonly cause: NotAMessage }
+  | { readonly kind: "NotSerializable"; readonly reason: NoJsonText };
 
 /** `JSON.parse` of `text`, which may throw: called through core's `attempt` alone. */
 const parseJson = (text: string): unknown => JSON.parse(text);
@@ -36,9 +50,23 @@ const parseJson = (text: string): unknown => JSON.parse(text);
 export class TransportError extends Error {
   readonly fault: TransportFault;
   constructor(fault: TransportFault) {
-    super(describeFault(fault), fault.kind === "LineTooLong" ? undefined : { cause: fault.cause });
+    const cause = causeOf(fault);
+    super(describeFault(fault), cause === undefined ? undefined : { cause });
     this.name = "TransportError";
     this.fault = fault;
+  }
+}
+
+/** A fault's cause, as its report's `Error.cause`: what was thrown, or the schema's refusal; none for a bound. */
+function causeOf(fault: TransportFault): Thrown<"jsonParse" | "jsonStringify"> | NotAMessage | undefined {
+  switch (fault.kind) {
+    case "LineTooLong":
+      return undefined;
+    case "NotJson":
+    case "NotJsonRpc":
+      return fault.cause;
+    case "NotSerializable":
+      return fault.reason.kind === "Threw" ? fault.reason.cause : undefined;
   }
 }
 
@@ -51,6 +79,8 @@ function describeFault(fault: TransportFault): string {
       return "a line that is not JSON";
     case "NotJsonRpc":
       return "a message that is not valid JSON-RPC";
+    case "NotSerializable":
+      return "a message to send that has no JSON text";
   }
 }
 
@@ -67,7 +97,9 @@ export interface Input {
 
 /**
  * What the transport writes: a writable stream (Node's `Writable` is one). `written` is called once the stream has taken
- * the text, with the error it failed with, if it did; the stream's `error` event is reported as its own.
+ * the text, with the error it failed with, if it did; the stream's `error` event is reported as its own, and is listened
+ * for until the stream can report nothing more of the transport's: after `close`, once no write is pending and none
+ * failed, or one failed and the stream has reported its error (a Node stream reports one at most).
  */
 export interface Output {
   write(text: string, written: (error: Error | null | undefined) => void): boolean;
@@ -89,45 +121,73 @@ function requestId(value: unknown): string | number | undefined {
 }
 
 /** A transport over `input` and `output`, reading lines of at most `maxLineBytes`. */
-export function stdioTransport(input: Input, output: Output, maxLineBytes: number): Transport {
+export function stdioTransport(input: Input, output: Output, maxLineBytes: number): StdioTransport {
   // the line read so far, in one buffer grown by doubling: what it holds depends on the bytes, never on how many
   // pieces they came in (a client sending one byte at a time holds no more than one sending the line at once)
   let line = new Uint8Array(0);
   let held = 0;
   let closed = false;
-  const transport: Transport = {
+  // the output's error listener, kept while the stream may still report: writes it has not settled, whether one
+  // failed, and whether the stream has reported its error
+  let listening = false;
+  let pending = 0;
+  let failed = false;
+  let reported = false;
+  const transport: StdioTransport = {
     start: () => {
       input.on("data", onData);
-      input.on("error", onError);
+      input.on("error", onInputError);
       input.on("end", onEnd);
-      output.on("error", onError);
+      if (!listening) output.on("error", onOutputError);
+      listening = true;
       return Promise.resolve();
     },
     // settled once the stream has taken the line, which is the output's backpressure: a write it fails rejects with the
-    // stream's own error, kept whole, so a reply that was not sent is never taken for one that was
-    send: (message: JSONRPCMessage) =>
-      new Promise<void>((resolve, reject) => {
-        output.write(`${JSON.stringify(message)}\n`, (error) => {
+    // stream's own error, kept whole, so a reply that was not sent is never taken for one that was; a message with no
+    // JSON text is refused before anything is written
+    send: (message: JSONRPCMessage) => {
+      const text = jsonText(message);
+      if (!text.ok) return Promise.reject(new TransportError({ kind: "NotSerializable", reason: text.error }));
+      pending += 1;
+      return new Promise<void>((resolve, reject) => {
+        output.write(`${text.value}\n`, (error) => {
+          pending -= 1;
           if (error === null || error === undefined) resolve();
-          else reject(error);
+          else {
+            failed = true;
+            reject(error);
+          }
+          release();
         });
-      }),
+      });
+    },
     close: () => {
       if (closed) return Promise.resolve();
       closed = true;
       input.off("data", onData);
-      input.off("error", onError);
+      input.off("error", onInputError);
       input.off("end", onEnd);
-      output.off("error", onError);
       input.destroy();
       line = new Uint8Array(0);
       held = 0;
+      release();
       transport.onclose?.();
       return Promise.resolve();
     },
   };
-  function onError(e: Error): void {
+  function onInputError(e: Error): void {
     transport.onerror?.(e);
+  }
+  function onOutputError(e: Error): void {
+    reported = true;
+    transport.onerror?.(e);
+    release();
+  }
+  /** Stops listening to the output once closed and the stream can report nothing more of the transport's writes. */
+  function release(): void {
+    if (!closed || !listening || pending > 0 || (failed && !reported)) return;
+    output.off("error", onOutputError);
+    listening = false;
   }
   function onEnd(): void {
     void transport.close();
@@ -174,8 +234,9 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       return;
     }
     const id = requestId(json.value);
-    if (id === undefined) transport.onerror?.(new TransportError({ kind: "NotJsonRpc", cause: message.error }));
-    else transport.onmessage?.({ jsonrpc: "2.0", id, method: INVALID_REQUEST });
+    const answer = transport.oninvalid;
+    if (id === undefined || answer === undefined) transport.onerror?.(new TransportError({ kind: "NotJsonRpc", cause: message.error }));
+    else answer({ id, cause: message.error });
   }
   return transport;
 }

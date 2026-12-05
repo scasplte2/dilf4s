@@ -128,6 +128,29 @@ describe("admission", { timeout: 60_000 }, () => {
     revoked.revoke();
     expect(withinBound(revoked.proxy), "a revoked Proxy: one value, never thrown on").toBe(true);
     expect(withinBound([revoked.proxy, 1]), "one inside an array").toBe(true);
+    // revoked by its own trap while it is read: what it held past that is not read, and nothing throws
+    const atLength = Proxy.revocable([1, 2, 3], {
+      get: (t, k, r) => {
+        if (k === "length") atLength.revoke();
+        return Reflect.get(t, k, r) as unknown;
+      },
+    });
+    expect(withinBound(atLength.proxy), "an array revoked as it gives its length").toBe(true);
+    const atKeys = Proxy.revocable({ a: 1, b: 2 }, {
+      ownKeys: (t) => {
+        atKeys.revoke();
+        return Reflect.ownKeys(t);
+      },
+    });
+    expect(withinBound({ params: atKeys.proxy }), "an object revoked as it lists its keys").toBe(true);
+    // a getter is never run: the field's descriptor is read, and an accessor holds one value
+    const getter = Object.defineProperty({}, "x", {
+      enumerable: true,
+      get: () => {
+        throw new RangeError("a getter run");
+      },
+    });
+    expect(withinBound({ params: getter }), "an accessor, read through its descriptor").toBe(true);
     const wide: Record<string, null> = {};
     for (let i = 0; i < MAX_MESSAGE_VALUES; i++) wide[`k${i.toString()}`] = null;
     expect(withinBound(wide), "an object of too many members").toBe(false);

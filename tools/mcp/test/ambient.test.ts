@@ -15,11 +15,13 @@ const src = fileURLToPath(new URL("../src", import.meta.url));
 /**
  * The modules each source may import, besides its own package's files. Core's internal entry point, which a sibling
  * `@kd5ujc/dilf4s-*` package may use, only where a module needs it: the framing's `attempt` (the one sanctioned catch,
- * for the engine's `JSON.parse`), the guarded array and revoked-Proxy checks of admission's bound and the tools'
- * arguments, and the tools' code-point order of a map's members.
+ * for the engine's `JSON.parse`), the boundary's `attempt` (for `JSON.stringify`) and guarded reads of a caller's object,
+ * the guarded array checks of admission's bound and the tools' arguments, and the tools' code-point order of a map's
+ * members.
  */
 const IMPORTS: Readonly<Record<string, readonly string[]>> = {
   "bin.ts": [],
+  "boundary.ts": ["@kd5ujc/dilf4s-core/internal"],
   "stdio.ts": ["@kd5ujc/dilf4s-core/internal", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
   "tools.ts": ["@kd5ujc/dilf4s-core/internal"],
   "admission.ts": ["@kd5ujc/dilf4s-core/internal", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
@@ -54,7 +56,7 @@ describe("no tool has ambient access", () => {
 
   it("only the bin names the process, and every module imports only what it may", () => {
     const files = readdirSync(src).filter((f) => f.endsWith(".ts"));
-    expect(files.length, "the sources were found").toBe(11);
+    expect(files.length, "the sources were found").toBe(12);
     const found = files.flatMap((f) => {
       const text = readFileSync(join(src, f), "utf8");
       const uses = f === "bin.ts" ? ambient(text).filter((u) => u !== "process") : ambient(text);

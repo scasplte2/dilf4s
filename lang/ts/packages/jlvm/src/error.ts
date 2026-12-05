@@ -669,11 +669,14 @@ function through<T>(c: codec.Codec<T>, x: unknown): T | undefined {
 }
 
 /**
- * `x` as a generated codec reads it, its `kind` the one this module has read already: the codec reads every other field
- * from `x` itself, so no field of the caller's is read twice. `x` is an object and no revoked Proxy; one revoked later
- * is seen by the codec's guarded reads through this view, of which it is the target.
+ * `x` as a generated codec reads it, its `kind` the one this module has read already, so no field of the caller's is
+ * read twice. Every other field the codec reads is read from `x` once, guarded, with `x` itself as the receiver (a
+ * getter's `this` is `x`, so one reading `x`'s private fields works as it would on `x`), and is core's `REVOKED` once
+ * caller code has revoked `x`, which the codec refuses. The view is a Proxy of an empty object of its own, never of `x`:
+ * the engine checks no invariant against `x` (which, revoked meanwhile, would throw), and the codec asks the view
+ * nothing but its fields.
  */
-const kindRead = (x: object, kind: string): object => new Proxy(x, { get: (t, k, r) => (k === "kind" ? kind : (Reflect.get(t, k, r) as unknown)) });
+const kindRead = (x: object, kind: string): object => new Proxy(Object.create(null) as object, { get: (_, k) => (k === "kind" ? kind : readGuarded(x, k)) });
 
 /** A field of `x` (an object or not), read once and guarded; `undefined` when `x` is no object to read. */
 const fieldOf = (x: unknown, key: string): unknown => (isResult(x) ? readGuarded(x, key) : undefined);
@@ -716,7 +719,12 @@ function faultOf(x: unknown): CryptoFault | undefined {
     }
     case "KeyMode": {
       const given: unknown = readGuarded(x, "cause");
-      const cause = through(models.proofsErrors.TrieError, given) ?? typeMismatchOf(given);
+      if (!isResult(given)) return undefined;
+      // one discriminant, read once, chooses the one codec that reads the rest: a canonical TypeMismatch, or a trie's
+      // refusal (whose kinds hold no TypeMismatch)
+      const causeKind: unknown = readGuarded(given, "kind");
+      if (typeof causeKind !== "string") return undefined;
+      const cause = causeKind === "TypeMismatch" ? typeMismatchOf(kindRead(given, causeKind)) : through(models.proofsErrors.TrieError, kindRead(given, causeKind));
       return cause === undefined ? undefined : { kind, cause };
     }
     default:
@@ -778,11 +786,13 @@ function limitOf(r: unknown): LimitReason | undefined {
     }
     case "GasRange": {
       const requested: unknown = readGuarded(r, "requested");
-      if (typeof requested !== "bigint" || requested <= 0n) return undefined;
+      if (typeof requested !== "bigint") return undefined;
+      // the evaluator's one bound (its message names it), and a limit past it, checked before its bit length is taken
       const max: unknown = readGuarded(r, "max");
+      if (max !== MAX_GAS_LIMIT || requested <= BigInt(MAX_GAS_LIMIT)) return undefined;
       // its wire form, checked by the codec: the requested limit's exact bit length, and the bound it exceeds
       const wire = through(models.jlvmErrors.JlvmLimitReason, { kind, bits: bitLength(requested), max });
-      return wire?.kind === kind && requested > BigInt(wire.max) ? { kind, requested, max: wire.max } : undefined;
+      return wire?.kind === kind ? { kind, requested, max: MAX_GAS_LIMIT } : undefined;
     }
     default: {
       const wire = through(models.jlvmErrors.JlvmLimitReason, kindRead(r, kind));
@@ -802,6 +812,9 @@ function limitOf(r: unknown): LimitReason | undefined {
   }
 }
 
+/** The largest gas limit (`jlvm-max-gas-limit`, `gas.ts`'s `MAX_GAS_LIMIT`), the bound every `GasRange` names. */
+const MAX_GAS_LIMIT: number = models.limits.JLVM_MAX_GAS_LIMIT;
+
 /** The gas meter's saturation point (`gas.ts`'s `GAS_CAP`, 2^53): the largest `required` an `OutOfGas` error holds. */
 const GAS_SATURATION = 2 ** 53;
 
@@ -811,7 +824,7 @@ const GAS_SATURATION = 2 ** 53;
  * types it (the wire's parts through their generated codecs, what TypeScript keeps beside them by its own type), so the
  * snapshot is one, whatever was passed. `undefined` for something that is not a JLVM error: not an object, a revoked
  * Proxy (or one revoked while it is read), an unknown kind, a site that is none, a field missing, of another type or past
- * its schema's bound, a gas amount no evaluation gives, or a `Crypto` error whose cause is not present exactly when its
+ * its schema's bound, a gas amount or bound no evaluation gives, or a `Crypto` error whose cause is not present exactly when its
  * reason is `Refused`. A snapshot keeps no retained or kept cause (a decoder's, a foreign call's). An exception the
  * caller's own code raises (a getter, a trap) propagates.
  */

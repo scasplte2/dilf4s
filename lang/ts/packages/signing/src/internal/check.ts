@@ -5,8 +5,9 @@
  * schemes work on plain, owned data. An exception from caller code (a getter, a Proxy's trap or handler, a source of
  * randomness) propagates unchanged: `docs/specs/canonical-encoding.md` §1, "Caller code".
  */
-import { err, ok, type HostType, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, isArrayGuarded, isArrayLength, isRevokedProxy, ownBytes, readGuarded, REVOKED, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { err, ok, type Err, type HostType, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { argumentType, attempt, isArrayGuarded, isArrayLength, isRevokedProxy, keepThrown, ownBytes, readGuarded, REVOKED, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { randomBytes } from "@noble/hashes/utils.js";
 
 /** A message, through core's boundary: a message to sign or verify has no length bound in any scheme's spec. */
 function messageBytes(x: unknown): Uint8Array | undefined {
@@ -82,3 +83,14 @@ export const TRUE: Result<boolean, never> = Object.freeze({ ok: true, value: tru
 export const FALSE: Result<boolean, never> = Object.freeze({ ok: true, value: false });
 /** The shared result of a boolean verdict. */
 export const verdict = (b: boolean): Result<boolean, never> => (b ? TRUE : FALSE);
+
+/**
+ * `n` fresh bytes of the host's randomness (`@noble/hashes` `randomBytes`, which throws where the host has no
+ * `crypto.getRandomValues`), the SDK's own source where a caller gives none; failing that, the refusal of the randomness
+ * at argument `position` (a `TypeMismatch` of host type `randomness`: the source gave no bytes), made for this call and
+ * keeping what was thrown under `randomBytes` (core's `thrownCause`).
+ */
+export function freshBytes(n: number, position: number): Uint8Array | Err<TypeMismatch> {
+  const drawn = attempt("randomBytes", randomBytes, n);
+  return drawn.ok ? drawn.value : err(keepThrown(argumentType("randomness", position), drawn.error));
+}

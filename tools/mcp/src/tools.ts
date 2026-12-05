@@ -7,7 +7,7 @@
  * refusal winning, as the conformance vectors run them.
  */
 import { cbor, describeSchemaReason, DomainTag, digest, hashCommitment, json, models, Preview, taggedHash, toHex, Value, type MapValue, type Result } from "@kd5ujc/dilf4s-core";
-import { codePointKeys, codePointValues, isArrayGuarded, isRevokedProxy } from "@kd5ujc/dilf4s-core/internal";
+import { codePointKeys, codePointValues, isArrayGuarded } from "@kd5ujc/dilf4s-core/internal";
 import {
   Bindings,
   committedError,
@@ -28,6 +28,7 @@ import {
   type Warning,
 } from "@kd5ujc/dilf4s-jlvm";
 
+import { ownFields } from "./boundary.js";
 import { CATALOGUE, type Entry } from "./catalogue.js";
 import { DEFAULT_GAS_CAP, MAX_BINDINGS, MAX_BINDINGS_BYTES, MAX_OUTPUT_BYTES, MAX_TEXT_BYTES } from "./limits.js";
 import { measure } from "./measure.js";
@@ -99,20 +100,27 @@ const hex = (b: Uint8Array): string => {
 
 // ------------------------------------------------------------------ arguments
 
-type Args = Readonly<Record<string, unknown>>;
+/** The arguments as read once: each own enumerable field's value, by its name. */
+type Args = ReadonlyMap<string, unknown>;
 
-/** The arguments as an object holding only `allowed` fields: missing is none, anything else is refused. */
+const NO_ARGUMENTS: Args = new Map();
+
+/**
+ * The arguments as an object holding only `allowed` fields: missing is none, anything else is refused. Its fields are
+ * read once, here (`boundary.ts`), and every later read is of that snapshot: a revoked Proxy, before or while it is
+ * read, is no object of arguments.
+ */
 function argumentsOf(given: unknown, allowed: readonly string[]): Result<Args, Refused> {
-  if (given === undefined) return { ok: true, value: {} };
-  // a revoked Proxy, which every question but core's guarded one throws on, is no object of arguments
-  if (typeof given !== "object" || given === null || isRevokedProxy(given) || isArrayGuarded(given)) return { ok: false, error: refused("InvalidArguments", "the arguments are not an object", { argument: "arguments" }) };
-  const unknown = Object.keys(given).find((k) => !allowed.includes(k));
-  if (unknown !== undefined) return { ok: false, error: refused("InvalidArguments", `no argument is named ${named(unknown)}; the arguments are ${allowed.join(", ")}`, { argument: "arguments" }) };
-  return { ok: true, value: given as Args };
+  if (given === undefined) return { ok: true, value: NO_ARGUMENTS };
+  const fields = typeof given === "object" && given !== null && !isArrayGuarded(given) ? ownFields(given, Number.POSITIVE_INFINITY) : undefined;
+  if (fields?.ok !== true) return { ok: false, error: refused("InvalidArguments", "the arguments are not an object", { argument: "arguments" }) };
+  const unknown = fields.value.find(([k]) => !allowed.includes(k));
+  if (unknown !== undefined) return { ok: false, error: refused("InvalidArguments", `no argument is named ${named(unknown[0])}; the arguments are ${allowed.join(", ")}`, { argument: "arguments" }) };
+  return { ok: true, value: new Map(fields.value) };
 }
 
-/** An own field's value: never one an object inherits (`__proto__`, `constructor`). */
-const field = (args: Args, name: string): unknown => (Object.hasOwn(args, name) ? Object.getOwnPropertyDescriptor(args, name)?.value : undefined);
+/** A field's value, as the arguments' snapshot holds it: never one an object inherits (`__proto__`, `constructor`). */
+const field = (args: Args, name: string): unknown => args.get(name);
 
 /** A text argument: required unless `fallback` is given (a null given is wrong-typed, never the fallback). */
 function text(args: Args, name: string, fallback?: string): Result<string, Refused> {
@@ -133,12 +141,12 @@ function sized(name: string, t: string, binding?: string): Refused | undefined {
 function bindingsOf(args: Args): Result<readonly (readonly [string, string])[], Refused> {
   const v = field(args, "bindings");
   if (v === undefined) return { ok: true, value: [] };
-  if (typeof v !== "object" || v === null || isRevokedProxy(v) || isArrayGuarded(v)) return { ok: false, error: refused("InvalidArguments", "bindings must be an object of names to JSON surface texts", { argument: "bindings" }) };
-  const names = Object.keys(v);
-  if (names.length > MAX_BINDINGS) return { ok: false, error: refused("InputTooLarge", `at most ${MAX_BINDINGS.toString()} bindings`, { argument: "bindings" }) };
+  // read once, at most one past the bound: a revoked Proxy, before or while it is read, is no object of bindings
+  const fields = typeof v === "object" && v !== null && !isArrayGuarded(v) ? ownFields(v, MAX_BINDINGS) : undefined;
+  if (fields === undefined || (!fields.ok && fields.error.kind === "Revoked")) return { ok: false, error: refused("InvalidArguments", "bindings must be an object of names to JSON surface texts", { argument: "bindings" }) };
+  if (!fields.ok) return { ok: false, error: refused("InputTooLarge", `at most ${MAX_BINDINGS.toString()} bindings`, { argument: "bindings" }) };
   const entries: (readonly [string, string])[] = [];
-  for (const k of names) {
-    const t: unknown = Object.getOwnPropertyDescriptor(v, k)?.value;
+  for (const [k, t] of fields.value) {
     if (typeof t !== "string") return { ok: false, error: refused("InvalidArguments", "each binding's value must be a string of JSON surface text", { argument: "bindings", binding: named(k) }) };
     entries.push([k, t]);
   }

@@ -6,11 +6,11 @@ import { err, ok, type Err, type Result, type Thrown, type TypeMismatch } from "
 import { argumentType, attempt, bytesLength, keepThrown, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ristretto255 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
-import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
+import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
-import { signedOf } from "./internal/check.js";
+import { freshBytes, signedOf } from "./internal/check.js";
 import { concat, leToBig, mod } from "./internal/bytes.js";
 import { L, scalarBytes } from "./internal/edwards.js";
 import {
@@ -129,8 +129,11 @@ function randomnessOf(x: unknown): Uint8Array | Err<CryptoRefusal> {
   return typeof own !== "number" && got === 32 ? own : err(lengthError({ kind: "NonceRandomness" }, 32, got));
 }
 
-/** Fresh nonce randomness from `@noble/hashes` `randomBytes`: it has nothing of the caller's to check. */
-const freshRandomness = (): Uint8Array | Err<never> => randomBytes(32);
+/**
+ * Fresh nonce randomness from the host: nothing of the caller's to check, and a host with none refused as the
+ * randomness `sign` takes (argument 2), what was thrown kept.
+ */
+const freshRandomness = (): Uint8Array | Err<TypeMismatch> => freshBytes(32, 2);
 
 /**
  * A signature by `key` over `message` with the nonce randomness `randomness` reads from `given`, each checked in turn:
@@ -164,7 +167,10 @@ export interface Ristretto255Scheme extends SchemeCodec<typeof NAME>, Verifier<t
    * signature.
    */
   readonly sign: (key: SigningKey<typeof NAME>, message: Uint8Array, randomness: Uint8Array) => Result<Signature<typeof NAME>, CryptoRefusal>;
-  /** With fresh randomness from `@noble/hashes` `randomBytes`. */
+  /**
+   * With fresh randomness from the host (`@noble/hashes` `randomBytes`); a host with none is the `TypeMismatch` of the
+   * randomness `sign` takes (argument 2), what was thrown kept (core's `thrownCause`).
+   */
   readonly signRandom: (key: SigningKey<typeof NAME>, message: Uint8Array) => Result<Signature<typeof NAME>, TypeMismatch>;
 }
 

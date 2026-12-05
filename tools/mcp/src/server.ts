@@ -7,10 +7,12 @@
  * with unstructured text. A handler never throws; if the SDK's own code did, its protocol layer answers that request
  * with a JSON-RPC error, and the server goes on.
  */
+import { err, ok, type Result } from "@kd5ujc/dilf4s-core";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
+import { jsonText, type NoJsonText } from "./boundary.js";
 import { DEFAULT_GAS_CAP, GAS_CAP_CEILING } from "./limits.js";
 import { TOOLS } from "./schemas.js";
 import { callTool, type ToolResult } from "./tools.js";
@@ -43,12 +45,21 @@ export interface JlvmServer {
   close(): Promise<void>;
 }
 
-/** A tool result as MCP's `CallToolResult`: the structured content, and the same as JSON text, as the spec asks. */
-export const toCallToolResult = (r: ToolResult): CallToolResult => ({
-  content: [{ type: "text", text: JSON.stringify(r.structured) }],
-  structuredContent: r.structured,
-  ...(r.isError ? { isError: true } : {}),
-});
+/**
+ * A tool result as MCP's `CallToolResult`: the structured content, and the same as JSON text, as the spec asks; or why
+ * the structured content has no JSON text (a bigint, a cycle, a `toJSON` of its own: never one of the tools' results).
+ */
+export function toCallToolResult(r: ToolResult): Result<CallToolResult, NoJsonText> {
+  const text = jsonText(r.structured);
+  if (!text.ok) return err(text.error);
+  return ok({ content: [{ type: "text", text: text.value }], structuredContent: r.structured, ...(r.isError ? { isError: true } : {}) });
+}
+
+/**
+ * The answer to a call whose result has no JSON text, the wire's presentation of {@link NoJsonText}: no tool gives such
+ * a result (each is built of JSON's own values), so this is the boundary's answer, should one ever be made.
+ */
+const noJsonText = (): CallToolResult => ({ content: [{ type: "text", text: "the tool's result has no JSON text" }], isError: true });
 
 /** A server with these options; a gas cap that is not a whole number from 0 to {@link GAS_CAP_CEILING} is refused. */
 export function createServer(options: ServerOptions = {}): { readonly ok: true; readonly value: JlvmServer } | { readonly ok: false; readonly error: GasCapRange } {
@@ -57,7 +68,10 @@ export function createServer(options: ServerOptions = {}): { readonly ok: true; 
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- the low-level Server: see the module's header
   const server = new Server(SERVER_INFO, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS.map((t) => ({ ...t })) }));
-  server.setRequestHandler(CallToolRequestSchema, (request) => toCallToolResult(callTool(request.params.name, request.params.arguments, cap)));
+  server.setRequestHandler(CallToolRequestSchema, (request) => {
+    const answer = toCallToolResult(callTool(request.params.name, request.params.arguments, cap));
+    return answer.ok ? answer.value : noJsonText();
+  });
   return {
     ok: true,
     value: Object.freeze({

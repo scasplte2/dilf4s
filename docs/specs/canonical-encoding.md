@@ -110,10 +110,12 @@ guard, whose catch sees only the engine's refusal of such an object (the call ru
 caller passes (an iterator's methods, a version key's, a source of randomness) is checked the same way each time it is
 called, since caller code may revoke it meanwhile. For the same reason every read of a caller's object or array after
 its first goes through the guard too (a getter or trap an earlier read ran may have revoked it), and what such a read
-gives is refused, never kept or taken for an absent field. The guard (`guard.ts`) holds two catches, around
-`Array.isArray` and around `ArrayBuffer`'s own brand check, each of which runs no caller code and so sees only the
-engine's refusal; they and signing's boundary around noble are the SDK's only catches. Refusals and boolean
-verdicts are shared, frozen results.
+gives is refused, never kept or taken for an absent field. The guard (`guard.ts`) asks `Array.isArray` and
+`ArrayBuffer`'s own brand check through core's one catch, `attempt` (`foreign.ts`), each running no caller code and so
+seeing only the engine's refusal, which is the question's answer; `attempt` is the SDK's only catch, and holds nothing
+else but the noble calls that refuse only by throwing and the host's randomness. Refusals and boolean verdicts are
+frozen results, shared but for a refusal keeping what a foreign call threw (core's `thrownCause`), which is made for
+its call.
 
 **Caller bytes.** Every caller byte argument of a public function in core's hash API, proofs and signing passes once
 through core's one boundary (`ownBytes` and its forms, in `lang/scala/core/src/bytes.ts`). It is measured by its internal length
