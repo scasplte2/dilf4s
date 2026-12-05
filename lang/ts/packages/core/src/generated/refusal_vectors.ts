@@ -79,8 +79,11 @@ export const PoseidonRefusal: c.Codec<PoseidonRefusal> = c.record<PoseidonRefusa
  * those. "input" is the caller's value (a proof, delta or value); "inputs" are deltas a replica applies in order;
  * "zeros" is a byte input of that many zero bytes, "chunk" one given as hex. "claim" is a claimed value (a Merkle leaf, a trie value; absent
  * claims absence), "entries" a claimed listing, "batch" the writes of a commit at version 1. "stateKey" is a versioned-trie state key; "key" a trie key; "at" a
- * version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each any integer (a size outside the
- * tree-index range is the head's refusal); "from" and "until" a trie range's bounds, no "until" being unbounded.
+ * version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each an integer of the `int` range,
+ * -2^64 to 2^64 - 1 (a size outside the tree-index range, 0 to 2^63 - 1, is the head's refusal); "from" and "until" a
+ * trie range's bounds, no "until" being unbounded. "holds" is the verdict of an accepted call of a Boolean check
+ * ("merkle-verify", "merkle-consistency-verify", "trie-verify", "trie-prefix-verify", "trie-range-verify"), present
+ * exactly on those rows.
  */
 export interface RefusalCase {
   readonly name: string;
@@ -104,6 +107,7 @@ export interface RefusalCase {
   readonly claim?: BuiltValue;
   readonly entries?: readonly RefusalEntry[];
   readonly batch?: readonly RefusalUpsert[];
+  readonly holds?: boolean;
   readonly outcome: RefusalOutcome;
 }
 
@@ -129,6 +133,7 @@ export const RefusalCase: c.Codec<RefusalCase> = c.record<RefusalCase>({
   claim: c.optional("claim", c.defer(() => BuiltValue)),
   entries: c.optional("entries", c.vector(c.defer(() => RefusalEntry), 0, null)),
   batch: c.optional("batch", c.vector(c.defer(() => RefusalUpsert), 0, null)),
+  holds: c.optional("holds", c.bool),
   outcome: c.required("outcome", c.defer(() => RefusalOutcome)),
 });
 

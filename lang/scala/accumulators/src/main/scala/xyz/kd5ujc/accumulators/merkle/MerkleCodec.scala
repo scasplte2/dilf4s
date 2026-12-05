@@ -106,6 +106,12 @@ object MerkleCodec {
       v  <- if (p.size != hd._2) false.asRight else verdict(MerkleVerifier.inclusion(hd._1, M.leafOf(c), p))
     } yield v
 
+  /** [[verifyLeaf]] for a head already typed: a digest of `H` and a size, which is refused only past the tree-index range. */
+  def verifyLeaf[H](root: Digest[H], size: Long, leaf: CanonicalValue, proof: CanonicalValue)(
+    implicit H: Hasher[H],
+    M:          MerkleHashing[H]
+  ): Either[MerkleError, Boolean] = verifyLeaf[H](root.bytes, BigInt(size), leaf, proof)
+
   /**
    * `merkle_consistency_verify [oldHead, newHead, proof]` under `M` (docs/specs/jlvm.md §6): whether the tree of the new
    * head extends the tree of the old one. Each head is checked whole, the old one first ([[head]]), before the proof is

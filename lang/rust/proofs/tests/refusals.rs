@@ -186,11 +186,14 @@ fn commit(c: &RefusalCase) -> Option<Refused> {
     refused.map(Refused::Versioned)
 }
 
-/// The case's native refusal, by its check (conformance.md section 6): the first refusal, or `None`.
-fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
+/// A case's native result: accepted, with a Boolean check's verdict (`None` for any other check), or its refusal.
+type Ran = Result<Option<bool>, Refused>;
+
+/// The case's native result, by its check (conformance.md section 6): the first refusal, or the call's answer.
+fn run(vt: &Vt, c: &RefusalCase) -> Ran {
     let input = || built(c.input.as_ref().expect("an input"));
     let state_key = || StateKey::parse(c.state_key.as_deref().expect("a state key")).unwrap();
-    let versioned = |r: Result<(), VersionedTrieError>| r.err().map(Refused::Versioned);
+    let versioned = |r: Result<(), VersionedTrieError>| r.map(|()| None).map_err(Refused::Versioned);
     match c.check {
         RefusalCheck::VtValue => versioned(check_value(&state_key(), &input())),
         RefusalCheck::VtChunk => {
@@ -229,8 +232,8 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
                     let p = InclusionProof::<H>::from_value(&input())?;
                     merkle::check_inclusion(&tagged, &root, &leaf_hash, &p)
                 })
-                .err()
-                .map(Refused::Merkle)
+                .map(|()| None)
+                .map_err(Refused::Merkle)
         }
         RefusalCheck::MerkleConsistency => {
             let tagged = Tagged::<H>::new();
@@ -240,8 +243,8 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
                     let p = ConsistencyProof::<H>::from_value(&input())?;
                     merkle::check_consistency(&tagged, &old_root, &root, &p)
                 })
-                .err()
-                .map(Refused::Merkle)
+                .map(|()| None)
+                .map_err(Refused::Merkle)
         }
         RefusalCheck::TrieLookup => {
             let mode = mode_of(c.mode.as_ref());
@@ -256,26 +259,28 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
                     Lookup::Present(_) | Lookup::Absent => Ok(()),
                 }
             });
-            answer.err().map(Refused::Trie)
+            answer.map(|()| None).map_err(Refused::Trie)
         }
-        RefusalCheck::PoseidonProof => PoseidonMerkleProof::from_value(&input()).err().map(Refused::Poseidon),
-        RefusalCheck::VtCommit => commit(c),
+        RefusalCheck::PoseidonProof => {
+            PoseidonMerkleProof::from_value(&input()).map(|_| None).map_err(Refused::Poseidon)
+        }
+        RefusalCheck::VtCommit => commit(c).map_or(Ok(None), Err),
         RefusalCheck::MerkleVerify => {
             // the trusted head is read from the caller's root and size (`TreeHead::from_value`), before the claim: a
             // root of the wrong length, or a size outside the tree-index range, is Encoding, naming the head
             let leaf = built(c.claim.as_ref().expect("a leaf"));
             tree_head(c.root.as_ref(), c.size, MerkleHead::Head)
                 .and_then(|head| merkle::merkle_verify(&Tagged::<H>::new(), &head, &leaf, &input()))
-                .err()
-                .map(Refused::Merkle)
+                .map(Some)
+                .map_err(Refused::Merkle)
         }
         RefusalCheck::MerkleConsistencyVerify => {
             // each head whole, in argument order, before the proof is decoded
             tree_head(c.old_root.as_ref(), c.old_size, MerkleHead::OldHead)
                 .and_then(|old| Ok((old, tree_head(c.root.as_ref(), c.size, MerkleHead::NewHead)?)))
                 .and_then(|(old, new)| merkle::merkle_consistency_verify(&Tagged::<H>::new(), &old, &new, &input()))
-                .err()
-                .map(Refused::Merkle)
+                .map(Some)
+                .map_err(Refused::Merkle)
         }
         RefusalCheck::TrieRangeVerify => {
             let entries: Vec<(Vec<u8>, Value)> =
@@ -294,16 +299,16 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
                 &claimed,
                 &input(),
             )
-            .err()
-            .map(Refused::Trie)
+            .map(Some)
+            .map_err(Refused::Trie)
         }
         RefusalCheck::TrieVerify => {
             let claim = c.claim.as_ref().map_or(Value::Null, built);
             let key = bytes(c.key.as_ref().expect("a key"));
             let root = bytes(c.root.as_ref().expect("a root"));
             trie::trie_verify(&TrieHashing::<H>::new(), mode_of(c.mode.as_ref()), &root, &key, &claim, &input())
-                .err()
-                .map(Refused::Trie)
+                .map(Some)
+                .map_err(Refused::Trie)
         }
         RefusalCheck::TriePrefixVerify => {
             let entries: Vec<(Vec<u8>, Value)> =
@@ -319,8 +324,8 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
                 &claimed,
                 &input(),
             )
-            .err()
-            .map(Refused::Trie)
+            .map(Some)
+            .map_err(Refused::Trie)
         }
     }
 }
@@ -438,11 +443,19 @@ fn every_refusal_case_gives_its_whole_outcome() {
         "the refused rows, and no other"
     );
     assert_eq!(refused.len(), REFUSED.len(), "no refused row repeats a name");
+    assert_eq!(v.cases.iter().filter(|c| c.holds.is_some()).count(), 15, "the accepted rows of the Boolean checks");
     for c in &v.cases {
         let start = std::time::Instant::now();
-        let outcome = run(&vt, c).map_or(RefusalOutcome::Accepted, Refused::into_outcome);
+        let ran = run(&vt, c);
         assert!(start.elapsed().as_secs() < 20, "{}: took {:?}", c.name, start.elapsed());
-        assert_eq!(outcome, c.outcome, "{}: the row's whole outcome", c.name);
+        let holds = ran.as_ref().ok().copied().flatten();
+        assert_eq!(
+            ran.map_or_else(Refused::into_outcome, |_| RefusalOutcome::Accepted),
+            c.outcome,
+            "{}: the row's whole outcome",
+            c.name
+        );
+        assert_eq!(holds, c.holds, "{}: the verdict", c.name);
     }
 }
 

@@ -118,20 +118,31 @@ func Empty(p Params) (Filter, error) {
 // Params are the filter's parameters.
 func (f Filter) Params() Params { return f.params }
 
-// Bytes are a copy of the filter's bits, MSB-first, as m/8 bytes.
-func (f Filter) Bytes() []byte { return slices.Clone(f.bits) }
+// Bytes are a copy of the filter's bits, MSB-first, as m/8 bytes. The zero filter is refused.
+func (f Filter) Bytes() ([]byte, error) {
+	if err := f.params.check(); err != nil {
+		return nil, err
+	}
+	return slices.Clone(f.bits), nil
+}
 
-// SetBits is the number of bits set.
-func (f Filter) SetBits() int {
+// SetBits is the number of bits set. The zero filter is refused.
+func (f Filter) SetBits() (int, error) {
+	if err := f.params.check(); err != nil {
+		return 0, err
+	}
 	n := 0
 	for _, b := range f.bits {
 		n += bits.OnesCount8(b)
 	}
-	return n
+	return n, nil
 }
 
-// IsEmpty reports whether no bit is set.
-func (f Filter) IsEmpty() bool { return f.SetBits() == 0 }
+// IsEmpty reports whether no bit is set. The zero filter is refused.
+func (f Filter) IsEmpty() (bool, error) {
+	n, err := f.SetBits()
+	return n == 0, err
+}
 
 func (f Filter) set(d []byte) {
 	for _, i := range f.params.indices(d) {
@@ -279,16 +290,17 @@ func Decode(v core.Value) (Filter, error) {
 	}
 	m, mOk := int32Of(mv)
 	k, kOk := int32Of(kv)
-	b, bOk := bv.AsBytes()
-	if !mOk || !kOk || !bOk {
+	// b's kind and length are read in O(1); its bytes are copied only once m, k and the length have passed
+	if !mOk || !kOk || bv.Kind() != core.KindBytes {
 		return Filter{}, bloomerrors.BloomErrorInvalidFields{}
 	}
 	p, err := NewParams(m, k)
 	if err != nil {
 		return Filter{}, err
 	}
-	if uint64(len(b)) != uint64(p.bits/8) {
-		return Filter{}, bloomerrors.BloomErrorByteLength{Expected: p.bits / 8, Actual: uint64(len(b))}
+	if n := uint64(bv.Len()); n != uint64(p.bits/8) {
+		return Filter{}, bloomerrors.BloomErrorByteLength{Expected: p.bits / 8, Actual: n}
 	}
+	b, _ := bv.AsBytes()
 	return Filter{params: p, bits: b}, nil
 }

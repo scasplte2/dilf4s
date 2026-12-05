@@ -656,6 +656,24 @@ def refused(r: Ok[object] | Err[object]) -> object:
     return Accepted() if isinstance(r, Ok) else r.error
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class Holds:
+    """An accepted call of a Boolean check: its verdict, a row's "accepted" with its "holds"."""
+
+    verdict: bool
+
+
+def held(r: Ok[bool] | Err[object]) -> object:
+    """A Boolean check's outcome, as a row's compares: Holds with the verdict, or the binding's whole refusal."""
+    return Holds(r.value) if isinstance(r, Ok) else r.error
+
+
+def expected(c: Json) -> object:
+    """A row's outcome with its verdict: Holds for a row with "holds" (an accepted Boolean check's), else `recorded`."""
+    return Holds(c["holds"]) if "holds" in c else recorded(c["outcome"])
+
+
 def commit(c: Json) -> object:
     """`vt-commit`: each value's depth and weight alone, then the delta's weight, then each value's measured length."""
     upserts = [(u["stateKey"], built(u["value"])) for u in c["batch"]]
@@ -677,7 +695,8 @@ def commit(c: Json) -> object:
 
 
 def run(c: Json) -> object:
-    """A case's outcome, by its check (conformance.md section 6): Accepted, or the binding's whole refusal."""
+    """A case's outcome, by its check (conformance.md section 6): Accepted (Holds, with its verdict, for a Boolean
+    check), or the binding's whole refusal."""
     check = Check(c["check"])
     match check:
         case Check.VT_VALUE:
@@ -745,10 +764,10 @@ def run(c: Json) -> object:
             return commit(c)
         case Check.MERKLE_VERIFY:
             claim = built(c["claim"])
-            return refused(merkle_verify(TAGGED, bytes.fromhex(c["root"]), c["size"], claim, built(c["input"])))
+            return held(merkle_verify(TAGGED, bytes.fromhex(c["root"]), c["size"], claim, built(c["input"])))
         case Check.TRIE_VERIFY:
             claimed = built(c["claim"]) if "claim" in c else None
-            return refused(
+            return held(
                 trie_verify(
                     T,
                     mode_of(c["mode"]),
@@ -760,7 +779,7 @@ def run(c: Json) -> object:
             )
         case Check.TRIE_PREFIX_VERIFY:
             entries = [(bytes.fromhex(e["key"]), built(e["value"])) for e in c["entries"]]
-            return refused(
+            return held(
                 trie_prefix_verify(
                     T,
                     mode_of(c["mode"]),
@@ -772,7 +791,7 @@ def run(c: Json) -> object:
             )
         case Check.MERKLE_CONSISTENCY_VERIFY:
             # each head whole, in argument order, before the proof is decoded
-            return refused(
+            return held(
                 merkle_consistency_verify(
                     TAGGED,
                     bytes.fromhex(c["oldRoot"]),
@@ -785,7 +804,7 @@ def run(c: Json) -> object:
         case Check.TRIE_RANGE_VERIFY:
             entries = [(bytes.fromhex(e["key"]), built(e["value"])) for e in c["entries"]]
             # no "until" is unbounded above
-            return refused(
+            return held(
                 trie_range_verify(
                     T,
                     mode_of(c["mode"]),
@@ -813,7 +832,10 @@ def test_every_refusal_case_gives_its_whole_outcome() -> None:
         sum(isinstance(o, pmt_errors.PoseidonMerkleError) for o in rows),
     )
     assert families == (25, 28, 28, 29, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
-    assert failures(cases, lambda c: differs(c["name"], "outcome", recorded(c["outcome"]), run(c))) == 114
+    verdicts = [c["name"] for c in cases if "holds" in c]
+    assert len(verdicts) == 15, "the accepted rows of the Boolean checks, each with its verdict"
+    assert all(c["outcome"] == "accepted" for c in cases if "holds" in c), "a verdict only on an accepted row"
+    assert failures(cases, lambda c: differs(c["name"], "outcome", expected(c), run(c))) == 114
 
 
 def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:

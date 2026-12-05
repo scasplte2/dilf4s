@@ -258,8 +258,11 @@ func DecodePoseidonRefusal(v core.Value) (PoseidonRefusal, error) {
 // those. "input" is the caller's value (a proof, delta or value); "inputs" are deltas a replica applies in order;
 // "zeros" is a byte input of that many zero bytes, "chunk" one given as hex. "claim" is a claimed value (a Merkle leaf, a trie value; absent
 // claims absence), "entries" a claimed listing, "batch" the writes of a commit at version 1. "stateKey" is a versioned-trie state key; "key" a trie key; "at" a
-// version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each any integer (a size outside the
-// tree-index range is the head's refusal); "from" and "until" a trie range's bounds, no "until" being unbounded.
+// version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each an integer of the `int` range,
+// -2^64 to 2^64 - 1 (a size outside the tree-index range, 0 to 2^63 - 1, is the head's refusal); "from" and "until" a
+// trie range's bounds, no "until" being unbounded. "holds" is the verdict of an accepted call of a Boolean check
+// ("merkle-verify", "merkle-consistency-verify", "trie-verify", "trie-prefix-verify", "trie-range-verify"), present
+// exactly on those rows.
 type RefusalCase struct {
 	// Name is the `name` entry.
 	Name string
@@ -323,6 +326,9 @@ type RefusalCase struct {
 
 	// Batch is the `batch` entry.
 	Batch core.Optional[[]RefusalUpsert]
+
+	// Holds is the `holds` entry.
+	Holds core.Optional[bool]
 
 	// Outcome is the `outcome` entry.
 	Outcome RefusalOutcome
@@ -418,16 +424,20 @@ func EncodeRefusalCase(x RefusalCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f21, err := EncodeRefusalOutcome(x.Outcome, inner)
+	f21, err := core.EncodeOptional(x.Holds, inner, core.EncodeBool)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("name", f0), core.Req("check", f1), core.Opt("input", f2), core.Opt("inputs", f3), core.Opt("zeros", f4), core.Opt("chunk", f5), core.Opt("mode", f6), core.Opt("root", f7), core.Opt("oldRoot", f8), core.Opt("leafHash", f9), core.Opt("key", f10), core.Opt("stateKey", f11), core.Opt("at", f12), core.Opt("size", f13), core.Opt("oldSize", f14), core.Opt("prefix", f15), core.Opt("from", f16), core.Opt("until", f17), core.Opt("claim", f18), core.Opt("entries", f19), core.Opt("batch", f20), core.Req("outcome", f21))
+	f22, err := EncodeRefusalOutcome(x.Outcome, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("check", f1), core.Opt("input", f2), core.Opt("inputs", f3), core.Opt("zeros", f4), core.Opt("chunk", f5), core.Opt("mode", f6), core.Opt("root", f7), core.Opt("oldRoot", f8), core.Opt("leafHash", f9), core.Opt("key", f10), core.Opt("stateKey", f11), core.Opt("at", f12), core.Opt("size", f13), core.Opt("oldSize", f14), core.Opt("prefix", f15), core.Opt("from", f16), core.Opt("until", f17), core.Opt("claim", f18), core.Opt("entries", f19), core.Opt("batch", f20), core.Opt("holds", f21), core.Req("outcome", f22))
 }
 
 // DecodeRefusalCase is the RefusalCase of v.
 func DecodeRefusalCase(v core.Value) (RefusalCase, error) {
-	f, err := core.RecordFields(v, "name", "check", "input", "inputs", "zeros", "chunk", "mode", "root", "oldRoot", "leafHash", "key", "stateKey", "at", "size", "oldSize", "prefix", "from", "until", "claim", "entries", "batch", "outcome")
+	f, err := core.RecordFields(v, "name", "check", "input", "inputs", "zeros", "chunk", "mode", "root", "oldRoot", "leafHash", "key", "stateKey", "at", "size", "oldSize", "prefix", "from", "until", "claim", "entries", "batch", "holds", "outcome")
 	if err != nil {
 		return RefusalCase{}, err
 	}
@@ -515,11 +525,15 @@ func DecodeRefusalCase(v core.Value) (RefusalCase, error) {
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f21, err := core.Required(f, "outcome", DecodeRefusalOutcome)
+	f21, err := core.OptionalField(f, "holds", core.DecodeBool)
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	return RefusalCase{Name: f0, Check: f1, Input: f2, Inputs: f3, Zeros: f4, Chunk: f5, Mode: f6, Root: f7, OldRoot: f8, LeafHash: f9, Key: f10, StateKey: f11, At: f12, Size: f13, OldSize: f14, Prefix: f15, From: f16, Until: f17, Claim: f18, Entries: f19, Batch: f20, Outcome: f21}, nil
+	f22, err := core.Required(f, "outcome", DecodeRefusalOutcome)
+	if err != nil {
+		return RefusalCase{}, err
+	}
+	return RefusalCase{Name: f0, Check: f1, Input: f2, Inputs: f3, Zeros: f4, Chunk: f5, Mode: f6, Root: f7, OldRoot: f8, LeafHash: f9, Key: f10, StateKey: f11, At: f12, Size: f13, OldSize: f14, Prefix: f15, From: f16, Until: f17, Claim: f18, Entries: f19, Batch: f20, Holds: f21, Outcome: f22}, nil
 }
 
 // RefusalCheck is `refusal-check` (shared/schemas/refusal-vectors.cddl).

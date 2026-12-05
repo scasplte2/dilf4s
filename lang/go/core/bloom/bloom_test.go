@@ -156,8 +156,11 @@ func TestFiltersEncodeCountAndAnswerTheirQueries(t *testing.T) {
 	}
 	for _, row := range v.Filters {
 		f, err := bloom.Empty(params(t, row.M, row.K))
-		if err != nil || !f.IsEmpty() {
-			t.Fatalf("%s: empty %v, %v", row.Name, f.IsEmpty(), err)
+		if err != nil {
+			t.Fatalf("%s: %v", row.Name, err)
+		}
+		if empty, err := f.IsEmpty(); err != nil || !empty {
+			t.Fatalf("%s: empty %v, %v", row.Name, empty, err)
 		}
 		for _, item := range row.Items {
 			if f, err = f.Add(fromHex(t, item)); err != nil {
@@ -172,8 +175,10 @@ func TestFiltersEncodeCountAndAnswerTheirQueries(t *testing.T) {
 		if got := encoded(t, f); got != row.Cbor {
 			t.Errorf("%s: cbor %s, want %s", row.Name, got, row.Cbor)
 		}
-		if uint64(f.SetBits()) != row.SetBits || f.IsEmpty() != (row.SetBits == 0) {
-			t.Errorf("%s: %d bits set, empty %v; want %d", row.Name, f.SetBits(), f.IsEmpty(), row.SetBits)
+		set, setErr := f.SetBits()
+		empty, emptyErr := f.IsEmpty()
+		if setErr != nil || emptyErr != nil || uint64(set) != row.SetBits || empty != (row.SetBits == 0) {
+			t.Errorf("%s: %d bits set (%v), empty %v (%v); want %d", row.Name, set, setErr, empty, emptyErr, row.SetBits)
 		}
 		for _, q := range row.ItemQueries {
 			if got, err := f.Contains(fromHex(t, q.Item)); err != nil || got != q.Contains {
@@ -341,16 +346,17 @@ func TestTheZeroFilterIsRefusedAsZeroBits(t *testing.T) {
 	_, unionErr := zero.Union(ledger)
 	_, intersectErr := ledger.Intersect(zero)
 	_, encodeErr := zero.Encode()
+	_, bytesErr := zero.Bytes()
+	_, setBitsErr := zero.SetBits()
+	_, isEmptyErr := zero.IsEmpty()
 	for name, err := range map[string]error{
 		"Empty": emptyErr, "Indices": indicesErr, "Add": addErr, "AddValues": addValuesErr, "Contains": containsErr,
 		"ContainsValue": containsValueErr, "Union": unionErr, "Intersect": intersectErr, "Encode": encodeErr,
+		"Bytes": bytesErr, "SetBits": setBitsErr, "IsEmpty": isEmptyErr,
 	} {
 		if got := refusal(t, err); got != bloomerrors.BloomError(zeroBits) {
 			t.Errorf("%s: %#v, want %#v", name, got, zeroBits)
 		}
-	}
-	if zero.SetBits() != 0 || !zero.IsEmpty() || zero.Bytes() != nil {
-		t.Errorf("the zero filter has %d bits set and bytes %x", zero.SetBits(), zero.Bytes())
 	}
 }
 
@@ -363,12 +369,17 @@ func TestAddingGivesANewFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !empty.IsEmpty() || one.SetBits() != 4 {
-		t.Errorf("empty %v, one has %d bits set", empty.IsEmpty(), one.SetBits())
+	wasEmpty, emptyErr := empty.IsEmpty()
+	set, setErr := one.SetBits()
+	if emptyErr != nil || setErr != nil || !wasEmpty || set != 4 {
+		t.Errorf("empty %v (%v), one has %d bits set (%v)", wasEmpty, emptyErr, set, setErr)
 	}
-	b := one.Bytes()
+	b, err := one.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
 	clear(b)
-	if one.SetBits() != 4 {
-		t.Errorf("a caller's copy of the bytes changed the filter")
+	if set, err := one.SetBits(); err != nil || set != 4 {
+		t.Errorf("a caller's copy of the bytes changed the filter: %d bits set (%v)", set, err)
 	}
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BLOOM_TAG, BloomFilter, cbor, DomainTag, fromHex, models, taggedHash, Value, type BloomError, type Result, type TypeMismatch } from "../src/index.js";
+import { BLOOM_TAG, BloomFilter, cbor, DomainTag, fromHex, models, ok, taggedHash, Value, type BloomError, type Result, type TypeMismatch } from "../src/index.js";
 import { argumentType, receiverType } from "../src/internal.js";
 import { expectOk, hexOf, loadVectors } from "./vectors.js";
 
@@ -43,13 +43,13 @@ describe("bloom_v1.json", () => {
     ]);
     for (const row of vectors.filters) {
       const empty = expectOk(BloomFilter.empty(Number(row.m), Number(row.k)), row.name);
-      expect(empty.isEmpty(), row.name).toBe(true);
+      expect(empty.isEmpty(), row.name).toStrictEqual(ok(true));
       const withItems = expectOk(empty.add(row.items.map(bytes)), row.name);
       const f = expectOk(withItems.addValues(row.values.map(valueOf)), row.name);
       expect(encoded(f), row.name).toBe(row.cbor);
-      expect(f.setBits(), row.name).toBe(Number(row.setBits));
-      expect(f.isEmpty(), row.name).toBe(row.setBits === 0n);
-      expect(empty.setBits(), `${row.name}: adding left the empty filter as it was`).toBe(0);
+      expect(f.setBits(), row.name).toStrictEqual(ok(Number(row.setBits)));
+      expect(f.isEmpty(), row.name).toStrictEqual(ok(row.setBits === 0n));
+      expect(empty.setBits(), `${row.name}: adding left the empty filter as it was`).toStrictEqual(ok(0));
       for (const q of row.itemQueries) expect(f.contains(bytes(q.item)), `${row.name}: item ${q.item}`).toStrictEqual({ ok: true, value: q.contains });
       for (const q of row.valueQueries) expect(f.containsValue(valueOf(q.value)), `${row.name}: value ${q.value}`).toStrictEqual({ ok: true, value: q.contains });
     }
@@ -79,7 +79,7 @@ describe("bloom_v1.json", () => {
     for (const row of vectors.params) {
       const f = BloomFilter.empty(Number(row.m), Number(row.k));
       expect(outcome(f), `m ${row.m.toString()} k ${row.k.toString()}`).toStrictEqual(row.outcome);
-      if (f.ok) expect([f.value.bits, f.value.hashes, f.value.bytes.length]).toEqual([Number(row.m), Number(row.k), Number(row.m) / 8]);
+      if (f.ok) expect([f.value.bits, f.value.hashes, expectOk(f.value.bytes(), "bytes").length]).toEqual([Number(row.m), Number(row.k), Number(row.m) / 8]);
     }
   });
 
@@ -167,7 +167,7 @@ describe("what a caller passes past the types is refused, never thrown on or mis
     }
   });
 
-  it("a receiver that is not a filter: refused where a method can refuse, else an empty filter of no bits", () => {
+  it("a receiver that is not a filter: every method refuses it", () => {
     const forged = Object.create(BloomFilter.prototype) as BloomFilter;
     const built = Reflect.construct(BloomFilter, [Symbol("not the key"), 2048, 4, new Uint8Array(256).fill(0xff)]) as BloomFilter;
     for (const r of [forged, built, new Proxy(ledger, {})]) {
@@ -178,7 +178,9 @@ describe("what a caller passes past the types is refused, never thrown on or mis
       expect(r.union(ledger)).toStrictEqual(notAFilter);
       expect(r.intersect(ledger)).toStrictEqual(notAFilter);
       expect(r.encode()).toStrictEqual(notAFilter);
-      expect([r.setBits(), r.isEmpty(), r.bytes.length]).toEqual([0, true, 0]);
+      expect(r.setBits()).toStrictEqual(notAFilter);
+      expect(r.isEmpty()).toStrictEqual(notAFilter);
+      expect(r.bytes()).toStrictEqual(notAFilter);
     }
     expect([built.bits, built.hashes], "built without the key, nothing of the caller's is kept").toEqual([0, 0]);
   });
@@ -186,12 +188,27 @@ describe("what a caller passes past the types is refused, never thrown on or mis
   it("the bytes handed out are a copy, and a caller's item is read once, when it is added", () => {
     const item = Uint8Array.of(1, 2, 3);
     const f = expectOk(ledger.add([item]), "add");
-    const copy = f.bytes;
+    const copy = expectOk(f.bytes(), "bytes");
     copy.fill(0);
     item.fill(0);
-    expect(f.setBits()).toBe(4);
+    expect(f.setBits()).toStrictEqual(ok(4));
     expect(f.contains(Uint8Array.of(1, 2, 3))).toStrictEqual({ ok: true, value: true });
-    expect(ledger.isEmpty(), "the ledger filter added to is as it was").toBe(true);
+    expect(ledger.isEmpty(), "the ledger filter added to is as it was").toStrictEqual(ok(true));
+  });
+
+  it("an item is copied when its slot is read: a later element's getter that changes it changes nothing", () => {
+    const first = Uint8Array.of(1, 2, 3);
+    const items: Uint8Array[] = [first];
+    Object.defineProperty(items, 1, {
+      get: () => {
+        first.fill(9);
+        return Uint8Array.of(4);
+      },
+      enumerable: true,
+    });
+    const added = expectOk(ledger.add(items), "add");
+    const expected = expectOk(ledger.add([Uint8Array.of(1, 2, 3), Uint8Array.of(4)]), "add the items as they were read");
+    expect(expectOk(added.bytes(), "bytes")).toEqual(expectOk(expected.bytes(), "bytes"));
   });
 
   it("the class and its prototype are frozen, as is every filter", () => {

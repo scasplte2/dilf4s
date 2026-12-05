@@ -23,6 +23,19 @@ use crate::generated::limits::as_u32::{BLOOM_MAX_BITS, BLOOM_MAX_HASHES, BLOOM_M
 /// The domain tag every item is hashed under.
 pub const TAG: &str = "dilf4s/bloom/v1";
 
+// every target this crate builds for (the SP1 guest's included) has a `usize` of at least 32 bits
+const _: () = assert!(usize::BITS >= 32, "a Bloom filter's sizes are u32s, read as usizes");
+
+/// `n` as a `usize`, which holds every `u32` (asserted above): a filter's byte length, a byte's position, a count.
+#[allow(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "usize has at least 32 bits, asserted above"
+)]
+const fn widen(n: u32) -> usize {
+    n as usize
+}
+
 /// A filter's size in bits and its number of hashes, both checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BloomParams {
@@ -65,38 +78,55 @@ impl BloomParams {
 
     /// The `k` indices of the item whose tagged hash is `digest`, for `i = 0..k` in order.
     pub fn indices(self, digest: &Digest<Sha256>) -> Indices {
-        let [a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, ..] = *digest.output();
+        // `m` divides `2^32`, so only the low 32 bits of `h1` and `h2` (the last 4 of each one's 8 bytes) decide an index
+        let [_, _, _, _, a4, a5, a6, a7, _, _, _, _, b4, b5, b6, b7, ..] = *digest.output();
         Indices {
-            next: u64::from_be_bytes([a0, a1, a2, a3, a4, a5, a6, a7]),
-            step: u64::from_be_bytes([b0, b1, b2, b3, b4, b5, b6, b7]) | 1,
-            mask: u64::from(self.bits.wrapping_sub(1)),
+            next: u32::from_be_bytes([a4, a5, a6, a7]),
+            step: u32::from_be_bytes([b4, b5, b6, b7]) | 1,
+            mask: self.bits.wrapping_sub(1),
             remaining: self.hashes,
         }
     }
+
+    /// The positions of an item's bits, each a byte's position and the bit within it: each index is below `m`, and
+    /// every filter of these parameters holds `m / 8` bytes (`new`, `from_value` and `combine` are its only
+    /// constructors, each sizing it so), so each position is in bounds.
+    fn positions(self, digest: &Digest<Sha256>) -> impl Iterator<Item = (usize, u8)> {
+        let mut indices = self.indices(digest);
+        core::iter::from_fn(move || indices.next_index()).map(locate)
+    }
 }
 
-/// An item's indices in a filter ([`BloomParams::indices`]). `m` is a power of two, so `(h1 + i * h2) mod m` is the
-/// running sum's low bits: wrapping at `2^64` leaves them as they are.
+/// An item's indices in a filter ([`BloomParams::indices`]). `m` is a power of two dividing `2^32`, so
+/// `(h1 + i * h2) mod m` is the low bits of the running sum of `h1`'s and `h2`'s low 32 bits: wrapping at `2^32` leaves
+/// them as they are.
 #[derive(Clone, Debug)]
 pub struct Indices {
-    next: u64,
-    step: u64,
-    mask: u64,
+    next: u32,
+    step: u32,
+    mask: u32,
     remaining: u32,
+}
+
+impl Indices {
+    /// The next index, below `m`.
+    fn next_index(&mut self) -> Option<u32> {
+        self.remaining = self.remaining.checked_sub(1)?;
+        let index = self.next & self.mask;
+        self.next = self.next.wrapping_add(self.step);
+        Some(index)
+    }
 }
 
 impl Iterator for Indices {
     type Item = u64;
 
     fn next(&mut self) -> Option<u64> {
-        self.remaining = self.remaining.checked_sub(1)?;
-        let index = self.next & self.mask;
-        self.next = self.next.wrapping_add(self.step);
-        Some(index)
+        self.next_index().map(u64::from)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let n = usize::try_from(self.remaining).unwrap_or(usize::MAX);
+        let n = widen(self.remaining);
         (n, Some(n))
     }
 }
@@ -127,8 +157,8 @@ pub fn value_digest(value: &Value) -> Digest<Sha256> {
 }
 
 /// The byte holding bit `index` (MSB-first) and the bit's mask within it.
-fn locate(index: u64) -> (usize, u8) {
-    (usize::try_from(index >> 3).unwrap_or(usize::MAX), 0x80_u8 >> (index & 7))
+fn locate(index: u32) -> (usize, u8) {
+    (widen(index >> 3), 0x80_u8 >> (index & 7))
 }
 
 /// A Bloom filter over byte strings and canonical values: [`BloomFilter::contains`] never answers `false` for what was
@@ -142,8 +172,7 @@ pub struct BloomFilter {
 impl BloomFilter {
     /// The empty filter of `params`.
     pub fn new(params: BloomParams) -> Self {
-        let len = usize::try_from(params.byte_len()).unwrap_or(0);
-        Self { params, bits: vec![0; len] }
+        Self { params, bits: vec![0; widen(params.byte_len())] }
     }
 
     /// The filter's parameters.
@@ -167,7 +196,8 @@ impl BloomFilter {
     }
 
     fn set(&mut self, digest: &Digest<Sha256>) {
-        for (byte, bit) in self.params.indices(digest).map(locate) {
+        for (byte, bit) in self.params.positions(digest) {
+            // in bounds (`positions`): `get_mut` is the checked access the lints require, never `None` here
             if let Some(b) = self.bits.get_mut(byte) {
                 *b |= bit;
             }
@@ -175,7 +205,8 @@ impl BloomFilter {
     }
 
     fn has(&self, digest: &Digest<Sha256>) -> bool {
-        self.params.indices(digest).map(locate).all(|(byte, bit)| self.bits.get(byte).is_some_and(|b| b & bit != 0))
+        // in bounds (`positions`), as `set`
+        self.params.positions(digest).all(|(byte, bit)| self.bits.get(byte).is_some_and(|b| b & bit != 0))
     }
 
     /// Inserts the byte string `item`.
@@ -245,7 +276,7 @@ impl BloomFilter {
             return Err(BloomError::InvalidFields);
         };
         let params = BloomParams::new(m, k)?;
-        if usize::try_from(params.byte_len()).ok() != Some(b.len()) {
+        if widen(params.byte_len()) != b.len() {
             return Err(BloomError::ByteLength {
                 expected: params.byte_len(),
                 actual: u64::try_from(b.len()).unwrap_or(u64::MAX),

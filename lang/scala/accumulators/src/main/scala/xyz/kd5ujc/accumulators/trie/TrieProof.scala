@@ -375,20 +375,26 @@ object TrieProofs {
 
   /**
    * A claimed listing's entries, in order: each entry's null value, then its key against the mode; then their values'
-   * weight together (`TooLarge`), before any is hashed.
+   * weight together (`TooLarge`). None is hashed here: [[hashedEntries]] hashes them once the proof has verified.
    */
-  private def claimedEntries[H](mode: KeyMode, entries: List[(ByteVector, CanonicalValue)])(
-    implicit T: TrieHashing[H]
-  ): Either[TrieError, List[(BitVector, Digest[H])]] =
+  private def claimedEntries(
+    mode:    KeyMode,
+    entries: List[(ByteVector, CanonicalValue)]
+  ): Either[TrieError, List[(BitVector, CanonicalValue)]] =
     for {
       paths <- entries.traverse {
         case (k, v) =>
           if (v == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
           else mode.path(k).map(_ -> v)
       }
-      _       <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
-      claimed <- paths.traverse { case (p, v) => claimHash[H](v).map(p -> _) }
-    } yield claimed
+      _ <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
+    } yield paths
+
+  /** Checked entries hashed, after the proof's weight and structure have passed (cheap checks first). */
+  private def hashedEntries[H](checked: List[(BitVector, CanonicalValue)])(
+    implicit T: TrieHashing[H]
+  ): Either[TrieError, List[(BitVector, Digest[H])]] =
+    checked.traverse { case (p, v) => claimHash[H](v).map(p -> _) }
 
   /** `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`. */
   def verifyPrefixClaims[H](
@@ -403,9 +409,9 @@ object TrieProofs {
   ): Either[TrieError, Boolean] =
     for {
       r        <- trustedRoot[H](root)
-      claimed  <- claimedEntries[H](mode, entries)
+      checked  <- claimedEntries(mode, entries)
       verified <- verifiedOrNone(mode, r, proof)
-      listed   <- verified.fold(false.asRight[TrieError])(_.listsPrefix(prefix.bits, claimed))
+      listed   <- verified.fold(false.asRight[TrieError])(v => hashedEntries[H](checked).flatMap(v.listsPrefix(prefix.bits, _)))
     } yield listed
 
   /**
@@ -426,9 +432,11 @@ object TrieProofs {
   ): Either[TrieError, Boolean] =
     for {
       r        <- trustedRoot[H](root)
-      claimed  <- claimedEntries[H](mode, entries)
+      checked  <- claimedEntries(mode, entries)
       verified <- verifiedOrNone(mode, r, proof)
-      listed   <- verified.fold(false.asRight[TrieError])(_.listsRange(from.bits, until.map(_.bits), claimed))
+      listed <- verified.fold(false.asRight[TrieError])(v =>
+        hashedEntries[H](checked).flatMap(v.listsRange(from.bits, until.map(_.bits), _))
+      )
     } yield listed
 
   /** Recomputes the root, enforcing the branch invariant, the mode, and the key-length bound. */

@@ -42,12 +42,12 @@ type Refused =
   | { readonly kind: "refused"; readonly family: "poseidonMerkle"; readonly error: poseidon.PoseidonMerkleError };
 
 /**
- * A case's result: accepted, its first refusal, or an argument refused as of the wrong type (a `TypeMismatch`, kept
- * whole), which is no family's and which no row holds.
+ * A case's result: accepted (with a Boolean check's verdict, `undefined` for any other check), its first refusal, or an
+ * argument refused as of the wrong type (a `TypeMismatch`, kept whole), which is no family's and which no row holds.
  */
-type Ran = { readonly kind: "accepted" } | Refused | { readonly kind: "unexpected"; readonly error: TypeMismatch };
+type Ran = { readonly kind: "accepted"; readonly holds: boolean | undefined } | Refused | { readonly kind: "unexpected"; readonly error: TypeMismatch };
 
-const ACCEPTED: Ran = Object.freeze({ kind: "accepted" });
+const ACCEPTED: Ran = Object.freeze({ kind: "accepted", holds: undefined });
 const unexpected = (error: TypeMismatch): Ran => ({ kind: "unexpected", error });
 
 type Checked<E> = { readonly ok: true } | { readonly ok: false; readonly error: E };
@@ -56,6 +56,11 @@ const merkleRan = (r: Checked<merkle.MerkleError | TypeMismatch>): Ran => (r.ok 
 const trieRan = (r: Checked<trie.TrieError | TypeMismatch>): Ran => (r.ok ? ACCEPTED : r.error.kind === "TypeMismatch" ? unexpected(r.error) : { kind: "refused", family: "trie", error: r.error });
 const poseidonRan = (r: Checked<poseidon.PoseidonMerkleError | TypeMismatch>): Ran =>
   r.ok ? ACCEPTED : r.error.kind === "TypeMismatch" ? unexpected(r.error) : { kind: "refused", family: "poseidonMerkle", error: r.error };
+
+/** A Boolean check's result: its verdict when accepted, else as {@link merkleRan} or {@link trieRan} give it. */
+type Answered<E> = { readonly ok: true; readonly value: boolean } | { readonly ok: false; readonly error: E };
+const merkleHolds = (r: Answered<merkle.MerkleError | TypeMismatch>): Ran => (r.ok ? { kind: "accepted", holds: r.value } : merkleRan(r));
+const trieHolds = (r: Answered<trie.TrieError | TypeMismatch>): Ran => (r.ok ? { kind: "accepted", holds: r.value } : trieRan(r));
 
 /**
  * A refusal as the vectors record it: its family as the one key, holding the SDK's error whole. A native extension of a
@@ -206,28 +211,28 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
     case "merkle-verify": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
       const head = { root: root(), size: required(c.size, "size") };
-      return merkleRan(merkle.merkleVerify(hashing, head, built(required(c.claim, "claim")), input()));
+      return merkleHolds(merkle.merkleVerify(hashing, head, built(required(c.claim, "claim")), input()));
     }
     case "merkle-consistency-verify": {
       // each head whole, in argument order (its root's width, then its size's range), before the proof is decoded
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
       const oldHead = { root: bytes(required(c.oldRoot, "oldRoot")), size: required(c.oldSize, "oldSize") };
       const newHead = { root: root(), size: required(c.size, "size") };
-      return merkleRan(merkle.merkleConsistencyVerify(hashing, oldHead, newHead, input()));
+      return merkleHolds(merkle.merkleConsistencyVerify(hashing, oldHead, newHead, input()));
     }
     case "trie-verify": {
       const claim = c.claim === undefined ? null : built(c.claim);
-      return trieRan(trie.trieVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.key, "key")), claim, input()));
+      return trieHolds(trie.trieVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.key, "key")), claim, input()));
     }
     case "trie-prefix-verify": {
       const entries: readonly trie.ClaimedEntry[] = required(c.entries, "entries").map((e) => [bytes(e.key), built(e.value)] as const);
-      return trieRan(trie.triePrefixVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.prefix, "prefix")), entries, input()));
+      return trieHolds(trie.triePrefixVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.prefix, "prefix")), entries, input()));
     }
     case "trie-range-verify": {
       const entries: readonly trie.ClaimedEntry[] = required(c.entries, "entries").map((e) => [bytes(e.key), built(e.value)] as const);
       // no "until" is unbounded above
       const until = c.until === undefined ? null : bytes(c.until);
-      return trieRan(trie.trieRangeVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.from, "from")), until, entries, input()));
+      return trieHolds(trie.trieRangeVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.from, "from")), until, entries, input()));
     }
     case "poseidon-proof":
       return poseidonRan(poseidon.PoseidonMerkleProof.decode(input()));
@@ -307,12 +312,15 @@ describe("refusals_v2.json", { timeout: 120_000 }, () => {
     const counts = new Map<Family | "accepted", number>();
     for (const c of vectors.cases) counts.set(outcomeKind(c.outcome), (counts.get(outcomeKind(c.outcome)) ?? 0) + 1);
     expect(Object.fromEntries(counts), "the outcomes").toEqual({ accepted: 25, versionedTrie: 28, merkle: 28, trie: 29, poseidonMerkle: 4 });
+    expect(vectors.cases.filter((c) => c.holds !== undefined).length, "the accepted rows of the Boolean checks").toBe(15);
   });
 
   for (const c of vectors.cases) {
     it(c.name, () => {
       const start = performance.now();
-      expect(outcomeOf(run(c)), "the row's outcome, whole").toEqual(c.outcome);
+      const ran = run(c);
+      expect(outcomeOf(ran), "the row's outcome, whole").toEqual(c.outcome);
+      expect(ran.kind === "accepted" ? ran.holds : undefined, "the verdict").toBe(c.holds);
       expect(performance.now() - start, "bounded work").toBeLessThan(20_000);
     });
   }

@@ -9,7 +9,7 @@
  * `TypeMismatch` for what a caller passes past the types, checked before anything else. A filter is immutable: adding
  * gives a new one.
  */
-import { copyBytes, isBytes, ownAny } from "./bytes.js";
+import { copyBytes, isBytes, ownAny, ownCopyAny } from "./bytes.js";
 import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type CanonicalError, type TooLarge, type TypeMismatch } from "./error.js";
 import type { BloomError } from "./generated/bloom_errors.js";
@@ -107,8 +107,9 @@ let bytesOf!: (f: BloomFilter) => Uint8Array;
 /**
  * The digest of each of `items`, the argument at position 0: an array (read by index, its length once, each element
  * once) of `Uint8Array`s, every element's type checked before any is hashed. What is not an array, or an element that
- * is not bytes, is a `TypeMismatch`. Once every element is read, no caller code runs: each is then hashed through a
- * plain view of its memory.
+ * is not bytes, is a `TypeMismatch`. Each element is copied as it is read, since a later element's read (a getter, a
+ * Proxy's trap) is caller code that could change it (canonical-encoding.md, "Bytes kept"); the copies are hashed once
+ * every element is read.
  */
 function itemDigests(items: readonly unknown[]): Result<readonly Uint8Array[], TypeMismatch> {
   const count: unknown = isArrayGuarded(items) ? items.length : undefined;
@@ -116,17 +117,11 @@ function itemDigests(items: readonly unknown[]): Result<readonly Uint8Array[], T
   const given: Uint8Array[] = [];
   for (let i = 0; i < count; i++) {
     // guarded: an earlier element's read (a Proxy's trap) may have revoked the array
-    const item: unknown = readGuarded(items, i);
-    if (!isBytes(item)) return err(argumentType("bytes", 0, i));
+    const item = ownCopyAny(readGuarded(items, i));
+    if (item === undefined) return err(argumentType("bytes", 0, i));
     given.push(item);
   }
-  const out: Uint8Array[] = [];
-  for (const [i, item] of given.entries()) {
-    const view = ownAny(item);
-    if (view === undefined) return err(argumentType("bytes", 0, i));
-    out.push(itemDigest(view));
-  }
-  return ok(out);
+  return ok(given.map(itemDigest));
 }
 
 /**
@@ -216,15 +211,17 @@ export class BloomFilter {
 
   /**
    * The indices of `item` in a filter of `bits` bits and `hashes` hashes, for `i` from 0 to `k - 1` in order, refused as
-   * {@link empty} refuses the parameters (after `item`'s type: what is not bytes is a `TypeMismatch`).
+   * {@link empty} refuses the parameters (after `item`'s type: what is not bytes is a `TypeMismatch`). The item's bytes
+   * are read only once its type and the parameters have passed.
    */
   static indices(bits: number, hashes: number, item: Uint8Array): Result<readonly number[], BloomError | TypeMismatch> {
     if (!isWhole(bits)) return err(argumentType("wholeNumber", 0));
     if (!isWhole(hashes)) return err(argumentType("wholeNumber", 1));
-    const view = ownAny(item);
-    if (view === undefined) return err(argumentType("bytes", 2));
+    if (!isBytes(item)) return err(argumentType("bytes", 2));
     const refused = paramsError(bits, hashes);
-    return refused === undefined ? ok(Object.freeze(indicesOf(bits, hashes, itemDigest(view)))) : err(refused);
+    if (refused !== undefined) return err(refused);
+    const view = ownAny(item);
+    return view === undefined ? err(argumentType("bytes", 2)) : ok(Object.freeze(indicesOf(bits, hashes, itemDigest(view))));
   }
 
   /**
@@ -248,24 +245,24 @@ export class BloomFilter {
     return ok(filterOf(bits, hashes, copyBytes(bytes)));
   }
 
-  /** A copy of the filter's bits, MSB-first, as `m / 8` bytes. */
-  get bytes(): Uint8Array {
-    return FILTER.has(this) ? copyBytes(this.#bytes) : new Uint8Array(0);
+  /** A copy of the filter's bits, MSB-first, as `m / 8` bytes. A receiver that is not a filter is a `TypeMismatch`. */
+  bytes(): Result<Uint8Array, TypeMismatch> {
+    return FILTER.has(this) ? ok(copyBytes(this.#bytes)) : err(notAFilter);
   }
 
-  /** The number of bits set. */
-  setBits(): number {
-    if (!FILTER.has(this)) return 0;
+  /** The number of bits set. A receiver that is not a filter is a `TypeMismatch`. */
+  setBits(): Result<number, TypeMismatch> {
+    if (!FILTER.has(this)) return err(notAFilter);
     let n = 0;
     for (let x of this.#bytes) {
       for (; x !== 0; x &= x - 1) n++;
     }
-    return n;
+    return ok(n);
   }
 
-  /** Whether no bit is set. */
-  isEmpty(): boolean {
-    return !FILTER.has(this) || this.#bytes.every((x) => x === 0);
+  /** Whether no bit is set. A receiver that is not a filter is a `TypeMismatch`. */
+  isEmpty(): Result<boolean, TypeMismatch> {
+    return FILTER.has(this) ? ok(this.#bytes.every((x) => x === 0)) : err(notAFilter);
   }
 
   /** This filter with each of `items` added: an array of `Uint8Array`s, or a `TypeMismatch`. */

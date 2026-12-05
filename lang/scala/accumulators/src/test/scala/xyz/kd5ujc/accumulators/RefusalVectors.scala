@@ -1432,6 +1432,19 @@ object RefusalVectors {
   final case class Mismatch[E, A](name: String, expected: Option[Either[E, A]], actual: Either[ReadError, Either[E, A]])
       extends RuntimeException(s"$name: expected $expected, got $actual")
 
+  /** The checks whose accepted call answers a verdict (`trie-lookup`'s answer is the lookup, not one). */
+  val BooleanChecks: Set[RefusalCheck] = Set(
+    RefusalCheck.MerkleVerify,
+    RefusalCheck.MerkleConsistencyVerify,
+    RefusalCheck.TrieVerify,
+    RefusalCheck.TriePrefixVerify,
+    RefusalCheck.TrieRangeVerify
+  )
+
+  /** A Boolean check's verdict on an accepted case (the row's "holds"): the native result the case holds. */
+  def verdictOf(c: Case): Option[Boolean] =
+    c.expected.filter(_ => BooleanChecks(c.check)).collect { case Right(ProofSuccess.Holds(verdict)) => verdict }
+
   /** A proof, `vt-proof` or `vt-state` case's reference result, which must be exactly the one it holds. */
   private def checked(c: Case): Either[Mismatch[?, ?], Unit] =
     ProofCheck.of(c.check).traverse_ { p =>
@@ -1447,7 +1460,7 @@ object RefusalVectors {
       .flatMap(_.traverse { c =>
         IO.fromEither(checked(c)) >> runIO(c.json.hcursor).flatMap(
           _.flatMap(outcomeJson)
-            .map(o => c.json.deepMerge(Json.obj("outcome" -> o)))
+            .map(o => c.json.deepMerge(Json.fromFields(verdictOf(c).map("holds" -> _.asJson).toList :+ ("outcome" -> o))))
             .leftMap(Failure(c.name, _))
             .liftTo[IO]
         )
@@ -1608,6 +1621,34 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       val gate = expect.same(names, named.map(_._1)).and(expect.same(names.distinct, names))
       if (names != named.map(_._1) || names.distinct != names) gate
       else gate |+| replay(named.toMap, generated)
+    }
+  }
+
+  test("each accepted case of a Boolean check records its verdict, exactly as the reference gives it, and no other case does") {
+    RefusalVectors.cases.map { generated =>
+      val accepted = generated.filter(c => RefusalVectors.BooleanChecks(c.check) && c.expected.exists(_.isRight))
+      expect.same(15, accepted.size) |+|
+      expect.same(
+        List(
+          "merkle verify: a leaf of weight exactly 2^24"                                                -> false,
+          "trie verify: absence claimed"                                                                -> false,
+          "trie verify: a value of weight exactly 2^24"                                                 -> false,
+          "trie prefix verify: two values of 2^23, together 2^24"                                       -> false,
+          "merkle verify: a head size of 2^63 - 1, not the proof's"                                     -> false,
+          "merkle consistency verify: 1 to 3"                                                           -> true,
+          "merkle consistency verify: heads of sizes 2 and 3, against a proof from 1: false"            -> false,
+          "merkle consistency verify: against another new root: false"                                  -> false,
+          "trie range verify: [0x01, 0x02) lists key 0x01"                                              -> true,
+          "trie range verify: [0x01, unbounded) lists both keys"                                        -> true,
+          "trie range verify: [0x01, 0x02) claimed empty: false"                                        -> false,
+          "trie range verify: against another root: false"                                              -> false,
+          "trie range verify: [0x02, 0x01), an empty range, listed by no entries"                       -> true,
+          "trie range verify: [0x0100, unbounded), a bound longer than a key: key 0x01 sorts before it" -> true,
+          "trie range verify: two values of 2^23, together 2^24"                                        -> false
+        ),
+        accepted.flatMap(c => RefusalVectors.verdictOf(c).map(c.name -> _))
+      ) |+|
+      expect.same(Nil, generated.filterNot(accepted.contains).flatMap(c => RefusalVectors.verdictOf(c).map(c.name -> _)))
     }
   }
 

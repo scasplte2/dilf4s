@@ -492,8 +492,12 @@ object Proofs {
     proof:   CanonicalValue
   ) =
     trie(
+      // the root's width first, on a view: a refused root costs nothing proportional to the prefix or the entries
       TrieProofs
-        .verifyPrefixClaims[H](m, rootBytes[H](root)(using h), bv(prefix), pairs(entries), proof)(using h, TrieHashing.tagged[H](using h))
+        .trustedRoot[H](ByteVector.view(root))(using h)
+        .flatMap(_ =>
+          TrieProofs.verifyPrefixClaims[H](m, bv(root), bv(prefix), pairs(entries), proof)(using h, TrieHashing.tagged[H](using h))
+        )
         .map(java.lang.Boolean.valueOf)
     )
 
@@ -522,15 +526,19 @@ object Proofs {
     proof:   CanonicalValue
   ) =
     trie(
+      // the root's width first, on a view: a refused root costs nothing proportional to the bounds or the entries
       TrieProofs
-        .verifyRangeClaims[H](
-          m,
-          rootBytes[H](root)(using h),
-          bv(from),
-          Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv),
-          pairs(entries),
-          proof
-        )(using h, TrieHashing.tagged[H](using h))
+        .trustedRoot[H](ByteVector.view(root))(using h)
+        .flatMap(_ =>
+          TrieProofs.verifyRangeClaims[H](
+            m,
+            bv(root),
+            bv(from),
+            Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv),
+            pairs(entries),
+            proof
+          )(using h, TrieHashing.tagged[H](using h))
+        )
         .map(java.lang.Boolean.valueOf)
     )
 

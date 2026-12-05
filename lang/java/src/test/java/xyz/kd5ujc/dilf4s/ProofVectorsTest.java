@@ -325,29 +325,111 @@ public class ProofVectorsTest {
     DECODED_FIRST
   }
 
-  /** The Merkle cases the binding cannot run, by exact name: every other case of the three checks runs. */
-  private static final Map<String, Unbound> MERKLE_GAPS = Map.of(
-    "merkle inclusion: against another root", Unbound.ANSWERED_FALSE,
-    "merkle inclusion: a path one digest short", Unbound.ANSWERED_FALSE,
-    "merkle inclusion: precedence: a path one digest short, against another root: the path first", Unbound.ANSWERED_FALSE,
-    "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first", Unbound.DECODED_FIRST,
-    "merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first", Unbound.DECODED_FIRST,
-    "merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first", Unbound.DECODED_FIRST,
-    "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first", Unbound.DECODED_FIRST,
-    // refused HeadSize(Head, false, 64) by the reference; a long holds no such size
-    "merkle verify: a head size of 2^63", Unbound.SIZE_PAST_LONG
+  /** A row's outcome, read by its family and kind: what an excluded case is pinned to. */
+  private sealed interface Expected {
+    record Accepted() implements Expected {}
+
+    record Versioned(VersionedTrieError.Kind kind) implements Expected {}
+
+    record OfMerkle(MerkleError.Kind kind) implements Expected {}
+  }
+
+  private static final Expected ACCEPTED = new Expected.Accepted();
+
+  private static Expected vt(VersionedTrieError.Kind kind) {
+    return new Expected.Versioned(kind);
+  }
+
+  private static Expected merkle(MerkleError.Kind kind) {
+    return new Expected.OfMerkle(kind);
+  }
+
+  /** A case the binding runs no call for: why, and the outcome its row records, which the Scala reference replays. */
+  private record Excluded(Unbound why, Expected outcome) {}
+
+  /** The checks the binding has no call for: every case of each is excluded, by name, as {@link Unbound#NO_CALL}. */
+  private static final java.util.Set<Labels.RefusalCheck> NO_CALL_CHECKS = java.util.EnumSet.of(
+    Labels.RefusalCheck.VT_VALUE,
+    Labels.RefusalCheck.VT_CHUNK,
+    Labels.RefusalCheck.VT_DELTA,
+    Labels.RefusalCheck.VT_REPLICA,
+    Labels.RefusalCheck.VT_COMMIT,
+    Labels.RefusalCheck.MERKLE_CONSISTENCY_VERIFY
   );
+
+  /** Every case the binding cannot run, by exact name, with why and its row's outcome: every other case runs. */
+  private static final Map<String, Excluded> EXCLUDED = Map.ofEntries(
+    Map.entry("value: exactly 2^20 bytes, measured (weight 327,680)", new Excluded(Unbound.NO_CALL, ACCEPTED)),
+    Map.entry("value: 2^20 + 1 bytes, measured to the limit (weight 327,681)", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.TOO_LARGE))),
+    Map.entry("value: weight 2^21 - 1, refused by weight alone", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.TOO_LARGE))),
+    Map.entry("value: a saturated weight (70 doublings)", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.TOO_LARGE))),
+    Map.entry("value: 253 levels deep", new Excluded(Unbound.NO_CALL, ACCEPTED)),
+    Map.entry("value: 254 levels deep", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.TOO_DEEP))),
+    Map.entry("chunk: 2^22 zero bytes pass the size check and do not decode", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.MALFORMED))),
+    Map.entry("chunk: 2^22 + 1 zero bytes, refused by size", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.TOO_LARGE))),
+    Map.entry("delta: weight exactly 2^24 decodes", new Excluded(Unbound.NO_CALL, ACCEPTED)),
+    Map.entry("delta: weight 2^24 + 1, refused before decoding", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.MALFORMED))),
+    Map.entry("delta: a saturated weight, refused before decoding", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.MALFORMED))),
+    Map.entry("delta: a key the schema pattern accepts but the grammar refuses (a 65-byte segment)", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.KEY))),
+    Map.entry("delta precedence: a 31-byte parent root, and head version 2^63: the parent first", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.MALFORMED))),
+    Map.entry("delta precedence: head version 2^63, and an upserted key the grammar refuses: the head first", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.INVALID_VERSION))),
+    Map.entry("delta precedence: head version 2^63, and upserts that are not an array: the shape first", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.MALFORMED))),
+    Map.entry("chunk precedence: a history version 2^63 with a state root that is not bytes: the shape first", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.MALFORMED))),
+    Map.entry("chunk precedence: a history version 2^63 with a 31-byte state root: v first", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.INVALID_VERSION))),
+    Map.entry("replica: the first delta", new Excluded(Unbound.NO_CALL, ACCEPTED)),
+    Map.entry("replica: the first delta, then version 1 again", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.VERSION_NOT_INCREASING))),
+    Map.entry("merkle inclusion: against another root", new Excluded(Unbound.ANSWERED_FALSE, merkle(MerkleError.Kind.ROOT_MISMATCH))),
+    Map.entry("merkle inclusion: a path one digest short", new Excluded(Unbound.ANSWERED_FALSE, merkle(MerkleError.Kind.INVALID_PROOF))),
+    Map.entry("merkle inclusion: precedence: a path one digest short, against another root: the path first", new Excluded(Unbound.ANSWERED_FALSE, merkle(MerkleError.Kind.INVALID_PROOF))),
+    Map.entry("merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first", new Excluded(Unbound.DECODED_FIRST, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first", new Excluded(Unbound.DECODED_FIRST, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first", new Excluded(Unbound.DECODED_FIRST, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first", new Excluded(Unbound.DECODED_FIRST, merkle(MerkleError.Kind.ENCODING))),
+    // refused HeadSize(Head, false, 64) by the reference; a long holds no such size
+    Map.entry("merkle verify: a head size of 2^63", new Excluded(Unbound.SIZE_PAST_LONG, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: 1 to 3", new Excluded(Unbound.NO_CALL, ACCEPTED)),
+    Map.entry("merkle consistency verify: heads of sizes 2 and 3, against a proof from 1: false", new Excluded(Unbound.NO_CALL, ACCEPTED)),
+    Map.entry("merkle consistency verify: against another new root: false", new Excluded(Unbound.NO_CALL, ACCEPTED)),
+    Map.entry("merkle consistency verify: a saturated weight", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: a new size of -2^64", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: an old size of -2^63", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: precedence: an old size of 2^63, and a saturated weight: the head first", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: precedence: an old size of 2^63, and a 33-byte new root: the old head first", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: precedence: a 31-byte old root, and an old size of -1: the root first", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: precedence: a new size of -1, and a saturated weight: the head first", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: precedence: a 31-byte new root, and a saturated weight: the root first", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.ENCODING))),
+    Map.entry("merkle consistency verify: precedence: a proof from 3 to 1, against heads of 3 and 1: the proof first", new Excluded(Unbound.NO_CALL, merkle(MerkleError.Kind.INVALID_SIZES))),
+    Map.entry("commit: a batch whose delta weighs exactly 2^24", new Excluded(Unbound.NO_CALL, ACCEPTED)),
+    Map.entry("commit: a batch whose delta would weigh 2^24 + 1, refused before anything is written", new Excluded(Unbound.NO_CALL, vt(VersionedTrieError.Kind.TOO_LARGE)))
+  );
+
+  /** A row's outcome by its family's key and its error's kind, each parsed into its typed constant. */
+  private static Expected expected(Value.Map c) {
+    if (get(c, "outcome") instanceof Value.Text t) {
+      return switch (label(Labels.Accepted.values(), text(t))) {
+        case ACCEPTED -> ACCEPTED;
+      };
+    }
+    final Value.Map m = map(get(c, "outcome"));
+    final Labels.RefusalFamily family = label(Labels.RefusalFamily.values(), m.keys().getFirst());
+    final String kind = str(map(get(m, family.wire())), "kind");
+    return switch (family) {
+      case VERSIONED_TRIE -> vt(
+        Arrays.stream(VersionedTrieError.Kind.values()).filter(k -> k.wire().equals(kind)).findFirst().orElseThrow(() -> new UnknownLabel("VersionedTrieError.Kind", kind))
+      );
+      case MERKLE -> merkle(
+        Arrays.stream(MerkleError.Kind.values()).filter(k -> k.wire().equals(kind)).findFirst().orElseThrow(() -> new UnknownLabel("MerkleError.Kind", kind))
+      );
+      case TRIE, POSEIDON_MERKLE -> throw new MisplacedLabel("the families of the cases left out", family);
+    };
+  }
 
   private static Labels.RefusalCheck refusalCheck(Value.Map c) {
     return label(Labels.RefusalCheck.values(), str(c, "check"));
   }
 
   private static Optional<Unbound> unbound(Value.Map c) {
-    return switch (refusalCheck(c)) {
-      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_REPLICA, VT_COMMIT, MERKLE_CONSISTENCY_VERIFY -> Optional.of(Unbound.NO_CALL);
-      case MERKLE_INCLUSION, MERKLE_CONSISTENCY, MERKLE_VERIFY -> Optional.ofNullable(MERKLE_GAPS.get(str(c, "name")));
-      case VT_PROOF, VT_STATE, VT_HISTORICAL, TRIE_LOOKUP, POSEIDON_PROOF, TRIE_VERIFY, TRIE_PREFIX_VERIFY, TRIE_RANGE_VERIFY -> Optional.empty();
-    };
+    return Optional.ofNullable(EXCLUDED.get(str(c, "name"))).map(Excluded::why);
   }
 
   /** A verdict other than {@code true}, which no row records: a case answered so fails. */
@@ -356,16 +438,29 @@ public class ProofVectorsTest {
   }
 
   /** A Merkle verification's outcome: {@code true} is {@code accepted}, and a refusal the family's whole error. */
-  private static Object verdict(Result<Boolean, MerkleError> r) {
-    return r.fold(e -> Map.of("merkle", ProofErrorWire.merkle(e)), held -> held ? Labels.Accepted.ACCEPTED.wire() : Verdict.FALSE);
+  private static Ran verdict(Result<Boolean, MerkleError> r) {
+    return new Ran(r.fold(e -> Map.of("merkle", ProofErrorWire.merkle(e)), held -> held ? Labels.Accepted.ACCEPTED.wire() : Verdict.FALSE), Optional.empty());
+  }
+
+  /** A case's result as its row records it: the outcome, and a Boolean check's verdict on an accepted call ({@code holds}). */
+  private record Ran(Object outcome, Optional<Boolean> holds) {}
+
+  /** A row's outcome and verdict. */
+  private static Ran recorded(Value.Map c) {
+    return new Ran(ErrorWire.row(c, "outcome"), opt(c, "holds").map(h -> bool(c, "holds")));
+  }
+
+  /** A Boolean check's result: {@code accepted} with its verdict, or the family's whole refusal under its name. */
+  private static <E> Ran held(Result<Boolean, E> r, String family, Function<E, Map<String, Object>> wire) {
+    return new Ran(r.fold(e -> Map.of(family, wire.apply(e)), x -> Labels.Accepted.ACCEPTED.wire()), r.fold(e -> Optional.empty(), Optional::of));
   }
 
   /** A trusted root of the default width, which no refusal case's proof decodes against before it is refused. */
   private static final byte[] ANY_ROOT = new byte[32];
 
   /** A case's outcome as its row writes it: {@code accepted}, or the family's whole refusal under the family's name. */
-  private static <T, E> Object refusal(Result<T, E> r, String family, Function<E, Map<String, Object>> wire) {
-    return r.fold(e -> Map.of(family, wire.apply(e)), x -> Labels.Accepted.ACCEPTED.wire());
+  private static <T, E> Ran refusal(Result<T, E> r, String family, Function<E, Map<String, Object>> wire) {
+    return new Ran(r.fold(e -> Map.of(family, wire.apply(e)), x -> Labels.Accepted.ACCEPTED.wire()), Optional.empty());
   }
 
   /** A trie lookup as the check answers it: a key the proof does not cover is {@code NotCovered}. */
@@ -378,7 +473,7 @@ public class ProofVectorsTest {
   }
 
   /** A bound case's outcome, by its check (conformance.md section 6), each argument checked in the check's order. */
-  private static Object refusalOutcome(Labels.RefusalCheck check, Value.Map c) {
+  private static Ran refusalOutcome(Labels.RefusalCheck check, Value.Map c) {
     final Value input = built(get(c, "input"));
     return switch (check) {
       case VT_STATE -> refusal(
@@ -407,21 +502,21 @@ public class ProofVectorsTest {
         Merkle.decodeConsistency(SHA256, input)
           .flatMap(p -> Merkle.verifyConsistency(Merkle.Profile.DILF4S, SHA256, hexAt(c, "oldRoot"), hexAt(c, "root"), p))
       );
-      case MERKLE_VERIFY -> refusal(Merkle.verifyLeaf(SHA256, hexAt(c, "root"), num(c, "size"), built(get(c, "claim")), input), "merkle", ProofErrorWire::merkle);
-      case TRIE_VERIFY -> refusal(
+      case MERKLE_VERIFY -> held(Merkle.verifyLeaf(SHA256, hexAt(c, "root"), num(c, "size"), built(get(c, "claim")), input), "merkle", ProofErrorWire::merkle);
+      case TRIE_VERIFY -> held(
         Trie.verify(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "key"), opt(c, "claim").map(V::built), input),
         "trie",
         ProofErrorWire::trie
       );
       case TRIE_PREFIX_VERIFY -> {
         final List<Map.Entry<byte[], Value>> entries = rows(c, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), built(get(e, "value")))).toList();
-        yield refusal(Trie.verifyPrefix(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "prefix"), entries, input), "trie", ProofErrorWire::trie);
+        yield held(Trie.verifyPrefix(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "prefix"), entries, input), "trie", ProofErrorWire::trie);
       }
       case TRIE_RANGE_VERIFY -> {
         final List<Map.Entry<byte[], Value>> entries = rows(c, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), built(get(e, "value")))).toList();
         // no "until" is unbounded above
         final Optional<byte[]> until = opt(c, "until").map(u -> hexAt(c, "until"));
-        yield refusal(Trie.verifyRange(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "from"), until, entries, input), "trie", ProofErrorWire::trie);
+        yield held(Trie.verifyRange(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "from"), until, entries, input), "trie", ProofErrorWire::trie);
       }
       case VT_VALUE, VT_CHUNK, VT_DELTA, VT_REPLICA, VT_COMMIT, MERKLE_CONSISTENCY_VERIFY -> throw new MisplacedLabel("the refusal cases the binding calls", check);
     };
@@ -467,13 +562,25 @@ public class ProofVectorsTest {
           "the cases left out, by why"
         ),
         () -> assertEquals(
-          MERKLE_GAPS.keySet(),
-          cases.stream().map(c -> str(c, "name")).filter(MERKLE_GAPS::containsKey).collect(Collectors.toSet()),
-          "every Merkle case left out names a case"
+          EXCLUDED.keySet(),
+          cases.stream().map(c -> str(c, "name")).filter(EXCLUDED::containsKey).collect(Collectors.toSet()),
+          "every case left out names a case"
         ),
+        () -> assertEquals(41, cases.size() - bound.size(), "the cases left out"),
+        () -> assertEquals(
+          cases.stream().filter(c -> NO_CALL_CHECKS.contains(refusalCheck(c))).map(c -> str(c, "name")).collect(Collectors.toSet()),
+          EXCLUDED.entrySet().stream().filter(e -> e.getValue().why() == Unbound.NO_CALL).map(Map.Entry::getKey).collect(Collectors.toSet()),
+          "every case of a check the binding has no call for is left out as such, and no other"
+        ),
+        () -> assertEquals(15, cases.stream().filter(c -> opt(c, "holds").isPresent()).count(), "the verdicts the rows record"),
         () -> assertEquals(73, bound.size(), "the cases the binding calls")
       ),
-      bound.stream().map(c -> (Executable) () -> assertEquals(ErrorWire.row(c, "outcome"), refusalOutcome(refusalCheck(c), c), str(c, "name")))
+      Stream.concat(
+        cases.stream()
+          .filter(c -> EXCLUDED.containsKey(str(c, "name")))
+          .map(c -> (Executable) () -> assertEquals(EXCLUDED.get(str(c, "name")).outcome(), expected(c), str(c, "name") + ": left out, its row's outcome")),
+        bound.stream().map(c -> (Executable) () -> assertEquals(recorded(c), refusalOutcome(refusalCheck(c), c), str(c, "name")))
+      )
     ));
   }
 

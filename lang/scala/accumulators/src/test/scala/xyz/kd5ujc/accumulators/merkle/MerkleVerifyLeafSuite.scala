@@ -17,8 +17,8 @@ object MerkleVerifyLeafSuite extends SimpleIOSuite {
   private val leaf = CanonicalValue.CInt(1)
   private val tree =
     MerkleTree.fromLeafHashes[Sha256](List(M.leafOf(ValueCommitment.source(leaf).fold(e => throw ProofFixture.Failure(e), identity))))
-  private val proof = tree.inclusionProof(0L).flatMap(MerkleCodec.encodeInclusion(_)).toOption.get
-  private val heavy = BuiltValues.build(BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1)).toOption.get
+  private val proof = ProofFixture.get(tree.inclusionProof(0L).flatMap(MerkleCodec.encodeInclusion(_)))
+  private val heavy = ProofFixture.get(BuiltValues.build(BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1)))
 
   pureTest("a head with a size outside the tree-index range is malformed, before the claim is weighed; a claim over the cap is TooLarge") {
     def verify(size: BigInt, claim: CanonicalValue) = MerkleCodec.verifyLeaf[Sha256](tree.root.bytes, size, claim, proof)
@@ -40,7 +40,7 @@ object MerkleVerifyLeafSuite extends SimpleIOSuite {
     val two = MerkleTree.fromLeafHashes[Sha256](
       List(leaf, CanonicalValue.CInt(2)).map(v => M.leafOf(ValueCommitment.source(v).fold(e => throw ProofFixture.Failure(e), identity)))
     )
-    val c = two.consistencyProof(1L).flatMap(MerkleCodec.encodeConsistency(_)).toOption.get
+    val c = ProofFixture.get(two.consistencyProof(1L).flatMap(MerkleCodec.encodeConsistency(_)))
     def verify(oldRoot: scodec.bits.ByteVector, oldSize: BigInt, newRoot: scodec.bits.ByteVector, newSize: BigInt) =
       MerkleCodec.verifyConsistency[Sha256](oldRoot, oldSize, newRoot, newSize, c)
     val (o, n) = (tree.root.bytes, two.root.bytes)

@@ -30,13 +30,9 @@ fn within(values: impl IntoIterator<Item = u64>) -> Result<(), TrieError> {
     if crate::claims_within(values) { Ok(()) } else { Err(TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT }) }
 }
 
-/// Claimed entries as a listing: each key valid for the mode, each value non-null; then the values together within
-/// [`crate::MAX_PROOF_WEIGHT`]; then each committed by `commit(v)`.
-fn claimed<H: Hasher>(
-    hashing: &TrieHashing<H>,
-    mode: KeyMode,
-    entries: &[(&[u8], &Value)],
-) -> Result<Listing<H>, TrieError> {
+/// Claimed entries checked: each value non-null, then its key valid for the mode; then the values together within
+/// [`crate::MAX_PROOF_WEIGHT`]. None is hashed: [`listing_of`] commits them once the proof has verified.
+fn check_claims(mode: KeyMode, entries: &[(&[u8], &Value)]) -> Result<(), TrieError> {
     // the entry's shape (a value) before its key, as Scala and TypeScript check them
     for (k, v) in entries {
         if **v == Value::Null {
@@ -44,8 +40,13 @@ fn claimed<H: Hasher>(
         }
         mode.check_key(k)?;
     }
-    within(entries.iter().map(|(_, v)| v.weight()))?;
-    Ok(entries.iter().map(|(k, v)| (k.to_vec(), hashing.value_of(v))).collect())
+    within(entries.iter().map(|(_, v)| v.weight()))
+}
+
+/// Checked entries as a listing, each value committed by `commit(v)`: after the proof's weight and structure have passed
+/// (cheap checks first).
+fn listing_of<H: Hasher>(hashing: &TrieHashing<H>, entries: &[(&[u8], &Value)]) -> Listing<H> {
+    entries.iter().map(|(k, v)| (k.to_vec(), hashing.value_of(v))).collect()
 }
 
 /// A listing's verdict, or `NotCovered` naming the query it was asked.
@@ -86,10 +87,10 @@ pub fn trie_prefix_verify<H: Hasher>(
     proof: &Value,
 ) -> Result<bool, TrieError> {
     let r = root_of::<H>(root_bytes)?;
-    let claimed = claimed(hashing, mode, entries)?;
+    check_claims(mode, entries)?;
     let p = TrieProof::<H>::from_value(proof)?;
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
-    listing(v.lists_prefix(prefix, &claimed), TrieQuery::Prefix)
+    listing(v.lists_prefix(prefix, &listing_of(hashing, entries)), TrieQuery::Prefix)
 }
 
 /// `trie_range_verify [mode, root, from, until, entries, proof]`: `entries` (in key order) are exactly the trie's
@@ -104,8 +105,8 @@ pub fn trie_range_verify<H: Hasher>(
     proof: &Value,
 ) -> Result<bool, TrieError> {
     let r = root_of::<H>(root_bytes)?;
-    let claimed = claimed(hashing, mode, entries)?;
+    check_claims(mode, entries)?;
     let p = TrieProof::<H>::from_value(proof)?;
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
-    listing(v.lists_range(from, until, &claimed), TrieQuery::Range)
+    listing(v.lists_range(from, until, &listing_of(hashing, entries)), TrieQuery::Range)
 }

@@ -1564,6 +1564,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "merkle verify: a leaf of weight exactly 2^24",
       "check" : "merkle-verify",
@@ -2053,6 +2054,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "trie verify: absence claimed",
       "check" : "trie-verify",
@@ -2066,6 +2068,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "trie verify: a value of weight exactly 2^24",
       "check" : "trie-verify",
@@ -2784,6 +2787,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "trie prefix verify: two values of 2^23, together 2^24",
       "check" : "trie-prefix-verify",
@@ -3626,6 +3630,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "merkle verify: a head size of 2^63 - 1, not the proof's",
       "check" : "merkle-verify",
@@ -3639,6 +3644,7 @@
       }
     },
     {
+      "holds" : true,
       "outcome" : "accepted",
       "name" : "merkle consistency verify: 1 to 3",
       "check" : "merkle-consistency-verify",
@@ -3651,6 +3657,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "merkle consistency verify: heads of sizes 2 and 3, against a proof from 1: false",
       "check" : "merkle-consistency-verify",
@@ -3663,6 +3670,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "merkle consistency verify: against another new root: false",
       "check" : "merkle-consistency-verify",
@@ -3912,6 +3920,7 @@
       }
     },
     {
+      "holds" : true,
       "outcome" : "accepted",
       "name" : "trie range verify: [0x01, 0x02) lists key 0x01",
       "check" : "trie-range-verify",
@@ -3934,6 +3943,7 @@
       }
     },
     {
+      "holds" : true,
       "outcome" : "accepted",
       "name" : "trie range verify: [0x01, unbounded) lists both keys",
       "check" : "trie-range-verify",
@@ -3961,6 +3971,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "trie range verify: [0x01, 0x02) claimed empty: false",
       "check" : "trie-range-verify",
@@ -3977,6 +3988,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "trie range verify: against another root: false",
       "check" : "trie-range-verify",
@@ -3999,6 +4011,7 @@
       }
     },
     {
+      "holds" : true,
       "outcome" : "accepted",
       "name" : "trie range verify: [0x02, 0x01), an empty range, listed by no entries",
       "check" : "trie-range-verify",
@@ -4015,6 +4028,7 @@
       }
     },
     {
+      "holds" : true,
       "outcome" : "accepted",
       "name" : "trie range verify: [0x0100, unbounded), a bound longer than a key: key 0x01 sorts before it",
       "check" : "trie-range-verify",
@@ -4068,6 +4082,7 @@
       }
     },
     {
+      "holds" : false,
       "outcome" : "accepted",
       "name" : "trie range verify: two values of 2^23, together 2^24",
       "check" : "trie-range-verify",

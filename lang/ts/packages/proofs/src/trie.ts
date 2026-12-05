@@ -1009,7 +1009,8 @@ const entriesArg = (mode: KeyMode, entries: unknown, position: number): Result<C
     return isValue(value) ? ok([measured(key), value] as const) : err(argumentType("keyValue", position, i));
   });
 
-function claimedEntries(hashing: TrieHashing, mode: KeyMode, entries: readonly ClaimedRead[]): Result<readonly TrieEntry[], Refusal> {
+/** Claimed entries checked: each null value, then each key's length, then their weight together. None is hashed here. */
+function claimedEntries(mode: KeyMode, entries: readonly ClaimedRead[]): Result<readonly (readonly [Uint8Array, Value])[], Refusal> {
   const owned: (readonly [Uint8Array, Value])[] = [];
   for (const [key, value] of entries) {
     if (value.kind === "null") return encoding({ kind: "NullEntryValue" });
@@ -1019,7 +1020,11 @@ function claimedEntries(hashing: TrieHashing, mode: KeyMode, entries: readonly C
     if (isMeasuredBytes(key)) owned.push([key, value]);
   }
   const c = claimsWithin(owned.map(([, value]) => value));
-  if (!c.ok) return c;
+  return c.ok ? ok(owned) : c;
+}
+
+/** Checked entries, each value committed: only once the proof has verified (cheap checks first). */
+function hashedEntries(hashing: TrieHashing, owned: readonly (readonly [Uint8Array, Value])[]): Result<readonly TrieEntry[], Refusal> {
   const out: TrieEntry[] = [];
   for (const [key, value] of owned) {
     const h = internals.valueHash(hashing, value);
@@ -1051,10 +1056,12 @@ export function triePrefixVerify(hashing: TrieHashing, mode: KeyMode, root: Uint
   if (!given.ok) return given;
   const rd = rootDigest(h, r);
   if (!rd.ok) return rd;
-  const claimed = claimedEntries(h, m, given.value);
-  if (!claimed.ok) return claimed;
+  const checked = claimedEntries(m, given.value);
+  if (!checked.ok) return checked;
   const v = verified(h, m, rd.value, p);
   if (!v.ok || v.value === null) return v.ok ? ok(false) : v;
+  const claimed = hashedEntries(h, checked.value);
+  if (!claimed.ok) return claimed;
   return verdictOf("prefix", L.listsPrefix(verifiedTop(v.value), pre.value, claimed.value));
 }
 
@@ -1086,10 +1093,12 @@ export function trieRangeVerify(
   if (!given.ok) return given;
   const rd = rootDigest(h, r);
   if (!rd.ok) return rd;
-  const claimed = claimedEntries(h, m, given.value);
-  if (!claimed.ok) return claimed;
+  const checked = claimedEntries(m, given.value);
+  if (!checked.ok) return checked;
   const v = verified(h, m, rd.value, p);
   if (!v.ok || v.value === null) return v.ok ? ok(false) : v;
+  const claimed = hashedEntries(h, checked.value);
+  if (!claimed.ok) return claimed;
   return verdictOf("range", L.listsRange(verifiedTop(v.value), f.value, u.value, claimed.value));
 }
 

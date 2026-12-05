@@ -561,7 +561,9 @@ Every occurrence is the one value, so a file of a few kilobytes describes values
 sharing, so it cannot. A loader builds them with sharing and never encodes, renders or copies one whole.
 
 **Checks.** Each case names a check, the entry point and the order its steps run in; the first refusal is the
-outcome, and `"accepted"` means every step succeeded.
+outcome, and `"accepted"` means every step succeeded. An accepted case of a Boolean check (`merkle-verify`,
+`merkle-consistency-verify`, `trie-verify`, `trie-prefix-verify`, `trie-range-verify`) also records the call's
+verdict, `holds`, which a harness compares with its answer; no other case has one.
 
 | Check | Arguments | Steps |
 |---|---|---|

@@ -165,8 +165,11 @@ impl c::Model for PoseidonRefusal {
 /// those. "input" is the caller's value (a proof, delta or value); "inputs" are deltas a replica applies in order;
 /// "zeros" is a byte input of that many zero bytes, "chunk" one given as hex. "claim" is a claimed value (a Merkle leaf, a trie value; absent
 /// claims absence), "entries" a claimed listing, "batch" the writes of a commit at version 1. "stateKey" is a versioned-trie state key; "key" a trie key; "at" a
-/// version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each any integer (a size outside the
-/// tree-index range is the head's refusal); "from" and "until" a trie range's bounds, no "until" being unbounded.
+/// version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each an integer of the `int` range,
+/// -2^64 to 2^64 - 1 (a size outside the tree-index range, 0 to 2^63 - 1, is the head's refusal); "from" and "until" a
+/// trie range's bounds, no "until" being unbounded. "holds" is the verdict of an accepted call of a Boolean check
+/// ("merkle-verify", "merkle-consistency-verify", "trie-verify", "trie-prefix-verify", "trie-range-verify"), present
+/// exactly on those rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusalCase {
     /// The `name` entry.
@@ -211,6 +214,8 @@ pub struct RefusalCase {
     pub entries: Option<Vec<RefusalEntry>>,
     /// The `batch` entry.
     pub batch: Option<Vec<RefusalUpsert>>,
+    /// The `holds` entry.
+    pub holds: Option<bool>,
     /// The `outcome` entry.
     pub outcome: RefusalOutcome,
 }
@@ -240,12 +245,13 @@ impl c::Model for RefusalCase {
             c::optional_field("claim", &c::ModelOf::<BuiltValue>::NEW, self.claim.as_ref(), inner)?,
             c::optional_field("entries", &c::VecOf { element: c::ModelOf::<RefusalEntry>::NEW, min: 0, max: None }, self.entries.as_ref(), inner)?,
             c::optional_field("batch", &c::VecOf { element: c::ModelOf::<RefusalUpsert>::NEW, min: 0, max: None }, self.batch.as_ref(), inner)?,
+            c::optional_field("holds", &c::Bool, self.holds.as_ref(), inner)?,
             c::field("outcome", &c::ModelOf::<RefusalOutcome>::NEW, &self.outcome, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["name", "check", "input", "inputs", "zeros", "chunk", "mode", "root", "oldRoot", "leafHash", "key", "stateKey", "at", "size", "oldSize", "prefix", "from", "until", "claim", "entries", "batch", "outcome"])?;
+        let fields = c::Fields::of(value, &["name", "check", "input", "inputs", "zeros", "chunk", "mode", "root", "oldRoot", "leafHash", "key", "stateKey", "at", "size", "oldSize", "prefix", "from", "until", "claim", "entries", "batch", "holds", "outcome"])?;
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("check", &c::ModelOf::<RefusalCheck>::NEW)?;
         let f2 = fields.optional("input", &c::ModelOf::<BuiltValue>::NEW)?;
@@ -267,8 +273,9 @@ impl c::Model for RefusalCase {
         let f18 = fields.optional("claim", &c::ModelOf::<BuiltValue>::NEW)?;
         let f19 = fields.optional("entries", &c::VecOf { element: c::ModelOf::<RefusalEntry>::NEW, min: 0, max: None })?;
         let f20 = fields.optional("batch", &c::VecOf { element: c::ModelOf::<RefusalUpsert>::NEW, min: 0, max: None })?;
-        let f21 = fields.required("outcome", &c::ModelOf::<RefusalOutcome>::NEW)?;
-        Ok(Self { name: f0, check: f1, input: f2, inputs: f3, zeros: f4, chunk: f5, mode: f6, root: f7, old_root: f8, leaf_hash: f9, key: f10, state_key: f11, at: f12, size: f13, old_size: f14, prefix: f15, from: f16, until: f17, claim: f18, entries: f19, batch: f20, outcome: f21 })
+        let f21 = fields.optional("holds", &c::Bool)?;
+        let f22 = fields.required("outcome", &c::ModelOf::<RefusalOutcome>::NEW)?;
+        Ok(Self { name: f0, check: f1, input: f2, inputs: f3, zeros: f4, chunk: f5, mode: f6, root: f7, old_root: f8, leaf_hash: f9, key: f10, state_key: f11, at: f12, size: f13, old_size: f14, prefix: f15, from: f16, until: f17, claim: f18, entries: f19, batch: f20, holds: f21, outcome: f22 })
     }
 }
 
