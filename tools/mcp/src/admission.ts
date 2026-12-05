@@ -55,6 +55,19 @@ export function withinBound(m: unknown): boolean {
   return false;
 }
 
+/**
+ * Admission's own `Invalid Request` reply to request `id` that the transport did not send, as the SDK's `onerror` takes
+ * it: `id` names the request, and what the send rejected with is kept whole as the cause. The message is presentation.
+ */
+export class ReplyNotSent extends Error {
+  readonly id: RequestId;
+  constructor(id: RequestId, cause: unknown) {
+    super(`the Invalid Request reply to request ${JSON.stringify(id)} was not sent`, { cause });
+    this.name = "ReplyNotSent";
+    this.id = id;
+  }
+}
+
 /** The method the stdio transport gives a request that is not a valid message, so that it is answered in its turn. */
 export const INVALID_REQUEST = "dilf4s/invalid-request";
 
@@ -86,10 +99,8 @@ export function admitted(inner: Transport, input: Flow): Transport {
         answering = false;
         pump();
       };
-      return inner.send(message, options).then(settled, (e: unknown) => {
-        settled();
-        return Promise.reject(e instanceof Error ? e : new Error(String(e)));
-      });
+      // settled either way; a rejection reaches the sender as the inner transport gave it, whole
+      return inner.send(message, options).finally(settled);
     },
     close: () => inner.close(),
   };
@@ -101,7 +112,8 @@ export function admitted(inner: Transport, input: Flow): Transport {
       answering = isRequest(message);
       const id = "id" in message ? message.id : undefined;
       const refusal = "method" in message && message.method === INVALID_REQUEST ? NOT_VALID : withinBound(message) ? undefined : TOO_LARGE;
-      if (answering && id !== undefined && refusal !== undefined) void outer.send(invalid(id, refusal)).catch(() => undefined);
+      // a reply that could not be sent is reported on the error channel, what the send rejected with kept as the cause
+      if (answering && id !== undefined && refusal !== undefined) void outer.send(invalid(id, refusal)).then(undefined, (e: unknown) => outer.onerror?.(new ReplyNotSent(id, e)));
       else outer.onmessage?.(message, extra);
     }
     if (waiting.length > 0) input.pause();

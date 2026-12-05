@@ -10,7 +10,7 @@ import { MAX_PROOF_WEIGHT } from "@kd5ujc/dilf4s-proofs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, MAX_GAS_LIMIT, MAX_RESULT_WEIGHT, messageOf, parse, parseValue, PROGRAM_TAG, toWire, type JlvmError, type JlvmWireError } from "../src/index.js";
+import { Bindings, evaluate, MAX_GAS_LIMIT, MAX_RESULT_WEIGHT, messageOf, NOT_A_JLVM_ERROR, parse, parseValue, PROGRAM_TAG, toWire, type JlvmError, type JlvmWireError } from "../src/index.js";
 import { built, expectErr, expectOk, hex, loadVectors } from "./vectors.js";
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
@@ -151,6 +151,7 @@ describe("each failure carries its typed reason and retained cause, and its wire
   /** `e`'s wire form, which the generated codec encodes: the schema's type, nothing TypeScript keeps beside it. */
   function wire(e: JlvmError): JlvmWireError {
     const w = toWire(e);
+    if (w === NOT_A_JLVM_ERROR) throw new Error(`a ${e.kind} error with no wire view`);
     expectOk(models.jlvmErrors.JlvmError.encode(w), "the wire form encodes");
     return w;
   }
@@ -340,5 +341,69 @@ describe("each failure carries its typed reason and retained cause, and its wire
     const p = expectOk(parse('{"+": [1, 2]}'), "a program");
     expect(hex(expectOk(p.id(), "an identity"))).toBe(hex(expectOk(taggedHash("SHA-256", tag, expectOk(p.encode(), "encodes")), "the tagged hash")));
     expect(hex(expectOk(p.id("SHA3-256"), "an identity"))).toBe(hex(expectOk(taggedHash("SHA3-256", tag, expectOk(p.encode(), "encodes")), "the tagged hash")));
+  });
+});
+
+describe("toWire and messageOf are total: what is not a JLVM error is NOT_A_JLVM_ERROR, never a throw", () => {
+  const revoked = Proxy.revocable({ kind: "Limit", reason: { kind: "NegativeGas", requested: -1n } }, {});
+  revoked.revoke();
+  const selfRevoking = Proxy.revocable(
+    { kind: "Type", op: "+", reason: { kind: "Operand", position: 0, expected: "int", actual: "text" } },
+    {
+      get: (t, k, r) => {
+        if (k === "op") selfRevoking.revoke();
+        return Reflect.get(t, k, r) as unknown;
+      },
+    },
+  );
+  // toWire, messageOf or both threw a TypeError on each before (a field of `undefined`, or a revoked Proxy, read)
+  const threwBefore: readonly (readonly [string, unknown])[] = [
+    ["undefined", undefined],
+    ["null", null],
+    ["a revoked Proxy", revoked.proxy],
+    ["a Proxy revoked as it is read", selfRevoking.proxy],
+    ["a Malformed error with no reason", { kind: "Malformed" }],
+    ["a Malformed error whose Decode reason has no cause", { kind: "Malformed", reason: { kind: "Decode" } }],
+    ["an Arithmetic error with no reason", { kind: "Arithmetic", op: "+" }],
+    ["a Domain error with no reason", { kind: "Domain", op: "+" }],
+    ["a Crypto error with no reason", { kind: "Crypto", op: "sha256" }],
+    ["an Unavailable reason with no fault", { kind: "Crypto", op: "sha256", reason: { kind: "Unavailable" } }],
+    ["a cause where the reason is not Refused", { kind: "Crypto", op: "sha256", reason: { kind: "NoRecoveredKey" }, cause: { kind: "Hash", error: { kind: "InvalidLength" } } }],
+    ["a Limit error with no reason", { kind: "Limit" }],
+    ["a GasRange reason with no limit", { kind: "Limit", reason: { kind: "GasRange", max: MAX_GAS_LIMIT } }],
+    ["an OutOfGas error with no gas needed", { kind: "OutOfGas", available: 5 }],
+  ];
+  // each gave `undefined`, or a wire view outside jlvm-errors.cddl, before
+  const outsideBefore: readonly (readonly [string, unknown])[] = [
+    ["a number", 5],
+    ["a kind alone", "Type"],
+    ["an empty object", {}],
+    ["an unknown kind", { kind: "Nope" }],
+    ["a site that is none", { kind: "Type", op: "getKey", reason: { kind: "Operand", position: 0, expected: "int", actual: "text" } }],
+    ["a count past its bound", { kind: "Arity", op: "abs", expected: { kind: "Exactly", count: 1 }, actual: 2 ** 53 }],
+    ["a Refused reason with no cause", { kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused" } }],
+    ["a negative gas limit that is not negative", { kind: "Limit", reason: { kind: "NegativeGas", requested: 1n } }],
+  ];
+
+  it.each([...threwBefore, ...outsideBefore])("%s", (_, x) => {
+    expect(toWire(x as JlvmError), "its wire view").toBe(NOT_A_JLVM_ERROR);
+    expect(messageOf(x as JlvmError), "its message").toBe(NOT_A_JLVM_ERROR);
+  });
+
+  it("reads what a caller built into a snapshot: the wire's fields, nothing beside them, and the message of what was read", () => {
+    const e = { kind: "Limit", reason: { kind: "GasRange", requested: 2n ** 60n, max: MAX_GAS_LIMIT, extra: 1 }, extra: 2 };
+    expect(toWire(e as JlvmError)).toStrictEqual({ kind: "Limit", reason: { kind: "GasRange", bits: 61, max: MAX_GAS_LIMIT } });
+    expect(messageOf(e as JlvmError)).toBe(messageOf(failure("1", 2n ** 60n)));
+    // a getter runs once per field, and an exception it raises is the caller's own, never caught
+    const reads: PropertyKey[] = [];
+    const counting = new Proxy({ kind: "OutOfGas", required: 7, available: 5 }, { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
+    expect(toWire(counting as JlvmError)).toStrictEqual({ kind: "OutOfGas", available: 5 });
+    expect(reads).toEqual(["kind", "required", "available"]);
+    const raising = Object.defineProperty({ kind: "Limit" }, "reason", {
+      get: () => {
+        throw new RangeError("the caller's own");
+      },
+    });
+    expect(() => toWire(raising as JlvmError)).toThrow(RangeError);
   });
 });

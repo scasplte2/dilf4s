@@ -7,11 +7,10 @@
  * `ecrecover.rs` is on k256's, so the rules here are this package's own and do not depend on a recovery routine's checks.
  */
 import { err, ok, type Result } from "@kd5ujc/dilf4s-core";
-import { digestOf } from "@kd5ujc/dilf4s-core/internal";
+import { attempt, digestOf } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 import { invalidEncoding, type CryptoSubject, type EcrecoverError } from "./errors.js";
-import { attempt } from "./internal/attempt.js";
 import { beToBig } from "./internal/bytes.js";
 import { sized, type CryptoRefusal } from "./scheme.js";
 
@@ -62,12 +61,14 @@ function widthRefusal(e: CryptoRefusal, subject: CryptoSubject, length: (actual:
 function recovered(digest: Uint8Array, rBytes: Uint8Array, sBytes: Uint8Array, parity: number): InstanceType<typeof Point> | undefined {
   const [r, s] = [beToBig(rBytes), beToBig(sBytes)];
   if (r === 0n || r >= N || s === 0n || s > HALF_N) return undefined;
-  // r < n < p, so its bytes are a field element; it is an x-coordinate when x^3 + 7 is a square (noble throws otherwise)
+  // r < n < p, so its bytes are a field element; it is an x-coordinate when x^3 + 7 is a square (noble throws
+  // otherwise): an r that is none recovers no key, which is the answer, so what noble threw is not kept
   const prefixed = new Uint8Array(33);
   prefixed[0] = 0x02 + parity;
   prefixed.set(rBytes, 1);
-  const big = attempt(() => Point.fromBytes(prefixed));
-  if (big === undefined) return undefined;
+  const lifted = attempt("secp256k1PointFromBytes", () => Point.fromBytes(prefixed));
+  if (!lifted.ok) return undefined;
+  const big = lifted.value;
   const e = Fn.create(beToBig(digest));
   const rInv = Fn.inv(r);
   // both scalars are reduced, so below n, as multiplyUnsafe requires; zero gives the identity

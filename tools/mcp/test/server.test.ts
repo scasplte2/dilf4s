@@ -3,11 +3,14 @@
  * unknown arguments, each JLVM error's typed reason beside its message, the size and gas caps (by counts, never by
  * time), and the same result for the same call.
  */
-import { models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { compile, DEFAULT_GAS_LIMIT, evaluate as evaluateProgram, MAX_GAS_LIMIT, messageOf, parse, parseValue, toWire, type JlvmError } from "@kd5ujc/dilf4s-jlvm";
+import { PassThrough } from "node:stream";
+
+import { json, models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { compile, DEFAULT_GAS_LIMIT, evaluate as evaluateProgram, MAX_GAS_LIMIT, messageOf, NOT_A_JLVM_ERROR, parse, parseValue, toWire, type JlvmError } from "@kd5ujc/dilf4s-jlvm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createServer, DEFAULT_GAS_CAP, EXPONENT_CEILING, GAS_CAP_CEILING, MAX_BINDINGS, MAX_BINDINGS_BYTES, MAX_TEXT_BYTES, measure, TOOL_NAMES, TOOLS } from "../src/index.js";
+import { createServer, DEFAULT_GAS_CAP, EXPONENT_CEILING, GAS_CAP_CEILING, MAX_BINDINGS, MAX_BINDINGS_BYTES, MAX_TEXT_BYTES, measure, toCallToolResult, TOOL_NAMES, TOOLS } from "../src/index.js";
+import { stdioTransport } from "../src/stdio.js";
 import { reasonOf } from "../src/tools.js";
 import { connected, expectOk, refusalKind, type Called } from "./support.js";
 
@@ -234,10 +237,41 @@ describe("the size caps", { timeout: 120_000 }, () => {
 });
 
 describe("a typed reason the wire cannot hold", () => {
-  it("is left out and said to be NotEncodable: a count past the safe integers, which the generated codec refuses", () => {
+  it("is left out and said to be NotEncodable: a count past its schema's bound, which no wire view holds", () => {
     // no input reaches this: every reason the JLVM gives encodes, as jlvm_v2.json's rows show (conformance.test.ts)
     const e: JlvmError = { kind: "Arity", op: "abs", expected: { kind: "Exactly", count: 1 }, actual: 2 ** 53 };
-    expect(models.jlvmErrors.JlvmError.encode(toWire(e)), "the codec's refusal").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "wholeNumber" } } });
+    expect(models.jlvmErrors.JlvmError.encode({ kind: "Arity", op: "abs", expected: { kind: "Exactly", count: 1 }, actual: 2 ** 53 }), "the codec's refusal").toStrictEqual({
+      ok: false,
+      error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "wholeNumber" } },
+    });
+    expect(toWire(e), "outside jlvm-errors.cddl: no wire view").toBe(NOT_A_JLVM_ERROR);
     expect(reasonOf(e)).toStrictEqual({ omitted: { reason: "NotEncodable" } });
+  });
+});
+
+describe("a typed reason with an integer past 2^53", () => {
+  // a width no input reaches (2^63 - 1, the schema's bound), built by hand: the JLVM's own reasons hold no such number
+  const e: JlvmError = { kind: "Crypto", op: "ed25519_verify", reason: { kind: "ByteWidth", role: { kind: "Argument" }, expected: 32, actual: 2n ** 63n - 1n } };
+  /** The reason's canonical JSON, exactly: members in code-point order, every integer its own digits. */
+  const canonical = '{"kind":"Crypto","op":"ed25519_verify","reason":{"actual":9223372036854775807,"expected":32,"kind":"ByteWidth","role":{"kind":"Argument"}}}';
+
+  it("is built from the typed error, and its JSON is the canonical JSON, the integer's digits exact", () => {
+    const wire = toWire(e);
+    expect(wire === NOT_A_JLVM_ERROR ? undefined : json.renderWithin(expectOk(models.jlvmErrors.JlvmError.encode(wire), "encodes"), 1 << 20), "core's canonical JSON of the wire form").toStrictEqual({ ok: true, value: canonical });
+    const r = reasonOf(e);
+    expect(JSON.stringify(r), "the structured reason, as JSON text").toBe(`{"reason":${canonical}}`);
+    const actual = "reason" in r ? ((r.reason as { readonly reason: { readonly actual: unknown } }).reason.actual as object) : undefined;
+    const isRawJson = Reflect.get(JSON, "isRawJSON") as (x: unknown) => boolean;
+    expect(isRawJson(actual), "the integer is a raw JSON number, never a rounded one").toBe(true);
+    expect(actual === undefined ? undefined : Reflect.get(actual, "rawJSON"), "its digits").toBe("9223372036854775807");
+  });
+
+  it("keeps its digits through the server's text block and the stdio transport's line", async () => {
+    const result = toCallToolResult({ structured: { ok: true, outcome: { error: reasonOf(e) } }, isError: false });
+    expect((result.content[0] as { readonly text: string }).text).toBe(`{"ok":true,"outcome":{"error":{"reason":${canonical}}}}`);
+    const lines: string[] = [];
+    const transport = stdioTransport(new PassThrough(), { write: (t: string) => (lines.push(t), true), once: () => undefined }, 1 << 20);
+    await transport.send({ jsonrpc: "2.0", id: 1, result: { structuredContent: { reason: reasonOf(e) } } } as never);
+    expect(lines).toEqual([`{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"reason":{"reason":${canonical}}}}}\n`]);
   });
 });

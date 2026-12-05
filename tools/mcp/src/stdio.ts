@@ -8,17 +8,45 @@
  * the cap), so it closes the transport, releasing the input: the client then rejects every call it waits on, never
  * left waiting for a reply that will not come.
  */
+import type { Thrown } from "@kd5ujc/dilf4s-core";
+import { attempt } from "@kd5ujc/dilf4s-core/internal";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 
 import { INVALID_REQUEST } from "./admission.js";
 
-/** A line as JSON, or `undefined` when it is not JSON: `JSON.parse` has no form that does not throw. */
-function parsed(line: string): { readonly value: unknown } | undefined {
-  try {
-    return { value: JSON.parse(line) as unknown };
-  } catch {
-    return undefined;
+/**
+ * Why the transport reported a line it read instead of passing it on (the SDK's `onerror` takes an `Error`, so each is a
+ * {@link TransportError} holding its typed fault): a line past the cap, which closes the transport; text that is not
+ * JSON, what `JSON.parse` threw kept; or JSON that is not a JSON-RPC message and names no request to answer.
+ */
+export type TransportFault =
+  | { readonly kind: "LineTooLong"; readonly maxBytes: number }
+  | { readonly kind: "NotJson"; readonly cause: Thrown<"jsonParse"> }
+  | { readonly kind: "NotJsonRpc" };
+
+/** `JSON.parse` of `text`, which may throw: called through core's `attempt` alone. */
+const parseJson = (text: string): unknown => JSON.parse(text);
+
+/** A {@link TransportFault} as the SDK's `onerror` takes it: its message is presentation only, `fault` the typed reason. */
+export class TransportError extends Error {
+  readonly fault: TransportFault;
+  constructor(fault: TransportFault) {
+    super(describeFault(fault), fault.kind === "NotJson" ? { cause: fault.cause } : undefined);
+    this.name = "TransportError";
+    this.fault = fault;
+  }
+}
+
+/** A fault's presentation. */
+function describeFault(fault: TransportFault): string {
+  switch (fault.kind) {
+    case "LineTooLong":
+      return `a line longer than ${fault.maxBytes.toString()} bytes: the transport closes`;
+    case "NotJson":
+      return "a line that is not JSON";
+    case "NotJsonRpc":
+      return "a message that is not valid JSON-RPC";
   }
 }
 
@@ -106,7 +134,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       const part = end < 0 ? rest : rest.subarray(0, end);
       rest = end < 0 ? rest.subarray(rest.length) : rest.subarray(end + 1);
       if (held + part.length > maxLineBytes) {
-        transport.onerror?.(new Error(`a line longer than ${maxLineBytes.toString()} bytes: the transport closes`));
+        transport.onerror?.(new TransportError({ kind: "LineTooLong", maxBytes: maxLineBytes }));
         void transport.close();
         return;
       }
@@ -120,9 +148,10 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   }
   function message(text: string): void {
     if (text.length === 0) return;
-    const json = parsed(text);
-    if (json === undefined) {
-      transport.onerror?.(new Error("a line that is not JSON"));
+    // JSON.parse has no form that does not throw: what it throws for text that is not JSON is the report's cause
+    const json = attempt("jsonParse", parseJson, text);
+    if (!json.ok) {
+      transport.onerror?.(new TransportError({ kind: "NotJson", cause: json.error }));
       return;
     }
     const message = JSONRPCMessageSchema.safeParse(json.value);
@@ -131,7 +160,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       return;
     }
     const id = requestId(json.value);
-    if (id === undefined) transport.onerror?.(new Error("a message that is not valid JSON-RPC"));
+    if (id === undefined) transport.onerror?.(new TransportError({ kind: "NotJsonRpc" }));
     else transport.onmessage?.({ jsonrpc: "2.0", id, method: INVALID_REQUEST });
   }
   return transport;

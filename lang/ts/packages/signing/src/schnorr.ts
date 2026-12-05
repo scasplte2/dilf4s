@@ -5,8 +5,8 @@
  * signature of `m` as a signature of that digest (`signing_v2.json`: `tagged-signature-of-tagged-digest`; the other
  * cross-scheme rows, `tagged-signature`, `bip340-signature` and `bip340-signature-of-digest`, are refused).
  */
-import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { err, ok, type Err, type Result, type Thrown, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { argumentType, attempt, bytesLength, keepThrown, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 
@@ -20,7 +20,6 @@ import {
   type SignerFailure,
 } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
-import { attempt, attemptKeeping } from "./internal/attempt.js";
 import { beToBig, bigToBE, concat, copy } from "./internal/bytes.js";
 import { signedOf } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
@@ -125,13 +124,13 @@ function schnorrCodec<S extends SchnorrName>(name: S): SchemeCodec<S> {
       const d = beToBig(b.value);
       return d >= 1n && d < N ? ok(signingKeyOf(name, b.value)) : err(invalidKey({ kind: "ScalarRange", scheme: name }));
     },
-    // a 32-byte x-only key that lifts to a curve point (even y)
+    // a 32-byte x-only key that lifts to a curve point (even y); the decoder's throw is the refusal's kept cause
     verifyingKey: (bytes) => {
       const b = sized(verifyingKeySubject(name), 32, bytes);
       if (!b.ok) return b;
-      return attempt(() => secp256k1.Point.fromBytes(concat(Uint8Array.of(0x02), b.value))) !== undefined
-        ? ok(verifyingKeyOf(name, b.value))
-        : err(invalidKey({ kind: "NotAPoint", scheme: name }));
+      const lifted = concat(Uint8Array.of(0x02), b.value);
+      const point = attempt("secp256k1PointFromBytes", () => secp256k1.Point.fromBytes(lifted));
+      return point.ok ? ok(verifyingKeyOf(name, b.value)) : err(keepThrown(invalidKey({ kind: "NotAPoint", scheme: name }), point.error));
     },
     signature: (bytes) => {
       const b = sized(signatureSubject(name), 64, bytes);
@@ -192,8 +191,8 @@ function signWith<S extends SchnorrName, E>(
   const m = messages.read(message);
   if (m === undefined) return err(messages.refusal);
   const m32 = digest(m);
-  const signed = attemptKeeping(() => schnorr.sign(m32, k, a));
-  return signed.ok ? ok(signatureOf(name, signed.value)) : signRefusal(k, m32, a, signed.thrown);
+  const signed = attempt("secp256k1SignSchnorr", () => schnorr.sign(m32, k, a));
+  return signed.ok ? ok(signatureOf(name, signed.value)) : signRefusal(k, m32, a, signed.error);
 }
 
 /** BIP-340's `k' = int(hash/nonce(t || bytes(P) || m)) mod n` for a valid secret key. Exported for its tests. */
@@ -208,17 +207,20 @@ export function bip340Nonce(key: Uint8Array, message32: Uint8Array, aux: Uint8Ar
 
 /**
  * Why noble's signer refused a checked key, message and randomness, `thrown` being what it threw, kept as the cause
- * either way: BIP-340's "fail if k' = 0" when `k'` is confirmed zero (no input is known to reach it: probability about
- * 2^-256); otherwise the signer's own failure (it also refuses a signature it made whose `s` is 0, which BIP-340
- * accepts). The confirmation is itself guarded: if it fails, the signer's failure stands. Exported for its tests.
+ * either way (as the refusal's `cause`, and beside it for core's `thrownCause`): BIP-340's "fail if k' = 0" when `k'`
+ * is confirmed zero (no input is known to reach it: probability about 2^-256); otherwise the signer's own failure (it
+ * also refuses a signature it made whose `s` is 0, which BIP-340 accepts). The confirmation is itself attempted, and
+ * only decides between the two: if it throws, `k'` is not confirmed zero and the signer's failure stands, keeping the
+ * signer's throw, the refusal's cause (the confirmation's own throw is the answer "not confirmed"). Exported for its
+ * tests.
  */
-export function signRefusal(key: Uint8Array, message32: Uint8Array, aux: Uint8Array, thrown: unknown): Err<SignerFailure> {
-  const nonce = attemptKeeping(() => bip340Nonce(key, message32, aux));
+export function signRefusal(key: Uint8Array, message32: Uint8Array, aux: Uint8Array, thrown: Thrown<"secp256k1SignSchnorr">): Err<SignerFailure> {
+  const nonce = attempt("secp256k1Bip340Nonce", () => bip340Nonce(key, message32, aux));
   const failure: SignerFailure =
     nonce.ok && nonce.value === 0n
       ? { kind: "InvalidKey", reason: { kind: "ZeroNonce" }, cause: thrown }
       : { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown };
-  return err(failure);
+  return err(keepThrown(failure, thrown));
 }
 
 export interface Bip340Scheme extends SchemeCodec<"BIP-340">, Verifier<"BIP-340", Message32>, SeedDerivation<"BIP-340"> {

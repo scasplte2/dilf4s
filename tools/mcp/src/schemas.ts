@@ -20,8 +20,9 @@ const SITE = { type: "string" } as const;
 const CASE = { type: "object", required: ["kind"], properties: { kind: { type: "string" } } } as const;
 
 /**
- * A JLVM error's typed reason: its wire form, `jlvm-error` of `shared/schemas/jlvm-errors.cddl`, as canonical JSON.
- * Each kind's own fields, exactly; the reason, count and cause families are the schema's.
+ * A JLVM error's typed reason: its wire form, `jlvm-error` of `shared/schemas/jlvm-errors.cddl`, as canonical JSON
+ * (every integer its exact digits, past 2^53 included). Each kind's own fields, exactly; the reason, count and cause
+ * families are the schema's.
  */
 const wireError: Schema = {
   description: "The JLVM error's wire form (shared/schemas/jlvm-errors.cddl, jlvm-error): its kind, its op, its typed reason, and a Crypto error's normative cause.",

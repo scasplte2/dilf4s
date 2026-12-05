@@ -2,8 +2,8 @@
  * ristretto255 Schnorr that verifies under the FROST(ristretto255, SHA-512) rule, RFC 9591, with dilf4s's own
  * hedged-nonce signer (`signing.md` 1.5).
  */
-import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { err, ok, type Err, type Result, type Thrown, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { argumentType, attempt, bytesLength, keepThrown, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ristretto255 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
@@ -11,7 +11,6 @@ import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { signedOf } from "./internal/check.js";
-import { attempt } from "./internal/attempt.js";
 import { concat, leToBig, mod } from "./internal/bytes.js";
 import { L, scalarBytes } from "./internal/edwards.js";
 import {
@@ -40,19 +39,27 @@ const HN = utf8ToBytes(`${CONTEXT}hedged-nonce-v1`);
 
 const hashToScalar = (label: Uint8Array, ...parts: readonly Uint8Array[]): bigint => mod(leToBig(sha512(concat(label, ...parts))), L);
 
-/** Why bytes are no element `DeserializeElement` accepts: not a canonical encoding (checked first), or the identity. */
-type ElementFault = { readonly kind: "NotAPoint" } | { readonly kind: "Identity" };
+/**
+ * Why bytes are no element `DeserializeElement` accepts: not a canonical encoding (checked first; noble's decoder
+ * refuses it, by its length or its value, and what it threw is kept), or the identity.
+ */
+type ElementFault = { readonly kind: "NotAPoint"; readonly thrown: Thrown<"ristretto255FromBytes"> } | { readonly kind: "Identity" };
 
-const NOT_A_POINT: Err<ElementFault> = Object.freeze(err(Object.freeze({ kind: "NotAPoint" as const })));
 const IDENTITY: Err<ElementFault> = Object.freeze(err(Object.freeze({ kind: "Identity" as const })));
 
 /** RFC 9591 `DeserializeElement`: the element, or why the bytes are none. */
 function decodeElement(b: Uint8Array): Result<RistrettoPoint, ElementFault> {
-  const e = b.length === 32 ? attempt(() => RPoint.fromBytes(b)) : undefined;
-  return e === undefined ? NOT_A_POINT : e.is0() ? IDENTITY : ok(e);
+  const e = attempt("ristretto255FromBytes", () => RPoint.fromBytes(b));
+  return !e.ok ? err({ kind: "NotAPoint", thrown: e.error }) : e.value.is0() ? IDENTITY : e;
 }
 
-/** RFC 9591 `DeserializeElement`: a canonical encoding of a non-identity element. */
+/** `refusal`, built for `fault` alone, keeping what the decoder threw when the fault is one. */
+const keepingFault = <E extends object>(refusal: E, fault: ElementFault): E => (fault.kind === "NotAPoint" ? keepThrown(refusal, fault.thrown) : refusal);
+
+/**
+ * RFC 9591 `DeserializeElement`: a canonical encoding of a non-identity element, for a verification, where bytes that
+ * are none verify false: that is the answer, so no refusal is made and what the decoder threw is not kept.
+ */
 function element(b: Uint8Array): RistrettoPoint | undefined {
   const e = decodeElement(b);
   return e.ok ? e.value : undefined;
@@ -80,14 +87,14 @@ const codec = Object.freeze<SchemeCodec<typeof NAME>>({
     const b = sized(verifyingKeySubject(NAME), 32, bytes);
     if (!b.ok) return b;
     const e = decodeElement(b.value);
-    return e.ok ? ok(verifyingKeyOf(NAME, b.value)) : err(invalidKey({ kind: e.error.kind, scheme: NAME }));
+    return e.ok ? ok(verifyingKeyOf(NAME, b.value)) : err(keepingFault(invalidKey({ kind: e.error.kind, scheme: NAME }), e.error));
   },
   // R's encoding, then R the identity, then z
   signature: (bytes) => {
     const b = sized(signatureSubject(NAME), 64, bytes);
     if (!b.ok) return b;
     const r = decodeElement(b.value.subarray(0, 32));
-    if (!r.ok) return err(invalidEncoding(signatureSubject(NAME), r.error));
+    if (!r.ok) return err(keepingFault(invalidEncoding(signatureSubject(NAME), { kind: r.error.kind }), r.error));
     return canonicalScalar(b.value.subarray(32)) !== undefined ? ok(signatureOf(NAME, b.value)) : err(invalidEncoding(signatureSubject(NAME), { kind: "ScalarRange" }));
   },
   publicKey: checkedPublicKey(NAME, (sk) => publicOf(sk)),

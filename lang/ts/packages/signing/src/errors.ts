@@ -3,7 +3,7 @@
  * `kind`, its kinds the Scala reference's cases, which the conformance vectors use. A kind added to the schema is a
  * member here.
  */
-import type { models } from "@kd5ujc/dilf4s-core";
+import type { models, Thrown } from "@kd5ujc/dilf4s-core";
 
 /**
  * A key or signature its scheme does not accept: what the bytes were read as (`subject`) and the first rule they break
@@ -13,10 +13,11 @@ import type { models } from "@kd5ujc/dilf4s-core";
 export type CryptoError = models.cryptoErrors.CryptoError;
 
 /**
- * A `BackendFailure` this package gives, with the library's own failure kept beside it as it was thrown (TypeScript
- * only: `cause` is not on the wire, and the family's codec writes only `kind` and `operation`).
+ * A `BackendFailure` this package gives, with the library's own failure kept beside it as it was thrown, under the
+ * foreign call's closed tag (TypeScript only: `cause` is not on the wire, and the family's codec writes only `kind` and
+ * `operation`). Core's `thrownCause` gives the same cause.
  */
-export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailure" }> & { readonly cause: unknown };
+export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailure" }> & { readonly cause: Thrown<"secp256k1SignSchnorr"> };
 
 /**
  * A Schnorr signer's own failure once its arguments passed, with what noble's signer threw kept beside it as `cause`
@@ -24,7 +25,7 @@ export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailu
  * `BackendFailure`.
  */
 export type SignerFailure =
-  | { readonly kind: "InvalidKey"; readonly reason: { readonly kind: "ZeroNonce" }; readonly cause: unknown }
+  | { readonly kind: "InvalidKey"; readonly reason: { readonly kind: "ZeroNonce" }; readonly cause: Thrown<"secp256k1SignSchnorr"> }
   | BackendFailure;
 
 /** A `CryptoError` of kind `InvalidEncoding`. */

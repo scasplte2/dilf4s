@@ -3,8 +3,14 @@
  * answered `Invalid Request` in its turn, input that cannot be answered is skipped without stopping the reading, and an
  * over-long line is skipped to its end.
  */
+import { PassThrough } from "node:stream";
+
+import { thrownCause } from "@kd5ujc/dilf4s-core";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { describe, expect, it } from "vitest";
 
+import { admitted, ReplyNotSent, TransportError } from "../src/index.js";
+import { stdioTransport } from "../src/stdio.js";
 import { serve, settle } from "./support.js";
 
 const ping = (id: number): string => `${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`;
@@ -79,5 +85,45 @@ describe("stdio transport", { timeout: 60_000 }, () => {
     await settle(() => replies().length >= 2);
     expect(replies().map((r) => r.id)).toEqual([1, 2]);
     await close();
+  });
+});
+
+describe("what the transport reports, typed", { timeout: 60_000 }, () => {
+  it("reports text that is not JSON with what JSON.parse threw kept, JSON that names no request, and a line past the cap", async () => {
+    const input = new PassThrough();
+    const transport = stdioTransport(input, { write: () => true, once: () => undefined }, 64);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    await transport.start();
+    input.write(`not json\n${JSON.stringify({ jsonrpc: "2.0", method: 7 })}\n${"x".repeat(65)}\n`);
+    await settle(() => reported.length >= 3);
+    const faults = reported.map((e) => (e instanceof TransportError ? e.fault : undefined));
+    expect(faults.map((f) => f?.kind), "each report's typed fault, in order").toEqual(["NotJson", "NotJsonRpc", "LineTooLong"]);
+    const notJson = faults[0]?.kind === "NotJson" ? faults[0].cause : undefined;
+    expect(notJson?.call, "the foreign call that threw").toBe("jsonParse");
+    expect(notJson?.thrown, "what it threw, kept whole").toBeInstanceOf(SyntaxError);
+    expect(reported[0]?.cause, "the report's own cause is the kept one").toBe(notJson);
+    expect(faults[1]).toStrictEqual({ kind: "NotJsonRpc" });
+    expect(faults[2]).toStrictEqual({ kind: "LineTooLong", maxBytes: 64 });
+    expect(input.destroyed, "the over-long line closes the transport").toBe(true);
+  });
+
+  it("reports an Invalid Request reply the transport did not send, with what the send rejected with kept whole", async () => {
+    const failure = new Error("the output is gone");
+    const inner: Transport = { start: () => Promise.resolve(), send: () => Promise.reject(failure), close: () => Promise.resolve() };
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    const reported: Error[] = [];
+    outer.onerror = (e) => reported.push(e);
+    await outer.start();
+    inner.onmessage?.({ jsonrpc: "2.0", id: 9, method: "dilf4s/invalid-request" });
+    await settle(() => reported.length >= 1);
+    expect(reported).toHaveLength(1);
+    const [e] = reported;
+    expect(e).toBeInstanceOf(ReplyNotSent);
+    expect(e instanceof ReplyNotSent ? e.id : undefined, "the request it answered").toBe(9);
+    expect(e?.cause, "what the send rejected with").toBe(failure);
+    // a reply's own send rejection reaches its sender as the inner transport gave it
+    await expect(outer.send({ jsonrpc: "2.0", id: 1, result: {} })).rejects.toBe(failure);
+    expect(thrownCause(e), "no foreign call's throw: nothing is kept by identity").toBeUndefined();
   });
 });

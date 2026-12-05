@@ -156,7 +156,7 @@ describe("strict decoding", () => {
     const nonCanonical = h(`f0${"ff".repeat(30)}7f`);
     const canonical = h(`03${"00".repeat(31)}`);
     const point = decodeZip215(nonCanonical);
-    expect(point === undefined ? undefined : isSmallOrder(point), "y = p + 3 decodes under ZIP-215, not small-order").toBe(false);
+    expect(point.ok ? isSmallOrder(point.value) : undefined, "y = p + 3 decodes under ZIP-215, not small-order").toBe(false);
     expect(strictPoint(nonCanonical), "refused for its encoding alone").toBe(false);
     expect(strictPoint(canonical), "y = 3, canonical").toBe(true);
   });

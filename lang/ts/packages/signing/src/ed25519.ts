@@ -9,6 +9,9 @@ import {
   canonicalY,
   decodeZip215,
   hashToScalar,
+  keepingFault,
+  pointOf,
+  type EdDecodeFault,
   isSmallOrder,
   L,
   mulBase,
@@ -49,7 +52,8 @@ export function verifyZip215(key: Uint8Array, message: Uint8Array, signature: Ui
 
 /** A canonical encoding (`y < p`, no sign bit on `x = 0`) of a point not of small order. */
 export const strictPoint = (bytes: Uint8Array): boolean => {
-  const p = decodeZip215(bytes);
+  // bytes that are no point verify false: that is the answer, and nothing is kept
+  const p = pointOf(decodeZip215(bytes));
   return p !== undefined && equal(p.toBytes(), bytes) && !isSmallOrder(p);
 };
 
@@ -70,7 +74,8 @@ export function verifyLibsodiumRule(key: Uint8Array, message: Uint8Array, signat
   if (key.length !== 32 || signature.length !== SIG || !canonicalY(key)) return false;
   const s = leToBig(signature.subarray(32));
   if (s >= L) return false;
-  const a = decodeZip215(key);
+  // a key that is no point verifies false: that is the answer, and nothing is kept
+  const a = pointOf(decodeZip215(key));
   if (a === undefined || isSmallOrder(a)) return false;
   const rBytes = signature.subarray(0, 32);
   const k = hashToScalar(rBytes, key, message);
@@ -91,9 +96,11 @@ export interface Ed25519Scheme extends SchemeCodec<"Ed25519">, Verifier<"Ed25519
   readonly verifyLibsodiumBytes: (key: Uint8Array, message: Uint8Array, signature: Uint8Array) => Result<boolean, CryptoRefusal>;
 }
 
-/** An Ed25519 verifying key that is no curve point (Ed25519-BIP32's verifying keys are Ed25519's). */
-/** Shared by every refusal of a key that is no point, so frozen whole. */
-const NOT_A_POINT = Object.freeze(invalidKey(Object.freeze({ kind: "NotAPoint", scheme: "Ed25519" })));
+/**
+ * An Ed25519 verifying key that is no curve point (Ed25519-BIP32's verifying keys are Ed25519's), frozen whole and made
+ * for `fault` alone, keeping what noble's decoder threw.
+ */
+const notAPoint = (fault: EdDecodeFault): CryptoRefusal => keepingFault(Object.freeze(invalidKey(Object.freeze({ kind: "NotAPoint", scheme: "Ed25519" }))), fault);
 
 const edCodec = Object.freeze<SchemeCodec<"Ed25519">>({
   name: "Ed25519",
@@ -105,7 +112,8 @@ const edCodec = Object.freeze<SchemeCodec<"Ed25519">>({
   verifyingKey: (bytes) => {
     const b = sized(verifyingKeySubject("Ed25519"), 32, bytes);
     if (!b.ok) return b;
-    return decodeZip215(b.value) === undefined ? err(NOT_A_POINT) : ok(verifyingKeyOf("Ed25519", b.value));
+    const p = decodeZip215(b.value);
+    return p.ok ? ok(verifyingKeyOf("Ed25519", b.value)) : err(notAPoint(p.error));
   },
   // only the length: a non-canonical S, or an R that does not decode, verifies false
   signature: (bytes) => {
@@ -165,7 +173,8 @@ const bip32Codec = Object.freeze<SchemeCodec<"Ed25519-BIP32">>({
   verifyingKey: (bytes) => {
     const b = sized(verifyingKeySubject("Ed25519"), 32, bytes);
     if (!b.ok) return b;
-    return decodeZip215(b.value) === undefined ? err(NOT_A_POINT) : ok(verifyingKeyOf("Ed25519-BIP32", b.value));
+    const p = decodeZip215(b.value);
+    return p.ok ? ok(verifyingKeyOf("Ed25519-BIP32", b.value)) : err(notAPoint(p.error));
   },
   signature: (bytes) => {
     const b = sized(signatureSubject("Ed25519"), SIG, bytes);

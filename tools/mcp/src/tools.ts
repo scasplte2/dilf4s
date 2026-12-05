@@ -6,7 +6,8 @@
  * program, the data and the bindings (in code-point order of their names) are parsed in that order, the first
  * refusal winning, as the conformance vectors run them.
  */
-import { cbor, describeSchemaReason, DomainTag, digest, hashCommitment, json, models, Preview, taggedHash, toHex, Value, type Result } from "@kd5ujc/dilf4s-core";
+import { cbor, describeSchemaReason, DomainTag, digest, hashCommitment, json, models, Preview, taggedHash, toHex, Value, type MapValue, type Result } from "@kd5ujc/dilf4s-core";
+import { codePointKeys, codePointValues } from "@kd5ujc/dilf4s-core/internal";
 import {
   Bindings,
   committedError,
@@ -45,8 +46,8 @@ export interface Where {
 }
 
 /**
- * Why a JLVM error's typed reason is left out of a result: its wire form does not encode (it holds an integer the
- * TypeScript model cannot), or it renders past the output bound.
+ * Why a JLVM error's typed reason is left out of a result: it has no wire form that encodes (a field past its schema's
+ * bound, which no error the JLVM gives holds, or an error that is no JLVM error's), or it renders past the output bound.
  */
 export type ReasonOmission = "NotEncodable" | "TooLarge";
 
@@ -178,17 +179,82 @@ function gasLimitOf(args: Args, cap: number): Result<number, Refused> {
 
 /**
  * `e`'s wire form (`shared/schemas/jlvm-errors.cddl` `jlvm-error`) as its canonical JSON: the typed reason a client
- * reads, beside the message it shows. One that does not encode, or renders past the output bound, is left out and
- * said to be, as a value's renderings are. Exported for the server's tests, not by the package.
+ * reads, beside the message it shows. It is built from the typed error, never from text: the wire view
+ * ({@link toWire}), encoded by its generated codec into the canonical data model, and that value as structured content
+ * ({@link structured}). One with no wire form that encodes, or whose canonical JSON is past the output bound (measured,
+ * not kept), is left out and said to be, as a value's renderings are. Every integer stays exact: one past 2^53 - 1 is
+ * written into the JSON text as its own digits, the canonical JSON's. Exported for the server's tests, not by the
+ * package.
  */
 export function reasonOf(e: JlvmError): Reasoned {
-  const encoded = models.jlvmErrors.JlvmError.encode(toWire(e));
-  if (!encoded.ok) return { omitted: { reason: "NotEncodable" } };
-  const rendered = json.renderWithin(encoded.value, MAX_OUTPUT_BYTES);
-  if (!rendered.ok) return { omitted: { reason: rendered.error.kind === "TooLarge" ? "TooLarge" : "NotEncodable" } };
-  // core's own canonical JSON, read back as the structured content it is
-  const reason: unknown = JSON.parse(rendered.value);
-  return { reason };
+  const wire = toWire(e);
+  const encoded = wire === NOT_A_JLVM_ERROR ? undefined : models.jlvmErrors.JlvmError.encode(wire);
+  if (encoded?.ok !== true) return { omitted: { reason: "NotEncodable" } };
+  // core's own rendering, which refuses what canonical JSON cannot hold and stops at the bound, only measures here
+  const measured = json.renderInto(encoded.value, MAX_OUTPUT_BYTES, 0, (n, piece) => n + piece.length);
+  if (!measured.ok) return { omitted: { reason: measured.error.kind === "TooLarge" ? "TooLarge" : "NotEncodable" } };
+  const reason = structured(encoded.value);
+  return reason === NO_JSON ? { omitted: { reason: "NotEncodable" } } : { reason };
+}
+
+/** What {@link structured} gives for a value canonical JSON has no form of: bytes, or a rational with no decimal. */
+const NO_JSON: unique symbol = Symbol("no JSON form");
+
+/** The engine's `JSON.rawJSON` (Node 21 and later), read once: a value `JSON.stringify` writes as its text. */
+const rawJson: unknown = Reflect.get(JSON, "rawJSON");
+
+/** The largest integer a JavaScript number holds exactly. */
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+/**
+ * A number token of the canonical JSON, kept exact: `JSON.rawJSON(text)`, which `JSON.stringify` writes as `text`
+ * itself, so the line the transport writes holds the canonical digits. `text` is an integer's or a decimal's own JSON,
+ * so `JSON.rawJSON` takes it. Without the engine's `JSON.rawJSON`, {@link NO_JSON}.
+ */
+const exactNumber = (text: string): unknown => (typeof rawJson === "function" ? (Reflect.apply(rawJson, JSON, [text]) as unknown) : NO_JSON);
+
+/**
+ * `v` as structured content whose JSON text is `v`'s canonical JSON: null, a boolean, a string, an array, an object
+ * with its members in code-point order of their names (as `JSON.parse` of that text builds it), and a number. An
+ * integer of at most 2^53 - 1 in magnitude is a JavaScript number, which is exact; a larger one, and a rational's
+ * decimal, are their canonical JSON's digits ({@link exactNumber}), never a rounded number. {@link NO_JSON} for bytes or
+ * a rational with no finite decimal, which {@link reasonOf} has refused first. Recursive: a wire error is shallow.
+ */
+function structured(v: Value): unknown {
+  switch (v.kind) {
+    case "null":
+      return null;
+    case "bool":
+    case "text":
+      return v.value;
+    case "int":
+      return v.value <= MAX_SAFE && v.value >= -MAX_SAFE ? Number(v.value) : exactNumber(v.value.toString());
+    case "rational": {
+      const d = json.decimal(v);
+      return d.ok ? exactNumber(d.value) : NO_JSON;
+    }
+    case "bytes":
+      return NO_JSON;
+    case "array": {
+      const items = v.items.map(structured);
+      return items.includes(NO_JSON) ? NO_JSON : items;
+    }
+    case "map":
+      return structuredMap(v);
+  }
+}
+
+/** A map's members, in code-point order of their names, each defined as its own property (`__proto__` included). */
+function structuredMap(m: MapValue): unknown {
+  const keys = codePointKeys(m);
+  const values = codePointValues(m).map(structured);
+  return values.includes(NO_JSON) ? NO_JSON : Object.fromEntries(keys.map((k, i) => [k.value, values[i]]));
+}
+
+/** `e`'s message, bounded: presentation only. An error that is no JLVM error's, which the JLVM never gives, says so. */
+function messageFor(e: JlvmError): string {
+  const m = messageOf(e);
+  return m === NOT_A_JLVM_ERROR ? "not a JLVM error" : bounded(m);
 }
 
 /**
@@ -198,7 +264,7 @@ export function reasonOf(e: JlvmError): Reasoned {
 function parseRefusal(e: JlvmError, where: Where): Refused {
   const kind: RefusalKind = e.kind === "Limit" ? "Limit" : "Malformed";
   const offset = jsonOffset(e);
-  return refused(kind, bounded(messageOf(e)), offset === undefined ? where : { ...where, offset }, reasonOf(e));
+  return refused(kind, messageFor(e), offset === undefined ? where : { ...where, offset }, reasonOf(e));
 }
 
 /** Where the strict JSON parser refused a text, in UTF-16 code units: a `JsonSyntax`'s, or an `InvalidNumber`'s that holds one. */
@@ -276,7 +342,7 @@ function shownError(e: JlvmError): Readonly<Record<string, unknown>> {
   return {
     ...(committed === NOT_A_JLVM_ERROR ? {} : committed),
     ...reasonOf(e),
-    ...(e.kind === "OutOfGas" ? { required: e.required, available: e.available } : { message: bounded(messageOf(e)) }),
+    ...(e.kind === "OutOfGas" ? { required: e.required, available: e.available } : { message: messageFor(e) }),
   };
 }
 

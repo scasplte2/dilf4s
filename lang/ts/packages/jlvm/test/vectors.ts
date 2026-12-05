@@ -6,7 +6,7 @@ import { compareCodePoints } from "@kd5ujc/dilf4s-core/internal";
 
 import { expect } from "vitest";
 
-import { Bindings, evaluate, parse, parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
+import { Bindings, evaluate, NOT_A_JLVM_ERROR, parse, parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
 
 type Codec<T> = codec.Codec<T>;
 
@@ -113,8 +113,15 @@ const wireValue = (e: models.jlvmErrors.JlvmError): Value => expectOk(models.jlv
 export const expected = (o: models.jlvmVectors.JlvmOutcome): Compared =>
   "cbor" in o ? { kind: "value", cbor: o.cbor } : { kind: "error", cbor: canonicalHex(wireValue(o.error)) };
 
+/** `e`'s wire view ({@link toWire}): an evaluator's error always has one. */
+export function wireView(e: JlvmError): models.jlvmErrors.JlvmError {
+  const w = toWire(e);
+  if (w === NOT_A_JLVM_ERROR) throw new Error(`an evaluator's ${e.kind} error has no wire view`);
+  return w;
+}
+
 /** A JLVM error, through its wire view ({@link toWire}), as compared. */
-export const refused = (e: JlvmError): Compared => ({ kind: "error", cbor: canonicalHex(wireValue(toWire(e))) });
+export const refused = (e: JlvmError): Compared => ({ kind: "error", cbor: canonicalHex(wireValue(wireView(e))) });
 
 /** A value, as compared. */
 export const valued = (v: Value): Compared => ({ kind: "value", cbor: canonicalHex(v) });

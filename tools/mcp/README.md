@@ -39,8 +39,10 @@ gives:
   the error's kind, `op` and a `Crypto` error's `cause` as `{family: kind}`, as a statement commits them
   (`docs/specs/zk-jlvm.md` section 2), and its `reason`, the error's whole wire form as the conformance vectors record
   it (`shared/schemas/jlvm-errors.cddl`, `jlvm-error`): its typed reason, and a `Crypto` error's whole cause.
-  The `message` is presentation only. A reason whose wire form does not encode, or renders past the output bound, is
-  left out and said to be: `"omitted": {"reason": "NotEncodable"}` or `"TooLarge"`.
+  The `message` is presentation only. The reason is built from the typed error (its wire view, encoded by the
+  generated codec), never parsed back from text, and its JSON is the canonical JSON: an integer past 2^53 − 1 is
+  written as its exact digits (`JSON.rawJSON`), never rounded. A reason whose wire form does not encode, or renders
+  past the output bound, is left out and said to be: `"omitted": {"reason": "NotEncodable"}` or `"TooLarge"`.
   A value with no surface JSON (it holds `0x`-hex text, or a non-terminating rational) says so in `omitted`, and so
   does one past the output bound;
 - `gasUsed`, `gasLimit` and the `warnings`, each its wire form as the conformance vectors record it

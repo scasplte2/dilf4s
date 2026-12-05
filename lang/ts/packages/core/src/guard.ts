@@ -1,26 +1,25 @@
 /**
- * The SDK's sanctioned catches in its own code (signing's `internal/attempt.ts` is the other, around noble), each
- * around one intrinsic call that runs no caller code: asking whether a caller's object is an array, and whether a
- * buffer is an unshared `ArrayBuffer` ({@link isArrayBufferBranded}). `Array.isArray` throws a `TypeError` for a revoked Proxy (or a Proxy whose
- * target is one), and no other question can be put to such an object without the engine throwing too: reading a
- * property, its prototype or its keys all throw. `Array.isArray` runs no caller code (a Proxy's traps are not called
- * for it), so the catch below can only ever see the engine's own refusal, never a caller's exception, and nothing else
- * is ever placed inside it. An exception from caller code (a getter, a trap, a Proxy whose handler is unusable)
- * propagates, by the rule of `docs/specs/canonical-encoding.md` §1, "Caller code". Internal to this SDK, through
- * `@kd5ujc/dilf4s-core/internal`.
+ * Questions put to a caller's object through an intrinsic that runs no caller code: whether it is an array, and whether
+ * a buffer is an unshared `ArrayBuffer` ({@link isArrayBufferBranded}). `Array.isArray` throws a `TypeError` for a
+ * revoked Proxy (or a Proxy whose target is one), and no other question can be put to such an object without the
+ * engine throwing too: reading a property, its prototype or its keys all throw. Each intrinsic runs through core's
+ * {@link attempt} (`foreign.ts`, the one sanctioned catch) under its closed tag, and nothing else is placed inside it,
+ * so the throw it gives can only ever be the engine's own refusal, never a caller's exception. That refusal is the
+ * question's answer (a revoked Proxy is no array; anything the getter refuses is no `ArrayBuffer`): it carries nothing
+ * past its tag, so no refusal keeps it. An exception from caller code (a getter, a trap, a Proxy whose handler is
+ * unusable) propagates, by the rule of `docs/specs/canonical-encoding.md` §1, "Caller code". Internal to this SDK,
+ * through `@kd5ujc/dilf4s-core/internal`.
  */
+import { attempt } from "./foreign.js";
 
 /**
  * `Array.isArray(x)`, with a revoked Proxy (which no code can use) answered `false` instead of the engine's
  * `TypeError`: so every array entry point refuses it as the `TypeMismatch` it gives a non-array. O(1), no caller code
- * runs, nothing is allocated.
+ * runs, and nothing is allocated but {@link attempt}'s result.
  */
 export function isArrayGuarded(x: unknown): x is unknown[] {
-  try {
-    return Array.isArray(x);
-  } catch {
-    return false;
-  }
+  const is = attempt("arrayIsArray", Array.isArray, x);
+  return is.ok && is.value;
 }
 
 /**
@@ -30,12 +29,7 @@ export function isArrayGuarded(x: unknown): x is unknown[] {
  */
 export function isRevokedProxy(x: unknown): boolean {
   if ((typeof x !== "object" || x === null) && typeof x !== "function") return false;
-  try {
-    Array.isArray(x);
-    return false;
-  } catch {
-    return true;
-  }
+  return !attempt("arrayIsArray", Array.isArray, x).ok;
 }
 
 /**
@@ -60,19 +54,18 @@ const NO_ARGUMENTS: readonly unknown[] = Object.freeze([]);
 /** `ArrayBuffer.prototype`'s own `byteLength` getter, read once when this module loads. */
 const arrayBufferByteLength: unknown = Reflect.get(Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength") ?? {}, "get");
 
+/** That getter, called on `b`: made once, so a brand check allocates no closure. */
+const byteLengthOf =
+  typeof arrayBufferByteLength === "function" ? (b: object): unknown => Reflect.apply(arrayBufferByteLength, b, NO_ARGUMENTS) : undefined;
+
 /**
  * Whether `x` is an `ArrayBuffer`, never a `SharedArrayBuffer`, by the engine's own brand check, which a prototype
  * cannot fake: `ArrayBuffer.prototype`'s `byteLength` getter throws a `TypeError` for anything else, a
  * `SharedArrayBuffer` given `ArrayBuffer.prototype` included. The getter runs no caller code (it reads internal slots),
- * so the catch below sees only that refusal: the guard's second engine-only catch, nothing else placed inside it.
- * O(1), nothing allocated (its argument list is one frozen array).
+ * so the throw {@link attempt} gives sees only that refusal, nothing else placed inside it. O(1), nothing allocated but
+ * {@link attempt}'s result (the getter's argument list is one frozen array, its call made once).
  */
 export function isArrayBufferBranded(x: unknown): boolean {
-  if (typeof arrayBufferByteLength !== "function" || typeof x !== "object" || x === null) return false;
-  try {
-    Reflect.apply(arrayBufferByteLength, x, NO_ARGUMENTS);
-    return true;
-  } catch {
-    return false;
-  }
+  if (byteLengthOf === undefined || typeof x !== "object" || x === null) return false;
+  return attempt("arrayBufferByteLength", byteLengthOf, x).ok;
 }

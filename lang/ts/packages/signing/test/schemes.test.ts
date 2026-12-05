@@ -1,6 +1,6 @@
 import { describe, expect, onTestFinished, test } from "vitest";
 
-import { DomainTag, TaggedHash } from "@kd5ujc/dilf4s-core";
+import { DomainTag, TaggedHash, thrownCause } from "@kd5ujc/dilf4s-core";
 import { p256 } from "@noble/curves/nist.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -116,10 +116,12 @@ describe("BIP-340 and tagged Schnorr", { timeout: 60_000 }, () => {
       const k = bip340Nonce(skb, msg, aux);
       expect(k > 0n, "k' is a nonzero scalar").toBe(true);
       expect(hexOf(secp256k1.Point.BASE.multiply(k).toBytes(true).subarray(1))).toBe(sigHex.slice(0, 64));
-      const thrown = new Error("the signer's own failure");
+      const failure = new Error("the signer's own failure");
+      const thrown = { call: "secp256k1SignSchnorr", thrown: failure } as const;
       const refusal = signRefusal(skb, msg, aux, thrown);
-      expect(refusal).toEqual({ ok: false, error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown } });
-      expect(refusal.error.kind === "BackendFailure" && "cause" in refusal.error && refusal.error.cause).toBe(thrown);
+      expect(refusal).toStrictEqual({ ok: false, error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown } });
+      expect(refusal.error.cause.thrown, "what the signer threw, itself").toBe(failure);
+      expect(thrownCause(refusal.error), "the same cause, kept beside the refusal").toBe(thrown);
     }
   });
 
