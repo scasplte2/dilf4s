@@ -3,6 +3,38 @@ import * as c from "../codec.js";
 import type { Preview } from "../preview.js";
 
 /**
+ * `build-error` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`BuildErrorKind`).
+ *
+ * Why a built value (refusal-vectors.cddl's built-value) does not build (each SDK's BuildError): a leaf or template
+ * that is not canonical CBOR, or a built value past a canonical limit; or more copies than the SDK holds in one array.
+ */
+export type BuildError =
+  /** Not canonical CBOR, or a built value past a canonical limit (DepthExceeded). */
+  | {
+      readonly kind: "Canonical";
+      /** The refusal. */
+      readonly cause: CanonicalError;
+    }
+  /** A copies step past the SDK's bound, refused before any copy is made. */
+  | {
+      readonly kind: "TooManyCopies";
+      /** The copies asked for. */
+      readonly copies: bigint;
+      /** The most copies the SDK makes. */
+      readonly limit: bigint;
+    };
+
+export const BuildError: c.Codec<BuildError> = c.family<BuildError>("BuildError", {
+  Canonical: c.record<Extract<BuildError, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), cause: c.required("cause", c.defer(() => CanonicalError)) }),
+  TooManyCopies: c.record<Extract<BuildError, { readonly kind: "TooManyCopies" }>>({ kind: c.required("kind", c.literalText("TooManyCopies")), copies: c.required("copies", c.intRange(0n, 18446744073709551615n)), limit: c.required("limit", c.intRange(0n, 18446744073709551615n)) }),
+});
+
+/** `build-error-kind` (`shared/schemas/codec-errors.cddl`). */
+export type BuildErrorKind = "Canonical" | "TooManyCopies";
+
+export const BuildErrorKind: c.Codec<BuildErrorKind> = c.union<BuildErrorKind>("BuildErrorKind", [], ["Canonical", "TooManyCopies"]);
+
+/**
  * `canonical-error` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`CanonicalErrorKind`).
  *
  * Why a canonical value, encoding or JSON text was refused. Offsets count bytes of CBOR and UTF-16 code units of JSON
@@ -62,19 +94,19 @@ export type CanonicalError =
   | {
       readonly kind: "TypeMismatch";
       /** What does not fit, never the value itself. */
-      readonly reason: string;
+      readonly reason: SchemaReason;
     }
   /** The input ended inside an item. */
   | {
       readonly kind: "UnexpectedEnd";
       /** Where more input was needed. */
-      readonly offset: number;
+      readonly offset: bigint;
     }
   /** Bytes after the top-level item. */
   | {
       readonly kind: "TrailingBytes";
       /** The first trailing byte. */
-      readonly offset: number;
+      readonly offset: bigint;
     }
   /** Arrays and maps nested deeper than the limit. */
   | {
@@ -86,7 +118,7 @@ export type CanonicalError =
   | {
       readonly kind: "NonCanonical";
       /** The item. */
-      readonly offset: number;
+      readonly offset: bigint;
       /** Which rule it breaks. */
       readonly reason: NonCanonicalReason;
     }
@@ -94,7 +126,7 @@ export type CanonicalError =
   | {
       readonly kind: "Unsupported";
       /** The item. */
-      readonly offset: number;
+      readonly offset: bigint;
       /** What it is. */
       readonly item: UnsupportedItem;
     }
@@ -102,24 +134,24 @@ export type CanonicalError =
   | {
       readonly kind: "InvalidUtf8";
       /** The string's content. */
-      readonly offset: number;
+      readonly offset: bigint;
     };
 
 export const CanonicalError: c.Codec<CanonicalError> = c.family<CanonicalError>("CanonicalError", {
   UnpairedSurrogate: c.record<Extract<CanonicalError, { readonly kind: "UnpairedSurrogate" }>>({ kind: c.required("kind", c.literalText("UnpairedSurrogate")) }),
   DuplicateKey: c.record<Extract<CanonicalError, { readonly kind: "DuplicateKey" }>>({ kind: c.required("kind", c.literalText("DuplicateKey")), key: c.required("key", c.preview) }),
-  RationalTooWide: c.record<Extract<CanonicalError, { readonly kind: "RationalTooWide" }>>({ kind: c.required("kind", c.literalText("RationalTooWide")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  IntegerTooWide: c.record<Extract<CanonicalError, { readonly kind: "IntegerTooWide" }>>({ kind: c.required("kind", c.literalText("IntegerTooWide")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  JsonSyntax: c.record<Extract<CanonicalError, { readonly kind: "JsonSyntax" }>>({ kind: c.required("kind", c.literalText("JsonSyntax")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)), reason: c.required("reason", c.defer(() => JsonSyntaxReason)) }),
-  InvalidNumber: c.record<Extract<CanonicalError, { readonly kind: "InvalidNumber" }>>({ kind: c.required("kind", c.literalText("InvalidNumber")), length: c.optional("length", c.safeInteger(0n, 9223372036854775807n)), offset: c.optional("offset", c.safeInteger(0n, 9223372036854775807n)), bound: c.optional("bound", c.defer(() => NumberBound)) }),
+  RationalTooWide: c.record<Extract<CanonicalError, { readonly kind: "RationalTooWide" }>>({ kind: c.required("kind", c.literalText("RationalTooWide")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  IntegerTooWide: c.record<Extract<CanonicalError, { readonly kind: "IntegerTooWide" }>>({ kind: c.required("kind", c.literalText("IntegerTooWide")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  JsonSyntax: c.record<Extract<CanonicalError, { readonly kind: "JsonSyntax" }>>({ kind: c.required("kind", c.literalText("JsonSyntax")), offset: c.required("offset", c.safeInteger(0n, 9007199254740991n)), reason: c.required("reason", c.defer(() => JsonSyntaxReason)) }),
+  InvalidNumber: c.record<Extract<CanonicalError, { readonly kind: "InvalidNumber" }>>({ kind: c.required("kind", c.literalText("InvalidNumber")), length: c.optional("length", c.safeInteger(0n, 9007199254740991n)), offset: c.optional("offset", c.safeInteger(0n, 9007199254740991n)), bound: c.optional("bound", c.defer(() => NumberBound)) }),
   NotJsonRepresentable: c.record<Extract<CanonicalError, { readonly kind: "NotJsonRepresentable" }>>({ kind: c.required("kind", c.literalText("NotJsonRepresentable")), what: c.required("what", c.defer(() => NotJson)) }),
-  TypeMismatch: c.record<Extract<CanonicalError, { readonly kind: "TypeMismatch" }>>({ kind: c.required("kind", c.literalText("TypeMismatch")), reason: c.required("reason", c.text) }),
-  UnexpectedEnd: c.record<Extract<CanonicalError, { readonly kind: "UnexpectedEnd" }>>({ kind: c.required("kind", c.literalText("UnexpectedEnd")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)) }),
-  TrailingBytes: c.record<Extract<CanonicalError, { readonly kind: "TrailingBytes" }>>({ kind: c.required("kind", c.literalText("TrailingBytes")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)) }),
-  DepthExceeded: c.record<Extract<CanonicalError, { readonly kind: "DepthExceeded" }>>({ kind: c.required("kind", c.literalText("DepthExceeded")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  NonCanonical: c.record<Extract<CanonicalError, { readonly kind: "NonCanonical" }>>({ kind: c.required("kind", c.literalText("NonCanonical")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)), reason: c.required("reason", c.defer(() => NonCanonicalReason)) }),
-  Unsupported: c.record<Extract<CanonicalError, { readonly kind: "Unsupported" }>>({ kind: c.required("kind", c.literalText("Unsupported")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)), item: c.required("item", c.defer(() => UnsupportedItem)) }),
-  InvalidUtf8: c.record<Extract<CanonicalError, { readonly kind: "InvalidUtf8" }>>({ kind: c.required("kind", c.literalText("InvalidUtf8")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)) }),
+  TypeMismatch: c.record<Extract<CanonicalError, { readonly kind: "TypeMismatch" }>>({ kind: c.required("kind", c.literalText("TypeMismatch")), reason: c.required("reason", c.defer(() => SchemaReason)) }),
+  UnexpectedEnd: c.record<Extract<CanonicalError, { readonly kind: "UnexpectedEnd" }>>({ kind: c.required("kind", c.literalText("UnexpectedEnd")), offset: c.required("offset", c.intRange(0n, 9223372036854775807n)) }),
+  TrailingBytes: c.record<Extract<CanonicalError, { readonly kind: "TrailingBytes" }>>({ kind: c.required("kind", c.literalText("TrailingBytes")), offset: c.required("offset", c.intRange(0n, 9223372036854775807n)) }),
+  DepthExceeded: c.record<Extract<CanonicalError, { readonly kind: "DepthExceeded" }>>({ kind: c.required("kind", c.literalText("DepthExceeded")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  NonCanonical: c.record<Extract<CanonicalError, { readonly kind: "NonCanonical" }>>({ kind: c.required("kind", c.literalText("NonCanonical")), offset: c.required("offset", c.intRange(0n, 9223372036854775807n)), reason: c.required("reason", c.defer(() => NonCanonicalReason)) }),
+  Unsupported: c.record<Extract<CanonicalError, { readonly kind: "Unsupported" }>>({ kind: c.required("kind", c.literalText("Unsupported")), offset: c.required("offset", c.intRange(0n, 9223372036854775807n)), item: c.required("item", c.defer(() => UnsupportedItem)) }),
+  InvalidUtf8: c.record<Extract<CanonicalError, { readonly kind: "InvalidUtf8" }>>({ kind: c.required("kind", c.literalText("InvalidUtf8")), offset: c.required("offset", c.intRange(0n, 9223372036854775807n)) }),
 });
 
 /**
@@ -140,12 +172,13 @@ export const CanonicalErrorKind: c.Codec<CanonicalErrorKind> = c.union<Canonical
  * rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
  * or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
  * decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
- * is not a result; a codec that is not one; a codec referring to itself without reading a container; a codec without a
- * decoder.
+ * is not a result; a codec that is not one; a codec referring to itself without reading or writing a container; a codec
+ * without a decoder; a codec without an encoder; a hand-made codec's encoder giving what is not a canonical value. A
+ * decoder's misuse is a decode-reason Misuse, an encoder's a schema-reason Misuse.
  */
-export type CodecMisuse = "schemaFunctions" | "schemaIntegerBounds" | "schemaSizeBounds" | "schemaPattern" | "schemaTextLiteral" | "schemaIntegerLiteral" | "schemaName" | "schemaCases" | "schemaFields" | "schemaNames" | "revokedFunction" | "notAValue" | "weightBudget" | "notAResult" | "notACodec" | "circularCodec" | "noDecoder";
+export type CodecMisuse = "schemaFunctions" | "schemaIntegerBounds" | "schemaSizeBounds" | "schemaPattern" | "schemaTextLiteral" | "schemaIntegerLiteral" | "schemaName" | "schemaCases" | "schemaFields" | "schemaNames" | "revokedFunction" | "notAValue" | "weightBudget" | "notAResult" | "notACodec" | "circularCodec" | "noDecoder" | "noEncoder" | "encodedNotAValue";
 
-export const CodecMisuse: c.Codec<CodecMisuse> = c.union<CodecMisuse>("CodecMisuse", [], ["schemaFunctions", "schemaIntegerBounds", "schemaSizeBounds", "schemaPattern", "schemaTextLiteral", "schemaIntegerLiteral", "schemaName", "schemaCases", "schemaFields", "schemaNames", "revokedFunction", "notAValue", "weightBudget", "notAResult", "notACodec", "circularCodec", "noDecoder"]);
+export const CodecMisuse: c.Codec<CodecMisuse> = c.union<CodecMisuse>("CodecMisuse", [], ["schemaFunctions", "schemaIntegerBounds", "schemaSizeBounds", "schemaPattern", "schemaTextLiteral", "schemaIntegerLiteral", "schemaName", "schemaCases", "schemaFields", "schemaNames", "revokedFunction", "notAValue", "weightBudget", "notAResult", "notACodec", "circularCodec", "noDecoder", "noEncoder", "encodedNotAValue"]);
 
 /**
  * `decode-reason` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`DecodeReasonKind`).
@@ -162,10 +195,12 @@ export type DecodeReason =
       /** The value's kind. */
       readonly actual: ValueKind;
     }
-  /** An integer outside the schema's range. */
+  /** An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits. */
   | {
       readonly kind: "IntegerRange";
-      /** Its bit length, never its digits. */
+      /** Whether it is negative. */
+      readonly negative: boolean;
+      /** Its magnitude's bit length. */
       readonly bits: number;
       /** The range's lower end, if it has one. */
       readonly lower?: IntegerBound;
@@ -176,11 +211,11 @@ export type DecodeReason =
   | {
       readonly kind: "ByteLength";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
       /** The least length. */
-      readonly lower: number;
+      readonly lower: bigint;
       /** The greatest length, if bounded. */
-      readonly upper?: number;
+      readonly upper?: bigint;
     }
   /** A text outside the schema's size. */
   | {
@@ -188,9 +223,9 @@ export type DecodeReason =
       /** Its length in UTF-8 bytes. */
       readonly actual: number;
       /** The least length. */
-      readonly lower: number;
+      readonly lower: bigint;
       /** The greatest length, if bounded. */
-      readonly upper?: number;
+      readonly upper?: bigint;
     }
   /** An array outside the schema's size. */
   | {
@@ -198,9 +233,9 @@ export type DecodeReason =
       /** Its number of elements. */
       readonly actual: number;
       /** The least number. */
-      readonly lower: number;
+      readonly lower: bigint;
       /** The greatest number, if bounded. */
-      readonly upper?: number;
+      readonly upper?: bigint;
     }
   /** A map without a key the schema requires. */
   | {
@@ -219,9 +254,11 @@ export type DecodeReason =
   /** An integer other than the schema's literal. */
   | {
       readonly kind: "IntegerLiteral";
-      /** The literal, exactly within 128 bits (a range's end is held the same way). */
+      /** The literal, held as a range's end is. */
       readonly expected: IntegerBound;
-      /** The integer's bit length. */
+      /** Whether the integer is negative (conformance.md section 8). */
+      readonly negative: boolean;
+      /** The integer's magnitude's bit length. */
       readonly actualBits: number;
     }
   /** A text other than the schema's literal. */
@@ -257,7 +294,9 @@ export type DecodeReason =
       readonly kind: "UnknownEnumInteger";
       /** The enumeration's type name. */
       readonly enumName: Preview;
-      /** The integer's bit length. */
+      /** Whether the integer is negative (conformance.md section 8). */
+      readonly negative: boolean;
+      /** The integer's magnitude's bit length. */
       readonly actualBits: number;
     }
   /** A canonical value that is not a value of its schema's type: a decoded preview that `Preview.of` could not produce. */
@@ -287,18 +326,18 @@ export type DecodeReason =
 
 export const DecodeReason: c.Codec<DecodeReason> = c.family<DecodeReason>("DecodeReason", {
   ExpectedType: c.record<Extract<DecodeReason, { readonly kind: "ExpectedType" }>>({ kind: c.required("kind", c.literalText("ExpectedType")), expected: c.required("expected", c.vector(c.defer(() => ValueKind), 1, 8)), actual: c.required("actual", c.defer(() => ValueKind)) }),
-  IntegerRange: c.record<Extract<DecodeReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
-  ByteLength: c.record<Extract<DecodeReason, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
-  TextLength: c.record<Extract<DecodeReason, { readonly kind: "TextLength" }>>({ kind: c.required("kind", c.literalText("TextLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
-  ArrayLength: c.record<Extract<DecodeReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
+  IntegerRange: c.record<Extract<DecodeReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9007199254740991n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
+  ByteLength: c.record<Extract<DecodeReason, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
+  TextLength: c.record<Extract<DecodeReason, { readonly kind: "TextLength" }>>({ kind: c.required("kind", c.literalText("TextLength")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
+  ArrayLength: c.record<Extract<DecodeReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
   MissingKey: c.record<Extract<DecodeReason, { readonly kind: "MissingKey" }>>({ kind: c.required("kind", c.literalText("MissingKey")), key: c.required("key", c.preview) }),
-  UnknownKeys: c.record<Extract<DecodeReason, { readonly kind: "UnknownKeys" }>>({ kind: c.required("kind", c.literalText("UnknownKeys")), count: c.required("count", c.safeInteger(0n, 9223372036854775807n)), first: c.required("first", c.preview) }),
-  IntegerLiteral: c.record<Extract<DecodeReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  UnknownKeys: c.record<Extract<DecodeReason, { readonly kind: "UnknownKeys" }>>({ kind: c.required("kind", c.literalText("UnknownKeys")), count: c.required("count", c.safeInteger(0n, 9007199254740991n)), first: c.required("first", c.preview) }),
+  IntegerLiteral: c.record<Extract<DecodeReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), negative: c.required("negative", c.bool), actualBits: c.required("actualBits", c.safeInteger(0n, 9007199254740991n)) }),
   TextLiteral: c.record<Extract<DecodeReason, { readonly kind: "TextLiteral" }>>({ kind: c.required("kind", c.literalText("TextLiteral")), expected: c.required("expected", c.preview), actual: c.required("actual", c.preview) }),
   PatternMismatch: c.record<Extract<DecodeReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)), actual: c.required("actual", c.preview) }),
   UnknownTextAlternative: c.record<Extract<DecodeReason, { readonly kind: "UnknownTextAlternative" }>>({ kind: c.required("kind", c.literalText("UnknownTextAlternative")), actual: c.required("actual", c.preview) }),
-  NoMapAlternative: c.record<Extract<DecodeReason, { readonly kind: "NoMapAlternative" }>>({ kind: c.required("kind", c.literalText("NoMapAlternative")), keys: c.required("keys", c.safeInteger(0n, 9223372036854775807n)) }),
-  UnknownEnumInteger: c.record<Extract<DecodeReason, { readonly kind: "UnknownEnumInteger" }>>({ kind: c.required("kind", c.literalText("UnknownEnumInteger")), enumName: c.required("enumName", c.preview), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  NoMapAlternative: c.record<Extract<DecodeReason, { readonly kind: "NoMapAlternative" }>>({ kind: c.required("kind", c.literalText("NoMapAlternative")), keys: c.required("keys", c.safeInteger(0n, 9007199254740991n)) }),
+  UnknownEnumInteger: c.record<Extract<DecodeReason, { readonly kind: "UnknownEnumInteger" }>>({ kind: c.required("kind", c.literalText("UnknownEnumInteger")), enumName: c.required("enumName", c.preview), negative: c.required("negative", c.bool), actualBits: c.required("actualBits", c.safeInteger(0n, 9007199254740991n)) }),
   InvalidPreview: c.record<Extract<DecodeReason, { readonly kind: "InvalidPreview" }>>({ kind: c.required("kind", c.literalText("InvalidPreview")), refusal: c.required("refusal", c.defer(() => PreviewRefusal)) }),
   OverWeight: c.record<Extract<DecodeReason, { readonly kind: "OverWeight" }>>({ kind: c.required("kind", c.literalText("OverWeight")), limit: c.required("limit", c.uint) }),
   Canonical: c.record<Extract<DecodeReason, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), cause: c.required("cause", c.defer(() => CanonicalError)) }),
@@ -336,7 +375,7 @@ export type DecodeRefusal =
 
 export const DecodeRefusal: c.Codec<DecodeRefusal> = c.family<DecodeRefusal>("DecodeRefusal", {
   Canonical: c.record<Extract<DecodeRefusal, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), cause: c.required("cause", c.defer(() => CanonicalError)) }),
-  Decode: c.record<Extract<DecodeRefusal, { readonly kind: "Decode" }>>({ kind: c.required("kind", c.literalText("Decode")), reason: c.required("reason", c.defer(() => DecodeReason)), path: c.required("path", c.vector(c.defer(() => PathSegment), 0, 16)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)) }),
+  Decode: c.record<Extract<DecodeRefusal, { readonly kind: "Decode" }>>({ kind: c.required("kind", c.literalText("Decode")), reason: c.required("reason", c.defer(() => DecodeReason)), path: c.required("path", c.vector(c.defer(() => PathSegment), 0, 16)), depth: c.required("depth", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `decode-refusal-kind` (`shared/schemas/codec-errors.cddl`). */
@@ -345,30 +384,91 @@ export type DecodeRefusalKind = "Canonical" | "Decode";
 export const DecodeRefusalKind: c.Codec<DecodeRefusalKind> = c.union<DecodeRefusalKind>("DecodeRefusalKind", [], ["Canonical", "Decode"]);
 
 /**
+ * `encode-error` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`EncodeErrorKind`).
+ *
+ * Why a value has no canonical encoding within a limit (each SDK's encoder; the reference's `Cbor.TooLarge`): it is
+ * longer than the limit, or (TypeScript, Java) an argument is not of its type.
+ */
+export type EncodeError =
+  /** The encoding is longer than the limit (conformance.md section 4: the limit as applied, nothing measured). */
+  | {
+      readonly kind: "TooLarge";
+      /** The limit, in bytes. */
+      readonly limit: bigint;
+    }
+  /** An argument not of its type: a value that is not a canonical value, or a limit that is not a number. */
+  | {
+      readonly kind: "TypeMismatch";
+      /** Which, and what it should have been. */
+      readonly reason: SchemaReason;
+    };
+
+export const EncodeError: c.Codec<EncodeError> = c.family<EncodeError>("EncodeError", {
+  TooLarge: c.record<Extract<EncodeError, { readonly kind: "TooLarge" }>>({ kind: c.required("kind", c.literalText("TooLarge")), limit: c.required("limit", c.intRange(0n, 9223372036854775807n)) }),
+  TypeMismatch: c.record<Extract<EncodeError, { readonly kind: "TypeMismatch" }>>({ kind: c.required("kind", c.literalText("TypeMismatch")), reason: c.required("reason", c.defer(() => SchemaReason)) }),
+});
+
+/** `encode-error-kind` (`shared/schemas/codec-errors.cddl`). */
+export type EncodeErrorKind = "TooLarge" | "TypeMismatch";
+
+export const EncodeErrorKind: c.Codec<EncodeErrorKind> = c.union<EncodeErrorKind>("EncodeErrorKind", [], ["TooLarge", "TypeMismatch"]);
+
+/**
+ * `host-type` (`shared/schemas/codec-errors.cddl`).
+ *
+ * What an argument, receiver or value part should have been: a host type of the SDKs that can be given another (each
+ * SDK's own spelling of it in its API). Host values: a boolean; an integer of any width (TypeScript `bigint`, Python
+ * `int`); an integer from 0, of any width; a number (TypeScript `number`); a number with an integer value; a number with
+ * an integer value from -2^63 to 2^63 - 1; a whole number from 0 to 2^53 - 1; an integer from 0 to 2^32 - 1; an integer
+ * from 0 to 2^64 - 1; text (TypeScript `string`, Python `str`); text without surrogates (which no SDK text holds); one
+ * character; bytes (TypeScript `Uint8Array`, Python `bytes`, `bytearray` or a `memoryview` not released); a function; an
+ * array (Python a `list` or a `tuple`); an iterable; an iterator's step result; an object of named fields; a map (Python
+ * a `dict`); a `[key, value]` pair; an options object; an optional value (Java `Optional` and `OptionalLong`). The
+ * core's types: a canonical value; a rational value; a map shape; a preview; a hash algorithm's name; a domain tag; a
+ * hash state (Go `hash.Hash`); an incremental hash the SDK started; a tagged hash; a built-value step; a result of the
+ * type a caller's function must give; the native backends the SDK loaded (Java `Backends`). Signing: a signature
+ * scheme's name; a signing scheme's name; a VRF suite's name; a signing key; a BLS12-381-PoP signing key; a verifying
+ * key; a signature; a VRF proof; an extended key; a child index; a secret (bytes, or a secret the SDK made); a source of
+ * randomness and the randomness it gives; no randomness (a deterministic scheme); a mnemonic; a word list; a word list's
+ * language (Java `Bip39.Language`); a 32-byte message; a sum KES construction, a product KES construction, a Cardano sum
+ * KES construction, any of the three (Java `Kes.Construction`), a KES key of its construction; a sigma proposition; a
+ * Groth16 verifying key; a BN254 scalar field element; a pair of curve points' bytes. Proofs: a Merkle tree's hashing; a
+ * Merkle head; an inclusion proof; a consistency proof; a proof of the hashing's algorithm; a Poseidon Merkle proof; a
+ * `[position, leaf]` pair; a trie's key mode; a trie's hashing; a trie key segment; a trie proof; a verified trie proof;
+ * a trie record; a trie entry; a `[key, value]` trie pair; a `[key, valueHash]` pair; a state key; a state namespace; a
+ * version key; a versioned trie; a versioned head; a versioned-trie proof; a `[version, root]` pair; a `[stateKey,
+ * value]` pair; a verified state; a snapshot chunk; a snapshot reader; a snapshot; a delta; a replica. JLVM: a program;
+ * a program or a compiled program; a compiled program; host bindings; a published gas schedule.
+ */
+export type HostType = "boolean" | "integer" | "natural" | "number" | "wholeNumber" | "int64" | "safeSize" | "uint32" | "uint64" | "text" | "scalarText" | "character" | "bytes" | "function" | "array" | "iterable" | "iteratorResult" | "record" | "map" | "mapEntry" | "options" | "optional" | "value" | "rational" | "mapShape" | "preview" | "hashAlgorithm" | "domainTag" | "hashState" | "hashing" | "taggedHash" | "buildStep" | "callerResult" | "backends" | "signatureScheme" | "signingScheme" | "vrfSuite" | "signingKey" | "blsSigningKey" | "verifyingKey" | "signature" | "vrfProof" | "extendedKey" | "childIndex" | "secret" | "randomness" | "noRandomness" | "mnemonic" | "wordList" | "wordListLanguage" | "message32" | "kesSum" | "kesProduct" | "cardanoSumKes" | "kesConstruction" | "kesKey" | "sigmaProposition" | "groth16VerifyingKey" | "fr" | "pointPair" | "merkleHashing" | "merkleHead" | "inclusionProof" | "consistencyProof" | "proofOfAlgorithm" | "poseidonMerkleProof" | "positionedLeaf" | "keyMode" | "trieHashing" | "segment" | "trieProof" | "verifiedTrieProof" | "trieRecord" | "trieEntry" | "keyValue" | "keyValueHash" | "stateKey" | "stateNamespace" | "versionKey" | "versionedTrie" | "versionedHead" | "versionedTrieProof" | "versionRoot" | "stateEntry" | "verifiedState" | "snapshotChunk" | "snapshotReader" | "snapshot" | "delta" | "replica" | "program" | "programOrCompiled" | "compiledProgram" | "bindings" | "gasSchedule";
+
+export const HostType: c.Codec<HostType> = c.union<HostType>("HostType", [], ["boolean", "integer", "natural", "number", "wholeNumber", "int64", "safeSize", "uint32", "uint64", "text", "scalarText", "character", "bytes", "function", "array", "iterable", "iteratorResult", "record", "map", "mapEntry", "options", "optional", "value", "rational", "mapShape", "preview", "hashAlgorithm", "domainTag", "hashState", "hashing", "taggedHash", "buildStep", "callerResult", "backends", "signatureScheme", "signingScheme", "vrfSuite", "signingKey", "blsSigningKey", "verifyingKey", "signature", "vrfProof", "extendedKey", "childIndex", "secret", "randomness", "noRandomness", "mnemonic", "wordList", "wordListLanguage", "message32", "kesSum", "kesProduct", "cardanoSumKes", "kesConstruction", "kesKey", "sigmaProposition", "groth16VerifyingKey", "fr", "pointPair", "merkleHashing", "merkleHead", "inclusionProof", "consistencyProof", "proofOfAlgorithm", "poseidonMerkleProof", "positionedLeaf", "keyMode", "trieHashing", "segment", "trieProof", "verifiedTrieProof", "trieRecord", "trieEntry", "keyValue", "keyValueHash", "stateKey", "stateNamespace", "versionKey", "versionedTrie", "versionedHead", "versionedTrieProof", "versionRoot", "stateEntry", "verifiedState", "snapshotChunk", "snapshotReader", "snapshot", "delta", "replica", "program", "programOrCompiled", "compiledProgram", "bindings", "gasSchedule"]);
+
+/**
  * `integer-bound` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`IntegerBoundKind`).
  *
- * An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
- * type, and a wider end by its sign and bit length.
+ * An end of a schema's integer range as a refusal holds it: exactly from -2^128 to 2^128 - 1, which covers every CDDL
+ * integer type, and an end past that by its sign and bit length (conformance.md section 8).
  */
 export type IntegerBound =
-  /** An end of at most 128 bits. */
+  /** An end from -2^128 to 2^128 - 1. */
   | {
       readonly kind: "Exact";
       /** The end. */
       readonly value: bigint;
     }
-  /** An end wider than 128 bits. */
+  /** An end past that range. */
   | {
       readonly kind: "Wide";
       /** Whether it is negative. */
       readonly negative: boolean;
-      /** Its bit length, past 128. */
+      /** Its magnitude's bit length, past 128. */
       readonly bits: number;
     };
 
 export const IntegerBound: c.Codec<IntegerBound> = c.family<IntegerBound>("IntegerBound", {
   Exact: c.record<Extract<IntegerBound, { readonly kind: "Exact" }>>({ kind: c.required("kind", c.literalText("Exact")), value: c.required("value", c.intRange(-340282366920938463463374607431768211456n, 340282366920938463463374607431768211455n)) }),
-  Wide: c.record<Extract<IntegerBound, { readonly kind: "Wide" }>>({ kind: c.required("kind", c.literalText("Wide")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(129n, 9223372036854775807n)) }),
+  Wide: c.record<Extract<IntegerBound, { readonly kind: "Wide" }>>({ kind: c.required("kind", c.literalText("Wide")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(129n, 9007199254740991n)) }),
 });
 
 /** `integer-bound-kind` (`shared/schemas/codec-errors.cddl`). */
@@ -395,7 +495,7 @@ export type JsonDecoderPath =
 
 export const JsonDecoderPath: c.Codec<JsonDecoderPath> = c.family<JsonDecoderPath>("JsonDecoderPath", {
   Unnamed: c.record<Extract<JsonDecoderPath, { readonly kind: "Unnamed" }>>({ kind: c.required("kind", c.literalText("Unnamed")) }),
-  Path: c.record<Extract<JsonDecoderPath, { readonly kind: "Path" }>>({ kind: c.required("kind", c.literalText("Path")), segments: c.required("segments", c.vector(c.defer(() => PathSegment), 0, 16)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)) }),
+  Path: c.record<Extract<JsonDecoderPath, { readonly kind: "Path" }>>({ kind: c.required("kind", c.literalText("Path")), segments: c.required("segments", c.vector(c.defer(() => PathSegment), 0, 16)), depth: c.required("depth", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `json-decoder-path-kind` (`shared/schemas/codec-errors.cddl`). */
@@ -520,15 +620,55 @@ export type NumberBound =
     };
 
 export const NumberBound: c.Codec<NumberBound> = c.family<NumberBound>("NumberBound", {
-  Digits: c.record<Extract<NumberBound, { readonly kind: "Digits" }>>({ kind: c.required("kind", c.literalText("Digits")), digits: c.required("digits", c.safeInteger(0n, 9223372036854775807n)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  Scale: c.record<Extract<NumberBound, { readonly kind: "Scale" }>>({ kind: c.required("kind", c.literalText("Scale")), scale: c.required("scale", c.safeInteger(-2147483648n, 2147483647n)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  Exponents: c.record<Extract<NumberBound, { readonly kind: "Exponents" }>>({ kind: c.required("kind", c.literalText("Exponents")), exponents: c.required("exponents", c.safeInteger(0n, 9223372036854775807n)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  Digits: c.record<Extract<NumberBound, { readonly kind: "Digits" }>>({ kind: c.required("kind", c.literalText("Digits")), digits: c.required("digits", c.safeInteger(0n, 9007199254740991n)), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  Scale: c.record<Extract<NumberBound, { readonly kind: "Scale" }>>({ kind: c.required("kind", c.literalText("Scale")), scale: c.required("scale", c.safeInteger(-2147483648n, 2147483647n)), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  Exponents: c.record<Extract<NumberBound, { readonly kind: "Exponents" }>>({ kind: c.required("kind", c.literalText("Exponents")), exponents: c.required("exponents", c.safeInteger(0n, 9007199254740991n)), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `number-bound-kind` (`shared/schemas/codec-errors.cddl`). */
 export type NumberBoundKind = "Digits" | "Scale" | "Exponents";
 
 export const NumberBoundKind: c.Codec<NumberBoundKind> = c.union<NumberBoundKind>("NumberBoundKind", [], ["Digits", "Scale", "Exponents"]);
+
+/**
+ * `number-error` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`NumberErrorKind`).
+ *
+ * Why a numerator and a denominator make no canonical number (each SDK's NumberError): a zero denominator, a part
+ * past the data model's bounds once in lowest terms, or (TypeScript, Python, Java) a part not of its type.
+ */
+export type NumberError =
+  /** A zero denominator. */
+  | { readonly kind: "DivisionByZero" }
+  /** A rational, in lowest terms, whose numerator or denominator is wider than the data model allows. */
+  | {
+      readonly kind: "RationalTooWide";
+      /** The bound, in bits (MaxRationalBits). */
+      readonly limit: number;
+    }
+  /** A number that reduces to an integer wider than the data model allows. */
+  | {
+      readonly kind: "IntegerTooWide";
+      /** The bound, in bits (MaxIntegerBits). */
+      readonly limit: number;
+    }
+  /** A part not of its type. */
+  | {
+      readonly kind: "TypeMismatch";
+      /** Which, and what it should have been. */
+      readonly reason: SchemaReason;
+    };
+
+export const NumberError: c.Codec<NumberError> = c.family<NumberError>("NumberError", {
+  DivisionByZero: c.record<Extract<NumberError, { readonly kind: "DivisionByZero" }>>({ kind: c.required("kind", c.literalText("DivisionByZero")) }),
+  RationalTooWide: c.record<Extract<NumberError, { readonly kind: "RationalTooWide" }>>({ kind: c.required("kind", c.literalText("RationalTooWide")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  IntegerTooWide: c.record<Extract<NumberError, { readonly kind: "IntegerTooWide" }>>({ kind: c.required("kind", c.literalText("IntegerTooWide")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  TypeMismatch: c.record<Extract<NumberError, { readonly kind: "TypeMismatch" }>>({ kind: c.required("kind", c.literalText("TypeMismatch")), reason: c.required("reason", c.defer(() => SchemaReason)) }),
+});
+
+/** `number-error-kind` (`shared/schemas/codec-errors.cddl`). */
+export type NumberErrorKind = "DivisionByZero" | "RationalTooWide" | "IntegerTooWide" | "TypeMismatch";
+
+export const NumberErrorKind: c.Codec<NumberErrorKind> = c.union<NumberErrorKind>("NumberErrorKind", [], ["DivisionByZero", "RationalTooWide", "IntegerTooWide", "TypeMismatch"]);
 
 /**
  * `path-segment` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`PathSegmentKind`).
@@ -551,7 +691,7 @@ export type PathSegment =
 
 export const PathSegment: c.Codec<PathSegment> = c.family<PathSegment>("PathSegment", {
   Key: c.record<Extract<PathSegment, { readonly kind: "Key" }>>({ kind: c.required("kind", c.literalText("Key")), key: c.required("key", c.preview) }),
-  Index: c.record<Extract<PathSegment, { readonly kind: "Index" }>>({ kind: c.required("kind", c.literalText("Index")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)) }),
+  Index: c.record<Extract<PathSegment, { readonly kind: "Index" }>>({ kind: c.required("kind", c.literalText("Index")), index: c.required("index", c.safeInteger(0n, 9007199254740991n)) }),
 });
 
 /** `path-segment-kind` (`shared/schemas/codec-errors.cddl`). */
@@ -585,16 +725,52 @@ export type ProfilePattern =
 export const ProfilePattern: c.Codec<ProfilePattern> = c.union<ProfilePattern>("ProfilePattern", [], ["([0-9a-f]{2})*", "0x([0-9a-f]{2})*", "0|[1-9][0-9]*", "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"]);
 
 /**
+ * `render-error` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`RenderErrorKind`).
+ *
+ * Why a value has no JSON rendering within a limit (each SDK's RenderError): JSON cannot represent it, or its JSON is
+ * longer than the limit.
+ */
+export type RenderError =
+  /**
+   * Bytes, a rational with no terminating decimal, a number past the bounds JSON parsing accepts, or (TypeScript, Java)
+   * an argument not of its type.
+   */
+  | {
+      readonly kind: "Canonical";
+      /** The refusal. */
+      readonly cause: CanonicalError;
+    }
+  /** The JSON is longer than the limit (conformance.md section 4: the limit as applied, nothing measured). */
+  | {
+      readonly kind: "TooLarge";
+      /** The limit, in UTF-8 bytes. */
+      readonly limit: bigint;
+    };
+
+export const RenderError: c.Codec<RenderError> = c.family<RenderError>("RenderError", {
+  Canonical: c.record<Extract<RenderError, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), cause: c.required("cause", c.defer(() => CanonicalError)) }),
+  TooLarge: c.record<Extract<RenderError, { readonly kind: "TooLarge" }>>({ kind: c.required("kind", c.literalText("TooLarge")), limit: c.required("limit", c.intRange(0n, 9223372036854775807n)) }),
+});
+
+/** `render-error-kind` (`shared/schemas/codec-errors.cddl`). */
+export type RenderErrorKind = "Canonical" | "TooLarge";
+
+export const RenderErrorKind: c.Codec<RenderErrorKind> = c.union<RenderErrorKind>("RenderErrorKind", [], ["Canonical", "TooLarge"]);
+
+/**
  * `schema-reason` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`SchemaReasonKind`).
  *
- * Why a typed encoder refused a value outside its schema (TypeMismatch's reason), spelled as decode-reason where it
- * means the same. The SDKs' argument checks are added with their host types.
+ * Why a typed encoder refused a value outside its schema, or a call refused an argument outside its host type
+ * (TypeMismatch's reason), spelled as decode-reason where it means the same. The schema's cases come first, then the
+ * host's: an argument, a method's receiver, or a part of a typed value, not of the host type the call or codec takes,
+ * which only an SDK whose host types do not rule it out can be given (TypeScript and Python, a Go zero value or nil, a
+ * Java null). Host types are each SDK's own (host-type), so no vector records a host case (conformance.md section 6).
  */
 export type SchemaReason =
   /** A decimal scale bound that is not an integer from 0 to the maximum. */
   | {
       readonly kind: "ScaleBound";
-      /** The bound given. */
+      /** The bound given, saturated at the 32-bit signed range (an SDK's wider bound argument). */
       readonly actual: number;
       /** The largest accepted. */
       readonly maximum: number;
@@ -607,10 +783,12 @@ export type SchemaReason =
       /** Where. */
       readonly path: JsonDecoderPath;
     }
-  /** An integer outside the schema's range. */
+  /** An integer outside the schema's range, by its sign and bit length (conformance.md section 8), never its digits. */
   | {
       readonly kind: "IntegerRange";
-      /** Its bit length, never its digits. */
+      /** Whether it is negative. */
+      readonly negative: boolean;
+      /** Its magnitude's bit length. */
       readonly bits: number;
       /** The range's lower end, if it has one. */
       readonly lower?: IntegerBound;
@@ -621,11 +799,11 @@ export type SchemaReason =
   | {
       readonly kind: "ByteLength";
       /** Its length in bytes. */
-      readonly actual: number;
+      readonly actual: bigint;
       /** The least length. */
-      readonly lower: number;
+      readonly lower: bigint;
       /** The greatest length, if bounded. */
-      readonly upper?: number;
+      readonly upper?: bigint;
     }
   /** A text outside the schema's size. */
   | {
@@ -633,41 +811,126 @@ export type SchemaReason =
       /** Its length in UTF-8 bytes. */
       readonly actual: number;
       /** The least length. */
-      readonly lower: number;
+      readonly lower: bigint;
       /** The greatest length, if bounded. */
-      readonly upper?: number;
+      readonly upper?: bigint;
     }
   /** An array outside the schema's size. */
   | {
       readonly kind: "ArrayLength";
-      /** Its number of elements. */
-      readonly actual: number;
+      /**
+       * Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have
+       * any length in no memory.
+       */
+      readonly actual: bigint;
       /** The least number. */
-      readonly lower: number;
+      readonly lower: bigint;
       /** The greatest number, if bounded. */
-      readonly upper?: number;
+      readonly upper?: bigint;
     }
   /** A text that does not match the schema's pattern. */
   | {
       readonly kind: "PatternMismatch";
       /** The pattern. */
       readonly pattern: ProfilePattern;
+      /** The text. */
+      readonly actual: Preview;
+    }
+  /** An integer other than the schema's literal. */
+  | {
+      readonly kind: "IntegerLiteral";
+      /** The literal. */
+      readonly expected: IntegerBound;
+      /** Whether the integer is negative (conformance.md section 8). */
+      readonly negative: boolean;
+      /** The integer's magnitude's bit length. */
+      readonly actualBits: number;
+    }
+  /** A text other than the schema's literal. */
+  | {
+      readonly kind: "TextLiteral";
+      /** The literal. */
+      readonly expected: Preview;
+      /** The text. */
+      readonly actual: Preview;
+    }
+  /** A text that is none of a closed choice's texts. */
+  | {
+      readonly kind: "UnknownTextAlternative";
+      /** The text. */
+      readonly actual: Preview;
+    }
+  /** An enumeration's case that is none of its cases (a host integer or label converted to its type). */
+  | {
+      readonly kind: "UnknownEnumCase";
+      /** The enumeration's type name. */
+      readonly enumName: Preview;
+    }
+  /** A choice's value that is none of its alternatives (a host value of no alternative's type). */
+  | {
+      readonly kind: "NoAlternative";
+      /** The choice's type name. */
+      readonly choiceName: Preview;
+    }
+  /** A preview that `Preview.of` could not have produced. */
+  | {
+      readonly kind: "InvalidPreview";
+      /** Which check it fails. */
+      readonly refusal: PreviewRefusal;
+    }
+  /** The codec itself misused (never in a vector). */
+  | {
+      readonly kind: "Misuse";
+      /** How. */
+      readonly misuse: CodecMisuse;
+    }
+  /** An argument not of the host type the call takes there. */
+  | {
+      readonly kind: "ArgumentType";
+      /** What the call takes. */
+      readonly expected: HostType;
+      /** The argument's position in the call, from 0: a method's receiver is not counted. */
+      readonly position: number;
+      /** The element of an array argument that is refused, from 0, when the array itself is of its type. */
+      readonly element?: number;
+    }
+  /** The receiver of a method call not of the host type the method takes: an object posing as one the SDK made. */
+  | {
+      readonly kind: "ReceiverType";
+      /** What the method takes. */
+      readonly expected: HostType;
+    }
+  /** A part of a typed value an encoder walks, not of the host type its codec takes. */
+  | {
+      readonly kind: "ValueType";
+      /** What the codec takes. */
+      readonly expected: HostType;
     };
 
 export const SchemaReason: c.Codec<SchemaReason> = c.family<SchemaReason>("SchemaReason", {
   ScaleBound: c.record<Extract<SchemaReason, { readonly kind: "ScaleBound" }>>({ kind: c.required("kind", c.literalText("ScaleBound")), actual: c.required("actual", c.safeInteger(-2147483648n, 2147483647n)), maximum: c.required("maximum", c.safeInteger(-2147483648n, 2147483647n)) }),
   JsonDecoderRefusal: c.record<Extract<SchemaReason, { readonly kind: "JsonDecoderRefusal" }>>({ kind: c.required("kind", c.literalText("JsonDecoderRefusal")), reason: c.required("reason", c.defer(() => JsonDecoderReason)), path: c.required("path", c.defer(() => JsonDecoderPath)) }),
-  IntegerRange: c.record<Extract<SchemaReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
-  ByteLength: c.record<Extract<SchemaReason, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
-  TextLength: c.record<Extract<SchemaReason, { readonly kind: "TextLength" }>>({ kind: c.required("kind", c.literalText("TextLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
-  ArrayLength: c.record<Extract<SchemaReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
-  PatternMismatch: c.record<Extract<SchemaReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)) }),
+  IntegerRange: c.record<Extract<SchemaReason, { readonly kind: "IntegerRange" }>>({ kind: c.required("kind", c.literalText("IntegerRange")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9007199254740991n)), lower: c.optional("lower", c.defer(() => IntegerBound)), upper: c.optional("upper", c.defer(() => IntegerBound)) }),
+  ByteLength: c.record<Extract<SchemaReason, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
+  TextLength: c.record<Extract<SchemaReason, { readonly kind: "TextLength" }>>({ kind: c.required("kind", c.literalText("TextLength")), actual: c.required("actual", c.safeInteger(0n, 9007199254740991n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
+  ArrayLength: c.record<Extract<SchemaReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.intRange(0n, 9223372036854775807n)), lower: c.required("lower", c.intRange(0n, 9223372036854775807n)), upper: c.optional("upper", c.intRange(0n, 9223372036854775807n)) }),
+  PatternMismatch: c.record<Extract<SchemaReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)), actual: c.required("actual", c.preview) }),
+  IntegerLiteral: c.record<Extract<SchemaReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), negative: c.required("negative", c.bool), actualBits: c.required("actualBits", c.safeInteger(0n, 9007199254740991n)) }),
+  TextLiteral: c.record<Extract<SchemaReason, { readonly kind: "TextLiteral" }>>({ kind: c.required("kind", c.literalText("TextLiteral")), expected: c.required("expected", c.preview), actual: c.required("actual", c.preview) }),
+  UnknownTextAlternative: c.record<Extract<SchemaReason, { readonly kind: "UnknownTextAlternative" }>>({ kind: c.required("kind", c.literalText("UnknownTextAlternative")), actual: c.required("actual", c.preview) }),
+  UnknownEnumCase: c.record<Extract<SchemaReason, { readonly kind: "UnknownEnumCase" }>>({ kind: c.required("kind", c.literalText("UnknownEnumCase")), enumName: c.required("enumName", c.preview) }),
+  NoAlternative: c.record<Extract<SchemaReason, { readonly kind: "NoAlternative" }>>({ kind: c.required("kind", c.literalText("NoAlternative")), choiceName: c.required("choiceName", c.preview) }),
+  InvalidPreview: c.record<Extract<SchemaReason, { readonly kind: "InvalidPreview" }>>({ kind: c.required("kind", c.literalText("InvalidPreview")), refusal: c.required("refusal", c.defer(() => PreviewRefusal)) }),
+  Misuse: c.record<Extract<SchemaReason, { readonly kind: "Misuse" }>>({ kind: c.required("kind", c.literalText("Misuse")), misuse: c.required("misuse", c.defer(() => CodecMisuse)) }),
+  ArgumentType: c.record<Extract<SchemaReason, { readonly kind: "ArgumentType" }>>({ kind: c.required("kind", c.literalText("ArgumentType")), expected: c.required("expected", c.defer(() => HostType)), position: c.required("position", c.safeInteger(0n, 9007199254740991n)), element: c.optional("element", c.safeInteger(0n, 9007199254740991n)) }),
+  ReceiverType: c.record<Extract<SchemaReason, { readonly kind: "ReceiverType" }>>({ kind: c.required("kind", c.literalText("ReceiverType")), expected: c.required("expected", c.defer(() => HostType)) }),
+  ValueType: c.record<Extract<SchemaReason, { readonly kind: "ValueType" }>>({ kind: c.required("kind", c.literalText("ValueType")), expected: c.required("expected", c.defer(() => HostType)) }),
 });
 
 /** `schema-reason-kind` (`shared/schemas/codec-errors.cddl`). */
-export type SchemaReasonKind = "ScaleBound" | "JsonDecoderRefusal" | "IntegerRange" | "ByteLength" | "TextLength" | "ArrayLength" | "PatternMismatch";
+export type SchemaReasonKind = "ScaleBound" | "JsonDecoderRefusal" | "IntegerRange" | "ByteLength" | "TextLength" | "ArrayLength" | "PatternMismatch" | "IntegerLiteral" | "TextLiteral" | "UnknownTextAlternative" | "UnknownEnumCase" | "NoAlternative" | "InvalidPreview" | "Misuse" | "ArgumentType" | "ReceiverType" | "ValueType";
 
-export const SchemaReasonKind: c.Codec<SchemaReasonKind> = c.union<SchemaReasonKind>("SchemaReasonKind", [], ["ScaleBound", "JsonDecoderRefusal", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "PatternMismatch"]);
+export const SchemaReasonKind: c.Codec<SchemaReasonKind> = c.union<SchemaReasonKind>("SchemaReasonKind", [], ["ScaleBound", "JsonDecoderRefusal", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "PatternMismatch", "IntegerLiteral", "TextLiteral", "UnknownTextAlternative", "UnknownEnumCase", "NoAlternative", "InvalidPreview", "Misuse", "ArgumentType", "ReceiverType", "ValueType"]);
 
 /**
  * `state-key-error` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`StateKeyErrorKind`).
@@ -699,7 +962,7 @@ export type StateKeyError =
       readonly kind: "InvalidSegment";
       /** The key. */
       readonly key: Preview;
-      /** The segment's position, from 0 (normative). */
+      /** The segment's position, from 0. */
       readonly segment: number;
     }
   /** A segment longer than the limit. */
@@ -707,7 +970,7 @@ export type StateKeyError =
       readonly kind: "SegmentTooLong";
       /** The key. */
       readonly key: Preview;
-      /** The segment's position, from 0 (normative). */
+      /** The segment's position, from 0. */
       readonly segment: number;
       /** The most characters a segment holds (StateKeyMaxSegmentLength). */
       readonly limit: number;
@@ -721,11 +984,11 @@ export type StateKeyError =
 
 export const StateKeyError: c.Codec<StateKeyError> = c.family<StateKeyError>("StateKeyError", {
   Empty: c.record<Extract<StateKeyError, { readonly kind: "Empty" }>>({ kind: c.required("kind", c.literalText("Empty")) }),
-  TooLong: c.record<Extract<StateKeyError, { readonly kind: "TooLong" }>>({ kind: c.required("kind", c.literalText("TooLong")), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  TooLong: c.record<Extract<StateKeyError, { readonly kind: "TooLong" }>>({ kind: c.required("kind", c.literalText("TooLong")), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
   NotUtf8: c.record<Extract<StateKeyError, { readonly kind: "NotUtf8" }>>({ kind: c.required("kind", c.literalText("NotUtf8")) }),
-  TooManySegments: c.record<Extract<StateKeyError, { readonly kind: "TooManySegments" }>>({ kind: c.required("kind", c.literalText("TooManySegments")), key: c.required("key", c.preview), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
-  InvalidSegment: c.record<Extract<StateKeyError, { readonly kind: "InvalidSegment" }>>({ kind: c.required("kind", c.literalText("InvalidSegment")), key: c.required("key", c.preview), segment: c.required("segment", c.safeInteger(0n, 9223372036854775807n)) }),
-  SegmentTooLong: c.record<Extract<StateKeyError, { readonly kind: "SegmentTooLong" }>>({ kind: c.required("kind", c.literalText("SegmentTooLong")), key: c.required("key", c.preview), segment: c.required("segment", c.safeInteger(0n, 9223372036854775807n)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  TooManySegments: c.record<Extract<StateKeyError, { readonly kind: "TooManySegments" }>>({ kind: c.required("kind", c.literalText("TooManySegments")), key: c.required("key", c.preview), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
+  InvalidSegment: c.record<Extract<StateKeyError, { readonly kind: "InvalidSegment" }>>({ kind: c.required("kind", c.literalText("InvalidSegment")), key: c.required("key", c.preview), segment: c.required("segment", c.safeInteger(0n, 9007199254740991n)) }),
+  SegmentTooLong: c.record<Extract<StateKeyError, { readonly kind: "SegmentTooLong" }>>({ kind: c.required("kind", c.literalText("SegmentTooLong")), key: c.required("key", c.preview), segment: c.required("segment", c.safeInteger(0n, 9007199254740991n)), limit: c.required("limit", c.safeInteger(0n, 9007199254740991n)) }),
   NamespaceFull: c.record<Extract<StateKeyError, { readonly kind: "NamespaceFull" }>>({ kind: c.required("kind", c.literalText("NamespaceFull")), namespace: c.required("namespace", c.preview) }),
 });
 

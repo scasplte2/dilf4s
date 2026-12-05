@@ -11,10 +11,12 @@ use alloc::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use dilf4s_core::BigInt;
+use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
     Compiled, Config, Construct, CryptoCause, CryptoReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, LimitReason,
-    MAX_WEIGHT, Native, Op, Outcome, Role, Site, Value, Warning, parse, parse_value,
+    MAX_DEDUP_ELEMENTS, MAX_WEIGHT, Native, Op, Outcome, Role, Site, TypeReason, Value, ValueKind, Warning, parse,
+    parse_value,
 };
 
 const S: GasSchedule = GasSchedule::V1;
@@ -178,6 +180,52 @@ fn unique_keeps_first_occurrences_and_intersect_is_a_subset_test() {
     assert_eq!(run(r#"{"unique": [[1, 2.5, 1, 2.5]]}"#), ok("[1, 2.5]"));
     assert_eq!(run(r#"{"intersect": [[2, [1], "x"], [[1], 1, 2, "x"]]}"#), ok("true"));
     assert_eq!(run(r#"{"intersect": [[2, [1, 2]], [[1], 1, 2]]}"#), ok("false"));
+}
+
+#[test]
+fn an_array_past_the_dedup_bound_is_refused_from_its_length_before_any_key() {
+    assert_eq!(MAX_DEDUP_ELEMENTS, 1 << 22);
+    let bound = usize::try_from(MAX_DEDUP_ELEMENTS).unwrap();
+    // an element whose key is refused from its weight (its encoding would pass the ceiling): keyed first, it would be
+    // ValueEncoding, so DedupElements shows that no element was keyed
+    let heavy = arr(vec![arr(vec![Value::Null; 1 << 20]); 1 << 12]);
+    let over = arr(core::iter::once(heavy.clone()).chain(core::iter::repeat_n(int(0), bound)).collect());
+    let one = arr(vec![int(0)]);
+    // nulls, whose keys hold no bytes: an array at the bound keyed whole, as no shared vector does
+    let nothing = arr(vec![Value::Null]);
+    let at_bound = arr(vec![Value::Null; bound]);
+    let run = |p: &str, data: Vec<(&str, Value)>| eval_limit(p, &obj(data), 1 << 40).result;
+    let refused = |op| Err(JlvmError::Limit(LimitReason::DedupElements { op, max: MAX_DEDUP_ELEMENTS }));
+    let unique = r#"{"unique": {"var": "a"}}"#;
+    let intersect = r#"{"intersect": [{"var": "a"}, {"var": "b"}]}"#;
+    assert_eq!(run(unique, vec![("a", over.clone())]), refused(Op::Unique));
+    // the second array holds a key that is refused: keyed before the first array's length, it would show
+    assert_eq!(run(intersect, vec![("a", over.clone()), ("b", arr(vec![heavy.clone()]))]), refused(Op::Intersect));
+    assert_eq!(run(intersect, vec![("a", one.clone()), ("b", over.clone())]), refused(Op::Intersect));
+    assert_eq!(run(intersect, vec![("a", over.clone()), ("b", over.clone())]), refused(Op::Intersect));
+    // the kinds come first, and null is the empty set
+    assert_eq!(
+        run(r#"{"intersect": [{"var": "a"}, "x"]}"#, vec![("a", over.clone())]),
+        Err(JlvmError::Type {
+            op: Site::JlvmOp(Op::Intersect),
+            reason: TypeReason::Expected {
+                expected: &[ValueKind::Array],
+                actual: ValueKind::Text,
+                role: Role::Argument
+            },
+        })
+    );
+    assert_eq!(run(r#"{"intersect": [{"var": "a"}, null]}"#, vec![("a", over.clone())]), Ok(Value::Bool(false)));
+    assert_eq!(run(r#"{"intersect": [null, {"var": "b"}]}"#, vec![("b", over)]), Ok(Value::Bool(true)));
+    // within the bound the heavy element is keyed, and refused
+    let ceiling = usize::try_from((1u64 << 31) - 9).unwrap();
+    assert_eq!(
+        run(unique, vec![("a", arr(vec![heavy]))]),
+        Err(JlvmError::Limit(LimitReason::ValueEncoding { op: Op::Unique, cause: TooLarge { limit: ceiling } }))
+    );
+    // at the bound, unique's array and intersect's second are keyed whole
+    assert_eq!(run(unique, vec![("a", at_bound.clone())]), Ok(nothing.clone()));
+    assert_eq!(run(intersect, vec![("a", nothing), ("b", at_bound)]), Ok(Value::Bool(true)));
 }
 
 // ---- 4. missing and missing_some
@@ -543,14 +591,14 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
         Err(JlvmError::Crypto {
             op: Site::JlvmOp(Op::PmtVerify),
             reason: CryptoReason::Refused {
-                cause: CryptoCause::PoseidonMerkle {
-                    error: PoseidonMerkleError::Position { position_bits: 33219, depth: 1 }
-                },
+                cause: Box::new(CryptoCause::PoseidonMerkle {
+                    error: PoseidonMerkleError::Position { negative: false, position_bits: 33219, depth: 1 }
+                }),
                 role: Role::Index,
             },
         })
     );
-    // and a depth of 33219 bits is refused by its range, reported saturated to 64 bits, before any sibling is read
+    // and a depth of 33219 bits is refused by its range, named by its bit length, before any sibling is read
     let deep = eval(
         &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", 0, ["{zero}"], {{"var": "n"}}]}}"#),
         &obj(vec![("n", huge)]),
@@ -560,7 +608,9 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
         Err(JlvmError::Crypto {
             op: Site::JlvmOp(Op::PmtVerify),
             reason: CryptoReason::Refused {
-                cause: CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } },
+                cause: Box::new(CryptoCause::PoseidonMerkle {
+                    error: PoseidonMerkleError::Depth { negative: false, depth_bits: 33219 }
+                }),
                 role: Role::Depth,
             },
         })
@@ -644,7 +694,7 @@ fn an_ambiguous_long_path_warns_with_a_preview() {
     let k = "x".repeat(4096);
     let data = obj(vec![(k.as_str(), int(1)), ("items", arr(vec![obj(vec![(k.as_str(), int(2))])]))]);
     let o = eval(&format!("{{\"map\": [{{\"var\": \"items\"}}, {{\"var\": \"{k}\"}}]}}"), &data);
-    assert_eq!(o.warnings, vec![Warning::AmbiguousPath(dilf4s_core::Preview::of(&k))]);
+    assert_eq!(o.warnings, vec![Warning::AmbiguousPath { path: dilf4s_core::Preview::of(&k) }]);
     assert!(format!("{:?}", o.warnings).len() <= 256, "{:?}", o.warnings);
 }
 
@@ -756,7 +806,7 @@ fn the_backend_checks_the_depth_before_the_index() {
     );
     assert_eq!(
         cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[&[0xff; 32]], 0)),
-        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: 0 } })
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { negative: false, depth_bits: 0 } })
     );
     assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1), Ok(false));
 }
@@ -772,18 +822,22 @@ fn the_backend_checks_the_index_before_any_element() {
     let not_below_r =
         dilf4s_core::hex::decode("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001").unwrap();
     let cause = |r: Result<bool, CryptoFailure>| r.err().and_then(|f| f.cause().cloned());
-    let position = |position_bits| {
-        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { position_bits, depth: 2 } })
+    let position = |negative, position_bits| {
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { negative, position_bits, depth: 2 } })
     };
     for sibling in [&not_below_r[..], &zero[..]] {
-        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(4), &[sibling, &zero], 2)), position(3));
-        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-1), &[sibling, &zero], 2)), position(0));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(4), &[sibling, &zero], 2)), position(false, 3));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-1), &[sibling, &zero], 2)), position(true, 1));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-4), &[sibling, &zero], 2)), position(true, 3));
     }
     // not before the root or the leaf either
-    assert_eq!(cause(native.pmt_verify(&not_below_r, &not_below_r, &BigInt::from(4), &[&zero, &zero], 2)), position(3));
+    assert_eq!(
+        cause(native.pmt_verify(&not_below_r, &not_below_r, &BigInt::from(4), &[&zero, &zero], 2)),
+        position(false, 3)
+    );
     // within [0, 2^depth) the sibling is decoded, and refused by its own fault
     assert_eq!(
         cause(native.pmt_verify(&zero, &zero, &BigInt::from(3), &[&not_below_r, &zero], 2)),
-        Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } })
+        Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { negative: false, bits: 254 } })
     );
 }

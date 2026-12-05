@@ -3,6 +3,7 @@ package xyz.kd5ujc.crypto.zk
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
+import org.hyperledger.besu.nativelib.gnark.LibGnarkEIP196
 import scodec.bits.ByteVector
 import weaver.{Expectations, IOSuite}
 
@@ -172,5 +173,7 @@ object Sp1Groth16Suite extends Sp1Groth16Checks {
 
 object Sp1Groth16GnarkSuite extends Sp1Groth16Checks {
   def engine: Resource[IO, Bn254Engine] = Resource.eval(Bn254Engine.gnark[IO])
-  def offCurveInPairing: ZkError.PointReason = ZkError.PointReason.GnarkNotOnCurve
+  // gnark's status for a pair's point off its curve, which it does not place; the pairing reads four 192-byte pairs
+  def offCurveInPairing: ZkError.PointReason =
+    ZkError.PointReason.Backend(ZkError.Operation.Pairing, LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED, 4L * 192)
 }

@@ -1,7 +1,7 @@
 # dilf4s proved JLVM calls (v1)
 
 Status: normative. Schema: `shared/schemas/zk-jlvm.cddl` (the statement). Conformance vectors:
-`shared/vectors/zk_jlvm_v1.json` (schema `shared/schemas/zk-jlvm-vectors.cddl`): calls with their statements and public
+`shared/vectors/zk_jlvm_v2.json` (schema `shared/schemas/zk-jlvm-vectors.cddl`): calls with their statements and public
 values, the guest's verifying key, and a real SP1 Groth16 proof.
 
 A JLVM call is proved by running it in an SP1 guest that commits one **statement**: what was run, on what, and what
@@ -30,7 +30,7 @@ It decodes each strictly: the program as `jlvm.md` §1, "Reading a canonical for
 value with the canonical CBOR decoder, a value as it is (a byte string is bytes, with no `0x` text to convert). It
 then evaluates with the Rust JLVM (`dilf4s-jlvm`, its `Native` backend on the SP1-patched cryptography) and commits
 the statement. The guest links no JSON parser. Whoever runs the guest writes the call: the host (`dilf4s-zk-jlvm`)
-writes it from surface texts (`jlvm.md` §1, as `jlvm_v1.json` holds them), each parsed as the conformance vectors
+writes it from surface texts (`jlvm.md` §1, as `jlvm_v2.json` holds them), each parsed as the conformance vectors
 are run and then encoded.
 
 - **A call with no statement.** The guest halts with exit code 1 when the program's bytes are not a program's
@@ -46,7 +46,7 @@ are run and then encoded.
   canonical form and a value one canonical encoding, so any texts that parse to one program and one input give one
   call, one identity and one evaluation, and no other bytes decode to them.
 - **Why canonical form.** The guest does less work, and links less code, than when it read surface text and parsed it
-  (measured in execute mode, SP1 v6.10.0, 2026-11-08, on the calls of `zk_jlvm_v1.json`):
+  (measured in execute mode, SP1 v6.10.0, 2026-11-08, on the calls of `zk_jlvm_v2.json`):
   - the proved call `contract multisig_wallet: 2 of 3 owners sign` runs in 4,087,928 cycles, not 4,357,118 (6.2%
     fewer); the other contracts' calls, 5.0% to 6.0% fewer; `metakit gas vector 203`, 2.2% fewer; the two calls of
     one operation on a literal, 0.4% more (about 6,500 cycles over 1.77 million);
@@ -60,7 +60,10 @@ before or after it, and no SP1 framing (the guest writes them with `commit_slice
 re-encodes the decoded statement; bytes that do not re-encode to themselves are not a statement.
 
 ```cddl
-;# import jlvm-vectors as jv
+;# import jlvm-errors as errors
+;# import crypto-errors as crypto
+;# import hash-errors as hash
+;# import proofs-errors as proofs
 ; dilf4s SP1 JLVM call statement, v1 (docs/specs/zk-jlvm.md). Normative for shape. The SP1 guest dilf4s-zk-jlvm-call
 ; commits exactly the canonical CBOR of one statement as its public values. Digests are SHA-256 tagged hashes
 ; (canonical-encoding.md section 4) of value commitments (merkle.md section 2), never raw values.
@@ -83,16 +86,51 @@ zk-jlvm-statement = {
   "outcome": zk-jlvm-outcome,
 }
 
-; A value by its digest, or an error by its kind and normative fields, as jlvm_v1.json records it (jlvm.md section 3).
-zk-jlvm-outcome = zk-jlvm-result / jv.jlvm-error
+; A value by its digest, or an error by its kind, its `op` and its cause's family and kind: what a proof commits of an
+; error (jlvm.md section 3). The vectors record the whole typed error; a statement never does, so refining a reason
+; never changes what a proof commits.
+zk-jlvm-outcome = zk-jlvm-result / zk-jlvm-error
 
 ; taggedHash_SHA-256("dilf4s/zk/jlvm/result/v1", commit(value))
 zk-jlvm-result = { "result": bytes .size 32 }
+
+; "op" is present exactly for the kinds Type, Arity, Arithmetic, Domain and Crypto: the wire name of the operation that
+; refused (jlvm.cddl), or "var" for the read of a computed path. "cause" is present exactly when a Crypto error wraps a
+; cryptographic family's refusal (jlvm.md section 3).
+zk-jlvm-error = { "error": errors.jlvm-error-kind, ? "op": errors.jlvm-site, ? "cause": zk-jlvm-cause }
+
+; The refusal a Crypto error wraps (jlvm-errors.cddl `jlvm-crypto-cause`): its family, as the one key, and that family's
+; kind.
+zk-jlvm-cause =
+  zk-jlvm-signing-cause / zk-jlvm-sigma-cause / zk-jlvm-zk-cause / zk-jlvm-groth16-cause / zk-jlvm-vrf-cause /
+  zk-jlvm-hash-cause / zk-jlvm-merkle-cause / zk-jlvm-trie-cause / zk-jlvm-poseidon-cause /
+  zk-jlvm-poseidon-merkle-cause
+
+zk-jlvm-signing-cause = { "signing": crypto.crypto-error-kind }
+
+zk-jlvm-sigma-cause = { "sigma": crypto.sigma-error-kind }
+
+zk-jlvm-zk-cause = { "zk": crypto.zk-error-kind }
+
+zk-jlvm-groth16-cause = { "groth16": crypto.groth16-error-kind }
+
+zk-jlvm-vrf-cause = { "vrf": crypto.vrf-error-kind }
+
+zk-jlvm-hash-cause = { "hash": hash.hash-error-kind }
+
+zk-jlvm-merkle-cause = { "merkle": proofs.merkle-error-kind }
+
+zk-jlvm-trie-cause = { "trie": proofs.trie-error-kind }
+
+zk-jlvm-poseidon-cause = { "poseidon": proofs.poseidon-error-kind }
+
+zk-jlvm-poseidon-merkle-cause = { "poseidonMerkle": proofs.poseidon-merkle-error-kind }
 ```
 
-`jv.jlvm-error` is the error record of `jlvm-vectors.cddl`: `{"error": kind, ? "op": site, ? "cause": {family:
-kind}}`, the error's normative fields as `jlvm.md` §3 defines them and as `jlvm_v1.json` records them. An error's
-message is informative and never committed. `OutOfGas` is pinned by its kind and `gasUsed`, which is then the limit.
+`zk-jlvm-error` commits an error by its kind, its `op` and its cause's family and kind (`jlvm.md` §3). The typed
+reason the error holds (`jlvm-errors.cddl`), normative in `jlvm_v2.json`, is never committed: a statement's bytes do
+not change when a reason is refined, and a proof does not attest one. An error's message is presentation and never
+committed. `OutOfGas` is pinned by its kind and `gasUsed`, which is then the limit.
 
 | Field | Value |
 |---|---|
@@ -127,7 +165,7 @@ The proof is SP1's Groth16 wrapper (`zk.md` §2, `SP1VerifierGroth16.sol`, circu
 with SP1 v6.10.0. Its public inputs are `[programVKey, sha256(publicValues) & (2^253 − 1), exitCode, vkRoot, nonce]`.
 
 - **`programVKey`** is the guest's verifying-key hash, SP1's `bytes32` of the key `setup` derives from the guest's
-  ELF. `zk_jlvm_v1.json` pins it with the ELF's SHA-256. A verifier must take it from there (or recompute it from the
+  ELF. `zk_jlvm_v2.json` pins it with the ELF's SHA-256. A verifier must take it from there (or recompute it from the
   ELF), never from the prover: another program could commit any bytes.
 - **`exitCode`** must be 0 (§1). **`vkRoot`** is SP1's recursion root, a constant of the circuit.
 - **`nonce`** is a public input the prover chooses (`ProveRequest::with_proof_nonce`), not part of the statement:
@@ -149,5 +187,5 @@ always be the guest's (`lang/rust/zk/README.md`).
   check the guess against the statement. A call that needs hiding puts a random salt in its data.
 - **Cost.** The guest's cycles are the prover's cost, not gas: gas prices the validating nodes that evaluate the call
   (`jlvm.md` §7) and is the same in the guest as anywhere.
-- **Reference values.** `zk_jlvm_v1.json` computes each statement natively in Rust and in Scala, from the
-  `jlvm_v1.json` row it names, and checks the guest commits the same bytes (`lang/rust/zk/host/tests`).
+- **Reference values.** `zk_jlvm_v2.json` computes each statement natively in Rust and in Scala, from the
+  `jlvm_v2.json` row it names, and checks the guest commits the same bytes (`lang/rust/zk/host/tests`).

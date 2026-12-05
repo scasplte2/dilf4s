@@ -65,23 +65,13 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
     }
 
   /** `[key, message, signature]`, all bytes. */
+  /** `[key, message, signature]` over raw encodings, refused in `conformance.md` section 5's order (`SchemeCodec.verifyBytes`). */
   private def signature[S](op: Op, args: Vector[CanonicalValue])(codec: SchemeCodec[S], verifier: Verifier[S]): Result =
-    triple(op, args).flatMap {
-      case (k, m, s) =>
-        (codec.verifyingKey(k), codec.signature(s)).tupled.leftMap(crypto(op)).map {
-          case (key, sig) =>
-            Values.bool(verifier.verify(key, m, sig))
-        }
-    }
+    triple(op, args).flatMap { case (k, m, s) => SchemeCodec.verifyAnyBytes(codec, verifier)(k, m, s).bimap(crypto(op), Values.bool) }
 
-  /** Standard BIP-340: the message is exactly 32 bytes. */
+  /** Standard BIP-340: the message is exactly 32 bytes, measured between the key's width and the signature's. */
   private def bip340(op: Op, args: Vector[CanonicalValue]): Result =
-    triple(op, args).flatMap {
-      case (k, m, s) =>
-        (secp.bip340Codec.verifyingKey(k), Message32.from(m), secp.bip340Codec.signature(s)).tupled
-          .leftMap(crypto(op))
-          .map { case (key, msg, sig) => Values.bool(secp.bip340Verify(key, msg, sig)) }
-    }
+    triple(op, args).flatMap { case (k, m, s) => secp.bip340VerifyBytes(k, m, s).bimap(crypto(op), Values.bool) }
 
   /**
    * `[digest32, signature65]`: the signer's 20-byte Ethereum address. A signature that recovers no key is an error, not a
@@ -138,9 +128,14 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
       case Vector(CArray(ks), m, s) =>
         (ks.traverse(fixed(op, _)), bytes(op, m), fixed(op, s)).tupled.flatMap {
           case (keys, msg, sig) =>
-            (keys.traverse(bls.codec.verifyingKey), bls.codec.signature(sig)).tupled
-              .leftMap(crypto(op))
-              .map { case (vks, signature) => Values.bool(bls.fastAggregateVerify(vks.toList, msg, signature)) }
+            // conformance.md section 5: every key's width and the signature's, in argument order, then each key's
+            // point, then the signature's rules
+            (for {
+              _         <- keys.traverse_(bls.codec.verifyingKeyWidth)
+              _         <- bls.codec.signatureWidth(sig)
+              vks       <- keys.traverse(bls.codec.verifyingKey)
+              signature <- bls.codec.signature(sig)
+            } yield Values.bool(bls.fastAggregateVerify(vks.toList, msg, signature))).leftMap(crypto(op))
         }
       case Vector(other, _, _) => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.of(other), Role.Keys)).asLeft
       case _                   => JlvmError.Arity(op, ArgumentCount.Exactly(3), args.size).asLeft
@@ -150,6 +145,14 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
 object CryptoOps {
 
   /** Loads the native backends (secp256k1, BLS12-381, gnark for BN254); fails on a platform without them. */
-  def load[F[_]: Sync]: F[CryptoOps] =
-    (Secp256k1.load[F], Bls12381.load[F], Bn254Engine.gnark[F]).mapN((s, b, e) => new CryptoOps(s, b, new ZkOps(e)))
+  def load[F[_]: Sync]: F[CryptoOps] = withEngine(Bn254Engine.gnark[F])
+
+  /**
+   * The native secp256k1 and BLS12-381 backends with the pure BN254 engine, whose refusals the vectors record: gnark's
+   * own refusal (zk `Backend`) is that engine's alone (conformance.md section 6).
+   */
+  private[jlvm] def reference[F[_]: Sync]: F[CryptoOps] = withEngine(Sync[F].pure(Bn254Engine.reference))
+
+  private def withEngine[F[_]: Sync](engine: F[Bn254Engine]): F[CryptoOps] =
+    (Secp256k1.load[F], Bls12381.load[F], engine).mapN((s, b, e) => new CryptoOps(s, b, new ZkOps(e)))
 }

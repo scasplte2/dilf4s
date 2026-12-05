@@ -484,12 +484,12 @@ func DecodeTrieLookupResult(v core.Value) (TrieLookupResult, error) {
 
 // TrieMalformed is `trie-malformed` (shared/schemas/trie-vectors.cddl).
 //
-// A refused proof (canonical CBOR) and the kind of its error (section 4). Decoding refuses, as "Encoding", what a
+// A refused proof (canonical CBOR) and its error (section 4). Decoding refuses, as "Encoding", what a
 // reader sees without the mode: the record shapes, segment lengths and padding, the branch invariant, the pre-order
 // structure and trailing records. Verification refuses, as "InvalidProof", what the mode decides: where leaves and
 // branch values may end, and the key-length bound. "root" is what the records hash to, so only those rules refuse an
-// "InvalidProof" case; it is the empty root for the "Encoding" cases. "error" is a kind of TrieError
-// (proofs-errors.cddl).
+// "InvalidProof" case; it is the empty root for the "Encoding" cases. "error" is the whole TrieError
+// (proofs-errors.cddl), every field of it normative (conformance.md section 2).
 type TrieMalformed struct {
 	// Name is the `name` entry.
 	Name string
@@ -504,7 +504,7 @@ type TrieMalformed struct {
 	Cbor Hex
 
 	// Error is the `error` entry.
-	Error proofserrors.TrieErrorKind
+	Error proofserrors.TrieError
 }
 
 // EncodeTrieMalformed is the canonical value of x, encoded at at.
@@ -529,7 +529,7 @@ func EncodeTrieMalformed(x TrieMalformed, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := proofserrors.EncodeTrieErrorKind(x.Error, inner)
+	f4, err := proofserrors.EncodeTrieError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -558,7 +558,7 @@ func DecodeTrieMalformed(v core.Value) (TrieMalformed, error) {
 	if err != nil {
 		return TrieMalformed{}, err
 	}
-	f4, err := core.Required(f, "error", proofserrors.DecodeTrieErrorKind)
+	f4, err := core.Required(f, "error", proofserrors.DecodeTrieError)
 	if err != nil {
 		return TrieMalformed{}, err
 	}
@@ -1058,7 +1058,7 @@ func EncodeTrieVectors(x TrieVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1094,7 +1094,7 @@ func DecodeTrieVectors(v core.Value) (TrieVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/trie.md")); err != nil {
 		return TrieVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return TrieVectors{}, err
 	}
 	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {

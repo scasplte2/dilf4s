@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { ArrayValue, BytesValue, cbor, DEBUG_BUDGET, hashCommitment, inspect, json, MapValue, MAX_DEPTH, MAX_WEIGHT, RationalValue, TextValue, Value, type Value as V } from "../src/index.js";
+import { ArrayValue, BytesValue, cbor, DEBUG_BUDGET, hashCommitment, inspect, json, MapValue, MAX_DEPTH, MAX_WEIGHT, RationalValue, TextValue, Value, type SchemaReason, type Value as V } from "../src/index.js";
 import { codePointOrder, type Entry } from "../src/tree.js";
 import { arrayOfValues, codePointKeys, codePointView, entriesView, isValue, MapShape, treeStats, unsharedNodes } from "../src/value.js";
 import { expectOk, hexOf, int } from "./vectors.js";
@@ -324,12 +324,12 @@ describe("the code-point view", () => {
 describe("set, delete and has refuse what a caller passes past the types", () => {
   const one = int(1n);
   const m = mapOf([["a", one]]);
-  const mismatch = (reason: string): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
+  const mismatch = (reason: SchemaReason): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
 
   it("set: a key that is not a string, then a value that is not a value, then an unpaired surrogate, then the depth", () => {
-    for (const k of [1, null, undefined, {}, Symbol("k"), new String("a")]) expect(m.set(bad(k), one)).toEqual(mismatch("expected a string key"));
-    for (const v of [1, 1n, "a", null, undefined, {}, Object.create(MapValue.prototype)]) expect(m.set("b", bad(v))).toEqual(mismatch("expected a canonical value"));
-    expect(m.set(bad(1), bad(1)), "the key first").toEqual(mismatch("expected a string key"));
+    for (const k of [1, null, undefined, {}, Symbol("k"), new String("a")]) expect(m.set(bad(k), one)).toStrictEqual(mismatch({ kind: "ArgumentType", expected: "text", position: 0 }));
+    for (const v of [1, 1n, "a", null, undefined, {}, Object.create(MapValue.prototype)]) expect(m.set("b", bad(v))).toStrictEqual(mismatch({ kind: "ArgumentType", expected: "value", position: 1 }));
+    expect(m.set(bad(1), bad(1)), "the key first").toStrictEqual(mismatch({ kind: "ArgumentType", expected: "text", position: 0 }));
     expect(m.set("\uD800", one)).toEqual({ ok: false, error: { kind: "UnpairedSurrogate" } });
     expect(m.set("\uDC00a", Value.null), "a null value too, as MapValue.of refuses it").toEqual({ ok: false, error: { kind: "UnpairedSurrogate" } });
     expect(m.set("b", deep(MAX_DEPTH))).toEqual({ ok: false, error: { kind: "DepthExceeded", limit: MAX_DEPTH } });
@@ -359,7 +359,7 @@ describe("set, delete and has refuse what a caller passes past the types", () =>
 
 describe("nothing is minted from what a caller built", () => {
   const one = int(1n);
-  const mismatch = (reason: string): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
+  const mismatch = (reason: SchemaReason): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
   // a genuine byte string of a million bytes, in a tree that claims it weighs 1
   const heavy = expectOk(BytesValue.of(new Uint8Array(1_000_000)), "bytes");
   const fakeRoot = { entry: { key: "a", utf8: Uint8Array.of(0x61), value: heavy }, left: undefined, right: undefined, height: 1, deepest: 0, weight: 1 };
@@ -367,8 +367,8 @@ describe("nothing is minted from what a caller built", () => {
 
   it("a map built by calling the constructor is no map: set refuses it, delete gives it back, and its tree is never read", () => {
     expect(isValue(forged)).toBe(false);
-    expect(forged.set("b", one)).toEqual(mismatch("expected a canonical map"));
-    expect(forged.set("a", Value.null)).toEqual(mismatch("expected a canonical map"));
+    expect(forged.set("b", one)).toStrictEqual(mismatch({ kind: "ReceiverType", expected: "value" }));
+    expect(forged.set("a", Value.null)).toStrictEqual(mismatch({ kind: "ReceiverType", expected: "value" }));
     const removed = forged.delete("a");
     expect(removed, "given back as it is").toBe(forged);
     expect(isValue(removed)).toBe(false);
@@ -378,7 +378,7 @@ describe("nothing is minted from what a caller built", () => {
     expect(unsharedNodes(MapValue.empty, forged)).toBe(0);
     // and on something that is not a map at all, the methods answer as for a forged one, never throwing
     const notAMap = {} as MapValue;
-    expect(MapValue.prototype.set.call(notAMap, "a", one)).toEqual(mismatch("expected a canonical map"));
+    expect(MapValue.prototype.set.call(notAMap, "a", one)).toStrictEqual(mismatch({ kind: "ReceiverType", expected: "value" }));
     expect(MapValue.prototype.delete.call(notAMap, "a")).toBe(notAMap);
     expect(MapValue.prototype.get.call(notAMap, "a")).toBeUndefined();
     expect(MapValue.prototype.get.call(heavy as unknown as MapValue, "a"), "a value of another kind").toBeUndefined();
@@ -396,15 +396,15 @@ describe("nothing is minted from what a caller built", () => {
   });
 
   it("the internal builders check what they are given: no array or map of anything but values, no forged shape", () => {
-    expect(arrayOfValues(bad([one, 5]))).toEqual(mismatch("expected a canonical value at index 1"));
-    expect(arrayOfValues(bad([one, Object.create(MapValue.prototype)]))).toEqual(mismatch("expected a canonical value at index 1"));
-    expect(MapShape.of(bad("ab"))).toEqual(mismatch("expected an array"));
-    expect(MapShape.of(bad(["a", 5]))).toEqual(mismatch("expected a string key at index 1"));
+    expect(arrayOfValues(bad([one, 5]))).toStrictEqual(mismatch({ kind: "ArgumentType", expected: "value", position: 0, element: 1 }));
+    expect(arrayOfValues(bad([one, Object.create(MapValue.prototype)]))).toStrictEqual(mismatch({ kind: "ArgumentType", expected: "value", position: 0, element: 1 }));
+    expect(MapShape.of(bad("ab"))).toStrictEqual(mismatch({ kind: "ArgumentType", expected: "array", position: 0 }));
+    expect(MapShape.of(bad(["a", 5]))).toStrictEqual(mismatch({ kind: "ArgumentType", expected: "text", position: 0, element: 1 }));
     const shape = expectOk(MapShape.of(["a", "b"]), "a shape");
-    expect(shape.map(bad([one, 5]))).toEqual(mismatch("expected a canonical value at index 1"));
-    expect(shape.map(bad(5))).toEqual(mismatch("expected an array"));
+    expect(shape.map(bad([one, 5]))).toStrictEqual(mismatch({ kind: "ArgumentType", expected: "value", position: 0, element: 1 }));
+    expect(shape.map(bad(5))).toStrictEqual(mismatch({ kind: "ArgumentType", expected: "array", position: 0 }));
     const fakeShape = Reflect.construct(MapShape as unknown as new (...args: unknown[]) => MapShape, [Symbol("shape"), [["a", Uint8Array.of(0x62), 0]]]);
-    expect(fakeShape.map([one])).toEqual(mismatch("expected a map shape"));
+    expect(fakeShape.map([one])).toStrictEqual(mismatch({ kind: "ReceiverType", expected: "mapShape" }));
     expect(fakeShape.size).toBe(0);
   });
 

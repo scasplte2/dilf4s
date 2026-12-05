@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 
 import { describe, expect, test, vi } from "vitest";
 
-import { digest, models, Preview, type Result } from "@kd5ujc/dilf4s-core";
+import { digest, models, Preview, type HostType, type Result } from "@kd5ujc/dilf4s-core";
 
 import {
   bip32Secp256k1,
@@ -20,14 +20,25 @@ import {
   toEntropy,
   toMnemonic,
   WordList,
+  type DerivationReason,
+  type InvalidPath,
   type KeyError,
+  type MnemonicReason,
   type PathRefusal,
+  type WordListReason,
 } from "../src/index.js";
 import { ENGLISH } from "../src/wordlists/english.js";
 import { expectOk, h, loadVectors, readDoc, readResource, resourcesDir, utf8, hexOf } from "./vectors.js";
 
-const vectors = loadVectors("signing_v1.json", models.signingVectors.SigningVectors);
+const vectors = loadVectors("signing_v2.json", models.signingVectors.SigningVectors);
 const kind = <T>(r: Result<T, KeyError | { kind: string }>): string => (r.ok ? "ok" : r.error.kind);
+/** The refusal of a call, whole, or "ok". */
+const refusalOf = <T>(r: Result<T, unknown>): unknown => (r.ok ? "ok" : r.error);
+const derivation = (reason: DerivationReason): KeyError => ({ kind: "InvalidDerivation", reason });
+const mismatch = (expected: HostType, position: number, element?: number): unknown => ({
+  kind: "TypeMismatch",
+  reason: element === undefined ? { kind: "ArgumentType", expected, position } : { kind: "ArgumentType", expected, position, element },
+});
 const path = (p: string): readonly ChildIndex[] => expectOk(parsePath(p), p);
 const nfkd = (s: string): string => s.normalize("NFKD");
 
@@ -47,7 +58,7 @@ describe("BIP-39", { timeout: 60_000 }, () => {
     expect(WordList.english.words.length).toBe(2048);
   });
 
-  test("signing_v1.json bip39: entropy to phrase to entropy, and the seed", () => {
+  test("signing_v2.json bip39: entropy to phrase to entropy, and the seed", () => {
     expect(vectors.bip39.length, "bip39 rows").toBe(7);
     for (const v of vectors.bip39) {
       const m = expectOk(toMnemonic(h(v.entropy)), "mnemonic");
@@ -131,37 +142,53 @@ describe("BIP-39", { timeout: 60_000 }, () => {
 
   test("bad checksum, unknown word, wrong length, bad entropy, bad lists and lone surrogates are typed errors", () => {
     const abandon = (n: number): string => Array<string>(n).fill("abandon").join(" ");
-    expect(kind(toEntropy(abandon(12)))).toBe("InvalidMnemonic");
-    expect(kind(toEntropy(`${abandon(11)} abou`))).toBe("InvalidMnemonic");
-    expect(kind(toEntropy(abandon(11)))).toBe("InvalidMnemonic");
-    expect(kind(toMnemonic(new Uint8Array(17)))).toBe("InvalidEntropy");
-    expect(kind(generateMnemonic(17))).toBe("InvalidEntropy");
+    const mnemonic = (reason: MnemonicReason): KeyError => ({ kind: "InvalidMnemonic", reason });
+    const wordList = (reason: WordListReason): KeyError => ({ kind: "InvalidWordList", reason });
+    expect(refusalOf(toEntropy(abandon(12)))).toStrictEqual(mnemonic({ kind: "Checksum" }));
+    expect(refusalOf(toEntropy(`${abandon(11)} abou`))).toStrictEqual(mnemonic({ kind: "UnknownWord", word: 11 }));
+    expect(refusalOf(toEntropy(abandon(11)))).toStrictEqual(mnemonic({ kind: "WordCount", actual: 11 }));
+    expect(refusalOf(toEntropy(`${abandon(11)} \uFDD0`))).toStrictEqual(mnemonic({ kind: "UnassignedCodePoint" }));
+    expect(refusalOf(toMnemonic(new Uint8Array(17)))).toStrictEqual({ kind: "InvalidEntropy", actual: 17n });
+    expect(refusalOf(generateMnemonic(17))).toStrictEqual({ kind: "InvalidEntropy", actual: 17n });
+    // a requested length that is no size has none
+    expect(refusalOf(generateMnemonic(16.5))).toStrictEqual({ kind: "InvalidEntropy" });
+    expect(refusalOf(generateMnemonic(-16))).toStrictEqual({ kind: "InvalidEntropy" });
     expect(kind(toEntropy(`  ${abandon(11)}   about \t`))).toBe("ok");
     // U+2028 is whitespace to JavaScript's \s, not to Java's: not a separator here
-    expect(kind(toEntropy(`${abandon(11)}\u2028about`))).toBe("InvalidMnemonic");
-    expect(kind(WordList.of(ENGLISH.slice(1)))).toBe("InvalidWordList");
-    expect(kind(WordList.of([...ENGLISH.slice(1), "ability"]))).toBe("InvalidWordList");
-    expect(kind(WordList.of([...ENGLISH.slice(1), "two words"]))).toBe("InvalidWordList");
+    expect(refusalOf(toEntropy(`${abandon(11)}\u2028about`))).toStrictEqual(mnemonic({ kind: "WordCount", actual: 11 }));
+    expect(refusalOf(WordList.of(ENGLISH.slice(1)))).toStrictEqual(wordList({ kind: "Count", actual: 2047 }));
+    expect(refusalOf(WordList.of([...ENGLISH.slice(1), "ability"]))).toStrictEqual(wordList({ kind: "InvalidWords" }));
+    expect(refusalOf(WordList.of([...ENGLISH.slice(1), "two words"]))).toStrictEqual(wordList({ kind: "InvalidWords" }));
+    const unassigned = [...ENGLISH];
+    unassigned[7] = "w\uFDD0";
+    unassigned[9] = "w\uFDD1";
+    expect(refusalOf(WordList.of(unassigned)), "the first such word").toStrictEqual(wordList({ kind: "UnassignedCodePoint", word: 7 }));
     // the caller's separator is held as a preview (conformance.md section 8), never as reason text
     const comma = WordList.of(ENGLISH, ",");
-    expect(comma.ok ? undefined : comma.error).toEqual({ kind: "InvalidWordList", reason: "the separator is not one phrases are split on", separator: Preview.of(",") });
+    expect(comma.ok ? undefined : comma.error).toEqual({ kind: "InvalidWordList", reason: { kind: "Separator" }, separator: Preview.of(",") });
     // a JavaScript caller's words of the wrong type are refused by their type, never converted or echoed
     const hostile = { toString: (): string => { throw new Error("read"); } };
-    const refusal = (r: ReturnType<typeof WordList.of>): unknown => (r.ok ? undefined : r.error);
-    expect(refusal(WordList.of({ length: 2048 } as unknown as string[]))).toEqual({ kind: "InvalidWordList", reason: "the words are not an array" });
-    expect(refusal(WordList.of("abandon " as unknown as string[]))).toEqual({ kind: "InvalidWordList", reason: "the words are not an array" });
+    expect(refusalOf(WordList.of({ length: 2048 } as unknown as string[]))).toStrictEqual(mismatch("array", 0));
+    expect(refusalOf(WordList.of("abandon " as unknown as string[]))).toStrictEqual(mismatch("array", 0));
     const mixed: unknown[] = [...ENGLISH];
     mixed[5] = hostile;
-    expect(refusal(WordList.of(mixed as string[]))).toEqual({ kind: "InvalidWordList", reason: "word 5 is not a string" });
+    expect(refusalOf(WordList.of(mixed as string[]))).toStrictEqual(mismatch("text", 0, 5));
     mixed[5] = 7;
-    expect(refusal(WordList.of(mixed as string[]))).toEqual({ kind: "InvalidWordList", reason: "word 5 is not a string" });
-    expect(refusal(WordList.of(["a", "b", "c"]))).toEqual({ kind: "InvalidWordList", reason: "expected 2048 words, got 3" });
+    expect(refusalOf(WordList.of(mixed as string[]))).toStrictEqual(mismatch("text", 0, 5));
+    expect(refusalOf(WordList.of(["a", "b", "c"]))).toStrictEqual(wordList({ kind: "Count", actual: 3 }));
     const lying = new Proxy([...ENGLISH], { get: (t, k, r): unknown => (k === "length" ? hostile : (Reflect.get(t, k, r) as unknown)) });
-    expect(refusal(WordList.of(lying))).toEqual({ kind: "InvalidWordList", reason: "expected 2048 words, got no count" });
+    expect(refusalOf(WordList.of(lying)), "a length that is no size is no array's").toStrictEqual(mismatch("array", 0));
     const notText = WordList.of(ENGLISH, 32 as unknown as string);
-    expect(notText.ok ? undefined : notText.error, "a separator that is not a string, by its type").toEqual({ kind: "InvalidWordList", reason: "the separator is not a string" });
+    expect(refusalOf(notText), "a separator that is not a string, by its type").toStrictEqual(mismatch("text", 1));
+    // every argument's type comes before any rule (conformance.md section 5), then the separator before the count
+    expect(refusalOf(WordList.of(null as unknown as string[], "ab")), "words that are no array").toStrictEqual(mismatch("array", 0));
+    expect(refusalOf(WordList.of(["a", "b"], "ab")), "the separator, then the count").toStrictEqual(wordList({ kind: "Separator" }));
     const two = WordList.of(ENGLISH, "  ");
-    expect(two.ok ? undefined : two.error, "a longer one by its length alone").toEqual({ kind: "InvalidWordList", reason: "a separator of 2 characters is not one phrases are split on" });
+    expect(refusalOf(two), "a longer one by its length alone").toStrictEqual(wordList({ kind: "Separator" }));
+    // one code point is one character, a supplementary one included: refused as no separator, previewed
+    const astral = WordList.of(ENGLISH, "\u{1F600}");
+    expect(refusalOf(astral)).toEqual({ kind: "InvalidWordList", reason: { kind: "Separator" }, separator: Preview.of("\u{1F600}") });
+    expect(refusalOf(WordList.of(ENGLISH, "\uD800")), "a lone surrogate is no character").toStrictEqual(wordList({ kind: "Separator" }));
     // conformance.md section 8: a long separator is refused by its length, unread and never echoed
     const reads = vi.spyOn(String.prototype, "codePointAt");
     const long = WordList.of(ENGLISH, " ".repeat(1 << 20));
@@ -170,12 +197,13 @@ describe("BIP-39", { timeout: 60_000 }, () => {
     expect(long.ok ? 0 : JSON.stringify(long.error).length).toBeLessThanOrEqual(512);
     // a list of the wrong length is refused before any word is normalised
     const normalised = vi.spyOn(String.prototype, "normalize");
-    expect(kind(WordList.of([...ENGLISH, "extra"]))).toBe("InvalidWordList");
+    expect(refusalOf(WordList.of([...ENGLISH, "extra"]))).toStrictEqual(wordList({ kind: "Count", actual: 2049 }));
     expect(normalised.mock.calls.length, "words normalised").toBe(0);
     normalised.mockRestore();
     const m = expectOk(toMnemonic(new Uint8Array(16)), "m");
-    expect(kind(mnemonicToSeed(m, "\uD800"))).toBe("InvalidPassphrase");
-    expect(kind(icarus.fromEntropy(new Uint8Array(16), "x\uDC00"))).toBe("InvalidDerivation");
+    expect(refusalOf(mnemonicToSeed(m, "\uD800"))).toStrictEqual({ kind: "InvalidPassphrase", reason: "unassignedCodePoint" });
+    // an Icarus passphrase is its UTF-8 bytes: a lone surrogate has none
+    expect(refusalOf(icarus.fromEntropy(new Uint8Array(16), "x\uDC00"))).toStrictEqual({ kind: "InvalidPassphrase", reason: "loneSurrogate" });
   });
 
   test("generated mnemonics have the requested length and validate", () => {
@@ -203,9 +231,17 @@ describe("paths", { timeout: 60_000 }, () => {
     expect(path("m/2147483647'").map((i) => i.serialized)).toEqual([0xffffffff]);
     for (const bad of ["44'/0", "m/x", "m/2147483648", "m/-1", "m/+1", "m/0/", "m//0", "m/0''", " m/0", "M/0", "m/1e3", "m/0x1"])
       expect(kind(parsePath(bad)), bad).toBe("InvalidPath");
-    expect(kind(ChildIndex.soft(2 ** 31))).toBe("InvalidDerivation");
-    expect(kind(ChildIndex.hardened(-1))).toBe("InvalidDerivation");
-    expect(kind(ChildIndex.soft(1.5))).toBe("InvalidDerivation");
+    expect(refusalOf(ChildIndex.soft(2 ** 31))).toStrictEqual(derivation({ kind: "IndexRange" }));
+    expect(refusalOf(ChildIndex.hardened(-1))).toStrictEqual(derivation({ kind: "IndexRange" }));
+    expect(refusalOf(ChildIndex.soft(1.5))).toStrictEqual(derivation({ kind: "IndexRange" }));
+    // a refusal shared by every call that gives it is frozen whole: no caller changes what the next one is given
+    const first = ChildIndex.soft(-1);
+    expect(first.ok).toBe(false);
+    if (!first.ok && first.error.kind === "InvalidDerivation") {
+      expect(Reflect.set(first.error.reason, "kind", "ZeroKey"), "its reason").toBe(false);
+      expect(Reflect.set(first.error, "reason", { kind: "ZeroKey" }), "the error").toBe(false);
+    }
+    expect(refusalOf(ChildIndex.soft(-2))).toStrictEqual(derivation({ kind: "IndexRange" }));
   });
 
   // the same boundary and the same reasons as Scala's KeyDerivationSuite
@@ -219,29 +255,32 @@ describe("paths", { timeout: 60_000 }, () => {
       [`m${"/1'".repeat(255)}`, Array<number>(255).fill(0x80000001)],
     ];
     for (const [p, is] of accepted) expect(path(p).map((i) => i.serialized), p.slice(0, 40)).toEqual(is);
-    const refused: [string, PathRefusal, string][] = [
-      ["m/2147483648'", "outOfRange", "path segment 0 is out of range"],
-      ["m/4294967295", "outOfRange", "path segment 0 is out of range"],
-      ["m/9999999999", "outOfRange", "path segment 0 is out of range"],
-      ["m/0/10000000000", "tooManyDigits", "path segment 1 has 11 digits, more than 10"],
-      [`m/1/2/${"9".repeat(4096)}'`, "tooManyDigits", "path segment 2 has 4096 digits, more than 10"],
-      ["m/007", "leadingZero", "path segment 0 has a leading zero"],
-      ["m/00", "leadingZero", "path segment 0 has a leading zero"],
-      ["m/000'", "leadingZero", "path segment 0 has a leading zero"],
-      ["m/1/01h", "leadingZero", "path segment 1 has a leading zero"],
-      ["m/02147483647'", "leadingZero", "path segment 0 has a leading zero"],
-      [`m/${zeros}1'`, "leadingZero", "path segment 0 has a leading zero"],
-      [`m/${zeros}12345678901`, "leadingZero", "path segment 0 has a leading zero"],
-      ["m/1/x9", "malformed", "path segment 1 is malformed"],
-      ["m/", "malformed", "path segment 0 is malformed"],
-      [`m${"/7".repeat(256)}`, "tooDeep", "path has more than 255 segments"],
-      [`m${"/7".repeat(255)}/x`, "tooDeep", "path has more than 255 segments"],
-      [`m${"/7".repeat(9)}/x${"/7".repeat(300)}`, "malformed", "path segment 9 is malformed"],
-      ["44'/0", "missingMaster", "path must start with m"],
-      ["", "missingMaster", "path must start with m"],
+    // each refusal names the segment by position, and past the digit bound its number of digits; never its text
+    const at = (refusal: PathRefusal, segment: number, digits?: number): InvalidPath =>
+      digits === undefined ? { kind: "InvalidPath", refusal, segment } : { kind: "InvalidPath", refusal, segment, digits };
+    const whole = (refusal: PathRefusal): InvalidPath => ({ kind: "InvalidPath", refusal });
+    const refused: [string, InvalidPath][] = [
+      ["m/2147483648'", at("outOfRange", 0)],
+      ["m/4294967295", at("outOfRange", 0)],
+      ["m/9999999999", at("outOfRange", 0)],
+      ["m/0/10000000000", at("tooManyDigits", 1, 11)],
+      [`m/1/2/${"9".repeat(4096)}'`, at("tooManyDigits", 2, 4096)],
+      ["m/007", at("leadingZero", 0)],
+      ["m/00", at("leadingZero", 0)],
+      ["m/000'", at("leadingZero", 0)],
+      ["m/1/01h", at("leadingZero", 1)],
+      ["m/02147483647'", at("leadingZero", 0)],
+      [`m/${zeros}1'`, at("leadingZero", 0)],
+      [`m/${zeros}12345678901`, at("leadingZero", 0)],
+      ["m/1/x9", at("malformed", 1)],
+      ["m/", at("malformed", 0)],
+      [`m${"/7".repeat(256)}`, whole("tooDeep")],
+      [`m${"/7".repeat(255)}/x`, whole("tooDeep")],
+      [`m${"/7".repeat(9)}/x${"/7".repeat(300)}`, at("malformed", 9)],
+      ["44'/0", whole("missingMaster")],
+      ["", whole("missingMaster")],
     ];
-    for (const [p, refusal, reason] of refused)
-      expect(parsePath(p), p.slice(0, 40)).toEqual({ ok: false, error: { kind: "InvalidPath", refusal, reason } });
+    for (const [p, error] of refused) expect(refusalOf(parsePath(p)), p.slice(0, 40)).toStrictEqual(error);
   });
 
   test("a million-digit segment, a million leading zeros and a million segments are refused in linear time", () => {
@@ -252,15 +291,14 @@ describe("paths", { timeout: 60_000 }, () => {
     const [l, p, d] = [parsePath(long), parsePath(padded), parsePath(deep)];
     const took = performance.now() - start;
     expect(took, `took ${String(took)} ms`).toBeLessThan(1000);
-    const refused = (refusal: PathRefusal, reason: string) => ({ ok: false, error: { kind: "InvalidPath", refusal, reason } });
-    expect(l).toEqual(refused("tooManyDigits", "path segment 0 has 1000000 digits, more than 10"));
-    expect(p).toEqual(refused("leadingZero", "path segment 0 has a leading zero"));
-    expect(d).toEqual(refused("tooDeep", "path has more than 255 segments"));
+    expect(refusalOf(l)).toStrictEqual({ kind: "InvalidPath", refusal: "tooManyDigits", segment: 0, digits: 1_000_000 });
+    expect(refusalOf(p)).toStrictEqual({ kind: "InvalidPath", refusal: "leadingZero", segment: 0 });
+    expect(refusalOf(d)).toStrictEqual({ kind: "InvalidPath", refusal: "tooDeep" });
   });
 });
 
 describe("SLIP-10 Ed25519", { timeout: 60_000 }, () => {
-  test("signing_v1.json slip10Ed25519", () => {
+  test("signing_v2.json slip10Ed25519", () => {
     const v = vectors.slip10Ed25519;
     const master = expectOk(slip10Ed25519.master(h(v.seed)), "master");
     expect(hexOf(master.key.bytes)).toBe(v.master.key);
@@ -278,14 +316,14 @@ describe("SLIP-10 Ed25519", { timeout: 60_000 }, () => {
     const c = expectOk(slip10Ed25519.derive(seed, path("m/0'")), "m/0'");
     expect(hexOf(c.key.bytes)).toBe("68e0fe46dfb67e368c75379acec591dad19df3cde26e63b93a8e704f1dade7a3");
     expect(hexOf(c.chainCode)).toBe("8b59aa11380b624e81507a27fedda59fea6d0b779a778918a2fd3590e16e9c69");
-    expect(kind(slip10Ed25519.derive(seed, path("m/0")))).toBe("InvalidDerivation");
-    expect(kind(slip10Ed25519.master(new Uint8Array(15)))).toBe("InvalidDerivation");
-    expect(kind(slip10Ed25519.master(new Uint8Array(65)))).toBe("InvalidDerivation");
+    expect(refusalOf(slip10Ed25519.derive(seed, path("m/0")))).toStrictEqual(derivation({ kind: "HardenedOnly" }));
+    expect(refusalOf(slip10Ed25519.master(new Uint8Array(15)))).toStrictEqual(derivation({ kind: "SeedLength", actual: 15n }));
+    expect(refusalOf(slip10Ed25519.master(new Uint8Array(65)))).toStrictEqual(derivation({ kind: "SeedLength", actual: 65n }));
   });
 });
 
 describe("BIP32 secp256k1", { timeout: 60_000 }, () => {
-  test("signing_v1.json bip32Secp256k1, private and public derivation", () => {
+  test("signing_v2.json bip32Secp256k1, private and public derivation", () => {
     const v = vectors.bip32Secp256k1;
     const master = expectOk(bip32Secp256k1.master(h(v.seed)), "master");
     expect(hexOf(master.key.bytes)).toBe(v.master.key);
@@ -319,17 +357,19 @@ describe("BIP32 secp256k1", { timeout: 60_000 }, () => {
     expect(hexOf(pub.key.bytes)).toBe("03501e454bf00751f24b1b489aa925215d66af2234e3891c3b21a52bedb3cd711c");
     expect(hexOf(pub.key.bytes)).toBe(hexOf(expectOk(secp256k1Ecdsa.publicKey(at("m/0'/1").key), "publicKey").bytes));
     expect(hexOf(pub.chainCode)).toBe(hexOf(at("m/0'/1").chainCode));
-    expect(kind(bip32Secp256k1.publicChild(expectOk(secp256k1Ecdsa.publicKey(parent.key), "publicKey"), parent.chainCode, expectOk(ChildIndex.hardened(1), "1'")))).toBe(
-      "InvalidDerivation",
+    expect(refusalOf(bip32Secp256k1.publicChild(expectOk(secp256k1Ecdsa.publicKey(parent.key), "publicKey"), parent.chainCode, expectOk(ChildIndex.hardened(1), "1'")))).toStrictEqual(
+      derivation({ kind: "PrivateKeyRequired" }),
     );
     // HMAC takes a key of any length, so a chain code of the wrong length must be refused before it is used
     for (const cc of [new Uint8Array(0), parent.chainCode.subarray(0, 31), new Uint8Array(33)])
-      expect(kind(bip32Secp256k1.publicChild(expectOk(secp256k1Ecdsa.publicKey(parent.key), "publicKey"), cc, expectOk(ChildIndex.soft(1), "1"))), String(cc.length)).toBe("InvalidDerivation");
+      expect(refusalOf(bip32Secp256k1.publicChild(expectOk(secp256k1Ecdsa.publicKey(parent.key), "publicKey"), cc, expectOk(ChildIndex.soft(1), "1"))), String(cc.length)).toStrictEqual(
+        derivation({ kind: "ChainCodeLength", actual: BigInt(cc.length) }),
+      );
   });
 });
 
 describe("BIP32-Ed25519 (Icarus)", { timeout: 60_000 }, () => {
-  test("signing_v1.json ed25519Bip32: root, account, address, keys, signatures and public derivation", () => {
+  test("signing_v2.json ed25519Bip32: root, account, address, keys, signatures and public derivation", () => {
     const v = vectors.ed25519Bip32;
     const root = expectOk(icarus.fromEntropy(h(v.entropy), v.passphrase), "root");
     expect(hexOf(root.key.bytes)).toBe(v.root.key);
@@ -354,7 +394,9 @@ describe("BIP32-Ed25519 (Icarus)", { timeout: 60_000 }, () => {
     expect(hexOf(acc.chainCode)).toBe(v.address.chainCode);
     const soft0 = expectOk(ChildIndex.soft(0), "0");
     for (const cc of [new Uint8Array(0), account.chainCode.subarray(0, 31), new Uint8Array(33)])
-      expect(kind(icarus.publicChild(expectOk(ed25519Bip32.publicKey(account.key), "publicKey"), cc, soft0)), String(cc.length)).toBe("InvalidDerivation");
+      expect(refusalOf(icarus.publicChild(expectOk(ed25519Bip32.publicKey(account.key), "publicKey"), cc, soft0)), String(cc.length)).toStrictEqual(
+        derivation({ kind: "ChainCodeLength", actual: BigInt(cc.length) }),
+      );
   });
 
   test("child key derivation (Brambl Bip32Ed25519Ckd.json), private and public", () => {
@@ -397,16 +439,16 @@ describe("BIP32-Ed25519 (Icarus)", { timeout: 60_000 }, () => {
   test("hardened public derivation, non-canonical keys, bad roots and unclamped keys are rejected", () => {
     const root = expectOk(icarus.fromEntropy(new Uint8Array(16)), "root");
     const vk = expectOk(ed25519Bip32.publicKey(root.key), "publicKey");
-    expect(kind(icarus.publicChild(vk, root.chainCode, expectOk(ChildIndex.hardened(0), "0'")))).toBe("InvalidDerivation");
+    expect(refusalOf(icarus.publicChild(vk, root.chainCode, expectOk(ChildIndex.hardened(0), "0'")))).toStrictEqual(derivation({ kind: "PrivateKeyRequired" }));
     // y = p + 1 decodes (to the identity) under ZIP-215 but is not canonical
     const nonCanonical = expectOk(ed25519Bip32.verifyingKey(h("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")), "vk");
-    expect(kind(icarus.publicChild(nonCanonical, root.chainCode, expectOk(ChildIndex.soft(0), "0")))).toBe("InvalidDerivation");
-    expect(kind(icarus.root(new Uint8Array(95)))).toBe("InvalidDerivation");
+    expect(refusalOf(icarus.publicChild(nonCanonical, root.chainCode, expectOk(ChildIndex.soft(0), "0")))).toStrictEqual(derivation({ kind: "NonCanonicalPoint" }));
+    expect(refusalOf(icarus.root(new Uint8Array(95)))).toStrictEqual(derivation({ kind: "RootLength", actual: 95n }));
     const raw = new Uint8Array(96).fill(0xff);
     const clamped = expectOk(icarus.root(raw), "clamped");
     expect(raw[0]).toBe(0xff);
     expect(hexOf(clamped.key.bytes.subarray(0, 1)) + hexOf(clamped.key.bytes.subarray(31, 32))).toBe("f85f");
-    expect(kind(ExtendedKey.of(root.key, new Uint8Array(31)))).toBe("InvalidDerivation");
+    expect(refusalOf(ExtendedKey.of(root.key, new Uint8Array(31)))).toStrictEqual(derivation({ kind: "ChainCodeLength", actual: 31n }));
     expect(String(root)).not.toContain(hexOf(root.chainCode));
   });
 });

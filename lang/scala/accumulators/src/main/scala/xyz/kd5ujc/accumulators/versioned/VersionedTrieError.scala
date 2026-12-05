@@ -1,14 +1,15 @@
 package xyz.kd5ujc.accumulators.versioned
 
 import xyz.kd5ujc.accumulators.trie.TrieError
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, MagnitudeBits, Preview, WireProjection}
 import xyz.kd5ujc.core.hash.HashError
 import xyz.kd5ujc.models.codec_errors.StateKeyError
+import xyz.kd5ujc.models.{proofs_errors => wire}
 import xyz.kd5ujc.storage.StoreError
 
 import scodec.bits.ByteVector
 
-export xyz.kd5ujc.models.proofs_errors.{VersionKeyHex, VersionedTrieErrorKind, VtRootComponent}
+export xyz.kd5ujc.models.proofs_errors.{VersionKeyHex, VersionedTrieErrorKind, VtRootComponent, VtTopSlot}
 
 /** Native failures retain structured causes; only the kind and documented protocol fields cross the wire. */
 enum VersionedTrieError {
@@ -49,12 +50,43 @@ enum VersionedTrieError {
 
 object VersionedTrieError {
 
+  import VersionedTrieErrorWire.given
+
   /**
    * A mismatch holding detached, digest-width copies of the roots: a digest can be a view of a larger caller buffer, and
    * a refusal must not keep it reachable (docs/specs/conformance.md §8).
    */
   def rootMismatch(component: VtRootComponent, expected: Option[ByteVector], computed: Option[ByteVector]): VersionedTrieError =
     RootMismatch(component, expected.map(_.copy), computed.map(_.copy))
+
+  /**
+   * The family's wire view (proofs-errors.cddl), in the implicit scope of every use; its reasons' views are
+   * [[VersionedTrieErrorWire]]'s, and a wrapped store or trie refusal projects whole through its own family's.
+   */
+  given WireProjection[VersionedTrieError, wire.VersionedTrieError] = {
+    case VersionedTrieError.Key(error) => wire.VersionedTrieError.Key(error)
+    case VersionedTrieError.InvalidVersion(reason) =>
+      wire.VersionedTrieError.InvalidVersion(WireProjection[VersionRefusal, wire.VersionRefusal].wire(reason))
+    case VersionedTrieError.Empty                             => wire.VersionedTrieError.Empty
+    case VersionedTrieError.VersionNotIncreasing(head, next)  => wire.VersionedTrieError.VersionNotIncreasing(head, next)
+    case VersionedTrieError.VersionConflict(expected, actual) => wire.VersionedTrieError.VersionConflict(expected, actual)
+    case VersionedTrieError.CommitRewrite(version)            => wire.VersionedTrieError.CommitRewrite(version)
+    case VersionedTrieError.NotRetained(version)              => wire.VersionedTrieError.NotRetained(version)
+    case VersionedTrieError.UnknownVersion(version)           => wire.VersionedTrieError.UnknownVersion(version)
+    case VersionedTrieError.RootMismatch(component, expected, computed) =>
+      wire.VersionedTrieError.RootMismatch(component, expected.map(VersionedTrieErrorWire.trustedRoot), computed.map(_.toHex))
+    case VersionedTrieError.NotCovered(query) =>
+      wire.VersionedTrieError.NotCovered(WireProjection[ProofQuery, wire.VtProofQuery].wire(query))
+    case VersionedTrieError.Malformed(reason) =>
+      wire.VersionedTrieError.Malformed(WireProjection[MalformedReason, wire.VtMalformedReason].wire(reason))
+    case VersionedTrieError.TooLarge(subject, limit) =>
+      wire.VersionedTrieError.TooLarge(WireProjection[LimitSubject, wire.VtLimitSubject].wire(subject), limit)
+    case VersionedTrieError.TooDeep(subject, depth, limit) =>
+      wire.VersionedTrieError.TooDeep(WireProjection[LimitSubject, wire.VtLimitSubject].wire(subject), depth, limit)
+    case VersionedTrieError.Store(error) =>
+      wire.VersionedTrieError.Store(WireProjection[StoreError, xyz.kd5ujc.models.store_errors.StoreError].wire(error))
+    case VersionedTrieError.Trie(error) => wire.VersionedTrieError.Trie(WireProjection[TrieError, wire.TrieError].wire(error))
+  }
 }
 
 enum VersionKeyFormat { case Configured, UnsignedLong, Bytes }
@@ -88,7 +120,7 @@ enum ProofQuery {
   case Key(key: Preview)
   case Namespace(namespace: Preview)
   case StateRange(from: Preview, until: Option[Preview])
-  case TopSlot(slot: ByteVector)
+  case TopSlot(slot: VtTopSlot)
   case Version(key: ByteVector)
   case HistoryFromHead
   case Versions(from: ByteVector, until: Option[ByteVector])
@@ -98,7 +130,7 @@ enum ProofQuery {
     case Key(key)                => s"key ${key.short}"
     case Namespace(namespace)    => s"namespace ${namespace.short}"
     case StateRange(from, until) => s"range [${from.short}, ${until.fold("")(_.short)})"
-    case TopSlot(slot)           => s"top slot ${slot.toHex}"
+    case TopSlot(slot)           => s"top slot ${slot.wire}"
     case Version(key)            => s"version ${key.toHex}"
     case HistoryFromHead         => "history from the head version up"
     case Versions(from, until)   => s"versions [${from.toHex}, ${until.fold("")(_.toHex)})"
@@ -181,7 +213,7 @@ enum MalformedReason {
   case Digest(cause: HashError, subject: DigestSubject = DigestSubject.Encoded)
   case ProofWeight(limit: Long)
   case MissingProof(part: ProofPart)
-  case WrongTopSlot(slot: ByteVector)
+  case WrongTopSlot(slot: VtTopSlot)
   case MissingVersion, InvalidHeadHistory, HistoricalProofForCurrent, MissingAsOfStateRoot, WriteRemoveOverlap, DuplicateWrite
   case VersionMismatch(actual: ByteVector, expected: ByteVector)
   case WrongHistoricalStateRoot(version: ByteVector)
@@ -200,7 +232,7 @@ enum MalformedReason {
     case Digest(cause, DigestSubject.StateRoot) => s"a state root: $cause"
     case ProofWeight(limit)                     => s"the input weighs over $limit"
     case MissingProof(part)                     => s"the proof has no ${part.label} proof"
-    case WrongTopSlot(slot)                     => s"top slot ${slot.toHex} does not hold the head's value"
+    case WrongTopSlot(slot)                     => s"top slot ${slot.wire} does not hold the head's value"
     case MissingVersion                         => "the proof names no version"
     case InvalidHeadHistory                     => "the history trie does not end at the head version with the head's state root"
     case HistoricalProofForCurrent              => "a historical proof is not about the current state"
@@ -215,6 +247,123 @@ enum MalformedReason {
     case WrongAsOfHistory(target)               => s"the history up to ${target.toHex} is not the claimed answer"
     case NullUpsert(key)                        => s"${key.short} is upserted as null"
     case Snapshot(cause)                        => s"snapshot: ${cause.message}"
+  }
+}
+
+/**
+ * The wire views of the versioned trie's family and its typed reasons (proofs-errors.cddl). Each is one exhaustive
+ * match, so a native case added here does not compile until it projects. A caller's version is named by its sign and
+ * bit length, never its digits; a width refusal by the bound it breaks; a version key and a root by their hex; a
+ * decoder's refusal, the weight cap's included, as the `Value` it is on the wire; and a wrapped store or trie refusal
+ * whole, through its own family's projection.
+ */
+object VersionedTrieErrorWire {
+
+  given WireProjection[VersionKeyFormat, wire.VersionKeyFormat] = {
+    case VersionKeyFormat.Configured   => wire.VersionKeyFormat.Configured
+    case VersionKeyFormat.UnsignedLong => wire.VersionKeyFormat.UnsignedLong
+    case VersionKeyFormat.Bytes        => wire.VersionKeyFormat.Bytes
+  }
+
+  given WireProjection[VersionRefusal, wire.VersionRefusal] = {
+    case VersionRefusal.Width(format, _, maximum) =>
+      wire.VersionRefusal.Width(WireProjection[VersionKeyFormat, wire.VersionKeyFormat].wire(format), maximum.toLong)
+    case VersionRefusal.EncodedWidth(expected, actual) => wire.VersionRefusal.EncodedWidth(expected.toLong, actual)
+    case VersionRefusal.ValueRange(value, maximum) =>
+      wire.VersionRefusal.ValueRange(value < 0, MagnitudeBits.of(value).toLong, BigInt(maximum))
+    case VersionRefusal.EncodedRange(bytes, maximum) =>
+      wire.VersionRefusal.EncodedRange(BigInt(1, bytes.toArray).bitLength.toLong, BigInt(maximum))
+  }
+
+  given WireProjection[ProofPart, wire.VtProofPart] = {
+    case ProofPart.Top     => wire.VtProofPart.Top
+    case ProofPart.State   => wire.VtProofPart.State
+    case ProofPart.History => wire.VtProofPart.History
+  }
+
+  given WireProjection[ProofQuery, wire.VtProofQuery] = {
+    case ProofQuery.Key(key)                => wire.VtProofQuery.Key(key)
+    case ProofQuery.Namespace(namespace)    => wire.VtProofQuery.Namespace(namespace)
+    case ProofQuery.StateRange(from, until) => wire.VtProofQuery.StateRange(from, until)
+    case ProofQuery.TopSlot(slot)           => wire.VtProofQuery.TopSlot(slot)
+    case ProofQuery.Version(key)            => wire.VtProofQuery.Version(versionHex(key))
+    case ProofQuery.HistoryFromHead         => wire.VtProofQuery.HistoryFromHead
+    case ProofQuery.Versions(from, until)   => wire.VtProofQuery.Versions(versionHex(from), until.map(versionHex))
+    case ProofQuery.HistoryThrough(version) => wire.VtProofQuery.HistoryThrough(versionHex(version))
+  }
+
+  given WireProjection[SnapshotResource, wire.VtSnapshotResource] = {
+    case SnapshotResource.Items => wire.VtSnapshotResource.Items
+    case SnapshotResource.Bytes => wire.VtSnapshotResource.Bytes
+  }
+
+  /** A snapshot total's `reached` stays native: only the budget's limit and the resource cross the wire. */
+  given WireProjection[LimitSubject, wire.VtLimitSubject] = {
+    case LimitSubject.Proof           => wire.VtLimitSubject.Proof
+    case LimitSubject.Delta           => wire.VtLimitSubject.Delta
+    case LimitSubject.SnapshotChunk   => wire.VtLimitSubject.SnapshotChunk
+    case LimitSubject.ValueCommitment => wire.VtLimitSubject.ValueCommitment
+    case LimitSubject.StateValue(key) => wire.VtLimitSubject.StateValue(key)
+    case LimitSubject.SnapshotTotal(resource, _) =>
+      wire.VtLimitSubject.SnapshotTotal(WireProjection[SnapshotResource, wire.VtSnapshotResource].wire(resource))
+  }
+
+  given WireProjection[SnapshotPart, wire.VtSnapshotPart] = {
+    case SnapshotPart.State   => wire.VtSnapshotPart.State
+    case SnapshotPart.History => wire.VtSnapshotPart.History
+  }
+
+  given WireProjection[SnapshotRefusal, wire.VtSnapshotRefusal] = {
+    case SnapshotRefusal.UntrustedHead      => wire.VtSnapshotRefusal.UntrustedHead
+    case SnapshotRefusal.MissingInitialHead => wire.VtSnapshotRefusal.MissingInitialHead
+    case SnapshotRefusal.RepeatedHead       => wire.VtSnapshotRefusal.RepeatedHead
+    case SnapshotRefusal.AfterHeadVersion   => wire.VtSnapshotRefusal.AfterHeadVersion
+    case SnapshotRefusal.StateAfterHistory  => wire.VtSnapshotRefusal.StateAfterHistory
+    case SnapshotRefusal.WrongHeadStateRoot => wire.VtSnapshotRefusal.WrongHeadStateRoot
+    case SnapshotRefusal.IncompleteHistory  => wire.VtSnapshotRefusal.IncompleteHistory
+    case SnapshotRefusal.ChunkSize(part, actual, maximum) =>
+      wire.VtSnapshotRefusal.ChunkSize(WireProjection[SnapshotPart, wire.VtSnapshotPart].wire(part), actual.toLong, maximum.toLong)
+    case SnapshotRefusal.NullValue(key)                 => wire.VtSnapshotRefusal.NullValue(key)
+    case SnapshotRefusal.KeysOutOfOrder(previous, next) => wire.VtSnapshotRefusal.KeysOutOfOrder(previous, next)
+    case SnapshotRefusal.VersionsOutOfOrder(previous, next) =>
+      wire.VtSnapshotRefusal.VersionsOutOfOrder(versionHex(previous), versionHex(next))
+    case SnapshotRefusal.VersionAfterHead(version) => wire.VtSnapshotRefusal.VersionAfterHead(versionHex(version))
+  }
+
+  given WireProjection[DigestSubject, wire.VtDigestSubject] = {
+    case DigestSubject.Encoded   => wire.VtDigestSubject.Encoded
+    case DigestSubject.Root      => wire.VtDigestSubject.Root
+    case DigestSubject.StateRoot => wire.VtDigestSubject.StateRoot
+  }
+
+  /** A root as a refusal names it: a version's roots are digests of the trie's hash, so always by their hex. */
+  def trustedRoot(root: ByteVector): wire.TrustedRoot = wire.TrustedRoot.Digest(root.toHex)
+
+  given WireProjection[MalformedReason, wire.VtMalformedReason] = {
+    case MalformedReason.Canonical(cause) => wire.VtMalformedReason.Value(CanonicalWire.refusal(cause))
+    case MalformedReason.Decode(cause)    => wire.VtMalformedReason.Value(CanonicalWire.decodeFailure.wire(cause))
+    case MalformedReason.Digest(cause, subject) =>
+      wire.VtMalformedReason.InvalidDigest(WireProjection[DigestSubject, wire.VtDigestSubject].wire(subject), cause)
+    case MalformedReason.ProofWeight(limit) => wire.VtMalformedReason.Value(CanonicalWire.overWeight(limit))
+    case MalformedReason.MissingProof(part) => wire.VtMalformedReason.MissingProof(WireProjection[ProofPart, wire.VtProofPart].wire(part))
+    case MalformedReason.WrongTopSlot(slot) => wire.VtMalformedReason.WrongTopSlot(slot)
+    case MalformedReason.MissingVersion     => wire.VtMalformedReason.MissingVersion
+    case MalformedReason.InvalidHeadHistory => wire.VtMalformedReason.InvalidHeadHistory
+    case MalformedReason.HistoricalProofForCurrent => wire.VtMalformedReason.HistoricalProofForCurrent
+    case MalformedReason.MissingAsOfStateRoot      => wire.VtMalformedReason.MissingAsOfStateRoot
+    case MalformedReason.WriteRemoveOverlap        => wire.VtMalformedReason.WriteRemoveOverlap
+    case MalformedReason.DuplicateWrite            => wire.VtMalformedReason.DuplicateWrite
+    case MalformedReason.VersionMismatch(actual, expected) =>
+      wire.VtMalformedReason.VersionMismatch(versionHex(actual), versionHex(expected))
+    case MalformedReason.WrongHistoricalStateRoot(version)      => wire.VtMalformedReason.WrongHistoricalStateRoot(versionHex(version))
+    case MalformedReason.CommittedVersionClaimedAbsent(version) => wire.VtMalformedReason.CommittedVersionClaimedAbsent(versionHex(version))
+    case MalformedReason.AbsentVersionClaimedPresent(version)   => wire.VtMalformedReason.AbsentVersionClaimedPresent(versionHex(version))
+    case MalformedReason.AnswerAfterTarget(answer, target) =>
+      wire.VtMalformedReason.AnswerAfterTarget(versionHex(answer), versionHex(target))
+    case MalformedReason.WrongAsOfHistory(target) => wire.VtMalformedReason.WrongAsOfHistory(versionHex(target))
+    case MalformedReason.NullUpsert(key)          => wire.VtMalformedReason.NullUpsert(key)
+    case MalformedReason.Snapshot(cause) =>
+      wire.VtMalformedReason.Snapshot(WireProjection[SnapshotRefusal, wire.VtSnapshotRefusal].wire(cause))
   }
 }
 

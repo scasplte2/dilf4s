@@ -19,17 +19,28 @@
 
 use std::collections::BTreeMap;
 
+use dilf4s_core::codec::MAX_WIRE_PATH;
 use dilf4s_core::codec::Model as _;
+use dilf4s_core::generated::codec_errors::{DecodeReason, IntegerBound, NotJson, PathSegment, SchemaReason, ValueKind};
 use dilf4s_core::generated::jlvm::JlvmOp;
-use dilf4s_core::generated::jlvm_errors::JlvmSite;
-use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmErrorKind, JlvmOutcome, JlvmValue};
+use dilf4s_core::generated::jlvm_errors::{
+    JlvmError as JlvmErrorView, JlvmErrorKind, JlvmRole, JlvmSite, JlvmTypeReason,
+};
+use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmOutcome, JlvmValue};
+use dilf4s_core::generated::kes_vectors::KesCheck;
 use dilf4s_core::generated::signing_vectors::SigningVectors;
+use dilf4s_core::hash::HashError;
 use dilf4s_core::json;
-use dilf4s_zk_cases::vectors::{self, Expect, Named, Shows};
-use dilf4s_zk_cases::{Body, Case, Output, Request, Warning, run};
+use dilf4s_core::{BigInt, CanonicalError, DecodeFailure};
+use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, MalformedReason};
+use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId, VectorError};
+use dilf4s_zk_cases::{
+    Body, Case, Failure, Family, Informative, JlvmRefusal, Output, Refusal, Request, Response, Unwired, Warning, Wire,
+    run,
+};
 use dilf4s_zk_host::execute;
 use sp1_core_executor::SyscallCode;
-use sp1_sdk::ExecutionReport;
+use sp1_sdk::{ExecutionReport, SP1PublicValues};
 
 /// Executes a family's cases in the guest and checks them; `syscalls` must each have been called.
 async fn check(family: &str, named: Vec<Named>, syscalls: &[SyscallCode]) {
@@ -41,10 +52,11 @@ async fn check(family: &str, named: Vec<Named>, syscalls: &[SyscallCode]) {
 async fn check_beyond(family: &str, named: Vec<Named>, syscalls: &[SyscallCode], base: Option<&ExecutionReport>) {
     assert!(!named.is_empty(), "{family}: no cases");
     let cases: Vec<_> = named.iter().map(|n| n.case.clone()).collect();
-    let native = run(&cases);
+    let native = run(&cases).unwrap_or_else(|e| panic!("{family}: natively, {e}"));
     let (response, report) = execute(&Request::Run(cases)).await.unwrap_or_else(|e| panic!("{family}: {e}"));
     assert!(response.zkvm, "{family}: the guest was not built for target_os = \"zkvm\"");
     let Body::Run(guest) = response.body else { panic!("{family}: the guest answered another request") };
+    let guest = guest.unwrap_or_else(|u| panic!("{family}: in the guest, a value does not encode: {u:?}"));
     assert_eq!(guest.len(), named.len(), "{family}: outcome count");
 
     let mut failures: Vec<String> = Vec::new();
@@ -92,59 +104,32 @@ async fn check_beyond(family: &str, named: Vec<Named>, syscalls: &[SyscallCode],
     assert!(failures.is_empty(), "{family}: {} failures:\n{}", failures.len(), failures.join("\n"));
 }
 
-fn scheme(kinds: &'static [VectorScheme]) -> impl Fn(&str) -> bool {
-    move |s| kinds.contains(&VectorScheme::from_name(s))
+fn scheme(ids: &'static [SchemeId]) -> impl Fn(SchemeId) -> bool {
+    move |s| ids.contains(&s)
 }
 
-/// `signing_v1.json`, decoded into its generated type.
+/// `signing_v2.json`, decoded into its generated type.
 fn signing_vectors() -> SigningVectors {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v1.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v2.json");
     let text = std::fs::read_to_string(path).unwrap();
     SigningVectors::from_value(&json::parse(&text).unwrap()).unwrap()
 }
 
-/// A scheme of `signing_v1.json`, parsed from its name where the file is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VectorScheme {
-    Ed25519,
-    Ed25519Strict,
-    Ed25519Libsodium,
-    P256Ecdsa,
-    Secp256k1Ecdsa,
-    Bip340,
-    TaggedSchnorr,
-    Ristretto255Schnorr,
-    BlsPop,
+/// A row's scheme; a name no scheme has fails the test.
+fn scheme_of(name: &str) -> SchemeId {
+    vectors::scheme(name).unwrap_or_else(|e| panic!("signing_v2.json: {e}"))
 }
 
-impl VectorScheme {
-    /// The scheme a vector row names; a name the file's schema does not have fails the test.
-    fn from_name(name: &str) -> Self {
-        match name {
-            "Ed25519" => Self::Ed25519,
-            "Ed25519-strict" => Self::Ed25519Strict,
-            "Ed25519-libsodium" => Self::Ed25519Libsodium,
-            "P-256-ECDSA" => Self::P256Ecdsa,
-            "secp256k1-ECDSA" => Self::Secp256k1Ecdsa,
-            "BIP-340" => Self::Bip340,
-            "secp256k1-tagged-Schnorr" => Self::TaggedSchnorr,
-            "ristretto255-Schnorr" => Self::Ristretto255Schnorr,
-            "BLS12-381-PoP" => Self::BlsPop,
-            other => panic!("signing_v1.json names no scheme {other:?}"),
-        }
-    }
-
-    /// Whether the scheme verifies Ed25519 signatures, under any of the three rules.
-    fn is_ed25519(self) -> bool {
-        match self {
-            Self::Ed25519 | Self::Ed25519Strict | Self::Ed25519Libsodium => true,
-            Self::P256Ecdsa
-            | Self::Secp256k1Ecdsa
-            | Self::Bip340
-            | Self::TaggedSchnorr
-            | Self::Ristretto255Schnorr
-            | Self::BlsPop => false,
-        }
+/// Whether the scheme verifies Ed25519 signatures, under any of the three rules.
+const fn is_ed25519(id: SchemeId) -> bool {
+    match id {
+        SchemeId::Ed25519 | SchemeId::Ed25519Strict | SchemeId::Ed25519Libsodium => true,
+        SchemeId::P256Ecdsa
+        | SchemeId::Secp256k1Ecdsa
+        | SchemeId::Bip340
+        | SchemeId::TaggedSchnorr
+        | SchemeId::Ristretto255Schnorr
+        | SchemeId::BlsPop => false,
     }
 }
 
@@ -152,56 +137,55 @@ impl VectorScheme {
 async fn ed25519() {
     // counted apart in the file, so a missing verification row cannot hide behind another committed signature
     let v = signing_vectors();
-    let rows = v.verification.iter().filter(|c| VectorScheme::from_name(&c.scheme).is_ed25519()).count();
+    let rows = v.verification.iter().filter(|c| is_ed25519(scheme_of(&c.scheme))).count();
     let committed: Vec<usize> = v
         .signing
         .iter()
-        .filter(|s| VectorScheme::from_name(&s.scheme).is_ed25519())
+        .filter(|s| is_ed25519(scheme_of(&s.scheme)))
         .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
         .collect();
-    assert_eq!(rows, 627, "ed25519: verification rows under the three rules");
+    assert_eq!(rows, 633, "ed25519: verification rows under the three rules");
     assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
-    let cases = vectors::signatures(|s: &str| VectorScheme::from_name(s).is_ed25519()).unwrap();
-    assert_eq!(cases.len(), 636, "ed25519: every verification row and committed signature is a case");
+    let cases = vectors::signatures(is_ed25519).unwrap();
+    assert_eq!(cases.len(), 642, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
 #[tokio::test]
 async fn ristretto255() {
     let v = signing_vectors();
-    let ristretto = |s: &str| matches!(VectorScheme::from_name(s), VectorScheme::Ristretto255Schnorr);
-    let rows = v.verification.iter().filter(|c| ristretto(&c.scheme)).count();
+    let ristretto = |s: SchemeId| s == SchemeId::Ristretto255Schnorr;
+    let rows = v.verification.iter().filter(|c| ristretto(scheme_of(&c.scheme))).count();
     let committed: Vec<usize> = v
         .signing
         .iter()
-        .filter(|s| ristretto(&s.scheme))
+        .filter(|s| ristretto(scheme_of(&s.scheme)))
         .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
         .collect();
-    assert_eq!(rows, 8, "ristretto255: verification rows, the hedged and legacy nonces among them");
+    assert_eq!(rows, 11, "ristretto255: verification rows, the hedged and legacy nonces among them");
     assert_eq!(committed, [3, 3, 3], "ristretto255: committed signatures per key");
     let cases = vectors::signatures(ristretto).unwrap();
-    assert_eq!(cases.len(), 17, "ristretto255: every verification row and committed signature is a case");
+    assert_eq!(cases.len(), 20, "ristretto255: every verification row and committed signature is a case");
     check("ristretto255", cases, &[SyscallCode::ED_ADD]).await;
 }
 
 #[tokio::test]
 async fn secp256k1() {
     let cases =
-        vectors::signatures(scheme(&[VectorScheme::Secp256k1Ecdsa, VectorScheme::Bip340, VectorScheme::TaggedSchnorr]))
-            .unwrap();
+        vectors::signatures(scheme(&[SchemeId::Secp256k1Ecdsa, SchemeId::Bip340, SchemeId::TaggedSchnorr])).unwrap();
     check("secp256k1", cases, &[SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE, SyscallCode::SHA_COMPRESS])
         .await;
 }
 
 #[tokio::test]
 async fn p256() {
-    let cases = vectors::signatures(scheme(&[VectorScheme::P256Ecdsa])).unwrap();
+    let cases = vectors::signatures(scheme(&[SchemeId::P256Ecdsa])).unwrap();
     check("p256", cases, &[SyscallCode::SECP256R1_ADD, SyscallCode::SECP256R1_DOUBLE]).await;
 }
 
 #[tokio::test]
 async fn bls() {
-    let cases = vectors::signatures(scheme(&[VectorScheme::BlsPop])).unwrap();
+    let cases = vectors::signatures(scheme(&[SchemeId::BlsPop])).unwrap();
     check("bls", cases, &[SyscallCode::BLS12381_FP_MUL, SyscallCode::BLS12381_FP2_MUL]).await;
 }
 
@@ -212,8 +196,8 @@ async fn ecrecover() {
 
 #[tokio::test]
 async fn sigma() {
-    let mut cases = vectors::sigma("sigma_v1.json").unwrap();
-    cases.extend(vectors::sigma("sigma_dilf4s_v1.json").unwrap());
+    let mut cases = vectors::sigma(SigmaFile::Ergo).unwrap();
+    cases.extend(vectors::sigma(SigmaFile::Dilf4s).unwrap());
     cases.extend(vectors::sigma_refusals().unwrap());
     check("sigma", cases, &[SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE]).await;
 }
@@ -221,19 +205,30 @@ async fn sigma() {
 #[tokio::test]
 async fn bn254_and_groth16() {
     let cases = vectors::bn254().unwrap();
-    // each section of zk_v1.json counted apart, by the case it becomes
+    // each section of zk_v2.json counted apart, by the case it becomes
     let count = |pick: fn(&Case) -> bool| cases.iter().filter(|n| pick(&n.case)).count();
-    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 20, "bn254: additions");
-    assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 23, "bn254: multiplications");
-    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 21, "bn254: pairings");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 21, "bn254: additions");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 24, "bn254: multiplications");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 22, "bn254: pairings");
     assert_eq!(count(|c| matches!(c, Case::Sp1Groth16 { .. })), 18, "bn254: SP1 Groth16 rows");
-    assert_eq!(cases.len(), 82, "bn254: every row is a case");
+    assert_eq!(cases.len(), 85, "bn254: every row is a case");
     check("bn254", cases, &[SyscallCode::BN254_FP_ADD, SyscallCode::BN254_FP_MUL, SyscallCode::BN254_FP2_MUL]).await;
 }
 
 #[tokio::test]
 async fn kes() {
-    check("kes", vectors::kes().unwrap(), &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
+    let cases = vectors::kes().unwrap();
+    assert_eq!(cases.len(), 53, "kes: 18 period signatures, 27 verify rows and 8 refused parameters rows");
+    // the refusal rows the guest cannot run, counted by check: they need `sign`, or leave nothing to verify
+    let outside = vectors::kes_outside_guest().unwrap();
+    let by = |check: KesCheck| outside.iter().filter(|(c, _)| *c == check).count();
+    assert_eq!(
+        [by(KesCheck::Generate), by(KesCheck::Load), by(KesCheck::Evolve), by(KesCheck::Parameters)],
+        [6, 19, 6, 4],
+        "kes: rows outside the guest, by check"
+    );
+    assert_eq!(outside.len(), 35, "kes: 35 of the 70 refusal rows are outside the guest");
+    check("kes", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
 #[tokio::test]
@@ -248,8 +243,9 @@ fn cycles(report: &ExecutionReport) -> u64 {
 
 /// One VRF suite: every committed proof and rejection row, then the guest's cycles and gas per verification of a
 /// committed proof (its run less an empty run's), and its `ED_ADD` calls.
-async fn vrf(suite: &str) {
-    check(suite, vectors::vrf(suite, true).unwrap(), &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
+async fn vrf(suite: SuiteId) {
+    let name = suite.name();
+    check(name, vectors::vrf(suite, true).unwrap(), &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
     let proofs: Vec<_> = vectors::vrf(suite, false).unwrap().into_iter().map(|n| n.case).collect();
     let (_, empty) = execute(&Request::Run(Vec::new())).await.unwrap();
     let (_, report) = execute(&Request::Run(proofs.clone())).await.unwrap();
@@ -258,22 +254,22 @@ async fn vrf(suite: &str) {
     let cycles_per = per(cycles(&report), cycles(&empty));
     let gas_per = per(report.gas().unwrap(), empty.gas().unwrap());
     let ed_add = report.syscall_counts[SyscallCode::ED_ADD].checked_div(n).unwrap();
-    println!("{suite}: {cycles_per} cycles, {gas_per} gas, {ed_add} ED_ADD per verification ({} proofs)", proofs.len());
+    println!("{name}: {cycles_per} cycles, {gas_per} gas, {ed_add} ED_ADD per verification ({} proofs)", proofs.len());
 }
 
 #[tokio::test]
 async fn vrf_tai() {
-    vrf("ECVRF-EDWARDS25519-SHA512-TAI").await;
+    vrf(SuiteId::Tai).await;
 }
 
 #[tokio::test]
 async fn vrf_ell2() {
-    vrf("ECVRF-EDWARDS25519-SHA512-ELL2").await;
+    vrf(SuiteId::Ell2).await;
 }
 
 #[tokio::test]
 async fn vrf_draft03() {
-    vrf("ECVRF-ED25519-SHA512-Elligator2 (draft-03)").await;
+    vrf(SuiteId::Draft03).await;
 }
 
 /// What an operation gives besides a value, which every operation returns.
@@ -543,7 +539,7 @@ async fn jlvm() {
 }
 
 /// Every operation of the closed list runs in the guest: with a value, with a negative verdict where it gives one, and
-/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v1.json` has of it; and an operation said never
+/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v2.json` has of it; and an operation said never
 /// to refuse has no refusal in the file.
 #[test]
 fn every_operation_runs_in_the_guest() {
@@ -554,7 +550,7 @@ fn every_operation_runs_in_the_guest() {
         let name = op.wire();
         let run = sample.run.get(&op).unwrap_or(&empty);
         let file = sample.file.get(&op).unwrap_or(&empty);
-        let refusal = |s: &Shows| matches!(s, Shows::Refusal(..));
+        let refusal = |s: &Shows| matches!(s, Shows::Refusal { .. });
         let Gives { verdict, refuses } = gives(op);
         if !run.contains_key(&Shows::Value) {
             failures.push(format!("{name}: no row run in the guest returns a value"));
@@ -566,16 +562,53 @@ fn every_operation_runs_in_the_guest() {
             failures.push(format!("{name}: no row run in the guest refuses"));
         }
         if !refuses && file.keys().any(refusal) {
-            failures.push(format!("{name}: said never to refuse, yet jlvm_v1.json has a refusal at its site"));
+            failures.push(format!("{name}: said never to refuse, yet jlvm_v2.json has a refusal at its site"));
         }
         for shown in file.keys().filter(|s| !run.contains_key(*s)) {
-            failures.push(format!("{name}: jlvm_v1.json shows {shown:?}, which no row run in the guest does"));
+            failures.push(format!("{name}: jlvm_v2.json shows {shown:?}, which no row run in the guest does"));
         }
         let per =
             |m: &BTreeMap<Shows, usize>| m.iter().map(|(s, n)| format!("{s:?} {n}")).collect::<Vec<_>>().join(", ");
         println!("{name}: {}", per(run));
     }
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// The rows the guest runs of `jlvm_v2.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
+/// lose shows here, and the README's count moves with this one.
+#[test]
+fn the_jlvm_sample_is_exact() {
+    let sample = vectors::jlvm(real_inputs).unwrap();
+    assert_eq!(sample.rows.len(), 757, "the JLVM rows the guest runs");
+}
+
+/// A value that does not encode crosses SP1's public values with its codec's refusal whole, as that refusal's own
+/// canonical CBOR, payload and all: here an `UnexpectedEnd` one past its offset's bound, 2^63 - 1, refused as a
+/// `TypeMismatch` naming the offset's bit length and the range. An `Unencodable` is made only by a codec, so its cause is
+/// that codec's refusal; one its own codec refused too would be no response (`Unwirable`: the guest halts).
+#[test]
+fn an_unencodable_value_crosses_the_boundary_with_its_cause() {
+    let bound: u64 = 1 << 63;
+    let at = CanonicalError::UnexpectedEnd { offset: bound - 1 };
+    assert!(Wire::new(&at).is_ok(), "an offset of 2^63 - 1 encodes: {at:?}");
+    let past = Refusal::Canonical(CanonicalError::UnexpectedEnd { offset: bound });
+    let Err(unencodable) = Failure::of(&past) else { panic!("an offset of 2^63 does not encode: {past:?}") };
+    let range = SchemaReason::IntegerRange {
+        negative: false,
+        bits: 64,
+        lower: Some(IntegerBound::Exact { value: BigInt::from(0) }),
+        upper: Some(IntegerBound::Exact { value: BigInt::from(bound - 1) }),
+    };
+    assert_eq!(unencodable.family(), Family::Canonical, "the value's family");
+    assert_eq!(unencodable.cause(), &CanonicalError::TypeMismatch { reason: range }, "the codec's refusal");
+    let sent = Unwired::of(&unencodable).unwrap_or_else(|u| panic!("a codec's refusal encodes: {u}"));
+    let mut values = SP1PublicValues::new();
+    values.write(&Response { zkvm: true, body: Body::Run(Err(sent.clone())) });
+    let read = SP1PublicValues::from(values.as_slice()).read::<Response>();
+    let Body::Run(Err(read)) = read.body else { panic!("the refusal, read back: {:?}", read.body) };
+    assert_eq!(read, sent, "the refusal, read back");
+    assert_eq!(read.family, Family::Canonical, "its family");
+    assert_eq!(read.cause.decode().as_ref(), Ok(unencodable.cause()), "its cause, decoded whole");
 }
 
 #[test]
@@ -593,24 +626,79 @@ fn the_jlvm_sample_keeps_every_warning_row() {
     assert_eq!(warnings.iter().map(|w| w.len()).sum::<usize>(), 72, "all warning entries are checked");
 }
 
+/// What a native JLVM error keeps beyond its view makes a guest outcome differ from a native one, while a row, which
+/// records the view, holds for both.
+#[test]
+fn a_jlvm_refusal_keeps_what_its_view_leaves_out() {
+    let decimal = |cause| NativeJlvmError::Arithmetic {
+        op: JlvmSite::JlvmOp(JlvmOp::Cat),
+        reason: ArithmeticReason::NonTerminatingDecimal {
+            negative: true,
+            numerator_bits: 1,
+            denominator_bits: 2,
+            cause,
+        },
+    };
+    let gas = |required| NativeJlvmError::OutOfGas { required, available: 10 };
+    // a form's decode refusal 17 segments deep: the view keeps the first 16 and the depth
+    let deep = |last: u64| {
+        let mut path: Vec<PathSegment> = (0..16).map(|index| PathSegment::Index { index }).collect();
+        path.push(PathSegment::Index { index: last });
+        NativeJlvmError::Malformed(MalformedReason::Decode(DecodeFailure {
+            path,
+            reason: DecodeReason::NoMapAlternative { keys: 2 },
+        }))
+    };
+    let pairs = [
+        (deep(16), deep(17), Informative::DecodePath(vec![Wire::new(&PathSegment::Index { index: 16 }).unwrap()])),
+        (gas(12), gas(13), Informative::Required(12)),
+        (
+            decimal(NotJson::NonTerminatingRational),
+            decimal(NotJson::OverLongNumber),
+            Informative::Decimal(Wire::new(&NotJson::NonTerminatingRational).unwrap()),
+        ),
+    ];
+    for (one, other, informative) in pairs {
+        let (a, b) = (JlvmRefusal::of(&one).unwrap(), JlvmRefusal::of(&other).unwrap());
+        assert_eq!(a, JlvmRefusal { view: Wire::new(&one.view()).unwrap(), informative }, "{one:?}");
+        assert_eq!(a.view, b.view, "{one:?}: the same view");
+        assert_ne!(a, b, "{one:?}: a different outcome");
+        let expected = Expect::Jlvm { result: Err(Wire::new(&one.view()).unwrap()), gas: 10, warnings: Vec::new() };
+        for refusal in [a, b] {
+            let outcome = Output::Jlvm { result: Err(Box::new(refusal)), gas: 10, warnings: Vec::new() };
+            assert!(expected.holds(&Ok(outcome)));
+        }
+    }
+    let limit = NativeJlvmError::Limit(LimitReason::NegativeGas);
+    assert_eq!(
+        JlvmRefusal::of(&limit).unwrap(),
+        JlvmRefusal { view: Wire::new(&limit.view()).unwrap(), informative: Informative::Nothing }
+    );
+    // a path the view holds whole leaves nothing out
+    let shallow = NativeJlvmError::Malformed(MalformedReason::Decode(DecodeFailure {
+        path: (0..MAX_WIRE_PATH).map(|i| PathSegment::Index { index: u64::try_from(i).unwrap() }).collect(),
+        reason: DecodeReason::NoMapAlternative { keys: 2 },
+    }));
+    assert_eq!(JlvmRefusal::of(&shallow).unwrap().informative, Informative::DecodePath(Vec::new()));
+}
+
 #[test]
 fn warning_expectations_reject_changed_contents_with_the_same_count() {
-    let warning = |head: &str, length, truncated| Warning::AmbiguousPath { head: head.into(), length, truncated };
-    let wanted = vec![warning("x", 1, false), warning("y", 1, false)];
+    let warning = |head: &str, length| Warning::AmbiguousPath { head: head.into(), length };
+    let wanted = vec![warning("x", 1), warning("y", 1)];
     let expected = Expect::Jlvm { result: Ok(Vec::new()), gas: 1, warnings: wanted.clone() };
     let outcome = |warnings| Ok(Output::Jlvm { result: Ok(Vec::new()), gas: 1, warnings });
     assert!(expected.holds(&outcome(wanted)));
     for altered in [
-        vec![warning("z", 1, false), warning("y", 1, false)],
-        vec![warning("x", 2, false), warning("y", 1, false)],
-        vec![warning("x", 1, true), warning("y", 1, false)],
-        vec![warning("y", 1, false), warning("x", 1, false)],
+        vec![warning("z", 1), warning("y", 1)],
+        vec![warning("x", 2), warning("y", 1)],
+        vec![warning("y", 1), warning("x", 1)],
     ] {
         assert!(!expected.holds(&outcome(altered)));
     }
 }
 
-/// A row as `jlvm_v1.json` has it, of the given program and data texts.
+/// A row as `jlvm_v2.json` has it, of the given program and data texts.
 fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
     JlvmCase {
         name: String::from("a row"),
@@ -619,6 +707,7 @@ fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
         env: None,
         built: None,
         gas_limit: None,
+        sweep: None,
         outcome,
         gas_used: 0,
         warnings: Vec::new(),
@@ -642,7 +731,7 @@ fn the_selector_reads_operations_not_names() {
                 r#"{{"{b}": [{{"var": "{a}"}}, "{a}", {{"object": {{"{a}": "{a}"}}}}, {{"literal": {{"{a}": ["{a}"]}}}}]}}"#
             );
             let data = format!(r#"{{"{a}": "{a}"}}"#);
-            let shown = vectors::shows(&row(&program, &data, value())).map(|(op, _)| op);
+            let shown = vectors::shows(&row(&program, &data, value())).unwrap().map(|(op, _)| op);
             if shown != Some(outer) {
                 failures.push(format!("{program}: shows {shown:?}, not {b}"));
             }
@@ -654,26 +743,52 @@ fn the_selector_reads_operations_not_names() {
         [("getKey", JlvmOp::Get), ("setKey", JlvmOp::Set), ("deleteKey", JlvmOp::Unset), ("size", JlvmOp::Length)]
     {
         let program = format!(r#"{{"{alias}": [{{"var": "m"}}, "k"]}}"#);
-        let shown = vectors::shows(&row(&program, "null", value())).map(|(o, _)| o);
+        let shown = vectors::shows(&row(&program, "null", value())).unwrap().map(|(o, _)| o);
         if shown != Some(op) {
             failures.push(format!("{program}: shows {shown:?}, not {}", op.wire()));
         }
     }
     // an error's site is typed: it is the operation that refused, whatever the root and whatever the text names
     let refused = JlvmOutcome::JlvmError(JlvmError {
-        error: JlvmErrorKind::Type,
-        op: Some(JlvmSite::JlvmOp(JlvmOp::Sha3_256)),
-        cause: None,
+        error: JlvmErrorView::Type {
+            op: JlvmSite::JlvmOp(JlvmOp::Sha3_256),
+            reason: JlvmTypeReason::Expected {
+                expected: vec![ValueKind::Bytes, ValueKind::Text],
+                actual: ValueKind::Null,
+                role: JlvmRole::Argument,
+            },
+        },
     });
     let program = r#"{"cat": ["sha256", {"sha3_256": [{"var": "bls_aggregate_verify"}]}]}"#;
-    let shown = vectors::shows(&row(program, "null", refused));
-    if shown != Some((JlvmOp::Sha3_256, Shows::Refusal(String::from("Type"), None))) {
+    let shown = vectors::shows(&row(program, "null", refused)).unwrap();
+    if shown != Some((JlvmOp::Sha3_256, Shows::Refusal { error: JlvmErrorKind::Type, cause: None })) {
         failures.push(format!("{program}: shows {shown:?}, not a sha3_256 refusal"));
     }
     // a program that calls nothing shows nothing, whatever its path and its data name
-    let shown = vectors::shows(&row(r#"{"var": "bip340_verify"}"#, r#"{"bip340_verify": "sha3_256"}"#, value()));
+    let shown =
+        vectors::shows(&row(r#"{"var": "bip340_verify"}"#, r#"{"bip340_verify": "sha3_256"}"#, value())).unwrap();
     if shown.is_some() {
         failures.push(format!("a var read naming bip340_verify shows {shown:?}"));
     }
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// A value row the selector cannot read is refused with its typed cause, never taken to show nothing: a value that is
+/// not hex, and a program the JLVM does not parse.
+#[test]
+fn the_selector_refuses_a_row_it_cannot_read() {
+    let not_hex = JlvmOutcome::JlvmValue(JlvmValue { cbor: String::from("f5x"), json: None });
+    let shown = vectors::shows(&row(r#"{"not": [false]}"#, "null", not_hex));
+    assert!(
+        matches!(shown, Err(VectorError::Hex(HashError::InvalidHex { offset: 2 }))),
+        "a value that is not hex: {shown:?}"
+    );
+    let text = r#"{"not": [false]"#;
+    let value = JlvmOutcome::JlvmValue(JlvmValue { cbor: String::from("f5"), json: None });
+    let parsed = dilf4s_jlvm::parse(text).unwrap_err();
+    let shown = vectors::shows(&row(text, "null", value));
+    assert!(
+        matches!(&shown, Err(VectorError::Program(e)) if **e == parsed),
+        "a program that does not parse: {shown:?}"
+    );
 }

@@ -13,7 +13,7 @@ heap=${HEAP:-4}
 "$root/tools/gas/bundle.sh" "$out/bundle"
 for op in unique intersect; do
   for backend in jvm rust; do
-    "$root/tools/gas/job.sh" "$out/bundle" "$out/jobs/$op-$backend" measure "$backend" "$kind" "$count" "$order" "$op" \
+    "$root/tools/gas/job.sh" "$out/bundle" "$out/jobs/$op-$backend" measure "$backend" "dedup:$kind:$count:$order:$op" \
       "$rounds" "$processes" "$heap"
   done
 done

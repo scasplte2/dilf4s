@@ -1,0 +1,152 @@
+package xyz.kd5ujc.core.canonical
+
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.{Files, Paths}
+
+import cats.effect.IO
+import cats.syntax.all._
+
+import xyz.kd5ujc.core.canonical.CanonicalWire.given
+import xyz.kd5ujc.models.canonical_vectors.{
+  CanonicalJsonRejected,
+  CanonicalLimitEncodeRefusal,
+  CanonicalLimitEncoding,
+  CanonicalLimitOutcome,
+  CanonicalLimitRenderRefusal,
+  CanonicalVectors
+}
+import xyz.kd5ujc.models.codec_errors.PathSegment
+import xyz.kd5ujc.models.{codec_errors => wire}
+import xyz.kd5ujc.test.fixture
+
+import scodec.bits.ByteVector
+import weaver.SimpleIOSuite
+
+/**
+ * The reference's native codec errors as their wire views (conformance.md section 6): each projection case by case, a
+ * decode failure's path bounded as the wire holds it, and every refusal row of `canonical_encoding_v2.json` read back
+ * through the generated codec as exactly the reference's own refusal, projected.
+ */
+object CanonicalWireSuite extends SimpleIOSuite {
+
+  private def project[N, W](n: N)(using p: WireProjection[N, W]): W = p.wire(n)
+
+  final case class ReadFailure(cause: CanonicalError | DecodeFailure) extends RuntimeException(cause.toString)
+
+  pureTest("every schema reason projects onto its wire case, field by field") {
+    val path = JsonDecoderPath.of(Vector(JsonPathSegment.Key(Preview.of("n")), JsonPathSegment.Index(2)))
+    val cases: List[(SchemaReason, wire.SchemaReason)] = List(
+      SchemaReason.ScaleBound(-1, 10000) -> wire.SchemaReason.ScaleBound(-1, 10000),
+      SchemaReason.JsonDecoderRefusal(JsonDecoderReason.WrongType(Preview.of("Int"), JsonKind.String), Some(path)) ->
+      wire.SchemaReason.JsonDecoderRefusal(
+        wire.JsonDecoderReason.WrongType(Preview.of("Int"), wire.JsonKind.Text),
+        wire.JsonDecoderPath.Path(Vector(PathSegment.Key(Preview.of("n")), PathSegment.Index(2)), 2)
+      ),
+      SchemaReason.JsonDecoderRefusal(JsonDecoderReason.MissingField, None) ->
+      wire.SchemaReason.JsonDecoderRefusal(wire.JsonDecoderReason.MissingField, wire.JsonDecoderPath.Unnamed),
+      SchemaReason.IntegerRange(false, 65, Some(IntegerBound.of(0)), Some(IntegerBound.of(-(BigInt(1) << 200)))) ->
+      wire.SchemaReason.IntegerRange(false, 65, Some(wire.IntegerBound.Exact(0)), Some(wire.IntegerBound.Wide(true, 201))),
+      SchemaReason.ByteLength(0, 1, Some(8))  -> wire.SchemaReason.ByteLength(0, 1, Some(8)),
+      SchemaReason.TextLength(7, 2, None)     -> wire.SchemaReason.TextLength(7, 2, None),
+      SchemaReason.ArrayLength(9, 1, Some(4)) -> wire.SchemaReason.ArrayLength(9, 1, Some(4)),
+      SchemaReason.PatternMismatch(TextPattern.Hex0x, Preview.of("Z")) -> wire.SchemaReason
+        .PatternMismatch(wire.ProfilePattern.Hex0x, Preview.of("Z")),
+      SchemaReason.Misuse(wire.CodecMisuse.SchemaSizeBounds) -> wire.SchemaReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)
+    )
+    cases.foldLeft(expect.same(9, cases.size)) { case (acc, (native, view)) => acc.and(expect.same(view, project(native))) }
+  }
+
+  pureTest("each profile pattern projects onto the member written as its regex") {
+    expect.same(
+      TextPattern.values.toList.map(p => Some(project[TextPattern, wire.ProfilePattern](p))),
+      TextPattern.values.toList.map(p => wire.ProfilePattern.fromWire(p.regex.regex))
+    )
+  }
+
+  pureTest("a decode failure's wire form keeps its first 16 path steps and its whole depth") {
+    val steps = List.tabulate(20)(i => if (i % 2 == 0) PathSegment.Key(Preview.of(s"k$i")) else PathSegment.Index(i.toLong))
+    val failure = DecodeFailure(steps, DecodeReason.PatternMismatch(TextPattern.Decimal, Preview.of("x")))
+    expect.same(
+      wire.DecodeRefusal
+        .Decode(wire.DecodeReason.PatternMismatch(wire.ProfilePattern.Decimal, Preview.of("x")), steps.take(16).toVector, 20),
+      project(failure)
+    )
+  }
+
+  pureTest("a decode reason's literal and nested canonical refusal project typed") {
+    expect
+      .same(wire.DecodeReason.IntegerLiteral(wire.IntegerBound.Exact(7), true, 33219), project(DecodeReason.IntegerLiteral(7, true, 33219)))
+      .and(
+        expect.same(
+          wire.DecodeReason.Canonical(wire.CanonicalError.TypeMismatch(wire.SchemaReason.ArrayLength(0, 1, None))),
+          project(DecodeReason.Canonical(CanonicalError.TypeMismatch(SchemaReason.ArrayLength(0, 1, None))))
+        )
+      )
+      .and(
+        expect.same(
+          wire.DecodeReason.ExpectedType(Vector(wire.ValueKind.Map, wire.ValueKind.Text), wire.ValueKind.Int),
+          project(DecodeReason.ExpectedType(Vector(ValueKind.Map, ValueKind.Text), ValueKind.Int))
+        )
+      )
+  }
+
+  pureTest("a byte budget's refusal is encode-error's or render-error's TooLarge, its limit as applied") {
+    expect
+      .same(wire.EncodeError.TooLarge(4), project(Cbor.TooLarge(4)))
+      .and(
+        expect
+          .same(wire.RenderError.TooLarge(5), project[CanonicalJson.RenderError, wire.RenderError](CanonicalJson.RenderError.TooLarge(5)))
+      )
+      .and(
+        expect.same(
+          wire.RenderError.Canonical(wire.CanonicalError.NotJsonRepresentable(NotJson.Bytes)),
+          project[CanonicalJson.RenderError, wire.RenderError](
+            CanonicalJson.RenderError.Canonical(CanonicalError.NotJsonRepresentable(NotJson.Bytes))
+          )
+        )
+      )
+  }
+
+  private val vectors: IO[CanonicalVectors] =
+    IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "canonical_encoding_v2.json")), UTF_8))
+      .flatMap(text => CanonicalJson.parse(text).flatMap(CanonicalVectors.codec.decoder.decode(_)).leftMap(ReadFailure(_)).liftTo[IO])
+
+  test("every refusal row reads back as the reference's own refusal, whole") {
+    vectors.map { v =>
+      val json = v.json.collect {
+        case r: CanonicalJsonRejected =>
+          expect.same(Left(r.error), CanonicalJson.parse(r.json).leftMap(project[CanonicalError, wire.CanonicalError]))
+      }
+      val cbor = v.cborRejections.map(r =>
+        expect.same(Left(r.error), Cbor.decode(ByteVector.fromValidHex(r.cbor)).leftMap(project[CanonicalError, wire.CanonicalError]))
+      )
+      val render = v.renderRejections.map(r =>
+        expect.same(
+          Left(r.error),
+          CanonicalJson
+            .render(Cbor.decode(ByteVector.fromValidHex(r.cbor)).fixture)
+            .leftMap(project[CanonicalJson.RenderError, wire.RenderError])
+        )
+      )
+      val limits = v.limits.map { r =>
+        val value = Cbor.decode(ByteVector.fromValidHex(r.value)).fixture
+        val max = r.maxBytes.toLong
+        val outcome: CanonicalLimitOutcome = r.encoding match {
+          case CanonicalLimitEncoding.Cbor =>
+            Cbor.encodeWithin(value, max).fold(e => CanonicalLimitEncodeRefusal(project(e)), _ => CanonicalLimitOutcome.Accepted)
+          case CanonicalLimitEncoding.Json =>
+            CanonicalJson
+              .renderWithin(value, max)
+              .fold(
+                e => CanonicalLimitRenderRefusal(project[CanonicalJson.RenderError, wire.RenderError](e)),
+                _ => CanonicalLimitOutcome.Accepted
+              )
+        }
+        expect.same(r.name -> r.outcome, r.name -> outcome)
+      }
+      (json ++ cbor ++ render ++ limits).foldLeft(
+        expect.same((67, 62, 3, 19), (json.size, cbor.size, render.size, limits.size))
+      )(_ and _)
+    }
+  }
+}

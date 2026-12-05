@@ -7,7 +7,7 @@ import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleHashing, MerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind, WireProjection}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.merkle_vectors.{MerkleMalformed, MerkleProofKind}
@@ -20,12 +20,13 @@ import xyz.kd5ujc.models.trie_vectors.{
   TrieRangeListing,
   TrieRangeResult
 }
+import xyz.kd5ujc.models.{proofs_errors => wire}
 
 import io.circe.Json
 import scodec.bits.ByteVector
 import weaver.{Expectations, IOSuite}
 
-/** The Merkle and trie proof operations, run over the committed conformance vectors (merkle_v1, trie_v1). */
+/** The Merkle and trie proof operations, run over the committed conformance vectors (merkle_v2, trie_v2). */
 object ProofOpsSuite extends IOSuite {
 
   import ProofFixtures._
@@ -34,7 +35,7 @@ object ProofOpsSuite extends IOSuite {
   type Res = Fixtures
 
   def sharedResource: Resource[IO, Fixtures] =
-    Resource.eval((Jlvm.load[IO], vector("merkle_v1.json"), vector("trie_v1.json")).mapN(Fixtures.apply))
+    Resource.eval((Jlvm.load[IO], vector("merkle_v2.json"), vector("trie_v2.json")).mapN(Fixtures.apply))
 
   /** `{"<op>": [{"var": "a0"}, ...]}` over the arguments as data, so null arguments stay null. */
   private def call(jlvm: Jlvm, op: Op, args: CanonicalValue*): Either[JlvmError, CanonicalValue] = {
@@ -56,7 +57,7 @@ object ProofOpsSuite extends IOSuite {
 
   // ---- Merkle
 
-  test("merkle_verify: every inclusion proof of merkle_v1 verifies against its head; other leaves and sizes do not") { f =>
+  test("merkle_verify: every inclusion proof of merkle_v2 verifies against its head; other leaves and sizes do not") { f =>
     IO {
       val leaves = get(f.merkle.hcursor.downField("leaves").as[List[String]]).map(hex)
       val trees = get(f.merkle.hcursor.downField("trees").as[List[Json]])
@@ -84,15 +85,14 @@ object ProofOpsSuite extends IOSuite {
     }
   }
 
-  test("every malformed proof of merkle_v1 and trie_v1 is a Crypto error caused by the reference's exact refusal") { f =>
+  test("every malformed proof of merkle_v2 and trie_v2 is a Crypto error caused by the reference's exact refusal") { f =>
     IO {
       val emptyRoot = str(f.trie.hcursor.downField("emptyRoot"))
       val merkleRows = get(f.merkle.hcursor.downField("malformed").as[List[Json]])
       val trieRows = get(f.trie.hcursor.downField("malformed").as[List[Json]])
-      // each row's exact refusal is pinned where the vectors are generated (MerkleVectors, TrieVectors); here, that the
-      // JLVM carries the reference's refusal whole, as the Crypto error's cause
+      // each row holds the reference's refusal whole, which the JLVM carries whole as the Crypto error's cause
       val merkle = merkleRows.foldMap { c =>
-        // each row read through the generated codec: its proof kind and error kind are the schema's closed sets
+        // each row read through the generated codec: its proof kind a closed set, its error the whole typed refusal
         val row = get(MerkleMalformed.codec.decoder.decode(get(CanonicalJson.parse(c.noSpaces))))
         val proof = cbor(row.cbor)
         val (op, reference, r) =
@@ -112,12 +112,12 @@ object ProofOpsSuite extends IOSuite {
           }
         val refusal = reference.swap.toOption
         expect
-          .same(Some(row.error), refusal.map(_.kind))
+          .same(Some(row.error), refusal.map(WireProjection[MerkleError, wire.MerkleError].wire))
           .and(expect.same(refusal.map(merkleRefused(op, _)), Some(r)))
       }
       val trie = trieRows.foldMap { c =>
-        // each row read through the generated codec: an error kind outside the schema's closed set stops the test with
-        // the codec's typed refusal
+        // each row read through the generated codec: an error outside the schema stops the test with the codec's typed
+        // refusal
         val row = get(TrieMalformed.codec.decoder.decode(get(CanonicalJson.parse(c.noSpaces))))
         val md = get(c.hcursor.downField("mode").as[Json])
         val (root, proof) = (hex(row.root), cbor(row.cbor))
@@ -132,7 +132,7 @@ object ProofOpsSuite extends IOSuite {
           _ <- TrieProofs.verify(keyMode(c), d, p)
         } yield ()).swap.toOption
         expect
-          .same(Some(row.error), refusal.map(_.kind))
+          .same(Some(row.error), refusal.map(WireProjection[TrieError, wire.TrieError].wire))
           .and(expect.same(refusal.map(trieRefused(Op.TrieVerify, _)), Some(r)))
       }
       expect
@@ -144,6 +144,7 @@ object ProofOpsSuite extends IOSuite {
             "short-digest",
             "negative-index",
             "index-2-63",
+            "index-minus-2-64",
             "missing-size",
             "old-above-new",
             "old-above-empty",
@@ -159,6 +160,9 @@ object ProofOpsSuite extends IOSuite {
               "branch-one-child-no-value",
               "branch-one-child-no-value-fixed",
               "branch-no-children",
+              "branch-children-minus-1",
+              "branch-children-4",
+              "branch-children-minus-4",
               "non-zero-padding",
               "segment-length-mismatch",
               "short-digest",
@@ -178,7 +182,7 @@ object ProofOpsSuite extends IOSuite {
     }
   }
 
-  test("merkle_consistency_verify: every consistency proof of merkle_v1, between the heads it names") { f =>
+  test("merkle_consistency_verify: every consistency proof of merkle_v2, between the heads it names") { f =>
     IO {
       val trees = get(f.merkle.hcursor.downField("trees").as[List[Json]])
       val heads = trees.map(t => (get(t.hcursor.downField("size").as[Long]), str(t.hcursor.downField("root"))))
@@ -219,7 +223,7 @@ object ProofOpsSuite extends IOSuite {
         )
         .and(
           expect.same(
-            Left(JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeHead(Role.Head))),
+            Left(JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeHead(TreeHead.Head))),
             call(f.jlvm, Op.MerkleVerify, m("root" -> CBytes(ByteVector(1))), CBytes(leaves(2)), proof)
           )
         )
@@ -282,14 +286,14 @@ object ProofOpsSuite extends IOSuite {
         // a mode of the right shape but an impossible width is the trie's own key refusal, with the width and its limit
         .and(
           expect.same(
-            Left(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.InvalidKey(TrieError.KeyReason.FixedWidth(0, 1024))))),
+            Left(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.KeyReason.FixedWidth(0, 1024)))),
             call(f.jlvm, Op.TrieVerify, m("fixed" -> CInt(0)), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
           )
         )
         .and(
           expect.same(
             Left(
-              JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.InvalidKey(TrieError.KeyReason.VariableWidth(65536, 65535))))
+              JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.KeyReason.VariableWidth(65536, 65535)))
             ),
             call(f.jlvm, Op.TrieVerify, m("variable" -> CInt(65536)), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
           )
@@ -304,7 +308,7 @@ object ProofOpsSuite extends IOSuite {
   /** A lookup row's outcome, as the pin below names it. */
   private enum Looked { case Present, Absent, NotCovered }
 
-  test("trie_verify: every lookup of trie_v1 (present, absent, not covered)") { f =>
+  test("trie_verify: every lookup of trie_v2 (present, absent, not covered)") { f =>
     IO {
       // each row read through the generated codec, so its result is one of the schema's three closed forms
       val rows = fixtures(f).flatMap { fx =>
@@ -368,7 +372,7 @@ object ProofOpsSuite extends IOSuite {
     }
   }
 
-  test("trie_prefix_verify: every prefix listing of trie_v1 is complete, and a missing entry is caught") { f =>
+  test("trie_prefix_verify: every prefix listing of trie_v2 is complete, and a missing entry is caught") { f =>
     IO {
       fixtures(f).foldMap { fx =>
         val c = fx.hcursor
@@ -401,7 +405,7 @@ object ProofOpsSuite extends IOSuite {
     }
   }
 
-  test("trie_range_verify: every range listing of trie_v1, complete or not covered, and a missing entry is caught") { f =>
+  test("trie_range_verify: every range listing of trie_v2, complete or not covered, and a missing entry is caught") { f =>
     IO {
       val results = fixtures(f).flatMap { fx =>
         get(fx.hcursor.downField("proof").downField("rangeListings").as[List[Json]])

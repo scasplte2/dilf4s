@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.Arrays;
 import java.util.List;
@@ -14,8 +14,8 @@ import xyz.kd5ujc.dilf4s.internal.Proofs;
 
 /**
  * Versioned tries ({@code docs/specs/versioned-trie.md}): state keys and namespaces, version keys (unsigned integers of
- * a fixed width), and the verifiers of a versioned root's proofs. Every verifier binds the proof to the root first: a
- * proof of another root is a {@code RootMismatch}.
+ * a fixed width), and the verifiers of a versioned root's proofs. Every verifier checks the versions it is asked about,
+ * then binds the proof to the root before reading it: a proof of another root is a {@code RootMismatch}.
  */
 public final class VersionedTrie {
   private VersionedTrie() {}
@@ -74,7 +74,7 @@ public final class VersionedTrie {
      * @return the hash, empty, or the refusal
      */
     public Result<Optional<byte[]>, VersionedTrieError> lookup(String key) {
-      return Args.of(KEY, key)
+      return Args.of(0, TEXT, key)
         .then(VersionedTrieError.TypeMismatch::new, () -> scala.lookup(key));
     }
 
@@ -86,7 +86,7 @@ public final class VersionedTrie {
      * @return the verdict, or the refusal
      */
     public Result<Boolean, VersionedTrieError> holds(String key, Optional<Value> value) {
-      return Args.of(KEY, key).and(VALUE, value)
+      return Args.of(0, TEXT, key).and(1, OPTIONAL, value)
         .then(VersionedTrieError.TypeMismatch::new, () -> scala.holds(key, value.map(Wrap::scala)));
     }
 
@@ -97,7 +97,7 @@ public final class VersionedTrie {
      * @return the listing, or the refusal
      */
     public Result<List<Map.Entry<String, byte[]>>, VersionedTrieError> namespace(String namespace) {
-      return Args.of(NAMESPACE, namespace)
+      return Args.of(0, TEXT, namespace)
         .then(VersionedTrieError.TypeMismatch::new, () -> scala.namespace(namespace).map(List::copyOf));
     }
 
@@ -110,7 +110,7 @@ public final class VersionedTrie {
      * @return the listing, or the refusal
      */
     public Result<List<Map.Entry<String, byte[]>>, VersionedTrieError> range(String from, Optional<String> until) {
-      return Args.of(FROM, from).and(UNTIL, until)
+      return Args.of(0, TEXT, from).and(1, OPTIONAL, until)
         .then(VersionedTrieError.TypeMismatch::new, () -> scala.range(from, until).map(List::copyOf));
     }
   }
@@ -122,7 +122,7 @@ public final class VersionedTrie {
    * @return the key, or the refusal
    */
   public static Result<String, StateKeyError> stateKey(String key) {
-    return Args.of(KEY, key)
+    return Args.of(0, TEXT, key)
       .then(StateKeyError.TypeMismatch::new, () -> Proofs.stateKey(key));
   }
 
@@ -133,7 +133,7 @@ public final class VersionedTrie {
    * @return the namespace, or the refusal
    */
   public static Result<String, StateKeyError> namespace(String namespace) {
-    return Args.of(NAMESPACE, namespace)
+    return Args.of(0, TEXT, namespace)
       .then(StateKeyError.TypeMismatch::new, () -> Proofs.namespace(namespace));
   }
 
@@ -156,7 +156,7 @@ public final class VersionedTrie {
    * @return the version, or the refusal
    */
   public static Result<Long, VersionedTrieError> version(int width, byte[] key) {
-    return Args.of(KEY, key)
+    return Args.of(1, BYTES, key)
       .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.versionOf(width, key));
   }
 
@@ -170,7 +170,7 @@ public final class VersionedTrie {
    * @return the state, or the refusal
    */
   public static Result<State, VersionedTrieError> verifyState(int width, Hashing.Algorithm algorithm, byte[] root, Value proof) {
-    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+    return Args.of(1, HASH_ALGORITHM, algorithm).and(2, BYTES, root).and(3, VALUE, proof)
       .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyState(width, algorithm, root, Wrap.scala(proof)).map(State::new));
   }
 
@@ -185,7 +185,7 @@ public final class VersionedTrie {
    * @return the state, or the refusal ({@code UnknownVersion} for a version never committed)
    */
   public static Result<State, VersionedTrieError> verifyHistoricalKey(int width, Hashing.Algorithm algorithm, byte[] root, Value proof, long version) {
-    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+    return Args.of(1, HASH_ALGORITHM, algorithm).and(2, BYTES, root).and(3, VALUE, proof)
       .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyHistoricalKey(width, algorithm, root, Wrap.scala(proof), version).map(State::new));
   }
 
@@ -199,7 +199,7 @@ public final class VersionedTrie {
    * @return the head, or the refusal
    */
   public static Result<Head, VersionedTrieError> verifyHead(int width, Hashing.Algorithm algorithm, byte[] root, Value proof) {
-    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+    return Args.of(1, HASH_ALGORITHM, algorithm).and(2, BYTES, root).and(3, VALUE, proof)
       .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyHead(width, algorithm, root, Wrap.scala(proof)));
   }
 
@@ -214,7 +214,7 @@ public final class VersionedTrie {
    * @return the state root, empty, or the refusal
    */
   public static Result<Optional<byte[]>, VersionedTrieError> verifyVersion(int width, Hashing.Algorithm algorithm, byte[] root, Value proof, long version) {
-    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+    return Args.of(1, HASH_ALGORITHM, algorithm).and(2, BYTES, root).and(3, VALUE, proof)
       .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersion(width, algorithm, root, Wrap.scala(proof), version));
   }
 
@@ -240,14 +240,14 @@ public final class VersionedTrie {
     OptionalLong until,
     List<Map.Entry<Long, byte[]>> claimed
   ) {
-    return Args.of(ALGORITHM, algorithm)
-      .and(ROOT, root)
-      .and(PROOF, proof)
-      .and(UNTIL, until)
-      .and(CLAIMED, claimed)
+    return Args.of(1, HASH_ALGORITHM, algorithm)
+      .and(2, BYTES, root)
+      .and(3, VALUE, proof)
+      .and(5, OPTIONAL, until)
+      .and(6, ARRAY, claimed)
       .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.versionsFit(width, algorithm, root))
-      .flatMap(fits -> Args.present().entries(CLAIMED, claimed)
-        .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersions(width, algorithm, root, Wrap.scala(proof), from, until, claimed.stream().map(e -> Map.entry(e.getKey(), e.getValue().clone())).toList())));
+      .flatMap(fits -> Args.present().entries(6, VERSION_ROOT, claimed)
+        .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersions(width, algorithm, root, Wrap.scala(proof), from, until, List.copyOf(claimed))));
   }
 
   /**
@@ -261,7 +261,7 @@ public final class VersionedTrie {
    * @return the answer, empty, or the refusal
    */
   public static Result<Optional<Map.Entry<Long, byte[]>>, VersionedTrieError> verifyAsOf(int width, Hashing.Algorithm algorithm, byte[] root, Value proof, long version) {
-    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+    return Args.of(1, HASH_ALGORITHM, algorithm).and(2, BYTES, root).and(3, VALUE, proof)
       .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyAsOf(width, algorithm, root, Wrap.scala(proof), version));
   }
 }

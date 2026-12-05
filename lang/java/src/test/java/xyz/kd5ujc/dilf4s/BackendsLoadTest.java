@@ -44,21 +44,27 @@ public class BackendsLoadTest {
 
   @Test
   void aLoadThatDoesNotLinkIsUnlinked() {
-    final Result<Backends, LoadError> secp = Backends.loadWith(new Backends.Loads(throwing(new UnsatisfiedLinkError("no secp256k1-jni in java.library.path")), Natives.bls(), Natives.jlvm()));
-    final Result<Backends, LoadError> jlvm = Backends.loadWith(new Backends.Loads(Natives.secp256k1(), Natives.bls(), throwing(new ExceptionInInitializerError("gnark"))));
+    final UnsatisfiedLinkError missing = new UnsatisfiedLinkError("no secp256k1-jni in java.library.path");
+    final ExceptionInInitializerError gnark = new ExceptionInInitializerError("gnark");
+    final Result<Backends, LoadError> secp = Backends.loadWith(new Backends.Loads(throwing(missing), Natives.bls(), Natives.jlvm()));
+    final Result<Backends, LoadError> jlvm = Backends.loadWith(new Backends.Loads(Natives.secp256k1(), Natives.bls(), throwing(gnark)));
     assertAll(
-      () -> assertEquals(new LoadError.Unlinked(LoadError.Backend.SECP256K1, "java.lang.UnsatisfiedLinkError", "no secp256k1-jni in java.library.path"), err(secp, "secp")),
-      () -> assertEquals(new LoadError.Unlinked(LoadError.Backend.JLVM, "java.lang.ExceptionInInitializerError", "gnark"), err(jlvm, "jlvm"))
+      () -> assertEquals(new LoadError.Unlinked(LoadError.Backend.SECP256K1, missing), err(secp, "secp")),
+      () -> assertEquals(new LoadError.Unlinked(LoadError.Backend.JLVM, gnark), err(jlvm, "jlvm")),
+      () -> assertSame(missing, err(secp, "secp").cause(), "the linkage error is the cause, kept whole")
     );
   }
 
   @Test
   void aLoadThatFailsIsFailed() {
-    final Result<Backends, LoadError> bls = Backends.loadWith(new Backends.Loads(Natives.secp256k1(), throwing(new IllegalStateException("blst self-check failed")), Natives.jlvm()));
-    final Result<Backends, LoadError> unsupported = Backends.loadWith(new Backends.Loads(Natives.secp256k1(), Natives.bls(), throwing(new UnsupportedOperationException())));
+    final IllegalStateException selfCheck = new IllegalStateException("blst self-check failed");
+    final UnsupportedOperationException platform = new UnsupportedOperationException();
+    final Result<Backends, LoadError> bls = Backends.loadWith(new Backends.Loads(Natives.secp256k1(), throwing(selfCheck), Natives.jlvm()));
+    final Result<Backends, LoadError> unsupported = Backends.loadWith(new Backends.Loads(Natives.secp256k1(), Natives.bls(), throwing(platform)));
     assertAll(
-      () -> assertEquals(new LoadError.Failed(LoadError.Backend.BLS12_381, "java.lang.IllegalStateException", "blst self-check failed"), err(bls, "bls")),
-      () -> assertEquals(new LoadError.Failed(LoadError.Backend.JLVM, "java.lang.UnsupportedOperationException", ""), err(unsupported, "no message"))
+      () -> assertEquals(new LoadError.Failed(LoadError.Backend.BLS12_381, selfCheck), err(bls, "bls")),
+      () -> assertEquals(new LoadError.Failed(LoadError.Backend.JLVM, platform), err(unsupported, "no message")),
+      () -> assertSame(selfCheck, err(bls, "bls").cause(), "the failure is the cause, kept whole")
     );
   }
 
@@ -68,15 +74,15 @@ public class BackendsLoadTest {
     assertEquals(LoadError.Backend.SECP256K1, err(both, "both").backend(), "secp256k1 loads first");
   }
 
+  /** Presentation only: the message renders the backend and the cause, and nothing reads it back. */
   @Test
-  void messagesAreBounded() {
-    final String long1 = "x".repeat(Backends.MAX_MESSAGE + 10);
-    final String pairs = "😀".repeat(Backends.MAX_MESSAGE + 1);
+  void theMessageRendersTheCause() {
     assertAll(
-      () -> assertEquals("x".repeat(Backends.MAX_MESSAGE) + "…", Backends.bounded(long1)),
-      () -> assertEquals("😀".repeat(Backends.MAX_MESSAGE) + "…", Backends.bounded(pairs), "by code points, never splitting a pair"),
-      () -> assertEquals("", Backends.bounded(null)),
-      () -> assertEquals("short", Backends.bounded("short"))
+      () -> assertEquals(
+        "BLS12_381: java.lang.IllegalStateException: blst self-check failed",
+        new LoadError.Failed(LoadError.Backend.BLS12_381, new IllegalStateException("blst self-check failed")).message()
+      ),
+      () -> assertEquals("JLVM: java.lang.UnsupportedOperationException", new LoadError.Failed(LoadError.Backend.JLVM, new UnsupportedOperationException()).message())
     );
   }
 }

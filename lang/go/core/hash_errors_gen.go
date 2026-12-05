@@ -4,6 +4,23 @@ package core
 
 import "fmt"
 
+// DigestHex is `digest-hex` (shared/schemas/hash-errors.cddl).
+//
+// A digest as a refusal names it: its full lowercase hex, never truncated and with no `0x`. A digest is at most 64
+// bytes, the widest output of `hash-algorithm` (SHA-512, SHA3-512, BLAKE2b-512), and a digest of another width is
+// refused before a refusal names it (conformance.md section 5, "Decoding order"), so this is at most 128 characters.
+type DigestHex = string
+
+// EncodeDigestHex is the canonical value of x, encoded at at.
+func EncodeDigestHex(x DigestHex, at Encoding) (Value, error) {
+	return SizedMatching{Pattern: PatternHex, Lo: 0, Hi: 128}.Encode(x, at)
+}
+
+// DecodeDigestHex is the DigestHex of v.
+func DecodeDigestHex(v Value) (DigestHex, error) {
+	return SizedMatching{Pattern: PatternHex, Lo: 0, Hi: 128}.Decode(v)
+}
+
 // ExpansionRefusal is `expansion-refusal` (shared/schemas/hash-errors.cddl).
 //
 // Why `expand_message_xmd` (RFC 9380 section 5.3.1) is refused, checked in this order: "emptyDst" (the domain
@@ -223,7 +240,7 @@ func EncodeHashError(x HashError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		f2, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Expected, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -237,7 +254,7 @@ func EncodeHashError(x HashError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		f1, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Offset, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -265,7 +282,7 @@ func EncodeHashError(x HashError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f3, err := Uint64In{Lo: 0, Hi: 9007199254740991}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -300,7 +317,7 @@ func DecodeHashError(v Value) (HashError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "expected", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "expected", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -314,7 +331,7 @@ func DecodeHashError(v Value) (HashError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -342,7 +359,7 @@ func DecodeHashError(v Value) (HashError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -401,3 +418,11 @@ func EncodeHashErrorKind(x HashErrorKind, at Encoding) (Value, error) {
 func DecodeHashErrorKind(v Value) (HashErrorKind, error) {
 	return DecodeTextChoice(v, HashErrorKind.Valid)
 }
+
+// MaxSafeInteger is `max-safe-integer` (shared/schemas/hash-errors.cddl).
+//
+// 2^53 - 1 (TypeScript's Number.MAX_SAFE_INTEGER): the bound of an error's size, count, offset, index, depth, bit length
+// or limit that every implementation keeps far below it, so a TypeScript `number` holds it exactly. A field a caller's
+// own 64-bit value can reach keeps its 64-bit range instead (conformance.md section 6, the integer rule). Every error
+// schema names it here, the one schema they all may import.
+const MaxSafeInteger = 9007199254740991

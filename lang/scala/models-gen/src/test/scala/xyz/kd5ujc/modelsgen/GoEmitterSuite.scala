@@ -41,7 +41,7 @@ object GoEmitterSuite extends SimpleIOSuite {
   test("committed Go models match shared/schemas") {
     generated.flatMap { g =>
       compare(g.go, GoEmitter.DefaultRoot, SdkSources.Regenerate).map(
-        _.and(expect.same(32, g.go.size))
+        _.and(expect.same(33, g.go.size))
       )
     }
   }
@@ -74,6 +74,7 @@ object GoEmitterSuite extends SimpleIOSuite {
     "jlvm-errors",
     "store-errors",
     "proofs-errors",
+    "bloom-errors",
     "limits"
   )
 
@@ -222,13 +223,35 @@ object GoEmitterSuite extends SimpleIOSuite {
       )
       .and(
         expect(
-          go("k-kind = \"A\" / \"B\"\nk = { \"kind\": \"A\", \"Kind\": text // \"kind\": \"B\" }\n").swap.exists {
+          go("k-kind = \"A\" / \"B\"\nk = { \"kind\": \"A\", \"Kind\": uint .le 3 // \"kind\": \"B\" }\n").swap.exists {
             case GenError.ReservedName(_, Language.Go, "Kind") => true
             case _                                             => false
           },
           "a field named like a method"
         )
       )
+  }
+
+  pureTest("a family of one kind is a sealed interface of its one kind, decoded without a switch; its kinds a closed text type") {
+    val out = go("w = { \"kind\": \"Only\", \"n\": uint .le 3 }\nw-kind = \"Only\"\n")
+    expect(
+      out.exists(_.contains("type W interface {\n\terror\n\t// Kind is the error's kind.\n\tKind() WKind\n\tisW()\n}")),
+      out.map(identity).fixtureAt("the generated sources")
+    )
+      .and(expect(out.exists(_.contains("type WKind string")), "its kinds: a closed text type"))
+      .and(expect(out.exists(_.contains("const WKindOnly WKind = \"Only\"")), "of its one kind"))
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "func DecodeW(v core.Value) (W, error) {\n\tif _, err := core.KindOf(v, []string{\"Only\"}); err != nil {\n\t\treturn nil, err\n\t}\n" +
+              "\tf, err := core.RecordFields(v, \"kind\", \"n\")\n"
+            )
+          ),
+          "decoded by its kind, then its fields, with no switch"
+        )
+      )
+      .and(expect(out.exists(o => !o.contains("switch i {")), "no switch of one case"))
   }
 
   pureTest("a field holding its own record by value is a pointer; one held through an interface or slice is not") {

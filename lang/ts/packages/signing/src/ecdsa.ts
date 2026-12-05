@@ -4,7 +4,7 @@ import type { ECDSA } from "@noble/curves/abstract/weierstrass.js";
 import { p256 } from "@noble/curves/nist.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
-import { invalidEncoding, invalidKey } from "./errors.js";
+import { invalidEncoding, invalidKey, signatureSubject, signingKeySubject, verifyingKeySubject } from "./errors.js";
 import type { Signature, SigningKey } from "./keys.js";
 import { attempt } from "./internal/attempt.js";
 import { beToBig } from "./internal/bytes.js";
@@ -12,6 +12,7 @@ import {
   checkedPublicKey,
   checkedSign,
   checkedVerify,
+  encodingsOf,
   seedIsKey,
   signatureOf,
   signingKeyOf,
@@ -38,47 +39,46 @@ export interface EcdsaScheme<S extends EcdsaSchemeName> extends SchemeCodec<S>, 
 const SIGN_OPTS = { prehash: true, lowS: true, format: "compact", extraEntropy: false } as const;
 const VERIFY_OPTS = { prehash: true, lowS: true, format: "compact" } as const;
 
-function ecdsaScheme<S extends EcdsaSchemeName>(name: S, curve: ECDSA, label: string): EcdsaScheme<S> {
+function ecdsaScheme<S extends EcdsaSchemeName>(name: S, curve: ECDSA): EcdsaScheme<S> {
   const n = curve.Point.Fn.ORDER;
   const half = n / 2n;
   const codec: SchemeCodec<S> = {
     name,
     signingKey: (bytes) => {
-      const b = sized(`${label} signing key`, 32, bytes);
+      const b = sized(signingKeySubject(name), 32, bytes);
       if (!b.ok) return b;
       const d = beToBig(b.value);
-      return d >= 1n && d < n ? ok(signingKeyOf(name, b.value)) : err(invalidKey(`${label} secret key must be a scalar in [1, n)`));
+      return d >= 1n && d < n ? ok(signingKeyOf(name, b.value)) : err(invalidKey({ kind: "ScalarRange", scheme: name }));
     },
-    // 33-byte compressed SEC1, on the curve (noble's decoder alone would also take 65-byte keys)
+    // 33-byte compressed SEC1 (02 or 03), then on the curve (noble's decoder alone would also take 65-byte keys)
     verifyingKey: (bytes) => {
-      const b = sized(`${label} verifying key`, 33, bytes);
+      const b = sized(verifyingKeySubject(name), 33, bytes);
       if (!b.ok) return b;
-      const prefixOk = b.value[0] === 0x02 || b.value[0] === 0x03;
-      return prefixOk && attempt(() => curve.Point.fromBytes(b.value)) !== undefined
-        ? ok(verifyingKeyOf(name, b.value))
-        : err(invalidKey(`${label} verifying key is not a valid point`));
+      if (b.value[0] !== 0x02 && b.value[0] !== 0x03) return err(invalidKey({ kind: "NotCompressed", scheme: name }));
+      return attempt(() => curve.Point.fromBytes(b.value)) !== undefined ? ok(verifyingKeyOf(name, b.value)) : err(invalidKey({ kind: "NotAPoint", scheme: name }));
     },
-    // r, s in [1, n) and s <= n/2: the high-S twin is a decode error (one encoding per signature)
+    // r, s in [1, n), then s <= n/2: the high-S twin is a decode error (one encoding per signature)
     signature: (bytes) => {
-      const b = sized(`${label} signature`, 64, bytes);
+      const b = sized(signatureSubject(name), 64, bytes);
       if (!b.ok) return b;
       const r = beToBig(b.value.subarray(0, 32));
       const s = beToBig(b.value.subarray(32, 64));
-      return r >= 1n && r < n && s >= 1n && s <= half
-        ? ok(signatureOf(name, b.value))
-        : err(invalidEncoding(`${label} signature`, "r and s must be in range and s must be low (canonical)"));
+      if (!(r >= 1n && r < n && s >= 1n && s < n)) return err(invalidEncoding(signatureSubject(name), { kind: "ScalarRange" }));
+      return s <= half ? ok(signatureOf(name, b.value)) : err(invalidEncoding(signatureSubject(name), { kind: "HighS" }));
     },
     publicKey: checkedPublicKey(name, (sk) => curve.getPublicKey(sk, true)),
   };
   const raw = (key: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean => curve.verify(signature, message, key, VERIFY_OPTS);
+  const encodings = encodingsOf(name, 33, 64);
   return Object.freeze({
     ...codec,
     ...seedIsKey(codec),
     sign: checkedSign(name, (sk, message) => curve.sign(message, sk, SIGN_OPTS)),
+    encodings,
     verify: checkedVerify(name, verifiedMessage, raw),
-    verifyBytes: verifyBytesWith(codec, verifiedMessage, raw),
+    verifyBytes: verifyBytesWith(codec, encodings, verifiedMessage, raw),
   });
 }
 
-export const p256Ecdsa: EcdsaScheme<"P-256-ECDSA"> = ecdsaScheme("P-256-ECDSA", p256, "P-256");
-export const secp256k1Ecdsa: EcdsaScheme<"secp256k1-ECDSA"> = ecdsaScheme("secp256k1-ECDSA", secp256k1, "secp256k1");
+export const p256Ecdsa: EcdsaScheme<"P-256-ECDSA"> = ecdsaScheme("P-256-ECDSA", p256);
+export const secp256k1Ecdsa: EcdsaScheme<"secp256k1-ECDSA"> = ecdsaScheme("secp256k1-ECDSA", secp256k1);

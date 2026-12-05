@@ -60,21 +60,24 @@ object Ristretto255Schnorr {
             .leftMap(e => CryptoError.InvalidKey(KeyReason.ScalarDecode(Scheme.Ristretto255, e)))
             .as(new SigningKey[Ristretto255Schnorr](b))
         )
+    def verifyingKeyWidth(bytes: ByteVector): Either[CryptoError, Unit] =
+      SchemeCodec.sized(Subject.VerifyingKey(Scheme.Ristretto255), 32, bytes).void
+    def signatureWidth(bytes: ByteVector): Either[CryptoError, Unit] =
+      Either.cond(
+        bytes.size == 64L,
+        (),
+        CryptoError.InvalidEncoding(Subject.Signature(Scheme.Ristretto255), EncodingReason.RistrettoLength(bytes.size))
+      )
     def verifyingKey(bytes: ByteVector): Either[CryptoError, VerifyingKey[Ristretto255Schnorr]] =
-      if (bytes.size != 32L)
-        CryptoError.InvalidEncoding(Subject.VerifyingKey(Scheme.Ristretto255), EncodingReason.Length(32, bytes.size)).asLeft
-      else
+      verifyingKeyWidth(bytes).flatMap(_ =>
         element(bytes).bimap(
           e => CryptoError.InvalidKey(KeyReason.Decode(Scheme.Ristretto255, e)),
           _ => VerifyingKey(bytes)
         )
+      )
     def signature(bytes: ByteVector): Either[CryptoError, Signature[Ristretto255Schnorr]] =
       for {
-        _ <- Either.cond(
-          bytes.size == 64L,
-          (),
-          CryptoError.InvalidEncoding(Subject.Signature(Scheme.Ristretto255), EncodingReason.RistrettoLength(bytes.size))
-        )
+        _ <- signatureWidth(bytes)
         _ <- element(bytes.take(32)).leftMap(e =>
           CryptoError.InvalidEncoding(Subject.Signature(Scheme.Ristretto255), EncodingReason.RistrettoElement(e))
         )

@@ -1,7 +1,7 @@
 # dilf4s JLVM (language v1, gas schedule v1; schedule v2 in preparation)
 
 Status: normative. Every operation of language version 1 is specified and available.
-Conformance vectors: `shared/vectors/jlvm_v1.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
+Conformance vectors: `shared/vectors/jlvm_v2.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
 and its data, with the outcome (a value's canonical CBOR, or an error's kind and `op`, §3) and the gas used under
 schedule v1. Most are metakit's own test programs, rewritten into this surface and stored as its text. They agree with
 metakit's results, except where §8 says otherwise.
@@ -42,7 +42,7 @@ string's or a number's span is read, so reading costs at most twice the text how
   - Any other single-key object is a parse error.
   - Any other object is a map expression, whose fields are evaluated.
 - **Aliases.** `getKey`, `setKey`, `deleteKey` and `size` are accepted for `get`, `set`, `unset` and `length`. The
-  canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v1.json`'s
+  canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v2.json`'s
   `aliases` pin each one: the program it writes, the same program with the own name, their one canonical form and
   its identity.
 - **Arrays** are evaluated element-wise. There are no array-form operations.
@@ -68,7 +68,9 @@ Some names read like operations but are not, and are parse errors whose message 
 
 **Rendering** (`Parser.render`) writes a program's surface text, emitting `{"object": ...}` for each single-key map
 expression. It is exact: parsing the rendered text gives the same program. A literal holding `0x`-hex text, or a
-non-terminating rational, has no surface form and is an error.
+non-terminating rational, has no surface form and is an error. The value is rendered first and then searched for hex
+text, so a value with both is refused for its rendering (`Malformed` `Render`), and only a value that renders is
+refused for its hex text (`HexTextSurface`).
 
 **Canonical form and identity.**
 - A program is the tagged syntax tree of `shared/schemas/jlvm.cddl`, not its JSON text.
@@ -102,14 +104,17 @@ that form's CBOR (`Parser.decode`). The refusals come in this order, which is no
    heaviest, writes 38 besides its arguments), so 64 per unit of `Program.MaxSize` is past every program's form. A
    value built with shared parts can weigh far more than it occupies, and reading it would expand it.
 3. A value that is not a `jlvm-program` of `jlvm.cddl`, anywhere in it (a root that is not a map, a version other
-   than 1, an unknown operation), is `Malformed`.
-4. A `var` path that does not parse is `Malformed`.
+   than 1, an unknown operation), is `Malformed`: of several, the first reading the form in its encoded order (a
+   node, then each of its arguments in order, a map's entries in its canonical key order, the shorter UTF-8 key first).
+4. A `var` path that does not parse is `Malformed`: of several, the first in the same order.
 5. The depth and size bounds (above) are `Limit`.
-6. The shapes the canonical form rejects (a spread of a non-variadic operation, or of an array expression; a null
-   default) are `Malformed`.
+6. The shapes the canonical form rejects (a spread of a non-variadic operation, or of an array expression) are
+   `Malformed`: of several, the first in evaluation order (a map's fields in code-point order of their keys). A null
+   default cannot occur: the canonical form drops a null entry, so `{"var": "a", "default": null}` reads as
+   `{"var": "a"}`.
 7. The rendered surface's depth, and the canonical form itself, as for every program.
 
-`jlvm_v1.json`'s `decodings` pin the order, each a form built with shared parts.
+`jlvm_v2.json`'s `decodings` pin the order, each a form built with shared parts.
 
 **Compilation.** Before evaluation, a program is checked into its evaluation form. These are parse errors
 (`Malformed`), reported with no gas used:
@@ -162,6 +167,7 @@ one byte, text and byte strings add their length, and an integer takes at least 
 | Number size | 4096 bits | numerator and denominator | `Limit` |
 | Result weight | 2^24 | results | `Limit` |
 | Depth | 256 | values | `Limit` |
+| Elements deduplicated | 2^22 | `unique`'s array, and each of `intersect`'s | `Limit` |
 
 The number bound is far inside the data model's (33219 bits for an integer and for each part of a rational,
 `canonical-encoding.md` §1), so no operation produces a number the data model refuses: a result past 4096 bits is
@@ -174,6 +180,12 @@ The result-weight bound applies to every value an operation builds, a map it upd
 bounds: a read (`var`), and an operation that returns one of its arguments, or a part of one, as it is (`get`, `if`,
 `and`, `or`, `default`, `find`, `min`, `max`, `reduce`'s accumulator), passes a heavier value through unchanged. So
 only the input data or a host binding can carry a value heavier than 2^24 (§6).
+
+The deduplication bound counts elements, not weight: `unique`'s array, and each of `intersect`'s two arrays, holds at
+most 2^22 = 4,194,304 elements, and one more is `Limit`. Deduplicating costs more per element as the array grows (§7),
+so the rates are priced to cover an array at the bound, and a longer one is refused rather than priced. The bound is
+read from the array's length alone, after the operation's kind checks (§3) and before any element is keyed, so a
+refused array costs the size charge (§7) and nothing more.
 
 `map` holds the bound as it builds: its result weighs 1 plus its elements' weights, and it adds each body's value to a
 running (saturating) sum before keeping it. The first value that takes the result past 2^24 is `Limit`, and no later
@@ -220,15 +232,51 @@ An evaluation ends with a value or one of the following errors. **Either way it 
 | `Domain` | The right kind but out of domain: malformed hex, an empty separator, a negative width. |
 | `Crypto` | Malformed cryptographic input. A well-formed but invalid proof is `false`, not an error. |
 | `Limit` | A bound of §2, or a gas limit over the maximum (§7). |
-| `OutOfGas(required, available)` | The gas limit was reached. |
+| `OutOfGas` | The gas limit was reached. |
 
-**What conformance compares** (`conformance.md` §1-3). An error's kind, and for `Type`, `Arity`, `Arithmetic`,
-`Domain` and `Crypto` its **`op`**: where it arose, the wire name of the operation that refused (its own name, never an
-alias), or `var` for the read of a computed path (§4.1: a path that is neither text nor an array, text that does not
-parse as a path, or a segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
-`{"+": [1, {"abs": "x"}]}` is `Type` with `op` `abs`. The vectors record the kind, the `op` and a `Crypto` error's
-`cause` (below). `Malformed` and
-`Limit` have no normative field.
+**What conformance compares** (`conformance.md` §1-3). The whole error, as `shared/schemas/jlvm-errors.cddl` types
+it and `jlvm_v2.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
+**`op`**: where it arose, the wire name of the operation that refused (its own name, never an alias), or `var` for the
+read of a computed path (§4.1: a path that is neither text nor an array, text that does not parse as a path, or a
+segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
+`{"+": [1, {"abs": "x"}]}` is `Type` with `op` `abs`. Every kind but `OutOfGas` holds a typed **reason**, normative
+wherever a vector records it, and never free text:
+
+- `Malformed`: the text's canonical refusal (`Canonical`), the canonical form's decode refusal with its first 16 path
+  steps and depth (`Decode`), a value with no JSON surface (`Render`, `HexTextSurface`), or the surface rule the program
+  breaks (a `var` path or default, a spread, a binding, an array headed by a call's name, a form's argument count, a
+  removed or unknown operation), each name the caller wrote previewed (`conformance.md` §8);
+- `Type`: the kinds expected, in the order the operation lists them, the kind given and the **role** of the value
+  (`Expected`: an argument, a key, a proof's part, a pair by its index, a computed `var` path (`Path`), a path segment
+  (`Segment`), a spread argument (`Spread`)), or two kinds an ordering, a length, a text rendering or a membership
+  test does not admit;
+- `Arity`: the counts the operation takes (`Exactly`, `Between`, `AtLeast`) and the count it was given;
+- `Arithmetic`: division by zero, an exponent past its limit, or a rational with no decimal form, by its numerator's
+  and denominator's bit lengths;
+- `Domain`: the check that failed (malformed hex, an empty separator, a negative or too-wide integer, a path segment
+  wider than 64 bits, a Merkle profile or trie mode that is none), a trie mode's width as the trie's own
+  `trie-key-reason`, or a computed path's refusal (`ComputedPath`);
+- `Crypto`: a family's refusal of an argument (`Refused`, by the argument's role, with the family's error as its
+  `cause`), or the operation's own check of a width (`ByteWidth`), a pairing's pairs, a recovered key, or a tree head's
+  shape and size;
+- `Limit`: the bound passed: a number's width, a value's weight, canonical form or encoding, the elements an array
+  deduplicates (`DedupElements`), the surface's depth, a program's size, depth, canonical depth or weight or encoding,
+  or a gas limit that is negative or over the maximum (`GasRange`, by its bit length).
+
+Every reason, role, construct, path refusal, call name and argument count a program's text or canonical form can
+reach has a row of `jlvm_v2.json`. The other reasons no input reaches, and no row holds them:
+- the evaluator's own faults: `NotJson`, `MissingSubexpression` and `UnsupportedOperation` (`Malformed`), which a
+  parsed program never reaches, `Unavailable` (`Crypto`), a cryptographic operation the evaluator has no
+  implementation of, and `IndexFault` (`Malformed`), an operation's deduplicating index found inconsistent (the Rust
+  SDK's, whose lints keep that index fallible);
+- rendering a program's surface (`Render`, `HexTextSurface`), which no evaluation does;
+- programs built through an SDK's API, which neither the surface nor the canonical form reads as: a `var` path with no
+  text form (`UnspellablePath`), a null default (`NullDefault`; the canonical form drops null, so a null default reads
+  as none), an object key that is not text (`ObjectKey`), a program deeper than the depth bound (`ProgramDepth`; the
+  canonical depth bound is reached first) and one whose encoding is past the encoding bound (`ProgramEncoding`);
+- a text result that is not well-formed text (`ResultText`), which operations building text only from well-formed
+  text never make;
+- a negative gas limit (`NegativeGas`), which a binding's caller can write and a vector's unsigned limit cannot.
 
 **Which refusal comes first.** An operation checks its evaluated arguments in a fixed order, and where more than one
 check fails, the first is reported. The order is per operation, and part of the language; in particular (these
@@ -236,16 +284,22 @@ examples are normative, though the vectors do not yet combine both failures in o
 - `+`, `-` and `*` check every operand's kind and width, left to right, before any arithmetic, and `-` then checks
   its arity: `{"+": [8e9999, "a"]}` is `Limit` (the first operand is too wide), not `Type`, and
   `{"+": [1e1233, 1e1233, "a"]}` is `Type` (the third operand is refused before the too-wide sum is formed);
-- `!`, `!!` and the equality operations take any kinds, so they check only their arity.
+- `!`, `!!` and the equality operations take any kinds, so they check only their arity;
+- `unique` checks its arity, then that its argument is an array, then the array's length (§2); `intersect` checks its
+  arity, gives `true` for a null first argument and `false` for an array and a null (§5), and otherwise checks that
+  both are arrays, first then second, before either length, first then second: `intersect` of an array past 2^22
+  elements and `"x"` is `Type`, and of that array and null is `false`.
 
-`OutOfGas` is pinned by its kind and the gas used, which is the whole limit (§7). Its `available` is that limit.
-Its `required` is informative: it is more than `available`, but an implementation may stop adding up a charge once
-the sum is past what is left (a spread's per-element sizing, §7), so two conforming implementations can report
-different values.
+`OutOfGas` is pinned by its kind, its `available` and the gas used, which is the whole limit (§7). The gas the
+evaluation would have needed is informative and not in the schema: it is more than `available`, but an implementation
+may stop adding up a charge once the sum is past what is left (a spread's per-element sizing, §7), so two conforming
+implementations can report different values. An SDK's native error may keep it.
 
-The protocol kinds and sites are generated from `shared/schemas/jlvm-errors.cddl`. Scala uses native error and cause ADTs with structured refusal payloads; its diagnostic messages are rendered at presentation boundaries. The other implementations retain their generated error models. `op` is typed: an operation
-of the closed list in `jlvm.cddl` (below), or `var`. A `Crypto` error also carries, as its **`cause`**, the typed
-refusal of the cryptographic family the operation called (`jlvm-crypto-cause`): a signature scheme's `CryptoError`
+The error, its reasons and its sites are generated from `shared/schemas/jlvm-errors.cddl`. Each SDK's native error
+projects onto that view exhaustively, and messages are rendered from the typed error at presentation boundaries only.
+`op` is typed: an operation of the closed list in `jlvm.cddl` (below), or `var`. A `Crypto` error whose reason is
+`Refused` also carries, as its **`cause`**, the typed refusal of the cryptographic family the operation called
+(`jlvm-crypto-cause`): a signature scheme's `CryptoError`
 (`Signing`), a `SigmaError`, a BN254 `ZkError`, a `Groth16Error`, a `VrfError`, a `HashError` (a root or a Merkle
 head's root of the wrong length), or a proof structure's refusal (`proofs-errors.cddl`):
 
@@ -264,10 +318,12 @@ It has none for the operation's own checks of its arguments' shape (a type, a wi
 order `conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its
 key, prefix or bounds; a Merkle head before its leaf; `pmt_verify`'s depth, path length and index before its siblings),
 then the claims' weight, then the proof. A well-formed proof that
-proves something else is `false`, never a cause. The cause is
-**normative**, by its family and that family's kind (the inner error's fields are informative): the vectors record it
-as `{family: kind}`, the family in lower camel case (`{"sigma": "InvalidPoint"}`, `{"poseidonMerkle": "Position"}`),
-present exactly when the error has one.
+proves something else is `false`, never a cause. The cause is **normative** whole, as its family's schema types it:
+the vectors record it as `{"kind": family, "error": the family's error}` (`{"kind": "Sigma", "error": {"kind":
+"InvalidPoint", …}}`), present exactly when the reason is `Refused`. A BN254 cause is the pure engines' refusal, as in
+`zk_v2.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
+§6), which no row holds. An SP1 statement commits less: the error's kind, its `op` and the cause's family and kind
+(`zk-jlvm.md` §2), the same for both engines.
 
 **Operation names.** The operations of language version 1 are a closed list, `jlvm-op` in `shared/schemas/jlvm.cddl`:
 each is a rule of its own wire name (`op-not = "!"`), so every language types it, and a canonical program naming
@@ -305,8 +361,9 @@ This is metakit's merged scope, without its silent collisions:
   binds it too), the evaluation records an `AmbiguousPath` warning;
 - warnings never change the result or the gas. At most 64 distinct ones are kept, and two are the same when their
   paths' previews are (the first 32 code points and the length in UTF-8 bytes);
-- conformance compares warnings in first-observed order, including the kind and each preview's head, full UTF-8
-  length and truncation flag;
+- conformance compares warnings in first-observed order, each whole as `jlvm-errors.cddl`'s `jlvm-warning` writes it:
+  its kind and its path's preview, the head and the full UTF-8 length (whether the path was truncated follows from
+  them);
 - finding ambiguity means every frame is searched for the first segment, so a read pays that segment's count once
   per enclosing frame (§7);
 - `$current`, `$index` and `$accumulator` read the same values with no ambiguity.
@@ -357,6 +414,13 @@ the names.
 - Each binding sees the earlier ones, and the body sees all of them.
 - A name is non-empty, has no `.`, and has no leading `$`.
 - A name may not be bound twice in one `let`.
+- Compiling a `let` (§1, Compilation), after the program has parsed, refuses it (`Malformed`) in this order; a fault
+  the parse finds, such as an unknown operation in a binding's expression, is refused before any of them (§1):
+  1. arguments other than `[bindings, body]` (`BindingsShape`), checked in O(1) before any binding is read;
+  2. each binding in order, its shape (`BindingShape`, or `BindingsShape` for bindings that are neither an array nor
+     an object) and then its name (`BindingName`);
+  3. a name bound twice (`DuplicateBinding`);
+  4. then each binding's expression and the body, in order.
 - A binding is read only as `$name`.
   - A plain path whose first segment names a binding in scope is a parse error, so `{"var": "x"}` never reads the
     data where the binding `x` was meant.
@@ -445,8 +509,8 @@ array argument; only the syntax spreads (§1).
 |---|---|
 | `merge` | All objects: merged left to right, the last key wins. Otherwise array arguments are concatenated and other values appended. Of no arguments, the empty object. |
 | `in [needle, haystack]` | Substring, byte substring or array membership. The search is linear-time. |
-| `intersect [a, b]` | Whether every element of `a` is in `b`. |
-| `unique` | First occurrences, in order. |
+| `intersect [a, b]` | Whether every element of `a` is in `b`. Each array holds at most 2^22 elements (§2). |
+| `unique` | First occurrences, in order. The array holds at most 2^22 elements (§2). |
 | `reverse` | Reverses the array. |
 | `flatten` | Flattens one level. |
 | `slice [a, start]`, `slice [a, start, end]` | JavaScript bounds. |
@@ -488,6 +552,11 @@ The backends are loaded once, at the edge (`Jlvm.load`). Every node therefore ev
 no operation's availability depends on the classpath.
 
 All inputs are bytes. Malformed input is a `Crypto` error; a well-formed signature that does not verify is `false`.
+A single-key signature verification (`ed25519_verify`, `ed25519_verify_strict`, `secp256k1_verify`, `bip340_verify`,
+`bls_verify`) with several malformed inputs is refused as `signing.md` §1 orders raw verification: every width first,
+in argument order, then the key's point, then the signature's rules. `bls_aggregate_verify` is refused in the
+same order (`conformance.md` §5): every key's width, in order, and the signature's, then each key's point, in order,
+then the signature's rules.
 
 | Operation | Arguments | Scheme |
 |---|---|---|
@@ -543,7 +612,7 @@ canonical (less than the modulus).
 an inner node, or the root itself, to the root. It refuses, in order: an argument count other than five (`Arity`);
 a root or leaf that is not a 32-byte field element (`Type`, `Crypto`); an index that is not an integer or siblings that
 are not an array (`Type`); a depth that is not an integer (`Type`); a depth outside `1..256` (`Crypto`, cause
-`PoseidonMerkle` `Depth`, named by the nearest 64-bit value); siblings other than `depth` in number (`Crypto`, cause
+`PoseidonMerkle` `Depth`, named by its sign and bit length, never its value); siblings other than `depth` in number (`Crypto`, cause
 `PoseidonMerkle` `DepthMismatch`); an index outside `[0, 2^depth)` (`Crypto`, cause `PoseidonMerkle` `Position`); and
 a sibling that is not a field element (`Type`, `Crypto`). The depth's range, the count and the index's range are the
 arguments' O(1) checks (`conformance.md` §5, "Decoding order", stage 1), so all three come before any sibling is read.
@@ -773,10 +842,13 @@ a 4096-bit rational result.
   (binary radix) set. Inserting or looking up a key of L bytes takes O(L) work whatever the other keys are, so the
   work is linear in the keys' total length, whatever the values. The size charge is therefore per element (building
   and indexing a key) plus per unit of weight (which bounds the keys' bytes), over both arrays for `intersect`.
+  The per-element rate grows with the array's size, so each array holds at most 2^22 elements (§2): the length is
+  checked after the size charge and the kind checks, before any key is built, and the rates cover an array at that
+  bound.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
   past 2^31 - 9 bytes (the reference's encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys
-  its second array whole, then its first only up to the first element missing from the second. `jlvm_v1.json` pins
+  its second array whole, then its first only up to the first element missing from the second. `jlvm_v2.json` pins
   both, past the ceiling.
 
 GasCalibration measures these with the argument `metering`.
@@ -867,10 +939,13 @@ Schedule v2, inputs and results (provisional): `programByte` 208, `dataByte` 49,
 
 **Provisional prices.** The dedup rates (`unique` and `intersect`: per element plus per unit of weight), `min`'s and
 `max`'s per-operand rate and accumulator charge, `map`'s per-element rate and `ed25519_verify_strict`'s base come from
-the hosted-runner calibration campaign of 2026-12-02, at the highest JVM process (the JVM is the higher backend for
-each), rounded up:
-- `unique`: 1,048,575 integers, 539.6 an element (the fit: 538 an element and 1.37 per unit of weight);
-- `intersect`: the same integers, 446 an element over both arrays;
+the hosted-runner calibration campaigns of 2026-12-02 (the dedup rates: its 2026-12-03 follow-up at 2^21 to 2^23
+integers), at the highest JVM process (the JVM is the higher backend for each), rounded up:
+- `unique`: 2^22 permuted integers, the bound (§2): 710.1 an element, the per-element rate at which the highest JVM
+  process's gas equals the charge, the base and the weight rate unchanged. The cost per element grows with the
+  array's size: the same figure is 368 at 65,536 integers, 550 at 1,048,575 and 621 at 2^21;
+- `intersect`: two arrays of 2^22 permuted integers, 461.9 an element over both arrays, by the same rule (288 at
+  65,536 integers each, 444 at 1,048,575 and 433 at 2^21);
 - `min` and `max`: a spread of 10,000 ones, 52.6 gas an operand for `min` and 52.2 for `max`, net of the baseline that
   reads the array (charged 48.0 an operand before, 53.0 now, on the same basis); a 4096-bit rational accumulator of
   `max` against 999 smaller 4096-bit rationals, 1,436 gas a comparison on average. That case's charge net of its
@@ -881,9 +956,9 @@ each), rounded up:
 - `ed25519_verify_strict`: a ground challenge, 20,835 gas.
 
 Frame search keeps `get`'s rates: every frame shape measured at most 0.24 times its charge. These prices are
-provisional until schedule v2 activates. Open before it activates: the dedup cost per element grows with the array's
-size (on the JVM about 300 at 65,536 integers, 540 at 1,048,575), and arrays of 2^21 to 2^23 integers are untested; a
-dedicated campaign at those sizes is to run, and the dedup rates are to be raised again if the trend continues.
+provisional until schedule v2 activates. The dedup rates cover only arrays within the bound: at 2^23 integers the
+same follow-up measured about 1,770 an element for `unique`, which is why the bound refuses such arrays instead of
+pricing them.
 
 <!-- gas-table: generated from GasSchedule.V1 by GasTableGen; do not edit -->
 
@@ -929,8 +1004,8 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `count` | 45 | 2 per `Elements` |  |
 | `merge` | 210 | 8 per `Weight` | merging: 12 per level and entry, 2 per level and weight block |
 | `in` | 70 | 1 per `Weight` | plus 1 per `Elements` |
-| `intersect` | 50 | 450 per `Elements` | plus 2 per `Weight` |
-| `unique` | 60 | 540 per `Elements` | plus 2 per `Weight` |
+| `intersect` | 50 | 462 per `Elements` | plus 2 per `Weight` |
+| `unique` | 60 | 711 per `Elements` | plus 2 per `Weight` |
 | `slice` | 120 | 7 per `Elements` |  |
 | `reverse` | 55 | 12 per `Elements` |  |
 | `flatten` | 70 | 7 per `Weight` |  |

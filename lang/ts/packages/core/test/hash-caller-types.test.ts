@@ -26,6 +26,8 @@ import {
   type ExpansionRefusal,
   type HashAlgorithm,
   type Hashing,
+  type HostType,
+  type SchemaReason,
   Value,
 } from "../src/index.js";
 import { isDomainTag as isDomainTagOf, isLocalBuffer, isStableBuffer, MAX_OUTPUT_SIZE, ownBytes, ownCopy } from "../src/internal.js";
@@ -37,9 +39,11 @@ const Resizable = ArrayBuffer as unknown as new (length: number, options: { maxB
 
 /** What a JavaScript caller, or a cast, can pass past the types. */
 const bad = (x: unknown): never => x as never;
-const mismatch = (reason: string): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
-const notBytes = mismatch("expected a Uint8Array");
-const notAString = mismatch("expected a string");
+const mismatch = (reason: SchemaReason): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
+/** The refusal of the argument at `position` (and its `element`) that is not `expected`. */
+const argument = (expected: HostType, position: number, element?: number): unknown =>
+  mismatch(element === undefined ? { kind: "ArgumentType", expected, position } : { kind: "ArgumentType", expected, position, element });
+const receiver = (expected: HostType): unknown => mismatch({ kind: "ReceiverType", expected });
 /** A test label for anything a caller may pass: an object is not read, so a Proxy's traps do not run for it. */
 const label = (x: unknown): string => (typeof x === "object" && x !== null ? "an object" : `${typeof x} ${String(x)}`);
 
@@ -80,38 +84,41 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
   it("bytes that are not a Uint8Array, at every byte argument", () => {
     const h = expectOk(startHash(sha), "a hash");
     for (const x of notBytesCases()) {
-      expect(digest(sha, bad(x)), label(x)).toEqual(notBytes);
-      expect(digestFromBytes(sha, bad(x)), label(x)).toEqual(notBytes);
-      expect(expandMessageXmd(sha, bad(x), Uint8Array.of(1), 32), label(x)).toEqual(notBytes);
-      expect(expandMessageXmd(sha, message, bad(x), 32), label(x)).toEqual(notBytes);
-      expect(expectOk(TaggedHash.of(sha, tag), "tagged").hash(bad(x)), label(x)).toEqual(notBytes);
-      expect(taggedHash(sha, tag, bad(x)), label(x)).toEqual(notBytes);
-      expect(h.update(bad(x)), label(x)).toEqual(notBytes);
-      expect(toHex(bad(x)), label(x)).toEqual(notBytes);
-      expect(hashParts(sha, [message, bad(x)]), label(x)).toEqual(mismatch("expected a Uint8Array at index 1"));
+      expect(digest(sha, bad(x)), label(x)).toStrictEqual(argument("bytes", 1));
+      expect(digestFromBytes(sha, bad(x)), label(x)).toStrictEqual(argument("bytes", 1));
+      expect(expandMessageXmd(sha, bad(x), Uint8Array.of(1), 32), label(x)).toStrictEqual(argument("bytes", 1));
+      expect(expandMessageXmd(sha, message, bad(x), 32), label(x)).toStrictEqual(argument("bytes", 2));
+      expect(expectOk(TaggedHash.of(sha, tag), "tagged").hash(bad(x)), label(x)).toStrictEqual(argument("bytes", 0));
+      // the message is the third argument of the function, as the first of the method
+      expect(taggedHash(sha, tag, bad(x)), label(x)).toStrictEqual(argument("bytes", 2));
+      expect(h.update(bad(x)), label(x)).toStrictEqual(argument("bytes", 0));
+      expect(toHex(bad(x)), label(x)).toStrictEqual(argument("bytes", 0));
+      expect(hashParts(sha, [message, bad(x)]), label(x)).toStrictEqual(argument("bytes", 1, 1));
     }
     // the hash refused nothing into itself: it is still the hash of nothing
     expect(h.digest()).toEqual(expectOk(digest(sha, new Uint8Array(0)), "empty"));
-    for (const x of [null, undefined, 5, "abc", { length: 1, 0: message }, message]) expect(hashParts(sha, bad(x)), label(x)).toEqual(mismatch("expected an array of Uint8Arrays"));
+    for (const x of [null, undefined, 5, "abc", { length: 1, 0: message }, message]) expect(hashParts(sha, bad(x)), label(x)).toStrictEqual(argument("array", 1));
   });
 
   it("an algorithm that is not a string is a TypeMismatch; a string naming none is UnknownAlgorithm", () => {
     const hostile = { toString: (): string => "SHA-256" };
     const unknown = { ok: false, error: { kind: "UnknownAlgorithm", name: Preview.of("SHA-1") } };
+    const notAnAlgorithm = argument("hashAlgorithm", 0);
     for (const a of [null, undefined, 256, hostile, new String("SHA-256")]) {
-      expect(startHash(bad(a)), label(a)).toEqual(notAString);
-      expect(outputSize(bad(a)), label(a)).toEqual(notAString);
-      expect(blockSize(bad(a)), label(a)).toEqual(notAString);
-      expect(expansionLimit(bad(a)), label(a)).toEqual(notAString);
-      expect(parseHashAlgorithm(bad(a)), label(a)).toEqual(notAString);
-      expect(digest(bad(a), message), label(a)).toEqual(notAString);
-      expect(hashParts(bad(a), [message]), label(a)).toEqual(notAString);
-      expect(digestFromBytes(bad(a), new Uint8Array(32)), label(a)).toEqual(notAString);
-      expect(digestFromHex(bad(a), "00"), label(a)).toEqual(notAString);
-      expect(expandMessageXmd(bad(a), message, Uint8Array.of(1), 32), label(a)).toEqual(notAString);
-      expect(TaggedHash.of(bad(a), tag), label(a)).toEqual(notAString);
-      expect(taggedHash(bad(a), tag, message), label(a)).toEqual(notAString);
-      expect(contentHash(bad(a), tag, int(1n)), label(a)).toEqual(notAString);
+      expect(startHash(bad(a)), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(outputSize(bad(a)), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(blockSize(bad(a)), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(expansionLimit(bad(a)), label(a)).toStrictEqual(notAnAlgorithm);
+      // parsing takes any text: what is not text is not of its host type
+      expect(parseHashAlgorithm(bad(a)), label(a)).toStrictEqual(argument("text", 0));
+      expect(digest(bad(a), message), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(hashParts(bad(a), [message]), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(digestFromBytes(bad(a), new Uint8Array(32)), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(digestFromHex(bad(a), "00"), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(expandMessageXmd(bad(a), message, Uint8Array.of(1), 32), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(TaggedHash.of(bad(a), tag), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(taggedHash(bad(a), tag, message), label(a)).toStrictEqual(notAnAlgorithm);
+      expect(contentHash(bad(a), tag, int(1n)), label(a)).toStrictEqual(notAnAlgorithm);
     }
     for (const r of [startHash(bad("SHA-1")), outputSize(bad("SHA-1")), blockSize(bad("SHA-1")), expansionLimit(bad("SHA-1")), parseHashAlgorithm("SHA-1"), digest(bad("SHA-1"), message)]) {
       expect(r).toEqual(unknown);
@@ -130,32 +137,33 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
       },
     };
     for (const x of [null, undefined, 5, hostile, ["00"]]) {
-      expect(fromHex(bad(x)), label(x)).toEqual(notAString);
-      expect(digestFromHex(sha, bad(x)), label(x)).toEqual(notAString);
-      expect(DomainTag.of(bad(x)), label(x)).toEqual(notAString);
+      expect(fromHex(bad(x)), label(x)).toStrictEqual(argument("text", 0));
+      expect(digestFromHex(sha, bad(x)), label(x)).toStrictEqual(argument("text", 1));
+      expect(DomainTag.of(bad(x)), label(x)).toStrictEqual(argument("text", 0));
     }
   });
 
   it("a tag that is not a DomainTag, and a value that is not a canonical value", () => {
     const fakeTag: unknown = Object.create(DomainTag.prototype);
     for (const t of [null, undefined, 5, "dilf4s/test/hash/v1", { value: "dilf4s/test/hash/v1" }, fakeTag]) {
-      expect(TaggedHash.of(sha, bad(t)), label(t)).toEqual(mismatch("expected a DomainTag"));
-      expect(taggedHash(sha, bad(t), message), label(t)).toEqual(mismatch("expected a DomainTag"));
-      expect(contentHash(sha, bad(t), int(1n)), label(t)).toEqual(mismatch("expected a DomainTag"));
+      expect(TaggedHash.of(sha, bad(t)), label(t)).toStrictEqual(argument("domainTag", 1));
+      expect(taggedHash(sha, bad(t), message), label(t)).toStrictEqual(argument("domainTag", 1));
+      expect(contentHash(sha, bad(t), int(1n)), label(t)).toStrictEqual(argument("domainTag", 1));
     }
     const t = expectOk(TaggedHash.of(sha, tag), "tagged");
     for (const v of [null, undefined, 5, { kind: "null" }, { kind: "int", value: 1n }]) {
-      expect(contentHash(sha, tag, bad(v)), label(v)).toEqual(mismatch("expected a canonical value"));
-      expect(t.content(bad(v)), label(v)).toEqual(mismatch("expected a canonical value"));
-      expect(t.contentWithin(bad(v), 100), label(v)).toEqual(mismatch("expected a canonical value"));
+      // the value is the third argument of the function, as the first of the methods
+      expect(contentHash(sha, tag, bad(v)), label(v)).toStrictEqual(argument("value", 2));
+      expect(t.content(bad(v)), label(v)).toStrictEqual(argument("value", 0));
+      expect(t.contentWithin(bad(v), 100), label(v)).toStrictEqual(argument("value", 0));
     }
-    expect(t.contentWithin(int(1n), bad("100"))).toEqual(mismatch("the byte limit is not a number"));
+    expect(t.contentWithin(int(1n), bad("100"))).toStrictEqual(argument("number", 1));
     expect(expectOk(contentHash(sha, tag, int(1n)), "hashes")).toEqual(expectOk(t.content(int(1n)), "hashes"));
   });
 
   it("an output length that is not a number is a TypeMismatch; one that is a number out of range is outputLength", () => {
     const refused = (refusal: ExpansionRefusal) => ({ ok: false, error: { kind: "InvalidExpansion", refusal, algorithm: sha, limit: 8160 } });
-    for (const n of ["32", 32n, null, undefined, { valueOf: () => 32 }]) expect(expandMessageXmd(sha, message, Uint8Array.of(1), bad(n)), label(n)).toEqual(mismatch("the output length is not a number"));
+    for (const n of ["32", 32n, null, undefined, { valueOf: () => 32 }]) expect(expandMessageXmd(sha, message, Uint8Array.of(1), bad(n)), label(n)).toStrictEqual(argument("number", 3));
     for (const n of [Number.NaN, 1.5, 0, -1, 8161, Number.POSITIVE_INFINITY]) expect(expandMessageXmd(sha, message, Uint8Array.of(1), n), String(n)).toEqual(refused("outputLength"));
     expect(expandMessageXmd(sha, message, new Uint8Array(0), 32)).toEqual(refused("emptyDst"));
   });
@@ -171,7 +179,7 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
     // a message read by its own length: not 32 bytes past what it holds
     expect(expandMessageXmd(sha, liar, Uint8Array.of(9), 32)).toEqual(expandMessageXmd(sha, plain, Uint8Array.of(9), 32));
     expect(expandMessageXmd(sha, plain, liar, 32)).toEqual(expandMessageXmd(sha, plain, plain, 32));
-    expect(digestFromBytes(sha, liar)).toEqual({ ok: false, error: { kind: "InvalidLength", algorithm: sha, expected: 32, actual: 5 } });
+    expect(digestFromBytes(sha, liar)).toEqual({ ok: false, error: { kind: "InvalidLength", algorithm: sha, expected: 32, actual: 5n } });
     const h = expectOk(startHash(sha), "a hash");
     expectOk(h.update(liar), "absorbs");
     expect(h.digest()).toEqual(expectOk(digest(sha, plain), "plain"));
@@ -200,13 +208,13 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
 
   it("a Proxy of a Uint8Array is not bytes, and none of its traps runs", () => {
     const { proxy, traps } = trapped();
-    expect(digest(sha, proxy)).toEqual(notBytes);
-    expect(hashParts(sha, [proxy])).toEqual(mismatch("expected a Uint8Array at index 0"));
-    expect(digestFromBytes(sha, proxy)).toEqual(notBytes);
-    expect(expandMessageXmd(sha, proxy, Uint8Array.of(1), 32)).toEqual(notBytes);
-    expect(taggedHash(sha, tag, proxy)).toEqual(notBytes);
-    expect(toHex(proxy)).toEqual(notBytes);
-    expect(expectOk(startHash(sha), "a hash").update(proxy)).toEqual(notBytes);
+    expect(digest(sha, proxy)).toStrictEqual(argument("bytes", 1));
+    expect(hashParts(sha, [proxy])).toStrictEqual(argument("bytes", 1, 0));
+    expect(digestFromBytes(sha, proxy)).toStrictEqual(argument("bytes", 1));
+    expect(expandMessageXmd(sha, proxy, Uint8Array.of(1), 32)).toStrictEqual(argument("bytes", 1));
+    expect(taggedHash(sha, tag, proxy)).toStrictEqual(argument("bytes", 2));
+    expect(toHex(proxy)).toStrictEqual(argument("bytes", 0));
+    expect(expectOk(startHash(sha), "a hash").update(proxy)).toStrictEqual(argument("bytes", 0));
     expect(traps).toEqual([]);
   });
 
@@ -239,23 +247,23 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
     const forged = Reflect.construct(DomainTag, [Symbol("dilf4s domain tag"), "Not A Tag!"]) as unknown;
     const keyless = Reflect.construct(DomainTag, [undefined, "Not A Tag!"]) as unknown;
     for (const t of [forged, keyless]) {
-      expect(TaggedHash.of(sha, bad(t))).toEqual(mismatch("expected a DomainTag"));
-      expect(taggedHash(sha, bad(t), message)).toEqual(mismatch("expected a DomainTag"));
+      expect(TaggedHash.of(sha, bad(t))).toStrictEqual(argument("domainTag", 1));
+      expect(taggedHash(sha, bad(t), message)).toStrictEqual(argument("domainTag", 1));
     }
   });
 
   it("a Proxy reporting a length no array has is refused, never looped over", { timeout: 5_000 }, () => {
     for (const length of [Number.POSITIVE_INFINITY, 2 ** 53, 1.5, -1, Symbol("length")]) {
       const parts = new Proxy([], { get: (t, name) => (name === "length" ? length : typeof name === "string" && /^[0-9]+$/.test(name) ? message : (Reflect.get(t, name) as unknown)) });
-      expect(hashParts(sha, parts), String(length)).toEqual(mismatch("expected an array of Uint8Arrays"));
+      expect(hashParts(sha, parts), String(length)).toStrictEqual(argument("array", 1));
     }
   });
 
   it("a revoked Proxy is refused, never thrown on", () => {
     const { proxy, revoke } = Proxy.revocable([], {});
     revoke();
-    expect(hashParts(sha, bad(proxy))).toEqual(mismatch("expected an array of Uint8Arrays"));
-    expect(hashParts(sha, bad([message, proxy]))).toEqual(mismatch("expected a Uint8Array at index 1"));
+    expect(hashParts(sha, bad(proxy))).toStrictEqual(argument("array", 1));
+    expect(hashParts(sha, bad([message, proxy]))).toStrictEqual(argument("bytes", 1, 1));
     // revoked by its own trap as its length is read: the parts' reads are refused, never thrown on
     const { proxy: revoking, revoke: revokeParts } = Proxy.revocable([message, message], {
       get: (t, name) => {
@@ -264,8 +272,8 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
         return v;
       },
     });
-    expect(hashParts(sha, bad(revoking))).toEqual(mismatch("expected a Uint8Array at index 0"));
-    expect(digest(sha, bad(proxy))).toEqual(notBytes);
+    expect(hashParts(sha, bad(revoking))).toStrictEqual(argument("bytes", 1, 0));
+    expect(digest(sha, bad(proxy))).toStrictEqual(argument("bytes", 1));
   });
 
   it("a TaggedHash built by calling its constructor from outside reads nothing it is given and hashes nothing", () => {
@@ -276,14 +284,14 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
     };
     const forged = Reflect.construct(TaggedHash as unknown as new (...a: unknown[]) => object, [Symbol("key"), "SHA-512", tag]) as TaggedHash;
     expect([forged.algorithm, forged.tag.value], "its own defaults, never the caller's").toEqual(["SHA-256", ""]);
-    const notATaggedHash = mismatch("expected a TaggedHash");
-    expect(forged.hash(message), "hash").toEqual(notATaggedHash);
-    expect(forged.content(int(1n)), "content").toEqual(notATaggedHash);
-    expect(forged.contentWithin(int(1n), 64), "contentWithin").toEqual(notATaggedHash);
-    expect(forged.start(), "start: no stream over a tag outside the grammar").toEqual(notATaggedHash);
+    const notATaggedHash = receiver("taggedHash");
+    expect(forged.hash(message), "hash").toStrictEqual(notATaggedHash);
+    expect(forged.content(int(1n)), "content").toStrictEqual(notATaggedHash);
+    expect(forged.contentWithin(int(1n), 64), "contentWithin").toStrictEqual(notATaggedHash);
+    expect(forged.start(), "start: no stream over a tag outside the grammar").toStrictEqual(notATaggedHash);
     // borrowed onto another receiver, start refuses it the same way
     // eslint-disable-next-line @typescript-eslint/unbound-method -- the point is a method borrowed onto another receiver
-    expect(Reflect.apply(TaggedHash.prototype.start, { algorithm: "SHA-256" }, []), "borrowed start").toEqual(notATaggedHash);
+    expect(Reflect.apply(TaggedHash.prototype.start, { algorithm: "SHA-256" }, []), "borrowed start").toStrictEqual(notATaggedHash);
     expect(isDomainTagOf(forged.tag), "its tag is no DomainTag").toBe(false);
     const fakeTag = Reflect.construct(DomainTag as unknown as new (...a: unknown[]) => object, [Symbol("key"), "Not A Tag"]) as DomainTag;
     expect(fakeTag.value, "a forged tag keeps nothing").toBe("");
@@ -294,9 +302,9 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
     const Stream = genuine.constructor as new (...a: unknown[]) => Hashing;
     let ran = 0;
     const fake = { update: () => (ran += 1), clone: () => ({ digest: () => ((ran += 1), new Uint8Array(32).fill(7)) }) };
-    const notAHashing = mismatch("expected a Hashing made by startHash or TaggedHash.start");
+    const notAHashing = receiver("hashing");
     for (const forged of [new Stream({}), new Stream(fake), new Stream(Symbol("key"), fake), new Proxy(genuine, {})]) {
-      expect(forged.update(message), "update").toEqual(notAHashing);
+      expect(forged.update(message), "update").toStrictEqual(notAHashing);
       expect(forged.digest(), "digest").toEqual(new Uint8Array(0));
     }
     expect(ran, "no method of the caller's ran").toBe(0);
@@ -309,8 +317,8 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
     const { proxy, revoke } = Proxy.revocable({}, {});
     revoke();
     const forged = { contentWithin: () => ({ ok: true, value: new Uint8Array(32) }) };
-    for (const [name, receiver] of [["null", null], ["undefined", undefined], ["a revoked Proxy", proxy], ["a forged receiver", forged]] as const) {
-      expect(Reflect.apply(content, receiver, [int(1n)]), name).toEqual(mismatch("expected a TaggedHash"));
+    for (const [name, forgedReceiver] of [["null", null], ["undefined", undefined], ["a revoked Proxy", proxy], ["a forged receiver", forged]] as const) {
+      expect(Reflect.apply(content, forgedReceiver, [int(1n)]), name).toStrictEqual(receiver("taggedHash"));
     }
   });
 

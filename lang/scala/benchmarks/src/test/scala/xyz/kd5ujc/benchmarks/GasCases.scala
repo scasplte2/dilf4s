@@ -34,11 +34,47 @@ import scodec.bits.ByteVector
 object GasCases {
 
   /**
-   * `adjust` is added to `gasUsed(program) - gasUsed(baseline)` to give the gas the schedule charges for the work being
-   * timed: for an operation over argument reads, the baseline's array expression (`literal + element × n`).
+   * What a case times, once per evaluation of its program and of its baseline (the cases file's seventh field). An
+   * evaluation is the JLVM's metered work; the others are a node's work on an evaluation's inputs and result, which
+   * schedule v2 charges per byte, per rational and per exponent unit (docs/specs/jlvm.md §7, "Inputs and results"):
+   *   - `Evaluate`: the program, evaluated against the data;
+   *   - `ParseProgram`: the program field, a program's JSON text, parsed and compiled;
+   *   - `DecodeProgram`: the program field, a program's canonical form in hex, decoded and compiled;
+   *   - `DecodeData`: the program field, a value's canonical encoding in hex, decoded;
+   *   - `ParseData`: the program field, a value's JSON surface text, parsed;
+   *   - `EncodeResult`: the program's value (evaluated once against the data, before anything is timed), its encoded
+   *     length measured as the result charge measures it and then encoded.
+   * The baseline field is read the same way. Only an evaluation is charged by its gas; every other case is charged its
+   * `adjust` alone.
    */
-  final case class GasCase(name: String, group: String, program: String, baseline: String, data: String, adjust: Long) {
-    def line: String = List(name, group, adjust.toString, program, baseline, data).mkString("\t")
+  enum Work(val wire: String) {
+    case Evaluate extends Work("evaluate")
+    case ParseProgram extends Work("parse-program")
+    case DecodeProgram extends Work("decode-program")
+    case DecodeData extends Work("decode-data")
+    case ParseData extends Work("parse-data")
+    case EncodeResult extends Work("encode-result")
+  }
+
+  object Work {
+    def fromWire(text: String): Option[Work] = values.find(_.wire == text)
+  }
+
+  /**
+   * `adjust` is added to `gasUsed(program) - gasUsed(baseline)` to give the gas the schedule charges for the work being
+   * timed: for an operation over argument reads, the baseline's array expression (`literal + element × n`). A case
+   * whose work is not an evaluation is charged `adjust` alone: schedule v2's charge for the work it times.
+   */
+  final case class GasCase(
+    name:     String,
+    group:    String,
+    program:  String,
+    baseline: String,
+    data:     String,
+    adjust:   Long,
+    work:     Work = Work.Evaluate
+  ) {
+    def line: String = List(name, group, adjust.toString, program, baseline, data, work.wire).mkString("\t")
   }
 
   val AnchorName: String = "anchor: secp256k1_verify, 18-byte message"
@@ -75,7 +111,7 @@ object GasCases {
   // ---------------------------------------------------------------- values
 
   /** A `bits`-bit number with no structure, derived from `seed` by hashing. */
-  private def word(bits: Int, seed: Int): BigInt = {
+  private[benchmarks] def word(bits: Int, seed: Int): BigInt = {
     val stream = (0 to bits / 256).foldLeft(ByteVector.empty)((acc, i) =>
       acc ++ Hasher[Sha256].digest(ByteVector.fromInt(seed) ++ ByteVector.fromInt(i)).bytes
     )
@@ -91,7 +127,7 @@ object GasCases {
 
   /** `n` keys sharing a prefix of `prefix` characters, then a 6-digit index: every comparison scans the prefix. */
   private def prefixed(prefix: Int, i: Int): String = "k" * prefix + f"$i%06d"
-  private def prefixedMap(n: Int, prefix: Int): CanonicalValue =
+  private[benchmarks] def prefixedMap(n: Int, prefix: Int): CanonicalValue =
     get(CanonicalValue.map(Vector.tabulate(n)(i => prefixed(prefix, i) -> CInt(i))))
   private def prefixedTexts(n: Int, prefix: Int): CanonicalValue = a(Vector.tabulate(n)(i => t(prefixed(prefix, n - 1 - i))))
 
@@ -188,6 +224,79 @@ object GasCases {
       m("a0" -> a(Vector.fill(10000)(a(Vector.empty))))
     )
   }
+
+  /**
+   * `min` and `max` compare their accumulator with every operand after the first, and pay `<`'s size charge on it before
+   * each comparison (docs/specs/jlvm.md §7, "Comparisons"): an accumulator as wide as a number may be, kept against 999
+   * ones or against 999 smaller rationals as wide as itself, and a wide integer accumulator.
+   */
+  private lazy val extrema: List[GasCase] = {
+    def rat(n: BigInt, d: BigInt) = get(CanonicalValue.number(get(xyz.kd5ujc.numerics.Ratio.of(n, d))))
+    // data is JSON surface text, which writes only terminating decimals: denominators of 2s and 5s, as wide as a part may
+    // be (2^4095 and 5^1764 have 4096 bits)
+    val (twos, fives) = (BigInt(2).pow(4095), BigInt(5).pow(1764))
+    val ones = Vector.fill(999)(int(1))
+    // above 1: an odd 4096-bit numerator over 2^4095; below 1, so below it: odd 4095-bit numerators over 5^1764
+    val above = rat(word(4096, 101).setBit(0), twos)
+    val smaller = Vector.tabulate(999)(i => rat(word(4095, 200 + i).setBit(0), fives))
+    List(
+      (Op.Max, "a 4096-bit rational accumulator over 999 ones", above +: ones),
+      (Op.Min, "a 4096-bit rational accumulator over 999 ones", rat(word(4095, 102).setBit(0), twos) +: ones),
+      (Op.Max, "a 4096-bit integer accumulator over 999 ones", wint(4096, 103) +: ones),
+      (Op.Max, "a 4096-bit rational accumulator over 999 smaller 4096-bit rationals", above +: smaller)
+    ).map {
+      case (o, name, xs) =>
+        pair(
+          s"${o.wire}: $name",
+          o.wire,
+          Json.obj(o.wire -> Json.obj("var" -> "a0".asJson)).noSpaces,
+          """{"var": "a0"}""",
+          m("a0" -> a(xs))
+        )
+    }
+  }
+
+  /**
+   * A plain path inside callbacks searches each enclosing frame whose element is a map, as `get` searches
+   * (docs/specs/jlvm.md §7, Variable): 256 iterations over integers, each entering `depth` callbacks over a one-element
+   * array holding a map of `n` keys sharing a `prefix`-character prefix, whose body reads, 16 times, a key the map lacks
+   * that shares the prefix. The baseline runs the same callbacks with 16 literals: the reads are most of the work, so the
+   * baselines' noise is small beside it.
+   */
+  private val frames: List[GasCase] =
+    List((8, 1, 1), (8, 4096, 1), (1024, 1, 1), (1024, 1, 4), (65536, 1, 1), (65536, 1, 4), (1 << 20, 1, 1), (1024, 4096, 2)).map {
+      case (n, prefix, depth) =>
+        def nested(body: Json): Json =
+          (1 to depth).foldLeft(body)((b, _) => Json.obj("map" -> Json.arr(Json.arr(Json.obj("var" -> "m".asJson)), b)))
+        def program(body: Json) = Json.obj("map" -> Json.arr(Json.obj("var" -> "is".asJson), nested(body))).noSpaces
+        pair(
+          s"var: 16 reads of an absent key in $depth map frames of $n keys, $prefix-character prefix, 256 times",
+          "var",
+          program(Json.fromValues(Vector.fill(16)(Json.obj("var" -> ("k" * prefix + "zzzzzz").asJson)))),
+          program(Json.fromValues(Vector.fill(16)(1.asJson))),
+          m("is" -> ints(256), "m" -> prefixedMap(n, prefix))
+        )
+    }
+
+  /**
+   * `map` adds each body's value's weight to its result's before keeping it (docs/specs/jlvm.md §4.3): 1000 bodies that
+   * return one shared 16,001-weight array, taking the result to just under the bound, and bodies that return an
+   * integer. Against its argument reads alone, so each case times the whole callback (the body, the weight's check and
+   * the result) and the two show whether a body's cost depends on the weight it returns. A value's weight is its own,
+   * cached, so it should not.
+   */
+  private val mapBounds: List[GasCase] =
+    List("a 16,001-weight array" -> ints(16000), "an integer" -> int(7)).map {
+      case (what, v) =>
+        pair(
+          s"map: 1000 bodies returning $what",
+          "map",
+          """{"map": [{"var": "xs"}, {"var": "v"}]}""",
+          """[{"var": "xs"}, 1]""",
+          m("xs" -> ints(1000), "v" -> v),
+          schedule.literal.value + schedule.element.value * 2
+        )
+    }
 
   private val logic: List[GasCase] =
     List(Op.Not, Op.Truthy, Op.TypeOf, Op.Exists).flatMap(unary(_, ints, 1, 8000)) ++
@@ -603,7 +712,7 @@ object GasCases {
 
   /** groth16 and the BN254 family from the committed vectors: their inputs are fixed points and proofs. */
   private def zk: IO[List[GasCase]] =
-    IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "jlvm_v1.json")), UTF_8)).flatMap { s =>
+    IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "jlvm_v2.json")), UTF_8)).flatMap { s =>
       // the programs of every committed vector that evaluates to a value other than false, decoded: such a vector that
       // does not decode fails the cases (a refused vector's program need not parse)
       IO.fromEither(
@@ -788,12 +897,12 @@ object GasCases {
       .copy(name = AnchorName, group = "anchor")
   }
 
-  def all(secp: Secp256k1, bls: Bls12381, random: SecureRandom[IO]): IO[List[GasCase]] =
-    (sigma(random), zk).mapN { (sg, z) =>
+  def all(secp: Secp256k1, bls: Bls12381, random: SecureRandom[IO], jlvm: Jlvm): IO[List[GasCase]] =
+    (sigma(random), zk, IO(IoCases.all(jlvm))).mapN { (sg, z, io) =>
       anchor(secp) :: op("reference", Op.Sha256, bytes(1024)).copy(
         name = ReferenceName,
         group = "reference"
-      ) :: (nodes ++ logic ++ arithmetic ++ spreads ++ textOps ++ arrays ++ callbacks ++ maps ++ lookups ++ bytesOps ++
-      signatures(secp, bls) ++ vrf ++ sg ++ z ++ merkle ++ tries ++ listings ++ trieChains)
+      ) :: (nodes ++ logic ++ arithmetic ++ spreads ++ extrema ++ textOps ++ arrays ++ callbacks ++ mapBounds ++ maps ++
+      lookups ++ frames ++ bytesOps ++ signatures(secp, bls) ++ vrf ++ sg ++ z ++ merkle ++ tries ++ listings ++ trieChains ++ io)
     }
 }

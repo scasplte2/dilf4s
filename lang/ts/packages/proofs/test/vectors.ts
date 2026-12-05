@@ -1,9 +1,21 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { type BoolValue, type BytesValue, cbor, type codec, describeFailure, fromHex, type IntValue, json, type Result, Value, toHex } from "@kd5ujc/dilf4s-core";
+import { type BoolValue, type BytesValue, cbor, type codec, describeFailure, fromHex, type HostType, type IntValue, json, type Result, type TypeMismatch, Value, toHex } from "@kd5ujc/dilf4s-core";
 
 type Codec<T> = codec.Codec<T>;
+
+/**
+ * The refusal, as a literal, of the call's argument at `position` (from 0, a method's receiver not counted), or of its
+ * `element`, that is not of the host type `expected`.
+ */
+export const argMismatch = (expected: HostType, position: number, element?: number): TypeMismatch => ({
+  kind: "TypeMismatch",
+  reason: element === undefined ? { kind: "ArgumentType", expected, position } : { kind: "ArgumentType", expected, position, element },
+});
+
+/** {@link argMismatch} as a failed result. */
+export const refusedArg = (expected: HostType, position: number, element?: number): Result<never, TypeMismatch> => ({ ok: false, error: argMismatch(expected, position, element) });
 
 /** A permissive budget for existing fixtures whose assertions concern other snapshot rules. */
 export const snapshotBudget = Object.freeze({ items: Number.MAX_SAFE_INTEGER, bytes: Number.MAX_SAFE_INTEGER });
@@ -17,6 +29,12 @@ export const readRepoFile = (path: string): string => readFileSync(repoDir + pat
 export function expectOk<T, E>(r: Result<T, E>, what: string): T {
   if (!r.ok) throw new Error(`${what}: ${JSON.stringify(r.error, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x))}`);
   return r.value;
+}
+
+/** A field a case's check requires: a case without it fails the test, naming the field. */
+export function required<T>(x: T | undefined, field: string): T {
+  if (x === undefined) throw new Error(`the case has no ${field}`);
+  return x;
 }
 
 /** The integer `n`, which a test knows is within the data model's bound (`MAX_INTEGER_BITS`). */

@@ -14,17 +14,13 @@ number of arguments, or an unknown keyword, raises `TypeError` before any SDK co
 from dilf4s import core, errors, jlvm, proofs, signing
 from dilf4s._native import Value
 from dilf4s._preview import Preview
-from dilf4s._refusals import DivisionByZero, TooLarge, TooManyCopies
 from dilf4s._result import Err, Ok, Result
 
 __all__ = [
-    "DivisionByZero",
     "Err",
     "Ok",
     "Preview",
     "Result",
-    "TooLarge",
-    "TooManyCopies",
     "Value",
     "core",
     "errors",

@@ -6,8 +6,8 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.trie.{KeyMode, ProofNode, TrieHashing, TrieProof, TrieProofs}
-import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 import xyz.kd5ujc.numerics.Ratio
 import xyz.kd5ujc.test.{fixture, fixtureAt}
@@ -273,6 +273,50 @@ object MeteringSuite extends IOSuite {
         .and(limit(run(intersect, obj("a" -> arr(Vector(big, CInt(0))), "b" -> arr(Vector(CInt(1)))))))
         .and(expect.same(Right(False), run(intersect, obj("a" -> arr(Vector(CInt(0), big)), "b" -> arr(Vector(CInt(1)))))))
         .and(expect.same(Right(arr(Vector(CInt(1)))), run(unique, obj("a" -> arr(Vector(CInt(1), CInt(1)))))))
+    )
+  }
+
+  test("an array past 2^22 elements is DedupElements in unique and intersect, read from its length before any key") { jlvm =>
+    // a deduplicator that keys nothing: an element keyed would be ValueEncoding, so DedupElements shows none was
+    val tooLarge = xyz.kd5ujc.core.canonical.Cbor.TooLarge(xyz.kd5ujc.core.canonical.Cbor.MaxEncodedBytes)
+    val unkeyed = Kernels.Default.copy(key = _ => Left(tooLarge))
+    val zero = CInt(0)
+    val one = arr(Vector(zero))
+    val over = arr(Vector.fill(Values.MaxDedupElements + 1)(zero))
+    // nulls, whose keys hold no bytes: an array at the bound keyed whole, as no shared vector does
+    val nothing = arr(Vector(CNull))
+    val bound = arr(Vector.fill(Values.MaxDedupElements)(CNull))
+    def run(p: String, data: CanonicalValue, kernels: Kernels) =
+      jlvm.evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(limit = GasLimit(Gas(1L << 40))), kernels).result
+    def refused(op: Op) = Left(JlvmError.Limit(JlvmError.LimitReason.DedupElements(op, Values.MaxDedupElements)))
+    val unique = """{"unique": {"var": "a"}}"""
+    val intersect = """{"intersect": [{"var": "a"}, {"var": "b"}]}"""
+    IO(
+      expect
+        .same(4194304, Values.MaxDedupElements)
+        .and(expect.same(refused(Op.Unique), run(unique, obj("a" -> over), unkeyed)))
+        .and(expect.same(refused(Op.Intersect), run(intersect, obj("a" -> over, "b" -> one), unkeyed)))
+        .and(expect.same(refused(Op.Intersect), run(intersect, obj("a" -> one, "b" -> over), unkeyed)))
+        .and(expect.same(refused(Op.Intersect), run(intersect, obj("a" -> over, "b" -> over), unkeyed)))
+        // the kinds come first, and null is the empty set
+        .and(
+          expect.same(
+            Left(JlvmError.Type(Op.Intersect, JlvmError.TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Text))),
+            run("""{"intersect": [{"var": "a"}, "x"]}""", obj("a" -> over), unkeyed)
+          )
+        )
+        .and(expect.same(Right(False), run("""{"intersect": [{"var": "a"}, null]}""", obj("a" -> over), unkeyed)))
+        .and(expect.same(Right(True), run("""{"intersect": [null, {"var": "b"}]}""", obj("b" -> over), unkeyed)))
+        // within the bound the same deduplicator keys, and refuses
+        .and(
+          expect.same(
+            Left(JlvmError.Limit(JlvmError.LimitReason.ValueEncoding(Op.Unique, tooLarge))),
+            run(unique, obj("a" -> one), unkeyed)
+          )
+        )
+        // at the bound, unique's array and intersect's second are keyed whole
+        .and(expect.same(Right(nothing), run(unique, obj("a" -> bound), Kernels.Default)))
+        .and(expect.same(Right(True), run(intersect, obj("a" -> nothing, "b" -> bound), Kernels.Default)))
     )
   }
 

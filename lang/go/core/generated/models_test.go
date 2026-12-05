@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,22 +40,22 @@ func readVectors(t testing.TB, file string) string {
 // schemas is every vector file and the rule of its schema (shared/schemas/<name>-vectors.cddl).
 func schemas() map[string]string {
 	return map[string]string{
-		"canonical_encoding_v1.json": "canonical-vectors:canonical-vectors",
+		"canonical_encoding_v2.json": "canonical-vectors:canonical-vectors",
 		"diagnostics_v1.json":        "diagnostic-vectors:diagnostic-vectors",
-		"jlvm_v1.json":               "jlvm-vectors:jlvm-vectors",
-		"kes_v1.json":                "kes-vectors:kes-vectors",
-		"merkle_v1.json":             "merkle-vectors:merkle-vectors",
+		"jlvm_v2.json":               "jlvm-vectors:jlvm-vectors",
+		"kes_v2.json":                "kes-vectors:kes-vectors",
+		"merkle_v2.json":             "merkle-vectors:merkle-vectors",
 		"poseidon_v1.json":           "poseidon-vectors:poseidon-vectors",
-		"refusals_v1.json":           "refusal-vectors:refusal-vectors",
+		"refusals_v2.json":           "refusal-vectors:refusal-vectors",
 		"sigma_dilf4s_v1.json":       "sigma-vectors:sigma-vectors",
-		"sigma_refusals_v1.json":     "sigma-refusal-vectors:sigma-refusal-vectors",
+		"sigma_refusals_v2.json":     "sigma-refusal-vectors:sigma-refusal-vectors",
 		"sigma_v1.json":              "sigma-vectors:sigma-vectors",
-		"signing_v1.json":            "signing-vectors:signing-vectors",
-		"trie_v1.json":               "trie-vectors:trie-vectors",
-		"versioned_trie_v1.json":     "versioned-trie-vectors:versioned-trie-vectors",
-		"vrf_v1.json":                "vrf-vectors:vrf-vectors",
-		"zk_jlvm_v1.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
-		"zk_v1.json":                 "zk-vectors:zk-vectors",
+		"signing_v2.json":            "signing-vectors:signing-vectors",
+		"trie_v2.json":               "trie-vectors:trie-vectors",
+		"versioned_trie_v2.json":     "versioned-trie-vectors:versioned-trie-vectors",
+		"vrf_v2.json":                "vrf-vectors:vrf-vectors",
+		"zk_jlvm_v2.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
+		"zk_v2.json":                 "zk-vectors:zk-vectors",
 	}
 }
 
@@ -122,8 +123,8 @@ func TestEveryVectorFileRoundTripsThroughItsType(t *testing.T) {
 }
 
 func TestASchemaViolationNamesTheFailingPath(t *testing.T) {
-	bad := regexp.MustCompile(`"leaves"\s*:\s*\[\s*"`).ReplaceAllLiteralString(readVectors(t, "merkle_v1.json"), `"leaves": ["zz`)
-	if bad == readVectors(t, "merkle_v1.json") {
+	bad := regexp.MustCompile(`"leaves"\s*:\s*\[\s*"`).ReplaceAllLiteralString(readVectors(t, "merkle_v2.json"), `"leaves": ["zz`)
+	if bad == readVectors(t, "merkle_v2.json") {
 		t.Fatal("the vector file changed shape: no leaves to break")
 	}
 	value, err := core.ParseJSON(bad)
@@ -135,9 +136,9 @@ func TestASchemaViolationNamesTheFailingPath(t *testing.T) {
 	if !errors.As(err, &failure) {
 		t.Fatalf("not a DecodeFailure: %v", err)
 	}
-	path := failure.Path()
-	if len(path) != 2 || path[0].Head() != "leaves" || path[1].Head() != "[0]" {
-		t.Fatalf("path %v", path)
+	want := []core.PathSegment{core.PathSegmentKey{Key: core.PreviewOf("leaves")}, core.PathSegmentIndex{Index: 0}}
+	if path := failure.Path(); !slices.Equal(path, want) {
+		t.Fatalf("path %#v, want %#v", path, want)
 	}
 	if !strings.HasPrefix(failure.Error(), "leaves.[0]: ") {
 		t.Fatalf("message %q", failure.Error())
@@ -169,34 +170,46 @@ func TestUnionsAreToldApartByTypeWhenEncodingAndByKeysWhenDecoding(t *testing.T)
 	if _, err := trievectors.DecodeTrieLookupResult(other); err == nil {
 		t.Fatal("another text decoded")
 	}
-	// a nil choice, and a pointer to an alternative, are no alternative
+	// a nil choice, and a pointer to an alternative, are no alternative: NoAlternative, naming the choice
+	noAlternative := mismatch(core.SchemaReasonNoAlternative{ChoiceName: core.PreviewOf("TrieLookupResult")})
 	for _, x := range []trievectors.TrieLookupResult{nil, &present} {
-		_, err := trievectors.EncodeTrieLookupResult(x, core.Encoding{})
-		var mismatch core.CanonicalErrorTypeMismatch
-		if !errors.As(err, &mismatch) {
-			t.Fatalf("%T encodes: %v", x, err)
+		if _, err := trievectors.EncodeTrieLookupResult(x, core.Encoding{}); err != noAlternative {
+			t.Fatalf("%T encodes: %#v", x, err)
 		}
 	}
 }
 
+// mismatch is the encoders' refusal for reason, comparable with ==.
+func mismatch(reason core.SchemaReason) error { return core.CanonicalErrorTypeMismatch{Reason: reason} }
+
 func TestAnEncoderRefusesWhatItsDecoderWouldReject(t *testing.T) {
 	inclusion := merkle.MerkleInclusion{Index: 1 << 63, Size: 1}
-	if _, err := merkle.EncodeMerkleInclusion(inclusion, core.Encoding{}); err == nil {
-		t.Fatal("tree indices stop at 2^63 - 1")
+	_, err := merkle.EncodeMerkleInclusion(inclusion, core.Encoding{})
+	var outside core.CanonicalErrorTypeMismatch
+	want := core.SchemaReasonIntegerRange{
+		Bits:  64,
+		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
+		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<63 - 1)}),
+	}
+	if !errors.As(err, &outside) || !reflect.DeepEqual(outside.Reason, core.SchemaReason(want)) {
+		t.Fatalf("tree indices stop at 2^63 - 1: %#v", err)
 	}
 	digest := canonicalvectors.CanonicalDigest{Algorithm: "SHA-256", Message: "0A"}
-	if _, err := canonicalvectors.EncodeCanonicalDigest(digest, core.Encoding{}); err == nil {
-		t.Fatal("hex is lowercase")
+	if _, err := canonicalvectors.EncodeCanonicalDigest(digest, core.Encoding{}); err != mismatch(core.SchemaReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("0A")}) {
+		t.Fatalf("hex is lowercase: %#v", err)
 	}
 	if _, err := crypto.DecodeEd25519Signature(core.Bytes(make([]byte, 63))); err == nil {
 		t.Fatal("a 63-byte signature decoded")
 	}
 	// a Go string type admits any string by conversion, and an integer type any integer: the encoders check
-	if _, err := jlvm.EncodeJlvmOp(jlvm.JlvmOp("no-such-op"), core.Encoding{}); err == nil {
-		t.Fatal("an operation that is not one encoded")
+	if _, err := jlvm.EncodeJlvmOp(jlvm.JlvmOp("no-such-op"), core.Encoding{}); err != mismatch(core.SchemaReasonUnknownTextAlternative{Actual: core.PreviewOf("no-such-op")}) {
+		t.Fatalf("an operation that is not one encoded: %#v", err)
 	}
-	if _, err := kesvectors.EncodeKesCheck("", core.Encoding{}); err == nil {
-		t.Fatal("the zero text member encoded")
+	if _, err := kesvectors.EncodeKesCheck("", core.Encoding{}); err != mismatch(core.SchemaReasonUnknownTextAlternative{Actual: core.PreviewOf("")}) {
+		t.Fatalf("the zero text member encoded: %#v", err)
+	}
+	if _, err := trie.EncodeTrieChildren(trie.TrieChildren(9), core.Encoding{}); err != mismatch(core.SchemaReasonUnknownEnumCase{EnumName: core.PreviewOf("TrieChildren")}) {
+		t.Fatalf("an integer that is no case encoded: %#v", err)
 	}
 }
 
@@ -383,11 +396,11 @@ func jlvmRecipe(t *testing.T, b jlvmvectors.BuiltValue) recipe {
 	return r
 }
 
-// The core rows of refusals_v1.json and jlvm_v1.json: every built value (conformance.md section 6) builds with core's
+// The core rows of refusals_v2.json and jlvm_v2.json: every built value (conformance.md section 6) builds with core's
 // one builder, with sharing, within the depth limit, its weight read from its cache, never by expanding it. The
 // verifier checks that refuse them are the proofs' and the JLVM's.
 func TestEveryBuiltValueBuilds(t *testing.T) {
-	value, err := core.ParseJSON(readVectors(t, "refusals_v1.json"))
+	value, err := core.ParseJSON(readVectors(t, "refusals_v2.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +408,8 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, heaviest := 0, uint64(0)
+	// each source counted apart, so a value missing from one cannot hide behind an extra in another
+	refused, bindings, decodings, heaviest := 0, 0, 0, uint64(0)
 	for _, c := range refusals.Cases {
 		var inputs []refusalvectors.BuiltValue
 		if in, ok := c.Input.Get(); ok {
@@ -413,10 +427,10 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		}
 		for _, in := range inputs {
 			heaviest = max(heaviest, buildRecipe(t, c.Name, refusalRecipe(t, in)).Weight())
-			built++
+			refused++
 		}
 	}
-	value, err = core.ParseJSON(readVectors(t, "jlvm_v1.json"))
+	value, err = core.ParseJSON(readVectors(t, "jlvm_v2.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,18 +439,26 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range jlvmCases.Cases {
-		bindings := c.Built.OrElse(core.TextMap[jlvmvectors.BuiltValue]{})
-		for _, b := range bindings.All() {
+		for _, b := range c.Built.OrElse(core.TextMap[jlvmvectors.BuiltValue]{}).All() {
 			heaviest = max(heaviest, buildRecipe(t, c.Name, jlvmRecipe(t, b)).Weight())
-			built++
+			bindings++
 		}
 	}
 	for _, d := range jlvmCases.Decodings {
 		heaviest = max(heaviest, buildRecipe(t, d.Name, jlvmRecipe(t, d.Form)).Weight())
-		built++
+		decodings++
 	}
-	if built < 60 {
-		t.Fatalf("only %d built values", built)
+	for _, n := range []struct {
+		what      string
+		got, want int
+	}{
+		{"refusals_v2.json values", refused, 126},
+		{"jlvm_v2.json bindings", bindings, 27},
+		{"jlvm_v2.json decodings", decodings, 18},
+	} {
+		if n.got != n.want {
+			t.Errorf("%d %s built, not %d", n.got, n.what, n.want)
+		}
 	}
 	// some recipe describes a value far heavier than any encoding of it could be held
 	if heaviest <= core.MaxEncodedBytes {
@@ -466,15 +488,17 @@ func TestAnEnumerationRefusesAnUnknownIntegerByItsWidth(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		what  string
-		value core.Value
-		bits  uint64
+		what     string
+		value    core.Value
+		negative bool
+		bits     uint64
 	}{
-		{"2^64", core.IntValue(wide), 65},
-		{"7", core.Int64(7), 3},
-		{"4", core.Int64(4), 3},
-		{"0", core.Int64(0), 0},
-		{"-1", core.Int64(-1), 0},
+		{"2^64", core.IntValue(wide), false, 65},
+		{"7", core.Int64(7), false, 3},
+		{"4", core.Int64(4), false, 3},
+		{"0", core.Int64(0), false, 0},
+		{"-1", core.Int64(-1), true, 1},
+		{"-4", core.Int64(-4), true, 3},
 	}
 	for _, c := range cases {
 		_, err := trie.DecodeTrieChildren(c.value)
@@ -482,7 +506,7 @@ func TestAnEnumerationRefusesAnUnknownIntegerByItsWidth(t *testing.T) {
 		if !errors.As(err, &failure) || len(failure.Path()) != 0 {
 			t.Fatalf("%s: %v", c.what, err)
 		}
-		want := core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("TrieChildren"), ActualBits: c.bits}
+		want := core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("TrieChildren"), Negative: c.negative, ActualBits: c.bits}
 		if failure.Reason() != core.DecodeReason(want) {
 			t.Errorf("%s refused with %#v, want %#v", c.what, failure.Reason(), want)
 		}

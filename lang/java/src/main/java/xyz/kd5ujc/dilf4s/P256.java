@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.internal.Signatures;
@@ -21,7 +21,7 @@ public final class P256 {
    * @return whether it verifies, or the refusal of a malformed key or signature
    */
   public static Result<Boolean, CryptoError> verify(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+    return Args.of(0, BYTES, verifyingKey).and(1, BYTES, message).and(2, BYTES, signature)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.p256Verify(verifyingKey, message, signature));
   }
 
@@ -33,7 +33,7 @@ public final class P256 {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> sign(byte[] signingKey, byte[] message) {
-    return Args.of(SIGNING_KEY, signingKey).and(MESSAGE, message)
+    return Args.of(0, BYTES, signingKey).and(1, BYTES, message)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.p256Sign(signingKey, message));
   }
 
@@ -44,7 +44,7 @@ public final class P256 {
    * @return the compressed verifying key, or the refusal
    */
   public static Result<byte[], CryptoError> publicKey(byte[] signingKey) {
-    return Args.of(SIGNING_KEY, signingKey)
+    return Args.of(0, BYTES, signingKey)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.p256PublicKey(signingKey));
   }
 
@@ -55,7 +55,7 @@ public final class P256 {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, CryptoError> fromSeed(byte[] seed) {
-    return Args.of(SEED, seed)
+    return Args.of(0, BYTES, seed)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.p256FromSeed(seed));
   }
 
@@ -66,7 +66,7 @@ public final class P256 {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], CryptoError> checkVerifyingKey(byte[] verifyingKey) {
-    return Args.of(VERIFYING_KEY, verifyingKey)
+    return Args.of(0, BYTES, verifyingKey)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.p256CheckKey(verifyingKey));
   }
 }

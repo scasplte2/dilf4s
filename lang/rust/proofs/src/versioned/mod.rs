@@ -2,10 +2,17 @@
 //! binds a head to one root, proof decoding and every check of §6, the chunked snapshot reader, and a replica that
 //! follows deltas (§7).
 
+// The refusals are the generated wire family by value (`proofs-errors.cddl`), as every verifier's are. It holds the
+// store's family and a decoder's typed refusal (`decode-refusal`, its `schema-reason` cause included), 128 bytes, built
+// only when an input is refused; boxing it would change every caller's match for no gain on the accepting path.
+#![allow(clippy::result_large_err, reason = "the generated VersionedTrieError and SnapshotError are returned by value")]
+
 use alloc::vec::Vec;
 use core::fmt;
 
 use dilf4s_core::cbor;
+use dilf4s_core::codec::ModelError;
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 
@@ -30,9 +37,14 @@ pub use wire::{At, Delta, VersionedTrieProof};
 /// Typed failures of a versioned trie: generated from `shared/schemas/proofs-errors.cddl`, with the reference's and the
 /// TypeScript SDK's kinds and fields. Versions appear as their version keys' full lowercase hex ([`version_hex`]); a
 /// recomputed root's component is a [`VtRootComponent`]. `Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained` and
-/// `Store` are the reference store's: this SDK has no store, so they never arise here.
+/// `Store` are the reference store's: this SDK has no store, so they never arise here. Every reason is typed: why a
+/// version is refused ([`VersionRefusal`]), what a proof does not reach ([`VtProofQuery`]), what is malformed
+/// ([`VtMalformedReason`], a snapshot's rule among them, [`VtSnapshotRefusal`]), and what a limit measured
+/// ([`VtLimitSubject`]).
 pub use dilf4s_core::generated::proofs_errors::{
-    VersionKeyHex, VersionedTrieError, VersionedTrieErrorKind, VtRootComponent,
+    TrustedRoot, VersionKeyFormat, VersionKeyHex, VersionRefusal, VersionedTrieError, VersionedTrieErrorKind,
+    VtDigestSubject, VtLimitSubject, VtMalformedReason, VtProofPart, VtProofQuery, VtRootComponent, VtSnapshotPart,
+    VtSnapshotRefusal, VtTopSlot,
 };
 
 /// A version key as a refusal names it: its full lowercase hex, never truncated. Every key reaching a refusal has been
@@ -41,8 +53,14 @@ pub fn version_hex(key: &[u8]) -> VersionKeyHex {
     dilf4s_core::hex::encode(key)
 }
 
-pub(crate) fn malformed(reason: impl fmt::Display) -> VersionedTrieError {
-    VersionedTrieError::Malformed { reason: alloc::format!("{reason}") }
+/// A record that does not decode or encode: `Malformed`, keeping the codec's refusal.
+pub(crate) fn undecodable(e: ModelError) -> VersionedTrieError {
+    VtMalformedReason::from(DecodeRefusal::from(e)).into()
+}
+
+/// A trusted or claimed root as a refusal names it: its hex, at the digest's width.
+pub(crate) fn trusted<H: Hasher>(root: &Digest<H>) -> TrustedRoot {
+    TrustedRoot::Digest { hex: hex(root) }
 }
 
 pub(crate) fn mismatch<H: Hasher>(
@@ -50,7 +68,7 @@ pub(crate) fn mismatch<H: Hasher>(
     expected: &Digest<H>,
     computed: &Digest<H>,
 ) -> VersionedTrieError {
-    VersionedTrieError::RootMismatch { component, expected: hex(expected), computed: hex(computed) }
+    VersionedTrieError::RootMismatch { component, expected: Some(trusted(expected)), computed: Some(hex(computed)) }
 }
 
 /// The largest value a key may hold, as canonical CBOR (1 MiB).
@@ -117,18 +135,18 @@ impl<V: fmt::Debug, H: Hasher> fmt::Debug for Head<V, H> {
 /// O(min(weight, [`MAX_VALUE_BYTES`])) and allocation-free: the encoding is measured, not built, and the measure stops
 /// at the limit, so a compact value with a vast shared expansion is refused without expanding it.
 pub fn check_value(key: &StateKey, value: &Value) -> Result<(), VersionedTrieError> {
-    let what = || alloc::format!("the value of {}", key.preview().short());
+    let subject = || VtLimitSubject::StateValue { key: key.preview() };
     if value.depth() > MAX_VALUE_DEPTH {
         return Err(VersionedTrieError::TooDeep {
-            what: what(),
-            depth: u64::try_from(value.depth()).unwrap_or(u64::MAX),
+            subject: subject(),
+            depth: crate::index64(value.depth()),
             limit: dilf4s_core::generated::limits::VERSIONED_MAX_VALUE_DEPTH,
         });
     }
     let max = usize::try_from(MAX_VALUE_BYTES).unwrap_or(usize::MAX);
     cbor::encoded_len_within(value, max)
         .map(|_| ())
-        .map_err(|_| VersionedTrieError::TooLarge { what: what(), limit: MAX_VALUE_BYTES })
+        .map_err(|_| VersionedTrieError::TooLarge { subject: subject(), limit: MAX_VALUE_BYTES })
 }
 
 /// A versioned trie's configuration: the version key (its width is part of what a verifier trusts) and the trie
@@ -154,9 +172,13 @@ impl<K: VersionKey + Clone, H: Hasher> Clone for VersionedTrie<K, H> {
 }
 
 impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
-    /// The configuration for version key `key`.
+    /// The configuration for version key `key`: a width outside `1..=`[`crate::trie::MAX_FIXED_BYTES`] is
+    /// `InvalidVersion` (`Width`, of the configured key).
     pub fn new(key: K) -> Result<Self, VersionedTrieError> {
-        let history = KeyMode::fixed(u64::from(key.width()))?;
+        let history = KeyMode::fixed(u64::from(key.width())).map_err(|_| VersionRefusal::Width {
+            format: VersionKeyFormat::Configured,
+            maximum: u64::from(crate::trie::MAX_FIXED_BYTES),
+        })?;
         Ok(Self {
             key,
             hashing: TrieHashing::new(),
@@ -199,9 +221,8 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         if k.len() == usize::from(self.key.width()) {
             Ok(k)
         } else {
-            Err(VersionedTrieError::InvalidVersion {
-                reason: alloc::format!("a version key is {} bytes, got {}", self.key.width(), k.len()),
-            })
+            Err(VersionRefusal::EncodedWidth { expected: u64::from(self.key.width()), actual: crate::index64(k.len()) }
+                .into())
         }
     }
 

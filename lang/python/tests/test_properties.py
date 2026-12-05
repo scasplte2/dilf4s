@@ -2,6 +2,7 @@
 caller buffers copied once, and refusals decided as the Rust SDK decides them."""
 
 import inspect
+import pickle
 import subprocess
 import sys
 import threading
@@ -14,27 +15,53 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from dilf4s import Err, Ok, Value, _native, core, jlvm, proofs, signing
+from dilf4s import Err, Ok, Preview, Value, _native, core, jlvm, proofs, signing
 from dilf4s.core import (
     MAX_DEPTH,
     MAX_INTEGER_BITS,
     MAX_RATIONAL_BITS,
     Data,
-    DivisionByZero,
-    TooLarge,
-    TooManyCopies,
     cbor_decode,
     cbor_encode,
     json_parse,
     json_render,
 )
-from dilf4s.errors import canonical
+from dilf4s.errors import (
+    build,
+    canonical,
+    crypto_encoding_reason,
+    crypto_subject,
+    decode_reason,
+    decode_refusal,
+    encode,
+    groth16_malformed_reason,
+    jlvm_malformed_reason,
+    number,
+    render,
+    schema_reason,
+    vt_malformed_reason,
+    word_list_reason,
+    zk_malformed_reason,
+)
+from dilf4s.errors import crypto as crypto_errors
 from dilf4s.errors import groth16 as groth16_errors
+from dilf4s.errors import hash as hash_errors
+from dilf4s.errors import jlvm as jlvm_errors
+from dilf4s.errors import kes as kes_errors
 from dilf4s.errors import key as key_errors
+from dilf4s.errors import merkle as merkle_errors
+from dilf4s.errors import merkle_digest_subject as merkle_subject
+from dilf4s.errors import merkle_encoding_reason as merkle_encoding
 from dilf4s.errors import poseidon as poseidon_errors
 from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import sigma as sigma_errors
-from tests.support import err, kind_of, load, ok, untyped
+from dilf4s.errors import sigma_proposition_reason as sigma_reasons
+from dilf4s.errors import trie as trie_errors
+from dilf4s.errors import trie_digest_subject as trie_subject
+from dilf4s.errors import trie_encoding_reason as trie_encoding
+from dilf4s.errors import versioned_trie as vt_errors
+from dilf4s.errors import zk as zk_errors
+from tests.support import argument, load, mismatch, ok, untyped
 
 # ------------------------------------------------------------------------------------------------ strategies
 
@@ -96,7 +123,8 @@ def test_python_data_round_trips(x: Data) -> None:
     # what to_python gives is data of() reads; the list and dict types differ only in their element type
     assert Value.of(cast("Data", back)) == Ok(v), "of(to_python(v)) == v"
     if v.weight > 1:
-        assert v.to_python(v.weight - 1) == Err(TooLarge(limit=v.weight - 1)), "a lighter limit refuses it in O(1)"
+        over = decode_refusal.Decode(reason=decode_reason.OverWeight(limit=v.weight - 1), path=(), depth=0)
+        assert v.to_python(v.weight - 1) == Err(over), "a lighter limit refuses it in O(1), as a decoder refuses it"
 
 
 @given(data)
@@ -106,7 +134,10 @@ def test_json_round_trips_what_it_renders(x: Data) -> None:
         case Ok(text):
             assert json_parse(text) == Ok(v), f"parse(render(v)) == v for {text[:80]}"
         case Err(e):
-            assert isinstance(e, canonical.NotJsonRepresentable | TooLarge), f"only what JSON cannot hold: {e!r}"
+            refused = e == render.TooLarge(limit=1 << 20) or (
+                isinstance(e, render.Canonical) and isinstance(e.cause, canonical.NotJsonRepresentable)
+            )
+            assert refused, f"only what JSON cannot hold: {e!r}"
 
 
 @given(wide_ints)
@@ -130,22 +161,25 @@ def test_the_boundary_integers() -> None:
 def test_numbers_are_reduced_then_bounded(n: int, d: int) -> None:
     r = Value.number(n, d)
     if d == 0:
-        assert r == Err(DivisionByZero())
+        assert r == Err(number.DivisionByZero())
         return
     f = Fraction(n, d)
     if f.denominator == 1:
         expected = ok(Value.int(f.numerator), "int") if java_bits(f.numerator) <= MAX_INTEGER_BITS else None
-        assert r == (Ok(expected) if expected is not None else Err(canonical.IntegerTooWide(limit=MAX_INTEGER_BITS)))
+        assert r == (Ok(expected) if expected is not None else Err(number.IntegerTooWide(limit=MAX_INTEGER_BITS)))
     elif max(java_bits(f.numerator), java_bits(f.denominator)) > MAX_RATIONAL_BITS:
-        assert r == Err(canonical.RationalTooWide(limit=MAX_RATIONAL_BITS))
+        assert r == Err(number.RationalTooWide(limit=MAX_RATIONAL_BITS))
     else:
         assert ok(r, "number").as_rational() == f
 
 
 def test_a_number_is_checked_once_reduced() -> None:
     assert Value.number(2**33220, 2**33219) == Value.int(2), "2**33220 / 2**33219 is 2"
-    assert Value.number(2**33220, 2) == Err(canonical.IntegerTooWide(limit=MAX_INTEGER_BITS))
-    assert Value.number(2**33220, 6) == Err(canonical.RationalTooWide(limit=MAX_RATIONAL_BITS))
+    assert Value.number(2**33220, 2) == Err(number.IntegerTooWide(limit=MAX_INTEGER_BITS))
+    assert Value.number(2**33220, 6) == Err(number.RationalTooWide(limit=MAX_RATIONAL_BITS))
+    assert Value.number(untyped(1.5), 2) == Err(number.TypeMismatch(reason=argument("integer", 0))), "the numerator"
+    assert Value.number(1, untyped("2")) == Err(number.TypeMismatch(reason=argument("integer", 1))), "the denominator"
+    assert Value.number(untyped(True), 0) == Err(number.TypeMismatch(reason=argument("integer", 0))), "the types first"
 
 
 # ------------------------------------------------------------------------------------------------ sharing and cycles
@@ -198,7 +232,7 @@ def test_a_key_read_from_a_bytearray_does_not_change_with_it(seed: bytes) -> Non
 def test_a_released_memoryview_is_a_type_mismatch() -> None:
     view = memoryview(b"abc")
     view.release()
-    assert isinstance(Value.bytes(view), Err)
+    assert Value.bytes(view) == mismatch(argument("bytes", 0))
     assert ok(Value.bytes(memoryview(b"abcd").cast("I")), "a cast view's bytes").as_bytes() == b"abcd"
 
 
@@ -273,7 +307,7 @@ def samples() -> dict[str, object]:
     vt = ok(proofs.VersionedTrie.of(ok(proofs.VersionKey.unsigned_long(), "key")), "vt")
     kes = ok(signing.Kes.sum("BLAKE2b-256", 2), "kes")
     program = ok(jlvm.parse('{"+": [1, {"var": "x"}]}'), "program")
-    versioned = load("versioned_trie_v1.json")
+    versioned = load("versioned_trie_v2.json")
     current = next(p for p in versioned["proofs"] if p["kind"] == "state")
     state_proof = ok(cbor_decode(bytes.fromhex(current["cbor"])), "proof")
     return {
@@ -393,24 +427,20 @@ def test_no_public_call_raises_on_any_arguments(draw: st.DataObject) -> None:
 
 
 def test_wrong_types_are_type_mismatches_never_type_errors() -> None:
-    assert core.cbor_decode(untyped("text")) == Err(
-        canonical.TypeMismatch(reason="expected bytes, a bytearray or a memoryview")
-    )
-    assert isinstance(core.cbor_encode(untyped(b"bytes")), Err)
-    assert isinstance(Value.int(untyped(True)), Err), "a bool is not an int"
-    assert isinstance(Value.int(untyped(1.0)), Err), "a float is not an int"
-    assert isinstance(jlvm.evaluate(untyped("program"), Value.null()), Err)
-    assert isinstance(Value.text("\ud800"), Err)
+    assert core.cbor_decode(untyped("text")) == mismatch(argument("bytes", 0))
+    assert core.cbor_encode(untyped(b"bytes")) == mismatch(argument("value", 0))
+    assert Value.int(untyped(True)) == mismatch(argument("integer", 0)), "a bool is not an int"
+    assert Value.int(untyped(1.0)) == mismatch(argument("integer", 0)), "a float is not an int"
+    assert jlvm.evaluate(untyped("program"), Value.null()) == mismatch(argument("programOrCompiled", 0))
     assert Value.text("\ud800") == Err(canonical.UnpairedSurrogate())
     two = proofs.poseidon_hash([1, 2])
     assert isinstance(two, Ok)
     assert proofs.poseidon_hash((1, 2)) == two, "a tuple"
-    not_items = canonical.TypeMismatch(reason="expected the inputs: a list or a tuple")
     for other in (range(1, 3), UserList([1, 2]), iter([1, 2]), b"\x01\x02", "ab", bytearray(b"\x01\x02")):
-        assert proofs.poseidon_hash(untyped(other)) == Err(not_items), f"{type(other).__name__} is no list or tuple"
-    assert core.hash_parts("SHA-256", untyped(b"")) == Err(
-        canonical.TypeMismatch(reason="expected the parts: a list or a tuple")
-    ), "empty bytes are never read as no parts"
+        assert proofs.poseidon_hash(untyped(other)) == mismatch(argument("array", 0)), type(other).__name__
+    assert core.hash_parts("SHA-256", untyped(b"")) == mismatch(argument("array", 1)), (
+        "empty bytes are never read as no parts"
+    )
 
 
 class RaisingList(list[int]):
@@ -438,8 +468,7 @@ class RaisingSequence(UserList[int]):
 
 def test_no_caller_code_runs_reading_a_sequence() -> None:
     assert proofs.poseidon_hash(RaisingList([1, 2])) == proofs.poseidon_hash([1, 2]), "a list subclass, as a list"
-    refused = Err(canonical.TypeMismatch(reason="expected the inputs: a list or a tuple"))
-    assert proofs.poseidon_hash(untyped(RaisingSequence([1]))) == refused
+    assert proofs.poseidon_hash(untyped(RaisingSequence([1]))) == mismatch(argument("array", 0))
 
 
 R: Final = proofs.FR_MODULUS
@@ -450,51 +479,61 @@ def test_a_count_refused_alone_is_refused_before_any_item_is_read() -> None:
     refusal shows they were never read."""
     assert proofs.poseidon_hash([R] * 5) == Err(poseidon_errors.InputCount(count=5, max=4))
     assert proofs.poseidon_hash([0] * 10_000_000) == Err(poseidon_errors.InputCount(count=10_000_000, max=4))
-    assert proofs.poseidon_hash([R]) == Err(poseidon_errors.NonCanonical(bits=254)), "within the count, read"
+    assert proofs.poseidon_hash([R]) == Err(poseidon_errors.NonCanonical(negative=False, bits=254)), (
+        "within the count, read"
+    )
     of = proofs.PoseidonMerkleProof.of
-    assert of(0, [R] * 257) == Err(pmt_errors.Position(position_bits=0, depth=257))
-    assert of(2**300, [R] * 10_000_000) == Err(pmt_errors.Position(position_bits=301, depth=10_000_000))
-    assert of(0, [R] * 256) == Err(poseidon_errors.NonCanonical(bits=254)), "within the depth, read"
+    assert of(0, [R] * 257) == Err(pmt_errors.Position(negative=False, position_bits=0, depth=257))
+    assert of(2**300, [R] * 10_000_000) == Err(pmt_errors.Position(negative=False, position_bits=301, depth=10_000_000))
+    assert of(0, [R] * 256) == Err(poseidon_errors.NonCanonical(negative=False, bits=254)), "within the depth, read"
 
 
 def test_a_proofs_position_is_refused_against_its_depth_before_any_sibling_is_read_as_a_field_element() -> None:
     """The position against the number of siblings is an O(1) check, so it comes before each sibling's range
     (conformance.md's decoding order); a sibling that is no `int` at all is the boundary's type check, first."""
     of = proofs.PoseidonMerkleProof.of
-    assert of(4, [R, R]) == Err(pmt_errors.Position(position_bits=3, depth=2))
-    assert of(2**300, [R, R]) == Err(pmt_errors.Position(position_bits=301, depth=2))
-    assert of(3, [R, R]) == Err(poseidon_errors.NonCanonical(bits=254)), "within [0, 4), the siblings are read"
-    assert of(4, [0, R]) == Err(pmt_errors.Position(position_bits=3, depth=2)), "the first sibling in range"
-    assert of(4, untyped(["x", R])) == Err(canonical.TypeMismatch(reason="expected an int"))
+    assert of(4, [R, R]) == Err(pmt_errors.Position(negative=False, position_bits=3, depth=2))
+    assert of(2**300, [R, R]) == Err(pmt_errors.Position(negative=False, position_bits=301, depth=2))
+    assert of(3, [R, R]) == Err(poseidon_errors.NonCanonical(negative=False, bits=254)), (
+        "within [0, 4), the siblings are read"
+    )
+    assert of(4, [0, R]) == Err(pmt_errors.Position(negative=False, position_bits=3, depth=2)), (
+        "the first sibling in range"
+    )
+    assert of(4, untyped(["x", R])) == mismatch(argument("fr", 1, 0)), "a sibling that is no int, by its place"
+    assert of(4, untyped([R, "x"])) == mismatch(argument("fr", 1, 1))
     wrong_pairs = [
-        (proofs.bn254_pairing(untyped([(1, 2, 3)])), "expected (G1, G2) pairs"),
-        (signing.bls_aggregate_verify(untyped([(1, 2, 3)]), b""), "expected (key, message) pairs"),
-        (signing.bls_batch_verify(untyped([(1, 2)])), "expected (key, message, signature) triples"),
+        (proofs.bn254_pairing(untyped([(1, 2, 3)])), argument("pointPair", 0, 0)),
+        (signing.bls_aggregate_verify(untyped([(1, 2, 3)]), b""), argument("array", 0, 0)),
+        (signing.bls_batch_verify(untyped([(1, 2)])), argument("array", 0, 0)),
         (
             proofs.trie_root(
                 ok(proofs.TrieHashing.of(), "hashing"), ok(proofs.KeyMode.fixed(32), "mode"), untyped([(1,)])
             ),
-            "expected (key, value hash) entries",
+            argument("keyValueHash", 2, 0),
         ),
     ]
     for got, reason in wrong_pairs:
-        assert got == Err(canonical.TypeMismatch(reason=reason)), reason
+        assert got == mismatch(reason), reason
 
 
 def test_a_word_list_of_another_count_is_refused_by_rust_from_its_count_alone() -> None:
     def count_refusal(n: int) -> key_errors.InvalidWordList:
-        return key_errors.InvalidWordList(
-            reason=f"expected 2048 distinct words without separators, got {n}", separator=None
-        )
+        return key_errors.InvalidWordList(reason=word_list_reason.Count(actual=n), separator=None)
 
     assert signing.WordList.of(untyped([1] * 5)) == Err(count_refusal(5)), "the words are not read"
     assert signing.WordList.of(["x" * 10**6] * 10**6) == Err(count_refusal(10**6)), "nor copied"
     assert signing.WordList.of([]) == Err(count_refusal(0))
     assert isinstance(signing.WordList.of(untyped([1] * 2048)), Err), "2048 are read"
-    assert signing.WordList.of(untyped([1] * 2048)) == Err(canonical.TypeMismatch(reason="expected a str"))
+    assert signing.WordList.of(untyped([1] * 2048)) == mismatch(argument("text", 0, 0)), "the first word"
+    assert signing.WordList.of(untyped(["a", *([1] * 2047)])) == mismatch(argument("text", 0, 1)), "by its place"
     assert signing.WordList.of(["x"] * 5, untyped("ab")) == Err(
-        canonical.TypeMismatch(reason="expected one separator character")
-    ), "the separator first, as Rust checks it first"
+        key_errors.InvalidWordList(reason=word_list_reason.Separator(), separator=None)
+    ), "the separator first, by its length, as Rust checks it first"
+    assert signing.WordList.of(["x"] * 5, untyped(1)) == mismatch(argument("text", 1)), "no str"
+    assert signing.WordList.of(["x"] * 5, "\ud800") == Err(
+        key_errors.InvalidWordList(reason=word_list_reason.Separator(), separator=None)
+    ), "no Rust character"
 
 
 def test_a_connective_is_refused_as_rust_refuses_it() -> None:
@@ -504,26 +543,22 @@ def test_a_connective_is_refused_as_rust_refuses_it() -> None:
     wide = ok(sigma.and_([leaf] * 255), "255 leaves")
     full = ok(sigma.and_([wide] * 16), "4080 leaves")
     assert full.leaves == 4080
-    too_wide = Err(sigma_errors.InvalidProposition(reason="a connective has at most 255 children"))
+    too_wide = Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Children(max=255)))
     assert sigma.and_([leaf] * 256) == too_wide
     assert sigma.or_([leaf] * 256) == too_wide
-    assert sigma.and_([full, full]) == Err(
-        sigma_errors.InvalidProposition(reason="a proposition has at most 4096 leaves")
-    )
+    assert sigma.and_([full, full]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Leaves(max=4096)))
     assert sigma.threshold(300, [leaf] * 256) == Err(
-        sigma_errors.InvalidProposition(reason="a threshold needs 1 <= k <= 256 children, got k = 300")
+        sigma_errors.InvalidProposition(reason=sigma_reasons.Threshold(k=300, children=256))
     )
     assert ok(sigma.threshold(2, [leaf] * 3), "2 of 3") == ok(sigma.threshold(2, (leaf, leaf, leaf)), "a tuple")
     nest = leaf
     for _ in range(63):
         nest = ok(sigma.and_([nest]), "nested")
     assert nest.depth == 64
-    assert sigma.and_([nest]) == Err(sigma_errors.InvalidProposition(reason="a proposition nests at most 64 deep"))
-    assert sigma.or_([]) == Err(
-        sigma_errors.InvalidProposition(reason="a connective needs at least one child: an empty one holds for anyone")
-    )
+    assert sigma.and_([nest]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Depth(max=64)))
+    assert sigma.or_([]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.EmptyChildren()))
     assert sigma.threshold(0, [full] * 300) == Err(
-        sigma_errors.InvalidProposition(reason="a threshold needs 1 <= k <= 300 children, got k = 0")
+        sigma_errors.InvalidProposition(reason=sigma_reasons.Threshold(k=0, children=300))
     ), "the threshold before the width, as Rust checks them"
 
 
@@ -538,18 +573,44 @@ def test_more_public_inputs_than_the_key_takes_are_refused_by_their_count_unread
     word = b"\x00" * 32
 
     def over(got: int) -> Err[groth16_errors.Malformed]:
-        return Err(groth16_errors.Malformed(reason=f"expected 5 public inputs, got {got}"))
+        return Err(groth16_errors.Malformed(reason=groth16_malformed_reason.InputCount(expected=5, actual=got)))
 
-    assert proofs.groth16_verify(key, proof, [word] * 4) == over(4), "fewer: read, and refused by Rust"
-    assert proofs.groth16_verify(key, proof, [word] * 6) == over(6), "more: refused by the count, in Rust's words"
+    assert proofs.groth16_verify(key, proof, [word] * 4) == over(4), "fewer: refused by the count"
+    assert proofs.groth16_verify(key, proof, [word] * 6) == over(6), "more: refused by the count"
     assert proofs.groth16_verify(key, proof, untyped([1] * 10_000_000)) == over(10_000_000), "unread"
-    assert proofs.groth16_verify(key, b"", untyped([1] * 6)) == Err(
-        groth16_errors.Malformed(reason="a proof is 256 bytes, got 0")
-    ), "the proof's own checks first, as Rust makes them"
+    no_proof = Err(
+        groth16_errors.Malformed(
+            reason=groth16_malformed_reason.Width(subject="proof", index=None, expected=256, actual=0)
+        )
+    )
+    assert proofs.groth16_verify(key, b"", untyped([1] * 6)) == no_proof, "the proof's own checks first"
+    # then the inputs' number, refused by the count before any input's width is read, then each input's width
+    assert proofs.groth16_verify(key, b"", [b""]) == no_proof, "the proof before an input's width"
+    assert proofs.groth16_verify(key, proof, [b""]) == over(1), "the count before an input's width"
+    assert proofs.groth16_verify(key, proof, [word] * 4 + [b"\x00"]) == Err(
+        groth16_errors.Malformed(reason=groth16_malformed_reason.Width(subject="input", index=4, expected=32, actual=1))
+    ), "an input's width, by its position"
+
+
+def test_a_kes_period_is_the_callers_signed_integer() -> None:
+    """A period outside the construction's, negative too, is refused naming it as given, as the reference's `Long`."""
+    kes = ok(signing.Kes.sum("BLAKE2b-256", 2), "sum")
+    key = ok(kes.generate(bytes(32)), "key")
+    out_of_range = kes_errors.PeriodOutOfRange
+    assert kes.load(key.to_bytes(), -1) == Err(out_of_range(period=-1, first=0, total=4))
+    assert kes.verify(key.verifying_key(), -(2**63), b"", bytes(kes.signature_length)) == Err(
+        out_of_range(period=-(2**63), first=0, total=4)
+    )
+    assert key.evolve_to(-1) == Err(out_of_range(period=-1, first=0, total=4))
+    assert key.evolve_to(2**63) == mismatch(argument("int64", 0)), "past 64 bits"
+    assert kes.load(key.to_bytes(), untyped("0")) == mismatch(argument("int64", 1)), "no int"
+    assert kes.verify(key.verifying_key(), -(2**63) - 1, b"", b"") == mismatch(argument("int64", 1)), "past 64 bits"
 
 
 CONSTRAINED: Final = """
+import pickle
 import resource
+import sys
 from fractions import Fraction
 from dilf4s import Value, core, proofs, signing
 
@@ -579,8 +640,11 @@ vt, version = proofs.VersionedTrie.of(proofs.VersionKey.bytes(1024).value).value
 claims, keyed, keys = [(version, bytes(32))] * 100_000, [(g1, b"")] * 300_000, [g1] * 300_000
 points, one = [bytes(64)] * 1_000_000, bytearray(12 * 2**20)
 hashes = bytes(16 * 2**20)
+# mutable buffers, which a call copies once read: their widths must be refused before (one 40 MiB proof, a copy of
+# which alone passes the allowance)
+wide_a, wide_b, wide_proof = bytearray(20 * 2**20), bytearray(20 * 2**20), bytearray(40 * 2**20)
 resource.setrlimit(resource.RLIMIT_AS, (mapped() + 32 * 2**20, resource.getrlimit(resource.RLIMIT_AS)[1]))
-for result in (
+results = (
     sigma.and_(wide),
     sigma.and_(pair),
     signing.WordList.of(words),
@@ -603,39 +667,88 @@ for result in (
     proofs.Groth16VerifyingKey.from_bytes(bytes(64), bytes(128), bytes(128), bytes(128), points),
     signing.verify("Ed25519", one, one, one),
     trie.branch_hash(0, b"", hashes, hashes, hashes),
-):
-    print(getattr(result.error, "reason", result.error.kind))
+    proofs.bn254_add(wide_a, wide_b),
+    proofs.bn254_mul(wide_a, wide_b),
+    proofs.bn254_pairing([(bytes(64), wide_a), (bytes(64), wide_b)]),
+    proofs.groth16_verify(key, wide_proof, []),
+    proofs.sp1_verify(wide_a, b"", wide_b),
+)
+sys.stdout.buffer.write(pickle.dumps([result.error for result in results]))
 """
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc/self/status")
 def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -> None:
-    """Each argument is allocated, then the process may map only 32 MiB more: refusing it must not copy it."""
-    run = subprocess.run([sys.executable, "-c", CONSTRAINED], capture_output=True, text=True, check=False)  # noqa: S603
-    assert run.returncode == 0, f"aborted ({run.returncode}): {run.stderr[-400:]}"
-    assert run.stdout.splitlines() == [
-        "a connective has at most 255 children",
-        "a proposition has at most 4096 leaves",
-        "expected 2048 distinct words without separators, got 2000000",
-        "expected 5 public inputs, got 2000000",
-        "a connective has at most 255 children",
-        "the separator is not one phrases are split on",
-        "expected 2048 distinct words without separators, got 2048 (1 distinct)",
-        "a digest is 32 bytes, got 1000000",
-        "a G1 point must be 64 bytes, got 1000000",
-        "a digest is 32 bytes, got 1000000",
-        "InvalidExpansion",
-        "expected 96 bytes, got 5",
-        "UnexpectedEnd",
-        "expected None, a bool, an int, a Fraction, a str, bytes, a list, a tuple, a dict or a Value",
-        "DepthExceeded",
-        "DepthExceeded",
-        "<root>: expected map, got null",
-        "expected 96 bytes, got 0",
-        "expected 96 bytes, got 0",
-        "the key's alpha is the identity",
-        "expected 32 bytes, got 12582912",
-        "a digest is 32 bytes, got 16777216",
+    """Each argument is allocated, then the process may map only 32 MiB more: refusing it must not copy it. Each
+    refusal is handed back whole and compared as a value (one of a family whose reason is still text, by that text)."""
+
+    def width(actual: int) -> hash_errors.InvalidLength:
+        return hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=actual)
+
+    def zk_width(encoding: zk_malformed_reason.ZkEncoding, expected: int, actual: int) -> zk_errors.Malformed:
+        return zk_errors.Malformed(
+            reason=zk_malformed_reason.Width(encoding=encoding, expected=expected, actual=actual)
+        )
+
+    def groth16_width(subject: groth16_malformed_reason.Groth16Subject, expected: int, actual: int) -> object:
+        reason = groth16_malformed_reason.Width(subject=subject, index=None, expected=expected, actual=actual)
+        return groth16_errors.Malformed(reason=reason)
+
+    not_a_map = decode_reason.ExpectedType(expected=("map",), actual="null")
+    run = subprocess.run([sys.executable, "-c", CONSTRAINED], capture_output=True, check=False)  # noqa: S603
+    assert run.returncode == 0, f"aborted ({run.returncode}): {run.stderr[-400:]!r}"
+    refusals = pickle.loads(run.stdout)  # noqa: S301 - written by this suite's own child process, above
+    # a refusal of a family whose reason is text, by that text; any other, whole
+    said = [r.reason if isinstance(getattr(r, "reason", None), str) else r for r in refusals]
+    too_deep = canonical.DepthExceeded(limit=MAX_DEPTH)
+    children = sigma_errors.InvalidProposition(reason=sigma_reasons.Children(max=255))
+
+    def words(reason: word_list_reason.WordListReason, separator: Preview | None = None) -> object:
+        return key_errors.InvalidWordList(reason=reason, separator=separator)
+
+    def bls_width(actual: int) -> crypto_errors.InvalidEncoding:
+        subject = crypto_subject.Signature(scheme="BLS12-381-PoP")
+        return crypto_errors.InvalidEncoding(
+            subject=subject, reason=crypto_encoding_reason.Width(expected=96, actual=actual)
+        )
+
+    assert said == [
+        children,
+        sigma_errors.InvalidProposition(reason=sigma_reasons.Leaves(max=4096)),
+        words(word_list_reason.Count(actual=2_000_000)),
+        groth16_errors.Malformed(reason=groth16_malformed_reason.InputCount(expected=5, actual=2_000_000)),
+        children,
+        words(word_list_reason.Separator(), Preview(head="x", length=1, truncated=False)),
+        words(word_list_reason.InvalidWords()),
+        merkle_errors.Encoding(
+            reason=merkle_encoding.InvalidDigest(subject=merkle_subject.LeafHashes(index=0), error=width(1_000_000))
+        ),
+        zk_width("g1Point", 64, 1_000_000),
+        trie_errors.Encoding(
+            reason=trie_encoding.InvalidDigest(subject=trie_subject.ValueHash(index=0), error=width(1_000_000))
+        ),
+        hash_errors.InvalidExpansion(refusal="outputLength", algorithm="SHA-256", limit=8160),
+        bls_width(5),
+        build.Canonical(cause=canonical.UnexpectedEnd(offset=0)),
+        canonical.TypeMismatch(reason=schema_reason.ValueType(expected="value")),
+        too_deep,
+        too_deep,
+        vt_errors.Malformed(
+            reason=vt_malformed_reason.Value(cause=decode_refusal.Decode(reason=not_a_map, path=(), depth=0))
+        ),
+        bls_width(0),
+        bls_width(0),
+        groth16_errors.Malformed(reason=groth16_malformed_reason.KeyIdentity(point="alpha", index=None)),
+        crypto_errors.InvalidEncoding(
+            subject=crypto_subject.VerifyingKey(scheme="Ed25519"),
+            reason=crypto_encoding_reason.Width(expected=32, actual=12 * 2**20),
+        ),
+        hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=16 * 2**20),
+        zk_width("g1Point", 64, 20 * 2**20),
+        zk_width("g1Point", 64, 20 * 2**20),
+        zk_width("g2Point", 128, 20 * 2**20),
+        groth16_width("proof", 256, 40 * 2**20),
+        groth16_width("programVKey", 32, 20 * 2**20),
     ]
 
 
@@ -650,30 +763,48 @@ def test_json_text_with_a_surrogate_is_refused_where_it_stands() -> None:
         assert parse('"\\\\\ud800"') == Err(canonical.UnpairedSurrogate()), "after an escaped backslash"
         assert parse("[1, \ud800]") == Err(canonical.JsonSyntax(offset=4, reason="expectedValue")), "outside"
         assert parse('"\ud800\\udc00"') == Ok(ok(Value.text("\U00010000"), "pair")), "a pair, as UTF-16 joins it"
-    assert kind_of(err(jlvm.parse_value('"\\\ud800"'), "JLVM data")) == "Malformed"
+    assert jlvm.parse_value('"\\\ud800"') == Err(
+        jlvm_errors.Malformed(reason=jlvm_malformed_reason.Canonical(cause=invalid_escape))
+    ), "JLVM data: the parser's own refusal, where it stands"
 
 
 def test_a_wide_int_subclass_is_read_with_ints_own_methods() -> None:
     wide = HostileInt(1 << 600)
-    assert proofs.poseidon_hash([wide]) == Err(poseidon_errors.NonCanonical(bits=601))
-    assert proofs.fr_to_bytes(wide) == Err(poseidon_errors.NonCanonical(bits=601))
-    assert proofs.fr_to_bytes(HostileInt(-(1 << 600))) == Err(poseidon_errors.NonCanonical(bits=600))
+    assert proofs.poseidon_hash([wide]) == Err(poseidon_errors.NonCanonical(negative=False, bits=601))
+    assert proofs.fr_to_bytes(wide) == Err(poseidon_errors.NonCanonical(negative=False, bits=601))
+    # by its sign and its magnitude's bit length (conformance.md section 8): -2**600 has 601 bits
+    assert proofs.fr_to_bytes(HostileInt(-(1 << 600))) == Err(poseidon_errors.NonCanonical(negative=True, bits=601))
     assert Value.int(HostileInt(7)) == Value.int(7)
     assert Value.int(HostileInt(1 << 40_000)) == Err(canonical.IntegerTooWide(limit=MAX_INTEGER_BITS))
 
 
 def test_a_built_value_asks_for_no_more_than_the_platform_holds() -> None:
     null = bytes.fromhex("f6")
-    assert core.build_value(null, [("copies", 2**64 - 1)]) == Err(TooManyCopies(copies=2**64 - 1))
-    assert core.build_value(null, [("copies", 2**60)]) == Err(TooManyCopies(copies=2**60))
+    most = 2**24  # Rust's MAX_COPIES: MaxProofWeight, as in the Go SDK
+    assert core.build_value(null, [("copies", most + 1)]) == Err(build.TooManyCopies(copies=most + 1, limit=most))
+    assert core.build_value(null, [("copies", 2**64 - 1)]) == Err(build.TooManyCopies(copies=2**64 - 1, limit=most))
+    assert core.build_value(null, [("copies", 2**60)]) == Err(build.TooManyCopies(copies=2**60, limit=most))
     assert ok(core.build_value(null, [("copies", 3)]), "three").weight == 4
     # a copies step Rust never reaches is never refused: an earlier template that does not decode comes first
     first = core.build_value(null, [("wrap", b"", 1), ("copies", 2**64 - 1)])
-    assert kind_of(err(first, "the template first")) == "UnexpectedEnd"
+    assert first == Err(build.Canonical(cause=canonical.UnexpectedEnd(offset=0))), "the template first"
     dollar, pair = bytes.fromhex("6124"), bytes.fromhex("8261246124")
     assert core.build_value(null, [("wrap", dollar, 2**64 - 1)]) == Ok(Value.null()), "a bare $ is the value itself"
-    assert core.build_value(null, [("wrap", pair, 2**64 - 1)]) == Err(canonical.DepthExceeded(limit=MAX_DEPTH))
+    too_deep = build.Canonical(cause=canonical.DepthExceeded(limit=MAX_DEPTH))
+    assert core.build_value(null, [("wrap", pair, 2**64 - 1)]) == Err(too_deep)
     assert ok(core.build_value(null, [("wrap", pair, 40)]), "2**40 nulls").weight == 2**41 - 1
+
+
+def test_a_budget_past_the_wire_limit_is_refused_at_that_limit() -> None:
+    """A limit past 2**63 - 1, the largest a refusal holds, is applied as that one: no encoding is longer."""
+    pair = bytes.fromhex("8261246124")
+    saturated = ok(core.build_value(bytes.fromhex("f6"), [("wrap", pair, 70)]), "2**70 nulls")
+    ceiling = 2**63 - 1
+    assert saturated.weight == ceiling
+    assert core.cbor_encoded_length_within(saturated, 2**64 - 1) == Err(encode.TooLarge(limit=ceiling))
+    assert core.cbor_encode_within(saturated, 2**64 - 1) == Err(encode.TooLarge(limit=ceiling))
+    assert core.json_render(saturated, 2**64 - 1) == Err(render.TooLarge(limit=ceiling))
+    assert core.cbor_encode_within(saturated, 5) == Err(encode.TooLarge(limit=5)), "a lower limit as given"
 
 
 # ------------------------------------------------------------------------------------------------ threads

@@ -19,7 +19,7 @@ import scodec.bits.ByteVector
 import weaver.{Expectations, IOSuite}
 
 /**
- * shared/vectors/zk_jlvm_v1.json (docs/specs/zk-jlvm.md) against the reference: each call's statement, computed here
+ * shared/vectors/zk_jlvm_v2.json (docs/specs/zk-jlvm.md) against the reference: each call's statement, computed here
  * from its texts with the Scala JLVM, ValueCommitment and tagged hashing, is the file's, and its public values are that
  * statement's canonical CBOR (through the generated codec). Each pinned SP1 Groth16 proof verifies through the JLVM's
  * own `groth16_verify` under the guest's key, so a JLVM program verifies a proved JLVM call, and claims nothing else.
@@ -78,7 +78,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
 
   type Res = (Jlvm, File)
 
-  private val path = Paths.get("shared", "vectors", "zk_jlvm_v1.json")
+  private val path = Paths.get("shared", "vectors", "zk_jlvm_v2.json")
 
   def sharedResource: Resource[IO, Res] =
     Resource.eval(
@@ -125,14 +125,8 @@ object ZkJlvmVectorsSuite extends IOSuite {
         val d = digest("dilf4s/zk/jlvm/result/v1", v)
         (Json.obj("result" -> d.toHex.asJson), right(CanonicalValue.map(List("result" -> CanonicalValue.bytes(d)))))
       case Left(e) =>
-        val fields = List("error" -> e.kind.wire.asJson) ++ e.site.map(s => "op" -> s.wire.asJson) ++
-          JlvmVectors.cause(e).map("cause" -> _)
-        val cause = JlvmVectors.causeValue(e).map { c =>
-          "cause" -> right(xyz.kd5ujc.models.jlvm_vectors.JlvmCause.codec.encode(c))
-        }
-        val value = List("error" -> right(CanonicalValue.text(e.kind.wire))) ++
-          e.site.map(s => "op" -> right(CanonicalValue.text(s.wire))) ++ cause
-        (Json.fromFields(fields), right(CanonicalValue.map(value)))
+        val committed = JlvmVectors.committed(e)
+        (JlvmVectors.committedJson(committed), right(xyz.kd5ujc.models.zk_jlvm.ZkJlvmError.codec.encode(committed)))
     }
     val n = (x: Long) => right(CanonicalValue.int(BigInt(x)))
     val json = Json.obj(
@@ -187,7 +181,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
     "metakit gas vector 203" -> JlvmError.Crypto(
       Op.SigmaVerify,
       CryptoReason.Refused(
-        CryptoCause.Sigma(SigmaError.InvalidPoint(SigmaError.PointRole.PublicKey, Secp256k1Group.DecodeError.WrongSize(64L, 33)))
+        CryptoCause.Sigma(SigmaError.InvalidPoint(SigmaError.PointRole.PublicKey, Secp256k1Group.DecodeError.Width(33, 64L)))
       )
     )
   )

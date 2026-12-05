@@ -4,10 +4,10 @@
  * codec. {@link Program} bounds a tree's size and depth before anything else reads it, and checks that it has exactly
  * one surface and canonical form (jlvm.md section 1).
  */
-import { cbor, DomainTag, models, NullValue, Preview, taggedHash, type CanonicalError, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { compareCodePoints, isAlgorithm } from "@kd5ujc/dilf4s-core/internal";
+import { cbor, models, NullValue, Preview, type CanonicalError, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { argumentType, compareCodePoints, digestOf, hashPartsOf, isAlgorithm, receiverType, utf8LengthOf } from "@kd5ujc/dilf4s-core/internal";
 
-import { limit, malformed, type JlvmError } from "./error.js";
+import { limit, malformed, type JlvmError, type PathRefusal } from "./error.js";
 import { amount } from "./gas.js";
 import { callName, isVariadic, opFromWire, type JlvmOp } from "./op.js";
 
@@ -32,8 +32,15 @@ export const MAX_PROGRAM_SIZE = models.limits.JLVM_MAX_PROGRAM_SIZE;
 /** The heaviest canonical form a program can have: 64 per unit of the largest program's size, over the 40 any needs. */
 export const MAX_CANONICAL_WEIGHT = BigInt(models.limits.JLVM_MAX_CANONICAL_WEIGHT);
 
-/** The tag of a program's identity. */
+/**
+ * The tag of a program's identity: an ASCII literal of the domain-tag grammar (`test/typed-errors.test.ts` checks it
+ * against `DomainTag.of`, and the identity against `taggedHash`), so it is hashed directly and an identity never meets
+ * a refused tag.
+ */
 export const PROGRAM_TAG = "dilf4s/jlvm/program/v1";
+
+/** The tag's bytes: one per character, as it is ASCII. */
+const PROGRAM_TAG_BYTES = Uint8Array.from(PROGRAM_TAG, (c) => c.charCodeAt(0));
 
 /** A `var` path: `$name.path` reads a binding (host, `let` or callback); any other path reads the data. */
 export type VarRef = { readonly bound: false; readonly path: readonly string[] } | { readonly bound: true; readonly name: string; readonly path: readonly string[] };
@@ -41,15 +48,18 @@ export type VarRef = { readonly bound: false; readonly path: readonly string[] }
 /** The `.`-separated segments of `s`, empty ones included. */
 export const segments = (s: string): readonly string[] => s.split(".");
 
-/** A `var` path from its text: `""` is the whole data; no segment is empty, and a `$` name is not. */
-export function parseVar(s: string): Result<VarRef, JlvmError> {
+/**
+ * A `var` path from its text: `""` is the whole data; no segment is empty, and a `$` name is not. Its refusal is the
+ * path's own: a program's path is `Malformed`, a computed one `Domain` (`VarRef.parsed`).
+ */
+export function parseVar(s: string): Result<VarRef, PathRefusal> {
   if (s.length === 0) return { ok: true, value: { bound: false, path: [] } };
   const segs = segments(s);
-  if (segs.some((g) => g.length === 0)) return { ok: false, error: malformed({ kind: "EmptyPathSegment", path: Preview.of(s) }) };
+  if (segs.some((g) => g.length === 0)) return { ok: false, error: { kind: "EmptyPathSegment", path: Preview.of(s) } };
   const [head = "", ...rest] = segs;
   if (!head.startsWith("$")) return { ok: true, value: { bound: false, path: segs } };
   const name = head.slice(1);
-  return name.length === 0 ? { ok: false, error: malformed({ kind: "EmptyBindingName", path: Preview.of(s) }) } : { ok: true, value: { bound: true, name, path: rest } };
+  return name.length === 0 ? { ok: false, error: { kind: "EmptyBindingName", path: Preview.of(s) } } : { ok: true, value: { bound: true, name, path: rest } };
 }
 
 /** What an expression is, read off its fields. */
@@ -200,9 +210,20 @@ function measure(root: Expr): JlvmError | undefined {
 }
 
 /**
- * The first `var` path that does not parse, as `Parser.fromWire` finds it: before the size and depth bounds. The tree
- * is bounded already, by the text it was parsed from or by the weight of the form it was decoded from. An explicit
- * stack.
+ * A map expression's fields in the canonical order of their encoded keys (the shorter UTF-8 first, then code-point
+ * order): the order the canonical encoding writes them in, whatever order the map was built in. Each key is measured once.
+ */
+const canonicalFields = (fields: ReadonlyMap<string, Expr>): readonly Expr[] =>
+  [...fields.entries()]
+    .map(([k, x]) => ({ k, n: utf8LengthOf(k), x }))
+    .sort((a, b) => a.n - b.n || compareCodePoints(a.k, b.k))
+    .map(({ x }) => x);
+
+/**
+ * The first `var` path that does not parse, as `Parser.fromWire` finds it: before the size and depth bounds, reading
+ * the tree left to right (an operation's arguments and an array's items in order, a map's fields in the canonical order
+ * of their encoded keys, jlvm.md section 1). The tree is bounded already, by the text it was parsed from or by the
+ * weight of the form it was decoded from. An explicit stack, each node's sub-expressions pushed last first.
  */
 function paths(root: Expr): JlvmError | undefined {
   const todo: Expr[] = [root];
@@ -210,10 +231,13 @@ function paths(root: Expr): JlvmError | undefined {
     const v = view(e);
     if (v.t === "var") {
       const r = parseVar(v.path);
-      if (!r.ok) return r.error;
+      if (!r.ok) return malformed({ kind: "VarPath", refusal: r.error });
     }
-    if (v.t === "map") for (const x of v.fields.values()) todo.push(x);
-    else for (const x of children(e)) todo.push(x);
+    const kids = v.t === "map" ? canonicalFields(v.fields) : children(e);
+    for (let i = kids.length - 1; i >= 0; i--) {
+      const k = kids[i];
+      if (k !== undefined) todo.push(k);
+    }
   }
   return undefined;
 }
@@ -224,11 +248,10 @@ function check(root: Expr): JlvmError | undefined {
   for (let e = todo.pop(); e !== undefined; e = todo.pop()) {
     const v = view(e);
     // an operation this package knows, by its own list: whatever the decoder was given to accept, nothing else runs
-    if ((v.t === "apply" || v.t === "spread") && opFromWire(v.op) === undefined) return malformed({ kind: "NotAnOperation", name: Preview.of(v.op) });
+    if ((v.t === "apply" || v.t === "spread") && opFromWire(v.op) === undefined) return malformed({ kind: "UnknownOperation", name: Preview.of(v.op) });
     if (v.t === "spread" && !isVariadic(v.op)) return malformed({ kind: "SpreadUnsupported", op: v.op });
     if (v.t === "spread" && view(v.arg).t === "arr") return malformed({ kind: "SpreadArgumentList", op: v.op });
     if ((v.t === "var" || v.t === "varAt") && v.default?.kind === "null") return malformed({ kind: "NullDefault" });
-    if (v.t === "lit" && v.value?.kind === "null") return malformed({ kind: "NullLiteral" });
     const kids = children(e);
     for (let i = kids.length - 1; i >= 0; i--) {
       const k = kids[i];
@@ -363,7 +386,7 @@ function isCallText(e: Expr): boolean {
 
 /** A depth bound is `Limit`, however it is reached; anything else malformed is `Malformed`. */
 export function canonicalError(e: CanonicalError): JlvmError {
-  return e.kind === "DepthExceeded" ? limit({ kind: "CanonicalDepth", cause: e }) : malformed({ kind: "NotCanonicalProgram", cause: e });
+  return e.kind === "DepthExceeded" ? limit({ kind: "CanonicalDepth", max: e.limit }) : malformed({ kind: "Canonical", cause: e });
 }
 
 /** The key the constructor takes, private to this module: without it, what it builds is not a program. */
@@ -407,9 +430,9 @@ export class Program {
 
   /** The canonical CBOR encoding; one past `cbor.MAX_ENCODED_BYTES` is a `Limit`. */
   encode(): Result<Uint8Array, JlvmError | TypeMismatch> {
-    if (!this.#made) return { ok: false, error: { kind: "TypeMismatch", reason: "expected a Program this package made" } };
+    if (!this.#made) return { ok: false, error: receiverType("program") };
     const e = cbor.encode(this.#canonical);
-    return e.ok ? e : { ok: false, error: limit({ kind: "ProgramEncoding", cause: e.error }) };
+    return e.ok ? e : { ok: false, error: limit({ kind: "ProgramEncoding", max: e.error.kind === "TooLarge" ? Number(e.error.limit) : cbor.MAX_ENCODED_BYTES, cause: e.error }) };
   }
 
   /**
@@ -417,14 +440,12 @@ export class Program {
    * A `hash` that is not one of core's algorithms is a `TypeMismatch`.
    */
   id(hash: HashAlgorithm = "SHA-256"): Result<Uint8Array, JlvmError | TypeMismatch> {
-    if (!isAlgorithm(hash)) return { ok: false, error: { kind: "TypeMismatch", reason: "expected a hash algorithm" } };
-    const tag = DomainTag.of(PROGRAM_TAG);
-    if (!tag.ok) return { ok: false, error: malformed({ kind: "ProgramTag", cause: tag.error }) };
+    if (!isAlgorithm(hash)) return { ok: false, error: argumentType("hashAlgorithm", 0) };
     const e = this.encode();
     if (!e.ok) return e;
-    // the algorithm is checked above, so core's refusal of one is not reached; it would be the TypeMismatch above
-    const h = taggedHash(hash, tag.value, e.value);
-    return h.ok ? h : { ok: false, error: { kind: "TypeMismatch", reason: "expected a hash algorithm" } };
+    // taggedHash_H(tag, m) = H(H(tag) || H(tag) || m), the algorithm one of core's and the tag a checked literal
+    const t = digestOf(hash, PROGRAM_TAG_BYTES);
+    return { ok: true, value: hashPartsOf(hash, [t, t, e.value]) };
   }
 }
 
@@ -447,7 +468,7 @@ export function programOf(expr: Expr): Result<Program, JlvmError> {
 export function fromCanonicalValue(value: Value): Result<Program, JlvmError> {
   // the normative order (jlvm.md section 1, "Reading a canonical form"): the weight guard, in O(1) from the cached
   // weight, before the decoder expands a value's shared parts; then the decoder's shape errors; then programOf's
-  if (value.weight > MAX_CANONICAL_WEIGHT) return { ok: false, error: limit({ kind: "CanonicalWeight", max: MAX_CANONICAL_WEIGHT }) };
+  if (value.weight > MAX_CANONICAL_WEIGHT) return { ok: false, error: limit({ kind: "CanonicalWeight", max: Number(MAX_CANONICAL_WEIGHT) }) };
   const w = models.jlvm.JlvmProgram.decode(value);
   return w.ok ? programOf(w.value.expr) : { ok: false, error: malformed({ kind: "Decode", cause: w.error }) };
 }

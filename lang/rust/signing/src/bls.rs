@@ -9,8 +9,11 @@ use alloc::vec::Vec;
 use bls12_381::hash_to_curve::{ExpandMsgXmd, HashToCurve};
 use bls12_381::{G1Affine, G1Projective, G2Affine, G2Prepared, G2Projective, Gt, multi_miller_loop};
 
-use crate::error::CryptoError;
-use crate::util::exact;
+use crate::error::{CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
+use crate::util::{exact, invalid_key, malformed};
+
+/// The scheme, as an error names it.
+const SCHEME: SigningScheme = SigningScheme::Bls12381Pop;
 
 /// Verifying key length (compressed G1).
 pub const VERIFYING_KEY_LENGTH: usize = 48;
@@ -31,13 +34,15 @@ pub struct VerifyingKey {
 }
 
 impl VerifyingKey {
-    /// `KeyValidate` over 48 bytes: a wrong length is `InvalidEncoding`, anything else that fails `InvalidKey`.
+    /// `KeyValidate` over 48 bytes: a wrong length is `InvalidEncoding`; bytes that are no compressed point of G1's
+    /// subgroup (`NotInGroup`, one coarse reason, as the other SDKs' decoders check the subgroup while decoding), then
+    /// the identity (`Identity`), are `InvalidKey`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        let bytes: [u8; 48] = exact("BLS public key", bytes)?;
+        let bytes: [u8; 48] = exact(CryptoSubject::VerifyingKey { scheme: SCHEME }, bytes)?;
         let point: Option<G1Affine> = G1Affine::from_compressed(&bytes).into();
-        let point = point.ok_or_else(|| CryptoError::InvalidKey { reason: "BLS public key does not decode".into() })?;
+        let point = point.ok_or_else(|| invalid_key(CryptoKeyReason::NotInGroup { scheme: SCHEME }))?;
         if bool::from(point.is_identity()) {
-            return Err(CryptoError::InvalidKey { reason: "BLS public key is the identity".into() });
+            return Err(invalid_key(CryptoKeyReason::Identity { scheme: SCHEME }));
         }
         Ok(Self { bytes, point })
     }
@@ -56,15 +61,13 @@ pub struct Signature {
 }
 
 impl Signature {
-    /// Decodes 96 bytes; a wrong length, a non-point or a point outside G2 is `InvalidEncoding`.
+    /// Decodes 96 bytes; a wrong length, or bytes that are no compressed point of G2's subgroup (`NotInGroup`, one
+    /// coarse reason), is `InvalidEncoding`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        const WHAT: &str = "BLS signature";
-        let bytes: [u8; 96] = exact(WHAT, bytes)?;
+        const SUBJECT: CryptoSubject = CryptoSubject::Signature { scheme: SCHEME };
+        let bytes: [u8; 96] = exact(SUBJECT, bytes)?;
         let point: Option<G2Affine> = G2Affine::from_compressed(&bytes).into();
-        point.map(|point| Self { bytes, point }).ok_or_else(|| CryptoError::InvalidEncoding {
-            what: WHAT.into(),
-            reason: "does not decode to a point of G2".into(),
-        })
+        point.map(|point| Self { bytes, point }).ok_or_else(|| malformed(SUBJECT, CryptoEncodingReason::NotInGroup))
     }
 
     /// The compressed encoding.
@@ -107,20 +110,16 @@ pub fn verify(key: &VerifyingKey, message: &[u8], signature: &Signature) -> bool
     core_verify(key, message, signature, SIGNATURE_DST)
 }
 
-/// Verification over raw encodings: the key is decoded first, then the signature.
+/// Verification over raw encodings: the key's and the signature's widths, then the key, then the signature
+/// ([`crate::scheme::Scheme::verify_bytes`]).
 pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-    let key = VerifyingKey::from_bytes(key)?;
-    let signature = Signature::from_bytes(signature)?;
-    Ok(verify(&key, message, &signature))
+    <crate::scheme::BlsPop as crate::scheme::Scheme>::verify_bytes(key, message, signature)
 }
 
 /// `Aggregate`: the sum of one or more signatures. None is `InvalidEncoding`.
 pub fn aggregate(signatures: &[Signature]) -> Result<Signature, CryptoError> {
     if signatures.is_empty() {
-        return Err(CryptoError::InvalidEncoding {
-            what: "BLS aggregate".into(),
-            reason: "at least one signature is required".into(),
-        });
+        return Err(malformed(CryptoSubject::BlsAggregate, CryptoEncodingReason::EmptyAggregate));
     }
     let sum = signatures.iter().fold(G2Projective::identity(), |acc, s| acc.add_mixed(&s.point));
     Ok(Signature::from_point(G2Affine::from(sum)))
@@ -166,9 +165,13 @@ mod signing {
     use subtle::ConstantTimeEq as _;
     use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-    use super::{POP_DST, SIGNATURE_DST, Signature, VerifyingKey, hash_to_g2};
-    use crate::error::CryptoError;
-    use crate::util::{exact, sha256};
+    use super::{POP_DST, SCHEME, SIGNATURE_DST, Signature, VerifyingKey, hash_to_g2};
+    use crate::error::{CryptoBackendOperation, CryptoError, CryptoKeyReason, CryptoSubject};
+    use crate::util::{exact, invalid_key, sha256, size};
+
+    /// HKDF's refusal of an output it cannot give: EIP-2333's outputs (48 and 8160 bytes) are within its bound, so no
+    /// input reaches it.
+    const HKDF_FAILED: CryptoError = CryptoError::BackendFailure { operation: CryptoBackendOperation::HkdfExpand };
 
     /// A secret scalar in `[1, r)`, kept as its 32 big-endian bytes.
     #[derive(Clone, Zeroize, ZeroizeOnDrop)]
@@ -187,7 +190,7 @@ mod signing {
         /// Decodes 32 big-endian bytes: a wrong length is `InvalidEncoding`, a scalar outside `[1, r)`
         /// `InvalidKey`.
         pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-            let bytes: [u8; 32] = exact("BLS signing key", bytes)?;
+            let bytes: [u8; 32] = exact(CryptoSubject::SigningKey { scheme: SCHEME }, bytes)?;
             let key = Self { bytes };
             key.scalar().map(|_| key)
         }
@@ -200,7 +203,7 @@ mod signing {
         fn scalar(&self) -> Result<Zeroizing<Scalar>, CryptoError> {
             scalar_of(&self.bytes)
                 .map(Zeroizing::new)
-                .ok_or_else(|| CryptoError::InvalidKey { reason: "BLS secret key must be a scalar in [1, r)".into() })
+                .ok_or_else(|| invalid_key(CryptoKeyReason::ScalarRange { scheme: SCHEME }))
         }
 
         /// `SkToPk`.
@@ -239,18 +242,16 @@ mod signing {
 
     impl Eq for SigningKey {}
 
-    /// EIP-2333 `HKDF_mod_r(IKM)` with an empty `key_info`.
+    /// EIP-2333 `HKDF_mod_r(IKM)` with an empty `key_info`: a new salt while the key is zero, as EIP-2333 specifies
+    /// (each round gives zero with probability about 2^-255).
     fn hkdf_mod_r(ikm: &[u8]) -> Result<SigningKey, CryptoError> {
         let mut salt = sha256(&[b"BLS-SIG-KEYGEN-SALT-"]);
         let mut input = Zeroizing::new(Vec::with_capacity(ikm.len().saturating_add(1)));
         input.extend_from_slice(ikm);
         input.push(0);
-        // each round fails with probability about 2^-255; bound the loop rather than trust that
-        for _ in 0..64 {
+        loop {
             let mut okm = Zeroizing::new([0u8; 48]);
-            Hkdf::<sha2::Sha256>::new(Some(&salt), &input)
-                .expand(&[0, 48], &mut *okm)
-                .map_err(|_| CryptoError::InvalidKey { reason: "HKDF expansion failed".into() })?;
+            Hkdf::<sha2::Sha256>::new(Some(&salt), &input).expand(&[0, 48], &mut *okm).map_err(|_| HKDF_FAILED)?;
             let mut wide = Zeroizing::new([0u8; 64]);
             for (w, o) in wide.iter_mut().zip(okm.iter().rev()) {
                 *w = *o;
@@ -265,13 +266,12 @@ mod signing {
             }
             salt = sha256(&[&salt]);
         }
-        Err(CryptoError::InvalidKey { reason: "HKDF_mod_r found no non-zero key".into() })
     }
 
     /// EIP-2333 `derive_master_SK(seed)`; the seed is at least 32 bytes.
     pub fn derive_master_sk(seed: &[u8]) -> Result<SigningKey, CryptoError> {
         if seed.len() < 32 {
-            return Err(CryptoError::InvalidKey { reason: "EIP-2333 seeds are at least 32 bytes".into() });
+            return Err(invalid_key(CryptoKeyReason::Eip2333SeedLength { actual: size(seed.len()) }));
         }
         hkdf_mod_r(seed)
     }
@@ -279,9 +279,7 @@ mod signing {
     /// EIP-2333 `IKM_to_lamport_SK`: 255 chunks of 32 bytes.
     fn lamport_hashes(ikm: &[u8; 32], salt: [u8; 4], out: &mut Vec<u8>) -> Result<(), CryptoError> {
         let mut okm = Zeroizing::new(alloc::vec![0u8; 32 * 255]);
-        Hkdf::<sha2::Sha256>::new(Some(&salt), ikm)
-            .expand(&[], &mut okm)
-            .map_err(|_| CryptoError::InvalidKey { reason: "HKDF expansion failed".into() })?;
+        Hkdf::<sha2::Sha256>::new(Some(&salt), ikm).expand(&[], &mut okm).map_err(|_| HKDF_FAILED)?;
         for chunk in okm.chunks(32) {
             out.extend_from_slice(&sha256(&[chunk]));
         }

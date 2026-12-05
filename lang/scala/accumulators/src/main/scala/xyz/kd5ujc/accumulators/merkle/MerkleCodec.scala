@@ -68,7 +68,7 @@ object MerkleCodec {
   ): Either[MerkleError, Boolean] =
     for {
       // the head first, as every SDK checks it: a size outside the tree-index range is malformed, not a verdict
-      _ <- Either.cond(size >= 0, (), MerkleError.Encoding(MerkleError.EncodingReason.HeadSize(size)))
+      _ <- Either.cond(size >= 0, (), MerkleError.Encoding(MerkleError.EncodingReason.HeadSize(MerkleHead.Head, size)))
       _ <- ProofInput.claimed(List(leaf))(MerkleError.TooLarge(_))
       p <- decodeInclusion[H](proof)
       c <- ValueCommitment.source(leaf).leftMap(e => MerkleError.TooLarge(e.limit))

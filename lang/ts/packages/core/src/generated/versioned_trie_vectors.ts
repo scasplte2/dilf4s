@@ -8,19 +8,10 @@ export type Hex = string;
 
 export const Hex: c.Codec<Hex> = c.matching("([0-9a-f]{2})*");
 
-/**
- * `state-key-error-kind` (`shared/schemas/versioned-trie-vectors.cddl`).
- *
- * A kind of StateKeyError (codec-errors.cddl; versioned-trie.md section 2).
- */
-export type StateKeyErrorKind = codecErrors.StateKeyErrorKind;
-
-export const StateKeyErrorKind: c.Codec<StateKeyErrorKind> = c.defer(() => codecErrors.StateKeyErrorKind);
-
 /** `versioned-trie-vectors` (`shared/schemas/versioned-trie-vectors.cddl`). */
 export interface VersionedTrieVectors {
   readonly spec: "docs/specs/versioned-trie.md";
-  readonly version: 1n;
+  readonly version: 2n;
   readonly hash: "SHA-256";
   readonly width: bigint;
   readonly emptyStateRoot: Hex;
@@ -38,7 +29,7 @@ export interface VersionedTrieVectors {
 
 export const VersionedTrieVectors: c.Codec<VersionedTrieVectors> = c.record<VersionedTrieVectors>({
   spec: c.required("spec", c.literalText("docs/specs/versioned-trie.md")),
-  version: c.required("version", c.literalInt(1n)),
+  version: c.required("version", c.literalInt(2n)),
   hash: c.required("hash", c.literalText("SHA-256")),
   width: c.required("width", c.uint),
   emptyStateRoot: c.required("emptyStateRoot", c.defer(() => Hex)),
@@ -124,6 +115,21 @@ export const VtHeadKat: c.Codec<VtHeadKat> = c.record<VtHeadKat>({
   root: c.required("root", c.defer(() => Hex)),
 });
 
+/**
+ * `vt-invalid-version` (`shared/schemas/versioned-trie-vectors.cddl`).
+ *
+ * A version asked that the version key refuses, and why.
+ */
+export interface VtInvalidVersion {
+  readonly kind: "InvalidVersion";
+  readonly reason: proofsErrors.VersionRefusal;
+}
+
+export const VtInvalidVersion: c.Codec<VtInvalidVersion> = c.record<VtInvalidVersion>({
+  kind: c.required("kind", c.literalText("InvalidVersion")),
+  reason: c.required("reason", c.defer(() => proofsErrors.VersionRefusal)),
+});
+
 /** `vt-kind` (`shared/schemas/versioned-trie-vectors.cddl`). */
 export type VtKind = "state" | "historical" | "version" | "asOf" | "head" | "versions";
 
@@ -186,9 +192,20 @@ export const VtProof: c.Codec<VtProof> = c.record<VtProof>({
 });
 
 /** `vt-schema-outcome` (`shared/schemas/versioned-trie-vectors.cddl`). */
-export type VtSchemaOutcome = "accepted" | "TypeMismatch";
+export type VtSchemaOutcome = VtSchemaRefusal | "accepted";
 
-export const VtSchemaOutcome: c.Codec<VtSchemaOutcome> = c.union<VtSchemaOutcome>("VtSchemaOutcome", [], ["accepted", "TypeMismatch"]);
+export const VtSchemaOutcome: c.Codec<VtSchemaOutcome> = c.union<VtSchemaOutcome>("VtSchemaOutcome", [
+  c.alternative(c.defer(() => VtSchemaRefusal), [["error"], ["error"]], [["error"], ["error"]]),
+], ["accepted"]);
+
+/** `vt-schema-refusal` (`shared/schemas/versioned-trie-vectors.cddl`). */
+export interface VtSchemaRefusal {
+  readonly error: codecErrors.CanonicalError;
+}
+
+export const VtSchemaRefusal: c.Codec<VtSchemaRefusal> = c.record<VtSchemaRefusal>({
+  error: c.required("error", c.defer(() => codecErrors.CanonicalError)),
+});
 
 /**
  * `vt-snapshot` (`shared/schemas/versioned-trie-vectors.cddl`).
@@ -210,8 +227,8 @@ export const VtSnapshot: c.Codec<VtSnapshot> = c.record<VtSnapshot>({
  * `vt-state-key` (`shared/schemas/versioned-trie-vectors.cddl`).
  *
  * A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
- * "accepted", or TypeMismatch, the typed encoder's CanonicalError; its decoder refuses the same texts), and the
- * outcome of the full grammar of section 2, with its length and segment limits ("outcome").
+ * "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the same texts), and
+ * the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
  */
 export interface VtStateKey {
   readonly key: string;
@@ -243,24 +260,21 @@ export const VtStateKeyBytes: c.Codec<VtStateKeyBytes> = c.record<VtStateKeyByte
 /**
  * `vt-state-key-outcome` (`shared/schemas/versioned-trie-vectors.cddl`).
  *
- * "accepted", or a refusal: its kind, and the segment (from 0) exactly when the kind names one (InvalidSegment,
- * SegmentTooLong).
+ * "accepted", or the whole refusal (codec-errors.cddl `state-key-error`; versioned-trie.md section 2).
  */
 export type VtStateKeyOutcome = VtStateKeyRefusal | "accepted";
 
 export const VtStateKeyOutcome: c.Codec<VtStateKeyOutcome> = c.union<VtStateKeyOutcome>("VtStateKeyOutcome", [
-  c.alternative(c.defer(() => VtStateKeyRefusal), [["kind"], ["kind", "segment"]], [["kind"], ["kind", "segment"]]),
+  c.alternative(c.defer(() => VtStateKeyRefusal), [["error"], ["error"]], [["error"], ["error"]]),
 ], ["accepted"]);
 
 /** `vt-state-key-refusal` (`shared/schemas/versioned-trie-vectors.cddl`). */
 export interface VtStateKeyRefusal {
-  readonly kind: StateKeyErrorKind;
-  readonly segment?: bigint;
+  readonly error: codecErrors.StateKeyError;
 }
 
 export const VtStateKeyRefusal: c.Codec<VtStateKeyRefusal> = c.record<VtStateKeyRefusal>({
-  kind: c.required("kind", c.defer(() => StateKeyErrorKind)),
-  segment: c.optional("segment", c.uint),
+  error: c.required("error", c.defer(() => codecErrors.StateKeyError)),
 });
 
 /**
@@ -299,11 +313,12 @@ export type VtVersionCheck = "replica" | "historical";
 export const VtVersionCheck: c.Codec<VtVersionCheck> = c.union<VtVersionCheck>("VtVersionCheck", [], ["replica", "historical"]);
 
 /** `vt-version-error` (`shared/schemas/versioned-trie-vectors.cddl`). */
-export type VtVersionError = VtVersionNotIncreasing | VtUnknownVersion;
+export type VtVersionError = VtVersionNotIncreasing | VtUnknownVersion | VtInvalidVersion;
 
 export const VtVersionError: c.Codec<VtVersionError> = c.union<VtVersionError>("VtVersionError", [
   c.alternative(c.defer(() => VtVersionNotIncreasing), [["head", "kind", "next"], ["head", "kind", "next"]], [["head", "kind", "next"], ["head", "kind", "next"]]),
   c.alternative(c.defer(() => VtUnknownVersion), [["kind", "version"], ["kind", "version"]], [["kind", "version"], ["kind", "version"]]),
+  c.alternative(c.defer(() => VtInvalidVersion), [["kind", "reason"], ["kind", "reason"]], [["kind", "reason"], ["kind", "reason"]]),
 ], []);
 
 /**
@@ -314,7 +329,9 @@ export const VtVersionError: c.Codec<VtVersionError> = c.union<VtVersionError>("
  * are the default key's (below 2^63); at any other width they are the bytes version key's, whose version is its key.
  * "replica" applies "deltas" (each the hex of a canonical versioned-trie-delta) in order to an empty replica;
  * "historical" decodes "proof" (a versioned-trie-proof) and verifies the state at the version keyed "at" against
- * "root". Every proof and delta is SHA-256.
+ * "root": under the bytes key the version is "at" itself, given to the verifier as it is, so a version of another width
+ * reaches the verifier, which refuses it (InvalidVersion) before it binds the proof to the root (conformance.md section
+ * 5, stage 1). Every proof and delta is SHA-256.
  */
 export interface VtVersionErrorCase {
   readonly name: string;
@@ -342,8 +359,10 @@ export const VtVersionErrorCase: c.Codec<VtVersionErrorCase> = c.record<VtVersio
  * `vt-version-key` (`shared/schemas/versioned-trie-vectors.cddl`).
  *
  * The default version key (section 2) at its edges. "key" is "version" as 8 unsigned big-endian bytes, the JLVM's
- * int_to_bytes [version, 8]; "outcome" is the version key's, encoding the version and decoding the key alike:
- * "accepted" (versions 0..2^63-1), or refused by its kind.
+ * int_to_bytes [version, 8]; "outcome" is the decoding of "key": "accepted" (versions 0..2^63-1, each of which
+ * encodes to "key"), or the whole refusal of a key past the cap, by the bit length it spells. No row encodes a version
+ * past the cap: the reference's versions are signed 64-bit, so it cannot be given one, and an SDK that can be given
+ * one refuses it as ValueRange (its sign and bit length), which that SDK's own tests pin.
  */
 export interface VtVersionKey {
   readonly version: bigint;
@@ -357,25 +376,12 @@ export const VtVersionKey: c.Codec<VtVersionKey> = c.record<VtVersionKey>({
   outcome: c.required("outcome", c.defer(() => VtVersionKeyOutcome)),
 });
 
-/**
- * `vt-version-key-outcome` (`shared/schemas/versioned-trie-vectors.cddl`).
- *
- * "accepted", or the refusal of a version past the cap: InvalidVersion, a versioned-trie refusal with no normative field.
- */
-export type VtVersionKeyOutcome = VtVersionKeyRefusal | "accepted";
+/** `vt-version-key-outcome` (`shared/schemas/versioned-trie-vectors.cddl`). */
+export type VtVersionKeyOutcome = VtInvalidVersion | "accepted";
 
 export const VtVersionKeyOutcome: c.Codec<VtVersionKeyOutcome> = c.union<VtVersionKeyOutcome>("VtVersionKeyOutcome", [
-  c.alternative(c.defer(() => VtVersionKeyRefusal), [["kind"], ["kind"]], [["kind"], ["kind"]]),
+  c.alternative(c.defer(() => VtInvalidVersion), [["kind", "reason"], ["kind", "reason"]], [["kind", "reason"], ["kind", "reason"]]),
 ], ["accepted"]);
-
-/** `vt-version-key-refusal` (`shared/schemas/versioned-trie-vectors.cddl`). */
-export interface VtVersionKeyRefusal {
-  readonly kind: "InvalidVersion";
-}
-
-export const VtVersionKeyRefusal: c.Codec<VtVersionKeyRefusal> = c.record<VtVersionKeyRefusal>({
-  kind: c.required("kind", c.literalText("InvalidVersion")),
-});
 
 /**
  * `vt-version-not-increasing` (`shared/schemas/versioned-trie-vectors.cddl`).

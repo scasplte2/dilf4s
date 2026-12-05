@@ -278,12 +278,12 @@ impl TrieLookupResult {
 
 /// `trie-malformed` (`shared/schemas/trie-vectors.cddl`).
 ///
-/// A refused proof (canonical CBOR) and the kind of its error (section 4). Decoding refuses, as "Encoding", what a
+/// A refused proof (canonical CBOR) and its error (section 4). Decoding refuses, as "Encoding", what a
 /// reader sees without the mode: the record shapes, segment lengths and padding, the branch invariant, the pre-order
 /// structure and trailing records. Verification refuses, as "InvalidProof", what the mode decides: where leaves and
 /// branch values may end, and the key-length bound. "root" is what the records hash to, so only those rules refuse an
-/// "InvalidProof" case; it is the empty root for the "Encoding" cases. "error" is a kind of TrieError
-/// (proofs-errors.cddl).
+/// "InvalidProof" case; it is the empty root for the "Encoding" cases. "error" is the whole TrieError
+/// (proofs-errors.cddl), every field of it normative (conformance.md section 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrieMalformed {
     /// The `name` entry.
@@ -295,7 +295,7 @@ pub struct TrieMalformed {
     /// The `cbor` entry.
     pub cbor: Hex,
     /// The `error` entry.
-    pub error: super::proofs_errors::TrieErrorKind,
+    pub error: super::proofs_errors::TrieError,
 }
 
 impl c::Model for TrieMalformed {
@@ -306,7 +306,7 @@ impl c::Model for TrieMalformed {
             c::field("mode", &c::ModelOf::<TrieMode>::NEW, &self.mode, inner)?,
             c::field("root", &HEX, &self.root, inner)?,
             c::field("cbor", &HEX, &self.cbor, inner)?,
-            c::field("error", &c::ModelOf::<super::proofs_errors::TrieErrorKind>::NEW, &self.error, inner)?,
+            c::field("error", &c::ModelOf::<super::proofs_errors::TrieError>::NEW, &self.error, inner)?,
         ])
     }
 
@@ -316,7 +316,7 @@ impl c::Model for TrieMalformed {
         let f1 = fields.required("mode", &c::ModelOf::<TrieMode>::NEW)?;
         let f2 = fields.required("root", &HEX)?;
         let f3 = fields.required("cbor", &HEX)?;
-        let f4 = fields.required("error", &c::ModelOf::<super::proofs_errors::TrieErrorKind>::NEW)?;
+        let f4 = fields.required("error", &c::ModelOf::<super::proofs_errors::TrieError>::NEW)?;
         Ok(Self { name: f0, mode: f1, root: f2, cbor: f3, error: f4 })
     }
 }
@@ -620,7 +620,7 @@ impl c::Model for TrieVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/trie.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
             c::field("emptyRoot", &HEX, &self.empty_root, inner)?,
             c::field("nodeHashes", &c::ModelOf::<TrieNodeHashes>::NEW, &self.node_hashes, inner)?,
@@ -632,7 +632,7 @@ impl c::Model for TrieVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "hash", "emptyRoot", "nodeHashes", "fixtures", "malformed"])?;
         fields.required("spec", &c::LiteralText("docs/specs/trie.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         fields.required("hash", &c::LiteralText("SHA-256"))?;
         let f3 = fields.required("emptyRoot", &HEX)?;
         let f4 = fields.required("nodeHashes", &c::ModelOf::<TrieNodeHashes>::NEW)?;

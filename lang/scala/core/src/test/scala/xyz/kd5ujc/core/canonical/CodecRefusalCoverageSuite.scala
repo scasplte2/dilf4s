@@ -10,7 +10,8 @@ import scala.compiletime.constValueTuple
 import scala.deriving.Mirror
 
 import xyz.kd5ujc.models.canonical_vectors.{CanonicalJsonRejected, CanonicalVectors}
-import xyz.kd5ujc.models.versioned_trie_vectors.{VersionedTrieVectors, VtSchemaOutcome}
+import xyz.kd5ujc.models.versioned_trie_vectors.{VersionedTrieVectors, VtSchemaOutcome, VtSchemaRefusal}
+import xyz.kd5ujc.models.{codec_errors => wire}
 
 import weaver.SimpleIOSuite
 
@@ -39,14 +40,15 @@ object CodecRefusalCoverageSuite extends SimpleIOSuite {
 
   /** The kinds the rows pin: JSON, render and CBOR refusals, and the typed encoder's refusal of a state key. */
   val pinned: IO[Set[CanonicalErrorKind]] =
-    (load("canonical_encoding_v1.json", CanonicalVectors.codec), load("versioned_trie_v1.json", VersionedTrieVectors.codec)).mapN {
+    (load("canonical_encoding_v2.json", CanonicalVectors.codec), load("versioned_trie_v2.json", VersionedTrieVectors.codec)).mapN {
       (c, vt) =>
         val json = c.json.collect { case r: CanonicalJsonRejected => r.error }
         val stateKeys = vt.stateKeys.flatMap(_.schema match {
-          case VtSchemaOutcome.Accepted     => None
-          case VtSchemaOutcome.TypeMismatch => Some(CanonicalErrorKind.TypeMismatch)
+          case VtSchemaOutcome.Accepted => None
+          case VtSchemaRefusal(error)   => Some(error)
         })
-        (json ++ c.renderRejections.map(_.error) ++ c.cborRejections.map(_.error) ++ stateKeys).toSet
+        val rendered = c.renderRejections.map(_.error).collect { case wire.RenderError.Canonical(cause) => cause }
+        (json ++ rendered ++ c.cborRejections.map(_.error) ++ stateKeys).map(_.kind).toSet
     }
 
   test("every CanonicalError kind has a vector row, and every row names one of its kinds") {
@@ -67,7 +69,7 @@ object CodecRefusalCoverageSuite extends SimpleIOSuite {
       CanonicalError.JsonSyntax(0, JsonSyntaxReason.ExpectedValue),
       CanonicalError.InvalidNumber(None, None, None),
       CanonicalError.NotJsonRepresentable(NotJson.Bytes),
-      CanonicalError.TypeMismatch(SchemaReason.ArraySize(0, 1, None)),
+      CanonicalError.TypeMismatch(SchemaReason.ArrayLength(0, 1, None)),
       CanonicalError.UnexpectedEnd(0),
       CanonicalError.TrailingBytes(0),
       CanonicalError.DepthExceeded(1),

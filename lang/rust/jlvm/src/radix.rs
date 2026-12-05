@@ -46,8 +46,18 @@ impl<'a, K> Node<'a, K> {
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct InvalidIndex;
+/// The deduplicating index lost a node it had linked: the evaluator's own fault, never an input's
+/// ([`crate::MalformedReason::IndexFault`]'s cause).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidIndex;
+
+impl core::fmt::Display for InvalidIndex {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("the deduplicating index has no node it linked")
+    }
+}
+
+impl core::error::Error for InvalidIndex {}
 
 pub(crate) struct Index<'a, K> {
     nodes: Vec<Node<'a, K>>,

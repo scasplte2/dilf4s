@@ -18,7 +18,7 @@ type InnerError interface {
 
 // Something broke.
 type InnerErrorBroken struct {
-	// What.
+	// What, as hex.
 	What string
 }
 
@@ -65,7 +65,7 @@ func EncodeInnerError(x InnerError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.What, inner)
+		f1, err := core.Matching{Pattern: core.PatternHex}.Encode(e.What, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -96,7 +96,7 @@ func DecodeInnerError(v core.Value) (InnerError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "what", core.DecodeText)
+		f0, err := core.Required(f, "what", core.Matching{Pattern: core.PatternHex}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -223,4 +223,100 @@ func EncodeMode(x Mode, at core.Encoding) (core.Value, error) {
 // DecodeMode is the member of Mode that v is.
 func DecodeMode(v core.Value) (Mode, error) {
 	return core.DecodeTextChoice(v, Mode.Valid)
+}
+
+// Notice is `notice` (lang/go/internal/fixtures/schemas/fixture-a.cddl): an error family, by kind (NoticeKind).
+//
+// A notice of one kind: its kinds are a closed choice of one, and a later kind is one more alternative.
+type Notice interface {
+	error
+	// Kind is the error's kind.
+	Kind() NoticeKind
+	isNotice()
+}
+
+// The only kind.
+type NoticeOnly struct {
+	// How many.
+	N uint32
+}
+
+// Kind is NoticeKindOnly.
+func (NoticeOnly) Kind() NoticeKind {
+	return NoticeKindOnly
+}
+
+func (NoticeOnly) isNotice() {}
+
+// Error is the kind and its fields.
+func (e NoticeOnly) Error() string {
+	return fmt.Sprintf("Only (n: %v)", e.N)
+}
+
+// EncodeNotice is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of Notice held by value, is a TypeMismatch.
+func EncodeNotice(x Notice, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case NoticeOnly:
+		f0, err := core.EncodeLiteralText("Only", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint32In{Lo: 0, Hi: 3}.Encode(e.N, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("n", f1))
+	}
+	return core.Value{}, core.NoAlternative("Notice")
+}
+
+// DecodeNotice is the Notice that v is, by its "kind" first.
+func DecodeNotice(v core.Value) (Notice, error) {
+	if _, err := core.KindOf(v, []string{"Only"}); err != nil {
+		return nil, err
+	}
+	f, err := core.RecordFields(v, "kind", "n")
+	if err != nil {
+		return nil, err
+	}
+	f0, err := core.Required(f, "n", core.Uint32In{Lo: 0, Hi: 3}.Decode)
+	if err != nil {
+		return nil, err
+	}
+	return NoticeOnly{N: f0}, nil
+}
+
+// NoticeKind is `notice-kind` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
+type NoticeKind string
+
+// NoticeKindOnly is the text "Only".
+const NoticeKindOnly NoticeKind = "Only"
+
+// Valid reports whether x is a member of NoticeKind.
+func (x NoticeKind) Valid() bool {
+	switch x {
+	case NoticeKindOnly:
+		return true
+	}
+	return false
+}
+
+// AllNoticeKind is every member of NoticeKind, in schema order: a fresh slice.
+func AllNoticeKind() []NoticeKind {
+	return []NoticeKind{NoticeKindOnly}
+}
+
+// EncodeNoticeKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeNoticeKind(x NoticeKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "NoticeKind", at)
+}
+
+// DecodeNoticeKind is the member of NoticeKind that v is.
+func DecodeNoticeKind(v core.Value) (NoticeKind, error) {
+	return core.DecodeTextChoice(v, NoticeKind.Valid)
 }

@@ -76,29 +76,30 @@ fn a_segment_has_no_leading_zero_and_at_most_ten_digits_is_below_2_pow_31_and_a_
         assert_eq!(serialized(&p).unwrap(), is, "{}", &p[..p.len().min(40)]);
     }
     use dilf4s_signing::PathRefusal::{LeadingZero, Malformed, MissingMaster, OutOfRange, TooDeep, TooManyDigits};
-    let refused: [(String, dilf4s_signing::PathRefusal, &str); 19] = [
-        ("m/2147483648'".into(), OutOfRange, "path segment 0 is out of range"),
-        ("m/4294967295".into(), OutOfRange, "path segment 0 is out of range"),
-        ("m/9999999999".into(), OutOfRange, "path segment 0 is out of range"),
-        ("m/0/10000000000".into(), TooManyDigits, "path segment 1 has 11 digits, more than 10"),
-        (format!("m/1/2/{}'", "9".repeat(4096)), TooManyDigits, "path segment 2 has 4096 digits, more than 10"),
-        ("m/007".into(), LeadingZero, "path segment 0 has a leading zero"),
-        ("m/00".into(), LeadingZero, "path segment 0 has a leading zero"),
-        ("m/000'".into(), LeadingZero, "path segment 0 has a leading zero"),
-        ("m/1/01h".into(), LeadingZero, "path segment 1 has a leading zero"),
-        ("m/02147483647'".into(), LeadingZero, "path segment 0 has a leading zero"),
-        (format!("m/{zeros}1'"), LeadingZero, "path segment 0 has a leading zero"),
-        (format!("m/{zeros}12345678901"), LeadingZero, "path segment 0 has a leading zero"),
-        ("m/1/x9".into(), Malformed, "path segment 1 is malformed"),
-        ("m/".into(), Malformed, "path segment 0 is malformed"),
-        (format!("m{}", "/7".repeat(256)), TooDeep, "path has more than 255 segments"),
-        (format!("m{}/x", "/7".repeat(255)), TooDeep, "path has more than 255 segments"),
-        (format!("m{}/x{}", "/7".repeat(9), "/7".repeat(300)), Malformed, "path segment 9 is malformed"),
-        ("44'/0".into(), MissingMaster, "path must start with m"),
-        (String::new(), MissingMaster, "path must start with m"),
+    // each refusal names the segment by position, and past the digit bound its number of digits; never its text
+    let refused: [(String, dilf4s_signing::PathRefusal, Option<u64>, Option<u64>); 19] = [
+        ("m/2147483648'".into(), OutOfRange, Some(0), None),
+        ("m/4294967295".into(), OutOfRange, Some(0), None),
+        ("m/9999999999".into(), OutOfRange, Some(0), None),
+        ("m/0/10000000000".into(), TooManyDigits, Some(1), Some(11)),
+        (format!("m/1/2/{}'", "9".repeat(4096)), TooManyDigits, Some(2), Some(4096)),
+        ("m/007".into(), LeadingZero, Some(0), None),
+        ("m/00".into(), LeadingZero, Some(0), None),
+        ("m/000'".into(), LeadingZero, Some(0), None),
+        ("m/1/01h".into(), LeadingZero, Some(1), None),
+        ("m/02147483647'".into(), LeadingZero, Some(0), None),
+        (format!("m/{zeros}1'"), LeadingZero, Some(0), None),
+        (format!("m/{zeros}12345678901"), LeadingZero, Some(0), None),
+        ("m/1/x9".into(), Malformed, Some(1), None),
+        ("m/".into(), Malformed, Some(0), None),
+        (format!("m{}", "/7".repeat(256)), TooDeep, None, None),
+        (format!("m{}/x", "/7".repeat(255)), TooDeep, None, None),
+        (format!("m{}/x{}", "/7".repeat(9), "/7".repeat(300)), Malformed, Some(9), None),
+        ("44'/0".into(), MissingMaster, None, None),
+        (String::new(), MissingMaster, None, None),
     ];
-    for (p, refusal, reason) in refused {
-        let expected = dilf4s_signing::PathError { refusal, reason: reason.into() };
+    for (p, refusal, segment, digits) in refused {
+        let expected = dilf4s_signing::PathError { refusal, segment, digits };
         assert_eq!(path::parse(&p).unwrap_err(), expected, "{}", &p[..p.len().min(40)]);
     }
 }
@@ -113,18 +114,16 @@ fn a_million_digit_segment_a_million_leading_zeros_and_a_million_segments_are_re
     let (l, p, d) = (path::parse(&long), path::parse(&padded), path::parse(&deep));
     let took = start.elapsed();
     assert!(took.as_millis() < 1000, "took {took:?}");
+    use dilf4s_signing::{PathError, PathRefusal};
     assert_eq!(
-        l.unwrap_err().to_string(),
-        "InvalidPath (refusal: TooManyDigits, reason: path segment 0 has 1000000 digits, more than 10)"
+        l.unwrap_err(),
+        PathError { refusal: PathRefusal::TooManyDigits, segment: Some(0), digits: Some(1_000_000) }
     );
-    assert_eq!(
-        p.unwrap_err().to_string(),
-        "InvalidPath (refusal: LeadingZero, reason: path segment 0 has a leading zero)"
-    );
-    assert_eq!(d.unwrap_err().to_string(), "InvalidPath (refusal: TooDeep, reason: path has more than 255 segments)");
+    assert_eq!(p.unwrap_err(), PathError { refusal: PathRefusal::LeadingZero, segment: Some(0), digits: None });
+    assert_eq!(d.unwrap_err(), PathError { refusal: PathRefusal::TooDeep, segment: None, digits: None });
 }
 
-/// `parse` returns the narrow `PathError`; `?` turns it into `KeyError::InvalidPath` with the same refusal and reason.
+/// `parse` returns the narrow `PathError`; `?` turns it into `KeyError::InvalidPath` with the same fields.
 #[test]
 fn a_path_error_converts_into_a_key_error_through_question_mark() {
     use dilf4s_signing::keys::{path, slip10};
@@ -134,7 +133,7 @@ fn a_path_error_converts_into_a_key_error_through_question_mark() {
     assert!(derive("m/0'").is_ok());
     assert_eq!(
         derive("m/01'").unwrap_err(),
-        KeyError::InvalidPath { refusal: PathRefusal::LeadingZero, reason: "path segment 0 has a leading zero".into() }
+        KeyError::InvalidPath { refusal: PathRefusal::LeadingZero, segment: Some(0), digits: None }
     );
     assert_eq!(path::parse("m/01'").unwrap_err().to_string(), derive("m/01'").unwrap_err().to_string());
 }

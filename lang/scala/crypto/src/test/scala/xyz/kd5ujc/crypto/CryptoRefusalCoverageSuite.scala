@@ -49,11 +49,11 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       CanonicalJson.parse(text).flatMap(codec.decoder.decode(_)).leftMap(ReadFailure(_)).liftTo[IO]
     }
 
-  private val signingRows = read("signing_v1.json", signing.SigningVectors.codec)
-  private val vrfRows = read("vrf_v1.json", vv.VrfVectors.codec)
-  private val kesRows = read("kes_v1.json", kv.KesVectors.codec)
-  private val sigmaRows = read("sigma_refusals_v1.json", sv.SigmaRefusalVectors.codec)
-  private val zkRows = read("zk_v1.json", zv.ZkVectors.codec)
+  private val signingRows = read("signing_v2.json", signing.SigningVectors.codec)
+  private val vrfRows = read("vrf_v2.json", vv.VrfVectors.codec)
+  private val kesRows = read("kes_v2.json", kv.KesVectors.codec)
+  private val sigmaRows = read("sigma_refusals_v2.json", sv.SigmaRefusalVectors.codec)
+  private val zkRows = read("zk_v2.json", zv.ZkVectors.codec)
 
   def uncovered[K](all: List[K], pinned: Set[K], exempt: Set[K]): List[K] = all.filterNot(k => pinned(k) || exempt(k))
 
@@ -81,11 +81,13 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
     }
   }
 
+  /** The refusals of the `paths` rows: each is a whole `InvalidPath`. */
   private val pathRows = signingRows.map(
     _.paths
       .flatMap(_.result match {
-        case r: PathRefusal         => Some(r)
-        case _: signing.PathIndices => None
+        case signing.KeyRefusalError(e: xyz.kd5ujc.models.crypto_errors.KeyError.InvalidPath) => Some(e.refusal)
+        case signing.KeyRefusalError(_)                                                       => None
+        case _: signing.PathIndices                                                           => None
       })
       .toSet
   )
@@ -99,10 +101,10 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       Map(CryptoErrorKind.BackendFailure -> "a JVM provider's own failure"),
       signingRows.map { s =>
         (s.keyDecoding.flatMap(_.result match {
-          case k: CryptoErrorKind                 => Some(k)
+          case signing.CryptoRefusal(e)           => Some(e.kind)
           case signing.KeyDecodingResult.Accepted => None
         }) ++ s.verification.flatMap(_.result match {
-          case signing.VerificationRefusal(_, k)                                     => Some(k)
+          case signing.VerificationRefusal(_, e)                                     => Some(e.kind)
           case signing.VerificationResult.Valid | signing.VerificationResult.Invalid => None
         })).toSet
       }
@@ -113,7 +115,9 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       _.wire,
       kinds[KeyError],
       Map.empty,
-      (signingRows, pathRows).mapN((s, paths) => s.keyRefusals.map(_.kind).toSet ++ Option.when(paths.nonEmpty)(KeyErrorKind.InvalidPath))
+      (signingRows, pathRows).mapN((s, paths) =>
+        s.keyRefusals.map(_.error.kind).toSet ++ Option.when(paths.nonEmpty)(KeyErrorKind.InvalidPath)
+      )
     ),
     Family[PathRefusal]("paths", PathRefusal.values.toList, _.wire, PathRefusal.values.toList.map(_.wire), Map.empty, pathRows),
     Family[VrfErrorKind](
@@ -124,10 +128,10 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       Map(VrfErrorKind.HashToCurveFailed -> "no input is known that reaches it"),
       vrfRows.map { v =>
         (v.rejections.flatMap(_.result match {
-          case k: VrfErrorKind    => Some(k)
+          case vv.VrfRefusal(e)   => Some(e.kind)
           case vv.VrfResult.Valid => None
         }) ++ v.keyDecoding.flatMap(_.result match {
-          case k: VrfErrorKind          => Some(k)
+          case vv.VrfRefusal(e)         => Some(e.kind)
           case vv.VrfKeyResult.Accepted => None
         })).toSet
       }
@@ -141,7 +145,7 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       kesRows.map(
         _.refusals
           .flatMap(_.outcome match {
-            case k: KesErrorKind                                 => Some(k)
+            case kv.KesFailure(e)                                => Some(e.kind)
             case kv.KesOutcome.Accepted | kv.KesOutcome.Rejected => None
           })
           .toSet
@@ -156,7 +160,7 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       sigmaRows.map(
         _.cases
           .flatMap(_.outcome match {
-            case k: SigmaErrorKind                                   => Some(k)
+            case sv.SigmaFailure(e)                                  => Some(e.kind)
             case sv.SigmaOutcome.Accepted | sv.SigmaOutcome.Rejected => None
           })
           .toSet
@@ -170,7 +174,7 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       Map.empty,
       zkRows.map { z =>
         (z.add.map(_.result) ++ z.mul.map(_.result) ++ z.pairing.map(_.result)).flatMap {
-          case zv.ZkFailure(k)              => Some(k)
+          case zv.ZkFailure(e)              => Some(e.kind)
           case _: zv.ZkPoint | _: zv.ZkBool => None
         }.toSet
       }
@@ -184,7 +188,7 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       zkRows.map(
         _.sp1Groth16
           .flatMap(_.result match {
-            case k: Groth16ErrorKind         => Some(k)
+            case zv.ZkGroth16Failure(e)      => Some(e.kind)
             case zv.ZkGroth16Result.Verified => None
           })
           .toSet

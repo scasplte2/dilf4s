@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { codec, describeFailure, digestFromHex, DomainTag, json, MapValue, MAX_PREVIEW_CODE_POINTS, models, parseHashAlgorithm, Preview, Value } from "../src/index.js";
-import { decodeFailure, at } from "../src/error.js";
+import { decodeFailure, at, indexSegment, keySegment } from "../src/error.js";
 import { expectOk, int, loadVectors } from "./vectors.js";
 
 // Bounded diagnostics (docs/specs/conformance.md section 8): a refusal holds caller text only as a `Preview`, so however
@@ -19,7 +19,7 @@ const kept = (p: Preview): void => {
 const bounded = (what: string, rendered: string): void => {
   expect(rendered.length, `${what} renders boundedly`).toBeLessThanOrEqual(MESSAGE_BOUND);
 };
-const rendered = (e: unknown): string => JSON.stringify(e, (_, v: unknown) => (v instanceof Preview ? v.toString() : v));
+const rendered = (e: unknown): string => JSON.stringify(e, (_, v: unknown) => (v instanceof Preview ? v.toString() : typeof v === "bigint" ? v.toString() : v));
 
 describe("a preview keeps the first 32 code points and the UTF-8 length, the same in every SDK", () => {
   // shared/vectors/diagnostics_v1.json (conformance.md section 8): each object repeats one member name, refused as
@@ -50,7 +50,19 @@ describe("bounded refusals", () => {
     expect(Preview.of("abc").toString()).toBe('"abc" (UTF-8 length 3)');
     expect(Preview.of("a".repeat(40)).toString()).toBe(`"${"a".repeat(32)}"… (UTF-8 length 40)`);
     expect(Preview.of('"\\\u0000').toString()).toBe('"\\"\\\\\\u0000" (UTF-8 length 3)');
-    expect(describeFailure(at(at(decodeFailure({ kind: "OverWeight", limit: 1n }), "b".repeat(33)), "a"))).toBe(`a.${"b".repeat(32)}…: the value weighs over 1`);
+    expect(describeFailure(at(at(decodeFailure({ kind: "OverWeight", limit: 1n }), keySegment("b".repeat(33))), keySegment("a")))).toBe(`a.${"b".repeat(32)}…: the value weighs over 1`);
+    expect(describeFailure(at(at(decodeFailure({ kind: "OverWeight", limit: 1n }), indexSegment(2)), keySegment("a")))).toBe("a.[2]: the value weighs over 1");
+  });
+
+  it("a map key \"[3]\" and the array index 3 are distinct path steps, however alike they render", () => {
+    const notAnInt = text("x");
+    const keyed = codec.textMap(codec.uint).decode(expectOk(MapValue.of([["[3]", notAnInt]]), "a map"));
+    const indexed = codec.vector(codec.uint, 0, null).decode(expectOk(Value.array([int(0n), int(0n), int(0n), notAnInt]), "an array"));
+    const reason = { kind: "ExpectedType", expected: ["int"], actual: "text" } as const;
+    expect(keyed).toStrictEqual({ ok: false, error: { path: [{ kind: "Key", key: Preview.of("[3]") }], reason } });
+    expect(indexed).toStrictEqual({ ok: false, error: { path: [{ kind: "Index", index: 3 }], reason } });
+    expect(keyed, "the key and the index are different steps").not.toStrictEqual(indexed);
+    expect([keyed, indexed].map((r) => (r.ok ? "accepted" : describeFailure(r.error)))).toEqual(["[3]: expected int, got text", "[3]: expected int, got text"]);
   });
 
   it("a repeated 1 MiB JSON member name or map key is a preview", () => {
@@ -76,7 +88,7 @@ describe("bounded refusals", () => {
       if (!f.ok) bounded("refusal", describeFailure(f.error) + rendered(f.error));
     }
     const encoded = codec.oneOfText("x".repeat(HUGE), ["a"]);
-    expect(encoded.ok).toBe(false);
+    expect(encoded).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "UnknownTextAlternative", actual: Preview.of("x".repeat(HUGE)) } } });
     if (!encoded.ok) bounded("TypeMismatch", rendered(encoded.error));
   });
 
@@ -103,7 +115,8 @@ describe("bounded refusals", () => {
     const f = codec.textMap(codec.uint).decode(m);
     expect(f.ok).toBe(false);
     if (!f.ok) {
-      f.error.path.forEach(kept);
+      expect(f.error.path.map((s) => s.kind)).toEqual(["Key"]);
+      for (const s of f.error.path) if (s.kind === "Key") kept(s.key);
       bounded("path", describeFailure(f.error));
     }
   });
@@ -137,8 +150,8 @@ describe("bounded refusals", () => {
     const cases = ["a".repeat(HUGE), `0x${"a".repeat(HUGE)}`, "a".repeat(64) + "é".repeat(HUGE), "é".repeat(HUGE)];
     const refusals = cases.map((t) => digestFromHex("SHA-256", t));
     expect(refusals.map((r) => (r.ok ? "accepted" : r.error))).toEqual([
-      { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: HUGE / 2 },
-      { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: HUGE / 2 },
+      { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(HUGE / 2) },
+      { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual: BigInt(HUGE / 2) },
       { kind: "InvalidHex", offset: 64 },
       { kind: "InvalidHex", offset: 0 },
     ]);

@@ -1,9 +1,12 @@
 # dilf4s key-evolving signatures (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/kes_v1.json`. Reference data for Cardano is in
-`docs/test-vectors/kes/cardano/`. The vectors' `refusals` pin every `KesError` kind: the parameter checks (each height, and a
-product's two heights summed without overflow, at most 30; a Cardano depth at most 7), generation, loading, evolution,
-and verification's checks in their order (the key's length, the signature's, then the period).
+Status: normative. Conformance vectors: `shared/vectors/kes_v2.json`. Reference data for Cardano is in
+`docs/test-vectors/kes/cardano/`. The vectors' `refusals` pin every `KesError` kind, each refusal whole with its typed
+reason (`crypto-errors.cddl`): the parameter checks (each height, and a product's two heights summed without overflow,
+at most 30; a Cardano depth at most 7), generation, loading, evolution, and verification's checks in their order (the
+key's length, the signature's, then the period). A period outside `[first, total)` names `first`: 0, or a key's own
+period when it is evolved forward to the period. A caller's period is a signed 64-bit integer, named as given, a
+negative one too.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 A KES key signs for one period at a time and evolves forward. A key leaked at period `t` cannot sign for any earlier
@@ -87,8 +90,9 @@ periods, with `t = t_sup · 2^hb + t_sub`.
 - **Signature.** `superSig ‖ subRoot (n) ‖ subSig`.
 - **Verification.** Verify `superSig` over `productHash(subRoot)` at `t_sup` under the verifying key, then `subSig`
   over the message at `t_sub` under `subRoot`.
-- **Key encoding.** `super tree ‖ sub tree ‖ chain seed (32) ‖ superSig`. Loading at period `t` also checks that
-  `superSig` certifies the sub tree.
+- **Key encoding.** `super tree ‖ sub tree ‖ chain seed (32) ‖ superSig`. The super tree's active leaf is erased at
+  every period: a seed there is refused (`LeafNotErased`, the super tree) before any root is checked. Loading at
+  period `t` also checks that `superSig` certifies the sub tree.
 
 ## 3. Cardano SumKES, `CardanoSumKes`
 

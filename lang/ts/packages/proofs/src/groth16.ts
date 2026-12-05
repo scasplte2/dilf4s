@@ -15,12 +15,12 @@
  * inputs, one scalar each. **Public data only**: the arithmetic is variable time.
  */
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { digestOf, mint, ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, digestOf, isBytes, mint } from "@kd5ujc/dilf4s-core/internal";
 import { pippenger } from "@noble/curves/abstract/curve.js";
 import { bn254 } from "@noble/curves/bn254.js";
 
-import { field, g1At, g1Of, g2Of, G1_BYTES, G2_BYTES, negate, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { bigintArg, bytesArg, expected, NOT_BYTES, readArray } from "./check.js";
+import { canonical, g1At, g1Of, g2Of, G1_BYTES, G2_BYTES, negate, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
+import { bytesArg, exactBytes, exactCopy, readArray } from "./check.js";
 
 /** Why a proof was not accepted (generated from `shared/schemas/crypto-errors.cddl`). */
 export type Groth16Error = models.cryptoErrors.Groth16Error;
@@ -41,12 +41,25 @@ const TOKEN: unique symbol = Symbol("dilf4s-proofs: groth16");
 type Token = typeof TOKEN;
 const KEY = mint();
 
-const malformed = (reason: string): Err<Groth16Error> => err({ kind: "Malformed", reason });
-const invalid = (reason: string): Err<Groth16Error> => err({ kind: "InvalidProof", reason });
-const rejected = (reason: string): Err<Groth16Error> => err({ kind: "Rejected", reason });
+type Groth16MalformedReason = models.cryptoErrors.Groth16MalformedReason;
+type Groth16InvalidReason = models.cryptoErrors.Groth16InvalidReason;
+type Groth16Subject = models.cryptoErrors.Groth16Subject;
+type Groth16KeyPoint = models.cryptoErrors.Groth16KeyPoint;
+
+const malformed = (reason: Groth16MalformedReason): Err<Groth16Error> => err({ kind: "Malformed", reason });
+const invalid = (reason: Groth16InvalidReason): Err<Groth16Error> => err({ kind: "InvalidProof", reason });
+const rejected = (framing: models.cryptoErrors.Groth16Framing): Err<Groth16Error> => err({ kind: "Rejected", framing });
+/** `Malformed`: `subject` (the IC point at `index`) is `actual` bytes where it is `expected`. */
+const wrongWidth = (subject: Groth16Subject, expected: number, actual: number, index?: number): Err<Groth16Error> =>
+  malformed(
+    index === undefined
+      ? { kind: "Width", subject, expected: BigInt(expected), actual: BigInt(actual) }
+      : { kind: "Width", subject, index, expected: BigInt(expected), actual: BigInt(actual) },
+  );
 
 /** A BN254 refusal inside a Groth16 check: a malformed encoding is malformed, an invalid point an invalid proof. */
-const groth16Of = (e: ZkError): Err<Groth16Error> => (e.kind === "Malformed" ? malformed(e.reason) : invalid(e.reason));
+const groth16Of = (e: ZkError): Err<Groth16Error> =>
+  e.kind === "Malformed" ? malformed({ kind: "Curve", reason: e.reason }) : invalid({ kind: "Curve", reason: e.reason });
 
 /** Bytes as core's boundary measured them: the bytes, or the length of bytes past their bound (never copied). */
 type Measured = Uint8Array | number;
@@ -69,8 +82,6 @@ const NO_POINTS: Points = Object.freeze({ alpha: G1.BASE, beta: G2.BASE, gamma: 
 let pointsOf!: (vk: VerifyingKey) => Points;
 let isKey!: (x: unknown) => x is VerifyingKey;
 let createKey!: (points: Points) => VerifyingKey;
-
-const NOT_A_KEY = expected("a groth16.VerifyingKey");
 
 /** A verifying key `(alpha, beta, gamma, delta, IC)`, its points checked when it is built: see {@link VerifyingKey.of}. */
 export class VerifyingKey {
@@ -99,46 +110,54 @@ export class VerifyingKey {
    * points are checked in the reference's order: `ic` holds `IC_0`, then `alpha`, `beta`, `gamma`, `delta` and `ic`.
    */
   static of(alpha: Uint8Array, beta: Uint8Array, gamma: Uint8Array, delta: Uint8Array, ic: readonly Uint8Array[]): Result<VerifyingKey, Groth16Error | TypeMismatch> {
-    const points = readArray(ic, "an array of Uint8Array", (x) => {
-      const b = ownCopy(x, G1_BYTES);
-      return b === undefined ? err(NOT_BYTES) : ok(b);
+    const points = readArray(ic, "array", 4, (x, i) => {
+      const b = exactCopy(x, G1_BYTES);
+      return b === undefined ? err(argumentType("bytes", 4, i)) : ok(b);
     });
     if (!points.ok) return points;
     // read after `ic`, whose reads may run caller code, and checked before any further caller code runs
-    const read = [ownBytes(alpha, G1_BYTES), ownBytes(beta, G2_BYTES), ownBytes(gamma, G2_BYTES), ownBytes(delta, G2_BYTES)] as const;
+    const read = [exactBytes(alpha, G1_BYTES), exactBytes(beta, G2_BYTES), exactBytes(gamma, G2_BYTES), exactBytes(delta, G2_BYTES)] as const;
     const [a, b, c, d] = read;
-    if (a === undefined || b === undefined || c === undefined || d === undefined) return err(NOT_BYTES);
+    const missing = read.findIndex((x) => x === undefined);
+    if (a === undefined || b === undefined || c === undefined || d === undefined) return err(argumentType("bytes", missing));
     return keyOf(a, b, c, d, points.value);
   }
 }
 Object.freeze(VerifyingKey);
 Object.freeze(VerifyingKey.prototype);
 
-/** A key's point: `width` bytes, a valid point (`decode`), and not the identity. */
-function finite<P extends G1Point | G2Point>(b: Measured, width: number, role: string, decode: (bytes: Uint8Array) => Result<P, ZkError>): Result<P, Groth16Error> {
-  if (typeof b === "number" || b.length !== width) return malformed(`the key's ${role} must be ${width.toString()} bytes, got ${lengthOf(b).toString()}`);
+/** A key's point `point` (an IC point at `index`): `width` bytes, a valid point (`decode`), and not the identity. */
+function finite<P extends G1Point | G2Point>(
+  b: Measured,
+  width: number,
+  point: Groth16KeyPoint,
+  index: number | undefined,
+  decode: (bytes: Uint8Array) => Result<P, ZkError>,
+): Result<P, Groth16Error> {
+  if (typeof b === "number" || b.length !== width) return wrongWidth(point, width, lengthOf(b), index);
   const p = decode(b);
   if (!p.ok) return groth16Of(p.error);
-  return p.value.is0() ? malformed(`the key's ${role} is the identity`) : p;
+  if (!p.value.is0()) return p;
+  return malformed(index === undefined ? { kind: "KeyIdentity", point } : { kind: "KeyIdentity", point, index });
 }
 
 /** The key of measured points, checked as `VerifyingKey::from_bytes` checks them, in its order. */
 function keyOf(alpha: Measured, beta: Measured, gamma: Measured, delta: Measured, ic: readonly Measured[]): Result<VerifyingKey, Groth16Error> {
   const [first, ...rest] = ic;
-  if (first === undefined) return malformed("IC needs IC_0");
-  const a = finite(alpha, G1_BYTES, "alpha", g1Of);
+  if (first === undefined) return malformed({ kind: "EmptyIc" });
+  const a = finite(alpha, G1_BYTES, "alpha", undefined, g1Of);
   if (!a.ok) return a;
-  const b = finite(beta, G2_BYTES, "beta", g2Of);
+  const b = finite(beta, G2_BYTES, "beta", undefined, g2Of);
   if (!b.ok) return b;
-  const g = finite(gamma, G2_BYTES, "gamma", g2Of);
+  const g = finite(gamma, G2_BYTES, "gamma", undefined, g2Of);
   if (!g.ok) return g;
-  const d = finite(delta, G2_BYTES, "delta", g2Of);
+  const d = finite(delta, G2_BYTES, "delta", undefined, g2Of);
   if (!d.ok) return d;
-  const ic0 = finite(first, G1_BYTES, "IC_0", g1Of);
+  const ic0 = finite(first, G1_BYTES, "ic", 0, g1Of);
   if (!ic0.ok) return ic0;
   const points: G1Point[] = [];
-  for (const x of rest) {
-    const p = finite(x, G1_BYTES, "an IC point", g1Of);
+  for (const [i, x] of rest.entries()) {
+    const p = finite(x, G1_BYTES, "ic", i + 1, g1Of);
     if (!p.ok) return p;
     points.push(p.value);
   }
@@ -159,22 +178,22 @@ interface Parsed {
  * it needs. Whether `A` is on the curve, and `B` and `C` at all, are checked with the pairing's points.
  */
 function parse(proof: Measured): Result<Parsed, Groth16Error> {
-  if (typeof proof === "number" || proof.length !== PROOF_BYTES) return malformed(`a proof is ${PROOF_BYTES.toString()} bytes, got ${lengthOf(proof).toString()}`);
+  if (typeof proof === "number" || proof.length !== PROOF_BYTES) return wrongWidth("proof", PROOF_BYTES, lengthOf(proof));
   const a = proof.subarray(0, G1_BYTES);
   const b = proof.subarray(G1_BYTES, G1_BYTES + G2_BYTES);
   const c = proof.subarray(G1_BYTES + G2_BYTES);
-  for (const [p, role] of [[a, "A"], [b, "B"], [c, "C"]] as const) {
-    if (p.every((x) => x === 0)) return invalid(`${role} is the identity`);
+  for (const [p, point] of [[a, "a"], [b, "b"], [c, "c"]] as const) {
+    if (p.every((x) => x === 0)) return invalid({ kind: "Identity", point });
   }
-  const ax = field(a, 0, "A.x");
-  if (!ax.ok) return groth16Of(ax.error);
-  const ay = field(a, 1, "A.y");
-  return ay.ok ? ok({ ax: ax.value, ay: ay.value, b, c }) : groth16Of(ay.error);
+  // A's coordinates, which negating it needs: a Groth16 refusal naming A's coordinate (zk.md section 2, step 3)
+  if (!canonical(a, 0)) return malformed({ kind: "NonCanonical", coordinate: "aX" });
+  if (!canonical(a, 1)) return malformed({ kind: "NonCanonical", coordinate: "aY" });
+  return ok({ ax: word(a, 0), ay: word(a, 1), b, c });
 }
 
 /** The refusal of `n` inputs under `points`, or `undefined` when it is their number. */
 const countError = (points: Points, n: number): Groth16Error | undefined =>
-  n === points.ic.length ? undefined : { kind: "Malformed", reason: `expected ${points.ic.length.toString()} public inputs, got ${n.toString()}` };
+  n === points.ic.length ? undefined : { kind: "Malformed", reason: { kind: "InputCount", expected: points.ic.length, actual: n } };
 
 /**
  * The rest of the check, in the reference's order: the inputs' number, then each in `[0, r)`; `L`; then `-A`, `B` and
@@ -183,7 +202,8 @@ const countError = (points: Points, n: number): Groth16Error | undefined =>
 function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result<undefined, Groth16Error> {
   const count = countError(points, inputs.length);
   if (count !== undefined) return err(count);
-  if (!inputs.every((x) => x >= 0n && x < R)) return invalid("a public input is not in Fr");
+  const outside = inputs.findIndex((x) => x < 0n || x >= R);
+  if (outside !== -1) return invalid({ kind: "InputNotInField", index: outside });
   // every point is a valid G1 point and every scalar below r, as pippenger requires: it cannot throw
   const l = pippenger(G1, [...points.ic], [...inputs]).add(points.ic0);
   const negA = g1At(proof.ax, negate(proof.ay));
@@ -198,17 +218,23 @@ function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result
 
 /**
  * Verifies `proof` for `inputs` (each a `bigint` in `[0, r)`) under `vk`: `undefined` when it is accepted, else why
- * not. `proof` is read and copied first, and refused on its own checks before `inputs` is read; `inputs`, an array, has
- * its length refused before any of its items is read.
+ * not. `proof` is measured first, copied only at its width, and refused on its own checks before `inputs` is read;
+ * `inputs`, an array, has its length refused before any of its items is read.
  */
 export function verify(vk: VerifyingKey, proof: Uint8Array, inputs: readonly bigint[]): Result<undefined, Groth16Error | TypeMismatch> {
-  if (!isKey(vk)) return err(NOT_A_KEY);
-  const own = ownCopy(proof, PROOF_BYTES);
-  if (own === undefined) return err(NOT_BYTES);
+  if (!isKey(vk)) return err(argumentType("groth16VerifyingKey", 0));
+  const own = exactCopy(proof, PROOF_BYTES);
+  if (own === undefined) return err(argumentType("bytes", 1));
   const parsed = parse(own);
   if (!parsed.ok) return parsed;
   const points = pointsOf(vk);
-  const xs = readArray<bigint, Groth16Error | TypeMismatch>(inputs, "an array of bigint", bigintArg, (n) => countError(points, n));
+  const xs = readArray<bigint, Groth16Error | TypeMismatch>(
+    inputs,
+    "array",
+    2,
+    (x, i) => (typeof x === "bigint" ? ok(x) : err(argumentType("integer", 2, i))),
+    (n) => countError(points, n),
+  );
   return xs.ok ? check(points, parsed.value, xs.value) : xs;
 }
 
@@ -277,47 +303,63 @@ const digestInput = (publicValues: Uint8Array): bigint => word(digestOf("SHA-256
 
 /** `sha256(publicValues)` with its top three bits cleared, the proof's second public input. */
 function hashPublicValues(publicValues: Uint8Array): Result<bigint, TypeMismatch> {
-  const v = bytesArg(publicValues);
+  const v = bytesArg(publicValues, 0);
   return v.ok ? ok(digestInput(v.value)) : v;
 }
 
 /**
- * The SP1 checks, in the reference's order (Rust `zk/groth16.rs` lines 219-239): `programVKey`'s and `proofBytes`'
- * widths, the selector, the exit code and the VK root, then the proof for the public inputs `[programVKey,
- * sha256(publicValues) mod 2^253, exitCode, vkRoot, nonce]`.
+ * The SP1 checks, in the reference's order (Rust `zk/groth16.rs`, `sp1::verify_with`): `programVKey`'s and
+ * `proofBytes`' widths (measured, so `publicValues` is not read when one is refused), the selector, the exit code and
+ * the VK root, then the proof for the public inputs `[programVKey, sha256(publicValues) mod 2^253, exitCode, vkRoot,
+ * nonce]`.
  */
-function sp1Check(points: Points, program: Measured, publicValues: Uint8Array, framed: Measured): Result<undefined, Groth16Error> {
-  if (typeof program === "number" || program.length !== WORD_BYTES) return malformed(`programVKey must be ${WORD_BYTES.toString()} bytes, got ${lengthOf(program).toString()}`);
-  if (typeof framed === "number" || framed.length !== SP1_PROOF_BYTES) return malformed(`proofBytes must be ${SP1_PROOF_BYTES.toString()} bytes, got ${lengthOf(framed).toString()}`);
+function sp1Check(points: Points, program: Measured, publicValues: unknown, framed: Measured, valuesAt: number): Result<undefined, Groth16Error | TypeMismatch> {
+  if (typeof program === "number" || program.length !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, lengthOf(program));
+  if (typeof framed === "number" || framed.length !== SP1_PROOF_BYTES) return wrongWidth("proofBytes", SP1_PROOF_BYTES, lengthOf(framed));
+  const values = bytesArg(publicValues, valuesAt);
+  if (!values.ok) return values;
   const selector = framed.subarray(0, 4).reduce((n, x) => n * 256 + x, 0);
-  if (selector !== SELECTOR) return rejected("wrong verifier selector");
+  if (selector !== SELECTOR) return rejected("selector");
   const header = framed.subarray(4, HEADER_BYTES);
   const [exitCode, vkRoot, nonce] = [word(header, 0), word(header, 1), word(header, 2)];
-  if (exitCode !== 0n) return rejected("non-zero exit code");
-  if (vkRoot !== VK_ROOT) return rejected("wrong VK root");
+  if (exitCode !== 0n) return rejected("exitCode");
+  if (vkRoot !== VK_ROOT) return rejected("vkRoot");
   const proof = parse(framed.subarray(HEADER_BYTES));
-  return proof.ok ? check(points, proof.value, [word(program, 0), digestInput(publicValues), exitCode, vkRoot, nonce]) : proof;
+  return proof.ok ? check(points, proof.value, [word(program, 0), digestInput(values.value), exitCode, vkRoot, nonce]) : proof;
 }
 
 /**
  * Verifies an SP1 Groth16 proof that the program with key `programVKey` (32 bytes) committed `publicValues`, under
- * `vk` (built by {@link verifyingKey}). Each argument is read once, through core's byte boundary, before any is checked;
- * no caller code runs while they are in use.
+ * `vk` (built by {@link verifyingKey}). Every argument's type is checked first; the two widths are measured before
+ * `publicValues` is read, so a refusal of a width copies nothing; each argument is read once, through core's byte
+ * boundary, and no caller code runs while they are in use.
  */
 function verifyWith(vk: VerifyingKey, programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array): Result<undefined, Groth16Error | TypeMismatch> {
-  if (!isKey(vk)) return err(NOT_A_KEY);
-  const program = ownBytes(programVKey, WORD_BYTES);
-  if (program === undefined) return err(NOT_BYTES);
-  const values = bytesArg(publicValues);
-  if (!values.ok) return values;
-  const framed = ownBytes(proofBytes, SP1_PROOF_BYTES);
-  return framed === undefined ? err(NOT_BYTES) : sp1Check(pointsOf(vk), program, values.value, framed);
+  if (!isKey(vk)) return err(argumentType("groth16VerifyingKey", 0));
+  return verifyAt(vk, programVKey, publicValues, proofBytes, 1);
+}
+
+/**
+ * {@link verifyWith} past its key's check, `programVKey` being the call's argument `at` and the others after it: every
+ * argument's type, in argument order, then both widths, from internal lengths alone: nothing is copied before they pass.
+ */
+function verifyAt(vk: VerifyingKey, programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array, at: number): Result<undefined, Groth16Error | TypeMismatch> {
+  const [k, f] = [bytesLength(programVKey), bytesLength(proofBytes)];
+  if (k === undefined) return err(argumentType("bytes", at));
+  if (!isBytes(publicValues)) return err(argumentType("bytes", at + 1));
+  if (f === undefined) return err(argumentType("bytes", at + 2));
+  if (k !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, k);
+  if (f !== SP1_PROOF_BYTES) return wrongWidth("proofBytes", SP1_PROOF_BYTES, f);
+  const [program, framed] = [exactBytes(programVKey, WORD_BYTES), exactBytes(proofBytes, SP1_PROOF_BYTES)];
+  // the snapshots' lengths are checked again in sp1Check
+  if (program === undefined) return err(argumentType("bytes", at));
+  return framed === undefined ? err(argumentType("bytes", at + 2)) : sp1Check(pointsOf(vk), program, publicValues, framed, at + 1);
 }
 
 /** {@link verifyWith} under the key {@link verifyingKey} builds, for this call alone. */
 function verifySp1(programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array): Result<undefined, Groth16Error | TypeMismatch> {
   const vk = verifyingKey();
-  return vk.ok ? verifyWith(vk.value, programVKey, publicValues, proofBytes) : vk;
+  return vk.ok ? verifyAt(vk.value, programVKey, publicValues, proofBytes, 0) : vk;
 }
 
 /** SP1's Groth16 verifier. */

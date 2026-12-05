@@ -15,6 +15,10 @@
     clippy::too_many_lines,
     reason = "tests fail by panicking, and run with std"
 )]
+#![allow(
+    clippy::result_large_err,
+    reason = "helpers return the generated VersionedTrieError by value, as the verifiers do"
+)]
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -22,9 +26,9 @@ use std::collections::BTreeMap;
 use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::trie::{BRANCH_TAG, LEAF_TAG, root_from_entries};
-use dilf4s_proofs::versioned::VersionedTrieErrorKind;
 use dilf4s_proofs::versioned::{
-    Delta, Head, Replica, Snapshot, SnapshotBudget, StateKey, U64Key, VersionKey, VersionedTrie,
+    Delta, Head, Replica, Snapshot, SnapshotBudget, StateKey, TrustedRoot, U64Key, VersionKey, VersionedTrie,
+    VersionedTrieError, VtRootComponent,
 };
 
 thread_local! {
@@ -210,15 +214,24 @@ fn incremental_roots_equal_a_full_rebuild_for_every_delta() {
             let other = Digest::<H>::from_slice(&[0xab; 32]).unwrap();
             let forged_state =
                 Delta { head: Head { state_root: other.clone(), ..delta.head.clone() }, ..delta.clone() };
-            let forged_history = Delta { head: Head { history_root: other, ..delta.head.clone() }, ..delta.clone() };
+            let forged_history =
+                Delta { head: Head { history_root: other.clone(), ..delta.head.clone() }, ..delta.clone() };
+            // the forged root is the one trusted, the replica's own the one computed
+            let mismatch = |component, computed: &Digest<H>| {
+                Err(VersionedTrieError::RootMismatch {
+                    component,
+                    expected: Some(TrustedRoot::Digest { hex: dilf4s_core::hex::encode(other.as_bytes()) }),
+                    computed: Some(dilf4s_core::hex::encode(computed.as_bytes())),
+                })
+            };
             assert_eq!(
-                replica.apply_delta(&forged_state).unwrap_err().kind(),
-                VersionedTrieErrorKind::RootMismatch,
+                replica.apply_delta(&forged_state),
+                mismatch(VtRootComponent::State, &delta.head.state_root),
                 "seed {seed} step {step}"
             );
             assert_eq!(
-                replica.apply_delta(&forged_history).unwrap_err().kind(),
-                VersionedTrieErrorKind::RootMismatch,
+                replica.apply_delta(&forged_history),
+                mismatch(VtRootComponent::History, &delta.head.history_root),
                 "seed {seed} step {step}"
             );
             assert_eq!((replica.root().unwrap(), entries(&replica), replica.len()), before, "seed {seed} step {step}");

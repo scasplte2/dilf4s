@@ -4,7 +4,7 @@ package xyz.kd5ujc.dilf4s;
 final class Labels {
   private Labels() {}
 
-  /** A key-derivation check of {@code signing_v1.json} {@code keyRefusals} ({@code key-check} of signing-vectors.cddl). */
+  /** A key-derivation check of {@code signing_v2.json} {@code keyRefusals} ({@code key-check} of signing-vectors.cddl). */
   enum KeyCheck implements V.Wire {
     BIP39_ENTROPY("bip39-entropy"),
     BIP39_PHRASE("bip39-phrase"),
@@ -28,7 +28,7 @@ final class Labels {
 
   }
 
-  /** A check of {@code kes_v1.json} {@code refusals}. */
+  /** A check of {@code kes_v2.json} {@code refusals}. */
   enum KesCheck implements V.Wire {
     PARAMETERS("parameters"),
     GENERATE("generate"),
@@ -48,7 +48,7 @@ final class Labels {
     }
   }
 
-  /** A KES construction of {@code kes_v1.json}. */
+  /** A KES construction of {@code kes_v2.json}. */
   enum KesConstruction implements V.Wire {
     SUM("dilf4s-sum"),
     PRODUCT("dilf4s-product"),
@@ -66,7 +66,7 @@ final class Labels {
     }
   }
 
-  /** A Merkle proof kind of {@code merkle_v1.json} {@code malformed}. */
+  /** A Merkle proof kind of {@code merkle_v2.json} {@code malformed}. */
   enum MerkleProof implements V.Wire {
     INCLUSION("inclusion"),
     CONSISTENCY("consistency");
@@ -83,7 +83,70 @@ final class Labels {
     }
   }
 
-  /** A versioned-trie proof kind of {@code versioned_trie_v1.json} {@code proofs}. */
+  /** The literal a proof vector's row writes for an outcome that is no refusal (every refusal is a map). */
+  enum Accepted implements V.Wire {
+    ACCEPTED("accepted");
+
+    private final String wire;
+
+    Accepted(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** A check of {@code refusals_v2.json} {@code cases} ({@code refusal-check} of refusal-vectors.cddl). */
+  enum RefusalCheck implements V.Wire {
+    VT_VALUE("vt-value"),
+    VT_CHUNK("vt-chunk"),
+    VT_DELTA("vt-delta"),
+    VT_PROOF("vt-proof"),
+    VT_STATE("vt-state"),
+    VT_HISTORICAL("vt-historical"),
+    VT_REPLICA("vt-replica"),
+    VT_COMMIT("vt-commit"),
+    MERKLE_INCLUSION("merkle-inclusion"),
+    MERKLE_CONSISTENCY("merkle-consistency"),
+    TRIE_LOOKUP("trie-lookup"),
+    POSEIDON_PROOF("poseidon-proof"),
+    MERKLE_VERIFY("merkle-verify"),
+    TRIE_VERIFY("trie-verify"),
+    TRIE_PREFIX_VERIFY("trie-prefix-verify");
+
+    private final String wire;
+
+    RefusalCheck(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** A check of {@code versioned_trie_v2.json} {@code versionErrors}. */
+  enum VtVersionCheck implements V.Wire {
+    REPLICA("replica"),
+    HISTORICAL("historical");
+
+    private final String wire;
+
+    VtVersionCheck(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** A versioned-trie proof kind of {@code versioned_trie_v2.json} {@code proofs}. */
   enum VtProof implements V.Wire {
     STATE("state"),
     HISTORICAL("historical"),
@@ -104,7 +167,7 @@ final class Labels {
     }
   }
 
-  /** A signature's verdict in {@code signing_v1.json} {@code verification}. */
+  /** A signature's verdict in {@code signing_v2.json} {@code verification}. */
   enum Verdict implements V.Wire {
     VALID("valid"),
     INVALID("invalid");
@@ -175,7 +238,7 @@ final class Labels {
   }
 
   /** A Sigma refusal row's outcome: a verdict, or a {@code SigmaError} kind. */
-  /** A {@code kes_v1.json} refusal row's outcome: a verdict ("accepted" also for a key or shape), or a KesError kind. */
+  /** A {@code kes_v2.json} refusal row's outcome: a verdict ("accepted" also for a key or shape), or a KesError kind. */
   sealed interface KesOutcome permits KesOutcome.Verdict, KesOutcome.Refused {
     record Verdict(boolean accepted) implements KesOutcome {}
 
@@ -200,7 +263,7 @@ final class Labels {
     }
   }
 
-  /** A {@code limits} row's encoding in {@code canonical_encoding_v1.json}. */
+  /** A {@code limits} row's encoding in {@code canonical_encoding_v2.json}. */
   enum LimitEncoding implements V.Wire {
     CBOR("cbor"),
     JSON("json");
@@ -217,125 +280,7 @@ final class Labels {
     }
   }
 
-  /** The one literal a {@code limits} refusal kind adds to the canonical kinds. */
-  enum TooLargeLiteral implements V.Wire {
-    TOO_LARGE("TooLarge");
-
-    private final String wire;
-
-    TooLargeLiteral(String wire) {
-      this.wire = wire;
-    }
-
-    @Override
-    public String wire() {
-      return wire;
-    }
-  }
-
-  /** A {@code limits} refusal's kind: {@code TooLarge}, or a canonical error's kind. */
-  sealed interface LimitKind permits LimitKind.TooLarge, LimitKind.Canonical {
-    record TooLarge() implements LimitKind {}
-
-    record Canonical(xyz.kd5ujc.dilf4s.error.CanonicalError.Kind kind) implements LimitKind {}
-
-    static LimitKind of(String label) {
-      return V.find(TooLargeLiteral.values(), label)
-        .<LimitKind>map(t -> new TooLarge())
-        .orElseGet(() -> new Canonical(V.kind(V.CANONICAL_KINDS, label)));
-    }
-  }
-
-  /** A JLVM warning's kind in {@code jlvm_v1.json}. */
-  enum WarningKind implements V.Wire {
-    AMBIGUOUS_PATH("AmbiguousPath");
-
-    private final String wire;
-
-    WarningKind(String wire) {
-      this.wire = wire;
-    }
-
-    @Override
-    public String wire() {
-      return wire;
-    }
-  }
-
-  /** The {@code var} site, which is no operation. */
-  enum VarSite implements V.Wire {
-    VAR("var");
-
-    private final String wire;
-
-    VarSite(String wire) {
-      this.wire = wire;
-    }
-
-    @Override
-    public String wire() {
-      return wire;
-    }
-  }
-
-  /** A JLVM error's site: an operation, or {@code var}. */
-  sealed interface Site permits Site.Op, Site.Var {
-    record Op(xyz.kd5ujc.models.jlvm.JlvmOp op) implements Site {}
-
-    record Var() implements Site {}
-
-    static Site of(String label) {
-      return V.find(VarSite.values(), label)
-        .<Site>map(v -> new Var())
-        .orElseGet(() -> new Op(V.kind(xyz.kd5ujc.models.jlvm.JlvmOp::fromWire, label)));
-    }
-  }
-
-  /** The family a JLVM {@code Crypto} cause names, as the vectors write it ({@code jlvm-cause}, lower camel case). */
-  enum CauseFamily implements V.Wire {
-    SIGNING("signing"),
-    SIGMA("sigma"),
-    ZK("zk"),
-    GROTH16("groth16"),
-    VRF("vrf"),
-    HASH("hash"),
-    MERKLE("merkle"),
-    TRIE("trie"),
-    POSEIDON("poseidon"),
-    POSEIDON_MERKLE("poseidonMerkle");
-
-    private final String wire;
-
-    CauseFamily(String wire) {
-      this.wire = wire;
-    }
-
-    @Override
-    public String wire() {
-      return wire;
-    }
-
-    /** A kind label of this family, read into the family's kind enum. */
-    Enum<?> kind(String label) {
-      return switch (this) {
-        case SIGNING -> V.kind(V.CRYPTO_KINDS, label);
-        case SIGMA -> V.kind(V.SIGMA_KINDS, label);
-        case ZK -> V.kind(V.ZK_KINDS, label);
-        case GROTH16 -> V.kind(V.GROTH16_KINDS, label);
-        case VRF -> V.kind(V.VRF_KINDS, label);
-        case HASH -> V.kind(V.HASH_KINDS, label);
-        case MERKLE -> V.kind(V.MERKLE_KINDS, label);
-        case TRIE -> V.kind(V.TRIE_KINDS, label);
-        case POSEIDON -> V.kind(V.POSEIDON_KINDS, label);
-        case POSEIDON_MERKLE -> V.kind(V.POSEIDON_MERKLE_KINDS, label);
-      };
-    }
-  }
-
-  /** A JLVM {@code Crypto} error's cause, typed: its family, and the family's kind. */
-  record Cause(CauseFamily family, Enum<?> kind) {}
-
-  /** A signature scheme of {@code signing_v1.json}, by the name its rows write. */
+  /** A signature scheme of {@code signing_v2.json}, by the name its rows write. */
   enum Scheme implements V.Wire {
     ED25519("Ed25519"),
     ED25519_STRICT("Ed25519-strict"),
@@ -375,6 +320,7 @@ final class Labels {
   /** The input a verification refusal names ({@code verification-part} of signing-vectors.cddl). */
   enum Part implements V.Wire {
     VERIFYING_KEY("verifyingKey"),
+    MESSAGE("message"),
     SIGNATURE("signature");
 
     private final String wire;
@@ -425,7 +371,7 @@ final class Labels {
     }
   }
 
-  /** A trie lookup's text result in {@code trie_v1.json}; a present value is a map instead. */
+  /** A trie lookup's text result in {@code trie_v2.json}; a present value is a map instead. */
   enum LookupText implements V.Wire {
     ABSENT("absent"),
     NOT_COVERED("notCovered");
@@ -442,7 +388,7 @@ final class Labels {
     }
   }
 
-  /** A trie range listing's text result in {@code trie_v1.json}; an answered range is a map instead. */
+  /** A trie range listing's text result in {@code trie_v2.json}; an answered range is a map instead. */
   enum RangeText implements V.Wire {
     NOT_COVERED("notCovered");
 

@@ -46,11 +46,24 @@ export const ZkBoolResult: c.Codec<ZkBoolResult> = c.union<ZkBoolResult>("ZkBool
  * the order-r subgroup.
  */
 export interface ZkFailure {
-  readonly error: cryptoErrors.ZkErrorKind;
+  readonly error: cryptoErrors.ZkError;
 }
 
 export const ZkFailure: c.Codec<ZkFailure> = c.record<ZkFailure>({
-  error: c.required("error", c.defer(() => cryptoErrors.ZkErrorKind)),
+  error: c.required("error", c.defer(() => cryptoErrors.ZkError)),
+});
+
+/**
+ * `zk-groth16-failure` (`shared/schemas/zk-vectors.cddl`).
+ *
+ * A Groth16 refusal, whole.
+ */
+export interface ZkGroth16Failure {
+  readonly error: cryptoErrors.Groth16Error;
+}
+
+export const ZkGroth16Failure: c.Codec<ZkGroth16Failure> = c.record<ZkGroth16Failure>({
+  error: c.required("error", c.defer(() => cryptoErrors.Groth16Error)),
 });
 
 /**
@@ -59,9 +72,11 @@ export const ZkFailure: c.Codec<ZkFailure> = c.record<ZkFailure>({
  * "verified": the proof verifies. Rejected: SP1's framing (selector, exit code, VK root). InvalidProof: a point off
  * the curve, outside the subgroup or the identity, or an input not in Fr.
  */
-export type ZkGroth16Result = "verified" | cryptoErrors.Groth16ErrorKind;
+export type ZkGroth16Result = ZkGroth16Failure | "verified";
 
-export const ZkGroth16Result: c.Codec<ZkGroth16Result> = c.union<ZkGroth16Result>("ZkGroth16Result", [], ["verified", "Malformed", "InvalidProof", "PairingCheckFailed", "Rejected"]);
+export const ZkGroth16Result: c.Codec<ZkGroth16Result> = c.union<ZkGroth16Result>("ZkGroth16Result", [
+  c.alternative(c.defer(() => ZkGroth16Failure), [["error"], ["error"]], [["error"], ["error"]]),
+], ["verified"]);
 
 /** `zk-mul` (`shared/schemas/zk-vectors.cddl`). */
 export interface ZkMul {
@@ -143,7 +158,7 @@ export const ZkSp1Groth16: c.Codec<ZkSp1Groth16> = c.record<ZkSp1Groth16>({
 /** `zk-vectors` (`shared/schemas/zk-vectors.cddl`). */
 export interface ZkVectors {
   readonly spec: "docs/specs/zk.md";
-  readonly version: 1n;
+  readonly version: 2n;
   readonly source: string;
   readonly add: readonly ZkAdd[];
   readonly mul: readonly ZkMul[];
@@ -153,7 +168,7 @@ export interface ZkVectors {
 
 export const ZkVectors: c.Codec<ZkVectors> = c.record<ZkVectors>({
   spec: c.required("spec", c.literalText("docs/specs/zk.md")),
-  version: c.required("version", c.literalInt(1n)),
+  version: c.required("version", c.literalInt(2n)),
   source: c.required("source", c.text),
   add: c.required("add", c.vector(c.defer(() => ZkAdd), 0, null)),
   mul: c.required("mul", c.vector(c.defer(() => ZkMul), 0, null)),

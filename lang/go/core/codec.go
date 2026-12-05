@@ -3,7 +3,6 @@ package core
 import (
 	"math/big"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -131,8 +130,9 @@ func (e Encoding) Nested() (Encoding, error) {
 	return Encoding{level: e.level + 1, limit: e.limit, tally: e.tally}, nil
 }
 
-// noEncoder and noDecoder refuse a codec built without its function (a nil func), which is never called.
-func noEncoder() error { return typeMismatch("a codec without an encoder") }
+// noEncoder and noDecoder refuse a codec built without its function (a nil func), which is never called: the codec's
+// misuse, on either side.
+func noEncoder() error { return typeMismatch(SchemaReasonMisuse{Misuse: CodecMisuseNoEncoder}) }
 
 func noDecoder() error { return Failure(DecodeReasonMisuse{Misuse: CodecMisuseNoDecoder}) }
 
@@ -176,19 +176,32 @@ func upper(hi int) Optional[uint64] {
 	return Some(uint64(hi))
 }
 
-// integerBound is a range's end as a refusal holds it: exactly within 128 bits (every CDDL integer type), a wider one by
-// its sign and bit length.
+// bitsOfMagnitude is the bit length a refusal names beside an integer's sign (docs/specs/conformance.md section 8): |n|'s,
+// so 0 has 0 bits, 1 and -1 have 1, and 2^k and -2^k have k + 1. Not bitLength (Java's), which the width bounds keep.
+func bitsOfMagnitude(n *big.Int) uint64 { return uint64(n.BitLen()) }
+
+// integerBound is a range's end as a refusal holds it: exactly from -2^128 to 2^128 - 1 (every CDDL integer type), one
+// past that by its sign and its magnitude's bit length.
 func integerBound(n *big.Int) IntegerBound {
-	if bits := bitLength(n); bits > 128 {
-		return IntegerBoundWide{Negative: n.Sign() < 0, Bits: bits}
+	if bitLength(n) > 128 {
+		return IntegerBoundWide{Negative: n.Sign() < 0, Bits: bitsOfMagnitude(n)}
 	}
 	i, _ := newInt(new(big.Int).Set(n))
 	return IntegerBoundExact{Value: i}
 }
 
-// outsideRangeOf is the refusal of an integer of bits bits outside lo..hi.
-func outsideRangeOf(bits uint64, lo, hi *big.Int) DecodeFailure {
-	return Failure(DecodeReasonIntegerRange{Bits: bits, Lower: Some(integerBound(lo)), Upper: Some(integerBound(hi))})
+// outsideRangeOf is the refusal of n outside lo..hi, by its sign and bit length.
+func outsideRangeOf(n, lo, hi *big.Int) DecodeFailure {
+	return Failure(DecodeReasonIntegerRange{
+		Negative: n.Sign() < 0, Bits: bitsOfMagnitude(n), Lower: Some(integerBound(lo)), Upper: Some(integerBound(hi)),
+	})
+}
+
+// outsideRange is an encoder's refusal of n outside lo..hi, with the decoder's payload.
+func outsideRange(n, lo, hi *big.Int) error {
+	return typeMismatch(SchemaReasonIntegerRange{
+		Negative: n.Sign() < 0, Bits: bitsOfMagnitude(n), Lower: Some(integerBound(lo)), Upper: Some(integerBound(hi)),
+	})
 }
 
 // ------------------------------------------------------------------------------------------------ leaves
@@ -241,7 +254,7 @@ func DecodeBytes(v Value) ([]byte, error) {
 // encodeSizedBytes is a copy of b, if it is lo to hi bytes long (hi negative: unbounded).
 func encodeSizedBytes(b []byte, lo, hi int) (Value, error) {
 	if len(b) < lo || (hi >= 0 && len(b) > hi) {
-		return Value{}, typeMismatch("byte string of " + strconv.Itoa(len(b)) + " bytes outside the schema size")
+		return Value{}, typeMismatch(SchemaReasonByteLength{Actual: size(len(b)), Lower: size(lo), Upper: upper(hi)})
 	}
 	return Bytes(b), nil
 }
@@ -278,7 +291,7 @@ func encodeSizedText(s string, lo, hi int) (Value, error) {
 		return Value{}, err
 	}
 	if len(s) < lo || (hi >= 0 && len(s) > hi) {
-		return Value{}, typeMismatch("text of " + strconv.Itoa(len(s)) + " UTF-8 bytes outside the schema size")
+		return Value{}, typeMismatch(SchemaReasonTextLength{Actual: size(len(s)), Lower: size(lo), Upper: upper(hi)})
 	}
 	return t, nil
 }
@@ -395,10 +408,14 @@ func (p TextPattern) Matches(text string) bool {
 	return false
 }
 
-// encodeMatching is the text s, if it matches p.
+// encodeMatching is the text s, if it matches p; a codec built without a pattern matches nothing, its misuse.
 func encodeMatching(s string, p TextPattern) (Value, error) {
 	if !p.Matches(s) {
-		return Value{}, typeMismatch("text does not match " + p.Source())
+		pattern, valid := p.profile()
+		if !valid {
+			return Value{}, typeMismatch(SchemaReasonMisuse{Misuse: CodecMisuseSchemaPattern})
+		}
+		return Value{}, typeMismatch(SchemaReasonPatternMismatch{Pattern: pattern, Actual: PreviewOf(s)})
 	}
 	return Text(s)
 }
@@ -445,7 +462,9 @@ func DecodeLiteralInt(v Value, lit int64) error {
 		return expected(v, ValueKindInt)
 	}
 	if n, fits := i.Int64(); !fits || n != lit {
-		return Failure(DecodeReasonIntegerLiteral{Expected: IntegerBoundExact{Value: IntOf(lit)}, ActualBits: i.bits})
+		return Failure(DecodeReasonIntegerLiteral{
+			Expected: IntegerBoundExact{Value: IntOf(lit)}, Negative: i.Sign() < 0, ActualBits: bitsOfMagnitude(i.big()),
+		})
 	}
 	return nil
 }
@@ -462,14 +481,10 @@ func LiteralInt(lit int64) func(Value) (struct{}, error) {
 
 // ------------------------------------------------------------------------------------------------ integers
 
-func outsideRange(bits uint64, lo, hi string) string {
-	return "integer of " + strconv.FormatUint(bits, 10) + " bits outside " + lo + ".." + hi
-}
-
 // encodeUint64In is x, if it is in lo..hi.
 func encodeUint64In(x, lo, hi uint64) (Value, error) {
 	if x < lo || x > hi {
-		return Value{}, typeMismatch(outsideRange(bitLength(new(big.Int).SetUint64(x)), strconv.FormatUint(lo, 10), strconv.FormatUint(hi, 10)))
+		return Value{}, outsideRange(new(big.Int).SetUint64(x), new(big.Int).SetUint64(lo), new(big.Int).SetUint64(hi))
 	}
 	return Uint64(x), nil
 }
@@ -483,7 +498,7 @@ func decodeUint64In(v Value, lo, hi uint64) (uint64, error) {
 	if n, fits := i.Uint64(); fits && n >= lo && n <= hi {
 		return n, nil
 	}
-	return 0, outsideRangeOf(i.bits, new(big.Int).SetUint64(lo), new(big.Int).SetUint64(hi))
+	return 0, outsideRangeOf(i.big(), new(big.Int).SetUint64(lo), new(big.Int).SetUint64(hi))
 }
 
 // encodeUint32In is x, if it is in lo..hi.
@@ -500,7 +515,7 @@ func decodeUint32In(v Value, lo, hi uint32) (uint32, error) {
 // encodeInt64In is x, if it is in lo..hi.
 func encodeInt64In(x, lo, hi int64) (Value, error) {
 	if x < lo || x > hi {
-		return Value{}, typeMismatch(outsideRange(bitLength(big.NewInt(x)), strconv.FormatInt(lo, 10), strconv.FormatInt(hi, 10)))
+		return Value{}, outsideRange(big.NewInt(x), big.NewInt(lo), big.NewInt(hi))
 	}
 	return Int64(x), nil
 }
@@ -514,7 +529,7 @@ func decodeInt64In(v Value, lo, hi int64) (int64, error) {
 	if n, fits := i.Int64(); fits && n >= lo && n <= hi {
 		return n, nil
 	}
-	return 0, outsideRangeOf(i.bits, big.NewInt(lo), big.NewInt(hi))
+	return 0, outsideRangeOf(i.big(), big.NewInt(lo), big.NewInt(hi))
 }
 
 // encodeInt32In is x, if it is in lo..hi.
@@ -532,7 +547,7 @@ func decodeInt32In(v Value, lo, hi int32) (int32, error) {
 func encodeIntIn(x Int, lo, hi BigBound) (Value, error) {
 	l, h := lo.value(), hi.value()
 	if x.big().Cmp(l) < 0 || x.big().Cmp(h) > 0 {
-		return Value{}, typeMismatch(outsideRange(x.bits, l.String(), h.String()))
+		return Value{}, outsideRange(x.big(), l, h)
 	}
 	return IntValue(x), nil
 }
@@ -545,7 +560,7 @@ func decodeIntIn(v Value, lo, hi BigBound) (Int, error) {
 	}
 	l, h := lo.value(), hi.value()
 	if i.big().Cmp(l) < 0 || i.big().Cmp(h) > 0 {
-		return Int{}, outsideRangeOf(i.bits, l, h)
+		return Int{}, outsideRangeOf(i.big(), l, h)
 	}
 	return i, nil
 }
@@ -590,10 +605,11 @@ func DecodeUint(v Value) (uint64, error) { return decodeUint64In(v, 0, 1<<64-1) 
 // ------------------------------------------------------------------------------------------------ choices
 
 // EncodeTextChoice is the text of x, a member of a closed choice of texts named name, if valid says it is one: a Go
-// string type admits any string by conversion, so the encoder checks membership.
+// string type admits any string by conversion, so the encoder checks membership, refusing x, previewed, as
+// UnknownTextAlternative.
 func EncodeTextChoice[T ~string](x T, valid bool, name string, at Encoding) (Value, error) {
 	if !valid {
-		return Value{}, typeMismatch(PreviewOf(string(x)).String() + " is not a " + name)
+		return Value{}, typeMismatch(SchemaReasonUnknownTextAlternative{Actual: PreviewOf(string(x))})
 	}
 	return at.built(Text(string(x)))
 }
@@ -614,10 +630,11 @@ func DecodeTextChoice[T ~string](v Value, valid func(T) bool) (T, error) {
 }
 
 // EncodeEnum is wire, the integer a case of a labelled integer enumeration named name is written as, if valid says
-// the case is one: a Go integer type admits any value by conversion, so the encoder checks membership.
+// the case is one: a Go integer type admits any value by conversion, so the encoder checks membership, refusing a
+// value that is none of the cases as UnknownEnumCase, naming the enumeration.
 func EncodeEnum(wire Int, valid bool, name string, at Encoding) (Value, error) {
 	if !valid {
-		return Value{}, typeMismatch("not a case of " + name)
+		return Value{}, typeMismatch(SchemaReasonUnknownEnumCase{EnumName: PreviewOf(name)})
 	}
 	return at.built(IntValue(wire), nil)
 }
@@ -641,7 +658,9 @@ func DecodeEnum[T comparable](v Value, all []T, wire func(T) Int, name string) (
 			return c, nil
 		}
 	}
-	return none, Failure(DecodeReasonUnknownEnumInteger{EnumName: PreviewOf(name), ActualBits: i.bits})
+	return none, Failure(DecodeReasonUnknownEnumInteger{
+		EnumName: PreviewOf(name), Negative: i.Sign() < 0, ActualBits: bitsOfMagnitude(i.big()),
+	})
 }
 
 // Keys are a record alternative's required and allowed wire keys, which tell it apart when decoding.
@@ -715,16 +734,19 @@ func KindOf(v Value, kinds []string) (int, error) {
 	}
 	s, ok := k.AsText()
 	if !ok {
-		return 0, expected(k, ValueKindText).under(previewOfText("kind"))
+		return 0, expected(k, ValueKindText).under(PathSegmentKey{Key: previewOfText("kind")})
 	}
 	if i := slices.Index(kinds, s); i >= 0 {
 		return i, nil
 	}
-	return 0, Failure(DecodeReasonUnknownTextAlternative{Actual: previewOfText(s)}).under(previewOfText("kind"))
+	return 0, Failure(DecodeReasonUnknownTextAlternative{Actual: previewOfText(s)}).under(PathSegmentKey{Key: previewOfText("kind")})
 }
 
-// NoAlternative is the refusal to encode a choice named name holding no alternative (nil, or a type that is not one).
-func NoAlternative(name string) error { return typeMismatch("no alternative of " + name + " fits") }
+// NoAlternative is the refusal to encode a choice named name holding no alternative (nil, or a type that is not one):
+// NoAlternative, naming the choice.
+func NoAlternative(name string) error {
+	return typeMismatch(SchemaReasonNoAlternative{ChoiceName: PreviewOf(name)})
+}
 
 // ------------------------------------------------------------------------------------------------ containers
 
@@ -736,7 +758,7 @@ func encodeVec[T any](xs []T, lo, hi int, at Encoding, enc func(T, Encoding) (Va
 		return Value{}, err
 	}
 	if len(xs) < lo || (hi >= 0 && len(xs) > hi) {
-		return Value{}, typeMismatch("array of " + strconv.Itoa(len(xs)) + " elements outside the schema size")
+		return Value{}, typeMismatch(SchemaReasonArrayLength{Actual: size(len(xs)), Lower: size(lo), Upper: upper(hi)})
 	}
 	// the array's own node; each element weighs at least 1, so an array of more than the budget left is refused in
 	// O(1), before anything is allocated (a slice of a zero-size type may be any length in no memory)
@@ -835,7 +857,7 @@ func decodeTextMap[T any](v Value, dec func(Value) (T, error)) (TextMap[T], erro
 	for i, k := range v.n.keys {
 		x, err := dec(v.n.vals[i])
 		if err != nil {
-			return TextMap[T]{}, at(err, previewOfText(k))
+			return TextMap[T]{}, atKey(err, previewOfText(k))
 		}
 		vals = append(vals, x)
 	}
@@ -859,10 +881,10 @@ func EncodeOptional[T any](o Optional[T], at Encoding, enc func(T, Encoding) (Va
 }
 
 // encodePointer is *p encoded by enc at depth: a field holding its own record by value is a pointer, and a nil one is
-// a TypeMismatch.
+// no record, a ValueType.
 func encodePointer[T any](p *T, at Encoding, enc func(T, Encoding) (Value, error)) (Value, error) {
 	if p == nil {
-		return Value{}, typeMismatch("a nil pointer where the schema requires a value")
+		return Value{}, typeMismatch(SchemaReasonValueType{Expected: HostTypeRecord})
 	}
 	return enc(*p, at)
 }
@@ -964,7 +986,7 @@ func Required[T any](f Fields, key string, dec func(Value) (T, error)) (T, error
 	}
 	x, err := dec(v)
 	if err != nil {
-		return x, at(err, PreviewOf(key))
+		return x, atKey(err, PreviewOf(key))
 	}
 	return x, nil
 }
@@ -980,7 +1002,7 @@ func OptionalField[T any](f Fields, key string, dec func(Value) (T, error)) (Opt
 	}
 	x, err := dec(v)
 	if err != nil {
-		return None[T](), at(err, PreviewOf(key))
+		return None[T](), atKey(err, PreviewOf(key))
 	}
 	return Some(x), nil
 }
@@ -1095,6 +1117,30 @@ func (c Matching) Encode(s string, at Encoding) (Value, error) {
 // Decode is the text v, if it matches.
 func (c Matching) Decode(v Value) (string, error) { return decodeMatching(v, c.Pattern) }
 
+// SizedMatching is text of Lo to Hi UTF-8 bytes (Hi negative: unbounded) matching Pattern (CDDL
+// `(text .size (lo..hi)) .regexp`): the size first, so a text past it is refused by its length before the pattern
+// reads it.
+type SizedMatching struct {
+	Pattern TextPattern
+	Lo, Hi  int
+}
+
+// Encode is the text s, if it is in size and matches.
+func (c SizedMatching) Encode(s string, at Encoding) (Value, error) {
+	if _, err := (SizedText{Lo: c.Lo, Hi: c.Hi}).Encode(s, at); err != nil {
+		return Value{}, err
+	}
+	return Matching{Pattern: c.Pattern}.Encode(s, at)
+}
+
+// Decode is the text v, if it is in size and matches.
+func (c SizedMatching) Decode(v Value) (string, error) {
+	if _, err := (SizedText{Lo: c.Lo, Hi: c.Hi}).Decode(v); err != nil {
+		return "", err
+	}
+	return Matching{Pattern: c.Pattern}.Decode(v)
+}
+
 // VecOf is a homogeneous array of Lo to Hi elements (Hi negative: unbounded), each read and written by Enc and Dec.
 type VecOf[T any] struct {
 	Lo, Hi int
@@ -1141,7 +1187,7 @@ func (c TextMapCodec[T]) Decode(v Value) (TextMap[T], error) {
 }
 
 // Pointer is a pointer to a value read and written by Enc and Dec: a field holding its own record by value (which Go
-// cannot size) holds a pointer, and a nil one is a TypeMismatch.
+// cannot size) holds a pointer, and a nil one is a TypeMismatch (ValueType).
 type Pointer[T any] struct {
 	Enc func(T, Encoding) (Value, error)
 	Dec func(Value) (T, error)

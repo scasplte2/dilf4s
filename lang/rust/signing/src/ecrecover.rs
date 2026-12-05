@@ -16,8 +16,10 @@ use k256::{AffinePoint, FieldBytes, ProjectivePoint, Scalar, U256};
 
 use dilf4s_core::hash::{Hasher, Keccak256};
 
-use crate::error::CryptoError;
-use crate::util::exact;
+use crate::error::{
+    CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, EcrecoverError, EcrecoverKeyFault,
+};
+use crate::util::size;
 
 /// A digest's width.
 pub const DIGEST_BYTES: usize = 32;
@@ -28,20 +30,23 @@ pub const ADDRESS_BYTES: usize = 20;
 
 /// The signer's address of `signature` (`r || s || v`, `v` in {27, 28} or {0, 1}) over `digest`.
 ///
-/// Wrong sizes or another `v` are malformed (`Err`). A well-formed signature that recovers no key is `Ok(None)`: `r`
+/// Wrong sizes or another `v` are malformed (`Err`, an [`EcrecoverError`] in `InvalidEncoding`'s `Recovery`), checked
+/// in that order: the digest, the signature, then `v`. A well-formed signature that recovers no key is `Ok(None)`: `r`
 /// or `s` zero or not below the order, a high `s`, an `r` that is no point's x-coordinate, or a recovered identity.
 pub fn recover(digest: &[u8], signature: &[u8]) -> Result<Option<[u8; ADDRESS_BYTES]>, CryptoError> {
-    let digest: [u8; DIGEST_BYTES] = exact("ecrecover digest", digest)?;
-    let signature: [u8; SIGNATURE_BYTES] = exact("ecrecover signature", signature)?;
+    let digest: [u8; DIGEST_BYTES] = digest.try_into().map_err(|_| {
+        refused(CryptoSubject::EcrecoverDigest, EcrecoverError::DigestLength { actual: size(digest.len()) })
+    })?;
+    let signature: [u8; SIGNATURE_BYTES] = signature.try_into().map_err(|_| {
+        refused(CryptoSubject::EcrecoverSignature, EcrecoverError::SignatureLength { actual: size(signature.len()) })
+    })?;
     let (rs, v) = signature.split_at(64);
     let parity = match v {
         [0 | 27] => 0u8,
         [1 | 28] => 1u8,
         _ => {
-            return Err(CryptoError::InvalidEncoding {
-                what: "ecrecover signature".into(),
-                reason: alloc::format!("v is 27 or 28 (or 0 or 1), got {v:?}"),
-            });
+            let actual = u32::from(signature.last().copied().unwrap_or_default());
+            return Err(refused(CryptoSubject::EcrecoverSignature, EcrecoverError::InvalidRecoveryId { actual }));
         }
     };
     let (r, s) = rs.split_at(32);
@@ -73,14 +78,27 @@ fn address(key: &AffinePoint) -> [u8; ADDRESS_BYTES] {
     out
 }
 
-/// The address of a SEC1-encoded secp256k1 public key: 33 bytes tagged `02`/`03` or 65 tagged `04`. Any other first
-/// byte is refused before parsing, so the `sec1` crate's compact form (`05 || x`), which is not a SEC 1 encoding, is
-/// refused as the reference refuses it.
+/// The address of a SEC1-encoded secp256k1 public key: 33 bytes tagged `02`/`03` or 65 tagged `04`. Its form is
+/// checked before parsing, in this order: the length (`Length`), then the first byte (`Prefix`), so the `sec1` crate's
+/// compact form (`05 || x`), which is not a SEC 1 encoding, is refused as the reference refuses it; then the point
+/// (`NotOnCurve`).
 pub fn address_of_key(key: &[u8]) -> Result<[u8; ADDRESS_BYTES], CryptoError> {
-    let refused = || CryptoError::InvalidKey { reason: "not a secp256k1 public key".into() };
-    let point = matches!(key.first(), Some(0x02..=0x04))
-        .then(|| k256::PublicKey::from_sec1_bytes(key).ok())
-        .flatten()
-        .ok_or_else(refused)?;
+    let refused = |fault| CryptoError::InvalidKey {
+        reason: CryptoKeyReason::Recovery { error: EcrecoverError::InvalidPublicKey { fault } },
+    };
+    let length = size(key.len());
+    match (key.len(), key.first()) {
+        (33, Some(0x02 | 0x03)) | (65, Some(0x04)) => {}
+        (33 | 65, Some(prefix)) => {
+            return Err(refused(EcrecoverKeyFault::Prefix { actual: u32::from(*prefix), length }));
+        }
+        _ => return Err(refused(EcrecoverKeyFault::Length { actual: length })),
+    }
+    let point = k256::PublicKey::from_sec1_bytes(key).map_err(|_| refused(EcrecoverKeyFault::NotOnCurve))?;
     Ok(address(point.as_affine()))
+}
+
+/// `InvalidEncoding` of an ecrecover input, for `error`.
+const fn refused(subject: CryptoSubject, error: EcrecoverError) -> CryptoError {
+    CryptoError::InvalidEncoding { subject, reason: CryptoEncodingReason::Recovery { error } }
 }

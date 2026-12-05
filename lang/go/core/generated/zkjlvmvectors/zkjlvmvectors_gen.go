@@ -5,7 +5,7 @@ package zkjlvmvectors
 
 import (
 	"github.com/scasplte2/dilf4s/lang/go/core"
-	"github.com/scasplte2/dilf4s/lang/go/core/generated/jlvmvectors"
+	"github.com/scasplte2/dilf4s/lang/go/core/generated/zkjlvm"
 )
 
 // Hex is `hex` (shared/schemas/zk-jlvm-vectors.cddl).
@@ -130,20 +130,20 @@ func DecodeZkJlvmCall(v core.Value) (ZkJlvmCall, error) {
 	return ZkJlvmCall{Name: f0, Program: f1, Data: f2, Env: f3, GasLimit: f4, Statement: f5, PublicValues: f6, ProofBytes: f7}, nil
 }
 
-// ZkJlvmOutcomeHex is `zk-jlvm-outcome-hex` (shared/schemas/zk-jlvm-vectors.cddl): a choice of ZkJlvmResultHex and ZkJlvmOutcomeHexJlvmError, each held by value (a pointer to one is no alternative).
+// ZkJlvmOutcomeHex is `zk-jlvm-outcome-hex` (shared/schemas/zk-jlvm-vectors.cddl): a choice of ZkJlvmResultHex and ZkJlvmOutcomeHexZkJlvmError, each held by value (a pointer to one is no alternative).
 type ZkJlvmOutcomeHex interface {
 	isZkJlvmOutcomeHex()
 }
 
-// ZkJlvmOutcomeHexJlvmError is a jlvmvectors.JlvmError, an alternative of ZkJlvmOutcomeHex.
-type ZkJlvmOutcomeHexJlvmError struct {
+// ZkJlvmOutcomeHexZkJlvmError is a zkjlvm.ZkJlvmError, an alternative of ZkJlvmOutcomeHex.
+type ZkJlvmOutcomeHexZkJlvmError struct {
 	// Value is the alternative.
-	Value jlvmvectors.JlvmError
+	Value zkjlvm.ZkJlvmError
 }
 
 func (ZkJlvmResultHex) isZkJlvmOutcomeHex() {}
 
-func (ZkJlvmOutcomeHexJlvmError) isZkJlvmOutcomeHex() {}
+func (ZkJlvmOutcomeHexZkJlvmError) isZkJlvmOutcomeHex() {}
 
 // EncodeZkJlvmOutcomeHex is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
@@ -151,8 +151,8 @@ func EncodeZkJlvmOutcomeHex(x ZkJlvmOutcomeHex, at core.Encoding) (core.Value, e
 	switch alt := x.(type) {
 	case ZkJlvmResultHex:
 		return EncodeZkJlvmResultHex(alt, at)
-	case ZkJlvmOutcomeHexJlvmError:
-		return jlvmvectors.EncodeJlvmError(alt.Value, at)
+	case ZkJlvmOutcomeHexZkJlvmError:
+		return zkjlvm.EncodeZkJlvmError(alt.Value, at)
 	}
 	return core.Value{}, core.NoAlternative("ZkJlvmOutcomeHex")
 }
@@ -171,11 +171,11 @@ func DecodeZkJlvmOutcomeHex(v core.Value) (ZkJlvmOutcomeHex, error) {
 		}
 		return rec, nil
 	default:
-		rec, err := jlvmvectors.DecodeJlvmError(v)
+		rec, err := zkjlvm.DecodeZkJlvmError(v)
 		if err != nil {
 			return nil, err
 		}
-		return ZkJlvmOutcomeHexJlvmError{Value: rec}, nil
+		return ZkJlvmOutcomeHexZkJlvmError{Value: rec}, nil
 	}
 }
 
@@ -348,7 +348,7 @@ func EncodeZkJlvmVectors(x ZkJlvmVectors, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(1, inner)
+	f1, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -384,7 +384,7 @@ func DecodeZkJlvmVectors(v core.Value) (ZkJlvmVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/zk-jlvm.md")); err != nil {
 		return ZkJlvmVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return ZkJlvmVectors{}, err
 	}
 	f2, err := core.Required(f, "sp1", core.DecodeText)

@@ -8,6 +8,7 @@ import cats.effect.{ExitCode, IO, IOApp}
 import xyz.kd5ujc.accumulators.{ProofFixture, ValueCommitment}
 import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, DecodeFailure, DecodeReason, IntegerBound, Preview}
 import xyz.kd5ujc.core.hash.{HashError, Sha256}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.merkle_vectors.MerkleProofKind
 
 import io.circe.Json
@@ -18,7 +19,7 @@ import weaver.SimpleIOSuite
 /** Conformance vectors for docs/specs/merkle.md, over the Certificate Transparency test leaves. */
 object MerkleVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "merkle_v1.json")
+  val path: Path = Paths.get("shared", "vectors", "merkle_v2.json")
 
   val leaves: Vector[ByteVector] = Vector(
     hex"",
@@ -63,13 +64,13 @@ object MerkleVectors {
 
   private val sha256 = xyz.kd5ujc.core.hash.Hasher[Sha256].algorithm
 
-  /** A tree index or size outside `0..2^63 - 1`: the schema's refusal, at its field, by the integer's bit length. */
-  private def treeIndex(field: String, bits: Int): MerkleError =
+  /** A tree index or size outside `0..2^63 - 1`: the schema's refusal, at its field, by the integer's sign and bit length. */
+  private def treeIndex(field: String, negative: Boolean, bits: Int): MerkleError =
     MerkleError.Encoding(
       MerkleError.EncodingReason.Decode(
         DecodeFailure(
-          List(Preview.of(field)),
-          DecodeReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
+          List(PathSegment.Key(Preview.of(field))),
+          DecodeReason.IntegerRange(negative, bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
         )
       )
     )
@@ -85,7 +86,7 @@ object MerkleVectors {
   /**
    * Proofs the decoders refuse, with the exact error each gives: an index not below the size is `IndexOutOfRange`, an
    * old size above the new is `InvalidSizes`, and a bad shape or digest is `Encoding`, retaining its cause. The vector
-   * records the error's kind.
+   * records the whole error, projected onto its wire view.
    */
   val malformed: List[(String, MerkleProofKind, CanonicalValue, MerkleError)] = {
     import MerkleProofKind.{Consistency, Inclusion}
@@ -104,12 +105,18 @@ object MerkleVectors {
       ),
       ("empty-tree", Inclusion, proofValue("index" -> int(0), "size" -> int(0), "path" -> digests()), MerkleError.IndexOutOfRange(0, 0)),
       ("short-digest", Inclusion, proofValue("index" -> int(0), "size" -> int(2), "path" -> digests(31)), pathDigest(0, 31L)),
-      ("negative-index", Inclusion, proofValue("index" -> int(-1), "size" -> int(2), "path" -> digests(32)), treeIndex("index", 0)),
+      ("negative-index", Inclusion, proofValue("index" -> int(-1), "size" -> int(2), "path" -> digests(32)), treeIndex("index", true, 1)),
       (
         "index-2-63",
         Inclusion,
         proofValue("index" -> int(BigInt(2).pow(63)), "size" -> int(2), "path" -> digests(32)),
-        treeIndex("index", 64)
+        treeIndex("index", false, 64)
+      ),
+      (
+        "index-minus-2-64",
+        Inclusion,
+        proofValue("index" -> int(-BigInt(2).pow(64)), "size" -> int(2), "path" -> digests(32)),
+        treeIndex("index", true, 65)
       ),
       (
         "missing-size",
@@ -120,7 +127,7 @@ object MerkleVectors {
       ("old-above-new", Consistency, proofValue("old" -> int(5), "new" -> int(3), "path" -> digests(32)), MerkleError.InvalidSizes(5, 3)),
       ("old-above-empty", Consistency, proofValue("old" -> int(1), "new" -> int(0), "path" -> digests()), MerkleError.InvalidSizes(1, 0)),
       ("long-digest", Consistency, proofValue("old" -> int(1), "new" -> int(3), "path" -> digests(33)), pathDigest(0, 33L)),
-      ("negative-old", Consistency, proofValue("old" -> int(-1), "new" -> int(3), "path" -> digests(32)), treeIndex("old", 0)),
+      ("negative-old", Consistency, proofValue("old" -> int(-1), "new" -> int(3), "path" -> digests(32)), treeIndex("old", true, 1)),
       (
         "extra-field",
         Consistency,
@@ -143,7 +150,7 @@ object MerkleVectors {
       "name"  -> name.asJson,
       "kind"  -> kind.wire.asJson,
       "cbor"  -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(proof).toHex.asJson,
-      "error" -> expected.kind.wire.asJson
+      "error" -> ProofFixture.wireJson(expected)
     )
   }
 
@@ -153,7 +160,7 @@ object MerkleVectors {
     val trees = (0 to leaves.size).map(n => MerkleTree.fromLeafHashes[Sha256](leaves.take(n).map(m.leaf)))
     Json.obj(
       "spec"       -> "docs/specs/merkle.md".asJson,
-      "version"    -> 1.asJson,
+      "version"    -> 2.asJson,
       "hash"       -> "SHA-256".asJson,
       "leaves"     -> leaves.map(_.toHex).asJson,
       "leafHashes" -> leaves.map(l => m.leaf(l).hex).asJson,

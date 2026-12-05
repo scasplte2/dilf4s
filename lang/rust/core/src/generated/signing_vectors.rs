@@ -156,6 +156,30 @@ impl c::Model for BlsPopVector {
     }
 }
 
+/// `crypto-refusal` (`shared/schemas/signing-vectors.cddl`).
+///
+/// A refusal, as the whole typed error: every field is normative (conformance.md section 2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CryptoRefusal {
+    /// The `error` entry.
+    pub error: super::crypto_errors::CryptoError,
+}
+
+impl c::Model for CryptoRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW)?;
+        Ok(Self { error: f0 })
+    }
+}
+
 /// `extended-key` (`shared/schemas/signing-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtendedKey {
@@ -298,6 +322,20 @@ impl c::Model for KeyCheck {
 impl KeyCheck {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 8] = [Self::Bip39Entropy, Self::Bip39Phrase, Self::Bip39Seed, Self::WordList, Self::Slip10, Self::Bip32, Self::Bip32Public, Self::IcarusPublic];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Bip39Entropy => 0,
+            Self::Bip39Phrase => 1,
+            Self::Bip39Seed => 2,
+            Self::WordList => 3,
+            Self::Slip10 => 4,
+            Self::Bip32 => 5,
+            Self::Bip32Public => 6,
+            Self::IcarusPublic => 7,
+        }
+    }
 }
 
 impl core::fmt::Display for KeyCheck {
@@ -317,9 +355,9 @@ impl core::fmt::Display for KeyCheck {
 
 /// `key-decoding-case` (`shared/schemas/signing-vectors.cddl`).
 ///
-/// How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or the kind of its typed
-/// error (CryptoError, crypto-errors.cddl). A wrong length is "InvalidEncoding"; bytes of the right length that are not
-/// a key are "InvalidKey".
+/// How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or its typed error (CryptoError,
+/// crypto-errors.cddl), whole. A wrong length is "InvalidEncoding"; bytes of the right length that are not a key are
+/// "InvalidKey".
 /// "Ed25519-BIP32" has signing keys only (its verifying keys are Ed25519's).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyDecodingCase {
@@ -359,44 +397,33 @@ impl c::Model for KeyDecodingCase {
 }
 
 /// `key-decoding-result` (`shared/schemas/signing-vectors.cddl`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeyDecodingResult {
+    /// A [`CryptoRefusal`].
+    CryptoRefusal(CryptoRefusal),
     /// The text `accepted`.
     Accepted,
-    /// A [`super::crypto_errors::CryptoErrorKind`].
-    CryptoErrorKind(super::crypto_errors::CryptoErrorKind),
 }
 
 impl c::Model for KeyDecodingResult {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
+            Self::CryptoRefusal(a) => c::Model::to_value_at(a, depth),
             Self::Accepted => Ok(c::Value::text("accepted")),
-            Self::CryptoErrorKind(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["accepted", "InvalidEncoding", "InvalidKey", "BackendFailure"])? {
-            0 => Ok(Self::Accepted),
-            1 => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::InvalidEncoding)),
-            2 => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::InvalidKey)),
-            _ => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::BackendFailure)),
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["accepted"])? {
+            0 => <CryptoRefusal as c::Model>::from_value(value).map(Self::CryptoRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }
 
 impl KeyDecodingResult {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 4] = [Self::Accepted, Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::InvalidEncoding), Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::InvalidKey), Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::BackendFailure)];
-}
-
-impl core::fmt::Display for KeyDecodingResult {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Accepted => f.write_str("accepted"),
-            Self::CryptoErrorKind(a) => core::fmt::Display::fmt(a, f),
-        }
-    }
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 1] = [Self::Accepted];
 }
 
 /// `key-part` (`shared/schemas/signing-vectors.cddl`).
@@ -427,6 +454,14 @@ impl c::Model for KeyPart {
 impl KeyPart {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::SigningKey, Self::VerifyingKey];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::SigningKey => 0,
+            Self::VerifyingKey => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for KeyPart {
@@ -440,7 +475,7 @@ impl core::fmt::Display for KeyPart {
 
 /// `key-refusal` (`shared/schemas/signing-vectors.cddl`).
 ///
-/// A key-derivation call the reference refuses, with its KeyError kind (signing.md sections 2 and 3). "check" names it:
+/// A key-derivation call the reference refuses, with its whole KeyError (signing.md sections 2 and 3). "check" names it:
 /// "bip39-entropy" (BIP-39 entropy to a mnemonic: "entropy"), "bip39-phrase" (a phrase to its entropy, English list:
 /// "phrase"), "bip39-seed" (a valid "phrase", English list, and "passphrase" to the seed), "word-list" (an English
 /// word list from "words"), "slip10" and "bip32" (derivation from "seed" along "path"),
@@ -468,8 +503,8 @@ pub struct KeyRefusal {
     pub chain_code: Option<Hex>,
     /// The `path` entry.
     pub path: Option<String>,
-    /// The `kind` entry.
-    pub kind: super::crypto_errors::KeyErrorKind,
+    /// The `error` entry.
+    pub error: super::crypto_errors::KeyError,
 }
 
 impl c::Model for KeyRefusal {
@@ -486,12 +521,12 @@ impl c::Model for KeyRefusal {
             c::optional_field("verifyingKey", &HEX, self.verifying_key.as_ref(), inner)?,
             c::optional_field("chainCode", &HEX, self.chain_code.as_ref(), inner)?,
             c::optional_field("path", &c::Text, self.path.as_ref(), inner)?,
-            c::field("kind", &c::ModelOf::<super::crypto_errors::KeyErrorKind>::NEW, &self.kind, inner)?,
+            c::field("error", &c::ModelOf::<super::crypto_errors::KeyError>::NEW, &self.error, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["name", "check", "entropy", "phrase", "passphrase", "words", "seed", "verifyingKey", "chainCode", "path", "kind"])?;
+        let fields = c::Fields::of(value, &["name", "check", "entropy", "phrase", "passphrase", "words", "seed", "verifyingKey", "chainCode", "path", "error"])?;
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("check", &c::ModelOf::<KeyCheck>::NEW)?;
         let f2 = fields.optional("entropy", &HEX)?;
@@ -502,8 +537,32 @@ impl c::Model for KeyRefusal {
         let f7 = fields.optional("verifyingKey", &HEX)?;
         let f8 = fields.optional("chainCode", &HEX)?;
         let f9 = fields.optional("path", &c::Text)?;
-        let f10 = fields.required("kind", &c::ModelOf::<super::crypto_errors::KeyErrorKind>::NEW)?;
-        Ok(Self { name: f0, check: f1, entropy: f2, phrase: f3, passphrase: f4, words: f5, seed: f6, verifying_key: f7, chain_code: f8, path: f9, kind: f10 })
+        let f10 = fields.required("error", &c::ModelOf::<super::crypto_errors::KeyError>::NEW)?;
+        Ok(Self { name: f0, check: f1, entropy: f2, phrase: f3, passphrase: f4, words: f5, seed: f6, verifying_key: f7, chain_code: f8, path: f9, error: f10 })
+    }
+}
+
+/// `key-refusal-error` (`shared/schemas/signing-vectors.cddl`).
+///
+/// A key-derivation refusal, as the whole typed error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyRefusalError {
+    /// The `error` entry.
+    pub error: super::crypto_errors::KeyError,
+}
+
+impl c::Model for KeyRefusalError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::crypto_errors::KeyError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::KeyError>::NEW)?;
+        Ok(Self { error: f0 })
     }
 }
 
@@ -559,39 +618,30 @@ impl c::Model for PathIndices {
 
 /// `path-result` (`shared/schemas/signing-vectors.cddl`).
 ///
-/// A refusal names the first rule the path breaks (PathRefusal, crypto-errors.cddl).
+/// A refusal is the whole InvalidPath error (KeyError, crypto-errors.cddl): the first rule the path breaks, and the
+/// segment and its digits where the rule names them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PathResult {
     /// A [`PathIndices`].
     PathIndices(PathIndices),
-    /// A [`super::crypto_errors::PathRefusal`].
-    PathRefusal(super::crypto_errors::PathRefusal),
+    /// A [`KeyRefusalError`].
+    KeyRefusalError(KeyRefusalError),
 }
 
 impl c::Model for PathResult {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
             Self::PathIndices(a) => c::Model::to_value_at(a, depth),
-            Self::PathRefusal(a) => c::Model::to_value_at(a, depth),
+            Self::KeyRefusalError(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["indices"], &["indices"])], &["missingMaster", "malformed", "leadingZero", "tooManyDigits", "outOfRange", "tooDeep"])? {
+        match c::select_alternative(value, &[(&["indices"], &["indices"]), (&["error"], &["error"])], &[])? {
             0 => <PathIndices as c::Model>::from_value(value).map(Self::PathIndices),
-            1 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::MissingMaster)),
-            2 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::Malformed)),
-            3 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::LeadingZero)),
-            4 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::TooManyDigits)),
-            5 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::OutOfRange)),
-            _ => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::TooDeep)),
+            _ => <KeyRefusalError as c::Model>::from_value(value).map(Self::KeyRefusalError),
         }
     }
-}
-
-impl PathResult {
-    /// Every text alternative (not the records), in schema order.
-    pub const TEXTS: [Self; 6] = [Self::PathRefusal(super::crypto_errors::PathRefusal::MissingMaster), Self::PathRefusal(super::crypto_errors::PathRefusal::Malformed), Self::PathRefusal(super::crypto_errors::PathRefusal::LeadingZero), Self::PathRefusal(super::crypto_errors::PathRefusal::TooManyDigits), Self::PathRefusal(super::crypto_errors::PathRefusal::OutOfRange), Self::PathRefusal(super::crypto_errors::PathRefusal::TooDeep)];
 }
 
 /// `signed-message` (`shared/schemas/signing-vectors.cddl`).
@@ -712,7 +762,7 @@ impl c::Model for SigningVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/signing.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("randomness", &HEX, &self.randomness, inner)?,
             c::field("signing", &c::VecOf { element: c::ModelOf::<SigningScheme>::NEW, min: 0, max: None }, &self.signing, inner)?,
             c::field("bip39", &c::VecOf { element: c::ModelOf::<Bip39Vector>::NEW, min: 0, max: None }, &self.bip39, inner)?,
@@ -730,7 +780,7 @@ impl c::Model for SigningVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "verification", "keyDecoding", "paths", "keyRefusals"])?;
         fields.required("spec", &c::LiteralText("docs/specs/signing.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         let f2 = fields.required("randomness", &HEX)?;
         let f3 = fields.required("signing", &c::VecOf { element: c::ModelOf::<SigningScheme>::NEW, min: 0, max: None })?;
         let f4 = fields.required("bip39", &c::VecOf { element: c::ModelOf::<Bip39Vector>::NEW, min: 0, max: None })?;
@@ -782,10 +832,12 @@ impl c::Model for Slip10Vector {
 
 /// `verification-case` (`shared/schemas/signing-vectors.cddl`).
 ///
-/// A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
-/// recorded as the part refused and its CryptoError kind; a decoded pair verifies ("valid") or not ("invalid").
-/// "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
-/// verification and "Ed25519-libsodium" under libsodium's rule.
+/// A verdict to reproduce. A call with several faults is refused for the first in conformance.md section 5's order:
+/// the key's, the message's (BIP-340's 32 bytes; the other schemes take any) and the signature's widths, in argument
+/// order, then the key's rules (its point), then the signature's (signing.md section 1). A refusal is recorded as the
+/// part it names and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid"). Rows with two faults
+/// pin the order for every scheme. "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215,
+/// "Ed25519-strict" under strict verification and "Ed25519-libsodium" under libsodium's rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerificationCase {
     /// The `scheme` entry.
@@ -828,10 +880,14 @@ impl c::Model for VerificationCase {
 }
 
 /// `verification-part` (`shared/schemas/signing-vectors.cddl`).
+///
+/// The part a refusal names: an InvalidKey is the key's, an InvalidEncoding its subject's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VerificationPart {
     /// The text `verifyingKey`.
     VerifyingKey,
+    /// The text `message`.
+    Message,
     /// The text `signature`.
     Signature,
 }
@@ -840,13 +896,15 @@ impl c::Model for VerificationPart {
     fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
             Self::VerifyingKey => Ok(c::Value::text("verifyingKey")),
+            Self::Message => Ok(c::Value::text("message")),
             Self::Signature => Ok(c::Value::text("signature")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["verifyingKey", "signature"])? {
+        match c::select_alternative(value, &[], &["verifyingKey", "message", "signature"])? {
             0 => Ok(Self::VerifyingKey),
+            1 => Ok(Self::Message),
             _ => Ok(Self::Signature),
         }
     }
@@ -854,13 +912,23 @@ impl c::Model for VerificationPart {
 
 impl VerificationPart {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 2] = [Self::VerifyingKey, Self::Signature];
+    pub const ALL: [Self; 3] = [Self::VerifyingKey, Self::Message, Self::Signature];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::VerifyingKey => 0,
+            Self::Message => 1,
+            Self::Signature => 2,
+        }
+    }
 }
 
 impl core::fmt::Display for VerificationPart {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::VerifyingKey => f.write_str("verifyingKey"),
+            Self::Message => f.write_str("message"),
             Self::Signature => f.write_str("signature"),
         }
     }
@@ -871,8 +939,8 @@ impl core::fmt::Display for VerificationPart {
 pub struct VerificationRefusal {
     /// The `part` entry.
     pub part: VerificationPart,
-    /// The `kind` entry.
-    pub kind: super::crypto_errors::CryptoErrorKind,
+    /// The `error` entry.
+    pub error: super::crypto_errors::CryptoError,
 }
 
 impl c::Model for VerificationRefusal {
@@ -880,15 +948,15 @@ impl c::Model for VerificationRefusal {
         let inner = c::nested(depth)?;
         c::record([
             c::field("part", &c::ModelOf::<VerificationPart>::NEW, &self.part, inner)?,
-            c::field("kind", &c::ModelOf::<super::crypto_errors::CryptoErrorKind>::NEW, &self.kind, inner)?,
+            c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, &self.error, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["part", "kind"])?;
+        let fields = c::Fields::of(value, &["part", "error"])?;
         let f0 = fields.required("part", &c::ModelOf::<VerificationPart>::NEW)?;
-        let f1 = fields.required("kind", &c::ModelOf::<super::crypto_errors::CryptoErrorKind>::NEW)?;
-        Ok(Self { part: f0, kind: f1 })
+        let f1 = fields.required("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW)?;
+        Ok(Self { part: f0, error: f1 })
     }
 }
 
@@ -913,7 +981,7 @@ impl c::Model for VerificationResult {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["kind", "part"], &["kind", "part"])], &["valid", "invalid"])? {
+        match c::select_alternative(value, &[(&["error", "part"], &["error", "part"])], &["valid", "invalid"])? {
             0 => <VerificationRefusal as c::Model>::from_value(value).map(Self::VerificationRefusal),
             1 => Ok(Self::Valid),
             _ => Ok(Self::Invalid),

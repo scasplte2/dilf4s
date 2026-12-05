@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"math"
 	"math/big"
 	"reflect"
 	"slices"
@@ -230,8 +231,14 @@ func TestJSONNumberBounds(t *testing.T) {
 	if v, err := ParseJSON("8e9999"); err != nil || v.Kind() != KindInt {
 		t.Errorf("8e9999: %v", err)
 	}
-	if _, err := ParseJSONWithMaxScale("1", DefaultMaxScale+1); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("a raised scale bound: %v", err)
+	scaleBounds := []struct {
+		given  int
+		actual int32
+	}{{DefaultMaxScale + 1, DefaultMaxScale + 1}, {-1, -1}, {math.MaxInt, math.MaxInt32}, {math.MinInt, math.MinInt32}}
+	for _, c := range scaleBounds {
+		if _, err := ParseJSONWithMaxScale("1", c.given); err != mismatchOf(SchemaReasonScaleBound{Actual: c.actual, Maximum: DefaultMaxScale}) {
+			t.Errorf("the scale bound %d: %#v", c.given, err)
+		}
 	}
 	if _, err := ParseJSONWithMaxScale("0.5", 0); !errors.As(err, &invalid) {
 		t.Errorf("a lowered scale bound: %v", err)
@@ -258,16 +265,19 @@ func TestJSONRoundTrips(t *testing.T) {
 			t.Errorf("%s renders as %s, which reads back as %v, %v", text, out, back, err)
 		}
 	}
-	if _, err := RenderJSONWithin(Bytes([]byte{1}), 100); !isKind(err, CanonicalErrorKindNotJsonRepresentable) {
-		t.Errorf("bytes: %v", err)
+	if _, err := RenderJSONWithin(Bytes([]byte{1}), 100); err != RenderError(RenderErrorCanonical{Cause: CanonicalErrorNotJsonRepresentable{What: NotJsonBytes}}) {
+		t.Errorf("bytes: %#v", err)
 	}
 	third := must(t)(Number(big.NewInt(1), big.NewInt(3)))
-	var nj CanonicalErrorNotJsonRepresentable
-	if _, err := RenderJSONWithin(third, 100); !errors.As(err, &nj) || nj.What != NotJsonNonTerminatingRational {
-		t.Errorf("1/3: %v", err)
+	if _, err := RenderJSONWithin(third, 100); err != RenderError(RenderErrorCanonical{Cause: CanonicalErrorNotJsonRepresentable{What: NotJsonNonTerminatingRational}}) {
+		t.Errorf("1/3: %#v", err)
 	}
-	if _, err := Decimal(Rational{}); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("the zero Rational: %v", err)
+	r, _ := third.AsRational()
+	if _, err := Decimal(r); err != error(CanonicalErrorNotJsonRepresentable{What: NotJsonNonTerminatingRational}) {
+		t.Errorf("the decimal of 1/3: %#v", err)
+	}
+	if _, err := Decimal(Rational{}); err != mismatchOf(SchemaReasonArgumentType{Expected: HostTypeRational, Position: 0}) {
+		t.Errorf("the zero Rational: %#v", err)
 	}
 }
 

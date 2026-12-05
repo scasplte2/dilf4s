@@ -221,7 +221,7 @@ object Parser {
    */
   private def path(j: SurfaceTree, default: Option[CanonicalValue])(using src: Source): Read =
     src.string(j).orElse(src.integer(j).map(_.toString)) match {
-      case Some(p) => Read.Done(VarRef.parse(p).map(Expr.Var(_, default)))
+      case Some(p) => Read.Done(VarRef.parsed(p).map(Expr.Var(_, default)))
       case scala.None =>
         j.kind match {
           case Kind.Obj(_) => Read.One(Part.Expression(j), Expr.VarAt(_, default))
@@ -470,12 +470,12 @@ object Parser {
       x match {
         case W.JlvmNull()        => Expr.Lit(CanonicalValue.CNull).asRight
         case W.JlvmLit(v)        => Expr.Lit(v).asRight
-        case W.JlvmVar(p, d)     => VarRef.parse(p).map(Expr.Var(_, d))
+        case W.JlvmVar(p, d)     => VarRef.parsed(p).map(Expr.Var(_, d))
         case W.JlvmVarAt(_, d)   => one(Expr.VarAt(_, d))
         case W.JlvmApply(op, _)  => Expr.Apply(op, es).asRight
         case W.JlvmSpread(op, _) => one(Expr.Spread(op, _))
         case W.JlvmArray(_)      => Expr.Arr(es).asRight
-        case W.JlvmMap(fields)   => Expr.Obj(TreeMap.from(fields.keys.zip(es))(using Kernels.CodePoints)).asRight
+        case W.JlvmMap(fields)   => Expr.Obj(TreeMap.from(CanonicalForm.keysOf(fields).zip(es))(using Kernels.CodePoints)).asRight
       }
     }
 
@@ -509,7 +509,7 @@ object Parser {
 
   /** A program's canonical CBOR; one past `Cbor.MaxEncodedBytes` is a [[JlvmError.Limit]], never a throw. */
   def encode(p: Program): Either[JlvmError, ByteVector] =
-    canonical(p).flatMap(Cbor.encode(_).leftMap(e => JlvmError.Limit(LimitReason.ProgramEncoding(e.limit))))
+    canonical(p).flatMap(Cbor.encode(_).leftMap(e => JlvmError.Limit(LimitReason.ProgramEncoding(e))))
 
   def decode(bytes: ByteVector): Either[JlvmError, Program] =
     Cbor.decode(bytes).leftMap(canonicalError).flatMap(fromCanonical)

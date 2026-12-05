@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.List;
 import java.util.Map;
@@ -25,7 +25,7 @@ public final class Bls {
    * @return whether it verifies, or the refusal of a malformed key or signature
    */
   public static Result<Boolean, CryptoError> verify(Backends backends, byte[] verifyingKey, byte[] message, byte[] signature) {
-    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, verifyingKey).and(2, BYTES, message).and(3, BYTES, signature)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsVerify(backends.bls, verifyingKey, message, signature));
   }
 
@@ -38,7 +38,7 @@ public final class Bls {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> sign(Backends backends, byte[] signingKey, byte[] message) {
-    return Args.of(BACKENDS, backends).and(SIGNING_KEY, signingKey).and(MESSAGE, message)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, signingKey).and(2, BYTES, message)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsSign(backends.bls, signingKey, message));
   }
 
@@ -50,7 +50,7 @@ public final class Bls {
    * @return the key, or the refusal
    */
   public static Result<byte[], CryptoError> publicKey(Backends backends, byte[] signingKey) {
-    return Args.of(BACKENDS, backends).and(SIGNING_KEY, signingKey)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, signingKey)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsPublicKey(backends.bls, signingKey));
   }
 
@@ -62,7 +62,7 @@ public final class Bls {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, CryptoError> fromSeed(Backends backends, byte[] seed) {
-    return Args.of(BACKENDS, backends).and(SEED, seed)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, seed)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsFromSeed(backends.bls, seed));
   }
 
@@ -74,7 +74,7 @@ public final class Bls {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], CryptoError> checkVerifyingKey(Backends backends, byte[] verifyingKey) {
-    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, verifyingKey)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsCheckKey(backends.bls, verifyingKey));
   }
 
@@ -86,7 +86,7 @@ public final class Bls {
    * @return the aggregate, or the refusal
    */
   public static Result<byte[], CryptoError> aggregate(Backends backends, List<byte[]> signatures) {
-    return Args.of(BACKENDS, backends).and(SIGNATURES, signatures).each(SIGNATURES, signatures)
+    return Args.of(0, BACKENDS, backends).and(1, ARRAY, signatures).each(1, BYTES, signatures)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsAggregate(backends.bls, List.copyOf(signatures)));
   }
 
@@ -101,11 +101,11 @@ public final class Bls {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, CryptoError> fastAggregateVerify(Backends backends, List<byte[]> verifyingKeys, byte[] message, byte[] signature) {
-    return Args.of(BACKENDS, backends)
-      .and(VERIFYING_KEYS, verifyingKeys)
-      .and(MESSAGE, message)
-      .and(SIGNATURE, signature)
-      .each(VERIFYING_KEYS, verifyingKeys)
+    return Args.of(0, BACKENDS, backends)
+      .and(1, ARRAY, verifyingKeys)
+      .and(2, BYTES, message)
+      .and(3, BYTES, signature)
+      .each(1, BYTES, verifyingKeys)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsFastAggregateVerify(backends.bls, List.copyOf(verifyingKeys), message, signature));
   }
 
@@ -118,8 +118,9 @@ public final class Bls {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, CryptoError> aggregateVerify(Backends backends, List<Map.Entry<byte[], byte[]>> pairs, byte[] signature) {
-    return Args.of(BACKENDS, backends).and(PAIRS, pairs).and(SIGNATURE, signature).entries(PAIRS, pairs)
-      .then(CryptoError.TypeMismatch::new, () -> Signatures.blsAggregateVerify(backends.bls, pairs.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList(), signature));
+    return Args.of(0, BACKENDS, backends).and(1, ARRAY, pairs).and(2, BYTES, signature).entries(1, MAP_ENTRY, pairs)
+      // the entries fixed, their arrays not copied: every width is measured first, and the adapter copies each array it reads
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.blsAggregateVerify(backends.bls, pairs.stream().map(e -> Map.entry(e.getKey(), e.getValue())).toList(), signature));
   }
 
   /**
@@ -130,7 +131,7 @@ public final class Bls {
    * @return the proof, or the refusal
    */
   public static Result<byte[], CryptoError> popProve(Backends backends, byte[] signingKey) {
-    return Args.of(BACKENDS, backends).and(SIGNING_KEY, signingKey)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, signingKey)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsPopProve(backends.bls, signingKey));
   }
 
@@ -143,7 +144,7 @@ public final class Bls {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, CryptoError> popVerify(Backends backends, byte[] verifyingKey, byte[] proof) {
-    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey).and(PROOF, proof)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, verifyingKey).and(2, BYTES, proof)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsPopVerify(backends.bls, verifyingKey, proof));
   }
 
@@ -155,7 +156,7 @@ public final class Bls {
    * @return the signing key, or the refusal
    */
   public static Result<byte[], CryptoError> eip2333Master(Backends backends, byte[] seed) {
-    return Args.of(BACKENDS, backends).and(SEED, seed)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, seed)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsEip2333Master(backends.bls, seed));
   }
 
@@ -168,7 +169,7 @@ public final class Bls {
    * @return the signing key, or the refusal
    */
   public static Result<byte[], CryptoError> eip2333Child(Backends backends, byte[] parent, long index) {
-    return Args.of(BACKENDS, backends).and(PARENT, parent)
+    return Args.of(0, BACKENDS, backends).and(1, BYTES, parent)
       .then(CryptoError.TypeMismatch::new, () -> Signatures.blsEip2333Child(backends.bls, parent, index));
   }
 }

@@ -10,14 +10,13 @@
 //! Verification returns `beta` or a [`VrfError`]: [`VrfError::Malformed`] for wrong lengths, a rejection kind for
 //! everything else. `beta` is only ever returned by proving or by a successful verification.
 
-use alloc::format;
 use core::fmt;
 use core::marker::PhantomData;
 
 use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
 use curve25519_dalek::scalar::Scalar;
 
-use crate::error::VrfError;
+use crate::error::{VrfError, VrfHashToCurveReason, VrfSubject};
 use crate::util::{ED25519_L, ED25519_X_ZERO_YS, canonical_y, le_less_than, sha512};
 
 /// Proof length (`Gamma (32) || c (16) || s (32)`).
@@ -42,7 +41,7 @@ impl SuiteId {
     /// Every suite.
     pub const ALL: [Self; 3] = [Self::Tai, Self::Ell2, Self::Draft03];
 
-    /// The suite's name, as `vrf_v1.json` spells it.
+    /// The suite's name, as `vrf_v2.json` spells it.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Tai => "ECVRF-EDWARDS25519-SHA512-TAI",
@@ -160,7 +159,7 @@ pub struct Proof<S: Suite> {
 impl<S: Suite> Proof<S> {
     /// Decodes 80 bytes; a wrong length is `Malformed`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, VrfError> {
-        Ok(Self { bytes: proof_bytes(S::ID, bytes)?, suite: PhantomData })
+        Ok(Self { bytes: proof_bytes(bytes)?, suite: PhantomData })
     }
 
     /// The encoding.
@@ -229,34 +228,23 @@ pub fn verify_bytes<S: Suite>(key: &[u8], alpha: &[u8], proof: &[u8]) -> Result<
     verify_raw(S::ID, key, alpha, proof).map(|bytes| Output { bytes, suite: PhantomData })
 }
 
-fn proof_bytes(suite: SuiteId, bytes: &[u8]) -> Result<[u8; 80], VrfError> {
-    <[u8; 80]>::try_from(bytes).map_err(|_| VrfError::Malformed {
-        what: proof_what(suite).into(),
-        reason: format!("expected {PROOF_LENGTH} bytes, got {}", bytes.len()),
-    })
+/// `Malformed`: `subject` is `actual` bytes where the suite's is `expected`.
+pub(crate) fn malformed(subject: VrfSubject, expected: usize, actual: usize) -> VrfError {
+    VrfError::Malformed { subject, expected: width(expected), actual: width(actual) }
 }
 
-const fn proof_what(suite: SuiteId) -> &'static str {
-    match suite {
-        SuiteId::Tai => "TAI proof",
-        SuiteId::Ell2 => "ELL2 proof",
-        SuiteId::Draft03 => "draft-03 proof",
-    }
+/// A length as an error holds it.
+fn width(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
 }
 
-const fn key_what(suite: SuiteId) -> &'static str {
-    match suite {
-        SuiteId::Tai => "TAI public key",
-        SuiteId::Ell2 => "ELL2 public key",
-        SuiteId::Draft03 => "draft-03 public key",
-    }
+fn proof_bytes(bytes: &[u8]) -> Result<[u8; 80], VrfError> {
+    <[u8; 80]>::try_from(bytes).map_err(|_| malformed(VrfSubject::Proof, PROOF_LENGTH, bytes.len()))
 }
 
 fn decode_key(suite: SuiteId, bytes: &[u8]) -> Result<([u8; 32], EdwardsPoint), VrfError> {
-    let bytes: [u8; 32] = bytes.try_into().map_err(|_| VrfError::Malformed {
-        what: key_what(suite).into(),
-        reason: format!("expected 32 bytes, got {}", bytes.len()),
-    })?;
+    let bytes: [u8; 32] =
+        bytes.try_into().map_err(|_| malformed(VrfSubject::PublicKey, VERIFYING_KEY_LENGTH, bytes.len()))?;
     let point = decode(suite, &bytes).ok_or(VrfError::InvalidPublicKey)?;
     if point.is_small_order() {
         return Err(VrfError::SmallOrderPublicKey);
@@ -265,7 +253,7 @@ fn decode_key(suite: SuiteId, bytes: &[u8]) -> Result<([u8; 32], EdwardsPoint), 
 }
 
 fn verify_raw(suite: SuiteId, key: &[u8], alpha: &[u8], proof: &[u8]) -> Result<[u8; 64], VrfError> {
-    let proof = proof_bytes(suite, proof)?;
+    let proof = proof_bytes(proof)?;
     let (key_bytes, y) = decode_key(suite, key)?;
     verify_decoded(suite, &key_bytes, &y, alpha, &proof)
 }
@@ -330,7 +318,7 @@ fn hash_to_curve_tai(pk: &[u8; 32], alpha: &[u8]) -> Result<EdwardsPoint, VrfErr
             decode_strict(candidate)
         })
         .map(|p| p.mul_by_cofactor())
-        .ok_or_else(|| VrfError::HashToCurveFailed { reason: "no counter in 0..255 gave a curve point".into() })
+        .ok_or(VrfError::HashToCurveFailed { reason: VrfHashToCurveReason::CountersExhausted })
 }
 
 /// The ELL2 hash-to-curve DST: `"ECVRF_" || h2c_suite_ID_string || suite_string`.
@@ -341,7 +329,7 @@ const ELL2_DST: &[u8] = b"ECVRF_edwards25519_XMD:SHA-512_ELL2_NU_\x04";
 /// the reference reports it.
 fn hash_to_curve_ell2(pk: &[u8; 32], alpha: &[u8]) -> Result<EdwardsPoint, VrfError> {
     field::encode_to_curve_ell2(&[pk, alpha], ELL2_DST)
-        .ok_or_else(|| VrfError::HashToCurveFailed { reason: "Elligator 2 produced no point".into() })
+        .ok_or(VrfError::HashToCurveFailed { reason: VrfHashToCurveReason::Elligator2NoPoint })
 }
 
 /// draft-03 (libsodium): `r = SHA-512(04 || 01 || Y || alpha)[0:32]` with bit 255 cleared, then Elligator 2.
@@ -531,7 +519,7 @@ mod signing {
 
     use super::{Output, Proof, Suite, SuiteId, VerifyingKey, challenge, encode, hash_to_curve, output};
     use crate::ed25519::expand;
-    use crate::error::VrfError;
+    use crate::error::{VrfError, VrfSubject};
     use crate::util::sha512;
 
     /// A VRF secret key: the 32-byte seed (with the seed's public key stored after it for draft-03, as libsodium).
@@ -555,10 +543,7 @@ mod signing {
         pub fn from_bytes(bytes: &[u8]) -> Result<Self, VrfError> {
             let length = S::ID.signing_key_length();
             if bytes.len() != length {
-                return Err(VrfError::Malformed {
-                    what: "VRF signing key".into(),
-                    reason: alloc::format!("expected {length} bytes, got {}", bytes.len()),
-                });
+                return Err(super::malformed(VrfSubject::SigningKey, length, bytes.len()));
             }
             let (seed, stored) = bytes.split_at(32);
             let seed: [u8; 32] = seed.try_into().map_err(|_| VrfError::KeyMismatch)?;
@@ -627,10 +612,7 @@ mod signing {
 
     /// A key pair from a 32-byte seed (draft-03 keys become `seed || pk`).
     pub fn from_seed<S: Suite>(seed: &[u8]) -> Result<(SigningKey<S>, VerifyingKey<S>), VrfError> {
-        let seed: [u8; 32] = seed.try_into().map_err(|_| VrfError::Malformed {
-            what: "VRF seed".into(),
-            reason: alloc::format!("expected 32 bytes, got {}", seed.len()),
-        })?;
+        let seed: [u8; 32] = seed.try_into().map_err(|_| super::malformed(VrfSubject::Seed, 32, seed.len()))?;
         let sk = SigningKey { seed, public: public_of(&seed), suite: PhantomData };
         let vk = sk.verifying_key();
         Ok((sk, vk))

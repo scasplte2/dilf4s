@@ -19,7 +19,7 @@ import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.HashError;
 import xyz.kd5ujc.dilf4s.error.RenderError;
 
-/** {@code shared/vectors/canonical_encoding_v1.json}, every section, through the Java API. */
+/** {@code shared/vectors/canonical_encoding_v2.json}, every section, through the Java API. */
 public class CanonicalVectorsTest {
 
   private static Value.Map vectors;
@@ -28,7 +28,7 @@ public class CanonicalVectorsTest {
 
   @BeforeAll
   static void load() throws IOException {
-    vectors = file("canonical_encoding_v1.json");
+    vectors = file("canonical_encoding_v2.json");
     contentAlgorithm = ok(Hashing.algorithm(str(vectors, "contentHashAlgorithm")), "the content hash algorithm");
     contentTag = ok(Hashing.domainTag(str(vectors, "contentHashTag")), "the content hash tag");
   }
@@ -49,9 +49,7 @@ public class CanonicalVectorsTest {
       final String text = str(r, "json");
       final Result<Value, CanonicalError> parsed = Json.parse(text);
       if (r.get("error").isPresent()) {
-        final CanonicalError e = err(parsed, text);
-        assertEquals(kind(CANONICAL_KINDS, str(r, "error")), e.kind(), "the refusal of " + text);
-        r.get("limit").ifPresent(l -> assertEquals(big(l).longValueExact(), limitOf(e), "the limit of " + text));
+        assertEquals(get(r, "error"), ErrorWire.canonical(err(parsed, text)), "the refusal of " + text);
       } else {
         final Value v = ok(parsed, text);
         assertEquals(str(r, "cbor"), hex(ok(Cbor.encode(v), text)), "the CBOR of " + text);
@@ -82,15 +80,6 @@ public class CanonicalVectorsTest {
     }
   }
 
-  private static long limitOf(CanonicalError e) {
-    return switch (e) {
-      case CanonicalError.IntegerTooWide w -> w.limit();
-      case CanonicalError.RationalTooWide w -> w.limit();
-      case CanonicalError.DepthExceeded d -> d.limit();
-      default -> -1L;
-    };
-  }
-
   @Test
   void model() {
     check("model", 11, r -> () -> {
@@ -104,8 +93,7 @@ public class CanonicalVectorsTest {
   void renderRejections() {
     check("renderRejections", 3, r -> () -> {
       final RenderError e = err(Json.render(cbor(str(r, "cbor"))), "render");
-      final CanonicalError.Kind expected = kind(CANONICAL_KINDS, str(r, "error"));
-      assertTrue(e instanceof RenderError.Canonical c && c.error().kind().equals(expected), "refused as " + expected + ": " + e);
+      assertEquals(get(r, "error"), ErrorWire.render(e), "the refusal of " + str(r, "cbor"));
     });
   }
 
@@ -127,28 +115,14 @@ public class CanonicalVectorsTest {
           assertEquals(str(r, "output").length() / 2L, ok(Cbor.encodedLengthWithin(v, max), str(r, "name")), str(r, "name") + ": measured length");
         }
       } else {
-        final Labels.LimitKind kind = Labels.LimitKind.of(kindOf(outcome));
-        final Labels.LimitKind got = asCbor
-          ? switch (err(Cbor.encodeWithin(v, max), str(r, "name"))) {
-            case EncodeError.TooLarge l -> new Labels.LimitKind.TooLarge();
-            case EncodeError.TypeMismatch m -> fail(str(r, "name") + ": a null argument, " + m.argument());
-          }
-          : switch (err(Json.renderWithin(v, max), str(r, "name"))) {
-            case RenderError.Canonical c -> new Labels.LimitKind.Canonical(c.error().kind());
-            case RenderError.TooLarge l -> new Labels.LimitKind.TooLarge();
-          };
-        assertEquals(kind, got, str(r, "name"));
+        final Value.Map refused = map(outcome);
         if (asCbor) {
-          assertEquals(new EncodeError.TooLarge(num(map(outcome), "limit")), err(Cbor.encodedLengthWithin(v, max), str(r, "name")), str(r, "name") + ": measured refusal");
+          final EncodeError within = err(Cbor.encodeWithin(v, max), str(r, "name"));
+          assertEquals(get(refused, "encodeError"), ErrorWire.encode(within), str(r, "name"));
+          assertEquals(within, err(Cbor.encodedLengthWithin(v, max), str(r, "name")), str(r, "name") + ": measured refusal");
+        } else {
+          assertEquals(get(refused, "renderError"), ErrorWire.render(err(Json.renderWithin(v, max), str(r, "name"))), str(r, "name"));
         }
-        map(outcome).get("limit").ifPresent(l -> {
-          final long limit = big(l).longValueExact();
-          if (asCbor) {
-            assertEquals(new EncodeError.TooLarge(limit), err(Cbor.encodeWithin(v, max), "limit"), str(r, "name") + ": the limit");
-          } else {
-            assertEquals(new RenderError.TooLarge(limit), err(Json.renderWithin(v, max), "limit"), str(r, "name") + ": the limit");
-          }
-        });
       }
     });
   }
@@ -157,8 +131,7 @@ public class CanonicalVectorsTest {
   void cborRejections() {
     check("cborRejections", 62, r -> () -> {
       final CanonicalError e = err(Cbor.decode(hex(str(r, "cbor"))), str(r, "cbor"));
-      assertEquals(kind(CANONICAL_KINDS, str(r, "error")), e.kind(), "the refusal of " + str(r, "cbor"));
-      r.get("limit").ifPresent(l -> assertEquals(big(l).longValueExact(), limitOf(e), "the limit"));
+      assertEquals(get(r, "error"), ErrorWire.canonical(e), "the refusal of " + str(r, "cbor"));
     });
   }
 

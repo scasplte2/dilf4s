@@ -38,8 +38,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
   private def ok(json: String): Either[JlvmError, CanonicalValue] = Right(value(json))
 
   check("computed path errors preserve the original typed path refusal") {
-    val cause = JlvmError.Malformed(JlvmError.MalformedReason.EmptyPathSegment(Preview.of("a..b")))
-    expect.same(Left(JlvmError.Domain(Site.Var, JlvmError.DomainReason.ComputedPath(cause))), result("""{"var":{"literal":"a..b"}}"""))
+    val refusal = JlvmError.PathRefusal.EmptyPathSegment(Preview.of("a..b"))
+    expect.same(Left(JlvmError.Domain(Site.Var, JlvmError.DomainReason.ComputedPath(refusal))), result("""{"var":{"literal":"a..b"}}"""))
   }
 
   // ---- values
@@ -257,10 +257,21 @@ object EvaluatorSuite extends IOSuite with Checkers {
       case (op, p) =>
         result(p).left.toOption.fold(failure(s"$p renders")) { e =>
           expect
-            .same(JlvmError.Arithmetic(op, JlvmError.ArithmeticReason.NonTerminatingDecimal(3322, 2)), e)
+            .same(JlvmError.Arithmetic(op, JlvmError.ArithmeticReason.NonTerminatingDecimal(false, 3322, 2)), e)
             .and(expect(!e.message.contains("0000000000"), s"no digits: ${e.message}"))
             .and(expect(e.message.contains("a rational of 3322/2 bits"), e.message))
         }
+    }.reduce(_ and _)
+  }
+
+  check("a negative rational with no decimal form is named by its sign and its numerator's magnitude (conformance.md §8)") {
+    // -1 and -4 have 1 and 3 bits of magnitude (Java's bitLength gives them 0 and 2)
+    List("-1" -> 1, "-4" -> 3, "-5" -> 3).map {
+      case (numerator, bits) =>
+        expect.same(
+          Left(JlvmError.Arithmetic(Op.Cat, JlvmError.ArithmeticReason.NonTerminatingDecimal(true, bits, 2))),
+          result(s"""{"cat": [{"/": [$numerator, 3]}]}""")
+        )
     }.reduce(_ and _)
   }
 
@@ -622,7 +633,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
       ap(Op.Let, Expr.Arr(Vector(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("x").fixture), nots(k, yes))))), v("$x"))
     def untaken(k:   Int): Expr = ap(Op.If, yes, lit(1), nots(k, yes))
     def bracketed(k: Int): String = """{"!": [""" * k + "true" + "]}" * k
-    val tooDeep = JlvmVectors.run(summon[Jlvm], JlvmVectors.Input("deep", bracketed(128), "null", scala.None, scala.None, Some(1L)))
+    val tooDeep =
+      JlvmVectors.run(summon[Jlvm], JlvmVectors.Input("deep", bracketed(128), "null", scala.None, scala.None, Some(1L), scala.None))
     expect(Program.from(mapBody(126)).isRight, "a callback body at the bound")
       .and(expect(isLimit(Program.from(mapBody(127))), "one deeper"))
       .and(expect(Program.from(letBinding(124)).isRight, "a let binding at the bound"))

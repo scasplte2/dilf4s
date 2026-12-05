@@ -1,11 +1,13 @@
 package xyz.kd5ujc.accumulators.merkle
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, MagnitudeBits, WireProjection}
 import xyz.kd5ujc.core.hash.HashError
 
 import scodec.bits.ByteVector
 
-export xyz.kd5ujc.models.proofs_errors.{MerkleErrorKind, MerklePosition}
+export xyz.kd5ujc.models.proofs_errors.{MerkleErrorKind, MerkleHead, MerklePosition}
+
+import xyz.kd5ujc.models.{proofs_errors => wire}
 
 /**
  * Why a Merkle proof failed. The kinds, in order, and the wire fields are `shared/schemas/proofs-errors.cddl`'s; the
@@ -48,6 +50,52 @@ object MerkleError {
    * and a refusal must not keep it reachable (docs/specs/conformance.md §8).
    */
   def rootMismatch(expected: ByteVector, computed: ByteVector): MerkleError = RootMismatch(expected.copy, computed.copy)
+
+  /**
+   * The wire views of the family and its typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native
+   * case added here does not compile until it projects. A root is named by its hex, a negative head size by its sign and
+   * bit length, and a decoder's refusal, the weight cap's included, as the `Value` it is on the wire.
+   */
+  given WireProjection[ProofForm, wire.MerkleProofForm] = {
+    case ProofForm.Inclusion   => wire.MerkleProofForm.Inclusion
+    case ProofForm.Consistency => wire.MerkleProofForm.Consistency
+  }
+
+  given WireProjection[ProofReason, wire.MerkleProofReason] = {
+    case ProofReason.PathTooShort(proof) => wire.MerkleProofReason.PathTooShort(WireProjection[ProofForm, wire.MerkleProofForm].wire(proof))
+    case ProofReason.PathTooLong(proof)  => wire.MerkleProofReason.PathTooLong(WireProjection[ProofForm, wire.MerkleProofForm].wire(proof))
+    case ProofReason.EmptyOldTree        => wire.MerkleProofReason.EmptyOldTree
+    case ProofReason.EqualSizes          => wire.MerkleProofReason.EqualSizes
+    case ProofReason.EmptyPath           => wire.MerkleProofReason.EmptyPath
+  }
+
+  given WireProjection[DigestSubject, wire.MerkleDigestSubject] = {
+    case DigestSubject.Path(index)       => wire.MerkleDigestSubject.Path(index.toLong)
+    case DigestSubject.LeafHashes(index) => wire.MerkleDigestSubject.LeafHashes(index.toLong)
+    case DigestSubject.LeafHash          => wire.MerkleDigestSubject.LeafHash
+    case DigestSubject.Root              => wire.MerkleDigestSubject.Root
+    case DigestSubject.OldRoot           => wire.MerkleDigestSubject.OldRoot
+    case DigestSubject.NewRoot           => wire.MerkleDigestSubject.NewRoot
+  }
+
+  given WireProjection[EncodingReason, wire.MerkleEncodingReason] = {
+    case EncodingReason.Canonical(cause) => wire.MerkleEncodingReason.Value(CanonicalWire.refusal(cause))
+    case EncodingReason.Decode(cause)    => wire.MerkleEncodingReason.Value(CanonicalWire.decodeFailure.wire(cause))
+    case EncodingReason.InvalidDigest(subject, cause) =>
+      wire.MerkleEncodingReason.InvalidDigest(WireProjection[DigestSubject, wire.MerkleDigestSubject].wire(subject), cause)
+    case EncodingReason.ProofWeight(limit) => wire.MerkleEncodingReason.Value(CanonicalWire.overWeight(limit))
+    case EncodingReason.HeadSize(head, size) =>
+      wire.MerkleEncodingReason.HeadSize(head, size < 0, MagnitudeBits.of(size).toLong)
+  }
+
+  given WireProjection[MerkleError, wire.MerkleError] = {
+    case IndexOutOfRange(index, size)     => wire.MerkleError.IndexOutOfRange(index, size)
+    case InvalidSizes(oldSize, newSize)   => wire.MerkleError.InvalidSizes(oldSize, newSize)
+    case InvalidProof(reason)             => wire.MerkleError.InvalidProof(WireProjection[ProofReason, wire.MerkleProofReason].wire(reason))
+    case RootMismatch(expected, computed) => wire.MerkleError.RootMismatch(expected.toHex, computed.toHex)
+    case Encoding(reason) => wire.MerkleError.Encoding(WireProjection[EncodingReason, wire.MerkleEncodingReason].wire(reason))
+    case TooLarge(limit)  => wire.MerkleError.TooLarge(limit)
+  }
 
   /** Which proof a path belongs to. */
   enum ProofForm {
@@ -94,10 +142,8 @@ object MerkleError {
     /** The leaf hash an inclusion is checked for. */
     case LeafHash
 
+    /** A trusted root; a tree head's root is its call's root (`merkle_verify`'s `Root`). */
     case Root, OldRoot, NewRoot
-
-    /** The root of a `merkle_verify` head. */
-    case HeadRoot
 
     def label: String = this match {
       case Path(index)       => s"path element $index"
@@ -106,7 +152,6 @@ object MerkleError {
       case Root              => "root"
       case OldRoot           => "old root"
       case NewRoot           => "new root"
-      case HeadRoot          => "head.root"
     }
   }
 
@@ -125,15 +170,15 @@ object MerkleError {
     /** A proof heavier than `limit` (`ProofInput.MaxProofWeight`), refused before it is decoded. */
     case ProofWeight(limit: Long)
 
-    /** A `merkle_verify` head whose size is negative: not a tree size. */
-    case HeadSize(size: Long)
+    /** A tree head whose size is negative: not a tree size. */
+    case HeadSize(head: MerkleHead, size: Long)
 
     def message: String = this match {
       case Canonical(cause)              => s"the proof does not encode: $cause"
       case Decode(cause)                 => cause.message
       case InvalidDigest(subject, cause) => s"${subject.label}: $cause"
       case ProofWeight(limit)            => s"the input weighs over $limit"
-      case HeadSize(size)                => s"head.size $size is not a tree size"
+      case HeadSize(head, size)          => s"${head.wire}.size of ${MagnitudeBits.of(size)} bits is not a tree size"
     }
   }
 }

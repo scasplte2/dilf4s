@@ -10,17 +10,22 @@ use super::path::ChildIndex;
 use super::{ExtendedKey, hmac_sha512};
 use crate::ed25519::VerifyingKey;
 use crate::ed25519_bip32::SigningKey;
-use crate::error::KeyError;
-use crate::util::halves;
+use crate::error::{CryptoError, DerivationReason, KeyError};
+use crate::util::{halves, size};
 
-fn invalid(reason: &str) -> KeyError {
-    KeyError::InvalidDerivation { reason: reason.into() }
+const fn invalid(reason: DerivationReason) -> KeyError {
+    KeyError::InvalidDerivation { reason }
+}
+
+/// A derived key the scheme refuses, kept whole.
+const fn refused(error: CryptoError) -> KeyError {
+    invalid(DerivationReason::Crypto { error })
 }
 
 /// A root key from 96 bytes `kL || kR || cc`, clamped per CIP-0003 (`b[0] &= f8`, `b[31] &= 1f`, `b[31] |= 40`).
 pub fn root(secret: &[u8]) -> Result<ExtendedKey<SigningKey>, KeyError> {
-    let mut b: Zeroizing<[u8; 96]> =
-        Zeroizing::new(secret.try_into().map_err(|_| invalid("root secret must be 96 bytes"))?);
+    let wrong = || invalid(DerivationReason::RootLength { actual: size(secret.len()) });
+    let mut b: Zeroizing<[u8; 96]> = Zeroizing::new(secret.try_into().map_err(|_| wrong())?);
     if let Some(first) = b.first_mut() {
         *first &= 0xf8;
     }
@@ -28,8 +33,8 @@ pub fn root(secret: &[u8]) -> Result<ExtendedKey<SigningKey>, KeyError> {
         *b31 = (*b31 & 0x1f) | 0x40;
     }
     let (key, cc) = b.split_at(64);
-    let key = SigningKey::from_bytes(key).map_err(|_| invalid("root kL is not clamped"))?;
-    let chain_code: [u8; 32] = cc.try_into().map_err(|_| invalid("root secret must be 96 bytes"))?;
+    let key = SigningKey::from_bytes(key).map_err(refused)?;
+    let chain_code: [u8; 32] = cc.try_into().map_err(|_| wrong())?;
     Ok(ExtendedKey { key, chain_code })
 }
 
@@ -92,7 +97,7 @@ pub fn child(parent: &ExtendedKey<SigningKey>, index: ChildIndex) -> Result<Exte
     let child_kl = Zeroizing::new(add256(&times8(&zl), kl));
     let child_kr = Zeroizing::new(add256(&zr, kr));
     let key = Zeroizing::new(crate::util::join::<32, 32, 64>(&child_kl, &child_kr));
-    let key = SigningKey::from_bytes(&*key).map_err(|_| invalid("derived kL is not a valid BIP32-Ed25519 scalar"))?;
+    let key = SigningKey::from_bytes(&*key).map_err(refused)?;
     let (_, chain_code) = halves(&cc);
     Ok(ExtendedKey { key, chain_code })
 }
@@ -110,12 +115,12 @@ pub fn public_child(
     index: ChildIndex,
 ) -> Result<(VerifyingKey, [u8; 32]), KeyError> {
     if index.is_hardened() {
-        return Err(invalid("hardened children need the private key"));
+        return Err(invalid(DerivationReason::PrivateKeyRequired));
     }
     let point = CompressedEdwardsY(*key.as_bytes())
         .decompress()
         .filter(|p| p.compress().to_bytes() == *key.as_bytes())
-        .ok_or_else(|| invalid("verifying key is not a canonical point encoding"))?;
+        .ok_or(invalid(DerivationReason::NonCanonicalPoint))?;
     let idx = index.le32();
     let z = hmac_sha512(chain_code, &[&[0x02], key.as_bytes(), &idx]);
     let (zl, _) = halves(&z);

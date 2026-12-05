@@ -125,7 +125,8 @@ object Ratio {
 
   def integer(n: BigInt): Ratio = new Ratio(n, BigInt(1)) {}
 
-  def of(numerator: BigInt, denominator: BigInt): Either[ArithmeticError, Ratio] =
+  /** `numerator / denominator` in lowest terms; a zero denominator, its only refusal, is `DivisionByZero`. */
+  def of(numerator: BigInt, denominator: BigInt): Either[ArithmeticError.DivisionByZero.type, Ratio] =
     Either.cond(denominator.signum != 0, reduced(numerator, denominator), ArithmeticError.DivisionByZero)
 
   /** `unscaled * 10^-scale`, exactly; rejects `|scale| > maxScale`. */

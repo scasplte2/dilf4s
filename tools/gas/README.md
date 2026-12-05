@@ -14,8 +14,45 @@ Arguments are output directory, value kind, count, order, rounds and processes p
 `descending`, `permuted` (multiplication by 104729 modulo count; count must be coprime to it), and
 `repeated` (the first 32 values repeated in order; `a2` supplies their exact first occurrences).
 Largest individual arrays within the canonical weight cap have 16777215 integers, 1864135 short texts or 16241
-prefix texts. Host data exposes the same array as `a0` and `a1`; each input array fits the value cap independently.
+prefix texts, but `unique` and `intersect` refuse an array of more than 2^22 = 4194304 elements (`jlvm.md` section 2),
+so `plan.py` refuses an `int` count past that, and `dedup.sh` given one measures the refusal, which the checks fail.
+Host data exposes the same array as `a0` and `a1`; each input array fits the value cap independently.
 These are deliberately above the default evaluation gas budget: measurement uses the harness's maximum gas limit.
+
+A calibration job times one shape, written as a token (`shape.py`): `dedup:<kind>:<count>:<order>:<op>` is one such
+input, and `suite:<name>` a fixed list of named cases of the export, timed one after another in each process: the
+shapes behind schedule v2's provisional prices (docs/specs/jlvm.md §7). `io-decode`, `io-parse`, `io-rational`,
+`io-exponent` and `io-result` time a node's work on an evaluation's inputs and result (`IoCases`); `extrema`, `frames`
+and `map-bound` the `min`/`max` accumulator, the frame search of a plain path inside callbacks and `map`'s running
+weight; `ed25519` strict and ZIP-215 verification. `shape.py --verify` checks that every suite's names are in an export,
+each once.
+
+A case's seventh field names the work it times (`GasCases.Work`): an evaluation (`evaluate`), or a node's work on an
+input or a result: a program's text parsed and compiled (`parse-program`), its canonical form decoded and compiled
+(`decode-program`), a value's encoding decoded (`decode-data`) or its JSON surface text parsed (`parse-data`), or a
+program's value (evaluated once, before anything is timed) measured as the result charge measures it and encoded
+(`encode-result`). The program and baseline fields hold that input, in hex for an encoding. An evaluation is charged its
+gas; any other work is charged its adjustment, schedule v2's charge for the difference between program and baseline at
+the one rate the case's group names, so a case's measured gas over its charge is that rate's multiple. Every case's work
+is run once before anything is timed, and refused with its typed cause if it does not complete. Each run returns a
+number read from what it built (an evaluation's gas plus a digest of its value or its error's kind, a decoded value's
+digest, an encoding's length and last byte, a compiled program's digest), and consumes the artifact whole (the JVM reads
+its identity hash, which needs the object itself; Rust passes it through `black_box`). On the JVM a value's or program's
+digest reads one path down it that the run's number chooses in mixed radix (an array's element at the number modulo
+its size, then the quotient's, down to a text's character, a byte or a number's bit), and a process numbers its runs
+across its batches, so nothing compiled can know which nodes a run reads: every array element, its content and its
+order can reach the total. A map contributes only its size and weight, and an object expression only its field
+count, never their entries: reading an entry descends a tree, which a baseline returning a large map (the million-key
+`get`'s) would pay and its program would not. Each node on a path is read in bounded time (a constant, or O(log32
+size) for an array's or byte string's element), so a run's read is bounded by its path's depth (at most 256 levels)
+times that bound, whatever the value's size: a program's result and its baseline's may differ in it by at most that
+much, not by their sizes. A batch folds its runs in order
+(`sum * 31 + value`, wrapping) and the JVM folds its batches the same way, so the runs' order reaches the total and a
+swap that a sum would cancel changes it (unless the weighted difference wraps to zero in 64 bits); Rust adds its
+batches' sums. Both harnesses print the total (`# sink`) when they are done, so no run's work, nor its result, is
+dead. `harness-cases.tsv` holds case
+lines with their exact outcomes and charges, which both harnesses' tests read (`GasRatiosReferenceSuite`,
+`cargo test -p dilf4s-jlvm --example gas_ratios`).
 
 Parsing and constructing input are outside the timed section. The baseline is one `a0` lookup; intersection also
 includes its second lookup. For `repeated` unique, the baseline looks up `a2` instead. Checks assert that `unique`
@@ -75,8 +112,8 @@ reversed and permuted inputs, and separately assess duplicate-heavy inputs befor
 
 `.github/workflows/gas-calibration.yml` runs a campaign when a branch named `calibration/<name>` is pushed, and never
 otherwise. `plan.py` expands that branch's `campaign.json` into independent jobs: `measure` groups (backends × kinds ×
-counts × orders × operations, `jobs` runner VMs each, `processes` processes of `rounds` rounds, JVM `heap` GiB) and
-`capacity` groups (one JVM check per operation and heap). One job builds the bundle (`bundle.sh`: classpath, Rust
+counts × orders × operations, `jobs` runner VMs each, `processes` processes of `rounds` rounds, JVM `heap` GiB),
+`suites` groups (backends × suites, with the same fields) and `capacity` groups (one JVM check per operation and heap). One job builds the bundle (`bundle.sh`: classpath, Rust
 harness, exported cases, commit), so every job times the same binaries; each measuring job runs `job.sh` and uploads
 its directory (a measuring job fails when its check, every process, its analysis or `campaign.py --confirm` fails; a
 capacity job's failed check is its result); the summary job runs `campaign.py` over all of them and the plan, so a job without an artifact is
@@ -87,7 +124,7 @@ protocols, flagged).
 
 Hosted runners are shared virtual machines of varying CPU models, not a quiet machine. Their results hold only as
 ratios to the anchor measured in the same process, interleaved round by round, over many independent jobs.
-`job.sh` records each job's CPU model and the time stolen from its pinned CPU, and `campaign.py` reports every shape
-per CPU model and for all together: the highest process with its interval, the median process with a bootstrap
+`job.sh` records each job's CPU model and the time stolen from its pinned CPU, and `campaign.py` reports every case
+(each of a suite's under its own name) per CPU model and for all together: the highest process with its interval, the median process with a bootstrap
 interval over processes, spread within and between jobs, rejections and flags. Delete a `calibration/*` branch once
 its artifacts are downloaded.

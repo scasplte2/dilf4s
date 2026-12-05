@@ -12,16 +12,22 @@ reference's, and the shared vectors in `shared/vectors` hold for it as they do f
   is its own closed `enum Kind`, in the schema's order, so a `switch` over kinds is exhaustive too; `Kind.wire()` is
   the name the schema and the vectors write, for presentation and the wire only.
 - **A null argument is a value.** Each family that a call taking a reference returns has its own `TypeMismatch`
-  record (`HashError.TypeMismatch`, `MerkleError.TypeMismatch`, ...), naming the argument by its role: `Argument`,
-  the parameter's name as a closed enum (`Argument.VERIFYING_KEY`). A call checks each argument for null in O(1), in
-  parameter order, then the parts of each argument (a list's elements, a record's components), and names the first
-  argument found absent. These calls run the reference's checks on sizes and fixed-width inputs alone (a count, a
-  range, a width, a depth) between the two, so they read no element before them: `Merkle.inclusionProof`, `consistencyProof`, `verifyInclusion` and `verifyConsistency`;
+  record (`HashError.TypeMismatch`, `MerkleError.TypeMismatch`, ...), holding the schema's `ArgumentType`
+  (`SchemaReason.ArgumentType`), as every SDK names an argument not of its host type: the parameter's `HostType` (the
+  schema's `host-type`, by the parameter's Java type: `byte[]` is `BYTES`, `String` `TEXT`, a `List` `ARRAY`, a `Map`
+  `MAP`, `Optional` `OPTIONAL`, a type of this API its own member) and its position in the method's parameter list,
+  from 0 (primitives counted, the receiver not). A call checks each argument for null in O(1), in parameter order,
+  then the parts of each argument, and names the first found absent: a null list element by the element's host type
+  and its index (`element`), a null component of a record or a null key or value of a map by the argument's own type.
+  These calls run the reference's checks on sizes and fixed-width inputs alone (a count, a range, a width, a depth)
+  between the two, so they read no element before them: `Merkle.inclusionProof`, `consistencyProof`, `verifyInclusion` and `verifyConsistency`;
   `Poseidon.hash`, `verifyInclusion`, `verifyAbsence`, `treeRoot` and `treeProof`; `VersionedTrie.verifyVersions`;
   `Bip39.wordList`
-  (`docs/specs/conformance.md` section 4). `CanonicalError.TypeMismatch` holds a `Mismatch`: a null argument, a zero denominator (`Value.number`), or
-  the reference's typed `SchemaReason` (a scale bound outside `0..Json.MAX_SCALE`). A null value to render is
-  `RenderError.Canonical` holding that `TypeMismatch`.
+  (`docs/specs/conformance.md` section 4). `CanonicalError.TypeMismatch` holds a `SchemaReason`, named and shaped as the
+  schema's `schema-reason`: the reference's typed refusal (a scale bound outside `0..Json.MAX_SCALE`, a size, a range, a
+  pattern), or a null argument (`SchemaReason.ArgumentType`). A null value to render is
+  `RenderError.Canonical` holding that `TypeMismatch`; `Value.number` refuses as `NumberError` (`DivisionByZero` for a
+  zero denominator).
 - **Records** for data, **sealed interfaces** for choices, `Optional` for absence, unmodifiable `List`s and `Map`s.
 - **Arrays are copied** at the boundary in both directions: changing an array you passed or got changes nothing.
 - **No Scala type** in any public signature (a test scans the API by reflection). The conversions from the reference's
@@ -63,7 +69,8 @@ switch (backends) {
   value: `LoadError.Failed`. A native library that does not link raises a `LinkageError` (`UnsatisfiedLinkError`,
   `ExceptionInInitializerError`), which the effect runtime treats as fatal and rethrows. The one `catch` in the library,
   around that one call, turns it into `LoadError.Unlinked`. Nothing broader is caught: a `VirtualMachineError` is the
-  JVM's own. Either refusal names the backend, and the throwable's class and message, bounded to 256 code points.
+  JVM's own. Either refusal names the backend and keeps the throwable whole as its `cause()`; `message()` renders
+  both, for presentation only.
 - **Once per process.** The outcome, success or refusal, is kept in a lazy holder (the JVM initialises it once,
   thread-safely, on the first call), and every call returns it. A failed native class initialiser cannot be run
   again: a second attempt would throw `NoClassDefFoundError`, so a refusal is never retried.
@@ -158,7 +165,7 @@ switch (parsed) {
 ## Tests
 
 `tools/sbt javaApi/test` runs the JUnit Jupiter suites (`sbt-jupiter-interface`), each in a fresh JVM of its own at a 1 MB
-thread stack, so no suite is warmed by another; `DeepInputTest` runs the deepest inputs first, cold. They read the shared vectors through this API: all of `canonical_encoding_v1.json`; all of `jlvm_v1.json`
+thread stack, so no suite is warmed by another; `DeepInputTest` runs the deepest inputs first, cold. They read the shared vectors through this API: all of `canonical_encoding_v2.json`; all of `jlvm_v2.json`
 (every case evaluated, with its exact outcome, gas and warnings; the aliases; the decodings); and the signing, VRF,
 KES, sigma, Merkle, trie, versioned trie, Poseidon and BN254/SP1 files. Three more suites scan the public API by
 reflection (no foreign type, every family sealed), call every method and record constructor with nulls (no throw),

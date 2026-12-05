@@ -7,6 +7,7 @@ import xyz.kd5ujc.dilf4s.error.{
   EncodeError => JEncode,
   Groth16Error => JGroth16,
   HashError => JHash,
+  HostType => JHostType,
   JlvmError => JJlvm,
   KesError => JKes,
   KeyError => JKey,
@@ -25,7 +26,7 @@ import xyz.kd5ujc.dilf4s.error.{
   VrfError => JVrf,
   ZkError => JZk
 }
-import xyz.kd5ujc.models.codec_errors.{CanonicalErrorKind, NumberBoundKind, StateKeyErrorKind, UnsupportedItemKind}
+import xyz.kd5ujc.models.codec_errors.{CanonicalErrorKind, HostType, NumberBoundKind, StateKeyErrorKind, UnsupportedItemKind}
 import xyz.kd5ujc.models.crypto_errors.{
   CryptoErrorKind,
   Groth16ErrorKind,
@@ -83,8 +84,19 @@ object KindSuite extends FunSuite {
         expect.same(VersionedTrieErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JVersionedTrie.Kind.values.toVector.map(_.wire))
       )
       .and(expect.same(StoreErrorKind.values.toVector.map(_.wire), JStore.Kind.values.toVector.map(_.wire)))
+      .and(
+        // a refused backend setting is its own kind, last
+        expect.same(
+          Vector("Encoding", "NotFound", "VersionConflict", "UnknownVersion", "Pruned", "Backend", "Corrupt", "InvalidConfig"),
+          JStore.Kind.values.toVector.map(_.wire)
+        )
+      )
       .and(expect.same(JlvmErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JJlvm.Kind.values.toVector.map(_.wire)))
       .and(expect.same(JlvmCryptoCauseKind.values.toVector.map(_.wire), JCause.Kind.values.toVector.map(_.wire)))
+  }
+
+  test("the host types a null argument's ArgumentType names are the schema's host-type, by wire name and in its order") {
+    expect.same(HostType.values.toVector.map(_.wire), JHostType.values.toVector.map(_.wire))
   }
 
   test("the binding's own families name their kinds") {

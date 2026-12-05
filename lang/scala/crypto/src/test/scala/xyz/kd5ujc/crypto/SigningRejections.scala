@@ -16,41 +16,61 @@ import scodec.bits.{ByteVector, hex}
 
 /**
  * Verification verdicts for docs/specs/signing.md and vrf.md, for every SDK to reproduce: well-formed signatures that
- * verify or not, and malformed keys and signatures, which are typed errors rather than `false`. The key is decoded
- * before the signature, so no case has both malformed.
+ * verify or not, and malformed keys, messages and signatures, which are typed errors rather than `false`. A call with
+ * several faults is refused for the first in conformance.md section 5's order (`SchemeCodec.verifyBytes`), which the
+ * rows with two faults pin for every scheme.
  */
 object SigningRejections {
   import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind
+  import xyz.kd5ujc.models.signing_vectors.VerificationPart
   import xyz.kd5ujc.crypto.keys.KeyError
-  import VerificationVerdict.{Invalid, MalformedKey, MalformedSignature, Valid}
+  import xyz.kd5ujc.crypto.signing.CryptoError.Subject
+  import VerificationVerdict.{Invalid, MalformedKey, MalformedMessage, MalformedSignature, Valid}
 
   private def get[A](e: Either[CryptoError | KeyError | xyz.kd5ujc.crypto.vrf.VrfError, A]): A =
     e.leftMap(CryptoFixtureFailure(_)).toTry.get
 
   /**
-   * The verdict of a scheme's decoders and verifier, in that order: `valid` or `invalid`, or the part whose decoding
-   * failed (`malformedKey`, `malformedSignature`) with the [[CryptoError]] kind of the refusal.
+   * The part a raw verification's refusal names, by its typed subject (an `InvalidKey` is always the key's); a refusal
+   * that names no part of the call is the fixture's own failure.
    */
-  private def verdict[S](vk: ByteVector, m: ByteVector, sig: ByteVector)(
-    implicit C: SchemeCodec[S],
-    V:          Verifier[S]
-  ): (VerificationVerdict, Json) =
-    C.verifyingKey(vk)
-      .fold(
-        e => MalformedKey -> Json.obj("part" -> "verifyingKey".asJson, "kind" -> e.kind.wire.asJson),
-        k =>
-          C.signature(sig)
-            .fold(
-              e => MalformedSignature -> Json.obj("part" -> "signature".asJson, "kind" -> e.kind.wire.asJson),
-              s => if (V.verify(k, m, s)) Valid -> "valid".asJson else Invalid -> "invalid".asJson
-            )
-      )
+  private def refused(e: CryptoError): (VerificationVerdict, VerificationPart) = e match {
+    case CryptoError.InvalidKey(_) => MalformedKey -> VerificationPart.VerifyingKey
+    case CryptoError.InvalidEncoding(subject, _) =>
+      subject match {
+        case Subject.VerifyingKey(_) => MalformedKey       -> VerificationPart.VerifyingKey
+        case Subject.Bip340Message   => MalformedMessage   -> VerificationPart.Message
+        case Subject.Signature(_)    => MalformedSignature -> VerificationPart.Signature
+        case Subject.SigningKey(_) | Subject.Bip340AuxiliaryRandomness | Subject.NonceRandomness | Subject.RistrettoSeed |
+            Subject.BlsAggregate | Subject.HashToCurveDst | Subject.EcrecoverDigest | Subject.EcrecoverSignature =>
+          get(e.asLeft)
+      }
+    case CryptoError.BackendFailure(_, _) => get(e.asLeft)
+  }
 
+  /**
+   * The verdict of raw verification: `valid` or `invalid`, or the part the refusal names (`malformedKey`,
+   * `malformedMessage`, `malformedSignature`) with the whole [[CryptoError]], as its view.
+   */
+  private def verdict(verified: Either[CryptoError, Boolean]): (VerificationVerdict, Json) =
+    verified.fold(
+      e => {
+        val (result, part) = refused(e)
+        result -> Json.obj("part" -> part.wire.asJson, "error" -> WireJson.of(e))
+      },
+      valid => if (valid) Valid -> "valid".asJson else Invalid -> "invalid".asJson
+    )
+
+  /** A row of a scheme whose messages have any length, verified by [[SchemeCodec.verifyAnyBytes]]. */
   private def row[S](scheme: String, name: String, vk: ByteVector, m: ByteVector, sig: ByteVector, expected: VerificationVerdict)(
     implicit C: SchemeCodec[S],
     V:          Verifier[S]
+  ): Json = rowOf(scheme, name, vk, m, sig, expected)(SchemeCodec.verifyAnyBytes(C, V))
+
+  private def rowOf(scheme: String, name: String, vk: ByteVector, m: ByteVector, sig: ByteVector, expected: VerificationVerdict)(
+    verify: (ByteVector, ByteVector, ByteVector) => Either[CryptoError, Boolean]
   ): Json = {
-    val (result, recorded) = verdict[S](vk, m, sig)
+    val (result, recorded) = verdict(verify(vk, m, sig))
     FixtureViolation.ensure(expected == result, FixtureInvariant.Verification(expected, result))
     Json.obj(
       "scheme"       -> scheme.asJson,
@@ -187,6 +207,9 @@ object SigningRejections {
     rules("key-not-a-point", notAPoint, abc, sig, MalformedKey, MalformedKey, MalformedKey) ++
     rules("short-key", vk.take(31), abc, sig, MalformedKey, MalformedKey, MalformedKey) ++
     rules("short-signature", vk, abc, sig.take(63), MalformedSignature, MalformedSignature, MalformedSignature) ++
+    // two faults: every width in argument order, then the key's point (conformance.md section 5)
+    rules("short-key-short-signature", vk.take(31), abc, sig.take(63), MalformedKey, MalformedKey, MalformedKey) ++
+    rules("key-not-a-point-short-signature", notAPoint, abc, sig.take(63), MalformedSignature, MalformedSignature, MalformedSignature) ++
     zip215.flatMap { case (name, a, s) => rules(name, a, zcash, s, Valid, Invalid, Invalid) } ++
     rules("non-canonical-r-nonzero-s", vk, abc, nonCanonicalR, Valid, Invalid, Invalid) ++
     rules("non-canonical-a-nonzero-s", identity, abc, nonCanonicalA, Valid, Invalid, Invalid) ++
@@ -212,7 +235,19 @@ object SigningRejections {
       row[S](scheme, "key-off-curve", offCurve(C.verifyingKey, ByteVector(0x02), 33), abc, sig, MalformedKey),
       row[S](scheme, "key-bad-prefix", ByteVector(0x05) ++ vk.drop(1), abc, sig, MalformedKey),
       row[S](scheme, "uncompressed-length-key", vk ++ vk.drop(1), abc, sig, MalformedKey),
-      row[S](scheme, "short-signature", vk, abc, sig.take(63), MalformedSignature)
+      row[S](scheme, "short-signature", vk, abc, sig.take(63), MalformedSignature),
+      // two faults: every width in argument order, then the key's rules, then the signature's
+      row[S](scheme, "uncompressed-length-key-short-signature", vk ++ vk.drop(1), abc, sig.take(63), MalformedKey),
+      row[S](
+        scheme,
+        "key-off-curve-short-signature",
+        offCurve(C.verifyingKey, ByteVector(0x02), 33),
+        abc,
+        sig.take(63),
+        MalformedSignature
+      ),
+      row[S](scheme, "key-bad-prefix-high-s", ByteVector(0x05) ++ vk.drop(1), abc, be32(r) ++ be32(n - s), MalformedKey),
+      row[S](scheme, "key-off-curve-high-s", offCurve(C.verifyingKey, ByteVector(0x02), 33), abc, be32(r) ++ be32(n - s), MalformedKey)
     )
   }
 
@@ -224,8 +259,6 @@ object SigningRejections {
     val p256 = get(P256Ecdsa.seedDerivation.fromSeed(seed))
     val k1 = get(ecdsaSeedDerivation.fromSeed(seed))
 
-    val bip340Verifier: Verifier[Bip340] = (k: VerifyingKey[Bip340], m: ByteVector, s: Signature[Bip340]) =>
-      Message32.from(m).exists(secp.bip340Verify(k, _, s))
     val bip = get(bip340SeedDerivation.fromSeed(seed))
     val tagged = get(taggedSchnorrSeedDerivation.fromSeed(seed))
     val m32 = xyz.kd5ujc.core.hash.Hasher[xyz.kd5ujc.core.hash.Sha256].digest(abc).bytes
@@ -235,28 +268,45 @@ object SigningRejections {
       xyz.kd5ujc.core.hash.TaggedHash[xyz.kd5ujc.core.hash.Sha256](xyz.kd5ujc.core.hash.DomainTag.literal(Secp256k1.SchnorrTag))
     val taggedDigest = schnorrTag(abc).bytes
     val bipCases = {
-      implicit val v: Verifier[Bip340] = bip340Verifier
       val vk = bip.verifying.bytes
+      val bipRow = (name: String, k: ByteVector, m: ByteVector, s: ByteVector, expected: VerificationVerdict) =>
+        rowOf("BIP-340", name, k, m, s, expected)(secp.bip340VerifyBytes)
+      val offCurveKey = offCurve(bip340Codec.verifyingKey, ByteVector.empty, 32)
       List(
-        row[Bip340]("BIP-340", "valid", vk, m32, bipSig, Valid),
-        row[Bip340]("BIP-340", "wrong-message", vk, m32.update(0, (m32(0) ^ 1).toByte), bipSig, Invalid),
-        row[Bip340]("BIP-340", "tagged-signature", vk, m32, taggedSig, Invalid),
+        bipRow("valid", vk, m32, bipSig, Valid),
+        bipRow("wrong-message", vk, m32.update(0, (m32(0) ^ 1).toByte), bipSig, Invalid),
+        bipRow("tagged-signature", vk, m32, taggedSig, Invalid),
         // a tagged signature is the BIP-340 signature of the tagged digest, so BIP-340 accepts it over that digest
-        row[Bip340]("BIP-340", "tagged-signature-of-tagged-digest", vk, taggedDigest, taggedSig, Valid),
-        row[Bip340]("BIP-340", "s-not-below-n", vk, m32, bipSig.take(32) ++ be32(beInt(bipSig.drop(32)) + nSecp256k1), Invalid),
-        row[Bip340]("BIP-340", "key-off-curve", offCurve(bip340Codec.verifyingKey, ByteVector.empty, 32), m32, bipSig, MalformedKey),
-        row[Bip340]("BIP-340", "short-signature", vk, m32, bipSig.take(63), MalformedSignature)
+        bipRow("tagged-signature-of-tagged-digest", vk, taggedDigest, taggedSig, Valid),
+        bipRow("s-not-below-n", vk, m32, bipSig.take(32) ++ be32(beInt(bipSig.drop(32)) + nSecp256k1), Invalid),
+        bipRow("key-off-curve", offCurveKey, m32, bipSig, MalformedKey),
+        bipRow("short-signature", vk, m32, bipSig.take(63), MalformedSignature),
+        // the message is exactly 32 bytes (signing.md section 1.4): any other width is refused, never `false`
+        bipRow("short-message", vk, m32.take(31), bipSig, MalformedMessage),
+        bipRow("long-message", vk, m32 ++ ByteVector(0), bipSig, MalformedMessage),
+        // two faults: the key's, the message's and the signature's widths in argument order, then the key's point
+        bipRow("short-key-short-message", vk.take(31), m32.take(31), bipSig, MalformedKey),
+        bipRow("short-message-short-signature", vk, m32.take(31), bipSig.take(63), MalformedMessage),
+        bipRow("key-off-curve-short-message", offCurveKey, m32.take(31), bipSig, MalformedMessage),
+        bipRow("key-off-curve-short-signature", offCurveKey, m32, bipSig.take(63), MalformedSignature)
       )
     }
     val taggedCases = {
       val vk = tagged.verifying.bytes
+      val scheme = "secp256k1-tagged-Schnorr"
+      val offCurveKey = offCurve(taggedSchnorrCodec.verifyingKey, ByteVector.empty, 32)
       List(
-        row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "valid", vk, abc, taggedSig, Valid),
-        row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "wrong-message", vk, abd, taggedSig, Invalid),
+        row[Secp256k1TaggedSchnorr](scheme, "valid", vk, abc, taggedSig, Valid),
+        row[Secp256k1TaggedSchnorr](scheme, "wrong-message", vk, abd, taggedSig, Invalid),
         // the BIP-340 signature of SHA-256("abc"), verified as a tagged signature of "abc" and of SHA-256("abc"): it signs
         // neither tagged digest, so both are invalid
-        row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "bip340-signature", vk, abc, bipSig, Invalid),
-        row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "bip340-signature-of-digest", vk, m32, bipSig, Invalid)
+        row[Secp256k1TaggedSchnorr](scheme, "bip340-signature", vk, abc, bipSig, Invalid),
+        row[Secp256k1TaggedSchnorr](scheme, "bip340-signature-of-digest", vk, m32, bipSig, Invalid),
+        row[Secp256k1TaggedSchnorr](scheme, "key-off-curve", offCurveKey, abc, taggedSig, MalformedKey),
+        row[Secp256k1TaggedSchnorr](scheme, "short-signature", vk, abc, taggedSig.take(63), MalformedSignature),
+        // two faults: every width in argument order, then the key's point
+        row[Secp256k1TaggedSchnorr](scheme, "short-key-short-signature", vk.take(31), abc, taggedSig.take(63), MalformedKey),
+        row[Secp256k1TaggedSchnorr](scheme, "key-off-curve-short-signature", offCurveKey, abc, taggedSig.take(63), MalformedSignature)
       )
     }
 
@@ -277,7 +327,18 @@ object SigningRejections {
         row[Ristretto255Schnorr](scheme, "non-canonical-key", ByteVector(1) ++ ByteVector.low(31), abc, sig, MalformedKey),
         row[Ristretto255Schnorr](scheme, "identity-r", vk, abc, ByteVector.low(32) ++ sig.drop(32), MalformedSignature),
         row[Ristretto255Schnorr](scheme, "z-plus-l", vk, abc, sig.take(32) ++ le32(leInt(sig.drop(32)) + L), MalformedSignature),
-        row[Ristretto255Schnorr](scheme, "short-signature", vk, abc, sig.take(63), MalformedSignature)
+        row[Ristretto255Schnorr](scheme, "short-signature", vk, abc, sig.take(63), MalformedSignature),
+        // two faults: every width in argument order, then the key's point, then the signature's rules
+        row[Ristretto255Schnorr](scheme, "short-key-short-signature", vk.take(31), abc, sig.take(63), MalformedKey),
+        row[Ristretto255Schnorr](scheme, "identity-key-short-signature", ByteVector.low(32), abc, sig.take(63), MalformedSignature),
+        row[Ristretto255Schnorr](
+          scheme,
+          "identity-key-identity-r",
+          ByteVector.low(32),
+          abc,
+          ByteVector.low(32) ++ sig.drop(32),
+          MalformedKey
+        )
       )
     }
 
@@ -290,6 +351,9 @@ object SigningRejections {
       val scheme = "BLS12-381-PoP"
       val identityKey = ByteVector(0xc0) ++ ByteVector.low(47)
       val identitySig = ByteVector(0xc0) ++ ByteVector.low(95)
+      // on the curves but outside the order-r subgroups (ethereum/bls12-381-tests' not_in_G1, not_in_G2)
+      val keyNotInG1 = BlsOffSubgroup.g1
+      val sigNotInG2 = BlsOffSubgroup.g2
       List(
         row[BlsPop](scheme, "valid", vk, abc, sig, Valid),
         row[BlsPop](scheme, "wrong-message", vk, abd, sig, Invalid),
@@ -300,7 +364,13 @@ object SigningRejections {
         row[BlsPop](scheme, "uncompressed-flag-key", vk.update(0, (vk(0) & 0x7f).toByte), abc, sig, MalformedKey),
         row[BlsPop](scheme, "uncompressed-flag-signature", vk, abc, sig.update(0, (sig(0) & 0x7f).toByte), MalformedSignature),
         row[BlsPop](scheme, "key-off-curve", offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48), abc, sig, MalformedKey),
-        row[BlsPop](scheme, "short-signature", vk, abc, sig.take(95), MalformedSignature)
+        row[BlsPop](scheme, "short-signature", vk, abc, sig.take(95), MalformedSignature),
+        row[BlsPop](scheme, "key-not-in-G1", keyNotInG1, abc, sig, MalformedKey),
+        row[BlsPop](scheme, "signature-not-in-G2", vk, abc, sigNotInG2, MalformedSignature),
+        // two faults: every width in argument order, then the key's point, then the signature's rules
+        row[BlsPop](scheme, "short-key-short-signature", vk.take(47), abc, sig.take(95), MalformedKey),
+        row[BlsPop](scheme, "identity-key-short-signature", identityKey, abc, sig.take(95), MalformedSignature),
+        row[BlsPop](scheme, "key-not-in-G1-signature-not-in-G2", keyNotInG1, abc, sigNotInG2, MalformedKey)
       )
     }
 
@@ -312,20 +382,22 @@ object SigningRejections {
 
   // ---- key decoding: which typed error each decoder gives
 
-  /** The decoder's verdict: `"accepted"`, or the [[CryptoError]] kind. */
-  private def decoded(r: Either[CryptoError, ?]): Option[CryptoErrorKind] = r.left.toOption.map(_.kind)
-
+  /**
+   * A decoder's row: `"accepted"`, or the whole [[CryptoError]] as its view; `expected` checks the kind the case is
+   * for.
+   */
   private def keyRow(scheme: String, name: String, part: String, bytes: ByteVector, expected: Option[CryptoErrorKind])(
     decode: ByteVector => Either[CryptoError, ?]
   ): Json = {
-    val result = decoded(decode(bytes))
+    val refusal = decode(bytes).left.toOption
+    val result = refusal.map(_.kind)
     FixtureViolation.ensure(expected == result, FixtureInvariant.KeyDecode(expected, result))
     Json.obj(
       "scheme" -> scheme.asJson,
       "name"   -> name.asJson,
       "part"   -> part.asJson,
       "bytes"  -> bytes.toHex.asJson,
-      "result" -> result.fold("accepted")(_.wire).asJson
+      "result" -> refusal.fold("accepted".asJson)(e => Json.obj("error" -> WireJson.of(e)))
     )
   }
 
@@ -436,7 +508,10 @@ object SigningRejections {
       List(
         "identity"          -> (ByteVector(0xc0) ++ ByteVector.low(47)),
         "uncompressed-flag" -> blsKp.verifying.bytes.update(0, (blsKp.verifying.bytes(0) & 0x7f).toByte),
-        "off-curve"         -> offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48)
+        "off-curve"         -> offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48),
+        "not-in-G1"         -> BlsOffSubgroup.g1,
+        // (0, 2): on the curve, of order 3
+        "x-zero" -> (ByteVector(0x80) ++ ByteVector.low(47))
       )
     )(using bls.codec)
   }
@@ -456,20 +531,19 @@ object SigningRejections {
 
   // ---- VRF
 
-  /** The whole refusal is checked; the vectors pin its kind. */
+  /** The whole refusal is checked, and the vectors pin it whole: its wire view. */
   private def vrfRow[S](name: String, vk: ByteVector, alpha: ByteVector, pi: ByteVector, expected: Option[VrfError])(
     implicit V: Vrf[S]
   ): Json = {
     val refusal = V.verifyBytes(vk, alpha, pi).left.toOption
     FixtureViolation.ensure(refusal == expected, FixtureInvariant.Vrf(expected, refusal))
-    val result = refusal.map(_.kind)
     Json.obj(
       "suite"        -> V.name.asJson,
       "name"         -> name.asJson,
       "verifyingKey" -> vk.toHex.asJson,
       "alpha"        -> alpha.toHex.asJson,
       "pi"           -> pi.toHex.asJson,
-      "result"       -> result.fold("valid")(_.wire).asJson
+      "result"       -> refusal.fold("valid".asJson)(WireJson.refusal(_))
     )
   }
 
@@ -509,12 +583,11 @@ object SigningRejections {
   private def vrfKeyRow[S](name: String, bytes: ByteVector, expected: Option[VrfError])(implicit V: Vrf[S]): Json = {
     val refusal = V.signingKey(bytes).left.toOption
     FixtureViolation.ensure(refusal == expected, FixtureInvariant.Vrf(expected, refusal))
-    val result = refusal.map(_.kind)
     Json.obj(
       "suite"  -> V.name.asJson,
       "name"   -> name.asJson,
       "bytes"  -> bytes.toHex.asJson,
-      "result" -> result.fold("accepted")(_.wire).asJson
+      "result" -> refusal.fold("accepted".asJson)(WireJson.refusal(_))
     )
   }
 
@@ -536,4 +609,15 @@ object SigningRejections {
     vrfKeys[EcVrfTai](Vrf.Suite.Tai) ++ vrfKeys[EcVrfEll2](Vrf.Suite.Ell2) ++ vrfKeys[EcVrfDraft03](Vrf.Suite.Draft03) :+
     vrfKeyRow[EcVrfDraft03]("other-public-key", sk.take(32) ++ other.drop(32), Some(VrfError.KeyMismatch))
   }
+}
+
+/**
+ * BLS12-381 points on the curves but outside the order-r subgroups, from ethereum/bls12-381-tests v0.1.2
+ * (`deserialization_fails_not_in_G1`, `deserialization_fails_not_in_G2`): each SDK's decoder refuses them as it refuses a
+ * non-point (`NotInGroup`).
+ */
+private[crypto] object BlsOffSubgroup {
+  val g1: ByteVector = hex"8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  val g2: ByteVector =
+    hex"8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }

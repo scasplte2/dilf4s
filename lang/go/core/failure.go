@@ -6,45 +6,84 @@ import (
 	"strings"
 )
 
-// DecodeFailure is why a canonical value is not a model's shape, and where: the path runs from the root (map keys and
-// [i]). A key may be the caller's, so each segment is a Preview; the reason is typed (codec-errors.cddl's
-// decode-reason), and quotes caller input only through a Preview (docs/specs/conformance.md section 8). The zero
-// DecodeFailure is a failure at the root with no reason.
+// DecodeFailure is why a canonical value is not a model's shape, and where: the path runs from the root, each step a
+// typed PathSegment (a map key, previewed, as a key may be the caller's; or an array index). The reason is typed
+// (codec-errors.cddl's decode-reason), and quotes caller input only through a Preview (docs/specs/conformance.md
+// section 8). The zero DecodeFailure is a failure at the root with no reason.
 type DecodeFailure struct {
-	path   []Preview
+	path   []PathSegment
 	reason DecodeReason
 }
 
 // Failure is a decode failure at the value itself.
 func Failure(reason DecodeReason) DecodeFailure { return DecodeFailure{reason: reason} }
 
-// Path is a copy of the path, from the root.
-func (f DecodeFailure) Path() []Preview { return slices.Clone(f.path) }
+// Path is a copy of the path, from the root: each segment a PathSegmentKey or a PathSegmentIndex, held by value.
+func (f DecodeFailure) Path() []PathSegment { return slices.Clone(f.path) }
 
 // Reason is what is wrong there.
 func (f DecodeFailure) Reason() DecodeReason { return f.reason }
 
-// At is f one level further down: segment, previewed, is prepended to the path.
-func (f DecodeFailure) At(segment string) DecodeFailure { return f.under(PreviewOf(segment)) }
+// AtKey is f one level further down, under the map key (or JSON object member) key, previewed.
+func (f DecodeFailure) AtKey(key string) DecodeFailure {
+	return f.under(PathSegmentKey{Key: PreviewOf(key)})
+}
 
-// under is f one level further down, under the segment p.
-func (f DecodeFailure) under(p Preview) DecodeFailure {
-	path := make([]Preview, 0, len(f.path)+1)
-	path = append(path, p)
+// AtIndex is f one level further down, under the array element index.
+func (f DecodeFailure) AtIndex(index uint64) DecodeFailure {
+	return f.under(PathSegmentIndex{Index: index})
+}
+
+// under is f one level further down, under the segment s.
+func (f DecodeFailure) under(s PathSegment) DecodeFailure {
+	path := make([]PathSegment, 0, len(f.path)+1)
+	path = append(path, s)
 	return DecodeFailure{path: append(path, f.path...), reason: f.reason}
 }
 
-// Error is the path from the root (<root> when empty), each segment in its short form, then the reason's message.
+// refusalPathSteps is the most path segments a decode-refusal holds (codec-errors.cddl).
+const refusalPathSteps = 16
+
+// Refusal is f as the wire holds it (codec-errors.cddl's decode-refusal Decode): its reason, the first 16 segments of
+// its path, and the whole path's number of segments.
+func (f DecodeFailure) Refusal() DecodeRefusalDecode {
+	return DecodeRefusalDecode{
+		Reason: f.reason,
+		Path:   slices.Clone(f.path[:min(len(f.path), refusalPathSteps)]),
+		Depth:  uint64(len(f.path)),
+	}
+}
+
+// ModelRefusal is the refusal of FromCBOR or FromJSON as the wire holds it (codec-errors.cddl's decode-refusal): a
+// CanonicalError as Canonical, a DecodeFailure as its Refusal. Any other error, which no decoder of this package or the
+// generated models gives, is no decode-refusal: false.
+func ModelRefusal(err error) (DecodeRefusal, bool) {
+	switch e := err.(type) {
+	case DecodeFailure:
+		return e.Refusal(), true
+	case CanonicalError:
+		return DecodeRefusalCanonical{Cause: e}, true
+	}
+	return nil, false
+}
+
+// Error is the path from the root (<root> when empty), a key in its preview's short form and an index as [i], joined
+// by ".", then the reason's message.
 func (f DecodeFailure) Error() string {
 	var b strings.Builder
 	if len(f.path) == 0 {
 		b.WriteString("<root>")
 	}
-	for i, p := range f.path {
+	for i, s := range f.path {
 		if i > 0 {
 			b.WriteByte('.')
 		}
-		b.WriteString(p.Short())
+		switch s := s.(type) {
+		case PathSegmentKey:
+			b.WriteString(s.Key.Short())
+		case PathSegmentIndex:
+			b.WriteString("[" + strconv.FormatUint(s.Index, 10) + "]")
+		}
 	}
 	b.WriteString(": ")
 	b.WriteString(describe(f.reason))
@@ -61,7 +100,7 @@ func describe(r DecodeReason) string {
 		}
 		return "expected " + strings.Join(names, " or ") + ", got " + string(r.Actual)
 	case DecodeReasonIntegerRange:
-		return "integer of " + strconv.FormatUint(r.Bits, 10) + " bits outside " + showBound(r.Lower) + ".." + showBound(r.Upper)
+		return integer(r.Negative, r.Bits) + " outside " + showBound(r.Lower) + ".." + showBound(r.Upper)
 	case DecodeReasonByteLength:
 		return "byte string of " + strconv.FormatUint(r.Actual, 10) + " bytes, expected " + showSize(r.Lower, r.Upper)
 	case DecodeReasonTextLength:
@@ -77,7 +116,7 @@ func describe(r DecodeReason) string {
 		}
 		return strconv.FormatUint(r.Count, 10) + " unknown " + noun + ", the first " + r.First.String()
 	case DecodeReasonIntegerLiteral:
-		return "expected " + showEnd(r.Expected) + ", got an integer of " + strconv.FormatUint(r.ActualBits, 10) + " bits"
+		return "expected " + showEnd(r.Expected) + ", got " + integer(r.Negative, r.ActualBits)
 	case DecodeReasonTextLiteral:
 		return "expected " + quoted(r.Expected) + ", got " + r.Actual.String()
 	case DecodeReasonPatternMismatch:
@@ -87,7 +126,7 @@ func describe(r DecodeReason) string {
 	case DecodeReasonNoMapAlternative:
 		return "no alternative fits a map of " + strconv.FormatUint(r.Keys, 10) + " keys"
 	case DecodeReasonUnknownEnumInteger:
-		return "an integer of " + strconv.FormatUint(r.ActualBits, 10) + " bits is not a " + r.EnumName.Short()
+		return integer(r.Negative, r.ActualBits) + " is not a " + r.EnumName.Short()
 	case DecodeReasonInvalidPreview:
 		return "not a preview: " + string(r.Refusal)
 	case DecodeReasonOverWeight:
@@ -140,6 +179,10 @@ func describeMisuse(m CodecMisuse) string {
 		return "the codec refers to itself without reading a container"
 	case CodecMisuseNoDecoder:
 		return "a codec without a decoder"
+	case CodecMisuseNoEncoder:
+		return "a codec without an encoder"
+	case CodecMisuseEncodedNotAValue:
+		return "a hand-made codec's encoder gave what is not a canonical value"
 	}
 	return string(m)
 }
@@ -188,32 +231,50 @@ func quoted(p Preview) string {
 	return strconv.Quote(p.Head())
 }
 
-// at places err, a decoder's refusal, under segment, previewed (a canonical key by previewOfText, a caller's key by
-// PreviewOf): a DecodeFailure gets the segment prepended. Any other error (none of this package's decoders give one) is
-// returned as it is, never flattened to its text.
-func at(err error, segment Preview) error {
+// at places err, a decoder's refusal, under segment: a DecodeFailure gets the segment prepended. Any other error (none
+// of this package's decoders give one) is returned as it is, never flattened to its text.
+func at(err error, segment PathSegment) error {
 	if f, ok := err.(DecodeFailure); ok {
 		return f.under(segment)
 	}
 	return err
 }
 
-// atIndex is at for the array element i.
-func atIndex(err error, i int) error { return at(err, previewOfText("["+strconv.Itoa(i)+"]")) }
+// atKey is at for the map key k, previewed (a canonical key by previewOfText, a caller's key by PreviewOf).
+func atKey(err error, k Preview) error { return at(err, PathSegmentKey{Key: k}) }
 
-// TooLarge is a value whose canonical encoding, commitment or JSON is longer than a limit, found without producing
-// more than the limit (docs/specs/conformance.md section 4). It carries the limit as applied (a negative limit is 0,
-// a limit past the ceiling is the ceiling), never a measured size.
+// atIndex is at for the array element i.
+func atIndex(err error, i int) error { return at(err, PathSegmentIndex{Index: uint64(i)}) }
+
+// TooLarge is a value whose canonical encoding, commitment or hex is longer than a limit, found without producing more
+// than the limit (docs/specs/conformance.md section 4). It carries the limit as applied (a negative limit is 0, a
+// limit past the ceiling is the ceiling), never a measured size. Go's types rule out encode-error's TypeMismatch, so
+// this is the narrow form of codec-errors.cddl's encode-error, which EncodeError gives.
 type TooLarge struct {
 	Limit int
 }
 
 func (t TooLarge) Error() string { return "the encoding is over " + strconv.Itoa(t.Limit) + " bytes" }
 
-// typeMismatch is a value outside its schema, or an argument outside its type.
-func typeMismatch(reason string) error { return CanonicalErrorTypeMismatch{Reason: reason} }
+// EncodeError is t as the wire holds it: encode-error's TooLarge.
+func (t TooLarge) EncodeError() EncodeError {
+	return EncodeErrorTooLarge{Limit: uint64(max(t.Limit, 0))}
+}
+
+// typeMismatch is a value outside its schema, or an argument outside its type, for reason.
+func typeMismatch(reason SchemaReason) CanonicalError {
+	return CanonicalErrorTypeMismatch{Reason: reason}
+}
 
 // MaxEncodedBytes is the longest encoding this SDK builds: 2^31 - 9 bytes, the reference's and the TypeScript SDK's
 // ceiling (the JVM's largest array). Encode is EncodeWithin at it, and the content hash and value commitments refuse
 // past it as TooLarge, so the Go SDK refuses exactly what the reference refuses (docs/specs/conformance.md section 4).
 const MaxEncodedBytes = 1<<31 - 9
+
+// integer is a refused integer as a message names it: by its sign and its magnitude's bit length, never its digits.
+func integer(negative bool, bits uint64) string {
+	if negative {
+		return "a negative integer of " + strconv.FormatUint(bits, 10) + " bits"
+	}
+	return "an integer of " + strconv.FormatUint(bits, 10) + " bits"
+}

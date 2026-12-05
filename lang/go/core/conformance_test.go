@@ -48,29 +48,21 @@ func fromHex(t testing.TB, s string) []byte {
 	return b
 }
 
-// row is a refusal as a vector row records it: its kind, and its normative limit when it has one (conformance.md
-// section 3).
-type row struct {
-	kind  string
-	limit core.Optional[uint64]
-}
-
-func refusalOf(err error) row {
-	var ce core.CanonicalError
-	if !errors.As(err, &ce) {
-		return row{kind: "not a CanonicalError: " + err.Error()}
+// same reports whether got is exactly want, the whole error a vector row records (conformance.md section 2): got of
+// want's type, and the two equal as the generated codec enc writes them, every field compared (a big integer by its
+// value, never by its representation).
+func same[E any](got any, want E, enc func(E, core.Encoding) (core.Value, error)) bool {
+	g, ok := got.(E)
+	if !ok {
+		return false
 	}
-	switch e := ce.(type) {
-	case core.CanonicalErrorRationalTooWide:
-		return row{kind: string(e.Kind()), limit: core.Some(e.Limit)}
-	case core.CanonicalErrorIntegerTooWide:
-		return row{kind: string(e.Kind()), limit: core.Some(e.Limit)}
-	}
-	return row{kind: string(ce.Kind())}
+	gv, gerr := enc(g, core.Encoding{})
+	wv, werr := enc(want, core.Encoding{})
+	return gerr == nil && werr == nil && gv.Equal(wv)
 }
 
 func canonical(t testing.TB) canonicalvectors.CanonicalVectors {
-	return load(t, "canonical_encoding_v1.json", canonicalvectors.DecodeCanonicalVectors)
+	return load(t, "canonical_encoding_v2.json", canonicalvectors.DecodeCanonicalVectors)
 }
 
 func knownAlgorithm(t testing.TB, name string) core.HashAlgorithm {
@@ -119,17 +111,13 @@ func TestCanonicalJSONCases(t *testing.T) {
 			}
 		case canonicalvectors.CanonicalJsonRejected:
 			rejected++
-			_, err := core.ParseJSON(c.Json)
-			want := row{kind: string(c.Error), limit: c.Limit}
-			if err == nil {
-				t.Errorf("%.60q: accepted, want %v", c.Json, want)
-			} else if got := refusalOf(err); got != want {
-				t.Errorf("%.60q: %v, want %v", c.Json, got, want)
+			if _, err := core.ParseJSON(c.Json); !same(err, c.Error, core.EncodeCanonicalError) {
+				t.Errorf("%.60q: %#v, want %#v", c.Json, err, c.Error)
 			}
 		}
 	}
-	if accepted == 0 || rejected == 0 {
-		t.Fatalf("%d accepted and %d rejected cases", accepted, rejected)
+	if accepted != 71 || rejected != 67 {
+		t.Fatalf("%d accepted and %d rejected cases, want exactly 71 and 67", accepted, rejected)
 	}
 }
 
@@ -138,8 +126,8 @@ func TestTheByteOrderMarkRowsReachTheParserWithTheirMark(t *testing.T) {
 	for _, c := range canonical(t).Json {
 		if r, ok := c.(canonicalvectors.CanonicalJsonRejected); ok && len(r.Json) >= 3 && r.Json[:3] == "\xef\xbb\xbf" {
 			marked = append(marked, r.Json)
-			if r.Error != core.CanonicalErrorKindJsonSyntax {
-				t.Errorf("%q is %s", r.Json, r.Error)
+			if r.Error.Kind() != core.CanonicalErrorKindJsonSyntax {
+				t.Errorf("%q is %#v", r.Json, r.Error)
 			}
 		}
 	}
@@ -180,6 +168,7 @@ func TestCanonicalLimitCases(t *testing.T) {
 		}
 		limit := int(min(c.MaxBytes, math.MaxInt)) // a limit past int is past the ceiling, which it is then
 		var output string
+		var got canonicalvectors.CanonicalLimitOutcome = canonicalvectors.CanonicalLimitOutcomeAccepted{}
 		if c.Encoding == canonicalvectors.CanonicalLimitEncodingCbor {
 			measuredRows++
 			var b []byte
@@ -189,23 +178,23 @@ func TestCanonicalLimitCases(t *testing.T) {
 			if n, lerr := core.EncodedLengthWithin(value, limit); !reflect.DeepEqual(lerr, err) || (err == nil && n != len(b)) {
 				t.Errorf("%s within %d: measured %d, %v; want %d, %v", c.Name, limit, n, lerr, len(b), err)
 			}
+			var tooLarge core.TooLarge
+			switch {
+			case err == nil:
+			case errors.As(err, &tooLarge):
+				got = canonicalvectors.CanonicalLimitEncodeRefusal{EncodeError: tooLarge.EncodeError()}
+			default:
+				t.Fatalf("%s: %#v", c.Name, err)
+			}
 		} else {
-			output, err = core.RenderJSONWithin(value, limit)
+			var rerr core.RenderError
+			if output, rerr = core.RenderJSONWithin(value, limit); rerr != nil {
+				got = canonicalvectors.CanonicalLimitRenderRefusal{RenderError: rerr}
+			}
+			err = rerr
 		}
-		var got canonicalvectors.CanonicalLimitOutcome = canonicalvectors.CanonicalLimitOutcomeAccepted{}
-		var tooLarge core.TooLarge
-		var ce core.CanonicalError
-		switch {
-		case err == nil:
-		case errors.As(err, &tooLarge):
-			got = canonicalvectors.CanonicalLimitRefusal{Kind: canonicalvectors.CanonicalLimitKindTooLarge{}, Limit: core.Some(uint64(tooLarge.Limit))}
-		case errors.As(err, &ce):
-			got = canonicalvectors.CanonicalLimitRefusal{Kind: canonicalvectors.CanonicalLimitKindCanonicalErrorKind{Value: ce.Kind()}}
-		default:
-			t.Fatalf("%s: %v", c.Name, err)
-		}
-		if got != c.Outcome {
-			t.Errorf("%s within %d: %v, want %v", c.Name, limit, got, c.Outcome)
+		if !same(got, c.Outcome, canonicalvectors.EncodeCanonicalLimitOutcome) {
+			t.Errorf("%s within %d: %#v, want %#v", c.Name, limit, got, c.Outcome)
 		}
 		want, accepted := c.Output.Get()
 		if accepted != (err == nil) || (accepted && output != want) {
@@ -219,25 +208,21 @@ func TestCanonicalLimitCases(t *testing.T) {
 
 func TestCanonicalRenderAndCBORRejections(t *testing.T) {
 	vectors := canonical(t)
+	if len(vectors.RenderRejections) != 3 || len(vectors.CborRejections) != 62 {
+		t.Fatalf("%d render and %d CBOR rejections, want exactly 3 and 62", len(vectors.RenderRejections), len(vectors.CborRejections))
+	}
 	for _, c := range vectors.RenderRejections {
 		value, err := core.Decode(fromHex(t, c.Cbor))
 		if err != nil {
 			t.Fatalf("%.40s: %v", c.Cbor, err)
 		}
-		_, err = core.RenderJSONWithin(value, core.MaxRenderBytes)
-		if err == nil {
-			t.Errorf("%.40s rendered", c.Cbor)
-		} else if got := refusalOf(err); got.kind != string(c.Error) {
-			t.Errorf("%.40s: %v, want %s", c.Cbor, got, c.Error)
+		if _, rerr := core.RenderJSONWithin(value, core.MaxRenderBytes); !same[core.RenderError](rerr, c.Error, core.EncodeRenderError) {
+			t.Errorf("%.40s: %#v, want %#v", c.Cbor, rerr, c.Error)
 		}
 	}
 	for _, c := range vectors.CborRejections {
-		_, err := core.Decode(fromHex(t, c.Cbor))
-		want := row{kind: string(c.Error), limit: c.Limit}
-		if err == nil {
-			t.Errorf("%.40s accepted, want %v", c.Cbor, want)
-		} else if got := refusalOf(err); got != want {
-			t.Errorf("%.40s: %v, want %v", c.Cbor, got, want)
+		if _, err := core.Decode(fromHex(t, c.Cbor)); !same(err, c.Error, core.EncodeCanonicalError) {
+			t.Errorf("%.40s: %#v, want %#v", c.Cbor, err, c.Error)
 		}
 	}
 }
@@ -246,14 +231,14 @@ func TestCanonicalRenderAndCBORRejections(t *testing.T) {
 // generated kinds.
 func TestEveryCanonicalErrorKindHasARow(t *testing.T) {
 	vectors := canonical(t)
-	stateKeys := load(t, "versioned_trie_v1.json", versionedtrievectors.DecodeVersionedTrieVectors)
+	stateKeys := load(t, "versioned_trie_v2.json", versionedtrievectors.DecodeVersionedTrieVectors)
 	if missing := uncoveredCanonical(vectors, stateKeys); len(missing) > 0 {
 		t.Errorf("no row for %v", missing)
 	}
 	// the gate fails on a planted gap: every row of one kind removed
 	planted := vectors
 	planted.CborRejections = slices.DeleteFunc(slices.Clone(planted.CborRejections), func(c canonicalvectors.CanonicalCborRejection) bool {
-		return c.Error == core.CanonicalErrorKindInvalidUtf8
+		return c.Error.Kind() == core.CanonicalErrorKindInvalidUtf8
 	})
 	if missing := uncoveredCanonical(planted, stateKeys); !slices.Equal(missing, []core.CanonicalErrorKind{core.CanonicalErrorKindInvalidUtf8}) {
 		t.Errorf("a planted gap is reported as %v", missing)
@@ -265,18 +250,20 @@ func uncoveredCanonical(vectors canonicalvectors.CanonicalVectors, stateKeys ver
 	var pinned []core.CanonicalErrorKind
 	for _, c := range vectors.Json {
 		if r, ok := c.(canonicalvectors.CanonicalJsonRejected); ok {
-			pinned = append(pinned, r.Error)
+			pinned = append(pinned, r.Error.Kind())
 		}
 	}
 	for _, c := range vectors.RenderRejections {
-		pinned = append(pinned, c.Error)
+		if r, ok := c.Error.(core.RenderErrorCanonical); ok {
+			pinned = append(pinned, r.Cause.Kind())
+		}
 	}
 	for _, c := range vectors.CborRejections {
-		pinned = append(pinned, c.Error)
+		pinned = append(pinned, c.Error.Kind())
 	}
 	for _, c := range stateKeys.StateKeys {
-		if c.Schema == versionedtrievectors.VtSchemaOutcomeTypeMismatch {
-			pinned = append(pinned, core.CanonicalErrorKindTypeMismatch)
+		if r, ok := c.Schema.(versionedtrievectors.VtSchemaRefusal); ok {
+			pinned = append(pinned, r.Error.Kind())
 		}
 	}
 	var missing []core.CanonicalErrorKind
@@ -426,32 +413,53 @@ func TestEveryHashErrorKindHasARow(t *testing.T) {
 	}
 }
 
-// versioned_trie_v1.json's state keys: the schema pattern decides, and the encoder agrees, refusing as TypeMismatch.
+// versioned_trie_v2.json's state keys: the schema pattern decides, and the encoder agrees, refusing with the row's
+// whole CanonicalError (a TypeMismatch).
 func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
-	vectors := load(t, "versioned_trie_v1.json", versionedtrievectors.DecodeVersionedTrieVectors)
+	vectors := load(t, "versioned_trie_v2.json", versionedtrievectors.DecodeVersionedTrieVectors)
+	refused := 0
 	for _, c := range vectors.StateKeys {
 		text, err := core.Text(c.Key)
 		if err != nil {
 			t.Fatalf("%.40q: %v", c.Key, err)
 		}
 		_, derr := versionedtrie.DecodeStateKey(text)
-		if (derr == nil) != (c.Schema == versionedtrievectors.VtSchemaOutcomeAccepted) {
-			t.Errorf("%.40q decodes: %v, want %s", c.Key, derr, c.Schema)
+		if _, accepted := c.Schema.(versionedtrievectors.VtSchemaOutcomeAccepted); (derr == nil) != accepted {
+			t.Errorf("%.40q decodes: %v, want %#v", c.Key, derr, c.Schema)
+		}
+		// the decoder refuses a refused row's text with the encoder's pattern and preview
+		if r, ok := c.Schema.(versionedtrievectors.VtSchemaRefusal); ok {
+			refused++
+			var f core.DecodeFailure
+			mismatch, isMismatch := r.Error.(core.CanonicalErrorTypeMismatch)
+			pattern, isPattern := mismatch.Reason.(core.SchemaReasonPatternMismatch)
+			want := core.DecodeReason(core.DecodeReasonPatternMismatch(pattern))
+			if !isMismatch || !isPattern || !errors.As(derr, &f) || len(f.Path()) != 0 || f.Reason() != want {
+				t.Errorf("%.40q decodes: %#v, want the row's %#v", c.Key, derr, r.Error)
+			}
 		}
 		_, eerr := versionedtrie.EncodeStateKey(c.Key, core.Encoding{})
-		got := versionedtrievectors.VtSchemaOutcomeAccepted
-		if eerr != nil {
-			got = versionedtrievectors.VtSchemaOutcome(refusalOf(eerr).kind)
+		var got versionedtrievectors.VtSchemaOutcome = versionedtrievectors.VtSchemaOutcomeAccepted{}
+		var ce core.CanonicalError
+		switch {
+		case eerr == nil:
+		case errors.As(eerr, &ce):
+			got = versionedtrievectors.VtSchemaRefusal{Error: ce}
+		default:
+			t.Fatalf("%.40q encodes: %#v", c.Key, eerr)
 		}
-		if got != c.Schema {
-			t.Errorf("%.40q encodes: %s, want %s", c.Key, got, c.Schema)
+		if !same(got, c.Schema, versionedtrievectors.EncodeVtSchemaOutcome) {
+			t.Errorf("%.40q encodes: %#v, want %#v", c.Key, got, c.Schema)
 		}
+	}
+	if len(vectors.StateKeys) != 33 || refused != 21 {
+		t.Errorf("%d state-key rows, %d refused by the schema; want exactly 33 and 21", len(vectors.StateKeys), refused)
 	}
 }
 
-// merkle_v1.json's value commitments, built and streamed alike.
+// merkle_v2.json's value commitments, built and streamed alike.
 func TestValueCommitments(t *testing.T) {
-	vectors := load(t, "merkle_v1.json", merklevectors.DecodeMerkleVectors)
+	vectors := load(t, "merkle_v2.json", merklevectors.DecodeMerkleVectors)
 	leafTag, _ := core.NewDomainTag("dilf4s/merkle/leaf/v1")
 	leaf, _ := core.NewTaggedHash(core.SHA256, leafTag)
 	for _, c := range vectors.ValueCommitments {

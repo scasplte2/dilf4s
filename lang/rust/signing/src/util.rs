@@ -1,18 +1,37 @@
 //! Small byte helpers shared by the schemes: fixed-size splits, lengths, hashing.
 
-use alloc::format;
 use alloc::vec::Vec;
 
 use dilf4s_core::hash::{Hasher, Sha256, Sha512};
 
-use crate::error::CryptoError;
+use crate::error::{CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject};
 
-/// Exactly `N` bytes, or `InvalidEncoding` naming `what`.
-pub(crate) fn exact<const N: usize>(what: &'static str, bytes: &[u8]) -> Result<[u8; N], CryptoError> {
-    <[u8; N]>::try_from(bytes).map_err(|_| CryptoError::InvalidEncoding {
-        what: what.into(),
-        reason: format!("expected {N} bytes, got {}", bytes.len()),
-    })
+/// A size as an error holds it.
+pub(crate) fn size(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// `InvalidEncoding` of `subject`: `actual` bytes where it has `expected`.
+pub(crate) fn width(subject: CryptoSubject, expected: usize, actual: usize) -> CryptoError {
+    CryptoError::InvalidEncoding {
+        subject,
+        reason: CryptoEncodingReason::Width { expected: size(expected), actual: size(actual) },
+    }
+}
+
+/// Exactly `N` bytes, or `InvalidEncoding` of `subject`.
+pub(crate) fn exact<const N: usize>(subject: CryptoSubject, bytes: &[u8]) -> Result<[u8; N], CryptoError> {
+    <[u8; N]>::try_from(bytes).map_err(|_| width(subject, N, bytes.len()))
+}
+
+/// `InvalidEncoding` of `subject` for the rule `reason`.
+pub(crate) const fn malformed(subject: CryptoSubject, reason: CryptoEncodingReason) -> CryptoError {
+    CryptoError::InvalidEncoding { subject, reason }
+}
+
+/// `InvalidKey` for the rule `reason`.
+pub(crate) const fn invalid_key(reason: CryptoKeyReason) -> CryptoError {
+    CryptoError::InvalidKey { reason }
 }
 
 /// The two 32-byte halves of 64 bytes.

@@ -21,10 +21,9 @@ Each runner turns a case into one record. A record holds what the vectors pin (`
 | Field | What it is |
 |---|---|
 | `program` | The canonical CBOR of the program the text parsed to, or the form decoded to: its identity (jlvm.md section 1). It is absent when parsing failed. |
-| `outcome` | `jlvm-vectors.cddl`'s `jlvm-outcome`: a value's canonical CBOR, or an error's kind, its `op` for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto`, and a `Crypto` error's `cause` (`{family: kind}`). |
-| `available` | An `OutOfGas` error's `available`, which is the limit (section 3). The vectors leave it out. |
+| `outcome` | `jlvm-vectors.cddl`'s `jlvm-outcome`: a value's canonical CBOR, or the whole error as `jlvm-errors.cddl` types it: its kind, its `op` for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto`, its typed reason, a `Crypto` error's `cause` whole, and an `OutOfGas` error's `available`, which is the limit (section 3). |
 | `gasUsed` | The gas used. Out of gas, this is the whole limit. |
-| `warnings` | Each `AmbiguousPath` warning's preview, `[head, length]`, in the order recorded. The vectors pin the warning kinds and complete preview contents, including the truncation flag derived from these fields. |
+| `warnings` | Each `AmbiguousPath` warning's preview, `[head, length]`, in the order recorded. The vectors pin each warning whole as `jlvm-errors.cddl`'s `jlvm-warning`: its kind and its preview's head and length. |
 
 Messages and `OutOfGas.required` are informative, so they are never compared. The summary's tables count, for each
 operation at the root, the values, `false`s, its own refusals and other errors; and for each cryptographic operation,
@@ -40,12 +39,12 @@ the whole limit.
 
 | Language | Runner | How it is run |
 |---|---|---|
-| Scala | `lang/scala/jlvm/src/test/scala/xyz/kd5ujc/jlvm/difffuzz/Runner.scala` (`Evaluate.record`) | in the driver's process; `Runner` is the same function as a main reading a file or standard input |
+| Scala | `lang/scala/jlvm/src/test/scala/xyz/kd5ujc/jlvm/difffuzz/Runner.scala` (`Evaluate.record`) | in the driver's process, with the pure BN254 engine the vectors use (`Jlvm.reference`; gnark's own `Backend` refusal is in no record, `conformance.md` section 6); `Runner` is the same function as a main reading a file or standard input |
 | Rust | `lang/rust/difffuzz` (`dilf4s-difffuzz`), on `dilf4s-jlvm` and `dilf4s-core` only | a child process, release build |
 | TypeScript | `lang/ts/packages/jlvm/difffuzz/runner.ts`, on the built packages (not part of the published package) | `node --experimental-strip-types`, two child processes |
 
 Every runner reads JSON lines and writes one record line per case, in order. It flushes after each record, so the
-driver streams to it. A case line is a `jlvm_v1.json` input case with every text written as the hex of its UTF-8, so
+driver streams to it. A case line is a `jlvm_v2.json` input case with every text written as the hex of its UTF-8, so
 no transport parser reads the program before the JLVM's own parser does:
 
 ```
@@ -53,9 +52,15 @@ no transport parser reads the program before the JLVM's own parser does:
  "env": [["<hex name>", "<hex text>"], ...], "built": [["<hex name>", <built-value>], ...], "gasLimit": 123}
 ```
 
-A case with `form` is read by `decode` instead of the surface parser. The runner records the refusal's kind, or the
-program decoded and its evaluation. The bindings are applied in order, as in `JlvmVectors.run`. The program is read
-first, then the data, then each binding. The first that fails is the outcome, with no gas.
+A case with `form` is read by `decode` instead of the surface parser. The runner records the refusal whole, or the
+program decoded and its evaluation. The program is read first, then the data, then each binding in the order the case
+lists them: a case taken from the vectors lists them in code-point order of their names, the order `JlvmVectors.run`
+reads them in. The first that fails is the outcome, with no gas.
+
+Records are compared whole, every field of the error included. A `JsonSyntax` or `InvalidNumber` offset counts UTF-16
+code units in Scala and TypeScript and UTF-8 bytes in Rust (`docs/specs/conformance.md` section 3). The driver
+therefore counts the reference's offset again in each runner's unit, over the text the refusal read
+(`Evaluate.measured`), before it compares. The counts agree after ASCII text.
 
 ## The generator
 
@@ -81,11 +86,11 @@ case by `--seed s --case i`. The sources, by weight in parts per thousand:
   - hex around the byte-string form;
   - empty and nested arrays and maps, with nesting close to the depth bound;
   - repeated member names, refused escapes and lone surrogates, now and then.
-- **crypto** (140): each cryptographic operation on vector rows' arguments: `signing_v1`, `sigma_v1`, `zk_v1`,
-  `vrf_v1` and `poseidon_v1`, the `jlvm_v1` cases' own, and Ethereum signatures for `ecrecover`. They are used as they are (true, or a
+- **crypto** (140): each cryptographic operation on vector rows' arguments: `signing_v2`, `sigma_v1`, `zk_v2`,
+  `vrf_v2` and `poseidon_v1`, the `jlvm_v2` cases' own, and Ethereum signatures for `ecrecover`. They are used as they are (true, or a
   value), with a byte flipped, cut or added anywhere (false, or a refusal), with another row's argument (false), with
   an argument of another kind, or reordered.
-- **corpus** (275) and **vector** (50): the `jlvm_v1.json` cases, mutated or not. A mutation swaps an operation for
+- **corpus** (275) and **vector** (50): the `jlvm_v2.json` cases, mutated or not. A mutation swaps an operation for
   another of its arity group, an alias or a removed name, perturbs or respells a literal, drops, duplicates or swaps
   arguments, or changes the data. Cases with built bindings or raised limits are drawn rarely.
 - **form** (152): canonical forms, edited at the value level (an unknown operation, a wrong version, a malformed path,
@@ -123,7 +128,7 @@ Planted bugs show what this finds. Each was found within a few thousand cases, a
 |---|---|---|
 | TypeScript `trim` charging 2 per unit of weight instead of 1 | `ts:gas` | `{"trim": ""}` |
 | TypeScript `upper` refusing as `lower` | `ts:outcome` | `{"upper": null}` |
-| The same `trim` bug, at a limit one gas past Scala's cost | `ts:available ts:outcome` | `{"==": [{"var": ""}, {"trim": "a"}]}`, limit 289 |
+| The same `trim` bug, at a limit one gas past Scala's cost | `ts:outcome` (`ts:available ts:outcome` when `available` was a field of its own) | `{"==": [{"var": ""}, {"trim": "a"}]}`, limit 289 |
 | Rust `trim` keeping U+3000 | `rust:outcome` | `{"trim": "\u3000"}` |
 
 ## Options
@@ -136,7 +141,7 @@ Planted bugs show what this finds. Each was found within a few thousand cases, a
 | `--case i` | only case `i` of the seed, printed with every runner's record (with the run's other generator options) |
 | `--source name` | only one source: `grammar`, `crypto`, `corpus`, `vector`, `deep`, `bulk`, `weight`, `text`, `form` |
 | `--replay file` | run the cases of a file: `findings.jsonl` (its `shrunk` rows), JSON lines of case rows, or a file with `cases` |
-| `--vectors` | every `jlvm_v1.json` case, each record also checked against its row |
+| `--vectors` | every `jlvm_v2.json` case, each record also checked against its row |
 | `--dump file` | write every case, its reference record and message (for inspecting coverage) |
 | `--out dir` | where findings, the summary and the runners' standard error go (default `target/difffuzz`) |
 | `--batch n`, `--ts-workers n`, `--rust-workers n` | throughput |

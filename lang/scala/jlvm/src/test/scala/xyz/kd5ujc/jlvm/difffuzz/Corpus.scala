@@ -19,9 +19,9 @@ import io.circe.{ACursor, Json}
 final case class CryptoSeed(op: Op, args: Vector[Sj], from: String)
 
 /**
- * What the generator draws on: every `jlvm_v1.json` input case (to mutate), split into the light ones and the heavy
+ * What the generator draws on: every `jlvm_v2.json` input case (to mutate), split into the light ones and the heavy
  * ones (built bindings, a raised gas limit, or long text), which are drawn rarely; and the cryptographic arguments of
- * the vector rows (`signing_v1.json`, `sigma_v1.json`, `zk_v1.json`, `vrf_v1.json`, and the JLVM cases' own).
+ * the vector rows (`signing_v2.json`, `sigma_v1.json`, `zk_v2.json`, `vrf_v2.json`, and the JLVM cases' own).
  */
 final case class Corpus(light: Vector[FuzzCase], heavy: Vector[FuzzCase], crypto: Map[Op, Vector[CryptoSeed]]) {
   def all: Vector[FuzzCase] = light ++ heavy
@@ -35,7 +35,7 @@ object Corpus {
   /** A text field every row of its section has (each vector schema requires it): a row without it is a broken fixture. */
   private def str(c: ACursor, field: String): String = c.downField(field).as[String].fixtureAt(field)
 
-  /** A signing scheme of `signing_v1.json`, by its wire name, and the JLVM operation that verifies it, if one does. */
+  /** A signing scheme of `signing_v2.json`, by its wire name, and the JLVM operation that verifies it, if one does. */
   private enum Scheme(val wire: String, val op: Option[Op]) {
     case Ed25519 extends Scheme("Ed25519", Some(Op.Ed25519Verify))
     case Ed25519Strict extends Scheme("Ed25519-strict", Some(Op.Ed25519VerifyStrict))
@@ -50,10 +50,10 @@ object Corpus {
 
   private def scheme(c: ACursor): Scheme = {
     val wire = str(c, "scheme")
-    Scheme.values.find(_.wire == wire).getOrElse(unexpected(wire, "a signing scheme of signing_v1.json"))
+    Scheme.values.find(_.wire == wire).getOrElse(unexpected(wire, "a signing scheme of signing_v2.json"))
   }
 
-  /** A VRF suite of `vrf_v1.json`, by its wire name: the JLVM's `ecvrf_verify` is TAI's. */
+  /** A VRF suite of `vrf_v2.json`, by its wire name: the JLVM's `ecvrf_verify` is TAI's. */
   private enum Suite(val wire: String) {
     case Tai extends Suite("ECVRF-EDWARDS25519-SHA512-TAI")
     case Ell2 extends Suite("ECVRF-EDWARDS25519-SHA512-ELL2")
@@ -62,7 +62,7 @@ object Corpus {
 
   private def suite(c: ACursor): Suite = {
     val wire = str(c, "suite")
-    Suite.values.find(_.wire == wire).getOrElse(unexpected(wire, "a VRF suite of vrf_v1.json"))
+    Suite.values.find(_.wire == wire).getOrElse(unexpected(wire, "a VRF suite of vrf_v2.json"))
   }
 
   private def bytes(hex: String): Sj = Sj.Str("0x" + hex.stripPrefix("0x").toLowerCase(java.util.Locale.ROOT))
@@ -71,18 +71,19 @@ object Corpus {
   private def rows(j: Json, field: String): Vector[ACursor] =
     j.hcursor.downField(field).as[Vector[Json]].fixtureAt(field).map(_.hcursor)
 
-  /** The vector cases, as the generator's cases: every binding sorted by name. */
-  val cases: IO[Vector[FuzzCase]] =
-    JlvmVectors.inputs.map(_.cases.toVector.map { i =>
-      FuzzCase(
-        i.name,
-        FuzzCase.Source.Surface(i.program),
-        i.data,
-        i.env.getOrElse(Map.empty).toVector.sortBy(_._1),
-        i.built.getOrElse(Map.empty).toVector.sortBy(_._1),
-        i.gasLimit
-      )
-    })
+  /** A vector case as the generator's case: the bindings in the order they are read, code-point order of their names. */
+  private def fuzzCase(i: JlvmVectors.Input): FuzzCase =
+    FuzzCase(
+      i.name,
+      FuzzCase.Source.Surface(i.program),
+      i.data,
+      JlvmVectors.bindingOrder(i.env),
+      i.built.getOrElse(Map.empty).toVector.sortBy(_._1),
+      i.gasLimit
+    )
+
+  /** The vector cases, as the generator's cases. */
+  val cases: IO[Vector[FuzzCase]] = JlvmVectors.inputs.map(_.cases.toVector.map(fuzzCase))
 
   private def heavy(c: FuzzCase): Boolean =
     c.built.nonEmpty || c.gasLimit.exists(_ > (1L << 24)) || (c.source match {
@@ -91,35 +92,37 @@ object Corpus {
     }) || c.data.length > 200000 || c.env.exists(_._2.length > 200000)
 
   /**
-   * A case whose root calls a cryptographic operation, its arguments read from the data or written inline; not the
-   * sweep's probes of argument counts and kinds, which hold no cryptographic input.
+   * A case whose root calls a cryptographic operation, its arguments read from the data or written inline. A row of the
+   * operation sweep (its `sweep` field) probes argument counts and kinds and holds no cryptographic input, so it gives
+   * none.
    */
-  private def fromCase(c: FuzzCase): Option[CryptoSeed] =
-    if (xyz.kd5ujc.jlvm.OpCoverageCases.Sweep.parse(c.name).isDefined) None
-    else
-      (c.source match {
-        // a program or data text that is not JSON (a parse-refusal case) has no root to read
-        case FuzzCase.Source.Surface(t) => Sj.readJson(t)
-        case FuzzCase.Source.Form(_)    => None
-      }).zip(Sj.readJson(c.data)).flatMap {
-        case (program, data) =>
-          program.asObject.filter(_.size == 1).flatMap(_.toList.headOption).flatMap {
-            case (name, args) =>
-              Op.fromWire(name).filter(crypto.contains).flatMap { op =>
-                args.asArray
-                  .flatMap(
-                    _.traverse(a =>
-                      argument(a) match {
-                        case Argument.Inline(v)  => Some(Sj.fromCirce(v))
-                        case Argument.Data(k)    => data.hcursor.downField(k).focus.map(Sj.fromCirce)
-                        case Argument.Unresolved => None
-                      }
-                    )
+  private def fromCase(i: JlvmVectors.Input): Option[CryptoSeed] =
+    i.sweep.fold(fromRoot(fuzzCase(i)))(_ => None)
+
+  private def fromRoot(c: FuzzCase): Option[CryptoSeed] =
+    (c.source match {
+      // a program or data text that is not JSON (a parse-refusal case) has no root to read
+      case FuzzCase.Source.Surface(t) => Sj.readJson(t)
+      case FuzzCase.Source.Form(_)    => None
+    }).zip(Sj.readJson(c.data)).flatMap {
+      case (program, data) =>
+        program.asObject.filter(_.size == 1).flatMap(_.toList.headOption).flatMap {
+          case (name, args) =>
+            Op.fromWire(name).filter(crypto.contains).flatMap { op =>
+              args.asArray
+                .flatMap(
+                  _.traverse(a =>
+                    argument(a) match {
+                      case Argument.Inline(v)  => Some(Sj.fromCirce(v))
+                      case Argument.Data(k)    => data.hcursor.downField(k).focus.map(Sj.fromCirce)
+                      case Argument.Unresolved => None
+                    }
                   )
-                  .map(as => CryptoSeed(op, as, c.name))
-              }
-          }
-      }
+                )
+                .map(as => CryptoSeed(op, as, c.name))
+            }
+        }
+    }
 
   /** How a cryptographic call writes an argument. */
   private enum Argument {
@@ -170,7 +173,7 @@ object Corpus {
     val verification = rows(j, "verification").flatMap { r =>
       scheme(r).op.map { op =>
         val (k, m, s) = (str(r, "verifyingKey"), str(r, "message"), str(r, "signature"))
-        CryptoSeed(op, Vector(bytes(k), bytes(m), bytes(s)), s"signing_v1 verification ${str(r, "name")}")
+        CryptoSeed(op, Vector(bytes(k), bytes(m), bytes(s)), s"signing_v2 verification ${str(r, "name")}")
       }
     }
     val signatures = rows(j, "signing").flatMap { s =>
@@ -178,7 +181,7 @@ object Corpus {
         rows(s.focus.getOrElse(absent("a vector row")), "keys").flatMap { k =>
           val vk = str(k, "verifyingKey")
           rows(k.focus.getOrElse(absent("a vector row")), "signatures").map { sig =>
-            CryptoSeed(op, Vector(bytes(vk), bytes(str(sig, "message")), bytes(str(sig, "signature"))), "signing_v1 signing")
+            CryptoSeed(op, Vector(bytes(vk), bytes(str(sig, "message")), bytes(str(sig, "signature"))), "signing_v2 signing")
           }
         }
       }
@@ -201,18 +204,18 @@ object Corpus {
     }
 
   private def zk(j: Json): Vector[CryptoSeed] =
-    rows(j, "add").map(r => CryptoSeed(Op.Bn254Add, Vector(bytes(str(r, "a")), bytes(str(r, "b"))), "zk_v1 add")) ++
-    rows(j, "mul").map(r => CryptoSeed(Op.Bn254Mul, Vector(bytes(str(r, "point")), bytes(str(r, "scalar"))), "zk_v1 mul")) ++
+    rows(j, "add").map(r => CryptoSeed(Op.Bn254Add, Vector(bytes(str(r, "a")), bytes(str(r, "b"))), "zk_v2 add")) ++
+    rows(j, "mul").map(r => CryptoSeed(Op.Bn254Mul, Vector(bytes(str(r, "point")), bytes(str(r, "scalar"))), "zk_v2 mul")) ++
     rows(j, "pairing").map { r =>
       val pairs =
         rows(r.focus.getOrElse(absent("a vector row")), "pairs").map(p => Sj.Arr(Vector(bytes(str(p, "g1")), bytes(str(p, "g2")))))
-      CryptoSeed(Op.Bn254Pairing, pairs, "zk_v1 pairing")
+      CryptoSeed(Op.Bn254Pairing, pairs, "zk_v2 pairing")
     } ++
     rows(j, "sp1Groth16").map(r =>
       CryptoSeed(
         Op.Groth16Verify,
         Vector(bytes(str(r, "programVKey")), bytes(str(r, "publicValues")), bytes(str(r, "proofBytes"))),
-        s"zk_v1 groth16 ${str(r, "name")}"
+        s"zk_v2 groth16 ${str(r, "name")}"
       )
     )
 
@@ -221,13 +224,13 @@ object Corpus {
       rows(s.focus.getOrElse(absent("a vector row")), "keys").flatMap { k =>
         val vk = str(k, "verifyingKey")
         rows(k.focus.getOrElse(absent("a vector row")), "proofs")
-          .map(p => CryptoSeed(Op.EcvrfVerify, Vector(bytes(vk), bytes(str(p, "alpha")), bytes(str(p, "pi"))), "vrf_v1 proof"))
+          .map(p => CryptoSeed(Op.EcvrfVerify, Vector(bytes(vk), bytes(str(p, "alpha")), bytes(str(p, "pi"))), "vrf_v2 proof"))
       }
     } ++ rows(j, "rejections").filter(r => suite(r) == Suite.Tai).map { r =>
       CryptoSeed(
         Op.EcvrfVerify,
         Vector(bytes(str(r, "verifyingKey")), bytes(str(r, "alpha")), bytes(str(r, "pi"))),
-        s"vrf_v1 rejection ${str(r, "name")}"
+        s"vrf_v2 rejection ${str(r, "name")}"
       )
     }
 
@@ -255,14 +258,15 @@ object Corpus {
 
   val load: IO[Corpus] =
     (
-      cases,
-      vector("signing_v1.json"),
+      JlvmVectors.inputs,
+      vector("signing_v2.json"),
       vector("sigma_v1.json"),
-      vector("zk_v1.json"),
-      vector("vrf_v1.json"),
+      vector("zk_v2.json"),
+      vector("vrf_v2.json"),
       vector("poseidon_v1.json")
-    ).mapN { (all, sg, sm, z, v, p) =>
-      val seeds = all.flatMap(fromCase) ++ signing(sg) ++ sigma(sm) ++ zk(z) ++ vrf(v) ++ poseidon(p) ++ ecrecover
+    ).mapN { (in, sg, sm, z, v, p) =>
+      val all = in.cases.toVector.map(fuzzCase)
+      val seeds = in.cases.toVector.flatMap(fromCase) ++ signing(sg) ++ sigma(sm) ++ zk(z) ++ vrf(v) ++ poseidon(p) ++ ecrecover
       val (h, l) = all.partition(heavy)
       Corpus(l, h, seeds.groupBy(_.op))
     }

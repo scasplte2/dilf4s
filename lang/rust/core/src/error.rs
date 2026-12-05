@@ -9,9 +9,12 @@ use num_bigint::BigInt;
 use crate::preview::Preview;
 
 pub use crate::generated::codec_errors::{
-    CanonicalError, CanonicalErrorKind, CodecMisuse, DecodeReason, DecodeReasonKind, DecodeRefusal, DecodeRefusalKind,
-    IntegerBound, IntegerBoundKind, JsonSyntaxReason, NonCanonicalReason, NotJson, NumberBound, NumberBoundKind,
-    PathSegment, PathSegmentKind, PreviewRefusal, ProfilePattern, UnsupportedItem, UnsupportedItemKind, ValueKind,
+    BuildError, BuildErrorKind, CanonicalError, CanonicalErrorKind, CodecMisuse, DecodeReason, DecodeReasonKind,
+    DecodeRefusal, DecodeRefusalKind, EncodeError, EncodeErrorKind, HostType, IntegerBound, IntegerBoundKind,
+    JsonDecoderPath, JsonDecoderPathKind, JsonDecoderReason, JsonDecoderReasonKind, JsonKind, JsonSyntaxReason,
+    NonCanonicalReason, NotJson, NumberBound, NumberBoundKind, NumberError, NumberErrorKind, PathSegment,
+    PathSegmentKind, PreviewRefusal, ProfilePattern, RenderError, RenderErrorKind, SchemaReason, SchemaReasonKind,
+    UnsupportedItem, UnsupportedItemKind, ValueKind,
 };
 
 /// A size or offset as an error holds it: `usize` is at most 64 bits on every supported target.
@@ -22,23 +25,33 @@ pub(crate) fn size(n: usize) -> u64 {
 /// The widest end of a range a refusal holds exactly (conformance.md section 8).
 const MAX_EXACT_BITS: u64 = 128;
 
-/// An end of a range as a refusal holds it: exactly within [`MAX_EXACT_BITS`], a wider one by its sign and bit length.
+/// An end of a range as a refusal holds it: exactly within [`MAX_EXACT_BITS`] of two's complement (`-2^128..2^128 - 1`),
+/// one past that by its sign and magnitude's bit length ([`crate::value::magnitude_bits`]).
 pub(crate) fn bound(end: BigInt) -> IntegerBound {
-    let bits = crate::value::bit_length(&end);
-    if bits <= MAX_EXACT_BITS {
+    if crate::value::bit_length(&end) <= MAX_EXACT_BITS {
         IntegerBound::Exact { value: end }
     } else {
-        IntegerBound::Wide { negative: end.sign() == num_bigint::Sign::Minus, bits }
+        IntegerBound::Wide { negative: end.sign() == num_bigint::Sign::Minus, bits: crate::value::magnitude_bits(&end) }
     }
 }
 
-/// Why a canonical value is not the expected type, and where: `path` runs from the root (map keys and `[i]`). A key
-/// may be the caller's, so each segment is a [`Preview`]; `reason` holds caller input only through one
-/// (docs/specs/conformance.md section 8).
+/// A refused integer as a message names it: by its sign and magnitude's bit length, never its digits.
+struct Integer(bool, u64);
+
+impl fmt::Display for Integer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(negative, bits) = *self;
+        write!(f, "{} integer of {bits} bits", if negative { "a negative" } else { "an" })
+    }
+}
+
+/// Why a canonical value is not the expected type, and where: `path` runs from the root, each step a map key or an
+/// array index ([`PathSegment`]), so a key `"[3]"` and the index 3 are told apart. A key may be the caller's, so it is
+/// held as a [`Preview`]; `reason` holds caller input only through one (docs/specs/conformance.md section 8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodeFailure {
-    /// Map keys and `[i]` array indices from the root to the failing value.
-    pub path: Vec<Preview>,
+    /// The map keys and array indices from the root to the failing value.
+    pub path: Vec<PathSegment>,
     /// What is wrong there.
     pub reason: DecodeReason,
 }
@@ -51,9 +64,40 @@ impl DecodeFailure {
 
     /// This failure, one level further down: `segment` is prepended to the path.
     #[must_use]
-    pub fn at(mut self, segment: impl AsRef<str>) -> Self {
-        self.path.insert(0, Preview::of(segment.as_ref()));
+    pub fn at(mut self, segment: PathSegment) -> Self {
+        self.path.insert(0, segment);
         self
+    }
+
+    /// This failure under the map key `key`, previewed.
+    #[must_use]
+    pub fn at_key(self, key: &str) -> Self {
+        self.at(PathSegment::Key { key: Preview::of(key) })
+    }
+
+    /// This failure under the array index `index`.
+    #[must_use]
+    pub fn at_index(self, index: usize) -> Self {
+        self.at(PathSegment::Index { index: size(index) })
+    }
+
+    /// This failure's wire form (`decode-refusal`'s `Decode`): its reason, its path's first
+    /// [`MAX_WIRE_PATH`](crate::codec::MAX_WIRE_PATH) segments and the whole path's depth.
+    pub fn wire(&self) -> DecodeRefusal {
+        DecodeRefusal::Decode {
+            reason: self.reason.clone(),
+            path: self.path.iter().take(crate::codec::MAX_WIRE_PATH).cloned().collect(),
+            depth: size(self.path.len()),
+        }
+    }
+}
+
+impl From<DecodeFailure> for DecodeRefusal {
+    /// [`DecodeFailure::wire`], moving the reason and the path's first segments.
+    fn from(failure: DecodeFailure) -> Self {
+        let depth = size(failure.path.len());
+        let path = failure.path.into_iter().take(crate::codec::MAX_WIRE_PATH).collect();
+        DecodeRefusal::Decode { reason: failure.reason, path, depth }
     }
 }
 
@@ -66,7 +110,10 @@ impl fmt::Display for DecodeFailure {
             if i > 0 {
                 f.write_str(".")?;
             }
-            write!(f, "{}", p.short())
+            match p {
+                PathSegment::Key { key } => write!(f, "{}", key.short()),
+                PathSegment::Index { index } => write!(f, "[{index}]"),
+            }
         })?;
         f.write_str(": ")?;
         message(&self.reason, f)
@@ -126,8 +173,8 @@ fn message(reason: &DecodeReason, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             })?;
             write!(f, ", got {}", kind_name(*actual))
         }
-        DecodeReason::IntegerRange { bits, lower, upper } => {
-            write!(f, "integer of {bits} bits outside {}..{}", End(lower.as_ref()), End(upper.as_ref()))
+        DecodeReason::IntegerRange { negative, bits, lower, upper } => {
+            write!(f, "{} outside {}..{}", Integer(*negative, *bits), End(lower.as_ref()), End(upper.as_ref()))
         }
         DecodeReason::ByteLength { actual, lower, upper } if *upper == Some(*lower) => {
             write!(f, "byte string of {actual} bytes, expected {lower}")
@@ -145,15 +192,15 @@ fn message(reason: &DecodeReason, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         DecodeReason::UnknownKeys { count, first } => {
             write!(f, "{count} unknown {}, the first {first}", if *count == 1 { "key" } else { "keys" })
         }
-        DecodeReason::IntegerLiteral { expected, actual_bits } => {
-            write!(f, "expected {}, got an integer of {actual_bits} bits", End(Some(expected)))
+        DecodeReason::IntegerLiteral { expected, negative, actual_bits } => {
+            write!(f, "expected {}, got {}", End(Some(expected)), Integer(*negative, *actual_bits))
         }
         DecodeReason::TextLiteral { expected, actual } => write!(f, "expected {:?}, got {actual}", expected.head()),
         DecodeReason::PatternMismatch { pattern, actual } => write!(f, "{actual} does not match {}", pattern.wire()),
         DecodeReason::UnknownTextAlternative { actual } => write!(f, "{actual} is not an alternative"),
         DecodeReason::NoMapAlternative { keys } => write!(f, "no alternative fits a map of {keys} keys"),
-        DecodeReason::UnknownEnumInteger { enum_name, actual_bits } => {
-            write!(f, "an integer of {actual_bits} bits is not a {}", enum_name.short())
+        DecodeReason::UnknownEnumInteger { enum_name, negative, actual_bits } => {
+            write!(f, "{} is not a {}", Integer(*negative, *actual_bits), enum_name.short())
         }
         DecodeReason::InvalidPreview { refusal } => write!(f, "not a preview: {refusal}"),
         DecodeReason::OverWeight { limit } => write!(f, "the value weighs over {limit}"),

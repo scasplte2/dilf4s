@@ -91,7 +91,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
   }
 
   test("string mismatch constructors fail, with a positive constructor control") {
-    val accepted = typeCheckErrors("import xyz.kd5ujc.core.canonical.*; CanonicalError.TypeMismatch(SchemaReason.ArraySize(0, 1, None))")
+    val accepted = typeCheckErrors("import xyz.kd5ujc.core.canonical.*; CanonicalError.TypeMismatch(SchemaReason.ArrayLength(0, 1, None))")
     val rejected = typeCheckErrors("""xyz.kd5ujc.core.canonical.CanonicalError.TypeMismatch("bad")""")
     val legacy = typeCheckErrors("""xyz.kd5ujc.models.codec_errors.CanonicalError.TypeMismatch("bad")""")
     expect
@@ -103,15 +103,21 @@ object TypedCanonicalErrorSuite extends FunSuite {
   test("schema refusals retain exact range and size bounds") {
     val cases: Vector[(Either[CanonicalError, CanonicalValue], SchemaReason)] = Vector(
       Codec.intRange(Some(BigInt(0)), Some(BigInt(7))).encode(BigInt(8)) -> SchemaReason
-        .IntegerRange(4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7)))),
-      Codec.intIn(0, 12).encode(13)  -> SchemaReason.IntegerRange(4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
-      Codec.longIn(0, 12).encode(-1) -> SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
-      Codec.sizedBytes(2, Some(4)).encode(ByteVector.empty)     -> SchemaReason.ByteSize(0, 2, Some(4)),
-      Codec.sizedText(2, Some(4)).encode("éé€")                 -> SchemaReason.TextSize(7, 2, Some(4)),
-      Codec.vector(Codec.bool, 1, Some(2)).encode(Vector.empty) -> SchemaReason.ArraySize(0, 1, Some(2)),
-      Codec.matching("[a-z]+".r).encode("123")                  -> SchemaReason.PatternMismatch(Preview.of("[a-z]+"))
+        .IntegerRange(false, 4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7)))),
+      Codec.intIn(0, 12).encode(13) -> SchemaReason
+        .IntegerRange(false, 4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.longIn(0, 12).encode(-1) -> SchemaReason
+        .IntegerRange(true, 1, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.intIn(0, 12).encode(-16) -> SchemaReason
+        .IntegerRange(true, 5, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.longIn(0, 12).encode(Long.MinValue) ->
+      SchemaReason.IntegerRange(true, 64, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.sizedBytes(2, Some(4)).encode(ByteVector.empty)     -> SchemaReason.ByteLength(0, 2, Some(4)),
+      Codec.sizedText(2, Some(4)).encode("éé€")                 -> SchemaReason.TextLength(7, 2, Some(4)),
+      Codec.vector(Codec.bool, 1, Some(2)).encode(Vector.empty) -> SchemaReason.ArrayLength(0, 1, Some(2)),
+      Codec.matching(TextPattern.Hex).encode("123")             -> SchemaReason.PatternMismatch(TextPattern.Hex, Preview.of("123"))
     )
-    cases.foldLeft(expect.same(7, cases.size)) {
+    cases.foldLeft(expect.same(9, cases.size)) {
       case (acc, (actual, expected)) =>
         acc.and(expect.same(Left(CanonicalError.TypeMismatch(expected)), actual))
     }
@@ -161,14 +167,19 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .same(
         Left(
           CanonicalError.TypeMismatch(
-            SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001)))
+            SchemaReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001)))
           )
         ),
         codec.encode(BigInt(0))
       )
       .and(
         expect.same(
-          Left(DecodeFailure(Nil, DecodeReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001))))),
+          Left(
+            DecodeFailure(
+              Nil,
+              DecodeReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001)))
+            )
+          ),
           codec.decoder.decode(CanonicalValue.CInt(0L))
         )
       )
@@ -176,7 +187,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
         expect.same(
           Left(
             CanonicalError.TypeMismatch(
-              SchemaReason.IntegerRange(1, Some(IntegerBound.Wide(true, 1000000)), Some(IntegerBound.of(BigInt(-1))))
+              SchemaReason.IntegerRange(false, 1, Some(IntegerBound.Wide(true, 1000001)), Some(IntegerBound.of(BigInt(-1))))
             )
           ),
           negative.encode(BigInt(1))
@@ -187,47 +198,48 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect.same(IntegerBound.Wide(false, 129), IntegerBound.of(widest + 1)))
       .and(expect.same(Some(-widest - 1), Some(IntegerBound.of(-widest - 1)).collect { case IntegerBound.Exact(v) => v }))
       .and(expect.same(IntegerBound.Wide(true, 129), IntegerBound.of(-widest - 2)))
+      .and(expect.same(IntegerBound.Wide(true, 130), IntegerBound.of(-(BigInt(1) << 129))))
+      .and(expect.same(IntegerBound.Wide(false, 130), IntegerBound.of(BigInt(1) << 129)))
       .and(
         expect.same(
-          Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(129, Some(IntegerBound.of(-widest)), Some(IntegerBound.of(widest))))),
+          Left(
+            CanonicalError.TypeMismatch(
+              SchemaReason.IntegerRange(false, 129, Some(IntegerBound.of(-widest)), Some(IntegerBound.of(widest)))
+            )
+          ),
           exact.encode(widest + 1)
         )
       )
       .and(
         expect.same(
-          "integer of 0 bits outside 1..<1000001-bit integer>",
-          SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.of(wide))).message
+          "an integer of 0 bits outside 1..<1000001-bit integer>",
+          SchemaReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.of(wide))).message
         )
       )
   }
 
-  test("an oversized pattern is held as a bounded preview by the encoder and the decoder") {
-    // 4,096 characters: a long literal pattern costs the JDK's compiler quadratic time
-    val regex = "a" * 4096
-    val codec = Codec.matching(regex.r)
-    val pattern = Preview.of(regex)
-    val encoded = codec.encode("b")
-    val decoded = codec.decoder.decode(CanonicalValue.text("b").fixture)
-    val held = Vector(encoded, decoded).flatMap {
-      case Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(p))) => Vector(p)
-      case Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(p, _)))       => Vector(p)
-      case _                                                                  => Vector.empty
+  test("a pattern refusal names the profile's pattern by its case, the encoder's and the decoder's alike") {
+    val refusals = TextPattern.values.toList.map { pattern =>
+      val codec = Codec.matching(pattern)
+      (codec.encode("Z"), codec.decoder.decode(CanonicalValue.text("Z").fixture), pattern)
     }
-    expect
-      .same(Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(pattern))), encoded)
-      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(pattern, Preview.of("b")))), decoded))
-      .and(expect.same(Vector.fill(2)(("a" * Preview.MaxCodePoints, 4096L, true)), held.map(p => (p.head, p.length, p.truncated))))
+    refusals.foldLeft(expect.same(4, refusals.size)) {
+      case (acc, (encoded, decoded, pattern)) =>
+        acc
+          .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(pattern, Preview.of("Z")))), encoded))
+          .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(pattern, Preview.of("Z")))), decoded))
+    }
   }
 
   test("an exact integer bound is a fresh copy, never the instance a codec was given") {
     val supplied = BigInt(new Heavy)
     val refused = Codec.intRange(Some(supplied), None).encode(BigInt(0))
     val held = refused match {
-      case Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(_, Some(IntegerBound.Exact(v)), None))) => Some(v)
-      case _                                                                                                  => None
+      case Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(_, _, Some(IntegerBound.Exact(v)), None))) => Some(v)
+      case _                                                                                                     => None
     }
     expect
-      .same(Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1) << 64)), None))), refused)
+      .same(Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(false, 0, Some(IntegerBound.of(BigInt(1) << 64)), None))), refused)
       .and(expect.same(Some(BigInt(1) << 64), held))
       .and(expect.same(Some(false), held.map(_.bigInteger.isInstanceOf[Heavy])))
       .and(expect.same(1 << 20, new Heavy().payload.length))
@@ -243,7 +255,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
 
   test("a generated enumeration refuses an unknown integer by its bit length and previewed name") {
     expect.same(
-      Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 3))),
+      Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), false, 3))),
       xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(CanonicalValue.CInt(4L))
     )
   }
@@ -254,7 +266,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .same(
         Left(
           CanonicalError.TypeMismatch(
-            SchemaReason.IntegerRange(huge.bitLength, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7))))
+            SchemaReason.IntegerRange(false, huge.bitLength, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7))))
           )
         ),
         Codec.intRange(Some(BigInt(0)), Some(BigInt(7))).encode(huge)
@@ -263,8 +275,8 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect.same(Left(CanonicalError.UnpairedSurrogate), Codec.sizedText(2, Some(4)).encode("\ud800")))
       .and(
         expect.same(
-          Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(Preview.of("[a-z]+")))),
-          Codec.matching("[a-z]+".r).encode("\ud800")
+          Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(TextPattern.Hex, Preview.of("\ud800")))),
+          Codec.matching(TextPattern.Hex).encode("\ud800")
         )
       )
   }

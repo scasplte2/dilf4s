@@ -11,7 +11,7 @@ use dilf4s_core::value::{MapShape, Text};
 use dilf4s_core::{Preview, Value};
 
 use crate::ast::{Expr, Program, VarRef};
-use crate::error::{ArgumentCount, JlvmError, MalformedReason as M, Raise, ValueKind};
+use crate::error::{ArgumentCount, JlvmError, MalformedReason as M, Raise, ValueKind, kind_of};
 use crate::op::{Op, OpClass};
 use crate::values::segment_count;
 
@@ -198,7 +198,7 @@ fn node<'e>(e: &'e Expr, lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
             let not_array = |actual: ValueKind| malformed(M::SpreadKind { op: *op, actual });
             match node(a, lets)? {
                 n @ Node::Const(Value::Array(_)) => Ok(Node::Spread(*op, Box::new(n))),
-                Node::Const(v) => not_array(ValueKind::of(&v)),
+                Node::Const(v) => not_array(kind_of(&v)),
                 Node::ObjectOf(..) => not_array(ValueKind::Map),
                 n => Ok(Node::Spread(*op, Box::new(n))),
             }
@@ -275,13 +275,17 @@ fn apply<'e>(op: Op, args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, Jlvm
     }
 }
 
-/// `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with bindings in code-point order of the names.
+/// `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with bindings in code-point order of the names. The
+/// arguments' shape is checked first, then each binding in order, its shape and then its name (jlvm.md section 4.2).
 fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
+    let [first, body] = args else {
+        return malformed(M::BindingsShape);
+    };
     let name = |n: &'e str| {
         if bindable(n) { Ok(n) } else { malformed(M::BindingName(Preview::of(n))) }
     };
-    let bindings: Result<Vec<(&'e str, &'e Expr)>, JlvmError> = match args.first() {
-        Some(Expr::Arr(pairs)) => pairs
+    let bindings: Result<Vec<(&'e str, &'e Expr)>, JlvmError> = match first {
+        Expr::Arr(pairs) => pairs
             .iter()
             .map(|pair| match pair {
                 Expr::Arr(nx) => match nx.as_slice() {
@@ -292,11 +296,8 @@ fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError
             })
             .collect(),
         // an object's fields are already in code-point order of their keys
-        Some(Expr::Obj(fields)) => fields.iter().map(|(n, x)| name(n).map(|n| (n, x))).collect(),
+        Expr::Obj(fields) => fields.iter().map(|(n, x)| name(n).map(|n| (n, x))).collect(),
         _ => malformed(M::BindingsShape),
-    };
-    let [_, body] = args else {
-        return malformed(M::BindingsShape);
     };
     let bs = bindings?;
     let mut names: Vec<&str> = bs.iter().map(|(n, _)| *n).collect();

@@ -80,19 +80,22 @@ object VarRef {
     go(0, Vector.empty)
   }
 
-  def parse(s: String): Either[JlvmError, VarRef] =
+  def parse(s: String): Either[PathRefusal, VarRef] =
     if (s.isEmpty) Right(Data(Vector.empty))
     else {
       val segments = VarRef.segments(s)
-      if (segments.exists(_.isEmpty)) Left(JlvmError.Malformed(MalformedReason.EmptyPathSegment(Preview.of(s))))
+      if (segments.exists(_.isEmpty)) Left(PathRefusal.EmptyPathSegment(Preview.of(s)))
       else
         segments.headOption match {
           case scala.Some(h) if h.startsWith("$") =>
             val name = h.drop(1)
-            Either.cond(name.nonEmpty, Bound(name, segments.drop(1)), JlvmError.Malformed(MalformedReason.EmptyBindingName(Preview.of(s))))
+            Either.cond(name.nonEmpty, Bound(name, segments.drop(1)), PathRefusal.EmptyBindingName(Preview.of(s)))
           case _ => Right(Data(segments))
         }
     }
+
+  /** [[parse]], a refusal being the program's: `Malformed`. */
+  def parsed(s: String): Either[JlvmError, VarRef] = parse(s).left.map(r => JlvmError.Malformed(MalformedReason.VarPath(r)))
 }
 
 /** The syntax tree of a program (language version 1). */

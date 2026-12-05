@@ -48,7 +48,7 @@ impl core::fmt::Display for Failure {
         match self {
             Self::Broken { what: a0, size: a1, limit: a2 } => write!(f, "Broken (what: {a0}, size: {a1}, limit: {a2:?})"),
             Self::Gone => f.write_str("Gone"),
-            Self::Refused { why: a0, r#type: a1 } => write!(f, "Refused (why: {a0:?}, type: {a1})"),
+            Self::Refused { why: a0, r#type: a1 } => write!(f, "Refused (why: {a0}, type: {a1})"),
             Self::Unknown { name: a0 } => write!(f, "Unknown (name: {a0})"),
         }
     }
@@ -62,7 +62,7 @@ impl c::Model for Failure {
         match self {
             Self::Broken { what: a0, size: a1, limit: a2 } => c::record([
                 c::field("kind", &c::LiteralText("Broken"), &(), inner)?,
-                c::field("what", &c::Text, a0, inner)?,
+                c::field("what", &c::Matching(c::TextPattern::Hex), a0, inner)?,
                 c::field("size", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
                 c::optional_field("limit", &c::U32In { lo: 0, hi: 1024 }, a2.as_ref(), inner)?,
             ]),
@@ -72,7 +72,7 @@ impl c::Model for Failure {
             Self::Refused { why: a0, r#type: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Refused"), &(), inner)?,
                 c::field("why", &c::ModelOf::<Why>::NEW, a0, inner)?,
-                c::field("type", &c::Text, a1, inner)?,
+                c::field("type", &c::Matching(c::TextPattern::Decimal), a1, inner)?,
             ]),
             Self::Unknown { name: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Unknown"), &(), inner)?,
@@ -85,7 +85,7 @@ impl c::Model for Failure {
         match c::kind_of(value, &["Broken", "Gone", "Refused", "Unknown"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "what", "size", "limit"])?;
-                let f0 = fields.required("what", &c::Text)?;
+                let f0 = fields.required("what", &c::Matching(c::TextPattern::Hex))?;
                 let f1 = fields.required("size", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 let f2 = fields.optional("limit", &c::U32In { lo: 0, hi: 1024 })?;
                 Ok(Self::Broken { what: f0, size: f1, limit: f2 })
@@ -94,7 +94,7 @@ impl c::Model for Failure {
             2 => {
                 let fields = c::Fields::of(value, &["kind", "why", "type"])?;
                 let f0 = fields.required("why", &c::ModelOf::<Why>::NEW)?;
-                let f1 = fields.required("type", &c::Text)?;
+                let f1 = fields.required("type", &c::Matching(c::TextPattern::Decimal))?;
                 Ok(Self::Refused { why: f0, r#type: f1 })
             },
             _ => {
@@ -142,6 +142,16 @@ impl c::Model for FailureKind {
 impl FailureKind {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 4] = [Self::Broken, Self::Gone, Self::Refused, Self::Unknown];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Broken => 0,
+            Self::Gone => 1,
+            Self::Refused => 2,
+            Self::Unknown => 3,
+        }
+    }
 }
 
 impl core::fmt::Display for FailureKind {
@@ -151,6 +161,96 @@ impl core::fmt::Display for FailureKind {
             Self::Gone => f.write_str("Gone"),
             Self::Refused => f.write_str("Refused"),
             Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+/// `notice` (`shared/schemas/fixture-errors.cddl`). An error family: its kinds are [`NoticeKind`].
+///
+/// A notice of one kind: its kinds are a closed choice of one, and a later kind is one more alternative.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// The only kind.
+    Only {
+        /// How many.
+        n: u32,
+    },
+}
+
+impl Notice {
+    /// This error's kind.
+    pub const fn kind(&self) -> NoticeKind {
+        match self {
+            Self::Only { .. } => NoticeKind::Only,
+        }
+    }
+}
+
+impl core::fmt::Display for Notice {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Only { n: a0 } => write!(f, "Only (n: {a0})"),
+        }
+    }
+}
+
+impl core::error::Error for Notice {}
+
+impl c::Model for Notice {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Only { n: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Only"), &(), inner)?,
+                c::field("n", &c::U32In { lo: 0, hi: 3 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        c::kind_of(value, &["Only"])?;
+        let fields = c::Fields::of(value, &["kind", "n"])?;
+        let f0 = fields.required("n", &c::U32In { lo: 0, hi: 3 })?;
+        Ok(Self::Only { n: f0 })
+    }
+}
+
+/// `notice-kind` (`shared/schemas/fixture-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NoticeKind {
+    /// The text `Only`.
+    Only,
+}
+
+impl c::Model for NoticeKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Only => Ok(c::Value::text("Only")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        c::select_alternative(value, &[], &["Only"])?;
+        Ok(Self::Only)
+    }
+}
+
+impl NoticeKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 1] = [Self::Only];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Only => 0,
+        }
+    }
+}
+
+impl core::fmt::Display for NoticeKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Only => f.write_str("Only"),
         }
     }
 }
@@ -225,6 +325,14 @@ impl c::Model for Why {
 impl Why {
     /// Every alternative, in schema order.
     pub const ALL: [Self; 2] = [Self::Early, Self::Late];
+
+    /// This alternative's position in [`Self::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Early => 0,
+            Self::Late => 1,
+        }
+    }
 }
 
 impl core::fmt::Display for Why {

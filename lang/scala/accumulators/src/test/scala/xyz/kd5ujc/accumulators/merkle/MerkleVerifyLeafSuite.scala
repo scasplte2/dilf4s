@@ -22,7 +22,7 @@ object MerkleVerifyLeafSuite extends SimpleIOSuite {
 
   pureTest("a head with a negative size is malformed, before the claim is weighed; a claim over the cap is TooLarge") {
     def verify(size: Long, claim: CanonicalValue) = MerkleCodec.verifyLeaf[Sha256](tree.root, size, claim, proof)
-    val negative = Left(MerkleError.Encoding(MerkleError.EncodingReason.HeadSize(-1L)))
+    val negative = Left(MerkleError.Encoding(MerkleError.EncodingReason.HeadSize(MerkleHead.Head, -1L)))
     expect
       .same(negative, verify(-1L, leaf))
       .and(expect.same(negative, verify(-1L, heavy)))

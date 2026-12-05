@@ -5,11 +5,11 @@
  *
  * **Public data only**: the arithmetic is variable time. Never hash secrets here.
  */
-import { describeFailure, err, models, ok, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { codec, err, models, ok, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 
-import { isArrayGuarded, isArrayLength, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isArrayGuarded, isArrayLength, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
-import { bigintArg, expected, expectedAt, NOT_A_NUMBER, readIterable, readPair, valueArg } from "./check.js";
+import { bigintArg, readIterable, readPair, valueArg } from "./check.js";
 
 import { bitsOf, decodeInput } from "./input.js";
 import { FULL_ROUNDS, WIDTH2, WIDTH3, WIDTH4, WIDTH5, type PoseidonParams } from "./poseidon-constants.js";
@@ -33,8 +33,7 @@ const MERKLE_PROOF = mint();
 
 let isFr!: (x: unknown) => x is Fr;
 let reduceOf!: (value: bigint) => Fr;
-
-const NOT_AN_FR = expected("an Fr");
+let canonicalOf!: (value: bigint) => Result<Fr, PoseidonError>;
 
 /** An element of the BN254 scalar field, `0 <= value < r`, valid by construction. */
 export class Fr {
@@ -47,6 +46,7 @@ export class Fr {
 
   static {
     isFr = (x): x is Fr => FR.has(x);
+    canonicalOf = (value) => (value >= 0n && value < FR_MODULUS ? ok(new Fr(TOKEN, value)) : err({ kind: "NonCanonical", negative: value < 0n, bits: bitsOf(value) }));
     reduceOf = (value) => {
       const m = value % FR_MODULUS;
       return new Fr(TOKEN, m < 0n ? m + FR_MODULUS : m);
@@ -57,14 +57,13 @@ export class Fr {
 
   /** The element `value`, if canonical: a value `>= r` is malformed, never reduced. What is not a `bigint` is a `TypeMismatch`. */
   static of(value: bigint): Result<Fr, PoseidonError | TypeMismatch> {
-    const v = bigintArg(value);
-    if (!v.ok) return v;
-    return v.value >= 0n && v.value < FR_MODULUS ? ok(new Fr(TOKEN, v.value)) : err({ kind: "NonCanonical", bits: bitsOf(v.value) });
+    const v = bigintArg(value, 0);
+    return v.ok ? canonicalOf(v.value) : v;
   }
 
   /** `value mod r`; what is not a `bigint` is a `TypeMismatch`. */
   static reduce(value: bigint): Result<Fr, TypeMismatch> {
-    const v = bigintArg(value);
+    const v = bigintArg(value, 0);
     return v.ok ? ok(reduceOf(v.value)) : v;
   }
 
@@ -130,19 +129,19 @@ function permute(f: PoseidonParams, inputs: readonly Fr[]): Fr {
 const BY_INPUTS: readonly PoseidonParams[] = [WIDTH2, WIDTH3, WIDTH4, WIDTH5];
 
 /**
- * A caller's array of `Fr`s: `Array.isArray`, its length read once and checked against `max` before any item is read
- * (`tooMany` then), each item read once, by index.
+ * A caller's array of `Fr`s, the argument at `position`: `Array.isArray`, its length read once and checked against `max`
+ * before any item is read (`tooMany` then), each item read once, by index.
  */
-function frsArg<E>(x: unknown, what: string, max: number, tooMany: (count: number) => E): Result<Fr[], E | TypeMismatch> {
-  if (!isArrayGuarded(x)) return err(expected(what));
+function frsArg<E>(x: unknown, position: number, max: number, tooMany: (count: number) => E): Result<Fr[], E | TypeMismatch> {
+  if (!isArrayGuarded(x)) return err(argumentType("array", position));
   const count: unknown = (x as readonly unknown[]).length;
-  if (!isArrayLength(count)) return err(expected(what));
+  if (!isArrayLength(count)) return err(argumentType("array", position));
   if (count > max) return err(tooMany(count));
   const out: Fr[] = [];
   for (let i = 0; i < count; i++) {
     // guarded: an earlier read (a Proxy's trap) may have revoked the array; REVOKED is no Fr
     const f: unknown = readGuarded(x, i);
-    if (!isFr(f)) return err(expectedAt("an Fr", i));
+    if (!isFr(f)) return err(argumentType("fr", position, i));
     out.push(f);
   }
   return ok(out);
@@ -153,7 +152,7 @@ function frsArg<E>(x: unknown, what: string, max: number, tooMany: (count: numbe
  * array of `Fr`s are a `TypeMismatch`; more than four are refused by their count before any is read.
  */
 export function hash(inputs: readonly Fr[]): Result<Fr, PoseidonError | TypeMismatch> {
-  const xs = frsArg<PoseidonError>(inputs, "an array of Fr", MAX_INPUTS, (count) => ({ kind: "InputCount", count, max: MAX_INPUTS }));
+  const xs = frsArg<PoseidonError>(inputs, 0, MAX_INPUTS, (count) => ({ kind: "InputCount", count, max: MAX_INPUTS }));
   if (!xs.ok) return xs;
   const params = xs.value.length >= 1 ? BY_INPUTS[xs.value.length - 1] : undefined;
   return params === undefined ? err({ kind: "InputCount", count: xs.value.length, max: MAX_INPUTS }) : ok(permute(params, xs.value));
@@ -164,7 +163,8 @@ const compressOf = (left: Fr, right: Fr): Fr => permute(WIDTH3, [left, right]);
 
 /** Two-to-one compression for Merkle nodes: `poseidon([l, r])`. What is not an `Fr` is a `TypeMismatch`. */
 export function compress(left: Fr, right: Fr): Result<Fr, TypeMismatch> {
-  return isFr(left) && isFr(right) ? ok(compressOf(left, right)) : err(NOT_AN_FR);
+  if (!isFr(left)) return err(argumentType("fr", 0));
+  return isFr(right) ? ok(compressOf(left, right)) : err(argumentType("fr", 1));
 }
 
 // ------------------------------------------------------------------ the Merkle tree (section 4)
@@ -175,6 +175,9 @@ export function compress(left: Fr, right: Fr): Result<Fr, TypeMismatch> {
  * (conformance.md section 8). `OccupiedPosition` is the reference tree's insertion refusal, which this SDK does not have.
  */
 export type PoseidonMerkleError = models.proofsErrors.PoseidonMerkleError;
+
+/** A proof that does not decode or encode as its model: `Encoding`, holding the codec's refusal. */
+const valueRefusal = (e: codec.ModelError): PoseidonMerkleError => ({ kind: "Encoding", reason: { kind: "Value", cause: codec.refusalOfModel(e) } });
 
 export const MAX_DEPTH = models.limits.POSEIDON_MAX_DEPTH;
 
@@ -217,9 +220,9 @@ export class PoseidonMerkleProof {
    * before any is read, each read once), are a `TypeMismatch`.
    */
   static of(position: bigint, siblings: readonly Fr[]): Result<PoseidonMerkleProof, PoseidonMerkleError | TypeMismatch> {
-    const p = bigintArg(position);
+    const p = bigintArg(position, 0);
     if (!p.ok) return p;
-    const xs = frsArg<PoseidonMerkleError>(siblings, "an array of Fr", MAX_DEPTH, (depth) => ({ kind: "Position", positionBits: bitsOf(p.value), depth }));
+    const xs = frsArg<PoseidonMerkleError>(siblings, 1, MAX_DEPTH, (depth) => ({ kind: "Position", negative: p.value < 0n, positionBits: bitsOf(p.value), depth }));
     return xs.ok ? merkleProofOf(p.value, xs.value) : xs;
   }
 
@@ -228,15 +231,15 @@ export class PoseidonMerkleProof {
    * heavier than `MAX_PROOF_WEIGHT` is `Encoding`, refused before it is decoded.
    */
   static decode(value: Value): Result<PoseidonMerkleProof, PoseidonMerkleError | TypeMismatch> {
-    const v = valueArg(value);
+    const v = valueArg(value, 0);
     if (!v.ok) return v;
     const w = decodeInput(models.poseidon.PoseidonMerkleProof, v.value);
-    if (!w.ok) return err({ kind: "Encoding", reason: describeFailure(w.error) });
+    if (!w.ok) return err(valueRefusal({ kind: "Decode", failure: w.error }));
     const siblings: Fr[] = [];
     for (const [i, x] of w.value.siblings.entries()) {
-      const f = Fr.of(x);
+      const f = canonicalOf(x);
       // a caller's number by its position and bit length, never its digits (conformance.md section 2)
-      if (!f.ok) return err({ kind: "Encoding", reason: `sibling ${i.toString()} is not below r (${bitsOf(x).toString()} bits)` });
+      if (!f.ok) return err({ kind: "Encoding", reason: { kind: "Element", subject: { kind: "Sibling", index: i }, error: f.error } });
       siblings.push(f.value);
     }
     return merkleProofOf(w.value.position, siblings);
@@ -245,7 +248,7 @@ export class PoseidonMerkleProof {
   /** The canonical value. */
   encode(): Result<Value, PoseidonMerkleError> {
     const v = models.poseidon.PoseidonMerkleProof.encode({ position: this.position, siblings: this.#siblings.map((s) => s.value) });
-    return v.ok ? v : err({ kind: "Encoding", reason: v.error.kind });
+    return v.ok ? v : err(valueRefusal({ kind: "Canonical", cause: v.error }));
   }
 }
 Object.freeze(PoseidonMerkleProof);
@@ -254,7 +257,7 @@ Object.freeze(PoseidonMerkleProof.prototype);
 /** {@link PoseidonMerkleProof.of} of a checked position and siblings. */
 const merkleProofOf = (position: bigint, siblings: readonly Fr[]): Result<PoseidonMerkleProof, PoseidonMerkleError> => {
   const depth = siblings.length;
-  return depth <= MAX_DEPTH && position >= 0n && position < 1n << BigInt(depth) ? ok(createMerkleProof(position, siblings)) : err({ kind: "Position", positionBits: bitsOf(position), depth });
+  return depth <= MAX_DEPTH && position >= 0n && position < 1n << BigInt(depth) ? ok(createMerkleProof(position, siblings)) : err({ kind: "Position", negative: position < 0n, positionBits: bitsOf(position), depth });
 };
 
 /** {@link computeRoot} of checked arguments. */
@@ -268,29 +271,26 @@ function rootOf(leaf: Fr, proof: PoseidonMerkleProof): Fr {
   return cur;
 }
 
-const NOT_A_PROOF = expected("a PoseidonMerkleProof");
-
 /**
  * The root a leaf and its path fold to: at level `i` from the leaf, bit `i` of the position marks a right child. A leaf
  * that is not an `Fr`, or a proof that is not a `PoseidonMerkleProof`, is a `TypeMismatch`.
  */
 export function computeRoot(leaf: Fr, proof: PoseidonMerkleProof): Result<Fr, TypeMismatch> {
-  if (!isFr(leaf)) return err(NOT_AN_FR);
-  return isMerkleProof(proof) ? ok(rootOf(leaf, proof)) : err(NOT_A_PROOF);
+  if (!isFr(leaf)) return err(argumentType("fr", 0));
+  return isMerkleProof(proof) ? ok(rootOf(leaf, proof)) : err(argumentType("poseidonMerkleProof", 1));
 }
 
 /**
- * A tree depth: an integer outside `1..MAX_DEPTH` is `Depth` (its field a signed 64-bit integer, as the schema's, so an
- * integer of magnitude above 2^63 cannot be one), and a number that is not such an integer (`NaN`, `Infinity`, `1.5`,
- * `1e30`) or not a number at all a `TypeMismatch`.
+ * A tree depth, the argument at `position`: a signed 64-bit integer outside `1..MAX_DEPTH` is `Depth`, naming it by its
+ * sign and bit length, and a number that is not such an integer (`NaN`, `Infinity`, `1.5`, `1e30`, an `int64` refusal)
+ * or not a number at all a `TypeMismatch`.
  */
-const NOT_AN_INTEGER_DEPTH = expected("a depth that is an integer within 64 bits");
 const I64_BOUND = 2 ** 63;
 
-function depthArg(depth: number): Result<number, PoseidonMerkleError | TypeMismatch> {
-  if (typeof (depth as unknown) !== "number") return err(NOT_A_NUMBER);
-  if (!Number.isInteger(depth) || depth < -I64_BOUND || depth >= I64_BOUND) return err(NOT_AN_INTEGER_DEPTH);
-  return depth < 1 || depth > MAX_DEPTH ? err({ kind: "Depth", depth }) : ok(depth);
+function depthArg(depth: number, position: number): Result<number, PoseidonMerkleError | TypeMismatch> {
+  if (typeof (depth as unknown) !== "number") return err(argumentType("number", position));
+  if (!Number.isInteger(depth) || depth < -I64_BOUND || depth >= I64_BOUND) return err(argumentType("int64", position));
+  return depth < 1 || depth > MAX_DEPTH ? err({ kind: "Depth", negative: depth < 0, depthBits: bitsOf(BigInt(depth)) }) : ok(depth);
 }
 
 /**
@@ -299,22 +299,31 @@ function depthArg(depth: number): Result<number, PoseidonMerkleError | TypeMisma
  * not `depth` is `DepthMismatch`. What is not an `Fr` or a `PoseidonMerkleProof` is a `TypeMismatch`, never `false`.
  */
 export function verifyInclusion(leaf: Fr, proof: PoseidonMerkleProof, root: Fr, depth: number): Result<boolean, PoseidonMerkleError | TypeMismatch> {
-  const d = depthArg(depth);
+  return inclusionAt(leaf, proof, root, depth, 1);
+}
+
+/**
+ * {@link verifyInclusion}, `proof` being the call's argument `at`, `root` and `depth` after it, and `leaf` before it
+ * (an absence proof's leaf is 0, never refused).
+ */
+function inclusionAt(leaf: Fr, proof: PoseidonMerkleProof, root: Fr, depth: number, at: number): Result<boolean, PoseidonMerkleError | TypeMismatch> {
+  const d = depthArg(depth, at + 2);
   if (!d.ok) return d;
-  if (!isFr(root) || !isFr(leaf)) return err(NOT_AN_FR);
-  if (!isMerkleProof(proof)) return err(NOT_A_PROOF);
-  if (proof.depth !== d.value) return err({ kind: "DepthMismatch", expected: d.value, actual: proof.depth });
+  if (!isFr(root)) return err(argumentType("fr", at + 1));
+  if (!isFr(leaf)) return err(argumentType("fr", at - 1));
+  if (!isMerkleProof(proof)) return err(argumentType("poseidonMerkleProof", at));
+  if (proof.depth !== d.value) return err({ kind: "DepthMismatch", expected: d.value, actual: BigInt(proof.depth) });
   return ok(rootOf(leaf, proof).equals(root));
 }
 
 /** An absence proof is an inclusion proof of 0; arguments are checked as {@link verifyInclusion} checks them. */
 export function verifyAbsence(proof: PoseidonMerkleProof, root: Fr, depth: number): Result<boolean, PoseidonMerkleError | TypeMismatch> {
-  return verifyInclusion(Fr.zero, proof, root, depth);
+  return inclusionAt(Fr.zero, proof, root, depth, 0);
 }
 
 /** `zero_0 = 0`, `zero_{i+1} = poseidon(zero_i, zero_i)`, for `i <= depth`, a depth checked as {@link depthArg} checks it. */
 export function zeroHashes(depth: number): Result<readonly Fr[], PoseidonMerkleError | TypeMismatch> {
-  const d = depthArg(depth);
+  const d = depthArg(depth, 0);
   if (!d.ok) return d;
   const out = [Fr.zero];
   for (let i = 0; i < depth; i++) {
@@ -342,13 +351,13 @@ export function treeRoot(depth: number, leaves: Iterable<Placed>): Result<Fr, Po
   if (!zeros.ok) return zeros;
   const capacity = 1n << BigInt(depth);
   // each entry is copied as it is read: an iterable may yield one tuple again with new contents
-  const read = readIterable<Placed, PoseidonMerkleError | TypeMismatch>(leaves, (e, i) => {
+  const read = readIterable<Placed, PoseidonMerkleError | TypeMismatch>(leaves, 1, (e, i) => {
     const pair = readPair(e);
-    if (pair === undefined) return err(expectedAt("a [position, leaf] array", i));
+    if (pair === undefined) return err(argumentType("positionedLeaf", 1, i));
     const p: unknown = readGuarded(pair, 0);
     const leaf: unknown = readGuarded(pair, 1);
-    if (typeof p !== "bigint" || !isFr(leaf)) return err(expectedAt("a [bigint, Fr] array", i));
-    return p < 0n || p >= capacity ? err({ kind: "Position", positionBits: bitsOf(p), depth }) : ok([p, leaf] as const);
+    if (typeof p !== "bigint" || !isFr(leaf)) return err(argumentType("positionedLeaf", 1, i));
+    return p < 0n || p >= capacity ? err({ kind: "Position", negative: p < 0n, positionBits: bitsOf(p), depth }) : ok([p, leaf] as const);
   });
   if (!read.ok) return read;
   const entries = read.value;

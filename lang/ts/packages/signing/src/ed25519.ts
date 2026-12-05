@@ -2,7 +2,7 @@
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { ed25519 as noble } from "@noble/curves/ed25519.js";
 
-import { invalidKey } from "./errors.js";
+import { invalidKey, signatureSubject, signingKeySubject, verifyingKeySubject } from "./errors.js";
 import type { Signature, SigningKey, VerifyingKey } from "./keys.js";
 import { equal, leToBig } from "./internal/bytes.js";
 import {
@@ -20,6 +20,7 @@ import {
   checkedPublicKey,
   checkedSign,
   checkedVerify,
+  encodingsOf,
   seedIsKey,
   signatureOf,
   signingKeyOf,
@@ -34,6 +35,8 @@ import {
 } from "./scheme.js";
 
 const SIG = 64;
+/** Ed25519's encodings, which Ed25519-BIP32's verifying keys and signatures share. */
+const ED25519 = encodingsOf("Ed25519", 32, SIG);
 
 /**
  * ZIP-215: `A` and `R` decode with non-canonical `y` and negative zero accepted, `S < L`, and the cofactored equation
@@ -88,21 +91,25 @@ export interface Ed25519Scheme extends SchemeCodec<"Ed25519">, Verifier<"Ed25519
   readonly verifyLibsodiumBytes: (key: Uint8Array, message: Uint8Array, signature: Uint8Array) => Result<boolean, CryptoRefusal>;
 }
 
+/** An Ed25519 verifying key that is no curve point (Ed25519-BIP32's verifying keys are Ed25519's). */
+/** Shared by every refusal of a key that is no point, so frozen whole. */
+const NOT_A_POINT = Object.freeze(invalidKey(Object.freeze({ kind: "NotAPoint", scheme: "Ed25519" })));
+
 const edCodec = Object.freeze<SchemeCodec<"Ed25519">>({
   name: "Ed25519",
   signingKey: (bytes) => {
-    const b = sized("Ed25519 signing key", 32, bytes);
+    const b = sized(signingKeySubject("Ed25519"), 32, bytes);
     return b.ok ? ok(signingKeyOf("Ed25519", b.value)) : b;
   },
   // ZIP-215 decoding: a non-canonical key is a key; one that is not a curve point is not
   verifyingKey: (bytes) => {
-    const b = sized("Ed25519 verifying key", 32, bytes);
+    const b = sized(verifyingKeySubject("Ed25519"), 32, bytes);
     if (!b.ok) return b;
-    return decodeZip215(b.value) === undefined ? err(invalidKey("Ed25519 verifying key is not a curve point")) : ok(verifyingKeyOf("Ed25519", b.value));
+    return decodeZip215(b.value) === undefined ? err(NOT_A_POINT) : ok(verifyingKeyOf("Ed25519", b.value));
   },
   // only the length: a non-canonical S, or an R that does not decode, verifies false
   signature: (bytes) => {
-    const b = sized("Ed25519 signature", SIG, bytes);
+    const b = sized(signatureSubject("Ed25519"), SIG, bytes);
     return b.ok ? ok(signatureOf("Ed25519", b.value)) : b;
   },
   publicKey: checkedPublicKey("Ed25519", (sk) => noble.getPublicKey(sk)),
@@ -112,12 +119,13 @@ export const ed25519: Ed25519Scheme = Object.freeze({
   ...edCodec,
   ...seedIsKey(edCodec),
   sign: checkedSign("Ed25519", (sk, message) => noble.sign(message, sk)),
+  encodings: ED25519,
   verify: checkedVerify("Ed25519", verifiedMessage, verifyZip215),
-  verifyBytes: verifyBytesWith(edCodec, verifiedMessage, verifyZip215),
+  verifyBytes: verifyBytesWith(edCodec, ED25519, verifiedMessage, verifyZip215),
   verifyStrict: checkedVerify("Ed25519", verifiedMessage, verifyStrictRule),
-  verifyStrictBytes: verifyBytesWith(edCodec, verifiedMessage, verifyStrictRule),
+  verifyStrictBytes: verifyBytesWith(edCodec, ED25519, verifiedMessage, verifyStrictRule),
   verifyLibsodium: checkedVerify("Ed25519", verifiedMessage, verifyLibsodiumRule),
-  verifyLibsodiumBytes: verifyBytesWith(edCodec, verifiedMessage, verifyLibsodiumRule),
+  verifyLibsodiumBytes: verifyBytesWith(edCodec, ED25519, verifiedMessage, verifyLibsodiumRule),
 });
 
 // ------------------------------------------------------------------ Ed25519-BIP32 (Icarus, CIP-0003)
@@ -149,17 +157,18 @@ export interface Ed25519Bip32Scheme extends SchemeCodec<"Ed25519-BIP32">, Verifi
 const bip32Codec = Object.freeze<SchemeCodec<"Ed25519-BIP32">>({
   name: "Ed25519-BIP32",
   signingKey: (bytes) => {
-    const b = sized("Ed25519-BIP32 signing key", 64, bytes);
+    const b = sized(signingKeySubject("Ed25519-BIP32"), 64, bytes);
     if (!b.ok) return b;
-    return validKL(b.value.subarray(0, 32)) ? ok(signingKeyOf("Ed25519-BIP32", b.value)) : err(invalidKey("kL must be a multiple of 8 with bit 255 clear"));
+    return validKL(b.value.subarray(0, 32)) ? ok(signingKeyOf("Ed25519-BIP32", b.value)) : err(invalidKey({ kind: "Ed25519Bip32Scalar" }));
   },
+  // its verifying keys and signatures are Ed25519's, refused as Ed25519's
   verifyingKey: (bytes) => {
-    const b = sized("Ed25519 verifying key", 32, bytes);
+    const b = sized(verifyingKeySubject("Ed25519"), 32, bytes);
     if (!b.ok) return b;
-    return decodeZip215(b.value) === undefined ? err(invalidKey("Ed25519 verifying key is not a curve point")) : ok(verifyingKeyOf("Ed25519-BIP32", b.value));
+    return decodeZip215(b.value) === undefined ? err(NOT_A_POINT) : ok(verifyingKeyOf("Ed25519-BIP32", b.value));
   },
   signature: (bytes) => {
-    const b = sized("Ed25519 signature", SIG, bytes);
+    const b = sized(signatureSubject("Ed25519"), SIG, bytes);
     return b.ok ? ok(signatureOf("Ed25519-BIP32", b.value)) : b;
   },
   publicKey: checkedPublicKey("Ed25519-BIP32", (sk) => extendedPublicKey(sk.subarray(0, 32))),
@@ -168,6 +177,7 @@ const bip32Codec = Object.freeze<SchemeCodec<"Ed25519-BIP32">>({
 export const ed25519Bip32: Ed25519Bip32Scheme = Object.freeze({
   ...bip32Codec,
   sign: checkedSign("Ed25519-BIP32", (sk, message) => signExtended(sk.subarray(0, 32), sk.subarray(32, 64), message)),
+  encodings: ED25519,
   verify: checkedVerify("Ed25519-BIP32", verifiedMessage, verifyZip215),
-  verifyBytes: verifyBytesWith(bip32Codec, verifiedMessage, verifyZip215),
+  verifyBytes: verifyBytesWith(bip32Codec, ED25519, verifiedMessage, verifyZip215),
 });

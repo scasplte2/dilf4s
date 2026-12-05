@@ -49,25 +49,25 @@ object P256Ecdsa {
           )
         )
 
+    def verifyingKeyWidth(bytes: ByteVector): Either[CryptoError, Unit] =
+      SchemeCodec.sized(Subject.VerifyingKey(Scheme.P256), 33, bytes).void
+    def signatureWidth(bytes: ByteVector): Either[CryptoError, Unit] = SchemeCodec.sized(Subject.Signature(Scheme.P256), 64, bytes).void
+
     /** 33-byte compressed SEC1 (tag 02 or 03), on the curve: the tag is checked here, not left to the backend. */
     def verifyingKey(bytes: ByteVector): Either[CryptoError, VerifyingKey[P256Ecdsa]] =
-      SchemeCodec
-        .sized(Subject.VerifyingKey(Scheme.P256), 33, bytes)
-        .flatMap(b =>
-          Either
-            .cond(SchemeCodec.compressedTag(b), b, CryptoError.InvalidKey(KeyReason.CompressedPoint(Scheme.P256)))
-            .flatMap(point)
-            .as(VerifyingKey[P256Ecdsa](b))
-        )
+      verifyingKeyWidth(bytes).flatMap(_ =>
+        Either
+          .cond(SchemeCodec.compressedTag(bytes), bytes, CryptoError.InvalidKey(KeyReason.CompressedPoint(Scheme.P256)))
+          .flatMap(point)
+          .as(VerifyingKey[P256Ecdsa](bytes))
+      )
     def signature(bytes: ByteVector): Either[CryptoError, Signature[P256Ecdsa]] =
-      if (bytes.size != 64L) CryptoError.InvalidEncoding(Subject.Signature(Scheme.P256), EncodingReason.Length(64, bytes.size)).asLeft
-      else {
+      signatureWidth(bytes).flatMap { _ =>
         val (r, s) = (scalar(bytes.take(32)), scalar(bytes.drop(32)))
-        Either.cond(
-          r >= 1 && r < n && s >= 1 && s <= n / 2,
-          Signature[P256Ecdsa](bytes),
-          CryptoError.InvalidEncoding(Subject.Signature(Scheme.P256), EncodingReason.NonCanonicalEcdsa)
-        )
+        val refused = (reason: EncodingReason) => CryptoError.InvalidEncoding(Subject.Signature(Scheme.P256), reason)
+        Either
+          .cond(r >= 1 && r < n && s >= 1 && s < n, (), refused(EncodingReason.EcdsaScalarRange))
+          .flatMap(_ => Either.cond(s <= n / 2, Signature[P256Ecdsa](bytes), refused(EncodingReason.HighS)))
       }
   }
 

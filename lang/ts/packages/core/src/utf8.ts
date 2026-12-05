@@ -11,7 +11,7 @@
  */
 
 import { isBytes, isStableBuffer, ownBytes, UNBOUNDED } from "./bytes.js";
-import type { TypeMismatch } from "./error.js";
+import { argumentType, type TypeMismatch } from "./error.js";
 import { err, ok, type Result } from "./result.js";
 
 const isHigh = (u: number): boolean => u >= 0xd800 && u <= 0xdbff;
@@ -88,7 +88,7 @@ function put(out: Uint8Array, j: number, c: number): number {
  * that is not a string (from a JavaScript caller, or a cast) is a `TypeMismatch`, never iterated.
  */
 export function utf8Length(s: string): Result<number, TypeMismatch> {
-  return typeof (s as unknown) === "string" ? ok(utf8LengthOf(s)) : err({ kind: "TypeMismatch", reason: "expected a string" });
+  return typeof (s as unknown) === "string" ? ok(utf8LengthOf(s)) : err(argumentType("text", 0));
 }
 
 /**

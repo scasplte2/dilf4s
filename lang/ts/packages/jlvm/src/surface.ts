@@ -53,9 +53,9 @@ export class Spans {
   /** The canonical value of this JSON, with `0x`-hex strings as bytes (`JsonSurface.value`). */
   literal(j: Json): Out<Value> {
     const v = this.value(j);
-    if (!v.ok) return bad(malformed({ kind: "NotAValue", cause: v.error }));
+    if (!v.ok) return bad(malformed({ kind: "Canonical", cause: v.error }));
     const b = fromCanonicalJson(v.value);
-    return b.ok ? b : bad(malformed({ kind: "NotAValue", cause: b.error }));
+    return b.ok ? b : bad(malformed({ kind: "Canonical", cause: b.error }));
   }
 }
 
@@ -122,7 +122,7 @@ function tree(text: string, r: Spans): Json | undefined {
 function strict(text: string, depthIsLimit: boolean): Out<Value> {
   const v = json.parse(text);
   if (v.ok) return v;
-  return bad(v.error.kind === "DepthExceeded" && depthIsLimit ? canonicalError(v.error) : malformed({ kind: "NotCanonicalJson", cause: v.error }));
+  return bad(v.error.kind === "DepthExceeded" && depthIsLimit ? canonicalError(v.error) : malformed({ kind: "Canonical", cause: v.error }));
 }
 
 /** Parses a program from its JSON surface text (`Parser.parse`). */
@@ -140,7 +140,7 @@ export function parseData(text: string): Result<Value, JlvmError> {
   const v = strict(text, false);
   if (!v.ok) return v;
   const b = fromCanonicalJson(v.value);
-  return b.ok ? b : bad(malformed({ kind: "NotAValue", cause: b.error }));
+  return b.ok ? b : bad(malformed({ kind: "Canonical", cause: b.error }));
 }
 
 // ---- building the program, bottom up
@@ -182,7 +182,8 @@ function build(root: Json, r: Spans): Out<Expr> {
     if (below === undefined) return done;
     below.out.push(done.value);
   }
-  return bad(malformed({ kind: "NotJson" }));
+  // the stack is never empty before the root is combined: a parser's own fault, never an input's
+  return bad(malformed({ kind: "MissingSubexpression" }));
 }
 
 const each = (items: readonly Json[], ctx: Ctx = "expr"): readonly (readonly [Json, Ctx])[] => items.map((j) => [j, ctx] as const);
@@ -276,7 +277,7 @@ function path(j: Json, d: Value | undefined, r: Spans): Planned {
   const t = r.str(j) ?? r.integer(j);
   if (t !== undefined) {
     const parsed = parseVar(t);
-    return parsed.ok ? good({ var: t, ...withDefault }) : parsed;
+    return parsed.ok ? good({ var: t, ...withDefault }) : bad(malformed({ kind: "VarPath", refusal: parsed.error }));
   }
   switch (j.kind) {
     case "obj":

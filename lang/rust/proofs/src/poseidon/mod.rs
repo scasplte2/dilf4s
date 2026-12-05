@@ -179,18 +179,6 @@ pub fn hash(inputs: &[Fr]) -> Result<Fr, PoseidonError> {
     }
 }
 
-/// The bit length a refusal names, as the reference's (Java's `BigInteger.bitLength`) and TypeScript's: a negative
-/// integer's is that of `-n - 1`, so `-1` has 0 bits and `-2^k` has `k`.
-fn bit_length(n: &num_bigint::BigInt) -> u64 {
-    if n.sign() == num_bigint::Sign::Minus {
-        // -n - 1 is the magnitude less one: one bit shorter exactly when the magnitude is a power of two
-        let m = n.magnitude();
-        if m.count_ones() == 1 { m.bits().saturating_sub(1) } else { m.bits() }
-    } else {
-        n.bits()
-    }
-}
-
 /// A count as an error holds it (`usize` is at most 64 bits on every supported target).
 fn len64(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
@@ -206,7 +194,7 @@ fn be_bits(bytes: &[u8]) -> u64 {
 
 /// A field element from 32 big-endian bytes, which must be below `r`; a refusal names the integer's bit length.
 pub fn fr_from_be_bytes(bytes: &[u8]) -> Result<Fr, PoseidonError> {
-    let refused = || PoseidonError::NonCanonical { bits: be_bits(bytes) };
+    let refused = || PoseidonError::NonCanonical { negative: false, bits: be_bits(bytes) };
     let array: &[u8; 32] = bytes.try_into().map_err(|_| refused())?;
     let mut limbs = [0u64; 4];
     for (limb, chunk) in limbs.iter_mut().zip(array.rchunks_exact(8)) {
@@ -227,15 +215,16 @@ pub fn fr_to_be_bytes(x: Fr) -> [u8; 32] {
     out
 }
 
-/// A field element from an integer, which must be in `[0, r)`.
-/// A negative or wider integer is refused before it is converted.
+/// A field element from an integer, which must be in `[0, r)`. A negative or wider integer is refused before it is
+/// converted, by its sign and magnitude's bit length (conformance.md section 8).
 pub fn fr_from_int(n: &num_bigint::BigInt) -> Result<Fr, PoseidonError> {
+    let refused = || PoseidonError::NonCanonical { negative: n.sign() == num_bigint::Sign::Minus, bits: n.bits() };
     if n.sign() == num_bigint::Sign::Minus || n.bits() > 256 {
-        return Err(PoseidonError::NonCanonical { bits: bit_length(n) });
+        return Err(refused());
     }
     let (sign, magnitude) = n.to_bytes_be();
     if sign == num_bigint::Sign::Minus || magnitude.len() > 32 {
-        return Err(PoseidonError::NonCanonical { bits: bit_length(n) });
+        return Err(refused());
     }
     let mut padded = [0u8; 32];
     for (o, b) in padded.iter_mut().rev().zip(magnitude.iter().rev()) {

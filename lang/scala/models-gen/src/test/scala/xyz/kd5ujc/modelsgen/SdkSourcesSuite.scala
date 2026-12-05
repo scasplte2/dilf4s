@@ -11,8 +11,9 @@ import xyz.kd5ujc.test.fixtureAt
 import weaver.SimpleIOSuite
 
 /**
- * The TypeScript and Rust models committed under `lang/` are exactly what the generator makes of `shared/schemas`
- * today: same files, same bytes, nothing left over from a removed schema. CI runs this, so stale SDK models fail it.
+ * The TypeScript and Rust models and the Python error modules committed under `lang/` are exactly what the generator
+ * makes of `shared/schemas` today: same files, same bytes, nothing left over from a removed schema. CI runs this, so
+ * stale SDK models fail it.
  */
 object SdkSourcesSuite extends SimpleIOSuite {
 
@@ -111,12 +112,16 @@ object SdkSourcesSuite extends SimpleIOSuite {
       val declaration = """export (?:interface|type) .*|export \* as [A-Za-z][A-Za-z0-9]* from .*""".r
       val loose = exported.filterNot { case (_, line) => constant.matches(line) || declaration.matches(line) }
       expect(loose.isEmpty, s"exports neither a combinator's codec, a number nor a type: ${loose.take(5).mkString(", ")}")
-        .and(expect.same(391, exported.count { case (_, line) => constant.matches(line) }))
+        .and(expect.same(541, exported.count { case (_, line) => constant.matches(line) }))
     }
   }
 
   test("committed Rust models match shared/schemas") {
     generated.flatMap(g => compare("Rust", SdkSources.RustDir, ".rs", g.rust))
+  }
+
+  test("committed Python error modules match shared/schemas: a module per family and the package's __init__.py") {
+    generated.flatMap(g => compare("Python", SdkSources.PythonDir, ".py", g.python).map(_.and(expect.same(81, g.python.size))))
   }
 
   test("committed Rust emitter fixtures match their schemas") {
@@ -143,6 +148,27 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   pureTest("a .regexp outside the shared patterns is a generator error in every language") {
     val cddl = "r = text .regexp \"[a-z]+\"\n"
+    expect(outside(gen(cddl)), "SDKs").and(expect(outside(Main.generate(Vector("t" -> cddl), "p")), "Scala"))
+  }
+
+  pureTest("a sized pattern bounds a text's length and its alphabet in every language, the size checked first") {
+    val cddl = "r = (text .size (0..8)) .regexp \"([0-9a-f]{2})*\"\n"
+    val sdks = gen(cddl)
+    val scala = Main.generate(Vector("t" -> cddl), "p").map(_.foldMap(_._2))
+    val go = SdkSources.generate(Vector("t" -> cddl)).map(_.go.toMap.getOrElse(GoEmitter.pathOf("t"), ""))
+    expect(
+      sdks.exists(_.rust.toMap.getOrElse("t.rs", "").contains("c::SizedMatching { pattern: c::TextPattern::Hex, lo: 0, hi: Some(8) }")),
+      sdks.map(_.rust.toMap.getOrElse("t.rs", "")).fixtureAt("the Rust sources")
+    )
+      .and(
+        expect(sdks.exists(_.typescript.toMap.getOrElse("t.ts", "").contains("c.sizedMatching(\"([0-9a-f]{2})*\", 0, 8)")), "TypeScript")
+      )
+      .and(expect(go.exists(_.contains("core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 8}")), "Go"))
+      .and(expect(scala.exists(_.contains("Codec.sizedMatching(xyz.kd5ujc.core.canonical.TextPattern.Hex, 0, Some(8))")), "Scala"))
+  }
+
+  pureTest("a sized pattern outside the shared patterns is a generator error in every language") {
+    val cddl = "r = (text .size (0..8)) .regexp \"[a-z]+\"\n"
     expect(outside(gen(cddl)), "SDKs").and(expect(outside(Main.generate(Vector("t" -> cddl), "p")), "Scala"))
   }
 
@@ -263,6 +289,140 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   private def typescript(cddl: String, module: String = "t"): Either[GenError, String] =
     models(module, cddl).flatMap(new TsEmitter(_).module(module))
+
+  private def go(cddl: String, module: String): Either[GenError, String] =
+    models(module, cddl).flatMap(new GoEmitter(_).module(module).map(_._2))
+
+  private def python(cddl: String, module: String): Either[GenError, Vector[(String, String)]] =
+    models(module, cddl).flatMap(new PythonEmitter(_).files)
+
+  /** A family `x-error` of module `x-errors` whose kind `A` holds field `n` of type `field`, beside `rest`. */
+  private def xFamily(field: String, rest: String = ""): String =
+    s"x-error-kind = \"A\" / \"B\"\nx-error = { \"kind\": \"A\", \"n\": $field // \"kind\": \"B\" }\n$rest"
+
+  private def xRefusal(rule: String, reason: ProfileRefusal): Either[GenError, Unit] =
+    Left(GenError.Unsupported(s"x-errors:$rule", UnsupportedFeature.OutsideProfile(reason)))
+
+  /**
+   * `cddl` (module `x-errors`) refused as `expected` by Scala's models and every SDK's together, and by Rust's, Go's and
+   * Python's emitter.
+   */
+  private def refusedEverywhere(cddl: String, expected: Either[GenError, Unit]): weaver.Expectations =
+    expect
+      .same(expected, Main.generate(Vector("x-errors" -> cddl), "p").map(_ => ()))
+      .and(expect.same(expected, SdkSources.generate(Vector("x-errors" -> cddl)).map(_ => ())))
+      .and(expect.same(expected, rust(cddl, "x-errors").map(_ => ())))
+      .and(expect.same(expected, go(cddl, "x-errors").map(_ => ())))
+      .and(expect.same(expected, python(cddl, "x-errors").map(_ => ())))
+
+  // Codex's L5a round 9 found field types Python's own CDDL reader typed by their first token, which the shared profile
+  // refuses; the Python modules now come from the profile, so each is refused, exactly, in every SDK
+  pureTest("each field type Python's former reader accepted is refused in Scala and every SDK, Python's as Rust's and Go's") {
+    def position(t: RT) = xRefusal("x-error", ProfileRefusal.FieldTypeInPosition(t))
+    val uint = RT.Prim(PrimKind.Uint)
+    val family = "y-error-kind = \"C\" / \"D\"\ny-error = { \"kind\": \"C\" // \"kind\": \"D\" }\n"
+    val cases = Vector(
+      xFamily("uint / tstr .size -1") ->
+      position(RT.Choice(Vector(uint, RT.Unsupported(UnsupportedFeature.SizeBound(Ast.Ty.Literal(Ast.Lit.IntL(-1))))))),
+      xFamily("uint / bool .regexp \"0|[1-9][0-9]*\"") ->
+      position(RT.Choice(Vector(uint, RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Regexp))))),
+      xFamily("uint / bool")      -> position(RT.Choice(Vector(uint, RT.Prim(PrimKind.Bool)))),
+      xFamily("int .le 5")        -> position(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Compare(Ast.Comparison.LessOrEqual)))),
+      xFamily("nint .le 5")       -> position(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Compare(Ast.Comparison.LessOrEqual)))),
+      xFamily("uint .cbor uint")  -> position(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Cbor))),
+      xFamily("uint .size \"x\"") -> position(RT.Unsupported(UnsupportedFeature.UnsignedSize(Ast.Ty.Literal(Ast.Lit.TextL("x"))))),
+      xFamily("bytes")            -> xRefusal("x-error", ProfileRefusal.ErrorField(FieldType.Bytes)),
+      xFamily("al", "al = y-error\n" + family) -> xRefusal("al", ProfileRefusal.ErrorFamilyInField(QName("x-errors", "y-error"))),
+      xFamily("lit", "lit = \"only\"\n")       -> xRefusal("x-error", ProfileRefusal.ErrorField(FieldType.LitText("only")))
+    )
+    // a map default whose arrow has no value is no CDDL: the shared parser refuses it, where the reader typed a tuple
+    val unparsed = xFamily("names", "names = [0*2 name]\nname = (text .default {text =>}) .regexp \"0|[1-9][0-9]*\"\n")
+    // the parser's own failure, its cause retained whole: where it failed, and what it expected there
+    val failure = CddlParser.parse(unparsed).swap.toOption
+    def parse(e: Either[GenError, ?]) = e.swap.toOption.collect { case GenError.Parse(m, f) => (m, f) }
+    cases.foldMap { case (cddl, expected) => refusedEverywhere(cddl, expected) }
+      .and(expect.same(10, cases.size))
+      .and(
+        expect.same(
+          Some((4, 31, "}) .regexp \"0|[1-9][0-9]*\"", unparsed.indexOf("}) .regexp"))),
+          failure.map(f => (f.line, f.column, f.near, f.cause.failedAtOffset))
+        )
+      )
+      .and(expect.same(failure.map("x-errors" -> _), parse(SdkSources.generate(Vector("x-errors" -> unparsed)))))
+      .and(expect.same(failure.map("x-errors" -> _), parse(Main.generate(Vector("x-errors" -> unparsed), "p"))))
+  }
+
+  // a size's largest end is 2^31 - 1: a sized pattern there, behind an alias and an array, is typed in every SDK; one past
+  // it is refused in every SDK
+  pureTest("a size ends at 2^31 - 1 in every SDK: a pattern sized there is a field, one past it is refused") {
+    val pattern = (end: String) => xFamily("names", s"names = [0*2 name]\nname = (text .size (0..$end)) .regexp \"0|[1-9][0-9]*\"\n")
+    val sized = (end: String) => xFamily("names", s"names = [0*2 name]\nname = tstr .size (0..$end)\n")
+    val past = Ast.Ty.Range(Ast.Ty.Literal(Ast.Lit.IntL(0)), Ast.Ty.Literal(Ast.Lit.IntL(BigInt(1) << 31)), true)
+    val largest = SdkSources.generate(Vector("x-errors" -> pattern("0x7fffffff")))
+    expect(largest.exists(_.python.toMap.get("x.py").exists(_.contains("    n: tuple[str, ...]\n"))), largest.map(_ => ()).toString)
+      .and(expect.same(Right(()), Main.generate(Vector("x-errors" -> pattern("0x7fffffff")), "p").map(_ => ())))
+      // a pattern on a size that is no size is no pattern: the enclosing control is what is refused
+      .and(
+        refusedEverywhere(
+          pattern("0x80000000"),
+          xRefusal("name", ProfileRefusal.FieldTypeInPosition(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Regexp))))
+        )
+      )
+      .and(
+        refusedEverywhere(
+          sized("0x80000000"),
+          xRefusal("name", ProfileRefusal.FieldTypeInPosition(RT.Unsupported(UnsupportedFeature.SizeBound(past))))
+        )
+      )
+  }
+
+  // the Python reader's own refusal tests, now the profile's: each case's exact refusal, the same in every SDK
+  pureTest("a family the profile refuses is refused, exactly, in Scala and every SDK") {
+    val two = "x-error-kind = \"A\" / \"B\"\n"
+    def kindLed(a: String, kinds: String = two) = s"x-error = { $a // \"kind\": \"B\" }\n$kinds"
+    val kindRule = QName("x-errors", "x-error-kind")
+    val kind = (occ: Ast.Occ, t: RT) => REntry(occ, None, Some(RKey.TextKey("kind")), t)
+    val uint = REntry(Ast.Occ.Once, None, Some(RKey.TextKey("n")), RT.Prim(PrimKind.Uint))
+    val text = xRefusal("x-error", ProfileRefusal.FreeTextInError("A", "n"))
+    val singleton = "w = { \"kind\": \"Only\" }\nw-kind = \"Only\"\nx-b = \"B\"\n"
+    Vector(
+      xFamily("nothing") -> Left(GenError.UnresolvedName("x-errors", "nothing")),
+      xFamily("pair", "pair = uint / bool\n") ->
+      xRefusal("pair", ProfileRefusal.InlineChoice(Vector(RT.Prim(PrimKind.Uint), RT.Prim(PrimKind.Bool)))),
+      kindLed("\"kind\": \"A\"", "x-error-kind = \"B\" / \"A\"\n") ->
+      xRefusal("x-error", ProfileRefusal.ErrorKindOrder(kindRule, Vector("A", "B"), Some(Vector("B", "A")))),
+      kindLed("\"kind\": \"A\"", "") -> xRefusal("x-error", ProfileRefusal.ErrorKindOrder(kindRule, Vector("A", "B"), None)),
+      "x-error = { ? \"kind\": \"A\", \"n\": uint }\nx-error-kind = \"A\"\n" ->
+      xRefusal("x-error", ProfileRefusal.ErrorKindField(Vector(kind(Ast.Occ.Optional, RT.LitText("A")), uint))),
+      kindLed("\"kind\": \"A\", \"kind\": \"A\"") ->
+      xRefusal("x-error", ProfileRefusal.ErrorKindField(Vector.fill(2)(kind(Ast.Occ.Once, RT.LitText("A"))))),
+      kindLed("\"kind\": tstr") -> xRefusal("x-error", ProfileRefusal.ErrorKindField(Vector(kind(Ast.Occ.Once, RT.Prim(PrimKind.Text))))),
+      kindLed("\"kind\": \"a\"", "x-error-kind = \"a\" / \"B\"\n")       -> xRefusal("x-error", ProfileRefusal.InvalidErrorKind("a")),
+      xFamily("text")                                                    -> text,
+      xFamily("tstr .size (1..8)")                                       -> text,
+      xFamily("names", "names = [0*2 name]\nname = text .size (1..8)\n") -> text,
+      xFamily("names", "names = [0*2 name]\nname = text ; .regexp appears only in this comment\n") -> text,
+      xFamily("names", "names = [0*2 name]\nname = text .regexp \"[a-z]+\"\n") -> xRefusal(
+        "name",
+        ProfileRefusal.UnsupportedPattern("[a-z]+")
+      ),
+      xFamily("tstr .size \"bogus\"") ->
+      Left(GenError.Unsupported("x-errors:x-error", UnsupportedFeature.NonLiteralBound(Ast.Ty.Literal(Ast.Lit.TextL("bogus"))))),
+      xFamily("tstr .size (8..1)") ->
+      xRefusal(
+        "x-error",
+        ProfileRefusal.FieldTypeInPosition(
+          RT.Unsupported(UnsupportedFeature.SizeBound(Ast.Ty.Range(Ast.Ty.Literal(Ast.Lit.IntL(8)), Ast.Ty.Literal(Ast.Lit.IntL(1)), true)))
+        )
+      ),
+      xFamily("a", "a = b\nb = a\n") -> xRefusal("x-error", ProfileRefusal.AliasCycle(QName("x-errors", "a"))),
+      // a family of one's kind rule is no named text, so no other family's kinds name it
+      (singleton + "x-error = { \"kind\": \"Only\" // \"kind\": \"B\" }\nx-error-kind = w-kind / x-b\n") ->
+      xRefusal("x-error-kind", ProfileRefusal.MixedTextAlternatives),
+      "x-error = { \"kind\": \"A\" // \"kind\": \"B\" }\nx-error-kind = \"A\" / x-b\nx-b = \"B\"\n" ->
+      xRefusal("x-error-kind", ProfileRefusal.MixedTextAlternatives)
+    ).foldMap { case (cddl, expected) => refusedEverywhere(cddl, expected) }
+  }
 
   pureTest("Rust: a name Rust keeps for itself is a ReservedName in Rust, not a clash with the other variants") {
     val okVariant = Left(GenError.ReservedName("t:r", Language.Rust, "Ok"))
@@ -430,11 +590,23 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(expect(scala.exists(s => !s.contains("import ")), "a constants module imports nothing"))
   }
 
-  pureTest("Rust: a choice of text literals lists every alternative in ALL; a choice with records lists its texts") {
+  pureTest("Rust: a choice of text literals lists every alternative in ALL, and each its index; a choice with records lists its texts") {
     val out = gen("kind = \"a\" / \"b-c\"\nr = { \"x\": uint }\nmixed = r / \"d\"\nrecords = r\n").map(_.rust.toMap.getOrElse("t.rs", ""))
     expect(out.exists(_.contains("pub const ALL: [Self; 2] = [Self::A, Self::BC];")), out.map(identity).fixtureAt("the generated sources"))
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "    /// This alternative's position in [`Self::ALL`].\n    pub const fn index(self) -> usize {\n        match self {\n" +
+              "            Self::A => 0,\n            Self::BC => 1,\n        }\n    }\n}"
+            )
+          ),
+          "each text's position in ALL"
+        )
+      )
       .and(expect(out.exists(_.contains("pub const TEXTS: [Self; 1] = [Self::D];")), "the texts beside a record"))
       .and(expect(out.exists(s => !s.contains("pub const ALL: [Self; 1]")), "no ALL for a choice with a record"))
+      .and(expect(out.exists(s => s.split("pub const fn index").length == 2), "and no index beside a record"))
   }
 
   pureTest("a constant bounds a range or a size, and is never a field's type") {
@@ -449,7 +621,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   private val family =
     "e-kind = \"Bad\" / \"Gone\" / \"Hit\"\n" +
-    "e = { \"kind\": \"Bad\", \"what\": text, ? \"count\": uint .le 10 // \"kind\": \"Gone\" // \"kind\": \"Hit\", \"r\": refusal }\n" +
+    "e = { \"kind\": \"Bad\", \"what\": text .regexp \"([0-9a-f]{2})*\", ? \"count\": uint .le 10 // \"kind\": \"Gone\" // \"kind\": \"Hit\", \"r\": refusal }\n" +
     "refusal = \"a\" / \"b\"\n" +
     "outcome = \"fine\" / e-kind\n"
 
@@ -457,13 +629,13 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val out = gen(family)
     val rust = out.map(_.rust.toMap.getOrElse("t.rs", ""))
     val ts = out.map(_.typescript.toMap.getOrElse("t.ts", ""))
-    // Scala emits a family once it holds no free text: the reference's own types hold its reasons until then
-    val textual = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
-    val scala = Main.generate(Vector("t" -> family.replace("\"what\": text", "\"what\": uint .le 9")), "p").map(_.foldMap(_._2))
-    expect(
-      textual.exists(s => !s.contains("sealed trait E ") && s.contains("enum EKind(val wire: String)")),
-      textual.map(identity).fixtureAt("a family holding free text, in Scala")
-    )
+    val scala = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
+    // G2: free text in a family is refused in every language, by the family, kind and field holding it
+    val textual = Vector("t" -> family.replace("\"what\": text .regexp \"([0-9a-f]{2})*\"", "\"what\": text"))
+    val refused = Left(GenError.Unsupported("t:e", UnsupportedFeature.OutsideProfile(ProfileRefusal.FreeTextInError("Bad", "what"))))
+    expect
+      .same(refused, Main.generate(textual, "p").map(_ => ()))
+      .and(expect.same(refused, SdkSources.generate(textual).map(_ => ())))
       .and(
         expect(
           scala.exists(_.contains("sealed trait E extends Product with Serializable {")),
@@ -472,7 +644,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       )
       .and(
         expect(
-          scala.exists(_.contains("final case class Bad(what: Int, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
+          scala.exists(_.contains("final case class Bad(what: String, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
           "a kind with fields"
         )
       )
@@ -482,7 +654,8 @@ object SdkSourcesSuite extends SimpleIOSuite {
           scala.exists(
             _.contains(
               "  lazy val codec: Codec[E] = Codec(\n    {\n      case a: E.Bad =>\n        Codec.record(List(\n" +
-              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n          Codec.field(\"what\", Codec.intIn(0, 9), a.what),\n" +
+              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n" +
+              "          Codec.field(\"what\", Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex), a.what),\n" +
               "          Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count)\n        ))\n      case E.Gone =>\n" +
               "        Codec.record(List(\n          Codec.field(\"kind\", Codec.text, \"Gone\")\n        ))"
             )
@@ -517,7 +690,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(
         expect(rust.exists(_.contains("Self::Bad { what: a0, count: a1 } => write!(f, \"Bad (what: {a0}, count: {a1:?})\"),")), "Display")
       )
-      .and(expect(rust.exists(_.contains("Self::Hit { r: a0 } => write!(f, \"Hit (r: {a0:?})\"),")), "a kind field renders by Debug"))
+      .and(expect(rust.exists(_.contains("Self::Hit { r: a0 } => write!(f, \"Hit (r: {a0})\"),")), "a kind field renders its wire text"))
       .and(expect(rust.exists(_.contains("impl core::error::Error for E {}")), "Error"))
       .and(
         expect(
@@ -525,7 +698,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
             _.contains(
               "            Self::Bad { what: a0, count: a1 } => c::record([\n" +
               "                c::field(\"kind\", &c::LiteralText(\"Bad\"), &(), inner)?,\n" +
-              "                c::field(\"what\", &c::Text, a0, inner)?,\n" +
+              "                c::field(\"what\", &c::Matching(c::TextPattern::Hex), a0, inner)?,\n" +
               "                c::optional_field(\"count\", &c::U32In { lo: 0, hi: 10 }, a1.as_ref(), inner)?,\n            ]),"
             )
           ),
@@ -565,7 +738,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
             _.contains(
               "export const E: c.Codec<E> = c.family<E>(\"E\", {\n" +
               "  Bad: c.record<Extract<E, { readonly kind: \"Bad\" }>>({ kind: c.required(\"kind\", c.literalText(\"Bad\")), " +
-              "what: c.required(\"what\", c.text), count: c.optional(\"count\", c.safeInteger(0n, 10n)) }),\n" +
+              "what: c.required(\"what\", c.matching(\"([0-9a-f]{2})*\")), count: c.optional(\"count\", c.safeInteger(0n, 10n)) }),\n" +
               "  Gone: c.record<Extract<E, { readonly kind: \"Gone\" }>>({ kind: c.required(\"kind\", c.literalText(\"Gone\")) }),\n"
             )
           ),
@@ -757,7 +930,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(
         expect(
           Main
-            .generate(Vector("t" -> "e-kind = \"String\" / \"B\"\ne = { \"kind\": \"String\", \"a\": text // \"kind\": \"B\" }\n"), "p")
+            .generate(Vector("t" -> "e-kind = \"String\" / \"B\"\ne = { \"kind\": \"String\", \"a\": uint // \"kind\": \"B\" }\n"), "p")
             .swap
             .exists {
               case GenError.ReservedName(_, Language.Scala, "String") => true

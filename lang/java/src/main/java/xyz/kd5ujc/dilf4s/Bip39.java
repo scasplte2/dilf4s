@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.List;
 import java.util.Objects;
@@ -71,9 +71,9 @@ public final class Bip39 {
    * @return the list, or the refusal
    */
   public static Result<WordList, KeyError> wordList(Language language, List<String> words) {
-    return Args.of(LANGUAGE, language).and(WORDS, words)
+    return Args.of(0, WORD_LIST_LANGUAGE, language).and(1, ARRAY, words)
       .then(KeyError.TypeMismatch::new, () -> Signatures.wordListCountFits(language, words.size()))
-      .flatMap(fits -> Args.present().each(WORDS, words)
+      .flatMap(fits -> Args.present().each(1, TEXT, words)
         .then(KeyError.TypeMismatch::new, () -> Signatures.wordList(language, List.copyOf(words)).map(w -> new WordList(w, language))));
   }
 
@@ -160,7 +160,7 @@ public final class Bip39 {
    * @return the seed, or {@code InvalidPassphrase} for a passphrase holding a code point Unicode 15.0 does not assign
    */
   public static Result<byte[], KeyError> seed(Mnemonic mnemonic, String passphrase) {
-    return Args.of(MNEMONIC, mnemonic).and(PASSPHRASE, passphrase)
+    return Args.of(0, MNEMONIC, mnemonic).and(1, TEXT, passphrase)
       .then(KeyError.TypeMismatch::new, () -> Signatures.seed(mnemonic.scala, passphrase));
   }
 
@@ -172,7 +172,7 @@ public final class Bip39 {
    * @return the mnemonic, or {@code InvalidEntropy}
    */
   public static Result<Mnemonic, KeyError> toMnemonic(byte[] entropy, WordList words) {
-    return Args.of(ENTROPY, entropy).and(WORDS, words)
+    return Args.of(0, BYTES, entropy).and(1, WORD_LIST, words)
       .then(KeyError.TypeMismatch::new, () -> Signatures.toMnemonic(entropy, words.scala).map(Mnemonic::new));
   }
 
@@ -184,7 +184,7 @@ public final class Bip39 {
    * @return the mnemonic and its entropy, or {@code InvalidMnemonic}
    */
   public static Result<Decoded, KeyError> toEntropy(String phrase, WordList words) {
-    return Args.of(PHRASE, phrase).and(WORDS, words)
+    return Args.of(0, TEXT, phrase).and(1, WORD_LIST, words)
       .then(KeyError.TypeMismatch::new, () -> Signatures.toEntropy(phrase, words.scala).map(e -> new Decoded(new Mnemonic(e.getKey()), e.getValue())));
   }
 }

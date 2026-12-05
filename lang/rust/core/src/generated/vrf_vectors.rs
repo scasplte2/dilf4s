@@ -46,8 +46,8 @@ impl c::Model for VrfKey {
 
 /// `vrf-key-case` (`shared/schemas/vrf-vectors.cddl`).
 ///
-/// How a suite's decoder classifies an encoded signing key: "accepted", or its VrfError kind. A wrong length is
-/// "Malformed"; a draft-03 key (seed || pk) whose pk is not its seed's is "KeyMismatch". Verification decodes the
+/// How a suite's decoder classifies an encoded signing key: "accepted", or its VrfError. A wrong length is "Malformed";
+/// a draft-03 key (seed || pk) whose pk is not its seed's is "KeyMismatch". Verification decodes the
 /// verifying keys, so the rejections pin those.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VrfKeyCase {
@@ -83,49 +83,33 @@ impl c::Model for VrfKeyCase {
 }
 
 /// `vrf-key-result` (`shared/schemas/vrf-vectors.cddl`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VrfKeyResult {
+    /// A [`VrfRefusal`].
+    VrfRefusal(VrfRefusal),
     /// The text `accepted`.
     Accepted,
-    /// A [`super::crypto_errors::VrfErrorKind`].
-    VrfErrorKind(super::crypto_errors::VrfErrorKind),
 }
 
 impl c::Model for VrfKeyResult {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
+            Self::VrfRefusal(a) => c::Model::to_value_at(a, depth),
             Self::Accepted => Ok(c::Value::text("accepted")),
-            Self::VrfErrorKind(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["accepted", "Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"])? {
-            0 => Ok(Self::Accepted),
-            1 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::Malformed)),
-            2 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidPublicKey)),
-            3 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::SmallOrderPublicKey)),
-            4 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidGamma)),
-            5 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::NonCanonicalScalar)),
-            6 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::ChallengeMismatch)),
-            7 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::KeyMismatch)),
-            _ => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::HashToCurveFailed)),
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["accepted"])? {
+            0 => <VrfRefusal as c::Model>::from_value(value).map(Self::VrfRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }
 
 impl VrfKeyResult {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 9] = [Self::Accepted, Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::Malformed), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidPublicKey), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::SmallOrderPublicKey), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidGamma), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::NonCanonicalScalar), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::ChallengeMismatch), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::KeyMismatch), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::HashToCurveFailed)];
-}
-
-impl core::fmt::Display for VrfKeyResult {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Accepted => f.write_str("accepted"),
-            Self::VrfErrorKind(a) => core::fmt::Display::fmt(a, f),
-        }
-    }
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 1] = [Self::Accepted];
 }
 
 /// `vrf-proof` (`shared/schemas/vrf-vectors.cddl`).
@@ -158,9 +142,33 @@ impl c::Model for VrfProof {
     }
 }
 
+/// `vrf-refusal` (`shared/schemas/vrf-vectors.cddl`).
+///
+/// A VRF refusal: its kind and every field of it, normative (conformance.md section 2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VrfRefusal {
+    /// The `error` entry.
+    pub error: super::crypto_errors::VrfError,
+}
+
+impl c::Model for VrfRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::crypto_errors::VrfError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::VrfError>::NEW)?;
+        Ok(Self { error: f0 })
+    }
+}
+
 /// `vrf-rejection` (`shared/schemas/vrf-vectors.cddl`).
 ///
-/// A verification verdict: "valid", or the VrfError kind (vrf.md section 3). "Malformed" is a wrong length (the
+/// A verification verdict: "valid", or the VrfError (vrf.md section 3), whole. "Malformed" is a wrong length (the
 /// proof's is checked before the key's). "suite" is a suite name of the suites list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VrfRejection {
@@ -204,49 +212,33 @@ impl c::Model for VrfRejection {
 }
 
 /// `vrf-result` (`shared/schemas/vrf-vectors.cddl`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VrfResult {
+    /// A [`VrfRefusal`].
+    VrfRefusal(VrfRefusal),
     /// The text `valid`.
     Valid,
-    /// A [`super::crypto_errors::VrfErrorKind`].
-    VrfErrorKind(super::crypto_errors::VrfErrorKind),
 }
 
 impl c::Model for VrfResult {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
+            Self::VrfRefusal(a) => c::Model::to_value_at(a, depth),
             Self::Valid => Ok(c::Value::text("valid")),
-            Self::VrfErrorKind(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["valid", "Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"])? {
-            0 => Ok(Self::Valid),
-            1 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::Malformed)),
-            2 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidPublicKey)),
-            3 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::SmallOrderPublicKey)),
-            4 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidGamma)),
-            5 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::NonCanonicalScalar)),
-            6 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::ChallengeMismatch)),
-            7 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::KeyMismatch)),
-            _ => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::HashToCurveFailed)),
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["valid"])? {
+            0 => <VrfRefusal as c::Model>::from_value(value).map(Self::VrfRefusal),
+            _ => Ok(Self::Valid),
         }
     }
 }
 
 impl VrfResult {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 9] = [Self::Valid, Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::Malformed), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidPublicKey), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::SmallOrderPublicKey), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidGamma), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::NonCanonicalScalar), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::ChallengeMismatch), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::KeyMismatch), Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::HashToCurveFailed)];
-}
-
-impl core::fmt::Display for VrfResult {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Valid => f.write_str("valid"),
-            Self::VrfErrorKind(a) => core::fmt::Display::fmt(a, f),
-        }
-    }
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 1] = [Self::Valid];
 }
 
 /// `vrf-suite` (`shared/schemas/vrf-vectors.cddl`).
@@ -291,7 +283,7 @@ impl c::Model for VrfVectors {
         let inner = c::nested(depth)?;
         c::record([
             c::field("spec", &c::LiteralText("docs/specs/vrf.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(1), &(), inner)?,
+            c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("suites", &c::VecOf { element: c::ModelOf::<VrfSuite>::NEW, min: 0, max: None }, &self.suites, inner)?,
             c::field("rejections", &c::VecOf { element: c::ModelOf::<VrfRejection>::NEW, min: 0, max: None }, &self.rejections, inner)?,
             c::field("keyDecoding", &c::VecOf { element: c::ModelOf::<VrfKeyCase>::NEW, min: 0, max: None }, &self.key_decoding, inner)?,
@@ -301,7 +293,7 @@ impl c::Model for VrfVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "suites", "rejections", "keyDecoding"])?;
         fields.required("spec", &c::LiteralText("docs/specs/vrf.md"))?;
-        fields.required("version", &c::LiteralInt(1))?;
+        fields.required("version", &c::LiteralInt(2))?;
         let f2 = fields.required("suites", &c::VecOf { element: c::ModelOf::<VrfSuite>::NEW, min: 0, max: None })?;
         let f3 = fields.required("rejections", &c::VecOf { element: c::ModelOf::<VrfRejection>::NEW, min: 0, max: None })?;
         let f4 = fields.required("keyDecoding", &c::VecOf { element: c::ModelOf::<VrfKeyCase>::NEW, min: 0, max: None })?;

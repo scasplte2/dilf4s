@@ -7,17 +7,17 @@
 //! is the same: where the reference decodes something cryptographic before checking a later argument's kind (a sigma
 //! proposition, a Merkle proof), the backend is called at that point. Every backend failure is a `Crypto` error.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use dilf4s_core::value::Text;
 use dilf4s_core::{BigInt, Value};
 use dilf4s_proofs::MAX_PROOF_WEIGHT;
 use dilf4s_proofs::merkle::MerkleError;
 use dilf4s_proofs::poseidon::PoseidonError;
 use dilf4s_proofs::poseidon::merkle::PoseidonMerkleError;
-use dilf4s_proofs::trie::TrieError;
+use dilf4s_proofs::trie::{TrieError, TrieKeyReason};
 use num_bigint::Sign;
 use num_traits::{Signed, ToPrimitive};
 
@@ -33,25 +33,24 @@ type Result<T> = core::result::Result<T, JlvmError>;
 /// `false`, not a failure). Reported as a `Crypto` error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CryptoFailure {
-    /// The cryptographic family's typed refusal (the `Crypto` error's `cause`).
-    Refused(CryptoCause),
+    /// The cryptographic family's typed refusal (the `Crypto` error's `cause`), boxed: a family's refusal is large and
+    /// rare, and a backend's every result carries this type.
+    Refused(Box<CryptoCause>),
     /// `ecrecover`'s signature recovers no key.
     NoRecoveredKey,
-    /// An RFC 6962 leaf that is not bytes, of this kind.
-    Rfc6962Leaf(ValueKind),
 }
 
 impl CryptoFailure {
     /// A failure a family's typed refusal caused.
-    pub const fn of(cause: CryptoCause) -> Self {
-        Self::Refused(cause)
+    pub fn of(cause: CryptoCause) -> Self {
+        Self::Refused(Box::new(cause))
     }
 
     /// The family's typed refusal, when one refused.
-    pub const fn cause(&self) -> Option<&CryptoCause> {
+    pub fn cause(&self) -> Option<&CryptoCause> {
         match self {
             Self::Refused(c) => Some(c),
-            Self::NoRecoveredKey | Self::Rfc6962Leaf(_) => None,
+            Self::NoRecoveredKey => None,
         }
     }
 }
@@ -62,7 +61,6 @@ impl CryptoFailure {
         match self {
             Self::Refused(cause) => CryptoReason::Refused { cause, role },
             Self::NoRecoveredKey => CryptoReason::NoRecoveredKey,
-            Self::Rfc6962Leaf(k) => CryptoReason::Rfc6962Leaf(k),
         }
     }
 }
@@ -83,7 +81,7 @@ impl core::error::Error for CryptoFailure {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Refused(c) => Some(crate::error::family_error(c)),
-            Self::NoRecoveredKey | Self::Rfc6962Leaf(_) => None,
+            Self::NoRecoveredKey => None,
         }
     }
 }
@@ -103,11 +101,35 @@ pub const MAX_FIXED_KEY_BYTES: u32 = dilf4s_core::generated::limits::as_u32::TRI
 pub const MAX_VARIABLE_KEY_BYTES: u32 = dilf4s_core::generated::limits::as_u32::TRIE_MAX_VARIABLE_KEY_BYTES;
 
 impl KeyMode {
-    fn admits(self, key: &[u8]) -> bool {
-        let n = u64::try_from(key.len()).unwrap_or(u64::MAX);
+    /// `fixed(bytes)`, refused with the trie's key reason alone (`KeyMode.fixedWidth`): a length outside
+    /// `1..=`[`MAX_FIXED_KEY_BYTES`] is `FixedWidth`.
+    pub fn fixed_width(bytes: i64) -> core::result::Result<Self, TrieKeyReason> {
+        u32::try_from(bytes)
+            .ok()
+            .filter(|b| (1..=MAX_FIXED_KEY_BYTES).contains(b))
+            .map(Self::Fixed)
+            .ok_or(TrieKeyReason::FixedWidth { maximum: u64::from(MAX_FIXED_KEY_BYTES) })
+    }
+
+    /// `variable(maxBytes)`, refused with the trie's key reason alone (`KeyMode.variableWidth`): a limit outside
+    /// `0..=`[`MAX_VARIABLE_KEY_BYTES`] is `VariableWidth`.
+    pub fn variable_width(max_bytes: i64) -> core::result::Result<Self, TrieKeyReason> {
+        u32::try_from(max_bytes)
+            .ok()
+            .filter(|b| *b <= MAX_VARIABLE_KEY_BYTES)
+            .map(Self::Variable)
+            .ok_or(TrieKeyReason::VariableWidth { maximum: u64::from(MAX_VARIABLE_KEY_BYTES) })
+    }
+
+    /// A key the mode admits, or the trie's refusal of its length, as the reference's `KeyMode.path` makes it.
+    fn check(self, key: &[u8]) -> core::result::Result<(), TrieKeyReason> {
+        let actual = u64::try_from(key.len()).unwrap_or(u64::MAX);
         match self {
-            Self::Fixed(b) => n == u64::from(b),
-            Self::Variable(max) => n <= u64::from(max),
+            Self::Fixed(b) if actual != u64::from(b) => Err(TrieKeyReason::FixedLength { bytes: u64::from(b), actual }),
+            Self::Variable(max) if actual > u64::from(max) => {
+                Err(TrieKeyReason::VariableLength { max_bytes: u64::from(max), actual })
+            }
+            Self::Fixed(_) | Self::Variable(_) => Ok(()),
         }
     }
 }
@@ -121,36 +143,48 @@ pub enum MerkleProfile {
     Rfc6962,
 }
 
+/// A Merkle leaf under its profile: the JLVM has checked an RFC 6962 leaf is bytes, so a backend cannot be handed one
+/// that is not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MerkleLeaf<'v> {
+    /// Any value, committed by `commit(v)` ([`MerkleProfile::Tagged`]).
+    Tagged(&'v Value),
+    /// Bytes, hashed raw ([`MerkleProfile::Rfc6962`]).
+    Rfc6962(&'v [u8]),
+}
+
 /// A claimed trie entry: the key and the value it commits to.
 pub type TrieEntry<'v> = (&'v [u8], &'v Value);
 
 /// The cryptography behind the JLVM's cryptographic operations. Each method receives arguments the JLVM has already
 /// checked as documented, and returns `Err` for malformed input, `Ok(false)` (or `Ok(None)`) for a well-formed input that
-/// does not verify.
+/// does not verify. A signature verification refuses several faults in `signing.md` section 1's order: the key's, the
+/// message's and the signature's widths, then the key's point, then the signature's rules.
 pub trait CryptoBackend {
-    /// Ed25519 under ZIP-215: decode the 32-byte key, then the 64-byte signature, then verify.
+    /// Ed25519 under ZIP-215: a 32-byte key and a 64-byte signature, decoded and verified.
     fn ed25519_verify(&self, key: &[u8], message: &[u8], signature: &[u8])
     -> core::result::Result<bool, CryptoFailure>;
-    /// Ed25519 under strict rules (canonical `A` and `R`, neither of small order): decode the key under ZIP-215, then
-    /// the signature, then verify.
+    /// Ed25519 under strict rules (canonical `A` and `R`, neither of small order): the key decoded under ZIP-215, the
+    /// signature under those rules, then verified.
     fn ed25519_verify_strict(
         &self,
         key: &[u8],
         message: &[u8],
         signature: &[u8],
     ) -> core::result::Result<bool, CryptoFailure>;
-    /// ECDSA over secp256k1 (SHA-256 of the message, compact low-S): decode the key, then the signature, then verify.
+    /// ECDSA over secp256k1 (SHA-256 of the message, compact low-S): the key and signature decoded, then verified.
     fn secp256k1_verify(
         &self,
         key: &[u8],
         message: &[u8],
         signature: &[u8],
     ) -> core::result::Result<bool, CryptoFailure>;
-    /// BLS12-381 minimal-pubkey-size: decode the key, then the signature, then verify.
+    /// BLS12-381 minimal-pubkey-size: the key and signature decoded, then verified.
     fn bls_verify(&self, key: &[u8], message: &[u8], signature: &[u8]) -> core::result::Result<bool, CryptoFailure>;
-    /// BIP-340: decode the key, check the message is 32 bytes, decode the signature, then verify.
+    /// BIP-340: the message is 32 bytes; the key and signature decoded, then verified.
     fn bip340_verify(&self, key: &[u8], message: &[u8], signature: &[u8]) -> core::result::Result<bool, CryptoFailure>;
-    /// Fast aggregate BLS verification: decode every key in order, then the signature, then verify.
+    /// Fast aggregate BLS verification: every key's width in order and the signature's, then every key's point in
+    /// order, then the signature's rules, then verify (`conformance.md` section 5).
     fn bls_aggregate_verify(
         &self,
         keys: &[&[u8]],
@@ -206,13 +240,11 @@ pub trait CryptoBackend {
     /// Decodes a Merkle inclusion proof (`merkle-inclusion`), returning the tree size it claims.
     fn merkle_inclusion_size(&self, proof: &Value) -> core::result::Result<u64, CryptoFailure>;
     /// Verifies a decoded Merkle inclusion proof of a leaf against a 32-byte root; a proof of something else is
-    /// `false`. Under [`MerkleProfile::Tagged`] the leaf is any value, committed by `commit(v)`; under
-    /// [`MerkleProfile::Rfc6962`] it is bytes, hashed raw (the JLVM has checked its kind).
+    /// `false`. The leaf's profile is the hashing's ([`MerkleLeaf`]).
     fn merkle_inclusion_verify(
         &self,
-        profile: MerkleProfile,
         root: &[u8],
-        leaf: &Value,
+        leaf: MerkleLeaf<'_>,
         proof: &Value,
     ) -> core::result::Result<bool, CryptoFailure>;
     /// Decodes a Merkle consistency proof (`merkle-consistency`), returning the old and new sizes it claims.
@@ -412,8 +444,8 @@ fn fr(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
     if x < r {
         Ok(b)
     } else {
-        let cause = CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: x.bits() } };
-        Err(JlvmError::crypto(op, CryptoReason::Refused { cause, role }))
+        let cause = CryptoCause::Poseidon { error: PoseidonError::NonCanonical { negative: false, bits: x.bits() } };
+        Err(JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(cause), role }))
     }
 }
 
@@ -459,14 +491,15 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
         return Err(JlvmError::expected(op, Role::Depth, &[ValueKind::Int], depth_v));
     };
     let refused = |error: PoseidonMerkleError, role: Role| {
-        JlvmError::crypto(op, CryptoReason::Refused { cause: CryptoCause::PoseidonMerkle { error }, role })
+        JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(CryptoCause::PoseidonMerkle { error }), role })
     };
-    // decided on the borrowed integer, never rendered beyond 64 bits: a depth outside i64 is reported saturated
+    // decided on the borrowed integer, never rendered: a depth out of range is named by its sign and bit length
     let depth = match depth_i.to_usize() {
         Some(d) if (1..=MAX_PMT_DEPTH).contains(&d) => d,
         _ => {
-            let saturated = depth_i.to_i64().unwrap_or(if depth_i.is_negative() { i64::MIN } else { i64::MAX });
-            return Err(refused(PoseidonMerkleError::Depth { depth: saturated }, Role::Depth));
+            let error =
+                PoseidonMerkleError::Depth { negative: depth_i.is_negative(), depth_bits: depth_i.magnitude_bits() };
+            return Err(refused(error, Role::Depth));
         }
     };
     let count = raw.items().len();
@@ -480,11 +513,15 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
         ));
     }
     // the index against the program's depth, an argument's O(1) check, before any sibling is decoded; by its cached
-    // bit length, never its digits
+    // sign and bit length, never its digits
     let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
-    if index.is_negative() || index.bit_length() > depth_bits {
+    if index.is_negative() || index.magnitude_bits() > depth_bits {
         return Err(refused(
-            PoseidonMerkleError::Position { position_bits: index.bit_length(), depth: depth_bits },
+            PoseidonMerkleError::Position {
+                negative: index.is_negative(),
+                position_bits: index.magnitude_bits(),
+                depth: depth_bits,
+            },
             Role::Index,
         ));
     }
@@ -530,26 +567,26 @@ fn digest(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
     // a digest of the wrong length is the hash family's refusal, as the reference's `Digest.fromBytes` makes it
     match dilf4s_core::hash::Digest::<dilf4s_core::hash::Sha256>::from_slice(b) {
         Ok(_) => Ok(b),
-        Err(error) => Err(JlvmError::crypto(op, CryptoReason::Refused { cause: CryptoCause::Hash { error }, role })),
+        Err(error) => {
+            Err(JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(CryptoCause::Hash { error }), role }))
+        }
     }
 }
 
-/// A trusted tree head `{root, size}`.
+/// A trusted tree head `{root, size}`: a map of exactly those two keys, else `TreeHead`; then its root (a digest),
+/// then its size (`TreeSize`), as the reference's `head` checks them.
 fn head(op: Op, which: TreeHead, v: &Value) -> Result<(&[u8], u64)> {
     let crypto = |reason: CryptoReason| JlvmError::crypto(op, reason);
-    let Value::Map(m) = v else {
+    let (root, size) = match v {
+        Value::Map(m) if m.len() == 2 => (m.get("root"), m.get("size")),
+        _ => (None, None),
+    };
+    let (Some(root), Some(size)) = (root, size) else {
         return Err(crypto(CryptoReason::TreeHead(which)));
     };
-    let keys: Vec<&str> = m.keys().map(Text::as_str).collect();
-    if keys.len() != 2 || !keys.contains(&"root") || !keys.contains(&"size") {
-        return Err(crypto(CryptoReason::TreeHead(which)));
-    }
-    let root = match m.get("root") {
-        Some(r) => digest(op, Role::HeadRoot(which), r)?,
-        None => return Err(crypto(CryptoReason::MissingHeadRoot(which))),
-    };
-    let size = match m.get("size") {
-        Some(Value::Int(n)) if !n.is_negative() => n.to_i64().and_then(|n| u64::try_from(n).ok()),
+    let root = digest(op, Role::HeadRoot(which), root)?;
+    let size = match size {
+        Value::Int(n) if !n.is_negative() => n.to_i64().and_then(|n| u64::try_from(n).ok()),
         _ => None,
     }
     .ok_or_else(|| crypto(CryptoReason::TreeSize(which)))?;
@@ -573,7 +610,7 @@ fn claims<'a>(op: Op, too_large: fn(u64) -> CryptoCause, values: impl IntoIterat
     if total > MAX_PROOF_WEIGHT {
         return Err(JlvmError::crypto(
             op,
-            CryptoReason::Refused { cause: too_large(MAX_PROOF_WEIGHT), role: Role::Argument },
+            CryptoReason::Refused { cause: Box::new(too_large(MAX_PROOF_WEIGHT)), role: Role::Argument },
         ));
     }
     Ok(())
@@ -595,18 +632,21 @@ fn merkle(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> 
     };
     let fail = |e: CryptoFailure| JlvmError::crypto(op, e.into());
     let (root, size) = head(op, TreeHead::Head, h)?;
-    let p = profile(op, rest)?;
     // cheap checks first: the leaf's kind, then its weight, then the proof
-    if p == MerkleProfile::Rfc6962 && !matches!(leaf, Value::Bytes(_)) {
-        return Err(JlvmError::expected(op, Role::Rfc6962Leaf, &[ValueKind::Bytes], leaf));
-    }
+    let profiled = match (profile(op, rest)?, leaf) {
+        (MerkleProfile::Tagged, v) => MerkleLeaf::Tagged(v),
+        (MerkleProfile::Rfc6962, Value::Bytes(b)) => MerkleLeaf::Rfc6962(b),
+        (MerkleProfile::Rfc6962, other) => {
+            return Err(JlvmError::expected(op, Role::Rfc6962Leaf, &[ValueKind::Bytes], other));
+        }
+    };
     claims(op, merkle_too_large, [leaf])?;
     let claimed = backend.merkle_inclusion_size(proof).map_err(fail)?;
     // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
     if claimed != size {
         return Ok(Value::Bool(false));
     }
-    backend.merkle_inclusion_verify(p, root, leaf, proof).map(Value::Bool).map_err(fail)
+    backend.merkle_inclusion_verify(root, profiled, proof).map(Value::Bool).map_err(fail)
 }
 
 fn consistency(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
@@ -637,16 +677,8 @@ fn mode(op: Op, v: &Value) -> Result<KeyMode> {
         (Some((k, Value::Int(n))), None) if n.to_i32().is_some() => {
             let n = n.to_i64().unwrap_or(-1);
             match k.as_str() {
-                "fixed" => u32::try_from(n)
-                    .ok()
-                    .filter(|b| (1..=MAX_FIXED_KEY_BYTES).contains(b))
-                    .map(KeyMode::Fixed)
-                    .ok_or_else(|| domain(DomainReason::FixedKeyLength(MAX_FIXED_KEY_BYTES))),
-                "variable" => u32::try_from(n)
-                    .ok()
-                    .filter(|b| *b <= MAX_VARIABLE_KEY_BYTES)
-                    .map(KeyMode::Variable)
-                    .ok_or_else(|| domain(DomainReason::VariableKeyLimit(MAX_VARIABLE_KEY_BYTES))),
+                "fixed" => KeyMode::fixed_width(n).map_err(|r| domain(DomainReason::TrieMode(r))),
+                "variable" => KeyMode::variable_width(n).map_err(|r| domain(DomainReason::TrieMode(r))),
                 _ => Err(domain(DomainReason::TrieModeShape)),
             }
         }
@@ -660,14 +692,11 @@ fn key_path(op: Op, m: KeyMode, v: &Value) -> Result<&[u8]> {
         Value::Bytes(b) => b,
         other => return Err(JlvmError::expected(op, Role::Key, &[ValueKind::Bytes], other)),
     };
-    if m.admits(b) {
-        Ok(b)
-    } else {
-        // the trie's refusal of a key its mode does not admit, as the reference's `KeyMode.path` makes it
-        let reason = alloc::format!("a key invalid for the mode {m:?}: {} bytes", b.len());
-        let cause = CryptoCause::Trie { error: TrieError::InvalidKey { reason } };
-        Err(JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Key }))
-    }
+    // the trie's own refusal of the key, about the argument, as the reference refuses every trie failure
+    m.check(b).map(|()| &b[..]).map_err(|reason| {
+        let cause = Box::new(CryptoCause::Trie { error: TrieError::InvalidKey { reason } });
+        JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Argument })
+    })
 }
 
 /// Claimed entries: `[key, value]` pairs with a value, keys valid for the mode.

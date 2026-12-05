@@ -19,13 +19,18 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use core::error::Error as _;
 use std::path::{Path, PathBuf};
 
-use dilf4s_core::Preview;
+use dilf4s_core::cbor::TooLarge;
+use dilf4s_core::error::{DecodeReason, IntegerBound, PathSegment as CodecPathSegment};
 use dilf4s_core::generated::codec_errors::NotJson;
-use dilf4s_core::generated::proofs_errors::{PoseidonError, PoseidonMerkleError};
+use dilf4s_core::generated::hash_errors::HashError;
+use dilf4s_core::generated::jlvm_errors as views;
+use dilf4s_core::generated::proofs_errors::{PoseidonError, PoseidonMerkleError, TrieError, TrieKeyReason};
+use dilf4s_core::hash::{DomainTag, HashAlgorithm};
+use dilf4s_core::{DecodeFailure, Preview};
 use dilf4s_jlvm::{
-    ArgumentCount, ArithmeticReason, Config, CryptoCause, CryptoReason, DomainReason, Gas, GasLimit, GasSchedule, Jlvm,
-    JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, RemovedOp, Role, Site, TypeReason, Value,
-    ValueKind, parse,
+    ArgumentCount, ArithmeticReason, Config, Construct, CryptoCause, CryptoReason, DomainReason, Gas, GasLimit,
+    GasSchedule, InvalidIndex, Jlvm, JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, PathRefusal,
+    RemovedOp, Role, Site, TreeHead, TypeReason, Value, ValueKind, from_canonical, parse,
 };
 use syn::visit::{self, Visit};
 use syn::{
@@ -1354,15 +1359,15 @@ fn a_crypto_refusal_keeps_its_cause_as_the_source() {
         panic!("not a refusal: {e:?}")
     };
     assert_eq!((*op, *role), (Site::JlvmOp(Op::Ed25519Verify), Role::Argument));
-    let CryptoCause::Signing { error } = cause else { panic!("not a signing refusal: {cause:?}") };
+    let CryptoCause::Signing { error } = &**cause else { panic!("not a signing refusal: {cause:?}") };
     assert_eq!(
         *error,
         dilf4s_signing::CryptoError::InvalidEncoding {
-            what: String::from("Ed25519 verifying key"),
-            reason: String::from("expected 32 bytes, got 1"),
+            subject: dilf4s_signing::CryptoSubject::VerifyingKey { scheme: dilf4s_signing::SigningScheme::Ed25519 },
+            reason: dilf4s_signing::CryptoEncodingReason::Width { expected: 32, actual: 1 },
         }
     );
-    assert_eq!(e.cause(), Some(cause), "the normative cause is the refusal's");
+    assert_eq!(e.cause(), Some(&**cause), "the normative cause is the refusal's");
     let source = e.source().unwrap_or_else(|| panic!("no source: {e:?}"));
     assert_eq!(
         source.downcast_ref::<dilf4s_signing::CryptoError>(),
@@ -1371,30 +1376,228 @@ fn a_crypto_refusal_keeps_its_cause_as_the_source() {
     );
 }
 
+/// An index fault keeps the index's own refusal as its source; its view names only the operation.
 #[test]
-fn a_computed_path_keeps_its_parse_error() {
-    let e = run(r#"{"var": {"cat": ["a..b"]}}"#);
-    let JlvmError::Domain { op: Site::Var, reason: DomainReason::ComputedPath(inner) } = &e else {
-        panic!("not a computed path's refusal: {e:?}")
-    };
-    assert_eq!(**inner, JlvmError::Malformed(MalformedReason::EmptyPathSegment(Preview::of("a..b"))));
+fn an_index_fault_keeps_the_indexs_refusal_as_the_source() {
+    let e = JlvmError::Malformed(MalformedReason::IndexFault(Op::Intersect, InvalidIndex));
+    assert_eq!(
+        e.view(),
+        JlvmErrorView::Malformed { reason: views::JlvmMalformedReason::IndexFault { op: Op::Intersect } }
+    );
     let source = e.source().unwrap_or_else(|| panic!("no source: {e:?}"));
-    assert_eq!(source.downcast_ref::<JlvmError>(), Some(&**inner));
+    assert_eq!(source.downcast_ref::<InvalidIndex>(), Some(&InvalidIndex), "the source is the index's refusal");
+}
+
+/// A key its mode does not admit is the trie's `InvalidKey`, with the mode's bound and the key's length, about the
+/// argument, as the reference's `KeyMode.path` refuses it.
+#[test]
+fn a_trie_key_the_mode_refuses_is_the_tries_typed_refusal() {
+    let root = format!("0x{}", "00".repeat(32));
+    let verify = |mode: &str| {
+        run(&format!(
+            r#"{{"trie_verify": [{{"object": {mode}}}, {{"unhex": "{root}"}}, {{"unhex": "0x0102"}}, null, null]}}"#
+        ))
+    };
+    let refused = |reason| JlvmError::Crypto {
+        op: Site::JlvmOp(Op::TrieVerify),
+        reason: CryptoReason::Refused {
+            cause: Box::new(CryptoCause::Trie { error: TrieError::InvalidKey { reason } }),
+            role: Role::Argument,
+        },
+    };
+    assert_eq!(verify(r#"{"fixed": 1}"#), refused(TrieKeyReason::FixedLength { bytes: 1, actual: 2 }));
+    assert_eq!(verify(r#"{"fixed": 3}"#), refused(TrieKeyReason::FixedLength { bytes: 3, actual: 2 }));
+    assert_eq!(verify(r#"{"variable": 1}"#), refused(TrieKeyReason::VariableLength { max_bytes: 1, actual: 2 }));
 }
 
 #[test]
-fn a_gas_limit_past_the_largest_keeps_the_limit_asked_for() {
+fn a_computed_path_that_does_not_parse_is_its_path_refusal() {
+    let e = run(r#"{"var": {"cat": ["a..b"]}}"#);
+    let refusal = PathRefusal::EmptyPathSegment(Preview::of("a..b"));
+    assert_eq!(e, JlvmError::Domain { op: Site::Var, reason: DomainReason::ComputedPath(refusal) });
+    assert_eq!(
+        e.view(),
+        JlvmErrorView::Domain {
+            op: Site::Var,
+            reason: views::JlvmDomainReason::ComputedPath {
+                refusal: views::JlvmPathRefusal::EmptyPathSegment { path: Preview::of("a..b") },
+            },
+        }
+    );
+    assert_eq!(
+        run(r#"{"var": {"cat": ["$.a"]}}"#),
+        JlvmError::Domain {
+            op: Site::Var,
+            reason: DomainReason::ComputedPath(PathRefusal::EmptyBindingName(Preview::of("$.a"))),
+        }
+    );
+    // in a program's own text the same refusal is `Malformed`
+    assert_eq!(
+        parse(r#"{"var": "a..b"}"#).map(drop),
+        Err(JlvmError::Malformed(MalformedReason::VarPath(PathRefusal::EmptyPathSegment(Preview::of("a..b")))))
+    );
+}
+
+#[test]
+fn a_gas_limit_past_the_largest_is_named_by_its_bit_length() {
     let max = GasLimit::MAX.0.value();
     let program = parse(r#"{"+": [1, 2]}"#).unwrap_or_else(|e| panic!("{e}"));
     let jlvm = Jlvm::new(Native::new().unwrap_or_else(|e| panic!("{e:?}")));
     // a Gas holds at most i64::MAX, so that is the widest limit a caller can ask for
-    for requested in [max.saturating_add(1), i64::MAX.unsigned_abs()] {
+    for (requested, bits) in [(max.saturating_add(1), 54), (i64::MAX.unsigned_abs(), 63)] {
         let config = Config { limit: GasLimit(Gas::new(requested)), schedule: GasSchedule::LATEST };
         let o = jlvm.evaluate(&program, &Value::Null, &BTreeMap::new(), &config);
-        assert_eq!(o.result, Err(JlvmError::Limit(LimitReason::GasRange { requested, max })), "{requested}");
+        assert_eq!(o.result, Err(JlvmError::Limit(LimitReason::GasRange { bits, max })), "{requested}");
+        assert_eq!(o.gas_used, Gas::ZERO, "{requested}: refused before anything is charged");
     }
+    // a limit asked for as a u64 is named by its own bit length, before a Gas saturates it
+    let two_to_63 = i64::MAX.unsigned_abs().saturating_add(1);
+    for (requested, bits) in
+        [(max.saturating_add(1), 54), (i64::MAX.unsigned_abs(), 63), (two_to_63, 64), (u64::MAX, 64)]
+    {
+        assert_eq!(GasLimit::requested(requested), Err(LimitReason::GasRange { bits, max }), "{requested}");
+    }
+    assert_eq!(GasLimit::requested(max), Ok(GasLimit::MAX));
+    assert_eq!(GasLimit::requested(0), Ok(GasLimit(Gas::ZERO)));
 }
 
+/// A trusted tree head is a map of exactly `root` and `size` (else `TreeHead`), then its root a 32-byte digest (the
+/// hash family's refusal, about `HeadRoot`), then its size a tree size (`TreeSize`), as the reference's `head` reads it.
+#[test]
+fn a_tree_head_is_read_as_the_reference_reads_it() {
+    let digest = format!("0x{}", "00".repeat(32));
+    let merkle = |head: &str| run(&format!(r#"{{"merkle_verify": [{{"object": {head}}}, 1, []]}}"#));
+    let op = Site::JlvmOp(Op::MerkleVerify);
+    let crypto = |reason| JlvmError::Crypto { op, reason };
+    for head in [
+        String::from("{}"),
+        format!(r#"{{"root": {{"unhex": "{digest}"}}}}"#),
+        format!(r#"{{"root": {{"unhex": "{digest}"}}, "size": 1, "x": 1}}"#),
+        format!(r#"{{"root": {{"unhex": "{digest}"}}, "sizes": 1}}"#),
+    ] {
+        assert_eq!(merkle(&head), crypto(CryptoReason::TreeHead(TreeHead::Head)), "{head}");
+    }
+    assert_eq!(run(r#"{"merkle_verify": [1, 1, []]}"#), crypto(CryptoReason::TreeHead(TreeHead::Head)), "not a map");
+    // the root first: a bad root and a bad size is the root's refusal
+    assert_eq!(
+        merkle(r#"{"root": {"unhex": "0x00"}, "size": -1}"#),
+        crypto(CryptoReason::Refused {
+            cause: Box::new(CryptoCause::Hash {
+                error: HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual: 1 },
+            }),
+            role: Role::HeadRoot(TreeHead::Head),
+        })
+    );
+    assert_eq!(
+        merkle(&format!(r#"{{"root": {{"unhex": "{digest}"}}, "size": -1}}"#)),
+        crypto(CryptoReason::TreeSize(TreeHead::Head))
+    );
+    assert_eq!(
+        run(&format!(
+            r#"{{"merkle_consistency_verify": [{{"object": {{"root": {{"unhex": "{digest}"}}, "size": 1}}}}, 1, []]}}"#
+        )),
+        JlvmError::Crypto {
+            op: Site::JlvmOp(Op::MerkleConsistencyVerify),
+            reason: CryptoReason::TreeHead(TreeHead::NewHead),
+        }
+    );
+    assert_eq!(
+        crypto(CryptoReason::TreeSize(TreeHead::OldHead)).view(),
+        JlvmErrorView::Crypto {
+            op,
+            reason: views::JlvmCryptoReason::TreeSize { head: TreeHead::OldHead },
+            cause: None
+        }
+    );
+}
+
+/// A trie key mode whose width the trie refuses is `Domain`, holding the trie's own key reason with its bound, as the
+/// reference's `KeyMode.fixedWidth` and `variableWidth` refuse it; an RFC 6962 leaf that is not bytes is `Type`.
+#[test]
+fn a_mode_width_is_the_tries_key_reason_and_an_rfc6962_leaf_is_bytes() {
+    let root = format!("0x{}", "00".repeat(32));
+    let mode = |m: &str| {
+        run(&format!(
+            r#"{{"trie_verify": [{{"object": {m}}}, {{"unhex": "{root}"}}, {{"unhex": "0x01"}}, null, null]}}"#
+        ))
+    };
+    let op = Site::JlvmOp(Op::TrieVerify);
+    let fixed = TrieKeyReason::FixedWidth { maximum: u64::from(dilf4s_jlvm::MAX_FIXED_KEY_BYTES) };
+    let variable = TrieKeyReason::VariableWidth { maximum: u64::from(dilf4s_jlvm::MAX_VARIABLE_KEY_BYTES) };
+    assert_eq!(mode(r#"{"fixed": 0}"#), JlvmError::Domain { op, reason: DomainReason::TrieMode(fixed.clone()) });
+    assert_eq!(mode(r#"{"fixed": 1025}"#), JlvmError::Domain { op, reason: DomainReason::TrieMode(fixed.clone()) });
+    assert_eq!(mode(r#"{"variable": -1}"#), JlvmError::Domain { op, reason: DomainReason::TrieMode(variable.clone()) });
+    assert_eq!(mode(r#"{"fixed": 1, "variable": 1}"#), JlvmError::Domain { op, reason: DomainReason::TrieModeShape });
+    assert_eq!(
+        mode(r#"{"fixed": 0}"#).view(),
+        JlvmErrorView::Domain { op, reason: views::JlvmDomainReason::TrieMode { reason: fixed } }
+    );
+    let head = format!(r#"{{"object": {{"root": {{"unhex": "{root}"}}, "size": 1}}}}"#);
+    assert_eq!(
+        run(&format!(r#"{{"merkle_verify": [{head}, "leaf", [], "rfc6962"]}}"#)),
+        JlvmError::Type {
+            op: Site::JlvmOp(Op::MerkleVerify),
+            reason: TypeReason::Expected {
+                expected: &[ValueKind::Bytes],
+                actual: ValueKind::Text,
+                role: Role::Rfc6962Leaf
+            },
+        }
+    );
+}
+
+/// `pow`'s result past the number bound, checked before it is computed, is the operand bound's `NumberBits`.
+#[test]
+fn a_power_past_the_number_bound_is_number_bits() {
+    assert_eq!(
+        run(r#"{"pow": [{"-": [{"pow": [2, 999]}, 1]}, 999]}"#),
+        JlvmError::Limit(LimitReason::NumberBits { op: Op::Pow, max: dilf4s_jlvm::MAX_NUMBER_BITS })
+    );
+}
+
+/// A canonical form that is not a program is refused as its generated decoder refuses it, the path from the form's
+/// root; the view keeps the path's first 16 steps and its whole depth.
+#[test]
+fn a_canonical_forms_decode_refusal_has_its_path_from_the_root() {
+    let form = dilf4s_core::json::parse(r#"{"jlvm": 1, "expr": {"op": "+", "args": [{"lit": 1}, {"var": 2}]}}"#)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let path = vec![
+        CodecPathSegment::Key { key: Preview::of("expr") },
+        CodecPathSegment::Key { key: Preview::of("args") },
+        CodecPathSegment::Index { index: 1 },
+        CodecPathSegment::Key { key: Preview::of("var") },
+    ];
+    let reason = DecodeReason::ExpectedType { expected: vec![ValueKind::Text], actual: ValueKind::Int };
+    let e = from_canonical(&form).map(drop).unwrap_err();
+    assert_eq!(
+        e,
+        JlvmError::Malformed(MalformedReason::Decode(DecodeFailure { path: path.clone(), reason: reason.clone() }))
+    );
+    assert_eq!(
+        e.view(),
+        JlvmErrorView::Malformed { reason: views::JlvmMalformedReason::Decode { reason, path, depth: 4 } }
+    );
+    let wrong_version = dilf4s_core::json::parse(r#"{"jlvm": 2, "expr": {}}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        from_canonical(&wrong_version).map(drop),
+        Err(JlvmError::Malformed(MalformedReason::Decode(DecodeFailure {
+            path: vec![CodecPathSegment::Key { key: Preview::of("jlvm") }],
+            reason: DecodeReason::IntegerLiteral {
+                expected: IntegerBound::Exact { value: dilf4s_core::BigInt::from(1) },
+                negative: false,
+                actual_bits: 2,
+            },
+        })))
+    );
+    let deep = (0..20).fold(String::from(r#"{"var": 1}"#), |x, _| format!(r#"{{"arr": [{x}]}}"#));
+    let deep = dilf4s_core::json::parse(&format!(r#"{{"jlvm": 1, "expr": {deep}}}"#)).unwrap_or_else(|e| panic!("{e}"));
+    let JlvmErrorView::Malformed { reason: views::JlvmMalformedReason::Decode { path, depth, .. } } =
+        from_canonical(&deep).map(drop).unwrap_err().view()
+    else {
+        panic!("not a decode refusal")
+    };
+    assert_eq!((path.len(), depth), (16, 42), "1 + 2 per array + 1 steps, the first 16 kept");
+}
 #[test]
 fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
     let zero = format!("0x{}", "00".repeat(32));
@@ -1402,7 +1605,7 @@ fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
     let op = Site::JlvmOp(Op::PmtVerify);
     let refused = |error, role| JlvmError::Crypto {
         op,
-        reason: CryptoReason::Refused { cause: CryptoCause::PoseidonMerkle { error }, role },
+        reason: CryptoReason::Refused { cause: Box::new(CryptoCause::PoseidonMerkle { error }), role },
     };
     assert_eq!(pmt(""), JlvmError::Arity { op, expected: ArgumentCount::Exactly(5), actual: 4 });
     assert_eq!(pmt(", 1, 1"), JlvmError::Arity { op, expected: ArgumentCount::Exactly(5), actual: 6 });
@@ -1413,9 +1616,21 @@ fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
             reason: TypeReason::Expected { expected: &[ValueKind::Int], actual: ValueKind::Text, role: Role::Depth },
         }
     );
-    assert_eq!(pmt(", 0"), refused(PoseidonMerkleError::Depth { depth: 0 }, Role::Depth));
-    assert_eq!(pmt(", 257"), refused(PoseidonMerkleError::Depth { depth: 257 }, Role::Depth));
-    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { depth: -1 }, Role::Depth));
+    assert_eq!(pmt(", 0"), refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 0 }, Role::Depth));
+    assert_eq!(pmt(", 257"), refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 9 }, Role::Depth));
+    // by sign and magnitude's bit length (conformance.md section 8): -1 has 1 bit, -2^k has k + 1
+    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 1 }, Role::Depth));
+    assert_eq!(pmt(", -256"), refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 9 }, Role::Depth));
+    // a depth of any size is named by its sign and bit length, never saturated: 2^100 and -2^100
+    let two_100 = "1267650600228229401496703205376";
+    assert_eq!(
+        pmt(&format!(", {two_100}")),
+        refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 101 }, Role::Depth)
+    );
+    assert_eq!(
+        pmt(&format!(", -{two_100}")),
+        refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 101 }, Role::Depth)
+    );
     assert_eq!(
         pmt(", 2"),
         refused(PoseidonMerkleError::DepthMismatch { expected: 2, actual: 1 }, Role::Siblings),
@@ -1431,16 +1646,19 @@ fn pmt_verify_refuses_the_index_against_the_depth_before_any_sibling_is_read() {
         run(&format!(r#"{{"pmt_verify": ["{one}", "{one}", {index}, [{sibling}, "{two}"], 2]}}"#))
     };
     let op = Site::JlvmOp(Op::PmtVerify);
-    let position = |position_bits| JlvmError::Crypto {
+    let position = |negative, position_bits| JlvmError::Crypto {
         op,
         reason: CryptoReason::Refused {
-            cause: CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { position_bits, depth: 2 } },
+            cause: Box::new(CryptoCause::PoseidonMerkle {
+                error: PoseidonMerkleError::Position { negative, position_bits, depth: 2 },
+            }),
             role: Role::Index,
         },
     };
     for sibling in [not_below_r, r#""x""#] {
-        assert_eq!(pmt("4", sibling), position(3), "4 is outside [0, 4), before {sibling}");
-        assert_eq!(pmt("-1", sibling), position(0), "-1 is outside [0, 4), before {sibling}");
+        assert_eq!(pmt("4", sibling), position(false, 3), "4 is outside [0, 4), before {sibling}");
+        assert_eq!(pmt("-1", sibling), position(true, 1), "-1 is outside [0, 4), before {sibling}");
+        assert_eq!(pmt("-4", sibling), position(true, 3), "-4 is outside [0, 4), before {sibling}");
     }
     // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
     assert_eq!(
@@ -1448,7 +1666,9 @@ fn pmt_verify_refuses_the_index_against_the_depth_before_any_sibling_is_read() {
         JlvmError::Crypto {
             op,
             reason: CryptoReason::Refused {
-                cause: CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } },
+                cause: Box::new(CryptoCause::Poseidon {
+                    error: PoseidonError::NonCanonical { negative: false, bits: 254 }
+                }),
                 role: Role::Sibling(0),
             },
         }
@@ -1473,6 +1693,7 @@ fn a_non_terminating_rational_keeps_its_sizes_and_the_renderer_refusal() {
         JlvmError::Arithmetic {
             op: Site::JlvmOp(Op::Cat),
             reason: ArithmeticReason::NonTerminatingDecimal {
+                negative: false,
                 numerator_bits: 1,
                 denominator_bits: 2,
                 cause: NotJson::NonTerminatingRational,
@@ -1481,13 +1702,133 @@ fn a_non_terminating_rational_keeps_its_sizes_and_the_renderer_refusal() {
     );
 }
 
+/// The view holds every normative field, each reason typed, and no text: it drops what is informative (the gas an
+/// evaluation would have needed, a non-terminating decimal's renderer refusal) and names a value encoder's bound.
 #[test]
-fn the_view_renders_the_reason_and_keeps_the_normative_fields() {
-    let e = JlvmError::Limit(LimitReason::GasRange { requested: 1 << 53, max: (1 << 53) - 1 });
-    assert_eq!(e.view(), JlvmErrorView::Limit { message: String::from("a gas limit of 54 bits is over 2^53 - 1") });
-    let e = run(r#"{"upper": [1]}"#);
+fn the_view_projects_each_kind_onto_its_typed_reason() {
+    let max = GasLimit::MAX.0.value();
+    let cases: Vec<(JlvmError, JlvmErrorView)> = vec![
+        (
+            run(r#"{"upper": [1]}"#),
+            JlvmErrorView::Type {
+                op: Site::JlvmOp(Op::Upper),
+                reason: views::JlvmTypeReason::Expected {
+                    expected: vec![ValueKind::Text],
+                    actual: ValueKind::Int,
+                    role: views::JlvmRole::Argument,
+                },
+            },
+        ),
+        (
+            run(r#"{"upper": [1, 2]}"#),
+            JlvmErrorView::Arity {
+                op: Site::JlvmOp(Op::Upper),
+                expected: views::JlvmArgumentCount::Exactly { count: 1 },
+                actual: 2,
+            },
+        ),
+        (
+            run(r#"{"cat": [{"/": [1, 3]}]}"#),
+            JlvmErrorView::Arithmetic {
+                op: Site::JlvmOp(Op::Cat),
+                reason: views::JlvmArithmeticReason::NonTerminatingDecimal {
+                    negative: false,
+                    numerator_bits: 1,
+                    denominator_bits: 2,
+                },
+            },
+        ),
+        (
+            run(r#"{"cat": [{"/": [-1, 3]}]}"#),
+            JlvmErrorView::Arithmetic {
+                op: Site::JlvmOp(Op::Cat),
+                reason: views::JlvmArithmeticReason::NonTerminatingDecimal {
+                    negative: true,
+                    numerator_bits: 1,
+                    denominator_bits: 2,
+                },
+            },
+        ),
+        (
+            run(r#"{"cat": [{"/": [-4, 3]}]}"#),
+            JlvmErrorView::Arithmetic {
+                op: Site::JlvmOp(Op::Cat),
+                reason: views::JlvmArithmeticReason::NonTerminatingDecimal {
+                    negative: true,
+                    numerator_bits: 3,
+                    denominator_bits: 2,
+                },
+            },
+        ),
+        (JlvmError::OutOfGas { required: 10, available: 7 }, JlvmErrorView::OutOfGas { available: 7 }),
+        (
+            JlvmError::Limit(LimitReason::GasRange { bits: 54, max }),
+            JlvmErrorView::Limit { reason: views::JlvmLimitReason::GasRange { bits: 54, max } },
+        ),
+        (
+            JlvmError::Limit(LimitReason::NegativeGas),
+            JlvmErrorView::Limit { reason: views::JlvmLimitReason::NegativeGas },
+        ),
+        (
+            JlvmError::Limit(LimitReason::ValueEncoding { op: Op::Unique, cause: TooLarge { limit: 7 } }),
+            JlvmErrorView::Limit { reason: views::JlvmLimitReason::ValueEncoding { op: Op::Unique, max: 7 } },
+        ),
+        (
+            JlvmError::Limit(LimitReason::ValueWeight { at: Construct::ArrayLiteral, max: 3 }),
+            JlvmErrorView::Limit {
+                reason: views::JlvmLimitReason::ValueWeight { construct: views::JlvmConstruct::ArrayLiteral, max: 3 },
+            },
+        ),
+        (
+            JlvmError::Malformed(MalformedReason::IndexFault(Op::Unique, InvalidIndex)),
+            JlvmErrorView::Malformed { reason: views::JlvmMalformedReason::IndexFault { op: Op::Unique } },
+        ),
+        (
+            parse(r#"["mpt_verify"]"#).map(drop).unwrap_err(),
+            JlvmErrorView::Malformed {
+                reason: views::JlvmMalformedReason::ArrayCall {
+                    call: views::JlvmCallName::Removed { op: views::JlvmRemovedOp::MptVerify },
+                },
+            },
+        ),
+        (
+            run(r#"{"bn254_pairing": [[[1]]]}"#),
+            JlvmErrorView::Crypto {
+                op: Site::JlvmOp(Op::Bn254Pairing),
+                reason: views::JlvmCryptoReason::PairWidth { index: 0, actual: 1 },
+                cause: None,
+            },
+        ),
+    ];
+    for (e, view) in cases {
+        assert_eq!(e.view(), view, "{e:?}");
+        assert_eq!(e.view().kind(), e.kind(), "{e:?}: the view keeps the kind");
+    }
+}
+
+/// A Crypto refusal's view holds the family's whole typed refusal as its cause, and the role as its reason.
+#[test]
+fn a_crypto_refusals_view_holds_the_cause_and_the_role() {
+    let e = run(r#"{"ed25519_verify": [{"unhex": "0x01"}, {"unhex": "0x"}, {"unhex": "0x00"}]}"#);
+    let cause = e.cause().cloned();
+    assert!(cause.is_some(), "a refusal has its cause");
     assert_eq!(
         e.view(),
-        JlvmErrorView::Type { op: Site::JlvmOp(Op::Upper), message: String::from("argument: expected text, got int") }
+        JlvmErrorView::Crypto {
+            op: Site::JlvmOp(Op::Ed25519Verify),
+            reason: views::JlvmCryptoReason::Refused { role: views::JlvmRole::Argument },
+            cause,
+        }
     );
+}
+
+/// A program's identity is `taggedHash(PROGRAM_TAG, its canonical CBOR)`, the tag a domain tag of the grammar.
+#[test]
+fn a_programs_identity_is_the_tagged_hash_of_its_encoding() {
+    let p = parse(r#"{"+": [1, {"var": "x"}]}"#).unwrap_or_else(|e| panic!("{e}"));
+    let tag = DomainTag::new(dilf4s_jlvm::PROGRAM_TAG).unwrap_or_else(|e| panic!("{e}"));
+    let bytes = p.encode().unwrap_or_else(|e| panic!("{e}"));
+    for h in [HashAlgorithm::Sha256, HashAlgorithm::Blake2b256] {
+        assert_eq!(p.id(h), Ok(h.tagged_hash(&tag, &bytes)), "{h:?}");
+    }
 }

@@ -119,7 +119,8 @@ export function compile(program: Program): Out<Node> {
     if (below === undefined) return done;
     below.out.push(done.value);
   }
-  return bad(malformed({ kind: "EmptyProgram" }));
+  // the stack is never empty before the root is combined: an evaluator's own fault, never an input's
+  return bad(malformed({ kind: "MissingSubexpression" }));
 }
 
 const failed = (reason: MalformedReason): Out<Node> => bad(malformed(reason));
@@ -131,7 +132,7 @@ function plan(e: Expr, lets: Lets): Planned {
       return good(v.value === undefined ? NULL : { t: "const", value: v.value });
     case "var": {
       const r = parseVar(v.path);
-      if (!r.ok) return r;
+      if (!r.ok) return failed({ kind: "VarPath", refusal: r.error });
       const ref = r.value;
       const head = ref.path[0];
       if (!ref.bound && head !== undefined && inScope(lets, head)) {
@@ -165,7 +166,7 @@ function plan(e: Expr, lets: Lets): Planned {
       // the keys' canonical order, found once here: building the map at run time compares, measures and encodes no key.
       // A program's keys are distinct, well-formed text, so the shape is never refused
       const shape = MapShape.of(fields.map(([k]) => k));
-      if (!shape.ok) return failed({ kind: "ObjectKeys", cause: shape.error });
+      if (!shape.ok) return failed({ kind: "ObjectKey", cause: shape.error });
       const s = shape.value;
       return { kids: all(fields.map(([, x]) => x), lets), combine: (ns) => good({ t: "objectOf", shape: s, fields: ns }) };
     }
@@ -225,10 +226,13 @@ function apply(op: JlvmOp, args: readonly Expr[], lets: Lets): Planned {
   }
 }
 
-/** A `let`'s `[name, expression]` pairs, or its object of bindings in code-point order of the names. */
+/**
+ * A `let`'s `[name, expression]` pairs, or its object of bindings in code-point order of the names. Each binding is
+ * read in that order, its shape and then its name, so the first binding at fault is refused, as the reference does.
+ */
 function bindingPairs(first: Expr | undefined): Out<readonly (readonly [string, Expr])[]> {
   const f = first === undefined ? undefined : view(first);
-  if (f?.t === "map") return good(sortedFields(f.fields));
+  if (f?.t === "map") return named(sortedFields(f.fields));
   if (f?.t !== "arr") return bad(malformed({ kind: "BindingsShape" }));
   const read: (readonly [string, Expr])[] = [];
   for (const pair of f.items) {
@@ -236,20 +240,28 @@ function bindingPairs(first: Expr | undefined): Out<readonly (readonly [string, 
     const [n, x] = p.t === "arr" ? p.items : [];
     const nv = n === undefined ? undefined : view(n);
     if (p.t !== "arr" || p.items.length !== 2 || x === undefined || nv?.t !== "lit" || nv.value?.kind !== "text") return bad(malformed({ kind: "BindingShape" }));
+    if (!bindable(nv.value.value)) return bad(malformed({ kind: "BindingName", name: Preview.of(nv.value.value) }));
     read.push([nv.value.value, x]);
   }
   return good(read);
 }
 
-/** `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with the bindings in code-point order of the names. */
+/** The bindings, or the first whose name `let` cannot bind. */
+function named(bindings: readonly (readonly [string, Expr])[]): Out<readonly (readonly [string, Expr])[]> {
+  const unbindable = bindings.find(([n]) => !bindable(n));
+  return unbindable === undefined ? good(bindings) : bad(malformed({ kind: "BindingName", name: Preview.of(unbindable[0]) }));
+}
+
+/**
+ * `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with the bindings in code-point order of the names. The
+ * arguments' shape is checked first, then each binding in order, its shape and then its name (jlvm.md section 4.2).
+ */
 function letForm(args: readonly Expr[], lets: Lets): Planned {
   const [first, body] = args;
-  const pairs = bindingPairs(first);
   if (args.length !== 2 || body === undefined) return failed({ kind: "BindingsShape" });
+  const pairs = bindingPairs(first);
   if (!pairs.ok) return pairs;
   const bs = pairs.value;
-  const unbindable = bs.find(([n]) => !bindable(n));
-  if (unbindable !== undefined) return failed({ kind: "BindingName", name: Preview.of(unbindable[0]) });
   const sorted = bs.map((_, i) => i).sort((a, b) => compareCodePoints(bs[a]?.[0] ?? "", bs[b]?.[0] ?? ""));
   if (sorted.some((p, i) => i > 0 && bs[p]?.[0] === bs[sorted[i - 1] ?? 0]?.[0])) return failed({ kind: "DuplicateBinding" });
   // each binding sees the ones before it, and the body sees all of them

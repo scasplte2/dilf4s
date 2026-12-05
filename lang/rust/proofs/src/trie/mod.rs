@@ -4,6 +4,8 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use dilf4s_core::codec::ModelError;
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 use num_traits::ToPrimitive;
@@ -30,16 +32,18 @@ pub const EMPTY_TAG: &str = "dilf4s/trie/empty/v1";
 
 /// Why a trie operation failed: generated from `shared/schemas/proofs-errors.cddl`, with the reference's and the
 /// TypeScript SDK's kinds and fields. `RootMismatch` is a well-formed proof of another trie; `NotCovered` a proof that
-/// does not reach the query; `MissingNode` and `InvalidNode` are a store's (no SDK has one); the rest are malformed
-/// input.
-pub use dilf4s_core::generated::proofs_errors::{TrieError, TrieErrorKind};
+/// does not reach the query; `MissingNode` is a store's (no SDK has one), and `InvalidNode` a store's or this SDK's own
+/// inconsistent state, which no input reaches; the rest are malformed input. Each reason is typed: a key's or mode's
+/// limit ([`TrieKeyReason`]), the mode rule a partial trie breaks ([`TrieProofReason`]), what does not decode
+/// ([`TrieEncodingReason`]), and the query a proof does not reach ([`TrieQuery`]).
+pub use dilf4s_core::generated::proofs_errors::{
+    TrieDigestSubject, TrieEncodingReason, TrieError, TrieErrorKind, TrieKeyMode, TrieKeyReason, TrieNodeReason,
+    TrieProofReason, TrieQuery, TrieRecordField,
+};
 
-pub(crate) fn encoding(reason: impl fmt::Display) -> TrieError {
-    TrieError::Encoding { reason: alloc::format!("{reason}") }
-}
-
-fn invalid_key(reason: impl fmt::Display) -> TrieError {
-    TrieError::InvalidKey { reason: alloc::format!("{reason}") }
+/// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
+pub(crate) fn undecodable(e: ModelError) -> TrieError {
+    TrieEncodingReason::from(DecodeRefusal::from(e)).into()
 }
 
 /// The longest fixed key, in bytes.
@@ -59,32 +63,39 @@ enum Mode {
 pub struct KeyMode(Mode);
 
 impl KeyMode {
-    /// `fixed(n)`.
+    /// `fixed(n)`: a length outside `1..=`[`MAX_FIXED_BYTES`] is `InvalidKey` (`FixedWidth`).
     pub fn fixed(bytes: u64) -> Result<Self, TrieError> {
         match u16::try_from(bytes) {
             Ok(n) if (1..=MAX_FIXED_BYTES).contains(&n) => Ok(Self(Mode::Fixed(n))),
-            _ => Err(invalid_key(alloc::format!("fixed key length must be 1..{MAX_FIXED_BYTES}, not {bytes}"))),
+            _ => Err(Self::fixed_width()),
         }
     }
 
-    /// `variable(max)`.
+    /// `variable(max)`: a limit past [`MAX_VARIABLE_BYTES`] is `InvalidKey` (`VariableWidth`).
     pub fn variable(max_bytes: u64) -> Result<Self, TrieError> {
-        u16::try_from(max_bytes).map(|n| Self(Mode::Variable(n))).map_err(|_| {
-            invalid_key(alloc::format!("variable key limit must be 0..{MAX_VARIABLE_BYTES}, not {max_bytes}"))
-        })
+        u16::try_from(max_bytes).map(|n| Self(Mode::Variable(n))).map_err(|_| Self::variable_width())
     }
 
-    /// A mode from its JLVM form, `{"fixed": n}` or `{"variable": max}`.
+    fn fixed_width() -> TrieError {
+        TrieKeyReason::FixedWidth { maximum: u64::from(MAX_FIXED_BYTES) }.into()
+    }
+
+    fn variable_width() -> TrieError {
+        TrieKeyReason::VariableWidth { maximum: u64::from(MAX_VARIABLE_BYTES) }.into()
+    }
+
+    /// A mode from its JLVM form, `{"fixed": n}` or `{"variable": max}`: another shape is `Encoding` (`ModeShape`), an
+    /// integer out of range the mode's `InvalidKey`.
     pub fn from_value(value: &Value) -> Result<Self, TrieError> {
-        let shape = || encoding("a mode is {\"fixed\": n} or {\"variable\": max}");
+        let shape = || TrieError::from(TrieEncodingReason::ModeShape);
         let Value::Map(m) = value else { return Err(shape()) };
         let only = if m.len() == 1 { m.entries().next() } else { None };
         match only {
             Some((k, Value::Int(n))) if k == "fixed" => {
-                n.to_u64().map_or_else(|| Err(invalid_key("fixed key length out of range")), Self::fixed)
+                n.to_u64().map_or_else(|| Err(Self::fixed_width()), Self::fixed)
             }
             Some((k, Value::Int(n))) if k == "variable" => {
-                n.to_u64().map_or_else(|| Err(invalid_key("variable key limit out of range")), Self::variable)
+                n.to_u64().map_or_else(|| Err(Self::variable_width()), Self::variable)
             }
             _ => Err(shape()),
         }
@@ -118,15 +129,15 @@ impl KeyMode {
         matches!(self.0, Mode::Variable(_))
     }
 
-    /// Checks a key's length against the mode.
+    /// Checks a key's length against the mode: `InvalidKey`, with the mode's bound and the key's length.
     pub fn check_key(self, key: &[u8]) -> Result<(), TrieError> {
-        let len = key.len();
+        let actual = crate::index64(key.len());
         match self.0 {
-            Mode::Fixed(n) if len != usize::from(n) => {
-                Err(invalid_key(alloc::format!("fixed({n}) mode needs {n}-byte keys, got {len}")))
+            Mode::Fixed(n) if actual != u64::from(n) => {
+                Err(TrieKeyReason::FixedLength { bytes: u64::from(n), actual }.into())
             }
-            Mode::Variable(n) if len > usize::from(n) => {
-                Err(invalid_key(alloc::format!("variable({n}) mode allows at most {n} bytes, got {len}")))
+            Mode::Variable(n) if actual > u64::from(n) => {
+                Err(TrieKeyReason::VariableLength { max_bytes: u64::from(n), actual }.into())
             }
             _ => Ok(()),
         }
@@ -135,6 +146,16 @@ impl KeyMode {
     /// A key's path (its bits, MSB first), if the key is valid in this mode.
     pub fn path(self, key: &[u8]) -> Result<Bits, TrieError> {
         self.check_key(key).map(|()| Bits::from_bytes(key))
+    }
+}
+
+/// The mode as a refusal names it.
+impl From<KeyMode> for TrieKeyMode {
+    fn from(mode: KeyMode) -> Self {
+        match mode.0 {
+            Mode::Fixed(n) => Self::Fixed { bytes: u64::from(n) },
+            Mode::Variable(n) => Self::Variable { max_bytes: u64::from(n) },
+        }
     }
 }
 

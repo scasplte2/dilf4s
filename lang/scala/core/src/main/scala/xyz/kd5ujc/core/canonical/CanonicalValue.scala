@@ -260,7 +260,7 @@ object CanonicalValue {
   val EmptyMap: CMap = mapOf(CanonicalEntries.empty, KeyOrder.Default)
 
   /** The integer `value`, refused when it is wider than [[MaxIntegerBits]] (the only constructor of a wider [[CInt]]). */
-  def int(value: BigInt): Either[CanonicalError, CInt] =
+  def int(value: BigInt): Either[CanonicalError.IntegerTooWide, CInt] =
     Either.cond(value.bitLength <= MaxIntegerBits, new CInt(value) {}, CanonicalError.IntegerTooWide(MaxIntegerBits))
 
   /**
@@ -268,8 +268,8 @@ object CanonicalValue {
    * [[MaxIntegerBits]], and a rational is refused when its numerator or denominator is wider than [[MaxRationalBits]]
    * (its only constructor).
    */
-  def number(value: Ratio): Either[CanonicalError, CanonicalValue] =
-    value.toBigIntExact.fold[Either[CanonicalError, CanonicalValue]](
+  def number(value: Ratio): Either[CanonicalError.RationalTooWide | CanonicalError.IntegerTooWide, CanonicalValue] =
+    value.toBigIntExact.fold[Either[CanonicalError.RationalTooWide | CanonicalError.IntegerTooWide, CanonicalValue]](
       Either.cond(
         value.numerator.bitLength <= MaxRationalBits && value.denominator.bitLength <= MaxRationalBits,
         new CRational(value) {},

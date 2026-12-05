@@ -7,7 +7,7 @@ import cats.syntax.all._
 import scala.annotation.tailrec
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalEntries, CanonicalValue, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalEntries, CanonicalValue, MagnitudeBits, ValueKind}
 import xyz.kd5ujc.core.hash.{Blake2b256 => B2b, Hasher, Keccak256 => K256, Sha256 => S256, Sha3_256 => S3}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.numerics.Ratio
@@ -85,11 +85,12 @@ object PureOps {
       case Merge     => Option(merge(op, args))
       case In        => Option(binary(op, args)(contains(op)))
       case Intersect => Option(binary(op, args)(subset(op, kernels)))
-      case Unique    => Option(unary(op, args)(v => arr(op, v).flatMap(distinct(op, _, kernels)).flatMap(array(op, _))))
-      case Reverse   => Option(unary(op, args)(v => arr(op, v).flatMap(vs => array(op, vs.reverse))))
-      case Flatten   => Option(unary(op, args)(v => arr(op, v).flatMap(vs => array(op, vs.flatMap(spread)))))
-      case Slice     => Option(slice(op, args))
-      case Count     => Option(unary(op, args)(v => arr(op, v).map(vs => count(vs.size.toLong))))
+      case Unique =>
+        Option(unary(op, args)(v => arr(op, v).flatMap(dedupBounded(op, _)).flatMap(distinct(op, _, kernels)).flatMap(array(op, _))))
+      case Reverse => Option(unary(op, args)(v => arr(op, v).flatMap(vs => array(op, vs.reverse))))
+      case Flatten => Option(unary(op, args)(v => arr(op, v).flatMap(vs => array(op, vs.flatMap(spread)))))
+      case Slice   => Option(slice(op, args))
+      case Count   => Option(unary(op, args)(v => arr(op, v).map(vs => count(vs.size.toLong))))
 
       case Keys | Values | Entries => Option(listing(op, args))
       case Get                     => Option(get(op, args))
@@ -265,7 +266,10 @@ object PureOps {
   /** Exact decimal text of a number; a non-terminating rational has none, and is named by its size, never its digits. */
   private def render(op: Op, r: Ratio): Either[JlvmError, String] =
     r.toDecimalString.toRight(
-      JlvmError.Arithmetic(op, ArithmeticReason.NonTerminatingDecimal(r.numerator.bitLength, r.denominator.bitLength))
+      JlvmError.Arithmetic(
+        op,
+        ArithmeticReason.NonTerminatingDecimal(r.numerator.signum < 0, MagnitudeBits.of(r.numerator), r.denominator.bitLength)
+      )
     )
 
   /**
@@ -428,12 +432,19 @@ object PureOps {
       case (CNull, _)         => bool(true).asRight
       case (CArray(_), CNull) => bool(false).asRight
       case (a, b) =>
-        (arr(op, a), arr(op, b)).tupled.flatMap { (xs, ys) =>
+        (arr(op, a), arr(op, b)).tupled.flatMap((xs, ys) => (dedupBounded(op, xs), dedupBounded(op, ys)).tupled).flatMap { (xs, ys) =>
           ys.traverse(keyOf(op, kernels))
             .flatMap(kernels.dedup.subset(xs, keyOf(op, kernels), _))
             .map { case (found, _) => bool(found) }
         }
     }
+
+  /**
+   * `vs`, if it has at most [[Values.MaxDedupElements]] elements, read from its size alone: checked after the arguments'
+   * kinds and before any element is keyed. A longer array is a [[JlvmError.Limit]].
+   */
+  private def dedupBounded(op: Op, vs: Vector[CanonicalValue]): Either[JlvmError, Vector[CanonicalValue]] =
+    Either.cond(vs.sizeIs <= Values.MaxDedupElements, vs, JlvmError.Limit(LimitReason.DedupElements(op, Values.MaxDedupElements)))
 
   /** `vs` without repeats, keeping each value's first occurrence, in order, indexed by typed byte keys. */
   private def distinct(op: Op, vs: Vector[CanonicalValue], kernels: Kernels): Either[JlvmError, Vector[CanonicalValue]] =
@@ -441,7 +452,7 @@ object PureOps {
 
   /** A value's sort key; an encoding past the JVM's largest array is a [[JlvmError.Limit]] (`Values.sortKey`). */
   private def keyOf(op: Op, kernels: Kernels)(v: CanonicalValue): Either[JlvmError, Values.SortKey] =
-    kernels.key(v).leftMap(e => JlvmError.Limit(LimitReason.ValueEncoding(op, e.limit)))
+    kernels.key(v).leftMap(e => JlvmError.Limit(LimitReason.ValueEncoding(op, e)))
 
   /** `[array, start]` or `[array, start, end]`, with JavaScript bounds. */
   private def slice(op: Op, args: Vector[CanonicalValue]): Result =

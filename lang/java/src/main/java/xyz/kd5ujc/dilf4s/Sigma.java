@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
-import static xyz.kd5ujc.dilf4s.error.Argument.*;
+import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import xyz.kd5ujc.dilf4s.error.SigmaError;
 import xyz.kd5ujc.dilf4s.internal.Signatures;
@@ -22,7 +22,7 @@ public final class Sigma {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, SigmaError> verify(Value proposition, byte[] proof, byte[] message) {
-    return Args.of(PROPOSITION, proposition).and(PROOF, proof).and(MESSAGE, message)
+    return Args.of(0, VALUE, proposition).and(1, BYTES, proof).and(2, BYTES, message)
       .then(SigmaError.TypeMismatch::new, () -> Signatures.sigmaVerify(Wrap.scala(proposition), proof, message));
   }
 
@@ -36,7 +36,7 @@ public final class Sigma {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, SigmaError> schnorrVerify(byte[] key, byte[] message, byte[] proof) {
-    return Args.of(KEY, key).and(MESSAGE, message).and(PROOF, proof)
+    return Args.of(0, BYTES, key).and(1, BYTES, message).and(2, BYTES, proof)
       .then(SigmaError.TypeMismatch::new, () -> Signatures.schnorrVerify(key, message, proof));
   }
 
@@ -47,7 +47,7 @@ public final class Sigma {
    * @return the length, or the refusal
    */
   public static Result<Long, SigmaError> proofLength(Value proposition) {
-    return Args.of(PROPOSITION, proposition)
+    return Args.of(0, VALUE, proposition)
       .then(SigmaError.TypeMismatch::new, () -> Signatures.sigmaProofLength(Wrap.scala(proposition)));
   }
 }

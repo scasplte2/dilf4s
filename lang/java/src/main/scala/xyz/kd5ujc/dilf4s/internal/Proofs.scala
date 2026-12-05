@@ -140,12 +140,12 @@ object Proofs {
       treeDepthFits(depth).flatMap { _ =>
         val p = BigInt(position)
         Either
-          .cond(p >= 0 && p < (BigInt(1) << depth), java.lang.Boolean.TRUE, PoseidonMerkleError.Position(p.bitLength.toLong, depth.toLong))
+          .cond(p >= 0 && p < (BigInt(1) << depth), java.lang.Boolean.TRUE, PoseidonMerkleError.position(p, depth.toLong))
       }
     )
 
   private def treeDepthFits(depth: Int): Either[PoseidonMerkleError, java.lang.Boolean] =
-    Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, java.lang.Boolean.TRUE, PoseidonMerkleError.Depth(depth.toLong))
+    Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, java.lang.Boolean.TRUE, PoseidonMerkleError.depth(BigInt(depth)))
 
   /** `Poseidon.hash`'s arity check, on the input count alone: 1 to `Poseidon.MaxInputs` inputs. */
   def poseidonArityFits(count: Int): Result[java.lang.Boolean, JPoseidonError] =
@@ -348,7 +348,7 @@ object Proofs {
   private def verifyLeafOf[H](h: Hasher[H], root: Array[Byte], size: Long, leaf: CanonicalValue, proof: CanonicalValue) = {
     given Hasher[H] = h
     merkle(
-      digest[H](root, MerkleError.DigestSubject.HeadRoot)
+      digest[H](root, MerkleError.DigestSubject.Root)
         .flatMap(r => MerkleCodec.verifyLeaf[H](r, size, leaf, proof)(using h, MerkleHashing.tagged[H]))
         .map(java.lang.Boolean.valueOf)
     )
@@ -604,15 +604,46 @@ object Proofs {
     )
   }
 
-  private def withVersions[H, A](width: Int, root: Array[Byte], proof: CanonicalValue)(
-    f: (VersionKey[Long], Digest[H], VersionedTrieProof[Long, H]) => Either[VersionedTrieError, A]
+  /**
+   * The key width, the trusted root, then what the query names (`asked`: its versions, and a range's claims), each a
+   * caller's argument checked before the proof is decoded (conformance.md section 5, stage 1), then the proof.
+   */
+  private def withAsked[H, B, A](
+    width: Int,
+    root:  Array[Byte],
+    proof: CanonicalValue,
+    asked: VersionKey[Long] => Either[VersionedTrieError, B]
+  )(
+    f: (VersionKey[Long], Digest[H], VersionedTrieProof[Long, H], B) => Either[VersionedTrieError, A]
   )(using h: Hasher[H]): Either[VersionedTrieError, A] =
     for {
       v <- VersionKey.unsignedLong(width)
       r <- digestOf[H](root).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+      b <- asked(v)
       p <- VersionedTrieWire.decodeProof[Long, H](proof)(using v, h)
-      x <- f(v, r, p)
+      x <- f(v, r, p, b)
     } yield x
+
+  /** [[withAsked]] of a query whose checked arguments the verifier reads again by their own values. */
+  private def withVersions[H, A](
+    width: Int,
+    root:  Array[Byte],
+    proof: CanonicalValue,
+    asked: VersionKey[Long] => Either[VersionedTrieError, Unit] = (_: VersionKey[Long]) => ().asRight[VersionedTrieError]
+  )(
+    f: (VersionKey[Long], Digest[H], VersionedTrieProof[Long, H]) => Either[VersionedTrieError, A]
+  )(using h: Hasher[H]): Either[VersionedTrieError, A] =
+    withAsked[H, Unit, A](width, root, proof, asked)((v, r, p, _) => f(v, r, p))
+
+  /** A version a query names, checked by the key before the proof is decoded. */
+  private def version(u: Long)(v: VersionKey[Long]): Either[VersionedTrieError, Unit] = v.keyOf(u).void
+
+  /**
+   * A claimed state root as a digest of `H`, its width checked before it is copied (a caller's array of another width is
+   * never copied), or `Malformed` naming it.
+   */
+  private def claimedRoot[H: Hasher](b: Array[Byte]): Either[VersionedTrieError, Digest[H]] =
+    digestOf[H](b).leftMap(x => VersionedTrieError.Malformed(MalformedReason.Digest(x, DigestSubject.StateRoot)))
 
   def verifyState(width: Int, a: Algorithm, root: Array[Byte], proof: CanonicalValue): Result[State, JVersionedTrieError] =
     verifyStateOf(Hashes.hasher(a), width, root, proof)
@@ -636,7 +667,7 @@ object Proofs {
     given Hasher[H] = h
     given TrieHashing[H] = TrieHashing.tagged[H]
     versioned(
-      withVersions[H, State](width, root, proof)((v, r, p) =>
+      withVersions[H, State](width, root, proof, Proofs.version(version))((v, r, p) =>
         VersionedTrieVerifier.verifyHistoricalKey[Long, H](r, p, version)(using v).map(state)
       )
     )
@@ -675,7 +706,7 @@ object Proofs {
     given Hasher[H] = h
     given TrieHashing[H] = TrieHashing.tagged[H]
     versioned(
-      withVersions[H, java.util.Optional[Array[Byte]]](width, root, proof)((v, r, p) =>
+      withVersions[H, java.util.Optional[Array[Byte]]](width, root, proof, Proofs.version(version))((v, r, p) =>
         VersionedTrieVerifier
           .verifyVersion[Long, H](r, p, version)(using v)
           .map(_.fold(java.util.Optional.empty[Array[Byte]]())(d => java.util.Optional.of(d.bytes.toArray)))
@@ -706,19 +737,19 @@ object Proofs {
     given TrieHashing[H] = TrieHashing.tagged[H]
     val upper = Option.when(until.isPresent)(until.orElse(0L))
     versioned(
-      withVersions[H, java.lang.Boolean](width, root, proof)((v, r, p) =>
-        claimed.asScala.toList
-          .traverse(e =>
-            Digest
-              .fromBytes[H](bv(e.getValue))
-              .bimap(
-                x => VersionedTrieError.Malformed(MalformedReason.Digest(x, DigestSubject.StateRoot)): VersionedTrieError,
-                e.getKey.longValue -> _
-              )
-          )
-          .flatMap(cs => VersionedTrieVerifier.verifyVersions[Long, H](r, p, from, upper, cs)(using v))
-          .map(java.lang.Boolean.valueOf)
-      )
+      withAsked[H, List[(Long, Digest[H])], java.lang.Boolean](
+        width,
+        root,
+        proof,
+        // the range's ends, then each claim's version and root, in order: the claims as checked, each root copied only
+        // once its width is the digest's, and handed on as they are, never read again
+        v =>
+          Proofs.version(from)(v) >> upper.traverse_(u => Proofs.version(u)(v)) >>
+          claimed.asScala.toList.traverse { e =>
+            val u = e.getKey.longValue
+            Proofs.version(u)(v) >> claimedRoot[H](e.getValue).map(u -> _)
+          }
+      )((v, r, p, cs) => VersionedTrieVerifier.verifyVersions[Long, H](r, p, from, upper, cs)(using v).map(java.lang.Boolean.valueOf))
     )
   }
 
@@ -735,12 +766,13 @@ object Proofs {
     given Hasher[H] = h
     given TrieHashing[H] = TrieHashing.tagged[H]
     versioned(
-      withVersions[H, java.util.Optional[java.util.Map.Entry[java.lang.Long, Array[Byte]]]](width, root, proof)((v, r, p) =>
-        VersionedTrieVerifier
-          .verifyAsOf[Long, H](r, p, version)(using v)
-          .map(_.fold(java.util.Optional.empty[java.util.Map.Entry[java.lang.Long, Array[Byte]]]()) {
-            case (u, s) => java.util.Optional.of(java.util.Map.entry(java.lang.Long.valueOf(u), s.bytes.toArray))
-          })
+      withVersions[H, java.util.Optional[java.util.Map.Entry[java.lang.Long, Array[Byte]]]](width, root, proof, Proofs.version(version))(
+        (v, r, p) =>
+          VersionedTrieVerifier
+            .verifyAsOf[Long, H](r, p, version)(using v)
+            .map(_.fold(java.util.Optional.empty[java.util.Map.Entry[java.lang.Long, Array[Byte]]]()) {
+              case (u, s) => java.util.Optional.of(java.util.Map.entry(java.lang.Long.valueOf(u), s.bytes.toArray))
+            })
       )
     )
   }
@@ -802,7 +834,7 @@ object Proofs {
 
   private def depthFits(depth: Int, siblings: Int): Either[PoseidonMerkleError, Int] =
     Either
-      .cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.Depth(depth.toLong))
+      .cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.depth(BigInt(depth)))
       .flatMap(d => Either.cond(siblings == d, d, PoseidonMerkleError.DepthMismatch(d.toLong, siblings.toLong)))
 
   /**
@@ -872,15 +904,25 @@ object Proofs {
 
   private val engine: Bn254Engine = Bn254Engine.reference
 
-  def bn254Add(a: Array[Byte], b: Array[Byte]): Result[Array[Byte], JZkError] = zk(engine.add(bv(a), bv(b)).map(_.toArray))
-  def bn254Mul(p: Array[Byte], k: Array[Byte]): Result[Array[Byte], JZkError] = zk(engine.mul(bv(p), bv(k)).map(_.toArray))
+  // each width is measured before an argument is copied (docs/specs/zk.md section 1), so a refusal of one copies nothing
+  def bn254Add(a: Array[Byte], b: Array[Byte]): Result[Array[Byte], JZkError] =
+    zk(Bn254Engine.addWidths(a.length.toLong, b.length.toLong) >> engine.add(bv(a), bv(b)).map(_.toArray))
 
-  def bn254Pairing(pairs: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]): Result[java.lang.Boolean, JZkError] =
-    zk(engine.pairing(pairs.asScala.toVector.map(e => bv(e.getKey) -> bv(e.getValue))).map(java.lang.Boolean.valueOf))
+  def bn254Mul(p: Array[Byte], k: Array[Byte]): Result[Array[Byte], JZkError] =
+    zk(Bn254Engine.mulWidths(p.length.toLong, k.length.toLong) >> engine.mul(bv(p), bv(k)).map(_.toArray))
+
+  def bn254Pairing(pairs: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]): Result[java.lang.Boolean, JZkError] = {
+    val asked = pairs.asScala.toVector.map(e => e.getKey -> e.getValue)
+    zk(
+      Bn254Engine.pairingWidths(asked.map { case (a, b) => a.length.toLong -> b.length.toLong }) >>
+      engine.pairing(asked.map { case (a, b) => bv(a) -> bv(b) }).map(java.lang.Boolean.valueOf)
+    )
+  }
 
   def sp1Verify(programVKey: Array[Byte], publicValues: Array[Byte], proof: Array[Byte]): Result[Verified, JGroth16Error] =
     Values.result(
-      Sp1Groth16.verify(engine)(bv(programVKey), bv(publicValues), bv(proof)).bimap(Errors.groth16Error, _ => Verified.VERIFIED)
+      (Sp1Groth16.widths(programVKey.length.toLong, proof.length.toLong) >>
+      Sp1Groth16.verify(engine)(bv(programVKey), bv(publicValues), bv(proof))).bimap(Errors.groth16Error, _ => Verified.VERIFIED)
     )
 
   def sp1HashPublicValues(publicValues: Array[Byte]): java.math.BigInteger = Sp1Groth16.hashPublicValues(bv(publicValues)).bigInteger
