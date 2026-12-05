@@ -15,9 +15,13 @@ export type CryptoError = models.cryptoErrors.CryptoError;
 /**
  * A `BackendFailure` this package gives, with the library's own failure kept beside it as it was thrown, under the
  * foreign call's closed tag (TypeScript only: `cause` is not on the wire, and the family's codec writes only `kind` and
- * `operation`). Core's `thrownCause` gives the same cause.
+ * `operation`). Core's `thrownCause` gives the same cause. `confirmation`, when present, is what the zero-nonce
+ * confirmation threw in its turn (BIP-340's nonce, computed again to tell the two failures apart), kept as well.
  */
-export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailure" }> & { readonly cause: Thrown<"secp256k1SignSchnorr"> };
+export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailure" }> & {
+  readonly cause: Thrown<"secp256k1SignSchnorr">;
+  readonly confirmation?: Thrown<"secp256k1Bip340Nonce">;
+};
 
 /**
  * A Schnorr signer's own failure once its arguments passed, with what noble's signer threw kept beside it as `cause`

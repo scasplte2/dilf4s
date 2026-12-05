@@ -11,6 +11,13 @@
  * {@link thrownCause} gives it back. Where a throw is the answer to the question asked (a brand check's `false`, a
  * verification's `false` for bytes that are no point, as the specification defines it), the answer is the outcome and
  * no refusal is made.
+ *
+ * Calls whose arguments are checked first, so that nothing they are given can make them throw, are not attempted. Nor
+ * is the host's randomness, which noble draws for every secret-scalar multiplication (a public key, a signature) and
+ * which is the default source of a mnemonic's entropy and a random signer's auxiliary bytes: `crypto.getRandomValues`
+ * does not throw for the lengths asked on any engine this SDK supports (`engines`), and one a caller replaces is caller
+ * code, whose exception propagates. A typed refusal for a failing host generator would need backend operations and
+ * kinds the shared error schemas do not have.
  */
 import { err, ok, type Result } from "./result.js";
 

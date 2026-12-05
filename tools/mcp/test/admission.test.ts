@@ -124,6 +124,10 @@ describe("admission", { timeout: 60_000 }, () => {
     expect(withinBound(deep), "nested to the bound").toBe(true);
     expect(withinBound([deep]), "one level more").toBe(false);
     expect(withinBound({ a: { b: null }, c: [1, "x"] }), "a small message").toBe(true);
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    expect(withinBound(revoked.proxy), "a revoked Proxy: one value, never thrown on").toBe(true);
+    expect(withinBound([revoked.proxy, 1]), "one inside an array").toBe(true);
     const wide: Record<string, null> = {};
     for (let i = 0; i < MAX_MESSAGE_VALUES; i++) wide[`k${i.toString()}`] = null;
     expect(withinBound(wide), "an object of too many members").toBe(false);

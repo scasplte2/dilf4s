@@ -3,13 +3,13 @@
  * unknown arguments, each JLVM error's typed reason beside its message, the size and gas caps (by counts, never by
  * time), and the same result for the same call.
  */
-import { PassThrough } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 
 import { json, models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { compile, DEFAULT_GAS_LIMIT, evaluate as evaluateProgram, MAX_GAS_LIMIT, messageOf, NOT_A_JLVM_ERROR, parse, parseValue, toWire, type JlvmError } from "@kd5ujc/dilf4s-jlvm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createServer, DEFAULT_GAS_CAP, EXPONENT_CEILING, GAS_CAP_CEILING, MAX_BINDINGS, MAX_BINDINGS_BYTES, MAX_TEXT_BYTES, measure, toCallToolResult, TOOL_NAMES, TOOLS } from "../src/index.js";
+import { check, createServer, DEFAULT_GAS_CAP, evaluateCall, EXPONENT_CEILING, GAS_CAP_CEILING, MAX_BINDINGS, MAX_BINDINGS_BYTES, MAX_TEXT_BYTES, measure, toCallToolResult, TOOL_NAMES, TOOLS, type ToolResult } from "../src/index.js";
 import { stdioTransport } from "../src/stdio.js";
 import { reasonOf } from "../src/tools.js";
 import { connected, expectOk, refusalKind, type Called } from "./support.js";
@@ -166,6 +166,21 @@ describe("arguments of the wrong type, missing or unknown are structured refusal
     await misuse("jlvm_ops", { op: 1 }, { argument: "op" });
   });
 
+  it("a revoked Proxy as the arguments or the bindings is refused as no object, never thrown on", () => {
+    const revoked = (): object => {
+      const r = Proxy.revocable({}, {});
+      r.revoke();
+      return r.proxy;
+    };
+    const refusalOf = (t: ToolResult): unknown => {
+      const r = t.structured["refusal"] as { readonly kind: string; readonly where: unknown };
+      return [t.isError, r.kind, r.where];
+    };
+    expect(refusalOf(check(revoked())), "check's arguments").toEqual([true, "InvalidArguments", { argument: "arguments" }]);
+    expect(refusalOf(evaluateCall(revoked())), "evaluate's arguments").toEqual([true, "InvalidArguments", { argument: "arguments" }]);
+    expect(refusalOf(evaluateCall({ program: "1", bindings: revoked() })), "the bindings").toEqual([true, "InvalidArguments", { argument: "bindings" }]);
+  });
+
   it("an unknown field is named by its preview only", async () => {
     const r = await call("jlvm_check", { program: "1", ["k".repeat(100_000)]: 1 });
     expect([refusalKind(r), where(r)]).toEqual(["InvalidArguments", { argument: "arguments" }]);
@@ -270,7 +285,13 @@ describe("a typed reason with an integer past 2^53", () => {
     const result = toCallToolResult({ structured: { ok: true, outcome: { error: reasonOf(e) } }, isError: false });
     expect((result.content[0] as { readonly text: string }).text).toBe(`{"ok":true,"outcome":{"error":{"reason":${canonical}}}}`);
     const lines: string[] = [];
-    const transport = stdioTransport(new PassThrough(), { write: (t: string) => (lines.push(t), true), once: () => undefined }, 1 << 20);
+    const output = new Writable({
+      write: (chunk: Buffer, _encoding, done) => {
+        lines.push(chunk.toString("utf8"));
+        done();
+      },
+    });
+    const transport = stdioTransport(new PassThrough(), output, 1 << 20);
     await transport.send({ jsonrpc: "2.0", id: 1, result: { structuredContent: { reason: reasonOf(e) } } } as never);
     expect(lines).toEqual([`{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"reason":{"reason":${canonical}}}}}\n`]);
   });

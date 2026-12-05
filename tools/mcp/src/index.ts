@@ -12,6 +12,6 @@ export { CATALOGUE, type Cost, type Entry, type Example, type Kind, type OpClass
 export { DEFAULT_GAS_CAP, GAS_CAP_CEILING, MAX_BINDINGS, MAX_BINDINGS_BYTES, MAX_OUTPUT_BYTES, MAX_TEXT_BYTES } from "./limits.js";
 export { EXPONENT_CEILING, measure } from "./measure.js";
 export { TOOLS, type ToolDescriptor } from "./schemas.js";
-export { TransportError, type TransportFault } from "./stdio.js";
+export { TransportError, type NotAMessage, type TransportFault } from "./stdio.js";
 export { createServer, SERVER_INFO, toCallToolResult, type GasCapRange, type JlvmServer, type ServerOptions } from "./server.js";
 export { callTool, check, evaluateCall, ops, TOOL_NAMES, type ReasonOmission, type Refusal, type RefusalKind, type Refused, type ToolName, type ToolResult, type Where } from "./tools.js";

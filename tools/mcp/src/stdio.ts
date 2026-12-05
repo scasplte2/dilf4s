@@ -15,15 +15,19 @@ import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol
 
 import { INVALID_REQUEST } from "./admission.js";
 
+/** Why the SDK's schema refuses a message: its validator's own error, kept whole. */
+export type NotAMessage = Extract<ReturnType<typeof JSONRPCMessageSchema.safeParse>, { readonly success: false }>["error"];
+
 /**
  * Why the transport reported a line it read instead of passing it on (the SDK's `onerror` takes an `Error`, so each is a
  * {@link TransportError} holding its typed fault): a line past the cap, which closes the transport; text that is not
- * JSON, what `JSON.parse` threw kept; or JSON that is not a JSON-RPC message and names no request to answer.
+ * JSON, what `JSON.parse` threw kept; or JSON that is not a JSON-RPC message and names no request to answer, the
+ * schema's refusal kept.
  */
 export type TransportFault =
   | { readonly kind: "LineTooLong"; readonly maxBytes: number }
   | { readonly kind: "NotJson"; readonly cause: Thrown<"jsonParse"> }
-  | { readonly kind: "NotJsonRpc" };
+  | { readonly kind: "NotJsonRpc"; readonly cause: NotAMessage };
 
 /** `JSON.parse` of `text`, which may throw: called through core's `attempt` alone. */
 const parseJson = (text: string): unknown => JSON.parse(text);
@@ -32,7 +36,7 @@ const parseJson = (text: string): unknown => JSON.parse(text);
 export class TransportError extends Error {
   readonly fault: TransportFault;
   constructor(fault: TransportFault) {
-    super(describeFault(fault), fault.kind === "NotJson" ? { cause: fault.cause } : undefined);
+    super(describeFault(fault), fault.kind === "LineTooLong" ? undefined : { cause: fault.cause });
     this.name = "TransportError";
     this.fault = fault;
   }
@@ -61,10 +65,14 @@ export interface Input {
   destroy(): unknown;
 }
 
-/** What the transport writes: a writable stream (Node's `Writable` is one). */
+/**
+ * What the transport writes: a writable stream (Node's `Writable` is one). `written` is called once the stream has taken
+ * the text, with the error it failed with, if it did; the stream's `error` event is reported as its own.
+ */
 export interface Output {
-  write(text: string): boolean;
-  once(event: "drain", listener: () => void): unknown;
+  write(text: string, written: (error: Error | null | undefined) => void): boolean;
+  on(event: "error", listener: (e: Error) => void): unknown;
+  off(event: "error", listener: (e: Error) => void): unknown;
 }
 
 /**
@@ -92,12 +100,17 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       input.on("data", onData);
       input.on("error", onError);
       input.on("end", onEnd);
+      output.on("error", onError);
       return Promise.resolve();
     },
+    // settled once the stream has taken the line, which is the output's backpressure: a write it fails rejects with the
+    // stream's own error, kept whole, so a reply that was not sent is never taken for one that was
     send: (message: JSONRPCMessage) =>
-      new Promise<void>((resolve) => {
-        if (output.write(`${JSON.stringify(message)}\n`)) resolve();
-        else output.once("drain", resolve);
+      new Promise<void>((resolve, reject) => {
+        output.write(`${JSON.stringify(message)}\n`, (error) => {
+          if (error === null || error === undefined) resolve();
+          else reject(error);
+        });
       }),
     close: () => {
       if (closed) return Promise.resolve();
@@ -105,6 +118,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       input.off("data", onData);
       input.off("error", onError);
       input.off("end", onEnd);
+      output.off("error", onError);
       input.destroy();
       line = new Uint8Array(0);
       held = 0;
@@ -160,7 +174,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       return;
     }
     const id = requestId(json.value);
-    if (id === undefined) transport.onerror?.(new TransportError({ kind: "NotJsonRpc" }));
+    if (id === undefined) transport.onerror?.(new TransportError({ kind: "NotJsonRpc", cause: message.error }));
     else transport.onmessage?.({ jsonrpc: "2.0", id, method: INVALID_REQUEST });
   }
   return transport;

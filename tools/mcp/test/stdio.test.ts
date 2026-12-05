@@ -3,10 +3,11 @@
  * answered `Invalid Request` in its turn, input that cannot be answered is skipped without stopping the reading, and an
  * over-long line is skipped to its end.
  */
-import { PassThrough } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 
 import { thrownCause } from "@kd5ujc/dilf4s-core";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { JSONRPCMessageSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
 
 import { admitted, ReplyNotSent, TransportError } from "../src/index.js";
@@ -88,10 +89,19 @@ describe("stdio transport", { timeout: 60_000 }, () => {
   });
 });
 
+/** An output that takes every write, or fails each with `failure`. */
+function sink(failure?: Error): Writable {
+  return new Writable({
+    write: (_chunk, _encoding, done) => {
+      done(failure);
+    },
+  });
+}
+
 describe("what the transport reports, typed", { timeout: 60_000 }, () => {
   it("reports text that is not JSON with what JSON.parse threw kept, JSON that names no request, and a line past the cap", async () => {
     const input = new PassThrough();
-    const transport = stdioTransport(input, { write: () => true, once: () => undefined }, 64);
+    const transport = stdioTransport(input, sink(), 64);
     const reported: Error[] = [];
     transport.onerror = (e) => reported.push(e);
     await transport.start();
@@ -103,14 +113,33 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect(notJson?.call, "the foreign call that threw").toBe("jsonParse");
     expect(notJson?.thrown, "what it threw, kept whole").toBeInstanceOf(SyntaxError);
     expect(reported[0]?.cause, "the report's own cause is the kept one").toBe(notJson);
-    expect(faults[1]).toStrictEqual({ kind: "NotJsonRpc" });
+    const notJsonRpc = faults[1]?.kind === "NotJsonRpc" ? faults[1].cause : undefined;
+    expect(notJsonRpc, "the SDK schema's own refusal, kept").toStrictEqual(JSONRPCMessageSchema.safeParse({ jsonrpc: "2.0", method: 7 }).error);
+    expect(notJsonRpc?.issues.length, "its issues").toBeGreaterThan(0);
+    expect(reported[1]?.cause, "the report's own cause").toBe(notJsonRpc);
     expect(faults[2]).toStrictEqual({ kind: "LineTooLong", maxBytes: 64 });
     expect(input.destroyed, "the over-long line closes the transport").toBe(true);
   });
 
+  it("rejects a send the output fails with the stream's own error, and reports it", async () => {
+    const failure = new Error("the output failed");
+    const transport = stdioTransport(new PassThrough(), sink(failure), 64);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    await transport.start();
+    await expect(transport.send({ jsonrpc: "2.0", id: 1, result: {} }), "the sender's rejection").rejects.toBe(failure);
+    await settle(() => reported.length >= 1);
+    expect(reported, "the stream's error event, reported as it is").toHaveLength(1);
+    expect(reported[0]).toBe(failure);
+    await transport.close();
+  });
+
   it("reports an Invalid Request reply the transport did not send, with what the send rejected with kept whole", async () => {
-    const failure = new Error("the output is gone");
-    const inner: Transport = { start: () => Promise.resolve(), send: () => Promise.reject(failure), close: () => Promise.resolve() };
+    // not an Error: kept as it is, never replaced by one
+    const failure = { not: "an Error" };
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the point is a rejection that is no Error
+    const rejecting = (): Promise<void> => Promise.reject(failure);
+    const inner: Transport = { start: () => Promise.resolve(), send: rejecting, close: () => Promise.resolve() };
     const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
     const reported: Error[] = [];
     outer.onerror = (e) => reported.push(e);

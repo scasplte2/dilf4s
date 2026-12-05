@@ -210,14 +210,14 @@ export function bip340Nonce(key: Uint8Array, message32: Uint8Array, aux: Uint8Ar
  * either way (as the refusal's `cause`, and beside it for core's `thrownCause`): BIP-340's "fail if k' = 0" when `k'`
  * is confirmed zero (no input is known to reach it: probability about 2^-256); otherwise the signer's own failure (it
  * also refuses a signature it made whose `s` is 0, which BIP-340 accepts). The confirmation is itself attempted, and
- * only decides between the two: if it throws, `k'` is not confirmed zero and the signer's failure stands, keeping the
- * signer's throw, the refusal's cause (the confirmation's own throw is the answer "not confirmed"). Exported for its
- * tests.
+ * only decides between the two: if it throws, `k'` is not confirmed zero and the signer's failure stands, its cause the
+ * signer's throw and its `confirmation` what the confirmation threw. Exported for its tests.
  */
 export function signRefusal(key: Uint8Array, message32: Uint8Array, aux: Uint8Array, thrown: Thrown<"secp256k1SignSchnorr">): Err<SignerFailure> {
   const nonce = attempt("secp256k1Bip340Nonce", () => bip340Nonce(key, message32, aux));
-  const failure: SignerFailure =
-    nonce.ok && nonce.value === 0n
+  const failure: SignerFailure = !nonce.ok
+    ? { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown, confirmation: nonce.error }
+    : nonce.value === 0n
       ? { kind: "InvalidKey", reason: { kind: "ZeroNonce" }, cause: thrown }
       : { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown };
   return err(keepThrown(failure, thrown));

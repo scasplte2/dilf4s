@@ -7,7 +7,7 @@
  * refusal winning, as the conformance vectors run them.
  */
 import { cbor, describeSchemaReason, DomainTag, digest, hashCommitment, json, models, Preview, taggedHash, toHex, Value, type MapValue, type Result } from "@kd5ujc/dilf4s-core";
-import { codePointKeys, codePointValues } from "@kd5ujc/dilf4s-core/internal";
+import { codePointKeys, codePointValues, isArrayGuarded, isRevokedProxy } from "@kd5ujc/dilf4s-core/internal";
 import {
   Bindings,
   committedError,
@@ -104,7 +104,8 @@ type Args = Readonly<Record<string, unknown>>;
 /** The arguments as an object holding only `allowed` fields: missing is none, anything else is refused. */
 function argumentsOf(given: unknown, allowed: readonly string[]): Result<Args, Refused> {
   if (given === undefined) return { ok: true, value: {} };
-  if (typeof given !== "object" || given === null || Array.isArray(given)) return { ok: false, error: refused("InvalidArguments", "the arguments are not an object", { argument: "arguments" }) };
+  // a revoked Proxy, which every question but core's guarded one throws on, is no object of arguments
+  if (typeof given !== "object" || given === null || isRevokedProxy(given) || isArrayGuarded(given)) return { ok: false, error: refused("InvalidArguments", "the arguments are not an object", { argument: "arguments" }) };
   const unknown = Object.keys(given).find((k) => !allowed.includes(k));
   if (unknown !== undefined) return { ok: false, error: refused("InvalidArguments", `no argument is named ${named(unknown)}; the arguments are ${allowed.join(", ")}`, { argument: "arguments" }) };
   return { ok: true, value: given as Args };
@@ -132,7 +133,7 @@ function sized(name: string, t: string, binding?: string): Refused | undefined {
 function bindingsOf(args: Args): Result<readonly (readonly [string, string])[], Refused> {
   const v = field(args, "bindings");
   if (v === undefined) return { ok: true, value: [] };
-  if (typeof v !== "object" || v === null || Array.isArray(v)) return { ok: false, error: refused("InvalidArguments", "bindings must be an object of names to JSON surface texts", { argument: "bindings" }) };
+  if (typeof v !== "object" || v === null || isRevokedProxy(v) || isArrayGuarded(v)) return { ok: false, error: refused("InvalidArguments", "bindings must be an object of names to JSON surface texts", { argument: "bindings" }) };
   const names = Object.keys(v);
   if (names.length > MAX_BINDINGS) return { ok: false, error: refused("InputTooLarge", `at most ${MAX_BINDINGS.toString()} bindings`, { argument: "bindings" }) };
   const entries: (readonly [string, string])[] = [];

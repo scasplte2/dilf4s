@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 
 import { describe, expect, test } from "vitest";
 
+import { thrownCause } from "@kd5ujc/dilf4s-core";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 
@@ -38,14 +39,14 @@ describe("ecrecover", () => {
       const d = keccak_256(Uint8Array.of(i));
       const sig = sign(sk, d);
       const got = ecrecover(d, sig);
-      expect(got.ok && got.value !== undefined ? hexOf(got.value) : kind(got), `digest ${i.toString()}`).toBe(addressOf(sk));
+      expect(got.ok && got.value instanceof Uint8Array ? hexOf(got.value) : kind(got), `digest ${i.toString()}`).toBe(addressOf(sk));
       const zeroBased = Uint8Array.from(sig);
       zeroBased[64] = (sig[64] ?? 27) - 27;
       const again = ecrecover(d, zeroBased);
-      expect(again.ok && again.value !== undefined ? hexOf(again.value) : kind(again), `digest ${i.toString()}, v - 27`).toBe(addressOf(sk));
+      expect(again.ok && again.value instanceof Uint8Array ? hexOf(again.value) : kind(again), `digest ${i.toString()}, v - 27`).toBe(addressOf(sk));
     }
     const r = ecrecover(digest, sign(sk, digest));
-    expect(r.ok && r.value?.length).toBe(ECRECOVER_ADDRESS_BYTES);
+    expect(r.ok && r.value instanceof Uint8Array && r.value.length).toBe(ECRECOVER_ADDRESS_BYTES);
   });
 
   test("the other parity recovers another key, never an error", () => {
@@ -53,7 +54,7 @@ describe("ecrecover", () => {
     sig[64] = sig[64] === 27 ? 28 : 27;
     const r = ecrecover(digest, sig);
     expect(r.ok, "well formed").toBe(true);
-    expect(r.ok && r.value !== undefined ? hexOf(r.value) : "none").not.toBe(addressOf(sk));
+    expect(r.ok && r.value instanceof Uint8Array ? hexOf(r.value) : "none").not.toBe(addressOf(sk));
   });
 
   test("malformed: the digest's size, then the signature's, then v", () => {
@@ -75,7 +76,7 @@ describe("ecrecover", () => {
     }
   });
 
-  test("a well-formed signature that recovers no key is undefined", () => {
+  test("a well-formed signature that recovers no key is NoRecoveredKey, keeping what noble threw only for an r no point has", () => {
     const sig = sign(sk, digest);
     const [r, s] = [beToBig(sig.subarray(0, 32)), beToBig(sig.subarray(32, 64))];
     const v = Uint8Array.of(sig[64] ?? 27);
@@ -91,17 +92,22 @@ describe("ecrecover", () => {
     ];
     for (const [name, rr, ss] of cases) {
       const got = ecrecover(digest, concat(bigToBE(rr, 32), bigToBE(ss, 32), v));
-      expect(got.ok ? (got.value === undefined ? "none" : hexOf(got.value)) : kind(got), name).toBe("none");
+      expect(got, name).toStrictEqual({ ok: true, value: { kind: "NoRecoveredKey" } });
+      expect(got.ok ? thrownCause(got.value) : "refused", `${name}: no throw led to it`).toBeUndefined();
     }
     // half the order itself is low
     const half = ecrecover(digest, concat(bigToBE(r, 32), bigToBE(N / 2n, 32), v));
-    expect(half.ok && half.value !== undefined, "s = n / 2 is low").toBe(true);
+    expect(half.ok && half.value instanceof Uint8Array, "s = n / 2 is low").toBe(true);
     // an r below n whose x^3 + 7 is not a square is no x-coordinate
     let x = 1n;
     const isSquare = (a: bigint): boolean => secp256k1.Point.Fp.pow(a, (P - 1n) / 2n) === 1n;
     while (isSquare((x * x * x + 7n) % P)) x++;
     const notX = ecrecover(digest, concat(bigToBE(x, 32), bigToBE(s, 32), v));
-    expect(notX.ok ? (notX.value === undefined ? "none" : "some") : kind(notX), `r = ${x.toString()} is no x-coordinate`).toBe("none");
+    expect(notX, `r = ${x.toString()} is no x-coordinate`).toStrictEqual({ ok: true, value: { kind: "NoRecoveredKey" } });
+    const kept = notX.ok ? thrownCause(notX.value) : undefined;
+    expect(kept?.call, "the decoder's tag").toBe("secp256k1PointFromBytes");
+    expect(kept?.thrown, "what it threw").toBeInstanceOf(Error);
+    expect(notX.ok && Object.isFrozen(notX.value), "the answer is frozen").toBe(true);
   });
 
   test("arguments that are not bytes are a TypeMismatch of the argument, the digest's first", () => {
@@ -130,11 +136,11 @@ describe("ecrecover", () => {
       reason: { kind: "Recovery", error: { kind: "DigestLength", actual: 31n } },
     });
     const recovered = ecrecover(new Liar(digest), new Liar(sig));
-    expect(recovered.ok && recovered.value !== undefined ? hexOf(recovered.value) : kind(recovered), "a lying length is ignored").toBe(addressOf(sk));
+    expect(recovered.ok && recovered.value instanceof Uint8Array ? hexOf(recovered.value) : kind(recovered), "a lying length is ignored").toBe(addressOf(sk));
     const foreign = runInNewContext(`Uint8Array.of(${[...sig].join(",")})`) as Uint8Array;
     const shared = new Uint8Array(new SharedArrayBuffer(32));
     shared.set(digest);
     const r = ecrecover(shared, foreign);
-    expect(r.ok && r.value !== undefined ? hexOf(r.value) : kind(r), "shared and foreign bytes").toBe(addressOf(sk));
+    expect(r.ok && r.value instanceof Uint8Array ? hexOf(r.value) : kind(r), "shared and foreign bytes").toBe(addressOf(sk));
   });
 });

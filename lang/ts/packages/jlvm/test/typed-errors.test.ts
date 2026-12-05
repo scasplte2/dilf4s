@@ -5,12 +5,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { cbor, DomainTag, json, models, Preview, RationalValue, taggedHash, type Value } from "@kd5ujc/dilf4s-core";
+import { cbor, DomainTag, json, models, Preview, RationalValue, taggedHash, thrownCause, type Value } from "@kd5ujc/dilf4s-core";
 import { MAX_PROOF_WEIGHT } from "@kd5ujc/dilf4s-proofs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, MAX_GAS_LIMIT, MAX_RESULT_WEIGHT, messageOf, NOT_A_JLVM_ERROR, parse, parseValue, PROGRAM_TAG, toWire, type JlvmError, type JlvmWireError } from "../src/index.js";
+import { DEFAULT_GAS_LIMIT, GAS_CAP, SCHEDULE_V1 } from "../src/gas.js";
+import { run } from "../src/machine.js";
+import { compile } from "../src/node.js";
 import { built, expectErr, expectOk, hex, loadVectors } from "./vectors.js";
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
@@ -326,6 +329,19 @@ describe("each failure carries its typed reason and retained cause, and its wire
     expect(failure(`{"merkle_verify": [{"object": {"root": "${root}", "size": -1}}, 1, "0x"]}`)).toStrictEqual({ kind: "Crypto", op: "merkle_verify", reason: { kind: "TreeSize", head: "head" } });
   });
 
+  it("ecrecover's NoRecoveredKey keeps what noble threw for an r that is no x-coordinate, and nothing otherwise", () => {
+    const digest = "0x" + "00".repeat(32);
+    // x = 5 is no secp256k1 x-coordinate (5^3 + 7 is no square); s = 1; v = 27
+    const signature = (r: string): string => `0x${r}${"00".repeat(31)}011b`;
+    const notX = failure(`{"ecrecover": ["${digest}", "${signature("00".repeat(31) + "05")}"]}`);
+    expect(notX).toStrictEqual({ kind: "Crypto", op: "ecrecover", reason: { kind: "NoRecoveredKey" } });
+    expect(thrownCause(notX)?.call, "the decoder's tag").toBe("secp256k1PointFromBytes");
+    expect(thrownCause(notX)?.thrown, "what it threw").toBeInstanceOf(Error);
+    const zeroR = failure(`{"ecrecover": ["${digest}", "${signature("00".repeat(32))}"]}`);
+    expect(zeroR).toStrictEqual({ kind: "Crypto", op: "ecrecover", reason: { kind: "NoRecoveredKey" } });
+    expect(thrownCause(zeroR), "r = 0: no throw led to it").toBeUndefined();
+  });
+
   it("a trie key mode the trie refuses is Domain, with the trie's own reason", () => {
     const root = "0x" + "00".repeat(32);
     const fixed = failure(`{"trie_verify": [{"object": {"fixed": 0}}, "${root}", "0x00", 1, []]}`);
@@ -383,11 +399,23 @@ describe("toWire and messageOf are total: what is not a JLVM error is NOT_A_JLVM
     ["a count past its bound", { kind: "Arity", op: "abs", expected: { kind: "Exactly", count: 1 }, actual: 2 ** 53 }],
     ["a Refused reason with no cause", { kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused" } }],
     ["a negative gas limit that is not negative", { kind: "Limit", reason: { kind: "NegativeGas", requested: 1n } }],
+    ["a gas limit within the bound said to be past it", { kind: "Limit", reason: { kind: "GasRange", requested: 1n, max: MAX_GAS_LIMIT } }],
+    ["gas needed past the meter's saturation", { kind: "OutOfGas", required: 2 ** 53 + 2, available: 5 }],
+    ["gas needed that is no more than the gas there is", { kind: "OutOfGas", required: 5, available: 5 }],
   ];
 
   it.each([...threwBefore, ...outsideBefore])("%s", (_, x) => {
     expect(toWire(x as JlvmError), "its wire view").toBe(NOT_A_JLVM_ERROR);
     expect(messageOf(x as JlvmError), "its message").toBe(NOT_A_JLVM_ERROR);
+  });
+
+  it("reads an evaluation the meter stopped at its saturation, 2^53, as the error it is", () => {
+    const node = expectOk(compile(expectOk(parse("1"), "parses")), "compiles");
+    const saturated = run({ ...SCHEDULE_V1, literal: GAS_CAP }, node, NO_DATA, undefined, DEFAULT_GAS_LIMIT).result;
+    expect(saturated).toStrictEqual({ ok: false, error: { kind: "OutOfGas", required: GAS_CAP, available: DEFAULT_GAS_LIMIT } });
+    const e = expectErr(saturated, "out of gas");
+    expect(toWire(e)).toStrictEqual({ kind: "OutOfGas", available: DEFAULT_GAS_LIMIT });
+    expect(messageOf(e)).toBe("out of gas: 9007199254740992 required, 16777216 available");
   });
 
   it("reads what a caller built into a snapshot: the wire's fields, nothing beside them, and the message of what was read", () => {
@@ -399,6 +427,27 @@ describe("toWire and messageOf are total: what is not a JLVM error is NOT_A_JLVM
     const counting = new Proxy({ kind: "OutOfGas", required: 7, available: 5 }, { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
     expect(toWire(counting as JlvmError)).toStrictEqual({ kind: "OutOfGas", available: 5 });
     expect(reads).toEqual(["kind", "required", "available"]);
+    // the kind first, then the site, then the rest: each field once, a reason's kind included, which the codec is given
+    const read: PropertyKey[] = [];
+    const watched = <T extends object>(o: T, name: string): T => new Proxy(o, { get: (t, k, r) => (read.push(`${name}.${String(k)}`), Reflect.get(t, k, r) as unknown) });
+    const arity = watched({ kind: "Arity", op: "abs", expected: watched({ kind: "Exactly", count: 1 }, "expected"), actual: 2 }, "e");
+    expect(toWire(arity as JlvmError)).toStrictEqual({ kind: "Arity", op: "abs", expected: { kind: "Exactly", count: 1 }, actual: 2 });
+    expect(read).toEqual(["e.kind", "e.op", "e.expected", "e.actual", "expected.kind", "expected.count"]);
+    read.length = 0;
+    const limit = watched({ kind: "Limit", reason: watched({ kind: "ProgramSize", max: 5 }, "reason") }, "e");
+    expect(toWire(limit as JlvmError)).toStrictEqual({ kind: "Limit", reason: { kind: "ProgramSize", max: 5 } });
+    expect(read).toEqual(["e.kind", "e.reason", "reason.kind", "reason.max"]);
+    read.length = 0;
+    const crypto = watched({ kind: "Crypto", op: "sha256", reason: watched({ kind: "NoRecoveredKey" }, "reason") }, "e");
+    expect(toWire(crypto as JlvmError)).toStrictEqual({ kind: "Crypto", op: "sha256", reason: { kind: "NoRecoveredKey" } });
+    expect(read).toEqual(["e.kind", "e.op", "e.reason", "reason.kind", "e.cause"]);
+    // a site that is none ends the reading: what comes after it is never read
+    const unreadReason = Object.defineProperty({ kind: "Crypto", op: "getKey" }, "reason", {
+      get: () => {
+        throw new RangeError("read past an invalid site");
+      },
+    });
+    expect(toWire(unreadReason as JlvmError)).toBe(NOT_A_JLVM_ERROR);
     const raising = Object.defineProperty({ kind: "Limit" }, "reason", {
       get: () => {
         throw new RangeError("the caller's own");

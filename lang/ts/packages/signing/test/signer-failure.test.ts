@@ -73,12 +73,17 @@ describe("a signer's failure", () => {
     state.confirmation.mode = "real";
   });
 
-  test("a confirmation that fails: the signer's BackendFailure stands, keeping what the signer threw", () => {
+  test("a confirmation that fails: the signer's BackendFailure stands, keeping what the signer threw and what the confirmation threw", () => {
     state.confirmation.mode = "throw";
     for (const refusal of signatures()) {
-      expect(refusal).toStrictEqual({ ok: false, error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: signerCause() } });
+      expect(refusal).toStrictEqual({
+        ok: false,
+        error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: signerCause(), confirmation: { call: "secp256k1Bip340Nonce", thrown: state.failed } },
+      });
       if (refusal.ok || refusal.error.kind !== "BackendFailure") continue;
-      expect(refusal.error.cause.thrown, "the signer's, not the confirmation's").toBe(state.signer);
+      expect(refusal.error.cause.thrown, "the signer's, as the cause").toBe(state.signer);
+      expect(refusal.error.confirmation?.thrown, "the confirmation's, beside it").toBe(state.failed);
+      expect(thrownCause(refusal.error), "the cause kept by identity is the signer's").toStrictEqual(signerCause());
     }
     state.confirmation.mode = "real";
   });

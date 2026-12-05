@@ -668,6 +668,13 @@ function through<T>(c: codec.Codec<T>, x: unknown): T | undefined {
   return decoded?.ok === true ? decoded.value : undefined;
 }
 
+/**
+ * `x` as a generated codec reads it, its `kind` the one this module has read already: the codec reads every other field
+ * from `x` itself, so no field of the caller's is read twice. `x` is an object and no revoked Proxy; one revoked later
+ * is seen by the codec's guarded reads through this view, of which it is the target.
+ */
+const kindRead = (x: object, kind: string): object => new Proxy(x, { get: (t, k, r) => (k === "kind" ? kind : (Reflect.get(t, k, r) as unknown)) });
+
 /** A field of `x` (an object or not), read once and guarded; `undefined` when `x` is no object to read. */
 const fieldOf = (x: unknown, key: string): unknown => (isResult(x) ? readGuarded(x, key) : undefined);
 
@@ -687,28 +694,30 @@ function decimalErrorOf(x: unknown): json.DecimalError | undefined {
   return e?.kind === "NotJsonRepresentable" && (e.what === "non-terminating rational" || e.what === "over-long number") ? { kind: e.kind, what: e.what } : undefined;
 }
 
-/** A native fault of an evaluator's ({@link CryptoFault}), read as a snapshot. */
+/** A native fault of an evaluator's ({@link CryptoFault}), read as a snapshot: its kind, then that kind's fields in order. */
 function faultOf(x: unknown): CryptoFault | undefined {
-  const kind = fieldOf(x, "kind");
-  const cause = fieldOf(x, "cause");
+  if (!isResult(x)) return undefined;
+  const kind: unknown = readGuarded(x, "kind");
   switch (kind) {
     case "Sp1Groth16Key": {
-      const c = through(models.cryptoErrors.Groth16Error, cause);
-      return c === undefined ? undefined : { kind, cause: c };
+      const cause = through(models.cryptoErrors.Groth16Error, readGuarded(x, "cause"));
+      return cause === undefined ? undefined : { kind, cause };
     }
     case "MerkleHashing":
     case "TrieHashing": {
-      const c = typeMismatchOf(cause);
-      return c === undefined ? undefined : { kind, cause: c };
+      const cause = typeMismatchOf(readGuarded(x, "cause"));
+      return cause === undefined ? undefined : { kind, cause };
     }
     case "ArgumentType": {
-      const family = fieldOf(x, "family");
-      const c = typeMismatchOf(cause);
-      return isTextOf(models.jlvmErrors.JlvmCryptoCauseKind, family) && c !== undefined ? { kind, family, cause: c } : undefined;
+      const family: unknown = readGuarded(x, "family");
+      if (!isTextOf(models.jlvmErrors.JlvmCryptoCauseKind, family)) return undefined;
+      const cause = typeMismatchOf(readGuarded(x, "cause"));
+      return cause === undefined ? undefined : { kind, family, cause };
     }
     case "KeyMode": {
-      const c = through(models.proofsErrors.TrieError, cause) ?? typeMismatchOf(cause);
-      return c === undefined ? undefined : { kind, cause: c };
+      const given: unknown = readGuarded(x, "cause");
+      const cause = through(models.proofsErrors.TrieError, given) ?? typeMismatchOf(given);
+      return cause === undefined ? undefined : { kind, cause };
     }
     default:
       return undefined;
@@ -717,11 +726,14 @@ function faultOf(x: unknown): CryptoFault | undefined {
 
 /** A malformed program's reason, read as a snapshot: the wire's, or a decoder's failure (its retained cause not kept). */
 function malformedOf(r: unknown): MalformedReason | undefined {
-  if (fieldOf(r, "kind") === "Decode") {
-    const cause = readDecodeFailure(fieldOf(r, "cause"));
-    return cause === undefined ? undefined : { kind: "Decode", cause };
+  if (!isResult(r)) return undefined;
+  const kind: unknown = readGuarded(r, "kind");
+  if (typeof kind !== "string") return undefined;
+  if (kind === "Decode") {
+    const cause = readDecodeFailure(readGuarded(r, "cause"));
+    return cause === undefined ? undefined : { kind, cause };
   }
-  const wire = through(models.jlvmErrors.JlvmMalformedReason, r);
+  const wire = through(models.jlvmErrors.JlvmMalformedReason, kindRead(r, kind));
   return wire === undefined || wire.kind === "Decode" || wire.kind === "IndexFault" ? undefined : wire;
 }
 
@@ -741,86 +753,108 @@ function domainOf(r: unknown): DomainReason | undefined {
   return cause === undefined ? undefined : { kind: "NegativeInteger", cause };
 }
 
+/** A cryptographic reason, read as a snapshot: the wire's, or `Unavailable` with the evaluator's fault. */
+function cryptoReasonOf(r: unknown): CryptoReason | undefined {
+  if (!isResult(r)) return undefined;
+  const kind: unknown = readGuarded(r, "kind");
+  if (typeof kind !== "string") return undefined;
+  if (kind === "Unavailable") {
+    const fault = faultOf(readGuarded(r, "fault"));
+    return fault === undefined ? undefined : { kind, fault };
+  }
+  const wire = through(models.jlvmErrors.JlvmCryptoReason, kindRead(r, kind));
+  return wire === undefined || wire.kind === "Unavailable" ? undefined : wire;
+}
+
 /** A resource bound's reason, read as a snapshot: the wire's, or one of the four TypeScript keeps more of. */
 function limitOf(r: unknown): LimitReason | undefined {
-  const kind = fieldOf(r, "kind");
+  if (!isResult(r)) return undefined;
+  const kind: unknown = readGuarded(r, "kind");
+  if (typeof kind !== "string") return undefined;
   switch (kind) {
-    case "ValueEncoding": {
-      const wire = through(models.jlvmErrors.JlvmLimitReason, r);
-      const given = fieldOf(r, "cause");
-      const cause = given === undefined ? undefined : through(models.codecErrors.EncodeError, given);
-      if (wire?.kind !== kind || (given !== undefined && cause === undefined)) return undefined;
-      return cause === undefined ? { kind, op: wire.op, max: wire.max } : { kind, op: wire.op, max: wire.max, cause };
-    }
-    case "ProgramEncoding": {
-      const wire = through(models.jlvmErrors.JlvmLimitReason, r);
-      const cause = through(models.codecErrors.EncodeError, fieldOf(r, "cause"));
-      return wire?.kind === kind && cause !== undefined ? { kind, max: wire.max, cause } : undefined;
-    }
     case "NegativeGas": {
-      const requested = fieldOf(r, "requested");
+      const requested: unknown = readGuarded(r, "requested");
       return typeof requested === "bigint" && requested < 0n ? { kind, requested } : undefined;
     }
     case "GasRange": {
-      const requested = fieldOf(r, "requested");
-      const max = fieldOf(r, "max");
+      const requested: unknown = readGuarded(r, "requested");
       if (typeof requested !== "bigint" || requested <= 0n) return undefined;
-      // its wire form, checked by the codec: the requested limit's exact bit length, and the bound
+      const max: unknown = readGuarded(r, "max");
+      // its wire form, checked by the codec: the requested limit's exact bit length, and the bound it exceeds
       const wire = through(models.jlvmErrors.JlvmLimitReason, { kind, bits: bitLength(requested), max });
-      return wire?.kind === kind ? { kind, requested, max: wire.max } : undefined;
+      return wire?.kind === kind && requested > BigInt(wire.max) ? { kind, requested, max: wire.max } : undefined;
     }
     default: {
-      const wire = through(models.jlvmErrors.JlvmLimitReason, r);
-      return wire === undefined || wire.kind === "ValueEncoding" || wire.kind === "ProgramEncoding" || wire.kind === "NegativeGas" || wire.kind === "GasRange" ? undefined : wire;
+      const wire = through(models.jlvmErrors.JlvmLimitReason, kindRead(r, kind));
+      if (wire === undefined || wire.kind === "NegativeGas" || wire.kind === "GasRange") return undefined;
+      if (wire.kind === "ValueEncoding") {
+        const given: unknown = readGuarded(r, "cause");
+        const cause = given === undefined ? undefined : through(models.codecErrors.EncodeError, given);
+        if (given !== undefined && cause === undefined) return undefined;
+        return cause === undefined ? { kind: wire.kind, op: wire.op, max: wire.max } : { kind: wire.kind, op: wire.op, max: wire.max, cause };
+      }
+      if (wire.kind === "ProgramEncoding") {
+        const cause = through(models.codecErrors.EncodeError, readGuarded(r, "cause"));
+        return cause === undefined ? undefined : { kind: wire.kind, max: wire.max, cause };
+      }
+      return wire;
     }
   }
 }
 
+/** The gas meter's saturation point (`gas.ts`'s `GAS_CAP`, 2^53): the largest `required` an `OutOfGas` error holds. */
+const GAS_SATURATION = 2 ** 53;
+
 /**
- * What a caller passes as a {@link JlvmError}, read into a snapshot of this module's own: every field it holds is read
- * once, guarded, and checked as `jlvm-errors.cddl` types it (the wire's parts through their generated codecs, what
- * TypeScript keeps beside them by its own type), so the snapshot is one, whatever was passed. `undefined` for
- * something that is not a JLVM error: not an object, a revoked Proxy (or one revoked while it is read), an unknown
- * kind, a site that is none, a field missing, of another type or past its schema's bound, or a `Crypto` error whose
- * cause is not present exactly when its reason is `Refused`. A snapshot keeps no retained or kept cause (a decoder's,
- * a foreign call's). An exception the caller's own code raises (a getter, a trap) propagates.
+ * What a caller passes as a {@link JlvmError}, read into a snapshot of this module's own: each field it holds is read
+ * once, guarded, cheapest first (the kind, then a site, then the reasons and causes), and checked as `jlvm-errors.cddl`
+ * types it (the wire's parts through their generated codecs, what TypeScript keeps beside them by its own type), so the
+ * snapshot is one, whatever was passed. `undefined` for something that is not a JLVM error: not an object, a revoked
+ * Proxy (or one revoked while it is read), an unknown kind, a site that is none, a field missing, of another type or past
+ * its schema's bound, a gas amount no evaluation gives, or a `Crypto` error whose cause is not present exactly when its
+ * reason is `Refused`. A snapshot keeps no retained or kept cause (a decoder's, a foreign call's). An exception the
+ * caller's own code raises (a getter, a trap) propagates.
  */
 function readJlvmError(given: unknown): JlvmError | undefined {
   if (!isResult(given)) return undefined;
   const kind: unknown = readGuarded(given, "kind");
   switch (kind) {
-    case "Type":
-    case "Arity": {
-      const wire = through(models.jlvmErrors.JlvmError, given);
-      return wire?.kind === kind ? wire : undefined;
-    }
     case "Malformed": {
       const reason = malformedOf(readGuarded(given, "reason"));
       return reason === undefined ? undefined : { kind, reason };
     }
-    case "Arithmetic":
+    case "Type": {
+      const op: unknown = readGuarded(given, "op");
+      if (!isSite(op)) return undefined;
+      const wire = through(models.jlvmErrors.JlvmError, { kind, op, reason: readGuarded(given, "reason") });
+      return wire?.kind === kind ? wire : undefined;
+    }
+    case "Arity": {
+      const op: unknown = readGuarded(given, "op");
+      if (!isSite(op)) return undefined;
+      const expected: unknown = readGuarded(given, "expected");
+      const actual: unknown = readGuarded(given, "actual");
+      const wire = through(models.jlvmErrors.JlvmError, { kind, op, expected, actual });
+      return wire?.kind === kind ? wire : undefined;
+    }
+    case "Arithmetic": {
+      const op: unknown = readGuarded(given, "op");
+      if (!isSite(op)) return undefined;
+      const reason = arithmeticOf(readGuarded(given, "reason"));
+      return reason === undefined ? undefined : { kind, op, reason };
+    }
     case "Domain": {
       const op: unknown = readGuarded(given, "op");
-      const r: unknown = readGuarded(given, "reason");
       if (!isSite(op)) return undefined;
-      if (kind === "Arithmetic") {
-        const reason = arithmeticOf(r);
-        return reason === undefined ? undefined : { kind, op, reason };
-      }
-      const reason = domainOf(r);
+      const reason = domainOf(readGuarded(given, "reason"));
       return reason === undefined ? undefined : { kind, op, reason };
     }
     case "Crypto": {
       const op: unknown = readGuarded(given, "op");
-      const r: unknown = readGuarded(given, "reason");
-      const cause: unknown = readGuarded(given, "cause");
       if (!isSite(op)) return undefined;
-      if (fieldOf(r, "kind") === "Unavailable") {
-        const fault = faultOf(fieldOf(r, "fault"));
-        return fault === undefined || cause !== undefined ? undefined : { kind, op, reason: { kind: "Unavailable", fault } };
-      }
-      const reason = through(models.jlvmErrors.JlvmCryptoReason, r);
-      if (reason === undefined || reason.kind === "Unavailable") return undefined;
+      const reason = cryptoReasonOf(readGuarded(given, "reason"));
+      if (reason === undefined) return undefined;
+      const cause: unknown = readGuarded(given, "cause");
       // jlvm-errors.cddl: a cause exactly when the reason is Refused, and then a family's whole refusal
       if (reason.kind !== "Refused") return cause === undefined ? { kind, op, reason } : undefined;
       const refused = through(models.jlvmErrors.JlvmCryptoCause, cause);
@@ -832,9 +866,10 @@ function readJlvmError(given: unknown): JlvmError | undefined {
     }
     case "OutOfGas": {
       const required: unknown = readGuarded(given, "required");
-      const available: unknown = readGuarded(given, "available");
-      const wire = through(models.jlvmErrors.JlvmError, { kind, available });
-      return wire?.kind === kind && typeof required === "number" && Number.isSafeInteger(required) && required >= 0 ? { kind, required, available: wire.available } : undefined;
+      if (typeof required !== "number" || !Number.isInteger(required) || required < 0 || required > GAS_SATURATION) return undefined;
+      const wire = through(models.jlvmErrors.JlvmError, { kind, available: readGuarded(given, "available") });
+      // the meter stops an evaluation only when what it needs is past what it has
+      return wire?.kind === kind && required > wire.available ? { kind, required, available: wire.available } : undefined;
     }
     default:
       return undefined;

@@ -16,6 +16,7 @@
  * megabytes, or a string past the engine's limit. Such a request is answered with a short error, in its turn; such a
  * notification is dropped. No tool's arguments come near the bound (each text argument is one value).
  */
+import { isArrayGuarded, isRevokedProxy } from "@kd5ujc/dilf4s-core/internal";
 import type { Transport, TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage, MessageExtraInfo, RequestId } from "@modelcontextprotocol/sdk/types.js";
 
@@ -38,11 +39,16 @@ export function withinBound(m: unknown): boolean {
   let seen = 0;
   for (let v = pending.pop(); seen <= MAX_MESSAGE_VALUES; v = pending.pop()) {
     seen += 1;
-    if (Array.isArray(v)) {
+    // a revoked Proxy, which every question but core's guarded one throws on, holds nothing to count
+    if (typeof v === "object" && v !== null && isRevokedProxy(v)) {
+      if (pending.length === 0) return true;
+      continue;
+    }
+    if (isArrayGuarded(v)) {
       // what waits is counted with what was seen: everything pushed is counted in the end, so the verdict is the same,
       // and what waits never exceeds the bound (nested arrays cannot fill it past the bound before the refusal)
       if (v.length > MAX_MESSAGE_VALUES - seen - pending.length) return false;
-      pending.push(...(v as unknown[]));
+      pending.push(...v);
     } else if (typeof v === "object" && v !== null) {
       for (const key in v) {
         if (!Object.hasOwn(v, key)) continue;
