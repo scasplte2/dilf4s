@@ -367,6 +367,12 @@ describe("a string that is not Unicode scalar values (canonical-encoding.md sect
     const escaped = ['"\\ud800"', '{"\\udc00":1}', '{"\\ud800":1,"\\ud800":2}', '{"a":{"\\udc00":1},"a":2}'];
     const refusals = raw.map((t) => json.parse(t));
     expect(refusals).toEqual(escaped.map((t) => json.parse(t)));
-    expect(refusals.map((r) => (r.ok ? "accepted" : r.error.kind))).toEqual(["UnpairedSurrogate", "UnpairedSurrogate", "DuplicateKey", "UnpairedSurrogate"]);
+    expect(refusals).toEqual([
+      { ok: false, error: { kind: "UnpairedSurrogate" } },
+      { ok: false, error: { kind: "UnpairedSurrogate" } },
+      // the repeated name's preview: its lone surrogate is U+FFFD, and the name's 3 bytes, as its UTF-8 would be
+      { ok: false, error: { kind: "DuplicateKey", key: { head: "\ufffd", length: 3 } } },
+      { ok: false, error: { kind: "UnpairedSurrogate" } },
+    ]);
   });
 });

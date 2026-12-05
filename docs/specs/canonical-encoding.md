@@ -27,8 +27,9 @@ The data model has no floating-point numbers, no NaN or infinity, no negative ze
 **Host strings.** Text is Unicode scalar values, and a host's own string type may hold something else. What it can
 hold sets the refusal a text value, a map key, a model's text or JSON text given as that string gets:
 - A string of UTF-16 units or of code points (Scala, Java and TypeScript; Python's `str`) can hold a lone surrogate.
-  It is `UnpairedSurrogate`, with no fields. JSON text holding one unescaped is refused as its escape would be, in the
-  parser's order (§3): so a repeated member name is `DuplicateKey` first.
+  It is `UnpairedSurrogate`, with no fields. JSON text holding one unescaped gets the kind its escape would get, at the
+  same point of the parser's order (§3), so a repeated member name is `DuplicateKey` first. A later refusal's
+  offset then follows a character that is not ASCII, so it is not normative (`conformance.md` §3).
 - A Go string is bytes and can hold any sequence of them. One that is not well-formed UTF-8 is `InvalidUtf8`, with the
   `offset` of its first ill-formed byte; that includes a surrogate's three-byte form (`ED A0 80` to `ED BF BF`), which
   UTF-8 excludes. JSON text is checked whole before it is parsed, so an ill-formed byte anywhere in it is

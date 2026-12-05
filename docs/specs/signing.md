@@ -240,7 +240,9 @@ the ethereum/bls12-381-tests v0.1.2 suite and with tessellation-bls.
     `H(H(lamport_0[1]) ‖ … ‖ H(lamport_0[255]) ‖ H(lamport_1[1]) ‖ … ‖ H(lamport_1[255]))`.
   - `derive_child_SK(parent_SK, index) = HKDF_mod_r(parent_SK_to_lamport_PK(parent_SK, index))`, for
     `0 ≤ index < 2^32`. Another index is refused as `InvalidKey` `Eip2333Index`; an implementation whose index type
-    holds only 32-bit unsigned integers cannot be given one.
+    holds only 32-bit unsigned integers cannot be given one. Given the parent as bytes (the Java binding), the
+    caller's arguments come first, by their shape (`conformance.md` §5): the parent's width, then the index, then the
+    parent as a key.
 
   A key is `I2OSP(SK, 32)`, this scheme's secret key encoding. EIP-2333 has hardened children only: no public
   derivation exists. The `eip2333` section of `signing_v2.json` holds EIP-2333's four test cases (its "Test Case 0" to

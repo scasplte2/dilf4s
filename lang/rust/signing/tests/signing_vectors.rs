@@ -363,7 +363,7 @@ fn eip2333_refusals() {
     let index_refusal = CryptoError::InvalidKey { reason: dilf4s_signing::CryptoKeyReason::Eip2333Index };
     assert_eq!(
         unrepresentable,
-        [(1 << 32, index_refusal.clone()), (i64::MAX.unsigned_abs(), index_refusal)],
+        [(1 << 32, index_refusal.clone()), ((1 << 53) - 1, index_refusal)],
         "the child refusals, none of whose indices is a u32"
     );
     assert!(v.eip2333.child_refusals.iter().all(|r| u32::try_from(r.child_index).is_err()));

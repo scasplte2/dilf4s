@@ -17,6 +17,7 @@ import org.junit.jupiter.api.function.Executable;
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.HashError;
+import xyz.kd5ujc.dilf4s.error.Preview;
 import xyz.kd5ujc.dilf4s.error.RenderError;
 
 /** {@code shared/vectors/canonical_encoding_v2.json}, every section, through the Java API. */
@@ -64,12 +65,13 @@ public class CanonicalVectorsTest {
       () -> assertEquals(escaped.stream().map(Json::parse).toList(), raw.stream().map(Json::parse).toList(), "as escaped"),
       () -> assertEquals(
         List.of(
-          CanonicalError.Kind.UNPAIRED_SURROGATE,
-          CanonicalError.Kind.UNPAIRED_SURROGATE,
-          CanonicalError.Kind.DUPLICATE_KEY,
-          CanonicalError.Kind.UNPAIRED_SURROGATE
+          new CanonicalError.UnpairedSurrogate(),
+          new CanonicalError.UnpairedSurrogate(),
+          // the repeated name's preview: the lone surrogate as U+FFFD, the name's 3 bytes, as its UTF-8 would be
+          new CanonicalError.DuplicateKey(new Preview("\ufffd", 3, false)),
+          new CanonicalError.UnpairedSurrogate()
         ),
-        raw.stream().map(t -> err(Json.parse(t), t).kind()).toList(),
+        raw.stream().map(t -> err(Json.parse(t), t)).toList(),
         "the first fault of each"
       )
     );

@@ -380,11 +380,17 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
 
   test("EIP-2333: the EIP's test cases, and a seed shorter than 32 bytes or an index past 32 bits refused whole", () => {
     const { cases, masterRefusals, childRefusals } = vectors.eip2333;
+    // a row's index as the number TypeScript takes: exactly, never rounded
+    const index = (i: bigint): number => {
+      const n = Number(i);
+      expect(Number.isSafeInteger(n) && BigInt(n) === i, `index ${String(i)} is a number exactly`).toBe(true);
+      return n;
+    };
     expect(cases.length).toBe(4);
     for (const [i, c] of cases.entries()) {
       const master = expectOk(blsPop.deriveMasterSk(h(c.seed)), `test case ${String(i)}: master`);
       expect(hexOf(master.bytes), `test case ${String(i)}: master key`).toBe(c.masterKey);
-      const child = expectOk(blsPop.deriveChildSk(master, Number(c.childIndex)), `test case ${String(i)}: child`);
+      const child = expectOk(blsPop.deriveChildSk(master, index(c.childIndex)), `test case ${String(i)}: child`);
       expect(hexOf(child.bytes), `test case ${String(i)}: child key`).toBe(c.childKey);
     }
     expect(masterRefusals.length).toBe(2);
@@ -394,7 +400,7 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
     expect(childRefusals.length).toBe(2);
     const outcomes = childRefusals.map((c) => {
       const parent = expectOk(blsPop.signingKey(h(c.parentKey)), "parent");
-      return { name: c.name, result: blsPop.deriveChildSk(parent, Number(c.childIndex)) };
+      return { name: c.name, result: blsPop.deriveChildSk(parent, index(c.childIndex)) };
     });
     expect(outcomes).toEqual(childRefusals.map((c) => ({ name: c.name, result: { ok: false, error: c.error } })));
   });

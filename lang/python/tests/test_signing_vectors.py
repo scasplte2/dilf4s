@@ -596,10 +596,10 @@ def test_a_separator_is_read_by_its_own_code_points() -> None:
 def recovered(c: Json) -> Json:
     """An `ecrecover` recovery as its row records it: the address, `noKey`, or the whole refusal."""
     match ecrecover_address(bytes.fromhex(c["digest"]), bytes.fromhex(c["signature"])):
+        case Ok(bytes() as address):
+            return {"address": address.hex()}
         case Ok(None):
             return "noKey"
-        case Ok(address):
-            return {"address": address.hex()}
         case Err(e):
             return refusal(e)
 

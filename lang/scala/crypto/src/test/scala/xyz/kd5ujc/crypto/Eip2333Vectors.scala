@@ -50,7 +50,8 @@ object Eip2333Vectors {
 
   private def get[A](e: Either[CryptoError, A]): A = e.leftMap(CryptoFixtureFailure(_)).toTry.get
 
-  private def be32(i: BigInt): ByteVector = ByteVector(i.toByteArray).takeRight(32).padLeft(32)
+  /** A key as the EIP prints it: its 32 bytes, read as an unsigned integer, are exactly `expected`. */
+  private def is(expected: BigInt, key: ByteVector): Boolean = key.size == 32 && BigInt(1, key.toArray) == expected
 
   /** A refused derivation's row: the reference's refusal, which must be `expected`. */
   private def refused(name: String, fields: List[(String, Json)], expected: CryptoError, r: Either[CryptoError, ?]): Json = {
@@ -69,8 +70,8 @@ object Eip2333Vectors {
       case (c, i) =>
         val master = get(bls.eip2333Master(c.seed))
         val child = get(bls.eip2333Child(master, c.index))
-        FixtureViolation.ensure(master.bytes == be32(c.master), FixtureInvariant.Eip2333(i, be32(c.master), master.bytes))
-        FixtureViolation.ensure(child.bytes == be32(c.child), FixtureInvariant.Eip2333(i, be32(c.child), child.bytes))
+        FixtureViolation.ensure(is(c.master, master.bytes), FixtureInvariant.Eip2333(i, c.master, master.bytes))
+        FixtureViolation.ensure(is(c.child, child.bytes), FixtureInvariant.Eip2333(i, c.child, child.bytes))
         Json.obj(
           "seed"       -> c.seed.toHex.asJson,
           "masterKey"  -> master.bytes.toHex.asJson,
@@ -93,7 +94,8 @@ object Eip2333Vectors {
     }
 
     val parent = get(bls.eip2333Master(published.head.seed))
-    val childRefusals = List("2^32" -> (1L << 32), "2^63 - 1" -> Long.MaxValue).map {
+    // 2^53 - 1, the greatest integer every SDK's index type holds exactly (TypeScript's is a number)
+    val childRefusals = List("2^32" -> (1L << 32), "2^53 - 1" -> ((1L << 53) - 1)).map {
       case (name, index) =>
         refused(
           name,

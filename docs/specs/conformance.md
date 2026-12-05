@@ -123,10 +123,11 @@ A refusal costs no more than the spec says, whatever the input:
   built or read, so a later walk keeps an explicit stack or recurses at most that bound. A proposition's decoder, and
   the check the verifier and the prover run first on a proposition a caller may have built around its smart
   constructors, walk it with a worklist (`sigma.md` §3). A trie proof, whose depth only its keys' length bounds, is
-  rebuilt, hashed and walked with explicit stacks or heap continuations, never the host's stack (`trie.md` §5). Two
+  rebuilt, hashed and walked with explicit stacks or heap continuations, never the host's stack (`trie.md` §5). Three
   reference paths do not meet this yet (`parity.md` GAP-29): its generated model encoders, which encode a recursive
-  model's children before any depth check, and `Sigma.proofLength` and the proposition constructors, given a child
-  built around them.
+  model's children before any depth check; `Sigma.proofLength` and the proposition constructors, given a child built
+  around them; and `Trie.fromEntriesPar`, which builds its top `parallelDepth` levels by recursion, at a depth the
+  caller chooses.
 - **Implementation ceilings.** An SDK whose runtime cannot hold an encoding of any length budgets its unbudgeted forms
   at a ceiling of its own and refuses past it as `TooLarge`, never with an exception.
   - **Encodings: 2^31 - 9 bytes** (`MaxEncodedBytes`), the largest array the JVM builds (`Int.MaxValue - 8`). The

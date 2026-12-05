@@ -256,12 +256,38 @@ public class SigningVectorsTest {
         WireViews.of(err(Bls.eip2333Master(b, hexAt(r, "seed")), str(r, "name"))),
         str(r, "name")
       )),
-      children.stream().map(r -> (Executable) () -> assertEquals(
-        get(r, "error"),
-        WireViews.of(err(Bls.eip2333Child(b, hexAt(r, "parentKey"), num(r, "childIndex")), str(r, "name"))),
-        str(r, "name")
-      ))
+      children.stream().map(r -> (Executable) () -> {
+        final CryptoError e = err(Bls.eip2333Child(b, hexAt(r, "parentKey"), num(r, "childIndex")), str(r, "name"));
+        assertEquals(get(r, "error"), WireViews.of(e), str(r, "name"));
+        // the native refusal also holds the index, which the wire drops
+        assertEquals(
+          new CryptoError.InvalidKey(new CryptoError.KeyReason.Eip2333Index(num(r, "childIndex"))),
+          e,
+          str(r, "name") + ", natively"
+        );
+      })
     ).flatMap(x -> x));
+  }
+
+  /**
+   * A child of a parent given as bytes checks the caller's arguments by their shape first (conformance.md section 5):
+   * the parent's width, then the index, and only then the parent as a key.
+   */
+  @Test
+  void eip2333ChecksTheIndexBeforeTheParentKey() {
+    final Backends b = V.backends();
+    final long past = 1L << 32;
+    final CryptoError index = new CryptoError.InvalidKey(new CryptoError.KeyReason.Eip2333Index(past));
+    final CryptoError width = new CryptoError.InvalidEncoding(
+      new CryptoError.Subject.SigningKey(CryptoError.Scheme.BLS),
+      new CryptoError.EncodingReason.Length(32, 31)
+    );
+    final CryptoError scalar = new CryptoError.InvalidKey(new CryptoError.KeyReason.ScalarRange(CryptoError.Scheme.BLS));
+    assertAll(
+      () -> assertEquals(index, err(Bls.eip2333Child(b, new byte[32], past), "a zero parent and an index past 32 bits")),
+      () -> assertEquals(width, err(Bls.eip2333Child(b, new byte[31], past), "a short parent and an index past 32 bits")),
+      () -> assertEquals(scalar, err(Bls.eip2333Child(b, new byte[32], 0), "a zero parent and index 0"))
+    );
   }
 
   /** A verification refusal: the input it names (none for one that names no input), and its whole error. */

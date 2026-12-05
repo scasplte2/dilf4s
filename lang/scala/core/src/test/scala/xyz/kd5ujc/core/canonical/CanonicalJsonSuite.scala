@@ -174,7 +174,8 @@ object CanonicalJsonSuite extends SimpleIOSuite with Checkers {
       .same(escaped.map(parse), refusals)
       .and(expect.same(Left(UnpairedSurrogate), refusals.head))
       .and(expect.same(Left(UnpairedSurrogate), refusals(1)))
-      .and(expect(refusals(2).swap.exists(_.isInstanceOf[DuplicateKey]), "a repeated name is DuplicateKey first"))
+      // a repeated name first, previewed as its UTF-8 would be: the lone surrogate as U+FFFD, the name's 3 bytes
+      .and(expect.same(Some(("\ufffd", 3L)), refusals(2).swap.toOption.collect { case DuplicateKey(p) => (p.head, p.length) }))
       .and(expect.same(Left(UnpairedSurrogate), refusals(3)))
       .and(expect.same(Left(UnpairedSurrogate), CanonicalValue.text("\udc00")))
       .and(expect.same(Left(UnpairedSurrogate), CanonicalValue.text("a").flatMap(v => CanonicalValue.map(List("\ud800" -> v)))))

@@ -61,7 +61,7 @@ from dilf4s.errors import trie_digest_subject as trie_subject
 from dilf4s.errors import trie_encoding_reason as trie_encoding
 from dilf4s.errors import versioned_trie as vt_errors
 from dilf4s.errors import zk as zk_errors
-from tests.support import argument, err, load, mismatch, ok, untyped
+from tests.support import argument, load, mismatch, ok, untyped
 
 # ------------------------------------------------------------------------------------------------ strategies
 
@@ -768,7 +768,9 @@ def test_json_text_with_a_surrogate_is_refused_where_it_stands() -> None:
         assert parse('"\ud800\\udc00"') == Ok(ok(Value.text("\U00010000"), "pair")), "a pair, as UTF-16 joins it"
         assert parse('{"\udc00": 1}') == Err(canonical.UnpairedSurrogate()), "a member name's, when its object closes"
         assert parse('{"\ud800": 1, "\ud800": 2}') == parse('{"\\ud800": 1, "\\ud800": 2}'), "a repeat first"
-        assert isinstance(err(parse('{"\ud800": 1, "\ud800": 2}'), "repeat"), canonical.DuplicateKey)
+        assert parse('{"\ud800": 1, "\ud800": 2}') == Err(
+            canonical.DuplicateKey(key=Preview(head="\ufffd", length=3, truncated=False))
+        ), "a repeat first, previewed as its UTF-8 would be: U+FFFD, 3 bytes"
     assert jlvm.parse_value('"\\\ud800"') == Err(
         jlvm_errors.Malformed(reason=jlvm_malformed_reason.Canonical(cause=invalid_escape))
     ), "JLVM data: the parser's own refusal, where it stands"
