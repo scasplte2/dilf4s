@@ -617,7 +617,7 @@ def test_ecrecover_recoveries_and_addresses() -> None:
     section = VECTORS["ecrecover"]
     recoveries = failures(section["recoveries"], lambda c: differs(c["name"], "recovery", c["result"], recovered(c)))
     keys = failures(section["publicKeys"], lambda c: differs(c["name"], "address", c["result"], addressed(c)))
-    assert (recoveries, keys) == (38, 31), "the recovery and public-key rows"
+    assert (recoveries, keys) == (38, 34), "the recovery and public-key rows"
 
 
 def test_eip2333_test_cases_and_refusals() -> None:

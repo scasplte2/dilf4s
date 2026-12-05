@@ -75,7 +75,7 @@ fn recoveries() {
 fn public_keys() {
     let v: SigningVectors = load("signing_v2.json");
     let rows = &v.ecrecover.public_keys;
-    assert_eq!(rows.len(), 31, "public-key rows");
+    assert_eq!(rows.len(), 34, "public-key rows");
     for row in rows {
         assert_eq!(key_result(address_of_key(&bytes(&row.public_key))), row.result, "{}", row.name);
     }

@@ -12997,6 +12997,60 @@
             }
           }
         }
+      },
+      {
+        "name" : "compressed, x = p + 1, which reduces to a point's x",
+        "publicKey" : "02fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc30",
+        "result" : {
+          "error" : {
+            "kind" : "InvalidKey",
+            "reason" : {
+              "error" : {
+                "fault" : {
+                  "kind" : "NotOnCurve"
+                },
+                "kind" : "InvalidPublicKey"
+              },
+              "kind" : "Recovery"
+            }
+          }
+        }
+      },
+      {
+        "name" : "uncompressed, x = p + 1, which reduces to a point",
+        "publicKey" : "04fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc304218f20ae6c646b363db68605822fb14264ca8d2587fdd6fbc750d587e76a7ee",
+        "result" : {
+          "error" : {
+            "kind" : "InvalidKey",
+            "reason" : {
+              "error" : {
+                "fault" : {
+                  "kind" : "NotOnCurve"
+                },
+                "kind" : "InvalidPublicKey"
+              },
+              "kind" : "Recovery"
+            }
+          }
+        }
+      },
+      {
+        "name" : "uncompressed, y = p + 1, which reduces to a point",
+        "publicKey" : "041fe1e5ef3fceb5c135ab7741333ce5a6e80d68167653f6b2b24bcbcfaaaff507fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc30",
+        "result" : {
+          "error" : {
+            "kind" : "InvalidKey",
+            "reason" : {
+              "error" : {
+                "fault" : {
+                  "kind" : "NotOnCurve"
+                },
+                "kind" : "InvalidPublicKey"
+              },
+              "kind" : "Recovery"
+            }
+          }
+        }
       }
     ]
   },

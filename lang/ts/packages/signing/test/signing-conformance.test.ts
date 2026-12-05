@@ -410,7 +410,7 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
       if ((y * y) % p !== rhs) return refused({ kind: "NotOnCurve" });
       return { address: hexOf(keccak_256(Uint8Array.from([...be32(x), ...be32(y)])).subarray(12)) };
     };
-    expect(publicKeys.length).toBe(31);
+    expect(publicKeys.length).toBe(34);
     expect(publicKeys.map((c) => ({ name: c.name, result: expected(h(c.publicKey)) }))).toEqual(
       publicKeys.map((c) => ({ name: c.name, result: c.result })),
     );

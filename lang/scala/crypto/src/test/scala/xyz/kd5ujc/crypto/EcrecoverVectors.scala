@@ -173,6 +173,14 @@ object EcrecoverVectors {
     // the address of the key whose secret is 1, as Ethereum's tooling gives it
     val gAddress = hex"7e5f4552091a69125d5dfcb7b8c2659029395bdf"
     FixtureViolation.ensure(keyAddress(gFull) == gAddress, FixtureInvariant.EcrecoverGeneratorAddress)
+    // coordinates of p or more that reduce mod p to a point: (1, sqrt 8), and (x, 1) with x a cube root of 1 - 7
+    // (p = 7 mod 9, so a^((p + 2) / 9) is a cube root of any cubic residue a); a decoder that reduces them accepts them
+    val sqrt8 = BigInt(8).modPow((p + 1) / 4, p)
+    val cubeRoot = (BigInt(1) - 7).mod(p).modPow((p + 2) / 9, p)
+    FixtureViolation.ensure(
+      sqrt8.pow(2).mod(p) == 8 && (cubeRoot.pow(3) + 7).mod(p) == 1 && p + 1 < BigInt(2).pow(256),
+      FixtureInvariant.EcrecoverReducedPoint
+    )
     val publicKeys =
       (g :: compressed).zipWithIndex.flatMap {
         case (k, i) =>
@@ -195,7 +203,10 @@ object EcrecoverVectors {
         publicKey("compressed, x = p", hex"03" ++ be32(p), ofKey(Fault.NotOnCurve)),
         publicKey("uncompressed, G with y + 1", offCurve, ofKey(Fault.NotOnCurve)),
         publicKey("uncompressed, (0, 0)", hex"04" ++ ByteVector.low(64), ofKey(Fault.NotOnCurve)),
-        publicKey("uncompressed, x = p", hex"04" ++ be32(p) ++ gFull.takeRight(32), ofKey(Fault.NotOnCurve))
+        publicKey("uncompressed, x = p", hex"04" ++ be32(p) ++ gFull.takeRight(32), ofKey(Fault.NotOnCurve)),
+        publicKey("compressed, x = p + 1, which reduces to a point's x", hex"02" ++ be32(p + 1), ofKey(Fault.NotOnCurve)),
+        publicKey("uncompressed, x = p + 1, which reduces to a point", hex"04" ++ be32(p + 1) ++ be32(sqrt8), ofKey(Fault.NotOnCurve)),
+        publicKey("uncompressed, y = p + 1, which reduces to a point", hex"04" ++ be32(cubeRoot) ++ be32(p + 1), ofKey(Fault.NotOnCurve))
       )
 
     Json.obj("recoveries" -> (signed ++ wellFormed ++ malformed).asJson, "publicKeys" -> publicKeys.asJson)

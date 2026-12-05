@@ -213,7 +213,7 @@ public class SigningVectorsTest {
     final List<Value.Map> keys = rows(section, "publicKeys");
     assertAll(
       () -> assertEquals(38, recoveries.size(), "recovery rows"),
-      () -> assertEquals(31, keys.size(), "public-key rows")
+      () -> assertEquals(34, keys.size(), "public-key rows")
     );
     assertAll(Stream.concat(
       recoveries.stream().map(r -> (Executable) () -> assertEquals(

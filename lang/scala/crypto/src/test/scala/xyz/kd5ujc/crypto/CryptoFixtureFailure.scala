@@ -56,7 +56,7 @@ private[crypto] enum FixtureInvariant {
   case EcrecoverSigner(seed: Int)
   case Eip2333(testCase: Int, expected: BigInt, actual: ByteVector)
   case Eip2333Refusal(expected: CryptoError, actual: Option[CryptoError])
-  case EcrecoverPrecompile, EcrecoverGeneratorAddress, Eip2333Bip39Seed
+  case EcrecoverPrecompile, EcrecoverGeneratorAddress, EcrecoverReducedPoint, Eip2333Bip39Seed
   case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch, ZeroScalar,
     NotTheIdentity
 }
