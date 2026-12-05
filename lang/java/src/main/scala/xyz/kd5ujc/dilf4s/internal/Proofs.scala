@@ -463,10 +463,14 @@ object Proofs {
     proof: CanonicalValue
   ) =
     trie(
+      // the root's width first, on a view: a refused root costs nothing proportional to the key
       TrieProofs
-        .verifyClaim[H](m, rootBytes[H](root)(using h), bv(key), Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull)), proof)(
-          using h,
-          TrieHashing.tagged[H](using h)
+        .trustedRoot[H](ByteVector.view(root))(using h)
+        .flatMap(_ =>
+          TrieProofs.verifyClaim[H](m, bv(root), bv(key), Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull)), proof)(
+            using h,
+            TrieHashing.tagged[H](using h)
+          )
         )
         .map(java.lang.Boolean.valueOf)
     )
@@ -474,12 +478,19 @@ object Proofs {
   private def pairs(entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]]): List[(ByteVector, CanonicalValue)] =
     entries.asScala.toList.map(e => bv(e.getKey) -> e.getValue)
 
+  /** The caller's claimed entries, converted (their keys copied) only when [[triePrefixVerify]] or [[trieRangeVerify]] reads them. */
+  type Claims = java.util.function.Supplier[java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]]]
+
+  /**
+   * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`
+   * (`TrieProofs.verifyPrefixClaims`). The root's width is checked first, before the prefix is copied or `entries` read.
+   */
   def triePrefixVerify(
     a:       Algorithm,
     m:       KeyMode,
     root:    Array[Byte],
     prefix:  Array[Byte],
-    entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
+    entries: Claims,
     proof:   CanonicalValue
   ): Result[java.lang.Boolean, JTrieError] = triePrefixOf(Hashes.hasher(a), m, root, prefix, entries, proof)
 
@@ -488,7 +499,7 @@ object Proofs {
     m:       KeyMode,
     root:    Array[Byte],
     prefix:  Array[Byte],
-    entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
+    entries: Claims,
     proof:   CanonicalValue
   ) =
     trie(
@@ -496,7 +507,7 @@ object Proofs {
       TrieProofs
         .trustedRoot[H](ByteVector.view(root))(using h)
         .flatMap(_ =>
-          TrieProofs.verifyPrefixClaims[H](m, bv(root), bv(prefix), pairs(entries), proof)(using h, TrieHashing.tagged[H](using h))
+          TrieProofs.verifyPrefixClaims[H](m, bv(root), bv(prefix), pairs(entries.get), proof)(using h, TrieHashing.tagged[H](using h))
         )
         .map(java.lang.Boolean.valueOf)
     )
@@ -504,7 +515,7 @@ object Proofs {
   /**
    * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries in `[from, until)`
    * (`TrieProofs.verifyRangeClaims`): the root, each entry (its null value, then its key), the claims' weight, then the
-   * proof.
+   * proof. The root's width is checked first, before the bounds are copied or `entries` read.
    */
   def trieRangeVerify(
     a:       Algorithm,
@@ -512,7 +523,7 @@ object Proofs {
     root:    Array[Byte],
     from:    Array[Byte],
     until:   java.util.Optional[Array[Byte]],
-    entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
+    entries: Claims,
     proof:   CanonicalValue
   ): Result[java.lang.Boolean, JTrieError] = trieRangeOf(Hashes.hasher(a), m, root, from, until, entries, proof)
 
@@ -522,7 +533,7 @@ object Proofs {
     root:    Array[Byte],
     from:    Array[Byte],
     until:   java.util.Optional[Array[Byte]],
-    entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
+    entries: Claims,
     proof:   CanonicalValue
   ) =
     trie(
@@ -535,7 +546,7 @@ object Proofs {
             bv(root),
             bv(from),
             Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv),
-            pairs(entries),
+            pairs(entries.get),
             proof
           )(using h, TrieHashing.tagged[H](using h))
         )

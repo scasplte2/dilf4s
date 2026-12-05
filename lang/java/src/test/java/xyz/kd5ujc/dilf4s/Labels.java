@@ -131,25 +131,6 @@ final class Labels {
     }
   }
 
-  /** The family key of a refusal row's outcome ({@code refusal-outcome} of refusal-vectors.cddl). */
-  enum RefusalFamily implements V.Wire {
-    VERSIONED_TRIE("versionedTrie"),
-    MERKLE("merkle"),
-    TRIE("trie"),
-    POSEIDON_MERKLE("poseidonMerkle");
-
-    private final String wire;
-
-    RefusalFamily(String wire) {
-      this.wire = wire;
-    }
-
-    @Override
-    public String wire() {
-      return wire;
-    }
-  }
-
   /** A check of {@code versioned_trie_v2.json} {@code versionErrors}. */
   enum VtVersionCheck implements V.Wire {
     REPLICA("replica"),

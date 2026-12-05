@@ -347,7 +347,9 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       .and(
         expect.same(
           refused,
-          err(Proofs.triePrefixVerify(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array.emptyByteArray, java.util.List.of(), proof))
+          err(
+            Proofs.triePrefixVerify(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array.emptyByteArray, () => java.util.List.of(), proof)
+          )
         )
       )
   }

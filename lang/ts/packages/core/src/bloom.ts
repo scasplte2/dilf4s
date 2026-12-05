@@ -163,9 +163,9 @@ let filterOf!: (bits: number, hashes: number, bytes: Uint8Array) => BloomFilter;
 
 /**
  * A Bloom filter over byte strings and canonical values: `contains` never answers `false` for what was added, and
- * answers `true` for what was not at roughly `(1 - e^(-k n / m))^k` after `n` additions. Its methods refuse a receiver
- * that is not a filter `BloomFilter` made (a Proxy of one, or an object built on its prototype) as a `TypeMismatch`,
- * where they have room for a refusal, and otherwise answer for an empty filter of no bits.
+ * answers `true` for what was not at roughly `(1 - e^(-k n / m))^k` after `n` additions. Every method, the observers
+ * included, refuses a receiver that is not a filter `BloomFilter` made (a Proxy of one, or an object built on its
+ * prototype) as a `TypeMismatch`.
  */
 export class BloomFilter {
   /** The size in bits, `m`. */

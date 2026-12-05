@@ -46,6 +46,9 @@ object VersionedTrieVectors {
     case OverBudget(chunk: Int, error: VersionedTrieError.TooLarge, reached: Long)
   }
 
+  /** Hex text as bytes, or the typed refusal holding a preview of it. */
+  def unhex(text: String): Either[Error, ByteVector] = ByteVector.fromHex(text).toRight(Error.InvalidHex(Preview.of(text)))
+
   /** A budget outcome as a row records it (versioned-trie-vectors.cddl `vt-budget-outcome`). */
   def budgetWire(o: BudgetOutcome): xyz.kd5ujc.models.versioned_trie_vectors.VtBudgetOutcome =
     o match {
@@ -344,7 +347,7 @@ object VersionedTrieVectors {
   private def runVersionError[V](c: io.circe.ACursor, asked: ByteVector => Either[VersionedTrieError, V])(
     implicit V: VersionKey[V]
   ): Either[Error, VersionedTrieError] = {
-    def hex(text:   String): Either[Error, ByteVector] = ByteVector.fromHex(text).toRight(Error.InvalidHex(Preview.of(text)))
+    def hex(text:   String): Either[Error, ByteVector] = unhex(text)
     def bytes(name: String): Either[Error, ByteVector] = c.get[String](name).leftMap(Error.Json(_)).flatMap(hex)
     def value(b:    ByteVector): Either[Error, CanonicalValue] = Cbor.decode(b).leftMap(Error.Canonical(_))
     c.get[String]("check").leftMap(Error.Json(_)).flatMap {
@@ -736,24 +739,25 @@ object VersionedTrieVectorsSuite extends SimpleIOSuite {
 
   test("every snapshot budget row, by exact name, is the reader's outcome on the committed chunks within its budget") {
     IO(new String(Files.readAllBytes(VersionedTrieVectors.path), UTF_8)).map { text =>
+      // the file read once, through the generated model: one that does not decode stops the test with its cause
+      val model = get(
+        CanonicalJson
+          .parse(text)
+          .flatMap(xyz.kd5ujc.models.versioned_trie_vectors.VersionedTrieVectors.codec.decoder.decode(_))
+      )
       val json = get(io.circe.parser.parse(text))
       val head = get(json.hcursor.downField("head").as[Json])
       val trusted = VersionedTrie.Head[Long, H](
         get(head.hcursor.get[Long]("version")),
-        get(xyz.kd5ujc.core.hash.Digest.fromHex[H](get(head.hcursor.get[String]("stateRoot")))),
-        get(xyz.kd5ujc.core.hash.Digest.fromHex[H](get(head.hcursor.get[String]("historyRoot"))))
+        get(xyz.kd5ujc.core.hash.Digest.fromHex[H](model.head.stateRoot)),
+        get(xyz.kd5ujc.core.hash.Digest.fromHex[H](model.head.historyRoot))
       )
-      val snapshot = json.hcursor.downField("snapshot")
       val chunks = get(
-        get(snapshot.downField("chunks").as[List[String]])
-          .traverse(c => VersionedTrieWire.decodeChunk[Long, H](get(ByteVector.fromHexDescriptive(c))))
+        model.snapshot.chunks.toList.traverse(c =>
+          VersionedTrieVectors.unhex(c).flatMap(VersionedTrieWire.decodeChunk[Long, H](_).leftMap(VersionedTrieVectors.Error.Versioned(_)))
+        )
       )
-      // the rows read once, through the generated model: a row that does not decode stops the test with its cause
-      val rows = get(
-        CanonicalJson
-          .parse(text)
-          .flatMap(xyz.kd5ujc.models.versioned_trie_vectors.VersionedTrieVectors.codec.decoder.decode(_))
-      ).snapshot.budgets.toList
+      val rows = model.snapshot.budgets.toList
       val refused = rows.map(_.outcome).collect { case xyz.kd5ujc.models.versioned_trie_vectors.VtOverBudget(chunk, _, _) => chunk }
       expect
         .same(

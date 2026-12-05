@@ -282,10 +282,14 @@ func int32Of(v core.Value) (int32, bool) {
 // m, k and b; InvalidFields for an m or k that is not an integer within 32 bits, or a b that is not bytes; the
 // parameters' refusal (NewParams); then ByteLength for a b that is not m/8 bytes.
 func Decode(v core.Value) (Filter, error) {
+	// the kind and the entry count are O(1), so a map of any other size is refused before a key is looked up
+	if v.Kind() != core.KindMap || v.Len() != 3 {
+		return Filter{}, bloomerrors.BloomErrorInvalidShape{}
+	}
 	mv, hasM := v.Get("m")
 	kv, hasK := v.Get("k")
 	bv, hasB := v.Get("b")
-	if v.Kind() != core.KindMap || v.Len() != 3 || !hasM || !hasK || !hasB {
+	if !hasM || !hasK || !hasB {
 		return Filter{}, bloomerrors.BloomErrorInvalidShape{}
 	}
 	m, mOk := int32Of(mv)

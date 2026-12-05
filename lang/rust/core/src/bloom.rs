@@ -267,8 +267,12 @@ impl BloomFilter {
     /// `k` and `b`; `InvalidFields` for an `m` or `k` that is not an integer within 32 bits, or a `b` that is not bytes;
     /// the parameters' refusal ([`BloomParams::new`]); then `ByteLength` for a `b` that is not `m / 8` bytes.
     pub fn from_value(value: &Value) -> Result<Self, BloomError> {
+        // the entry count is O(1), so a map of any other size is refused before a key is looked up
         let Value::Map(map) = value else { return Err(BloomError::InvalidShape) };
-        let (3, Some(m), Some(k), Some(b)) = (map.len(), map.get("m"), map.get("k"), map.get("b")) else {
+        if map.len() != 3 {
+            return Err(BloomError::InvalidShape);
+        }
+        let (Some(m), Some(k), Some(b)) = (map.get("m"), map.get("k"), map.get("b")) else {
             return Err(BloomError::InvalidShape);
         };
         let int32 = |v: &Value| v.as_int().and_then(|n| i32::try_from(n).ok());

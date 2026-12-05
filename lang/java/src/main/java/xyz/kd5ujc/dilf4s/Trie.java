@@ -296,7 +296,8 @@ public final class Trie {
       .and(4, ARRAY, entries)
       .and(5, VALUE, proof)
       .entries(4, KEY_VALUE, entries)
-      .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixVerify(algorithm, mode.scala, root, prefix, claims(entries), Wrap.scala(proof)));
+      // the claims are converted, their keys copied, only once the bridge has checked the root
+      .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixVerify(algorithm, mode.scala, root, prefix, () -> claims(entries), Wrap.scala(proof)));
   }
 
   /**
@@ -329,6 +330,7 @@ public final class Trie {
       .and(5, ARRAY, entries)
       .and(6, VALUE, proof)
       .entries(5, KEY_VALUE, entries)
-      .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeVerify(algorithm, mode.scala, root, from, until.map(byte[]::clone), claims(entries), Wrap.scala(proof)));
+      // the bridge checks the root before it copies the bounds or converts the claims, their keys copied
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeVerify(algorithm, mode.scala, root, from, until, () -> claims(entries), Wrap.scala(proof)));
   }
 }
