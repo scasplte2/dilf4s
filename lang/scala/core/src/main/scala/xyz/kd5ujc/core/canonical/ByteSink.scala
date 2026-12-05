@@ -1,5 +1,9 @@
 package xyz.kd5ujc.core.canonical
 
+import java.nio.ByteBuffer
+
+import scala.annotation.tailrec
+
 import scodec.bits.ByteVector
 
 /**
@@ -70,5 +74,92 @@ object ByteSource {
     of(new Piece {
       def writeTo[S](s: S)(implicit sink: ByteSink[S]): S = sink.bytes(s, flat)
     })
+  }
+}
+
+/**
+ * An encoding written in place, the sink state of `Cbor.encodeWithin`, local to one call: bytes go into `current` from
+ * its start (its position counts them), and once it is full it is kept in `full` while a new array, as long as all the
+ * bytes before it, takes over. So a byte costs neither an object nor a copy, and the bytes are copied at most once, when
+ * there is more than one array. The caller has checked that the whole encoding fits within `Cbor.MaxEncodedBytes`, so
+ * no array outgrows the JVM's. Every array is created here, written only through this state, and leaves only in
+ * [[written]], once the writer is done with it.
+ *
+ * @param full
+ *   the arrays already filled, every byte of each written, the latest first
+ * @param before
+ *   the bytes in `full`
+ */
+final private[canonical] class Filling private (full: List[Array[Byte]], current: ByteBuffer, before: Long) {
+
+  def byte(b: Int): Filling =
+    if (current.hasRemaining) {
+      current.put(b.toByte)
+      this
+    } else next(1L).byte(b)
+
+  /** As many of `b`'s bytes from `from` on as fit in `current`, and how many that is. */
+  private def take(b: FlatBytes, from: Long): Int = {
+    val n = math.min(b.size - from, current.remaining.toLong).toInt
+    b.copyToArray(current.array, current.position, from, n)
+    current.position(current.position + n)
+    n
+  }
+
+  /**
+   * The bytes written, in one array: the only one as it is, a view of the bytes written in it (at most
+   * [[Filling.Slack]] fewer than its length, as the caller sizes it), or else every array copied once into a new one.
+   */
+  def written: FlatBytes =
+    if (full.isEmpty) FlatBytes(ByteVector.view(current.array, 0, current.position))
+    else FlatBytes.view(Filling.joined(full, current.array, current.position, before + current.position))
+
+  /** `current` kept in `full`, and a new array of at least `needed` bytes, as long as all before it. */
+  private def next(needed: Long): Filling = {
+    val written = before + current.position
+    val length = math.min(math.max(needed, written), Cbor.MaxEncodedBytes - written)
+    new Filling(current.array :: full, ByteBuffer.allocate(length.toInt), written)
+  }
+}
+
+private[canonical] object Filling {
+
+  /**
+   * What an array of a value's weight is given beyond it: no encoding is shorter than its value's weight, and one
+   * without wide numbers is rarely more than a few bytes longer (a text's head, an array's or a map's count past 23).
+   */
+  val Slack: Long = 16L
+
+  /** An empty encoding with room for `capacity` bytes (at least 1, and at most `Cbor.MaxEncodedBytes`). */
+  def apply(capacity: Long): Filling =
+    new Filling(Nil, ByteBuffer.allocate(math.min(math.max(capacity, 1L), Cbor.MaxEncodedBytes).toInt), 0L)
+
+  /** `b`'s bytes from `from` on, into as many arrays as they take. */
+  @tailrec
+  def bytes(s: Filling, b: FlatBytes, from: Long): Filling = {
+    val end = from + s.take(b, from)
+    if (end < b.size) bytes(s.next(b.size - end), b, end) else s
+  }
+
+  /** The full arrays (the latest first), then `lastLength` bytes of `last`, end to end in one array of `length`. */
+  private def joined(full: List[Array[Byte]], last: Array[Byte], lastLength: Int, length: Long): Array[Byte] = {
+    val out = new Array[Byte](length.toInt)
+    System.arraycopy(last, 0, out, length.toInt - lastLength, lastLength)
+    copied(full, out, length.toInt - lastLength)
+  }
+
+  /** `parts` (the latest first) copied into `out`, the latest ending at `end`. */
+  @tailrec
+  private def copied(parts: List[Array[Byte]], out: Array[Byte], end: Int): Array[Byte] =
+    parts match {
+      case Nil => out
+      case part :: rest =>
+        System.arraycopy(part, 0, out, end - part.length, part.length)
+        copied(rest, out, end - part.length)
+    }
+
+  implicit val sink: ByteSink[Filling] = new ByteSink[Filling] {
+    def byte(s:  Filling, b: Int): Filling = s.byte(b)
+    def bytes(s: Filling, b: FlatBytes): Filling = Filling.bytes(s, b, 0L)
   }
 }
