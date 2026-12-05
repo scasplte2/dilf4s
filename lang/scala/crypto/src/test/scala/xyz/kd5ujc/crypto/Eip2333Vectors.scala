@@ -61,10 +61,13 @@ object Eip2333Vectors {
 
   def build(bls: Bls12381, english: WordList): Json = {
     // the EIP extends test case 0 to BIP-39: its seed is that of the phrase below under the passphrase "TREZOR"
-    val trezor = Bip39.toEntropy((List.fill(11)("abandon") :+ "about").mkString(" "), english).flatMap {
-      case (m, _) => Bip39.seed(m, "TREZOR")
-    }
-    FixtureViolation.ensure(trezor.map(_.bytes) == Right(published.head.seed), FixtureInvariant.Eip2333Bip39Seed)
+    val trezor = Bip39
+      .toEntropy((List.fill(11)("abandon") :+ "about").mkString(" "), english)
+      .flatMap { case (m, _) => Bip39.seed(m, "TREZOR") }
+      .leftMap(CryptoFixtureFailure(_))
+      .toTry
+      .get
+    FixtureViolation.ensure(trezor.bytes == published.head.seed, FixtureInvariant.Eip2333Bip39Seed)
 
     val cases = published.zipWithIndex.map {
       case (c, i) =>

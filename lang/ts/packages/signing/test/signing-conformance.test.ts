@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 
 import { describeSchemaReason, models, type Result } from "@kd5ujc/dilf4s-core";
 
@@ -360,7 +361,7 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
   });
 
   test("ecrecover: each recovery gives the row's address, noKey or its whole refusal", () => {
-    const { recoveries, publicKeys } = vectors.ecrecover;
+    const { recoveries } = vectors.ecrecover;
     expect(recoveries.length).toBe(38);
     const outcomes = recoveries.map((c) => {
       const r = ecrecover(h(c.digest), h(c.signature));
@@ -374,8 +375,39 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
       return { name: c.name, result };
     });
     expect(outcomes).toEqual(recoveries.map((c) => ({ name: c.name, result: c.result })));
-    // this SDK has no address of a public key: those rows are Scala's, Rust's and the bindings', and are counted here
+  });
+
+  test("ecrecover's public keys: this SDK has no address of a key, so each row is checked against the rules here", () => {
+    const { publicKeys } = vectors.ecrecover;
+    // secp256k1's field prime; y^2 = x^3 + 7
+    const p = 2n ** 256n - 2n ** 32n - 977n;
+    const pow = (b: bigint, e: bigint): bigint => {
+      let [r, x, k] = [1n, b % p, e];
+      for (; k > 0n; k >>= 1n, x = (x * x) % p) if (k & 1n) r = (r * x) % p;
+      return r;
+    };
+    const num = (b: Uint8Array): bigint => BigInt(`0x${hexOf(b)}`);
+    const be32 = (n: bigint): Uint8Array => h(n.toString(16).padStart(64, "0"));
+    const refused = (fault: models.cryptoErrors.EcrecoverKeyFault): models.signingVectors.EcrecoverKeyResult => ({
+      error: { kind: "InvalidKey", reason: { kind: "Recovery", error: { kind: "InvalidPublicKey", fault } } },
+    });
+    // SEC 1's compressed (02, 03) or uncompressed (04) form of a point of the curve, else its fault in that order; an
+    // address is the last 20 bytes of Keccak-256 over x and y
+    const expected = (key: Uint8Array): models.signingVectors.EcrecoverKeyResult => {
+      const tag = key[0] ?? 0;
+      if (key.length !== 33 && key.length !== 65) return refused({ kind: "Length", actual: BigInt(key.length) });
+      if (key.length === 33 ? tag !== 2 && tag !== 3 : tag !== 4) return refused({ kind: "Prefix", actual: tag, length: key.length });
+      const x = num(key.subarray(1, 33));
+      const rhs = (pow(x, 3n) + 7n) % p;
+      const root = pow(rhs, (p + 1n) / 4n);
+      const y = key.length === 65 ? num(key.subarray(33)) : (root & 1n) === BigInt(tag - 2) ? root : (p - root) % p;
+      if (x >= p || y >= p || (y * y) % p !== rhs) return refused({ kind: "NotOnCurve" });
+      return { address: hexOf(keccak_256(Uint8Array.from([...be32(x), ...be32(y)])).subarray(12)) };
+    };
     expect(publicKeys.length).toBe(31);
+    expect(publicKeys.map((c) => ({ name: c.name, result: expected(h(c.publicKey)) }))).toEqual(
+      publicKeys.map((c) => ({ name: c.name, result: c.result })),
+    );
   });
 
   test("EIP-2333: the EIP's test cases, and a seed shorter than 32 bytes or an index past 32 bits refused whole", () => {

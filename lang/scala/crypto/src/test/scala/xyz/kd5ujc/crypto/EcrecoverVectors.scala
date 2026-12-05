@@ -5,6 +5,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.hash.{Hasher, Keccak256, Sha256}
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.models.crypto_errors.{EcrecoverError => Refusal, EcrecoverKeyFault => Fault}
+import xyz.kd5ujc.models.{crypto_errors => wire}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -12,13 +13,14 @@ import org.bouncycastle.crypto.ec.CustomNamedCurves
 import scodec.bits.{ByteVector, hex}
 
 /**
- * What an ecrecover row's call gives: an address, no key, or the refusal's wire view with its payload. Each row is
- * written for one, found apart from the reference, and checked against what the reference gives.
+ * What an ecrecover row's call gives: an address, no key, or the whole refusal's wire view (its subject, its reason
+ * and the reason's payload). Each row is written for one, found apart from the reference, and checked against what
+ * the reference gives.
  */
 private[crypto] enum EcrecoverOutcome {
   case Recovers(address: ByteVector)
   case NoKey
-  case Refused(error: Refusal)
+  case Refused(error: wire.CryptoError)
 }
 
 /**
@@ -40,7 +42,17 @@ object EcrecoverVectors {
 
   private def get[A](e: Either[CryptoError, A]): A = e.leftMap(CryptoFixtureFailure(_)).toTry.get
 
-  private def outcome(e: Ecrecover.Error): EcrecoverOutcome = Refused(Ecrecover.Error.view(e))
+  private def outcome(e: Ecrecover.Error): EcrecoverOutcome = Refused(CryptoError.view(e.toCryptoError))
+
+  /** A refusal of the digest, of the signature, or of a public key, as the row must record it. */
+  private def ofDigest(r: Refusal): EcrecoverOutcome =
+    Refused(wire.CryptoError.InvalidEncoding(wire.CryptoSubject.EcrecoverDigest, wire.CryptoEncodingReason.Recovery(r)))
+
+  private def ofSignature(r: Refusal): EcrecoverOutcome =
+    Refused(wire.CryptoError.InvalidEncoding(wire.CryptoSubject.EcrecoverSignature, wire.CryptoEncodingReason.Recovery(r)))
+
+  private def ofKey(fault: Fault): EcrecoverOutcome =
+    Refused(wire.CryptoError.InvalidKey(wire.CryptoKeyReason.Recovery(Refusal.InvalidPublicKey(fault))))
 
   /** The address of an uncompressed key (`04 ‖ x ‖ y`): Keccak-256 of `x ‖ y`, its last 20 bytes. */
   private def keyAddress(uncompressed: ByteVector): ByteVector =
@@ -140,27 +152,26 @@ object EcrecoverVectors {
 
     val low = signature(gethR, n - gethS, 27)
     val malformed = List(
-      recovery("empty digest", ByteVector.empty, low, Refused(Refusal.DigestLength(0))),
-      recovery("31-byte digest", gethDigest.drop(1), low, Refused(Refusal.DigestLength(31))),
-      recovery("33-byte digest", gethDigest :+ 0.toByte, low, Refused(Refusal.DigestLength(33))),
-      recovery("empty signature", gethDigest, ByteVector.empty, Refused(Refusal.SignatureLength(0))),
-      recovery("64-byte signature", gethDigest, low.dropRight(1), Refused(Refusal.SignatureLength(64))),
-      recovery("66-byte signature", gethDigest, low :+ 27.toByte, Refused(Refusal.SignatureLength(66))),
-      recovery("v = 2", gethDigest, low.dropRight(1) :+ 2.toByte, Refused(Refusal.InvalidRecoveryId(2))),
-      recovery("v = 26", gethDigest, low.dropRight(1) :+ 26.toByte, Refused(Refusal.InvalidRecoveryId(26))),
-      recovery("v = 29", gethDigest, low.dropRight(1) :+ 29.toByte, Refused(Refusal.InvalidRecoveryId(29))),
-      recovery("v = 255", gethDigest, low.dropRight(1) :+ 0xff.toByte, Refused(Refusal.InvalidRecoveryId(255))),
+      recovery("empty digest", ByteVector.empty, low, ofDigest(Refusal.DigestLength(0))),
+      recovery("31-byte digest", gethDigest.drop(1), low, ofDigest(Refusal.DigestLength(31))),
+      recovery("33-byte digest", gethDigest :+ 0.toByte, low, ofDigest(Refusal.DigestLength(33))),
+      recovery("empty signature", gethDigest, ByteVector.empty, ofSignature(Refusal.SignatureLength(0))),
+      recovery("64-byte signature", gethDigest, low.dropRight(1), ofSignature(Refusal.SignatureLength(64))),
+      recovery("66-byte signature", gethDigest, low :+ 27.toByte, ofSignature(Refusal.SignatureLength(66))),
+      recovery("v = 2", gethDigest, low.dropRight(1) :+ 2.toByte, ofSignature(Refusal.InvalidRecoveryId(2))),
+      recovery("v = 26", gethDigest, low.dropRight(1) :+ 26.toByte, ofSignature(Refusal.InvalidRecoveryId(26))),
+      recovery("v = 29", gethDigest, low.dropRight(1) :+ 29.toByte, ofSignature(Refusal.InvalidRecoveryId(29))),
+      recovery("v = 255", gethDigest, low.dropRight(1) :+ 0xff.toByte, ofSignature(Refusal.InvalidRecoveryId(255))),
       // several faults: the digest's length, then the signature's, then v
-      recovery("31-byte digest and 64-byte signature", gethDigest.drop(1), low.dropRight(1), Refused(Refusal.DigestLength(31))),
-      recovery("31-byte digest and v = 29", gethDigest.drop(1), low.dropRight(1) :+ 29.toByte, Refused(Refusal.DigestLength(31))),
-      recovery("66-byte signature ending in v = 29", gethDigest, low :+ 29.toByte, Refused(Refusal.SignatureLength(66)))
+      recovery("31-byte digest and 64-byte signature", gethDigest.drop(1), low.dropRight(1), ofDigest(Refusal.DigestLength(31))),
+      recovery("31-byte digest and v = 29", gethDigest.drop(1), low.dropRight(1) :+ 29.toByte, ofDigest(Refusal.DigestLength(31))),
+      recovery("66-byte signature ending in v = 29", gethDigest, low :+ 29.toByte, ofSignature(Refusal.SignatureLength(66)))
     )
 
     val compressed = keys.map(_.verifying.bytes)
     val g = ByteVector.view(curve.getG.getEncoded(true))
     val gFull = ByteVector.view(curve.getG.getEncoded(false))
     val offCurve = gFull.dropRight(32) ++ be32(BigInt(1, gFull.takeRight(32).toArray) + 1)
-    def bad(fault: Fault): EcrecoverOutcome = Refused(Refusal.InvalidPublicKey(fault))
     // the address of the key whose secret is 1, as Ethereum's tooling gives it
     val gAddress = hex"7e5f4552091a69125d5dfcb7b8c2659029395bdf"
     FixtureViolation.ensure(keyAddress(gFull) == gAddress, FixtureInvariant.EcrecoverGeneratorAddress)
@@ -171,22 +182,22 @@ object EcrecoverVectors {
           val expected = Recovers(keyAddress(uncompressed(k)))
           List(publicKey(s"$name, compressed", k, expected), publicKey(s"$name, uncompressed", uncompressed(k), expected))
       } ++ List(
-        publicKey("empty", ByteVector.empty, bad(Fault.Length(0))),
-        publicKey("SEC1 identity 00", hex"00", bad(Fault.Length(1))),
-        publicKey("32 bytes", g.drop(1), bad(Fault.Length(32))),
-        publicKey("34 bytes", g :+ 0.toByte, bad(Fault.Length(34))),
-        publicKey("64 bytes", gFull.drop(1), bad(Fault.Length(64))),
-        publicKey("66 bytes", gFull :+ 0.toByte, bad(Fault.Length(66)))
+        publicKey("empty", ByteVector.empty, ofKey(Fault.Length(0))),
+        publicKey("SEC1 identity 00", hex"00", ofKey(Fault.Length(1))),
+        publicKey("32 bytes", g.drop(1), ofKey(Fault.Length(32))),
+        publicKey("34 bytes", g :+ 0.toByte, ofKey(Fault.Length(34))),
+        publicKey("64 bytes", gFull.drop(1), ofKey(Fault.Length(64))),
+        publicKey("66 bytes", gFull :+ 0.toByte, ofKey(Fault.Length(66)))
       ) ++ List(0x00, 0x01, 0x04, 0x05, 0x06, 0x07).map { tag =>
-        publicKey(f"33 bytes tagged $tag%02x", ByteVector(tag.toByte) ++ g.drop(1), bad(Fault.Prefix(tag, 33)))
+        publicKey(f"33 bytes tagged $tag%02x", ByteVector(tag.toByte) ++ g.drop(1), ofKey(Fault.Prefix(tag, 33)))
       } ++ List(0x00, 0x02, 0x03, 0x05, 0x06, 0x07).map { tag =>
-        publicKey(f"65 bytes tagged $tag%02x", ByteVector(tag.toByte) ++ gFull.drop(1), bad(Fault.Prefix(tag, 65)))
+        publicKey(f"65 bytes tagged $tag%02x", ByteVector(tag.toByte) ++ gFull.drop(1), ofKey(Fault.Prefix(tag, 65)))
       } ++ List(
-        publicKey("compressed, x of no point", hex"02" ++ be32(noPoint), bad(Fault.NotOnCurve)),
-        publicKey("compressed, x = p", hex"03" ++ be32(p), bad(Fault.NotOnCurve)),
-        publicKey("uncompressed, G with y + 1", offCurve, bad(Fault.NotOnCurve)),
-        publicKey("uncompressed, (0, 0)", hex"04" ++ ByteVector.low(64), bad(Fault.NotOnCurve)),
-        publicKey("uncompressed, x = p", hex"04" ++ be32(p) ++ gFull.takeRight(32), bad(Fault.NotOnCurve))
+        publicKey("compressed, x of no point", hex"02" ++ be32(noPoint), ofKey(Fault.NotOnCurve)),
+        publicKey("compressed, x = p", hex"03" ++ be32(p), ofKey(Fault.NotOnCurve)),
+        publicKey("uncompressed, G with y + 1", offCurve, ofKey(Fault.NotOnCurve)),
+        publicKey("uncompressed, (0, 0)", hex"04" ++ ByteVector.low(64), ofKey(Fault.NotOnCurve)),
+        publicKey("uncompressed, x = p", hex"04" ++ be32(p) ++ gFull.takeRight(32), ofKey(Fault.NotOnCurve))
       )
 
     Json.obj("recoveries" -> (signed ++ wellFormed ++ malformed).asJson, "publicKeys" -> publicKeys.asJson)

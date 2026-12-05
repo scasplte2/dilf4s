@@ -108,7 +108,7 @@ fn bip39_entropy_of_every_length() {
         let phrase = bip39::to_mnemonic(&entropy, &english).unwrap();
         let (_, read) = bip39::to_entropy(&phrase.phrase(), &english).unwrap();
         let decoded = crypto::BIP39_ENTROPY.decode(&Value::bytes(read.expose().to_vec()));
-        assert_eq!(decoded.as_deref().ok(), Some(read.expose()), "bip39 entropy of {words} words fits the schema");
+        assert_eq!(decoded.as_deref().ok(), Some(entropy.as_slice()), "bip39 entropy of {words} words fits the schema");
     }
     for outside in [15, 33] {
         assert_eq!(
