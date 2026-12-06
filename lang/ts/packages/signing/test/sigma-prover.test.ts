@@ -151,6 +151,7 @@ describe("sigma_dilf4s_v1.json: every valid proof reproduced from its seed", { t
       if (of === undefined) continue;
       expect([c.proposition, c.secrets], `${what}: the valid case's proposition and secrets`).toEqual([of.proposition, of.secrets]);
       expect(c.message === of.message, `${what}: its message is the valid case's but for other-message`).toBe(c.kind !== "other-message");
+      if (c.kind === "other-message") expect(c.message, `${what}: the generator's other message`).toBe(`0x${hexOf(utf8("another message"))}`);
       expect(c.proof, `${what}: the valid proof, tampered as its kind says`).toBe(`0x${hexOf(tamperedAs(c.kind, h(of.proof)))}`);
       if (c.kind === "other-message") {
         const ours = proved(decoded(toValue(c.proposition)), c.secrets.map(h), h(c.message), vectorSeed(c.name), what);
