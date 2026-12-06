@@ -81,12 +81,17 @@ pub const MAX_INTEGER_BITS: u64 = crate::generated::limits::CANONICAL_MAX_INTEGE
 pub const MAX_WEIGHT: u64 = crate::generated::limits::CANONICAL_MAX_WEIGHT;
 
 /// `a + b`, saturating at [`MAX_WEIGHT`].
-fn add_weight(a: u64, b: u64) -> u64 {
+pub(crate) fn add_weight(a: u64, b: u64) -> u64 {
     a.saturating_add(b).min(MAX_WEIGHT)
 }
 
+/// An integer's weight, from its bit length: `1 + bits / 64` (see [`Value::weight`]).
+pub(crate) fn int_weight(bits: u64) -> u64 {
+    add_weight(1, bits / 64)
+}
+
 /// One node plus `len` units (bytes of text or of a byte string).
-fn sized_weight(len: usize) -> u64 {
+pub(crate) fn sized_weight(len: usize) -> u64 {
     add_weight(1, u64::try_from(len).unwrap_or(MAX_WEIGHT))
 }
 
@@ -439,14 +444,14 @@ impl Int {
         if bits > MAX_INTEGER_BITS {
             Err(IntegerTooWide)
         } else {
-            Ok(Self { value: Arc::new(n), bit_length: bits, weight: add_weight(1, bits / 64) })
+            Ok(Self { value: Arc::new(n), bit_length: bits, weight: int_weight(bits) })
         }
     }
 
     /// A primitive integer, at most 128 bits: always within [`MAX_INTEGER_BITS`].
     fn small(n: BigInt) -> Self {
         let bits = bit_length(&n);
-        Self { value: Arc::new(n), bit_length: bits, weight: add_weight(1, bits / 64) }
+        Self { value: Arc::new(n), bit_length: bits, weight: int_weight(bits) }
     }
 
     /// The integer.

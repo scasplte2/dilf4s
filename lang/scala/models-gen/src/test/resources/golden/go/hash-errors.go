@@ -21,6 +21,22 @@ func DecodeDigestHex(v Value) (DigestHex, error) {
 	return SizedMatching{Pattern: PatternHex, Lo: 0, Hi: Some(128)}.Decode(v)
 }
 
+// DigestHexCodec is DigestHex's codec (EncodeDigestHex, DecodeDigestHex), as composites and entry points take it.
+type DigestHexCodec struct{ NoMisuse }
+
+// Encode is EncodeDigestHex.
+func (DigestHexCodec) Encode(x DigestHex, at Encoding) (Value, error) {
+	return EncodeDigestHex(x, at)
+}
+
+// Decode is DecodeDigestHex.
+func (DigestHexCodec) Decode(v Value) (DigestHex, error) {
+	return DecodeDigestHex(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DigestHexCodec) IsNil() bool { return c == nil }
+
 // ExpansionRefusal is `expansion-refusal` (shared/schemas/hash-errors.cddl).
 //
 // Why `expand_message_xmd` (RFC 9380 section 5.3.1) is refused, checked in this order: "emptyDst" (the domain
@@ -56,6 +72,22 @@ func EncodeExpansionRefusal(x ExpansionRefusal, at Encoding) (Value, error) {
 func DecodeExpansionRefusal(v Value) (ExpansionRefusal, error) {
 	return DecodeTextChoice(v, ExpansionRefusal.Valid)
 }
+
+// ExpansionRefusalCodec is ExpansionRefusal's codec (EncodeExpansionRefusal, DecodeExpansionRefusal), as composites and entry points take it.
+type ExpansionRefusalCodec struct{ NoMisuse }
+
+// Encode is EncodeExpansionRefusal.
+func (ExpansionRefusalCodec) Encode(x ExpansionRefusal, at Encoding) (Value, error) {
+	return EncodeExpansionRefusal(x, at)
+}
+
+// Decode is DecodeExpansionRefusal.
+func (ExpansionRefusalCodec) Decode(v Value) (ExpansionRefusal, error) {
+	return DecodeExpansionRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ExpansionRefusalCodec) IsNil() bool { return c == nil }
 
 // HashAlgorithm is `hash-algorithm` (shared/schemas/hash-errors.cddl).
 //
@@ -107,6 +139,22 @@ func EncodeHashAlgorithm(x HashAlgorithm, at Encoding) (Value, error) {
 func DecodeHashAlgorithm(v Value) (HashAlgorithm, error) {
 	return DecodeTextChoice(v, HashAlgorithm.Valid)
 }
+
+// HashAlgorithmCodec is HashAlgorithm's codec (EncodeHashAlgorithm, DecodeHashAlgorithm), as composites and entry points take it.
+type HashAlgorithmCodec struct{ NoMisuse }
+
+// Encode is EncodeHashAlgorithm.
+func (HashAlgorithmCodec) Encode(x HashAlgorithm, at Encoding) (Value, error) {
+	return EncodeHashAlgorithm(x, at)
+}
+
+// Decode is DecodeHashAlgorithm.
+func (HashAlgorithmCodec) Decode(v Value) (HashAlgorithm, error) {
+	return DecodeHashAlgorithm(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HashAlgorithmCodec) IsNil() bool { return c == nil }
 
 // HashError is `hash-error` (shared/schemas/hash-errors.cddl): an error family, by kind (HashErrorKind).
 //
@@ -313,15 +361,15 @@ func DecodeHashError(v Value) (HashError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "algorithm", DecodeHashAlgorithm)
+		f0, err := Required(f, "algorithm", HashAlgorithmCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "expected", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "expected", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -331,7 +379,7 @@ func DecodeHashError(v Value) (HashError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -341,7 +389,7 @@ func DecodeHashError(v Value) (HashError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "tag", DecodePreview)
+		f0, err := Required(f, "tag", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -351,15 +399,15 @@ func DecodeHashError(v Value) (HashError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "refusal", DecodeExpansionRefusal)
+		f0, err := Required(f, "refusal", ExpansionRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "algorithm", DecodeHashAlgorithm)
+		f1, err := Required(f, "algorithm", HashAlgorithmCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -369,13 +417,29 @@ func DecodeHashError(v Value) (HashError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "name", DecodePreview)
+		f0, err := Required(f, "name", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return HashErrorUnknownAlgorithm{Name: f0}, nil
 	}
 }
+
+// HashErrorCodec is HashError's codec (EncodeHashError, DecodeHashError), as composites and entry points take it.
+type HashErrorCodec struct{ NoMisuse }
+
+// Encode is EncodeHashError.
+func (HashErrorCodec) Encode(x HashError, at Encoding) (Value, error) {
+	return EncodeHashError(x, at)
+}
+
+// Decode is DecodeHashError.
+func (HashErrorCodec) Decode(v Value) (HashError, error) {
+	return DecodeHashError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HashErrorCodec) IsNil() bool { return c == nil }
 
 // HashErrorKind is `hash-error-kind` (shared/schemas/hash-errors.cddl).
 type HashErrorKind string
@@ -418,6 +482,22 @@ func EncodeHashErrorKind(x HashErrorKind, at Encoding) (Value, error) {
 func DecodeHashErrorKind(v Value) (HashErrorKind, error) {
 	return DecodeTextChoice(v, HashErrorKind.Valid)
 }
+
+// HashErrorKindCodec is HashErrorKind's codec (EncodeHashErrorKind, DecodeHashErrorKind), as composites and entry points take it.
+type HashErrorKindCodec struct{ NoMisuse }
+
+// Encode is EncodeHashErrorKind.
+func (HashErrorKindCodec) Encode(x HashErrorKind, at Encoding) (Value, error) {
+	return EncodeHashErrorKind(x, at)
+}
+
+// Decode is DecodeHashErrorKind.
+func (HashErrorKindCodec) Decode(v Value) (HashErrorKind, error) {
+	return DecodeHashErrorKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HashErrorKindCodec) IsNil() bool { return c == nil }
 
 // MaxSafeInteger is `max-safe-integer` (shared/schemas/hash-errors.cddl).
 //

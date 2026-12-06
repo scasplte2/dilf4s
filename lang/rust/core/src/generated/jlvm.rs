@@ -16,9 +16,9 @@ pub struct JlvmApply {
 }
 
 impl c::Model for JlvmApply {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("op", &c::ModelOf::<JlvmOp>::NEW, &self.op, inner)?,
             c::field("args", &c::VecOf { element: c::ModelOf::<JlvmExpr>::NEW, min: 0, max: None }, &self.args, inner)?,
         ])
@@ -40,9 +40,9 @@ pub struct JlvmArray {
 }
 
 impl c::Model for JlvmArray {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("arr", &c::VecOf { element: c::ModelOf::<JlvmExpr>::NEW, min: 0, max: None }, &self.arr, inner)?,
         ])
     }
@@ -78,16 +78,16 @@ pub enum JlvmExpr {
 }
 
 impl c::Model for JlvmExpr {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::JlvmNull(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmLit(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmVar(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmVarAt(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmApply(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmSpread(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmArray(a) => c::Model::to_value_at(a, depth),
-            Self::JlvmMap(a) => c::Model::to_value_at(a, depth),
+            Self::JlvmNull(a) => c::Model::to_value_at(a, at),
+            Self::JlvmLit(a) => c::Model::to_value_at(a, at),
+            Self::JlvmVar(a) => c::Model::to_value_at(a, at),
+            Self::JlvmVarAt(a) => c::Model::to_value_at(a, at),
+            Self::JlvmApply(a) => c::Model::to_value_at(a, at),
+            Self::JlvmSpread(a) => c::Model::to_value_at(a, at),
+            Self::JlvmArray(a) => c::Model::to_value_at(a, at),
+            Self::JlvmMap(a) => c::Model::to_value_at(a, at),
         }
     }
 
@@ -308,9 +308,9 @@ pub struct JlvmLit {
 }
 
 impl c::Model for JlvmLit {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("lit", &c::Any, &self.lit, inner)?,
         ])
     }
@@ -330,9 +330,9 @@ pub struct JlvmMap {
 }
 
 impl c::Model for JlvmMap {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("map", &JLVM_FIELDS, &self.map, inner)?,
         ])
     }
@@ -351,9 +351,8 @@ impl c::Model for JlvmMap {
 pub struct JlvmNull;
 
 impl c::Model for JlvmNull {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        c::nested(depth)?;
-        c::record([])
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        at.nested()?.record([])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
@@ -871,8 +870,8 @@ impl core::fmt::Display for JlvmOp {
 }
 
 impl c::Model for JlvmOp {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
-        Ok(c::Value::text(self.wire()))
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        at.leaf(c::Value::text(self.wire()))
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
@@ -983,9 +982,9 @@ pub struct JlvmProgram {
 }
 
 impl c::Model for JlvmProgram {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("jlvm", &c::LiteralInt(1), &(), inner)?,
             c::field("expr", &c::ModelOf::<JlvmExpr>::NEW, &self.expr, inner)?,
         ])
@@ -1013,9 +1012,9 @@ pub struct JlvmSpread {
 }
 
 impl c::Model for JlvmSpread {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("spread", &c::ModelOf::<JlvmOp>::NEW, &self.spread, inner)?,
             c::field("arg", &c::Boxed(c::ModelOf::<JlvmExpr>::NEW), &self.arg, inner)?,
         ])
@@ -1041,9 +1040,9 @@ pub struct JlvmVar {
 }
 
 impl c::Model for JlvmVar {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("var", &c::Text, &self.var, inner)?,
             c::optional_field("default", &c::Any, self.default.as_ref(), inner)?,
         ])
@@ -1069,9 +1068,9 @@ pub struct JlvmVarAt {
 }
 
 impl c::Model for JlvmVarAt {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("path", &c::Boxed(c::ModelOf::<JlvmExpr>::NEW), &self.path, inner)?,
             c::optional_field("default", &c::Any, self.default.as_ref(), inner)?,
         ])

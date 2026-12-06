@@ -562,3 +562,24 @@ fn every_produced_proof_verifies() {
     assert_eq!(check(&Tagged::<H>::new()), 5041);
     assert_eq!(check(&Rfc6962::<H>::new()), 5041);
 }
+
+/// A proof's encoding is refused past the encoding budget by its whole weight, the record's own nodes, keys and sizes
+/// with its path, before any digest is copied for it: the longest path that fits encodes, one more is `TooLarge`.
+#[test]
+fn a_proof_is_refused_past_the_budget_by_its_whole_weight() {
+    let budget = dilf4s_proofs::MAX_PROOF_WEIGHT;
+    let digest = d("0101010101010101010101010101010101010101010101010101010101010101");
+    let over = Err(MerkleError::TooLarge { limit: budget });
+    let inclusion =
+        |n: usize| InclusionProof::<H>::new(0, 1, vec![digest.clone(); n]).unwrap().to_value().map(|v| v.weight());
+    let consistency =
+        |n: usize| ConsistencyProof::<H>::new(1, 2, vec![digest.clone(); n]).unwrap().to_value().map(|v| v.weight());
+    for (name, weigh) in [("inclusion", &inclusion as &dyn Fn(usize) -> _), ("consistency", &consistency)] {
+        let shell = weigh(0).unwrap();
+        let longest = usize::try_from((budget - shell) / 33).unwrap();
+        assert_eq!(weigh(longest), Ok(shell + 33 * u64::try_from(longest).unwrap()), "{name}: the longest that fits");
+        assert_eq!(weigh(longest + 1), over, "{name}: one more digest");
+    }
+    // the path alone fits: 508,400 digests weigh 16,777,201 with their array, the inclusion proof 16,777,220
+    assert_eq!(inclusion(508_400), over, "the record's weight counted");
+}

@@ -239,7 +239,7 @@ func TestErrorFamiliesRoundTrip(t *testing.T) {
 		if text, err := core.RenderJSONWithin(v, core.MaxEncodedBytes); err != nil || text != c.json {
 			t.Errorf("%#v renders as %s, %v; want %s", c.err, text, err, c.json)
 		}
-		back, err := core.FromJSON(c.json, fixtureb.DecodeOuterError)
+		back, err := core.FromJSON(c.json, fixtureb.OuterErrorCodec{})
 		if err != nil || back != c.err {
 			t.Errorf("%s decodes as %#v, %v", c.json, back, err)
 		}
@@ -260,7 +260,7 @@ func TestErrorFamiliesRoundTrip(t *testing.T) {
 			t.Errorf("%#v encodes: %#v, want %#v", c.x, err, c.want)
 		}
 	}
-	_, err := core.FromJSON(`{"kind":"Wrap","error":{"kind":"Lost"}}`, fixtureb.DecodeOuterError)
+	_, err := core.FromJSON(`{"kind":"Wrap","error":{"kind":"Lost"}}`, fixtureb.OuterErrorCodec{})
 	var failure core.DecodeFailure
 	if !errors.As(err, &failure) || failure.Error() != `error.kind: "Lost" (UTF-8 length 4) is not an alternative` {
 		t.Fatalf("an unknown inner kind: %v", err)
@@ -284,10 +284,10 @@ func TestAFamilyOfOneKind(t *testing.T) {
 	if text, err := core.RenderJSONWithin(v, core.MaxEncodedBytes); err != nil || text != `{"kind":"Only","n":2}` {
 		t.Errorf("renders as %s, %v", text, err)
 	}
-	if back, err := core.FromJSON(`{"kind":"Only","n":2}`, fixturea.DecodeNotice); err != nil || back != n {
+	if back, err := core.FromJSON(`{"kind":"Only","n":2}`, fixturea.NoticeCodec{}); err != nil || back != n {
 		t.Errorf("decodes as %#v, %v", back, err)
 	}
-	_, err = core.FromJSON(`{"kind":"Other","n":2}`, fixturea.DecodeNotice)
+	_, err = core.FromJSON(`{"kind":"Other","n":2}`, fixturea.NoticeCodec{})
 	var failure core.DecodeFailure
 	if !errors.As(err, &failure) {
 		t.Fatalf("another kind: %v", err)

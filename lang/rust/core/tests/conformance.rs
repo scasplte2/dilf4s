@@ -15,7 +15,7 @@ mod common;
 
 use common::{bytes, load};
 use dilf4s_core::built::{Step, build};
-use dilf4s_core::codec::Codec;
+use dilf4s_core::codec::{Codec, ToCborError};
 use dilf4s_core::commitment::{value_commitment, value_commitment_into, value_commitment_within};
 use dilf4s_core::generated::canonical_vectors::{
     CanonicalJsonCase, CanonicalLimitEncodeRefusal, CanonicalLimitEncoding, CanonicalLimitOutcome,
@@ -422,7 +422,8 @@ fn state_keys() {
         let decoded = STATE_KEY.decode(&dilf4s_core::Value::text(c.key.clone())).is_ok();
         let encoded = match STATE_KEY.encode(&c.key) {
             Ok(_) => VtSchemaOutcome::Accepted,
-            Err(error) => VtSchemaOutcome::VtSchemaRefusal(VtSchemaRefusal { error }),
+            Err(ToCborError::Canonical(error)) => VtSchemaOutcome::VtSchemaRefusal(VtSchemaRefusal { error }),
+            Err(ToCborError::TooLarge(t)) => panic!("a state key is within the default budget: {t}"),
         };
         if decoded == (c.schema == VtSchemaOutcome::Accepted) && encoded == c.schema {
             Ok(())

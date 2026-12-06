@@ -6,6 +6,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::fmt;
 use core::marker::PhantomData;
 
@@ -21,7 +22,7 @@ pub use crate::preview::Preview;
 /// ones as `…`, so formatting recurses at most this deep.
 pub use crate::value::DEBUG_DEPTH;
 pub use crate::value::Value;
-use crate::value::{MAX_DEPTH, Map, magnitude_bits};
+use crate::value::{IntegerTooWide, MAX_DEPTH, Map, add_weight, magnitude_bits, sized_weight};
 use crate::{cbor, json};
 
 /// Encodes `Target` to a canonical value and decodes it back.
@@ -29,15 +30,25 @@ pub trait Codec {
     /// The typed value.
     type Target;
 
-    /// The canonical value of `value`, or why `value` is outside the schema.
-    fn encode(&self, value: &Self::Target) -> Result<Value, CanonicalError>;
+    /// The canonical value of `value`, encoded at `at` ([`Encoding`]: its nesting level and its weight budget): why
+    /// `value` is outside the schema ([`ToCborError::Canonical`]), or past the budget ([`ToCborError::TooLarge`]),
+    /// refused as the value is built, before more than the budget is. Containers refuse to go past [`MAX_DEPTH`] before
+    /// descending, so a deeply nested model is a typed [`CanonicalError::DepthExceeded`], never a stack overflow. A
+    /// codec's own [`Codec::misuse`] is refused first.
+    fn encode_at(&self, value: &Self::Target, at: Encoding<'_>) -> Result<Value, ToCborError>;
 
-    /// [`Codec::encode`] for a value at nesting level `depth` (0 at the root). Containers refuse to go past
-    /// [`MAX_DEPTH`] before descending, so a deeply nested model is a typed
-    /// [`CanonicalError::DepthExceeded`], never a stack overflow. Scalars ignore the depth.
-    fn encode_at(&self, value: &Self::Target, depth: usize) -> Result<Value, CanonicalError> {
-        let _ = depth;
-        self.encode(value)
+    /// The canonical value of `value`, within [`DEFAULT_ENCODING_WEIGHT`] ([`Codec::encode_within`]).
+    fn encode(&self, value: &Self::Target) -> Result<Value, ToCborError> {
+        self.encode_within(value, DEFAULT_ENCODING_WEIGHT)
+    }
+
+    /// The canonical value of `value`, if it weighs at most `max_weight` ([`Value::weight`]): the codec's own
+    /// [`Codec::misuse`] first, then `value` encoded from a root [`Encoding`] of that budget.
+    fn encode_within(&self, value: &Self::Target, max_weight: u64) -> Result<Value, ToCborError> {
+        if let Some(m) = self.misuse() {
+            return Err(misused(m));
+        }
+        Encoding::value_root(max_weight, |at| self.encode_at(value, at))
     }
 
     /// The typed value of `value`, or why it does not fit the schema, and where.
@@ -56,7 +67,8 @@ pub trait Codec {
     /// The codec's misuse, known from how it was built, never from a value: size bounds outside
     /// `0 <= lo <= hi <= `[`cbor::MAX_ENCODED_BYTES`] ([`size_bounds`], conformance.md section 6), its own or a part's.
     /// A codec built from a misused part is misused as it is, so no empty array or map hides it, and each of
-    /// [`Codec::encode`], [`Codec::decode`] and [`Codec::decode_within`] refuses it before reading any value. `None`
+    /// [`Codec::encode_at`], [`Codec::encode`], [`Codec::encode_within`], [`Codec::decode`] and [`Codec::decode_within`]
+    /// refuses it before reading any value or checking a budget. `None`
     /// for a codec with neither bounds nor parts.
     fn misuse(&self) -> Option<CodecMisuse> {
         None
@@ -79,12 +91,19 @@ pub const fn over_weight(max_weight: u64) -> DecodeFailure {
 
 /// A type generated from a schema rule: a record, an enumeration or a choice.
 pub trait Model: Sized {
-    /// The canonical value of `self` at nesting level `depth` (see [`Codec::encode_at`]).
-    fn to_value_at(&self, depth: usize) -> Result<Value, CanonicalError>;
+    /// The canonical value of `self`, encoded at `at` (see [`Codec::encode_at`]).
+    fn to_value_at(&self, at: Encoding<'_>) -> Result<Value, ToCborError>;
 
-    /// The canonical value of `self`.
-    fn to_value(&self) -> Result<Value, CanonicalError> {
-        self.to_value_at(0)
+    /// The canonical value of `self`, within [`DEFAULT_ENCODING_WEIGHT`] ([`Model::to_value_within`]).
+    fn to_value(&self) -> Result<Value, ToCborError> {
+        self.to_value_within(DEFAULT_ENCODING_WEIGHT)
+    }
+
+    /// The canonical value of `self`, if it weighs at most `max_weight` ([`Value::weight`]): every node it keeps is
+    /// charged as it is built, so a model sharing its parts is refused as [`ToCborError::TooLarge`] before more than the
+    /// budget is built, its limit the budget as applied (at most [`cbor::MAX_ENCODED_BYTES`]).
+    fn to_value_within(&self, max_weight: u64) -> Result<Value, ToCborError> {
+        Encoding::value_root(max_weight, |at| self.to_value_at(at))
     }
 
     /// The typed value of `value`. O([`Value::weight`]) for the parts it decodes: decoding copies shared parts out
@@ -98,11 +117,24 @@ pub trait Model: Sized {
         Self::from_value(value)
     }
 
-    /// The canonical CBOR of `self`: O(the weight of [`Model::to_value`]), as [`cbor::encode`], whose ceiling it keeps
-    /// (a model holding caller values, `any`, may share parts).
+    /// The canonical CBOR of `self`, within [`DEFAULT_ENCODING_WEIGHT`] ([`Model::to_value`]), then as
+    /// [`cbor::encode`], whose ceiling it keeps.
     fn to_cbor(&self) -> Result<Vec<u8>, ToCborError> {
-        let value = self.to_value().map_err(ToCborError::Canonical)?;
+        let value = self.to_value()?;
         cbor::encode(&value).map_err(ToCborError::TooLarge)
+    }
+
+    /// The canonical CBOR of `self`, if it is at most `max_bytes` long ([`cbor::encode_within`]'s bounds): the model is
+    /// encoded within a weight budget of the limit, as no encoding is shorter than its value's weight, so a model sharing
+    /// its parts is refused as [`ToCborError::TooLarge`] before more than the limit is built. A limit of 0 is refused
+    /// first.
+    fn to_cbor_within(&self, max_bytes: usize) -> Result<Vec<u8>, ToCborError> {
+        let limit = max_bytes.min(cbor::MAX_ENCODED_BYTES);
+        if limit == 0 {
+            return Err(ToCborError::TooLarge(cbor::TooLarge { limit: 0 }));
+        }
+        let value = self.to_value_within(u64::try_from(limit).unwrap_or(u64::MAX))?;
+        cbor::encode_within(&value, limit).map_err(ToCborError::TooLarge)
     }
 
     /// The typed value of canonical CBOR.
@@ -118,14 +150,170 @@ pub trait Model: Sized {
     }
 }
 
-/// Why a model has no canonical CBOR ([`Model::to_cbor`]): its value is outside its schema, or its encoding is past the
-/// codec ceiling.
+/// Why a typed value has no canonical value or CBOR ([`Codec::encode_at`], [`Model::to_value`], [`Model::to_cbor`]): it
+/// is outside its schema, or it is past a budget: its encoding's weight budget ([`Encoding`]) or a byte limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToCborError {
-    /// [`Model::to_value`]'s refusal.
+    /// The value is outside its schema.
     Canonical(CanonicalError),
-    /// [`cbor::encode`]'s refusal: the encoding is longer than [`cbor::MAX_ENCODED_BYTES`].
+    /// The value is past its encoding's weight budget, or its encoding is longer than a byte limit (at most
+    /// [`cbor::MAX_ENCODED_BYTES`]): the limit as applied.
     TooLarge(cbor::TooLarge),
+}
+
+impl From<CanonicalError> for ToCborError {
+    fn from(e: CanonicalError) -> Self {
+        Self::Canonical(e)
+    }
+}
+
+impl From<cbor::TooLarge> for ToCborError {
+    fn from(e: cbor::TooLarge) -> Self {
+        Self::TooLarge(e)
+    }
+}
+
+/// The weight budget of an encoding with none of its caller's ([`Codec::encode`], [`Model::to_value`],
+/// [`Model::to_cbor`]): [`crate::generated::limits::MAX_PROOF_WEIGHT`] (2^24), the bound every verifier puts on its
+/// input. A model can share its parts (an `Rc`-backed [`Value`] held twice, `any`), so a model of a few hundred bytes can
+/// stand for a value of 2^60 nodes, which encoding would build one node at a time: the budget refuses it, as
+/// [`ToCborError::TooLarge`], before more than the budget is built. Encode a heavier model within a budget of its own
+/// ([`Codec::encode_within`], [`Model::to_value_within`], [`Model::to_cbor_within`]).
+pub const DEFAULT_ENCODING_WEIGHT: u64 = crate::generated::limits::MAX_PROOF_WEIGHT;
+
+/// What one encode has built: the weight its value keeps, and the weight of the null members (and their keys) its maps
+/// have dropped.
+#[derive(Clone, Copy, Debug, Default)]
+struct Tally {
+    kept: u64,
+    dropped: u64,
+}
+
+/// Where a typed value is being encoded: its nesting level (0 at the root) and its weight budget, the most the canonical
+/// value it builds may weigh ([`Value::weight`]). Every node the value keeps is charged against the budget as it is
+/// built, so whether a model fits depends on its value alone, never on how the model spells it. A map's null member,
+/// which the value leaves out, is charged apart with its key, against an allowance of [`DEFAULT_ENCODING_WEIGHT`] (or
+/// the budget, if larger), past which the encode is refused as [`ToCborError::TooLarge`] too: so the work and memory of
+/// encoding are bounded, however much the model shares. One is made at the root ([`Encoding::root`]) and passed down.
+#[derive(Clone, Copy, Debug)]
+pub struct Encoding<'t> {
+    level: usize,
+    budget: u64,
+    tally: &'t Cell<Tally>,
+}
+
+impl Encoding<'_> {
+    /// `f` given the root of an encoding whose value may weigh at most `max_weight`: a budget past
+    /// [`cbor::MAX_ENCODED_BYTES`] is applied as it, as no value is heavier than its encoding is long, so none heavier
+    /// encodes.
+    pub fn root<R>(max_weight: u64, f: impl FnOnce(Encoding<'_>) -> R) -> R {
+        let tally = Cell::new(Tally::default());
+        let ceiling = u64::try_from(cbor::MAX_ENCODED_BYTES).unwrap_or(u64::MAX);
+        f(Encoding { level: 0, budget: max_weight.min(ceiling), tally: &tally })
+    }
+
+    /// The value `encode` builds from the root of an encoding within `max_weight` ([`Encoding::root`]), a null charged
+    /// here: a leaf leaves a null to its container, and the root has none.
+    pub fn value_root(
+        max_weight: u64,
+        encode: impl FnOnce(Encoding<'_>) -> Result<Value, ToCborError>,
+    ) -> Result<Value, ToCborError> {
+        Self::root(max_weight, |at| {
+            let value = encode(at)?;
+            if value == Value::Null {
+                at.charge(1)?;
+            }
+            Ok(value)
+        })
+    }
+
+    /// The nesting level: 0 at the root.
+    pub const fn level(self) -> usize {
+        self.level
+    }
+
+    /// The weight budget, as applied: at most [`cbor::MAX_ENCODED_BYTES`].
+    pub const fn budget(self) -> u64 {
+        self.budget
+    }
+
+    /// The refusal of a value past the budget, its limit the budget as applied.
+    fn too_large(self) -> ToCborError {
+        ToCborError::TooLarge(cbor::TooLarge {
+            limit: usize::try_from(self.budget).unwrap_or(usize::MAX).min(cbor::MAX_ENCODED_BYTES),
+        })
+    }
+
+    /// Whether `n` more of weight fit the budget, charging nothing.
+    fn room(self, n: u64) -> bool {
+        self.budget.checked_sub(n).is_some_and(|left| self.tally.get().kept <= left)
+    }
+
+    /// `w` more of the value's weight counted, or the refusal past the budget.
+    pub fn charge(self, w: u64) -> Result<(), ToCborError> {
+        if !self.room(w) {
+            return Err(self.too_large());
+        }
+        let t = self.tally.get();
+        // within the budget, so no sum passes it
+        self.tally.set(Tally { kept: t.kept.saturating_add(w), ..t });
+        Ok(())
+    }
+
+    /// `w` more of the weight a map has dropped (its null members and their keys) counted, or the refusal past the
+    /// allowance: [`DEFAULT_ENCODING_WEIGHT`], or the budget if larger.
+    fn drop_weight(self, w: u64) -> Result<(), ToCborError> {
+        let allowance = self.budget.max(DEFAULT_ENCODING_WEIGHT);
+        let t = self.tally.get();
+        if allowance.checked_sub(w).is_none_or(|left| t.dropped > left) {
+            return Err(ToCborError::TooLarge(cbor::TooLarge {
+                limit: usize::try_from(allowance).unwrap_or(usize::MAX).min(cbor::MAX_ENCODED_BYTES),
+            }));
+        }
+        self.tally.set(Tally { dropped: t.dropped.saturating_add(w), ..t });
+        Ok(())
+    }
+
+    /// A leaf `value`, charged by its weight. A null is charged by its container, which keeps it (an array) or drops it
+    /// (a map).
+    pub fn leaf(self, value: Value) -> Result<Value, ToCborError> {
+        if value != Value::Null {
+            self.charge(value.weight())?;
+        }
+        Ok(value)
+    }
+
+    /// A leaf built by `built`, or its refusal ([`Encoding::leaf`]).
+    pub fn built<E: Into<CanonicalError>>(self, built: Result<Value, E>) -> Result<Value, ToCborError> {
+        self.leaf(built.map_err(|e| ToCborError::Canonical(e.into()))?)
+    }
+
+    /// The encoding inside a container here, if a container fits: [`CanonicalError::DepthExceeded`] at [`MAX_DEPTH`].
+    pub fn nested(self) -> Result<Self, ToCborError> {
+        if self.level >= MAX_DEPTH {
+            Err(CanonicalError::DepthExceeded { limit: crate::error::size(MAX_DEPTH) }.into())
+        } else {
+            Ok(Encoding { level: self.level.saturating_add(1), ..self })
+        }
+    }
+
+    /// The map of a record's entries, its fields already encoded here: its own node and each kept field's key charged,
+    /// and each null field (left out) charged apart with its key.
+    pub fn record(self, entries: impl IntoIterator<Item = Option<(String, Value)>>) -> Result<Value, ToCborError> {
+        let entries: Vec<(String, Value)> = entries.into_iter().flatten().collect();
+        let (own, dropped) = entries.iter().fold((1, 0), |(own, dropped), (k, v)| {
+            if *v == Value::Null {
+                (own, add_weight(dropped, add_weight(sized_weight(k.len()), 1)))
+            } else {
+                (add_weight(own, sized_weight(k.len())), dropped)
+            }
+        });
+        self.charge(own)?;
+        if dropped > 0 {
+            self.drop_weight(dropped)?;
+        }
+        Ok(Value::map(entries)?)
+    }
 }
 
 impl fmt::Display for ToCborError {
@@ -192,8 +380,8 @@ impl fmt::Display for ModelError {
 impl core::error::Error for ModelError {}
 
 /// An encoder's refusal of a value outside its schema.
-const fn mismatch(reason: SchemaReason) -> CanonicalError {
-    CanonicalError::TypeMismatch { reason }
+const fn mismatch(reason: SchemaReason) -> ToCborError {
+    ToCborError::Canonical(CanonicalError::TypeMismatch { reason })
 }
 
 /// Whether `n` is a size a refusal holds: at most 2^63 - 1, a 64-bit size on the wire (conformance.md section 6).
@@ -214,7 +402,7 @@ fn bounds_misuse(lo: usize, hi: Option<usize>) -> Option<CodecMisuse> {
 }
 
 /// An encoder's refusal of its codec's misuse ([`Codec::misuse`]).
-const fn misused(misuse: CodecMisuse) -> CanonicalError {
+const fn misused(misuse: CodecMisuse) -> ToCborError {
     mismatch(SchemaReason::Misuse { misuse })
 }
 
@@ -263,8 +451,8 @@ pub struct Any;
 
 impl Codec for Any {
     type Target = Value;
-    fn encode(&self, value: &Value) -> Result<Value, CanonicalError> {
-        Ok(value.clone())
+    fn encode_at(&self, value: &Value, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        at.leaf(value.clone())
     }
     fn decode(&self, value: &Value) -> Result<Value, DecodeFailure> {
         Ok(value.clone())
@@ -277,8 +465,8 @@ pub struct Bool;
 
 impl Codec for Bool {
     type Target = bool;
-    fn encode(&self, value: &bool) -> Result<Value, CanonicalError> {
-        Ok(Value::Bool(*value))
+    fn encode_at(&self, value: &bool, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        at.leaf(Value::Bool(*value))
     }
     fn decode(&self, value: &Value) -> Result<bool, DecodeFailure> {
         match value {
@@ -330,17 +518,24 @@ impl BigIntIn {
 
 impl Codec for BigIntIn {
     type Target = BigInt;
-    fn encode(&self, value: &BigInt) -> Result<Value, CanonicalError> {
-        if self.within(value) {
-            Ok(Value::integer(value.clone())?)
-        } else {
-            Err(mismatch(SchemaReason::IntegerRange {
+    fn encode_at(&self, value: &BigInt, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        if !self.within(value) {
+            return Err(mismatch(SchemaReason::IntegerRange {
                 negative: value.sign() == Sign::Minus,
                 bits: magnitude_bits(value),
                 lower: self.lo.map(|b| bound(b.value())),
                 upper: self.hi.map(|b| bound(b.value())),
-            }))
+            }));
         }
+        // its width, then its weight, from its bit length, before it is copied; a magnitude wider than the width and the
+        // sign bit is too wide whatever its low bits are, refused before they are scanned for a negative power of two
+        let wide = value.bits() > crate::value::MAX_INTEGER_BITS.saturating_add(1);
+        let bits = if wide { u64::MAX } else { crate::value::bit_length(value) };
+        if bits > crate::value::MAX_INTEGER_BITS {
+            return Err(ToCborError::Canonical(IntegerTooWide.into()));
+        }
+        at.charge(crate::value::int_weight(bits))?;
+        Value::integer(value.clone()).map_err(|e| ToCborError::Canonical(e.into()))
     }
     fn decode(&self, value: &Value) -> Result<BigInt, DecodeFailure> {
         match value {
@@ -364,9 +559,9 @@ macro_rules! native_range {
 
         impl Codec for $name {
             type Target = $t;
-            fn encode(&self, value: &$t) -> Result<Value, CanonicalError> {
+            fn encode_at(&self, value: &$t, at: Encoding<'_>) -> Result<Value, ToCborError> {
                 if (self.lo..=self.hi).contains(value) {
-                    Ok(Value::int(*value))
+                    at.leaf(Value::int(*value))
                 } else {
                     let value = BigInt::from(*value);
                     Err(mismatch(SchemaReason::IntegerRange {
@@ -417,7 +612,9 @@ pub struct Bytes;
 
 impl Codec for Bytes {
     type Target = Vec<u8>;
-    fn encode(&self, value: &Vec<u8>) -> Result<Value, CanonicalError> {
+    /// Charged by its length before it is copied.
+    fn encode_at(&self, value: &Vec<u8>, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        at.charge(sized_weight(value.len()))?;
         Ok(Value::bytes(value.as_slice()))
     }
     fn decode(&self, value: &Value) -> Result<Vec<u8>, DecodeFailure> {
@@ -450,12 +647,13 @@ impl Codec for SizedBytes {
     fn misuse(&self) -> Option<CodecMisuse> {
         bounds_misuse(self.lo, self.hi)
     }
-    fn encode(&self, value: &Vec<u8>) -> Result<Value, CanonicalError> {
+    /// Its size, then charged by its length before it is copied.
+    fn encode_at(&self, value: &Vec<u8>, at: Encoding<'_>) -> Result<Value, ToCborError> {
         if let Some(m) = self.misuse() {
             return Err(misused(m));
         }
         if self.fits(value.len()) {
-            Ok(Value::bytes(value.as_slice()))
+            Bytes.encode_at(value, at)
         } else {
             Err(mismatch(SchemaReason::ByteLength {
                 actual: size(value.len()),
@@ -489,10 +687,11 @@ impl<const N: usize> Codec for FixedBytes<N> {
     fn misuse(&self) -> Option<CodecMisuse> {
         bounds_misuse(N, Some(N))
     }
-    fn encode(&self, value: &[u8; N]) -> Result<Value, CanonicalError> {
+    fn encode_at(&self, value: &[u8; N], at: Encoding<'_>) -> Result<Value, ToCborError> {
         if let Some(m) = self.misuse() {
             return Err(misused(m));
         }
+        at.charge(sized_weight(N))?;
         Ok(Value::bytes(value.as_slice()))
     }
     fn decode(&self, value: &Value) -> Result<[u8; N], DecodeFailure> {
@@ -514,7 +713,9 @@ pub struct Text;
 
 impl Codec for Text {
     type Target = String;
-    fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
+    /// Charged by its length before it is copied.
+    fn encode_at(&self, value: &String, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        at.charge(sized_weight(value.len()))?;
         Ok(Value::text(value.as_str()))
     }
     fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
@@ -541,13 +742,26 @@ impl Codec for SizedText {
     fn misuse(&self) -> Option<CodecMisuse> {
         bounds_misuse(self.lo, self.hi)
     }
-    fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
+    /// Charged by its length (as Go's, which checks a text's UTF-8 only within the budget), then its size, then copied.
+    fn encode_at(&self, value: &String, at: Encoding<'_>) -> Result<Value, ToCborError> {
         if let Some(m) = self.misuse() {
             return Err(misused(m));
         }
+        at.charge(sized_weight(value.len()))?;
+        self.sized(value)?;
+        Ok(Value::text(value.as_str()))
+    }
+    fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
+        self.decode_sized(value)
+    }
+}
+
+impl SizedText {
+    /// `value`'s size, if it is within the bounds.
+    fn sized(&self, value: &str) -> Result<(), ToCborError> {
         let n = value.len();
         if n >= self.lo && self.hi.is_none_or(|hi| n <= hi) {
-            Ok(Value::text(value.as_str()))
+            Ok(())
         } else {
             Err(mismatch(SchemaReason::TextLength {
                 actual: size(n),
@@ -556,7 +770,8 @@ impl Codec for SizedText {
             }))
         }
     }
-    fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
+    /// The text `value`, if it is within the bounds.
+    fn decode_sized(&self, value: &Value) -> Result<String, DecodeFailure> {
         if let Some(m) = self.misuse() {
             return Err(misuse_refusal(m));
         }
@@ -635,14 +850,24 @@ impl TextPattern {
 #[derive(Clone, Copy, Debug)]
 pub struct Matching(pub TextPattern);
 
-impl Codec for Matching {
-    type Target = String;
-    fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
+impl Matching {
+    /// `value`, if it matches.
+    fn matched(self, value: &str) -> Result<(), ToCborError> {
         if self.0.matches(value) {
-            Ok(Value::text(value.as_str()))
+            Ok(())
         } else {
             Err(mismatch(SchemaReason::PatternMismatch { pattern: self.0.profile(), actual: Preview::of(value) }))
         }
+    }
+}
+
+impl Codec for Matching {
+    type Target = String;
+    /// Charged by its length before the pattern reads it, then copied.
+    fn encode_at(&self, value: &String, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        at.charge(sized_weight(value.len()))?;
+        self.matched(value)?;
+        Ok(Value::text(value.as_str()))
     }
     fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
         match value {
@@ -673,9 +898,15 @@ impl Codec for SizedMatching {
     fn misuse(&self) -> Option<CodecMisuse> {
         bounds_misuse(self.lo, self.hi)
     }
-    fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
-        SizedText { lo: self.lo, hi: self.hi }.encode(value)?;
-        Matching(self.pattern).encode(value)
+    /// Charged once, as the one text it is: by its length, then its size, then its pattern, then copied.
+    fn encode_at(&self, value: &String, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        if let Some(m) = self.misuse() {
+            return Err(misused(m));
+        }
+        at.charge(sized_weight(value.len()))?;
+        SizedText { lo: self.lo, hi: self.hi }.sized(value)?;
+        Matching(self.pattern).matched(value)?;
+        Ok(Value::text(value.as_str()))
     }
     fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
         SizedText { lo: self.lo, hi: self.hi }.decode(value)?;
@@ -689,7 +920,8 @@ pub struct LiteralText(pub &'static str);
 
 impl Codec for LiteralText {
     type Target = ();
-    fn encode(&self, (): &()) -> Result<Value, CanonicalError> {
+    fn encode_at(&self, (): &(), at: Encoding<'_>) -> Result<Value, ToCborError> {
+        at.charge(sized_weight(self.0.len()))?;
         Ok(Value::text(self.0))
     }
     fn decode(&self, value: &Value) -> Result<(), DecodeFailure> {
@@ -710,8 +942,8 @@ pub struct LiteralInt(pub i64);
 
 impl Codec for LiteralInt {
     type Target = ();
-    fn encode(&self, (): &()) -> Result<Value, CanonicalError> {
-        Ok(Value::int(self.0))
+    fn encode_at(&self, (): &(), at: Encoding<'_>) -> Result<Value, ToCborError> {
+        at.leaf(Value::int(self.0))
     }
     fn decode(&self, value: &Value) -> Result<(), DecodeFailure> {
         match value {
@@ -735,9 +967,11 @@ const RESERVED_VALUES: usize = 1 << 10;
 /// A homogeneous array of `min` to `max` elements.
 /// Bounds other than `0 <= min <= max <= `[`cbor::MAX_ENCODED_BYTES`] ([`size_bounds`]), or a misused element
 /// ([`Codec::misuse`]), make a codec that refuses every value as its misuse (`SchemaSizeBounds`), before reading it. An array of a zero-sized type may be any length in
-/// no memory: encoding refuses one past 2^63 - 1 as `ValueType` (`Int64`), checked before its length against the bounds,
-/// and then, unbounded, one longer than any array of values whose encoding is within the ceiling (each element is at
-/// least a byte) as `ValueType` (`Array`), each before any element is encoded.
+/// no memory: encoding refuses one past 2^63 - 1 as `ValueType` (`Int64`), checked before its length against the bounds;
+/// then, past the budget, one longer than the budget left (each element weighs at least 1) as `TooLarge` with the budget,
+/// and, within a budget past the ceiling, one longer than any array whose encoding is within the ceiling (its head, then
+/// at least a byte per element) as `TooLarge` with [`cbor::MAX_ENCODED_BYTES`]; on a target whose arrays of values hold
+/// fewer, one longer than [`MAX_VALUES`] as `ValueType` (`Array`); each before any element is encoded.
 #[derive(Clone, Copy, Debug)]
 pub struct VecOf<C> {
     /// The element codec.
@@ -756,17 +990,14 @@ impl<C: Codec> VecOf<C> {
 
 impl<C: Codec> Codec for VecOf<C> {
     type Target = Vec<C::Target>;
-    fn encode(&self, value: &Vec<C::Target>) -> Result<Value, CanonicalError> {
-        self.encode_at(value, 0)
-    }
     fn misuse(&self) -> Option<CodecMisuse> {
         bounds_misuse(self.min, self.max).or_else(|| self.element.misuse())
     }
-    fn encode_at(&self, value: &Vec<C::Target>, depth: usize) -> Result<Value, CanonicalError> {
+    fn encode_at(&self, value: &Vec<C::Target>, at: Encoding<'_>) -> Result<Value, ToCborError> {
         if let Some(m) = self.misuse() {
             return Err(misused(m));
         }
-        let inner = nested(depth)?;
+        let inner = at.nested()?;
         // an array of a zero-sized type may have any length in no memory: one past 2^63 - 1 is no 64-bit size, refused
         // before a refusal could report it or its elements are built
         if !wire_size(value.len()) {
@@ -779,16 +1010,29 @@ impl<C: Codec> Codec for VecOf<C> {
                 upper: self.max.map(ceilinged),
             }));
         }
-        // a zero-sized type's array may be any length in no memory: one longer than an encoding within the ceiling
-        // holds (its head, then at least a byte per element), or than any array of values can be, is refused before an
-        // element is encoded, never a capacity overflow or a value no encoding could hold. The values grow as they are
-        // built, from at most RESERVED_VALUES, so an element's refusal comes before any large allocation
-        if value.len() > MAX_VALUES || !cbor::shortest_fits(value.len()) {
+        // the array's own node; each element weighs at least 1, so an array of more than the budget left is refused in
+        // O(1), as TooLarge, before anything is allocated (an array of a zero-sized type may be any length in no memory)
+        inner.charge(1)?;
+        if !inner.room(u64::try_from(value.len()).unwrap_or(u64::MAX)) {
+            return Err(inner.too_large());
+        }
+        // within a budget past the ceiling, one longer than an encoding within the ceiling holds (its head, then at least
+        // a byte per element), or than any array of values can be, is refused before an element is encoded, never a
+        // capacity overflow or a value no encoding could hold. The values grow as they are built, from at most
+        // RESERVED_VALUES, so an element's refusal comes before any large allocation
+        if !cbor::shortest_fits(value.len()) {
+            return Err(ToCborError::TooLarge(cbor::TooLarge { limit: cbor::MAX_ENCODED_BYTES }));
+        }
+        if value.len() > MAX_VALUES {
             return Err(mismatch(SchemaReason::ValueType { expected: HostType::Array }));
         }
         let mut items = Vec::with_capacity(value.len().min(RESERVED_VALUES));
         for x in value {
             let item = self.element.encode_at(x, inner)?;
+            // a null element, which a leaf leaves to its container, is kept here, and charged
+            if item == Value::Null {
+                inner.charge(1)?;
+            }
             // each element is encoded before the values grow for it, and they grow at most to the array's length,
             // which MAX_VALUES bounds, so a growth's layout never overflows (Vec's own doubling could pass it)
             if items.len() == items.capacity() {
@@ -796,7 +1040,7 @@ impl<C: Codec> Codec for VecOf<C> {
             }
             items.push(item);
         }
-        Value::array(items)
+        Ok(Value::array(items)?)
     }
     fn decode(&self, value: &Value) -> Result<Vec<C::Target>, DecodeFailure> {
         if let Some(m) = self.misuse() {
@@ -821,22 +1065,28 @@ pub struct TextMapOf<C>(pub C);
 
 impl<C: Codec> Codec for TextMapOf<C> {
     type Target = BTreeMap<String, C::Target>;
-    fn encode(&self, value: &BTreeMap<String, C::Target>) -> Result<Value, CanonicalError> {
-        self.encode_at(value, 0)
-    }
     fn misuse(&self) -> Option<CodecMisuse> {
         self.0.misuse()
     }
-    fn encode_at(&self, value: &BTreeMap<String, C::Target>, depth: usize) -> Result<Value, CanonicalError> {
+    /// Its own node, then each value, then its key: kept with it (charged by its length before it is copied), or
+    /// dropped with a null (charged apart, [`Encoding`]).
+    fn encode_at(&self, value: &BTreeMap<String, C::Target>, at: Encoding<'_>) -> Result<Value, ToCborError> {
         if let Some(m) = self.misuse() {
             return Err(misused(m));
         }
-        let inner = nested(depth)?;
-        let entries = value
-            .iter()
-            .map(|(k, v)| self.0.encode_at(v, inner).map(|e| (k.clone(), e)))
-            .collect::<Result<Vec<_>, _>>()?;
-        Value::map(entries)
+        let inner = at.nested()?;
+        inner.charge(1)?;
+        let mut entries = Vec::with_capacity(value.len().min(RESERVED_VALUES));
+        for (k, v) in value {
+            let e = self.0.encode_at(v, inner)?;
+            if e == Value::Null {
+                inner.drop_weight(add_weight(sized_weight(k.len()), 1))?;
+            } else {
+                inner.charge(sized_weight(k.len()))?;
+                entries.push((k.clone(), e));
+            }
+        }
+        Ok(Value::map(entries)?)
     }
     fn decode(&self, value: &Value) -> Result<BTreeMap<String, C::Target>, DecodeFailure> {
         if let Some(m) = self.misuse() {
@@ -876,11 +1126,8 @@ impl<T> fmt::Debug for ModelOf<T> {
 
 impl<T: Model> Codec for ModelOf<T> {
     type Target = T;
-    fn encode(&self, value: &T) -> Result<Value, CanonicalError> {
-        value.to_value()
-    }
-    fn encode_at(&self, value: &T, depth: usize) -> Result<Value, CanonicalError> {
-        value.to_value_at(depth)
+    fn encode_at(&self, value: &T, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        value.to_value_at(at)
     }
     fn decode(&self, value: &Value) -> Result<T, DecodeFailure> {
         T::from_value(value)
@@ -896,11 +1143,8 @@ impl<C: Codec> Codec for Boxed<C> {
     fn misuse(&self) -> Option<CodecMisuse> {
         self.0.misuse()
     }
-    fn encode(&self, value: &Box<C::Target>) -> Result<Value, CanonicalError> {
-        self.0.encode(value)
-    }
-    fn encode_at(&self, value: &Box<C::Target>, depth: usize) -> Result<Value, CanonicalError> {
-        self.0.encode_at(value, depth)
+    fn encode_at(&self, value: &Box<C::Target>, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        self.0.encode_at(value, at)
     }
     fn decode(&self, value: &Value) -> Result<Box<C::Target>, DecodeFailure> {
         self.0.decode(value).map(Box::new)
@@ -909,23 +1153,14 @@ impl<C: Codec> Codec for Boxed<C> {
 
 // ------------------------------------------------------------------------------------------------ records
 
-/// The nesting level inside a container at `depth`, if a container fits there.
-pub fn nested(depth: usize) -> Result<usize, CanonicalError> {
-    if depth >= MAX_DEPTH {
-        Err(CanonicalError::DepthExceeded { limit: crate::error::size(MAX_DEPTH) })
-    } else {
-        Ok(depth.saturating_add(1))
-    }
-}
-
-/// One entry of an encoded record, its value at nesting level `depth`.
+/// One entry of an encoded record, its value encoded at `at`.
 pub fn field<C: Codec>(
     key: &str,
     codec: &C,
     value: &C::Target,
-    depth: usize,
-) -> Result<Option<(String, Value)>, CanonicalError> {
-    codec.encode_at(value, depth).map(|v| Some((String::from(key), v)))
+    at: Encoding<'_>,
+) -> Result<Option<(String, Value)>, ToCborError> {
+    codec.encode_at(value, at).map(|v| Some((String::from(key), v)))
 }
 
 /// One optional entry: `None` (an absent field) is left out, never written as null. A misused codec
@@ -934,17 +1169,12 @@ pub fn optional_field<C: Codec>(
     key: &str,
     codec: &C,
     value: Option<&C::Target>,
-    depth: usize,
-) -> Result<Option<(String, Value)>, CanonicalError> {
+    at: Encoding<'_>,
+) -> Result<Option<(String, Value)>, ToCborError> {
     if let Some(m) = codec.misuse() {
         return Err(misused(m));
     }
-    value.map_or(Ok(None), |v| field(key, codec, v, depth))
-}
-
-/// The map of a record's entries.
-pub fn record(entries: impl IntoIterator<Item = Option<(String, Value)>>) -> Result<Value, CanonicalError> {
-    Value::map(entries.into_iter().flatten())
+    value.map_or(Ok(None), |v| field(key, codec, v, at))
 }
 
 /// The entries of a record being decoded: a map with no keys beyond those allowed.
@@ -1130,14 +1360,12 @@ const PREVIEW_LENGTH: U64In = U64In { lo: 0, hi: crate::preview::MAX_DECODED_LEN
 
 impl Codec for Previewed {
     type Target = Preview;
-    fn encode(&self, value: &Preview) -> Result<Value, CanonicalError> {
-        self.encode_at(value, 0)
-    }
-    fn encode_at(&self, value: &Preview, depth: usize) -> Result<Value, CanonicalError> {
-        nested(depth)?;
-        record([
+    fn encode_at(&self, value: &Preview, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        let inner = at.nested()?;
+        inner.charge(sized_weight(value.head().len()))?;
+        inner.record([
             Some((String::from("head"), Value::text(value.head()))),
-            Some((String::from("length"), PREVIEW_LENGTH.encode(&value.length())?)),
+            Some((String::from("length"), PREVIEW_LENGTH.encode_at(&value.length(), inner)?)),
         ])
     }
     /// The head is read in place and copied only once [`Preview::decoded`]'s checks pass, so a long head is never

@@ -763,9 +763,9 @@ final class RustEmitter(
          |$struct
          |
          |impl c::Model for $n {
-         |    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-         |        let inner = c::nested(depth)?;
-         |        c::record([
+         |    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+         |        let inner = at.nested()?;
+         |        inner.record([
          |$enc
          |        ])
          |    }
@@ -775,8 +775,8 @@ final class RustEmitter(
          |    }
          |}
          |${walked.getOrElse("")}""".stripMargin.replace(
-        "        let inner = c::nested(depth)?;\n        c::record([\n\n        ])",
-        "        c::nested(depth)?;\n        c::record([])"
+        "        let inner = at.nested()?;\n        inner.record([\n\n        ])",
+        "        at.nested()?.record([])"
       )
     }
 
@@ -806,8 +806,8 @@ final class RustEmitter(
          |}
          |
          |impl c::Model for $n {
-         |    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
-         |        Ok(c::Value::int(self.wire()))
+         |    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+         |        at.leaf(c::Value::int(self.wire()))
          |    }
          |
          |    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
@@ -848,9 +848,9 @@ final class RustEmitter(
       val variants = recordVariants.map { case (v, t) => s"    /// A [`$t`].\n    $v($t)," } ++
         textVariants.map { case (v, t) => s"    /// The text `${string(t).drop(1).dropRight(1)}`.\n    $v," } ++
         choiceVariants.map { case (v, t, _) => s"    /// A [`$t`].\n    $v($t)," }
-      val enc = recordVariants.map { case (v, _) => s"            Self::$v(a) => c::Model::to_value_at(a, depth)," } ++
-        textVariants.map { case (v, t) => s"            Self::$v => Ok(c::Value::text(${string(t)}))," } ++
-        choiceVariants.map { case (v, _, _) => s"            Self::$v(a) => c::Model::to_value_at(a, depth)," }
+      val enc = recordVariants.map { case (v, _) => s"            Self::$v(a) => c::Model::to_value_at(a, at)," } ++
+        textVariants.map { case (v, t) => s"            Self::$v => at.leaf(c::Value::text(${string(t)}))," } ++
+        choiceVariants.map { case (v, _, _) => s"            Self::$v(a) => c::Model::to_value_at(a, at)," }
       def keys(s: Set[String]) = s"&[${s.toList.sorted.map(string).mkString(", ")}]"
       val records = alts.map(a => s"(${keys(a.required)}, ${keys(a.allowed)})").mkString(", ")
       // the selector gives only indices of the alternatives it is given, records first: the last one is the default
@@ -914,9 +914,7 @@ final class RustEmitter(
          |}
          |
          |impl c::Model for $n {
-         |    fn to_value_at(&self, ${
-          if (recordVariants.isEmpty && choiceVariants.isEmpty) "_depth" else "depth"
-        }: usize) -> Result<c::Value, c::CanonicalError> {
+         |    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
          |        match self {
          |${enc.mkString("\n")}
          |        }
@@ -1013,7 +1011,7 @@ final class RustEmitter(
                 if (f.optional) s"c::optional_field(${string(f.key)}, &${f.rs.codec}, a$i.as_ref(), inner)?"
                 else s"c::field(${string(f.key)}, &${f.rs.codec}, a$i, inner)?"
             }
-            s"            Self::${c.kind}$bind => c::record([\n${entries.map(e => s"                $e,").mkString("\n")}\n            ]),"
+            s"            Self::${c.kind}$bind => inner.record([\n${entries.map(e => s"                $e,").mkString("\n")}\n            ]),"
         }
         // each kind's decoding, as its statements at `indent` and its result
         def decoding(c: ErrorCase, fs: Vector[Field], indent: String): (Vector[String], String) = {
@@ -1070,8 +1068,8 @@ final class RustEmitter(
            |impl core::error::Error for $n {}
            |
            |impl c::Model for $n {
-           |    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-           |        let inner = c::nested(depth)?;
+           |    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+           |        let inner = at.nested()?;
            |        match self {
            |${encodeArms.mkString("\n")}
            |        }
@@ -1131,8 +1129,8 @@ final class RustEmitter(
          |}
          |
          |impl c::Model for $n {
-         |    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
-         |        Ok(c::Value::text(self.wire()))
+         |    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+         |        at.leaf(c::Value::text(self.wire()))
          |    }
          |
          |    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {

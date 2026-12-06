@@ -37,6 +37,8 @@ LEAF: Final = ok(signing.SigmaProposition.dlog(G), "leaf")
 PHRASE: Final = ok(signing.mnemonic_from_entropy(bytes(16)), "phrase")
 PMT: Final = ok(proofs.PoseidonMerkleProof.of(0, [0]), "a proof of depth 1")
 SP1: Final = ok(proofs.Groth16VerifyingKey.sp1(), "sp1")
+PROOF: Final = (1).to_bytes(32, "big") + (2).to_bytes(32, "big") + b"\x01" * 192
+"""A proof starting with BN254's G1 generator: it passes Rust's own checks, so the inputs are read next."""
 VERIFIED_TRIE: Final = ok(proofs.trie_check(TRIE, MODE, TRIE.empty, ok(Value.array([]), "[]")), "verified")
 REPLICA: Final = ok(proofs.Replica.empty(VT), "replica")
 RELEASED: Final = memoryview(b"")
@@ -252,6 +254,11 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("bls_aggregate", lambda: signing.bls_aggregate(untyped(b"")), arg("array", 0)),
     ("bls_aggregate signature", lambda: signing.bls_aggregate(untyped([1])), arg("bytes", 0, 0)),
     (
+        "bls_aggregate later signature after a short one",
+        lambda: signing.bls_aggregate(untyped([b"", 1])),
+        arg("bytes", 0, 1),
+    ),
+    (
         "bls_fast_aggregate_verify key",
         lambda: signing.bls_fast_aggregate_verify(untyped([1]), b"", b""),
         arg("bytes", 0, 0),
@@ -290,6 +297,11 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ),
     ("bls_pop_verify proof after a short key", lambda: signing.bls_pop_verify(b"", untyped(1)), arg("bytes", 1)),
     ("ecrecover_address digest", lambda: signing.ecrecover_address(untyped(1), b""), arg("bytes", 0)),
+    (
+        "ecrecover_address signature after a short digest",
+        lambda: signing.ecrecover_address(bytes(31), untyped(1)),
+        arg("bytes", 1),
+    ),
     ("eth_address_of_key", lambda: signing.eth_address_of_key(untyped(1)), arg("bytes", 0)),
     ("SigningKey.from_seed scheme", lambda: signing.SigningKey.from_seed(untyped(1), R32), arg("signingScheme", 0)),
     ("SigningKey.from_seed seed", lambda: signing.SigningKey.from_seed("Ed25519", untyped(1)), arg("bytes", 1)),
@@ -532,6 +544,33 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("bn254_mul scalar", lambda: proofs.bn254_mul(b"", untyped(1)), arg("bytes", 1)),
     ("bn254_pairing", lambda: proofs.bn254_pairing(untyped(1)), arg("array", 0)),
     ("bn254_pairing pair", lambda: proofs.bn254_pairing(untyped([(b"", b""), (b"", 1)])), arg("pointPair", 0, 1)),
+    # each element checked as it is taken, none past the first refused; every element's type before any width
+    ("bn254_pairing first pair", lambda: proofs.bn254_pairing(untyped([(b"", 1), 2])), arg("pointPair", 0, 0)),
+    (
+        "Groth16VerifyingKey.from_bytes IC type before width",
+        lambda: proofs.Groth16VerifyingKey.from_bytes(bytes(64), bytes(128), bytes(128), bytes(128), untyped([b"", 1])),
+        arg("bytes", 4, 1),
+    ),
+    (
+        "Groth16VerifyingKey.from_bytes IC type before an earlier argument's width",
+        lambda: proofs.Groth16VerifyingKey.from_bytes(b"", bytes(128), bytes(128), bytes(128), untyped([1])),
+        arg("bytes", 4, 0),
+    ),
+    (
+        "groth16_verify input type before the proof's width",
+        lambda: proofs.groth16_verify(SP1, b"", untyped([1])),
+        arg("bytes", 2, 0),
+    ),
+    (
+        "groth16_verify input type before width",
+        lambda: proofs.groth16_verify(SP1, PROOF, untyped([b"", 1, R32, R32, R32])),
+        arg("bytes", 2, 1),
+    ),
+    (
+        "trie_prefix_verify entry type before width",
+        lambda: proofs.trie_prefix_verify(TRIE, MODE, R32, b"", untyped([(b"", NULL), 1]), NULL),
+        arg("keyValue", 4, 1),
+    ),
     (
         "Groth16VerifyingKey.from_bytes delta",
         lambda: proofs.Groth16VerifyingKey.from_bytes(bytes(64), bytes(128), bytes(128), untyped(1), []),
@@ -631,7 +670,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 288
+    assert len(CASES) == 296
 
 
 def test_any_int_is_a_byte_limit() -> None:

@@ -23,9 +23,9 @@ pub struct MerkleBuiltWrap {
 }
 
 impl c::Model for MerkleBuiltWrap {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("template", &HEX, &self.template, inner)?,
             c::field("times", &c::UINT, &self.times, inner)?,
         ])
@@ -63,9 +63,9 @@ pub struct MerkleCommitmentLimit {
 }
 
 impl c::Model for MerkleCommitmentLimit {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("value", &HEX, &self.value, inner)?,
             c::optional_field("steps", &c::VecOf { element: c::ModelOf::<MerkleBuiltWrap>::NEW, min: 0, max: None }, self.steps.as_ref(), inner)?,
@@ -99,10 +99,10 @@ pub enum MerkleCommitmentOutcome {
 }
 
 impl c::Model for MerkleCommitmentOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::MerkleCommitmentRefusal(a) => c::Model::to_value_at(a, depth),
-            Self::Accepted => Ok(c::Value::text("accepted")),
+            Self::MerkleCommitmentRefusal(a) => c::Model::to_value_at(a, at),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
         }
     }
 
@@ -127,9 +127,9 @@ pub struct MerkleCommitmentRefusal {
 }
 
 impl c::Model for MerkleCommitmentRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("encodeError", &c::ModelOf::<super::codec_errors::EncodeError>::NEW, &self.encode_error, inner)?,
         ])
     }
@@ -160,9 +160,9 @@ pub struct MerkleMalformed {
 }
 
 impl c::Model for MerkleMalformed {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("kind", &c::ModelOf::<MerkleProofKind>::NEW, &self.kind, inner)?,
             c::field("cbor", &HEX, &self.cbor, inner)?,
@@ -190,10 +190,10 @@ pub enum MerkleProofKind {
 }
 
 impl c::Model for MerkleProofKind {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Inclusion => Ok(c::Value::text("inclusion")),
-            Self::Consistency => Ok(c::Value::text("consistency")),
+            Self::Inclusion => at.leaf(c::Value::text("inclusion")),
+            Self::Consistency => at.leaf(c::Value::text("consistency")),
         }
     }
 
@@ -241,9 +241,9 @@ pub struct MerkleValueCommitment {
 }
 
 impl c::Model for MerkleValueCommitment {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("cbor", &HEX, &self.cbor, inner)?,
             c::field("commitment", &HEX, &self.commitment, inner)?,
             c::field("leafHash", &HEX, &self.leaf_hash, inner)?,
@@ -283,9 +283,9 @@ pub struct MerkleVectorTree {
 }
 
 impl c::Model for MerkleVectorTree {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("size", &c::UINT, &self.size, inner)?,
             c::field("root", &HEX, &self.root, inner)?,
             c::field("rfc6962Root", &HEX, &self.rfc6962_root, inner)?,
@@ -327,9 +327,9 @@ pub struct MerkleVectors {
 }
 
 impl c::Model for MerkleVectors {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("spec", &c::LiteralText("docs/specs/merkle.md"), &(), inner)?,
             c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
