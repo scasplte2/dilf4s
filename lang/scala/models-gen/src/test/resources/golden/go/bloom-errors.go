@@ -246,15 +246,15 @@ func DecodeBloomError(v core.Value) (BloomError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f0, err := core.Required(f, "actual", core.Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "minimum", core.Uint32In{Lo: 0, Hi: 2147483647}.Decode)
+		f1, err := core.Required(f, "minimum", core.Uint32In{Lo: 0, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "maximum", core.Uint32In{Lo: 0, Hi: 2147483647}.Decode)
+		f2, err := core.Required(f, "maximum", core.Uint32In{Lo: 0, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
@@ -264,11 +264,11 @@ func DecodeBloomError(v core.Value) (BloomError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f0, err := core.Required(f, "actual", core.Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "maximum", core.Uint32In{Lo: 0, Hi: 2147483647}.Decode)
+		f1, err := core.Required(f, "maximum", core.Uint32In{Lo: 0, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
@@ -278,19 +278,19 @@ func DecodeBloomError(v core.Value) (BloomError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "leftBits", core.Uint32In{Lo: 0, Hi: 2147483647}.Decode)
+		f0, err := core.Required(f, "leftBits", core.Uint32In{Lo: 0, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "leftHashes", core.Uint32In{Lo: 0, Hi: 2147483647}.Decode)
+		f1, err := core.Required(f, "leftHashes", core.Uint32In{Lo: 0, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "rightBits", core.Uint32In{Lo: 0, Hi: 2147483647}.Decode)
+		f2, err := core.Required(f, "rightBits", core.Uint32In{Lo: 0, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f3, err := core.Required(f, "rightHashes", core.Uint32In{Lo: 0, Hi: 2147483647}.Decode)
+		f3, err := core.Required(f, "rightHashes", core.Uint32In{Lo: 0, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
@@ -300,11 +300,11 @@ func DecodeBloomError(v core.Value) (BloomError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint32In{Lo: 0, Hi: 2147483647}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint32In{Lo: 0, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -320,6 +320,19 @@ func DecodeBloomError(v core.Value) (BloomError, error) {
 		}
 		return BloomErrorInvalidShape{}, nil
 	}
+}
+
+// BloomErrorCodec is BloomError's codec (EncodeBloomError, DecodeBloomError), as composites and entry points take it.
+type BloomErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomError.
+func (BloomErrorCodec) Encode(x BloomError, at core.Encoding) (core.Value, error) {
+	return EncodeBloomError(x, at)
+}
+
+// Decode is DecodeBloomError.
+func (BloomErrorCodec) Decode(v core.Value) (BloomError, error) {
+	return DecodeBloomError(v)
 }
 
 // BloomErrorKind is `bloom-error-kind` (shared/schemas/bloom-errors.cddl).
@@ -367,4 +380,17 @@ func EncodeBloomErrorKind(x BloomErrorKind, at core.Encoding) (core.Value, error
 // DecodeBloomErrorKind is the member of BloomErrorKind that v is.
 func DecodeBloomErrorKind(v core.Value) (BloomErrorKind, error) {
 	return core.DecodeTextChoice(v, BloomErrorKind.Valid)
+}
+
+// BloomErrorKindCodec is BloomErrorKind's codec (EncodeBloomErrorKind, DecodeBloomErrorKind), as composites and entry points take it.
+type BloomErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomErrorKind.
+func (BloomErrorKindCodec) Encode(x BloomErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeBloomErrorKind(x, at)
+}
+
+// Decode is DecodeBloomErrorKind.
+func (BloomErrorKindCodec) Decode(v core.Value) (BloomErrorKind, error) {
+	return DecodeBloomErrorKind(v)
 }

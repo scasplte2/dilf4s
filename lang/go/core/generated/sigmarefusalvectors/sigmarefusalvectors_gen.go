@@ -21,6 +21,19 @@ func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
 
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
+}
+
 // SigmaFailure is `sigma-failure` (shared/schemas/sigma-refusal-vectors.cddl).
 //
 // A sigma refusal: its kind and every field of it, normative (conformance.md section 2).
@@ -48,11 +61,24 @@ func DecodeSigmaFailure(v core.Value) (SigmaFailure, error) {
 	if err != nil {
 		return SigmaFailure{}, err
 	}
-	f0, err := core.Required(f, "error", cryptoerrors.DecodeSigmaError)
+	f0, err := core.Required(f, "error", cryptoerrors.SigmaErrorCodec{})
 	if err != nil {
 		return SigmaFailure{}, err
 	}
 	return SigmaFailure{Error: f0}, nil
+}
+
+// SigmaFailureCodec is SigmaFailure's codec (EncodeSigmaFailure, DecodeSigmaFailure), as composites and entry points take it.
+type SigmaFailureCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaFailure.
+func (SigmaFailureCodec) Encode(x SigmaFailure, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaFailure(x, at)
+}
+
+// Decode is DecodeSigmaFailure.
+func (SigmaFailureCodec) Decode(v core.Value) (SigmaFailure, error) {
+	return DecodeSigmaFailure(v)
 }
 
 // SigmaOutcome is `sigma-outcome` (shared/schemas/sigma-refusal-vectors.cddl): a choice of SigmaFailure, SigmaOutcomeAccepted and SigmaOutcomeRejected, each held by value (a pointer to one is no alternative).
@@ -109,6 +135,19 @@ func DecodeSigmaOutcome(v core.Value) (SigmaOutcome, error) {
 	}
 }
 
+// SigmaOutcomeCodec is SigmaOutcome's codec (EncodeSigmaOutcome, DecodeSigmaOutcome), as composites and entry points take it.
+type SigmaOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaOutcome.
+func (SigmaOutcomeCodec) Encode(x SigmaOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaOutcome(x, at)
+}
+
+// Decode is DecodeSigmaOutcome.
+func (SigmaOutcomeCodec) Decode(v core.Value) (SigmaOutcome, error) {
+	return DecodeSigmaOutcome(v)
+}
+
 // SigmaRefusal is `sigma-refusal` (shared/schemas/sigma-refusal-vectors.cddl).
 type SigmaRefusal struct {
 	// Name is the `name` entry.
@@ -162,27 +201,40 @@ func DecodeSigmaRefusal(v core.Value) (SigmaRefusal, error) {
 	if err != nil {
 		return SigmaRefusal{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return SigmaRefusal{}, err
 	}
-	f1, err := core.Required(f, "proposition", DecodeHex)
+	f1, err := core.Required(f, "proposition", HexCodec{})
 	if err != nil {
 		return SigmaRefusal{}, err
 	}
-	f2, err := core.Required(f, "proof", DecodeHex)
+	f2, err := core.Required(f, "proof", HexCodec{})
 	if err != nil {
 		return SigmaRefusal{}, err
 	}
-	f3, err := core.Required(f, "message", DecodeHex)
+	f3, err := core.Required(f, "message", HexCodec{})
 	if err != nil {
 		return SigmaRefusal{}, err
 	}
-	f4, err := core.Required(f, "outcome", DecodeSigmaOutcome)
+	f4, err := core.Required(f, "outcome", SigmaOutcomeCodec{})
 	if err != nil {
 		return SigmaRefusal{}, err
 	}
 	return SigmaRefusal{Name: f0, Proposition: f1, Proof: f2, Message: f3, Outcome: f4}, nil
+}
+
+// SigmaRefusalCodec is SigmaRefusal's codec (EncodeSigmaRefusal, DecodeSigmaRefusal), as composites and entry points take it.
+type SigmaRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaRefusal.
+func (SigmaRefusalCodec) Encode(x SigmaRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaRefusal(x, at)
+}
+
+// Decode is DecodeSigmaRefusal.
+func (SigmaRefusalCodec) Decode(v core.Value) (SigmaRefusal, error) {
+	return DecodeSigmaRefusal(v)
 }
 
 // SigmaRefusalVectors is `sigma-refusal-vectors` (shared/schemas/sigma-refusal-vectors.cddl).
@@ -211,15 +263,15 @@ func EncodeSigmaRefusalVectors(x SigmaRefusalVectors, at core.Encoding) (core.Va
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[SigmaRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaRefusal, Dec: DecodeSigmaRefusal}.Encode(x.Cases, inner)
+	f2, err := core.VecOf[SigmaRefusal]{Lo: 0, Hi: core.None[int](), Elem: SigmaRefusalCodec{}}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Encode(x.ErgoCases, inner)
+	f3, err := core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Elem: SigmaOutcomeCodec{}}.Encode(x.ErgoCases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Encode(x.Dilf4sCases, inner)
+	f4, err := core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Elem: SigmaOutcomeCodec{}}.Encode(x.Dilf4sCases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -232,23 +284,36 @@ func DecodeSigmaRefusalVectors(v core.Value) (SigmaRefusalVectors, error) {
 	if err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/sigma.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/sigma.md"}); err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	f2, err := core.Required(f, "cases", core.VecOf[SigmaRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaRefusal, Dec: DecodeSigmaRefusal}.Decode)
+	f2, err := core.Required(f, "cases", core.VecOf[SigmaRefusal]{Lo: 0, Hi: core.None[int](), Elem: SigmaRefusalCodec{}})
 	if err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	f3, err := core.Required(f, "ergoCases", core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Decode)
+	f3, err := core.Required(f, "ergoCases", core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Elem: SigmaOutcomeCodec{}})
 	if err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	f4, err := core.Required(f, "dilf4sCases", core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Decode)
+	f4, err := core.Required(f, "dilf4sCases", core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Elem: SigmaOutcomeCodec{}})
 	if err != nil {
 		return SigmaRefusalVectors{}, err
 	}
 	return SigmaRefusalVectors{Cases: f2, ErgoCases: f3, Dilf4sCases: f4}, nil
+}
+
+// SigmaRefusalVectorsCodec is SigmaRefusalVectors's codec (EncodeSigmaRefusalVectors, DecodeSigmaRefusalVectors), as composites and entry points take it.
+type SigmaRefusalVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaRefusalVectors.
+func (SigmaRefusalVectorsCodec) Encode(x SigmaRefusalVectors, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaRefusalVectors(x, at)
+}
+
+// Decode is DecodeSigmaRefusalVectors.
+func (SigmaRefusalVectorsCodec) Decode(v core.Value) (SigmaRefusalVectors, error) {
+	return DecodeSigmaRefusalVectors(v)
 }

@@ -185,7 +185,7 @@ func DecodeMerkleDigestSubject(v core.Value) (MerkleDigestSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -195,7 +195,7 @@ func DecodeMerkleDigestSubject(v core.Value) (MerkleDigestSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -221,6 +221,19 @@ func DecodeMerkleDigestSubject(v core.Value) (MerkleDigestSubject, error) {
 		}
 		return MerkleDigestSubjectNewRoot{}, nil
 	}
+}
+
+// MerkleDigestSubjectCodec is MerkleDigestSubject's codec (EncodeMerkleDigestSubject, DecodeMerkleDigestSubject), as composites and entry points take it.
+type MerkleDigestSubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleDigestSubject.
+func (MerkleDigestSubjectCodec) Encode(x MerkleDigestSubject, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleDigestSubject(x, at)
+}
+
+// Decode is DecodeMerkleDigestSubject.
+func (MerkleDigestSubjectCodec) Decode(v core.Value) (MerkleDigestSubject, error) {
+	return DecodeMerkleDigestSubject(v)
 }
 
 // MerkleDigestSubjectKind is `merkle-digest-subject-kind` (shared/schemas/proofs-errors.cddl).
@@ -266,6 +279,19 @@ func EncodeMerkleDigestSubjectKind(x MerkleDigestSubjectKind, at core.Encoding) 
 // DecodeMerkleDigestSubjectKind is the member of MerkleDigestSubjectKind that v is.
 func DecodeMerkleDigestSubjectKind(v core.Value) (MerkleDigestSubjectKind, error) {
 	return core.DecodeTextChoice(v, MerkleDigestSubjectKind.Valid)
+}
+
+// MerkleDigestSubjectKindCodec is MerkleDigestSubjectKind's codec (EncodeMerkleDigestSubjectKind, DecodeMerkleDigestSubjectKind), as composites and entry points take it.
+type MerkleDigestSubjectKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleDigestSubjectKind.
+func (MerkleDigestSubjectKindCodec) Encode(x MerkleDigestSubjectKind, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleDigestSubjectKind(x, at)
+}
+
+// Decode is DecodeMerkleDigestSubjectKind.
+func (MerkleDigestSubjectKindCodec) Decode(v core.Value) (MerkleDigestSubjectKind, error) {
+	return DecodeMerkleDigestSubjectKind(v)
 }
 
 // MerkleEncodingReason is `merkle-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleEncodingReasonKind).
@@ -442,7 +468,7 @@ func DecodeMerkleEncodingReason(v core.Value) (MerkleEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		f0, err := core.Required(f, "cause", core.DecodeRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -452,11 +478,11 @@ func DecodeMerkleEncodingReason(v core.Value) (MerkleEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeMerkleDigestSubject)
+		f0, err := core.Required(f, "subject", MerkleDigestSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "error", core.DecodeHashError)
+		f1, err := core.Required(f, "error", core.HashErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -466,7 +492,7 @@ func DecodeMerkleEncodingReason(v core.Value) (MerkleEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "head", DecodeMerkleHead)
+		f0, err := core.Required(f, "head", MerkleHeadCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -476,20 +502,33 @@ func DecodeMerkleEncodingReason(v core.Value) (MerkleEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "head", DecodeMerkleHead)
+		f0, err := core.Required(f, "head", MerkleHeadCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "negative", core.DecodeBool)
+		f1, err := core.Required(f, "negative", core.BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return MerkleEncodingReasonHeadSize{Head: f0, Negative: f1, Bits: f2}, nil
 	}
+}
+
+// MerkleEncodingReasonCodec is MerkleEncodingReason's codec (EncodeMerkleEncodingReason, DecodeMerkleEncodingReason), as composites and entry points take it.
+type MerkleEncodingReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleEncodingReason.
+func (MerkleEncodingReasonCodec) Encode(x MerkleEncodingReason, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleEncodingReason(x, at)
+}
+
+// Decode is DecodeMerkleEncodingReason.
+func (MerkleEncodingReasonCodec) Decode(v core.Value) (MerkleEncodingReason, error) {
+	return DecodeMerkleEncodingReason(v)
 }
 
 // MerkleEncodingReasonKind is `merkle-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
@@ -529,6 +568,19 @@ func EncodeMerkleEncodingReasonKind(x MerkleEncodingReasonKind, at core.Encoding
 // DecodeMerkleEncodingReasonKind is the member of MerkleEncodingReasonKind that v is.
 func DecodeMerkleEncodingReasonKind(v core.Value) (MerkleEncodingReasonKind, error) {
 	return core.DecodeTextChoice(v, MerkleEncodingReasonKind.Valid)
+}
+
+// MerkleEncodingReasonKindCodec is MerkleEncodingReasonKind's codec (EncodeMerkleEncodingReasonKind, DecodeMerkleEncodingReasonKind), as composites and entry points take it.
+type MerkleEncodingReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleEncodingReasonKind.
+func (MerkleEncodingReasonKindCodec) Encode(x MerkleEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleEncodingReasonKind(x, at)
+}
+
+// Decode is DecodeMerkleEncodingReasonKind.
+func (MerkleEncodingReasonKindCodec) Decode(v core.Value) (MerkleEncodingReasonKind, error) {
+	return DecodeMerkleEncodingReasonKind(v)
 }
 
 // MerkleError is `merkle-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleErrorKind).
@@ -755,11 +807,11 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", DecodeMerklePosition)
+		f0, err := core.Required(f, "index", MerklePositionCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "size", DecodeMerklePosition)
+		f1, err := core.Required(f, "size", MerklePositionCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -769,11 +821,11 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "oldSize", DecodeMerklePosition)
+		f0, err := core.Required(f, "oldSize", MerklePositionCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "newSize", DecodeMerklePosition)
+		f1, err := core.Required(f, "newSize", MerklePositionCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -783,7 +835,7 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeMerkleProofReason)
+		f0, err := core.Required(f, "reason", MerkleProofReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -793,11 +845,11 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.DecodeDigestHex)
+		f0, err := core.Required(f, "expected", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "computed", core.DecodeDigestHex)
+		f1, err := core.Required(f, "computed", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -807,7 +859,7 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeMerkleEncodingReason)
+		f0, err := core.Required(f, "reason", MerkleEncodingReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -817,12 +869,25 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return MerkleErrorTooLarge{Limit: f0}, nil
 	}
+}
+
+// MerkleErrorCodec is MerkleError's codec (EncodeMerkleError, DecodeMerkleError), as composites and entry points take it.
+type MerkleErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleError.
+func (MerkleErrorCodec) Encode(x MerkleError, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleError(x, at)
+}
+
+// Decode is DecodeMerkleError.
+func (MerkleErrorCodec) Decode(v core.Value) (MerkleError, error) {
+	return DecodeMerkleError(v)
 }
 
 // MerkleErrorKind is `merkle-error-kind` (shared/schemas/proofs-errors.cddl).
@@ -872,6 +937,19 @@ func DecodeMerkleErrorKind(v core.Value) (MerkleErrorKind, error) {
 	return core.DecodeTextChoice(v, MerkleErrorKind.Valid)
 }
 
+// MerkleErrorKindCodec is MerkleErrorKind's codec (EncodeMerkleErrorKind, DecodeMerkleErrorKind), as composites and entry points take it.
+type MerkleErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleErrorKind.
+func (MerkleErrorKindCodec) Encode(x MerkleErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleErrorKind(x, at)
+}
+
+// Decode is DecodeMerkleErrorKind.
+func (MerkleErrorKindCodec) Decode(v core.Value) (MerkleErrorKind, error) {
+	return DecodeMerkleErrorKind(v)
+}
+
 // MerkleHead is `merkle-head` (shared/schemas/proofs-errors.cddl).
 //
 // A tree head of `merkle_verify` (`head`) or `merkle_consistency_verify` (`oldHead`, `newHead`).
@@ -910,6 +988,19 @@ func DecodeMerkleHead(v core.Value) (MerkleHead, error) {
 	return core.DecodeTextChoice(v, MerkleHead.Valid)
 }
 
+// MerkleHeadCodec is MerkleHead's codec (EncodeMerkleHead, DecodeMerkleHead), as composites and entry points take it.
+type MerkleHeadCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleHead.
+func (MerkleHeadCodec) Encode(x MerkleHead, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleHead(x, at)
+}
+
+// Decode is DecodeMerkleHead.
+func (MerkleHeadCodec) Decode(v core.Value) (MerkleHead, error) {
+	return DecodeMerkleHead(v)
+}
+
 // MerklePosition is `merkle-position` (shared/schemas/proofs-errors.cddl).
 //
 // A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
@@ -925,6 +1016,19 @@ func EncodeMerklePosition(x MerklePosition, at core.Encoding) (core.Value, error
 // DecodeMerklePosition is the MerklePosition of v.
 func DecodeMerklePosition(v core.Value) (MerklePosition, error) {
 	return core.DecodeInt(v)
+}
+
+// MerklePositionCodec is MerklePosition's codec (EncodeMerklePosition, DecodeMerklePosition), as composites and entry points take it.
+type MerklePositionCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerklePosition.
+func (MerklePositionCodec) Encode(x MerklePosition, at core.Encoding) (core.Value, error) {
+	return EncodeMerklePosition(x, at)
+}
+
+// Decode is DecodeMerklePosition.
+func (MerklePositionCodec) Decode(v core.Value) (MerklePosition, error) {
+	return DecodeMerklePosition(v)
 }
 
 // MerkleProofForm is `merkle-proof-form` (shared/schemas/proofs-errors.cddl).
@@ -960,6 +1064,19 @@ func EncodeMerkleProofForm(x MerkleProofForm, at core.Encoding) (core.Value, err
 // DecodeMerkleProofForm is the member of MerkleProofForm that v is.
 func DecodeMerkleProofForm(v core.Value) (MerkleProofForm, error) {
 	return core.DecodeTextChoice(v, MerkleProofForm.Valid)
+}
+
+// MerkleProofFormCodec is MerkleProofForm's codec (EncodeMerkleProofForm, DecodeMerkleProofForm), as composites and entry points take it.
+type MerkleProofFormCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleProofForm.
+func (MerkleProofFormCodec) Encode(x MerkleProofForm, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleProofForm(x, at)
+}
+
+// Decode is DecodeMerkleProofForm.
+func (MerkleProofFormCodec) Decode(v core.Value) (MerkleProofForm, error) {
+	return DecodeMerkleProofForm(v)
 }
 
 // MerkleProofReason is `merkle-proof-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleProofReasonKind).
@@ -1116,7 +1233,7 @@ func DecodeMerkleProofReason(v core.Value) (MerkleProofReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "proof", DecodeMerkleProofForm)
+		f0, err := core.Required(f, "proof", MerkleProofFormCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1126,7 +1243,7 @@ func DecodeMerkleProofReason(v core.Value) (MerkleProofReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "proof", DecodeMerkleProofForm)
+		f0, err := core.Required(f, "proof", MerkleProofFormCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1147,6 +1264,19 @@ func DecodeMerkleProofReason(v core.Value) (MerkleProofReason, error) {
 		}
 		return MerkleProofReasonEmptyPath{}, nil
 	}
+}
+
+// MerkleProofReasonCodec is MerkleProofReason's codec (EncodeMerkleProofReason, DecodeMerkleProofReason), as composites and entry points take it.
+type MerkleProofReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleProofReason.
+func (MerkleProofReasonCodec) Encode(x MerkleProofReason, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleProofReason(x, at)
+}
+
+// Decode is DecodeMerkleProofReason.
+func (MerkleProofReasonCodec) Decode(v core.Value) (MerkleProofReason, error) {
+	return DecodeMerkleProofReason(v)
 }
 
 // MerkleProofReasonKind is `merkle-proof-reason-kind` (shared/schemas/proofs-errors.cddl).
@@ -1189,6 +1319,19 @@ func EncodeMerkleProofReasonKind(x MerkleProofReasonKind, at core.Encoding) (cor
 // DecodeMerkleProofReasonKind is the member of MerkleProofReasonKind that v is.
 func DecodeMerkleProofReasonKind(v core.Value) (MerkleProofReasonKind, error) {
 	return core.DecodeTextChoice(v, MerkleProofReasonKind.Valid)
+}
+
+// MerkleProofReasonKindCodec is MerkleProofReasonKind's codec (EncodeMerkleProofReasonKind, DecodeMerkleProofReasonKind), as composites and entry points take it.
+type MerkleProofReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleProofReasonKind.
+func (MerkleProofReasonKindCodec) Encode(x MerkleProofReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleProofReasonKind(x, at)
+}
+
+// Decode is DecodeMerkleProofReasonKind.
+func (MerkleProofReasonKindCodec) Decode(v core.Value) (MerkleProofReasonKind, error) {
+	return DecodeMerkleProofReasonKind(v)
 }
 
 // PoseidonElementSubject is `poseidon-element-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonElementSubjectKind).
@@ -1324,7 +1467,7 @@ func DecodePoseidonElementSubject(v core.Value) (PoseidonElementSubject, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1344,12 +1487,25 @@ func DecodePoseidonElementSubject(v core.Value) (PoseidonElementSubject, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return PoseidonElementSubjectEntry{Index: f0}, nil
 	}
+}
+
+// PoseidonElementSubjectCodec is PoseidonElementSubject's codec (EncodePoseidonElementSubject, DecodePoseidonElementSubject), as composites and entry points take it.
+type PoseidonElementSubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonElementSubject.
+func (PoseidonElementSubjectCodec) Encode(x PoseidonElementSubject, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonElementSubject(x, at)
+}
+
+// Decode is DecodePoseidonElementSubject.
+func (PoseidonElementSubjectCodec) Decode(v core.Value) (PoseidonElementSubject, error) {
+	return DecodePoseidonElementSubject(v)
 }
 
 // PoseidonElementSubjectKind is `poseidon-element-subject-kind` (shared/schemas/proofs-errors.cddl).
@@ -1389,6 +1545,19 @@ func EncodePoseidonElementSubjectKind(x PoseidonElementSubjectKind, at core.Enco
 // DecodePoseidonElementSubjectKind is the member of PoseidonElementSubjectKind that v is.
 func DecodePoseidonElementSubjectKind(v core.Value) (PoseidonElementSubjectKind, error) {
 	return core.DecodeTextChoice(v, PoseidonElementSubjectKind.Valid)
+}
+
+// PoseidonElementSubjectKindCodec is PoseidonElementSubjectKind's codec (EncodePoseidonElementSubjectKind, DecodePoseidonElementSubjectKind), as composites and entry points take it.
+type PoseidonElementSubjectKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonElementSubjectKind.
+func (PoseidonElementSubjectKindCodec) Encode(x PoseidonElementSubjectKind, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonElementSubjectKind(x, at)
+}
+
+// Decode is DecodePoseidonElementSubjectKind.
+func (PoseidonElementSubjectKindCodec) Decode(v core.Value) (PoseidonElementSubjectKind, error) {
+	return DecodePoseidonElementSubjectKind(v)
 }
 
 // PoseidonEncodingReason is `poseidon-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonEncodingReasonKind).
@@ -1493,7 +1662,7 @@ func DecodePoseidonEncodingReason(v core.Value) (PoseidonEncodingReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		f0, err := core.Required(f, "cause", core.DecodeRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1503,16 +1672,29 @@ func DecodePoseidonEncodingReason(v core.Value) (PoseidonEncodingReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodePoseidonElementSubject)
+		f0, err := core.Required(f, "subject", PoseidonElementSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "error", DecodePoseidonError)
+		f1, err := core.Required(f, "error", PoseidonErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return PoseidonEncodingReasonElement{Subject: f0, Err: f1}, nil
 	}
+}
+
+// PoseidonEncodingReasonCodec is PoseidonEncodingReason's codec (EncodePoseidonEncodingReason, DecodePoseidonEncodingReason), as composites and entry points take it.
+type PoseidonEncodingReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonEncodingReason.
+func (PoseidonEncodingReasonCodec) Encode(x PoseidonEncodingReason, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonEncodingReason(x, at)
+}
+
+// Decode is DecodePoseidonEncodingReason.
+func (PoseidonEncodingReasonCodec) Decode(v core.Value) (PoseidonEncodingReason, error) {
+	return DecodePoseidonEncodingReason(v)
 }
 
 // PoseidonEncodingReasonKind is `poseidon-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
@@ -1546,6 +1728,19 @@ func EncodePoseidonEncodingReasonKind(x PoseidonEncodingReasonKind, at core.Enco
 // DecodePoseidonEncodingReasonKind is the member of PoseidonEncodingReasonKind that v is.
 func DecodePoseidonEncodingReasonKind(v core.Value) (PoseidonEncodingReasonKind, error) {
 	return core.DecodeTextChoice(v, PoseidonEncodingReasonKind.Valid)
+}
+
+// PoseidonEncodingReasonKindCodec is PoseidonEncodingReasonKind's codec (EncodePoseidonEncodingReasonKind, DecodePoseidonEncodingReasonKind), as composites and entry points take it.
+type PoseidonEncodingReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonEncodingReasonKind.
+func (PoseidonEncodingReasonKindCodec) Encode(x PoseidonEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonEncodingReasonKind(x, at)
+}
+
+// Decode is DecodePoseidonEncodingReasonKind.
+func (PoseidonEncodingReasonKindCodec) Decode(v core.Value) (PoseidonEncodingReasonKind, error) {
+	return DecodePoseidonEncodingReasonKind(v)
 }
 
 // PoseidonError is `poseidon-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonErrorKind).
@@ -1653,11 +1848,11 @@ func DecodePoseidonError(v core.Value) (PoseidonError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1667,16 +1862,29 @@ func DecodePoseidonError(v core.Value) (PoseidonError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "negative", core.DecodeBool)
+		f0, err := core.Required(f, "negative", core.BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return PoseidonErrorNonCanonical{Negative: f0, Bits: f1}, nil
 	}
+}
+
+// PoseidonErrorCodec is PoseidonError's codec (EncodePoseidonError, DecodePoseidonError), as composites and entry points take it.
+type PoseidonErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonError.
+func (PoseidonErrorCodec) Encode(x PoseidonError, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonError(x, at)
+}
+
+// Decode is DecodePoseidonError.
+func (PoseidonErrorCodec) Decode(v core.Value) (PoseidonError, error) {
+	return DecodePoseidonError(v)
 }
 
 // PoseidonErrorKind is `poseidon-error-kind` (shared/schemas/proofs-errors.cddl).
@@ -1712,6 +1920,19 @@ func EncodePoseidonErrorKind(x PoseidonErrorKind, at core.Encoding) (core.Value,
 // DecodePoseidonErrorKind is the member of PoseidonErrorKind that v is.
 func DecodePoseidonErrorKind(v core.Value) (PoseidonErrorKind, error) {
 	return core.DecodeTextChoice(v, PoseidonErrorKind.Valid)
+}
+
+// PoseidonErrorKindCodec is PoseidonErrorKind's codec (EncodePoseidonErrorKind, DecodePoseidonErrorKind), as composites and entry points take it.
+type PoseidonErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonErrorKind.
+func (PoseidonErrorKindCodec) Encode(x PoseidonErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonErrorKind(x, at)
+}
+
+// Decode is DecodePoseidonErrorKind.
+func (PoseidonErrorKindCodec) Decode(v core.Value) (PoseidonErrorKind, error) {
+	return DecodePoseidonErrorKind(v)
 }
 
 // PoseidonMerkleError is `poseidon-merkle-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonMerkleErrorKind).
@@ -1920,15 +2141,15 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "negative", core.DecodeBool)
+		f0, err := core.Required(f, "negative", core.BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1938,11 +2159,11 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "negative", core.DecodeBool)
+		f0, err := core.Required(f, "negative", core.BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "depthBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "depthBits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1952,7 +2173,7 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1962,7 +2183,7 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodePoseidonEncodingReason)
+		f0, err := core.Required(f, "reason", PoseidonEncodingReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1972,16 +2193,29 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
 		return PoseidonMerkleErrorDepthMismatch{Expected: f0, Actual: f1}, nil
 	}
+}
+
+// PoseidonMerkleErrorCodec is PoseidonMerkleError's codec (EncodePoseidonMerkleError, DecodePoseidonMerkleError), as composites and entry points take it.
+type PoseidonMerkleErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonMerkleError.
+func (PoseidonMerkleErrorCodec) Encode(x PoseidonMerkleError, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonMerkleError(x, at)
+}
+
+// Decode is DecodePoseidonMerkleError.
+func (PoseidonMerkleErrorCodec) Decode(v core.Value) (PoseidonMerkleError, error) {
+	return DecodePoseidonMerkleError(v)
 }
 
 // PoseidonMerkleErrorKind is `poseidon-merkle-error-kind` (shared/schemas/proofs-errors.cddl).
@@ -2026,6 +2260,19 @@ func EncodePoseidonMerkleErrorKind(x PoseidonMerkleErrorKind, at core.Encoding) 
 // DecodePoseidonMerkleErrorKind is the member of PoseidonMerkleErrorKind that v is.
 func DecodePoseidonMerkleErrorKind(v core.Value) (PoseidonMerkleErrorKind, error) {
 	return core.DecodeTextChoice(v, PoseidonMerkleErrorKind.Valid)
+}
+
+// PoseidonMerkleErrorKindCodec is PoseidonMerkleErrorKind's codec (EncodePoseidonMerkleErrorKind, DecodePoseidonMerkleErrorKind), as composites and entry points take it.
+type PoseidonMerkleErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonMerkleErrorKind.
+func (PoseidonMerkleErrorKindCodec) Encode(x PoseidonMerkleErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonMerkleErrorKind(x, at)
+}
+
+// Decode is DecodePoseidonMerkleErrorKind.
+func (PoseidonMerkleErrorKindCodec) Decode(v core.Value) (PoseidonMerkleErrorKind, error) {
+	return DecodePoseidonMerkleErrorKind(v)
 }
 
 // TrieDigestSubject is `trie-digest-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieDigestSubjectKind).
@@ -2152,11 +2399,11 @@ func DecodeTrieDigestSubject(v core.Value) (TrieDigestSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "field", DecodeTrieRecordField)
+		f1, err := core.Required(f, "field", TrieRecordFieldCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2166,12 +2413,25 @@ func DecodeTrieDigestSubject(v core.Value) (TrieDigestSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return TrieDigestSubjectValueHash{Index: f0}, nil
 	}
+}
+
+// TrieDigestSubjectCodec is TrieDigestSubject's codec (EncodeTrieDigestSubject, DecodeTrieDigestSubject), as composites and entry points take it.
+type TrieDigestSubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieDigestSubject.
+func (TrieDigestSubjectCodec) Encode(x TrieDigestSubject, at core.Encoding) (core.Value, error) {
+	return EncodeTrieDigestSubject(x, at)
+}
+
+// Decode is DecodeTrieDigestSubject.
+func (TrieDigestSubjectCodec) Decode(v core.Value) (TrieDigestSubject, error) {
+	return DecodeTrieDigestSubject(v)
 }
 
 // TrieDigestSubjectKind is `trie-digest-subject-kind` (shared/schemas/proofs-errors.cddl).
@@ -2208,6 +2468,19 @@ func EncodeTrieDigestSubjectKind(x TrieDigestSubjectKind, at core.Encoding) (cor
 // DecodeTrieDigestSubjectKind is the member of TrieDigestSubjectKind that v is.
 func DecodeTrieDigestSubjectKind(v core.Value) (TrieDigestSubjectKind, error) {
 	return core.DecodeTextChoice(v, TrieDigestSubjectKind.Valid)
+}
+
+// TrieDigestSubjectKindCodec is TrieDigestSubjectKind's codec (EncodeTrieDigestSubjectKind, DecodeTrieDigestSubjectKind), as composites and entry points take it.
+type TrieDigestSubjectKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieDigestSubjectKind.
+func (TrieDigestSubjectKindCodec) Encode(x TrieDigestSubjectKind, at core.Encoding) (core.Value, error) {
+	return EncodeTrieDigestSubjectKind(x, at)
+}
+
+// Decode is DecodeTrieDigestSubjectKind.
+func (TrieDigestSubjectKindCodec) Decode(v core.Value) (TrieDigestSubjectKind, error) {
+	return DecodeTrieDigestSubjectKind(v)
 }
 
 // TrieEncodingReason is `trie-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieEncodingReasonKind).
@@ -2475,7 +2748,7 @@ func DecodeTrieEncodingReason(v core.Value) (TrieEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		f0, err := core.Required(f, "cause", core.DecodeRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2485,11 +2758,11 @@ func DecodeTrieEncodingReason(v core.Value) (TrieEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeTrieDigestSubject)
+		f0, err := core.Required(f, "subject", TrieDigestSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "error", core.DecodeHashError)
+		f1, err := core.Required(f, "error", core.HashErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2499,11 +2772,11 @@ func DecodeTrieEncodingReason(v core.Value) (TrieEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bits", core.DecodeUint)
+		f0, err := core.Required(f, "bits", core.UintCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -2539,6 +2812,19 @@ func DecodeTrieEncodingReason(v core.Value) (TrieEncodingReason, error) {
 		}
 		return TrieEncodingReasonModeShape{}, nil
 	}
+}
+
+// TrieEncodingReasonCodec is TrieEncodingReason's codec (EncodeTrieEncodingReason, DecodeTrieEncodingReason), as composites and entry points take it.
+type TrieEncodingReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieEncodingReason.
+func (TrieEncodingReasonCodec) Encode(x TrieEncodingReason, at core.Encoding) (core.Value, error) {
+	return EncodeTrieEncodingReason(x, at)
+}
+
+// Decode is DecodeTrieEncodingReason.
+func (TrieEncodingReasonCodec) Decode(v core.Value) (TrieEncodingReason, error) {
+	return DecodeTrieEncodingReason(v)
 }
 
 // TrieEncodingReasonKind is `trie-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
@@ -2593,6 +2879,19 @@ func EncodeTrieEncodingReasonKind(x TrieEncodingReasonKind, at core.Encoding) (c
 // DecodeTrieEncodingReasonKind is the member of TrieEncodingReasonKind that v is.
 func DecodeTrieEncodingReasonKind(v core.Value) (TrieEncodingReasonKind, error) {
 	return core.DecodeTextChoice(v, TrieEncodingReasonKind.Valid)
+}
+
+// TrieEncodingReasonKindCodec is TrieEncodingReasonKind's codec (EncodeTrieEncodingReasonKind, DecodeTrieEncodingReasonKind), as composites and entry points take it.
+type TrieEncodingReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieEncodingReasonKind.
+func (TrieEncodingReasonKindCodec) Encode(x TrieEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeTrieEncodingReasonKind(x, at)
+}
+
+// Decode is DecodeTrieEncodingReasonKind.
+func (TrieEncodingReasonKindCodec) Decode(v core.Value) (TrieEncodingReasonKind, error) {
+	return DecodeTrieEncodingReasonKind(v)
 }
 
 // TrieError is `trie-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieErrorKind).
@@ -2862,7 +3161,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeTrieKeyReason)
+		f0, err := core.Required(f, "reason", TrieKeyReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2872,7 +3171,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "hash", core.DecodeDigestHex)
+		f0, err := core.Required(f, "hash", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2882,7 +3181,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeTrieNodeReason)
+		f0, err := core.Required(f, "reason", TrieNodeReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2892,7 +3191,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeTrieProofReason)
+		f0, err := core.Required(f, "reason", TrieProofReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2902,11 +3201,11 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.DecodeDigestHex)
+		f0, err := core.Required(f, "expected", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "computed", core.DecodeDigestHex)
+		f1, err := core.Required(f, "computed", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2916,7 +3215,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeTrieEncodingReason)
+		f0, err := core.Required(f, "reason", TrieEncodingReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2926,7 +3225,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "query", DecodeTrieQuery)
+		f0, err := core.Required(f, "query", TrieQueryCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2936,12 +3235,25 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return TrieErrorTooLarge{Limit: f0}, nil
 	}
+}
+
+// TrieErrorCodec is TrieError's codec (EncodeTrieError, DecodeTrieError), as composites and entry points take it.
+type TrieErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieError.
+func (TrieErrorCodec) Encode(x TrieError, at core.Encoding) (core.Value, error) {
+	return EncodeTrieError(x, at)
+}
+
+// Decode is DecodeTrieError.
+func (TrieErrorCodec) Decode(v core.Value) (TrieError, error) {
+	return DecodeTrieError(v)
 }
 
 // TrieErrorKind is `trie-error-kind` (shared/schemas/proofs-errors.cddl).
@@ -2995,6 +3307,19 @@ func EncodeTrieErrorKind(x TrieErrorKind, at core.Encoding) (core.Value, error) 
 // DecodeTrieErrorKind is the member of TrieErrorKind that v is.
 func DecodeTrieErrorKind(v core.Value) (TrieErrorKind, error) {
 	return core.DecodeTextChoice(v, TrieErrorKind.Valid)
+}
+
+// TrieErrorKindCodec is TrieErrorKind's codec (EncodeTrieErrorKind, DecodeTrieErrorKind), as composites and entry points take it.
+type TrieErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieErrorKind.
+func (TrieErrorKindCodec) Encode(x TrieErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeTrieErrorKind(x, at)
+}
+
+// Decode is DecodeTrieErrorKind.
+func (TrieErrorKindCodec) Decode(v core.Value) (TrieErrorKind, error) {
+	return DecodeTrieErrorKind(v)
 }
 
 // TrieKeyMode is `trie-key-mode` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieKeyModeKind).
@@ -3087,7 +3412,7 @@ func DecodeTrieKeyMode(v core.Value) (TrieKeyMode, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3097,12 +3422,25 @@ func DecodeTrieKeyMode(v core.Value) (TrieKeyMode, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return TrieKeyModeVariable{MaxBytes: f0}, nil
 	}
+}
+
+// TrieKeyModeCodec is TrieKeyMode's codec (EncodeTrieKeyMode, DecodeTrieKeyMode), as composites and entry points take it.
+type TrieKeyModeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieKeyMode.
+func (TrieKeyModeCodec) Encode(x TrieKeyMode, at core.Encoding) (core.Value, error) {
+	return EncodeTrieKeyMode(x, at)
+}
+
+// Decode is DecodeTrieKeyMode.
+func (TrieKeyModeCodec) Decode(v core.Value) (TrieKeyMode, error) {
+	return DecodeTrieKeyMode(v)
 }
 
 // TrieKeyModeKind is `trie-key-mode-kind` (shared/schemas/proofs-errors.cddl).
@@ -3136,6 +3474,19 @@ func EncodeTrieKeyModeKind(x TrieKeyModeKind, at core.Encoding) (core.Value, err
 // DecodeTrieKeyModeKind is the member of TrieKeyModeKind that v is.
 func DecodeTrieKeyModeKind(v core.Value) (TrieKeyModeKind, error) {
 	return core.DecodeTextChoice(v, TrieKeyModeKind.Valid)
+}
+
+// TrieKeyModeKindCodec is TrieKeyModeKind's codec (EncodeTrieKeyModeKind, DecodeTrieKeyModeKind), as composites and entry points take it.
+type TrieKeyModeKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieKeyModeKind.
+func (TrieKeyModeKindCodec) Encode(x TrieKeyModeKind, at core.Encoding) (core.Value, error) {
+	return EncodeTrieKeyModeKind(x, at)
+}
+
+// Decode is DecodeTrieKeyModeKind.
+func (TrieKeyModeKindCodec) Decode(v core.Value) (TrieKeyModeKind, error) {
+	return DecodeTrieKeyModeKind(v)
 }
 
 // TrieKeyReason is `trie-key-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieKeyReasonKind).
@@ -3354,11 +3705,11 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -3368,11 +3719,11 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -3382,7 +3733,7 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3392,7 +3743,7 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3402,11 +3753,11 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "store", DecodeTrieKeyMode)
+		f0, err := core.Required(f, "store", TrieKeyModeCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "trie", DecodeTrieKeyMode)
+		f1, err := core.Required(f, "trie", TrieKeyModeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3417,6 +3768,19 @@ func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
 		}
 		return TrieKeyReasonKeyOrder{}, nil
 	}
+}
+
+// TrieKeyReasonCodec is TrieKeyReason's codec (EncodeTrieKeyReason, DecodeTrieKeyReason), as composites and entry points take it.
+type TrieKeyReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieKeyReason.
+func (TrieKeyReasonCodec) Encode(x TrieKeyReason, at core.Encoding) (core.Value, error) {
+	return EncodeTrieKeyReason(x, at)
+}
+
+// Decode is DecodeTrieKeyReason.
+func (TrieKeyReasonCodec) Decode(v core.Value) (TrieKeyReason, error) {
+	return DecodeTrieKeyReason(v)
 }
 
 // TrieKeyReasonKind is `trie-key-reason-kind` (shared/schemas/proofs-errors.cddl).
@@ -3464,6 +3828,19 @@ func DecodeTrieKeyReasonKind(v core.Value) (TrieKeyReasonKind, error) {
 	return core.DecodeTextChoice(v, TrieKeyReasonKind.Valid)
 }
 
+// TrieKeyReasonKindCodec is TrieKeyReasonKind's codec (EncodeTrieKeyReasonKind, DecodeTrieKeyReasonKind), as composites and entry points take it.
+type TrieKeyReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieKeyReasonKind.
+func (TrieKeyReasonKindCodec) Encode(x TrieKeyReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeTrieKeyReasonKind(x, at)
+}
+
+// Decode is DecodeTrieKeyReasonKind.
+func (TrieKeyReasonKindCodec) Decode(v core.Value) (TrieKeyReasonKind, error) {
+	return DecodeTrieKeyReasonKind(v)
+}
+
 // TrieNodeReason is `trie-node-reason` (shared/schemas/proofs-errors.cddl).
 //
 // Why a node, or an SDK's own trie state, is refused: a branch with fewer than two children and no value (no reference
@@ -3502,6 +3879,19 @@ func EncodeTrieNodeReason(x TrieNodeReason, at core.Encoding) (core.Value, error
 // DecodeTrieNodeReason is the member of TrieNodeReason that v is.
 func DecodeTrieNodeReason(v core.Value) (TrieNodeReason, error) {
 	return core.DecodeTextChoice(v, TrieNodeReason.Valid)
+}
+
+// TrieNodeReasonCodec is TrieNodeReason's codec (EncodeTrieNodeReason, DecodeTrieNodeReason), as composites and entry points take it.
+type TrieNodeReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieNodeReason.
+func (TrieNodeReasonCodec) Encode(x TrieNodeReason, at core.Encoding) (core.Value, error) {
+	return EncodeTrieNodeReason(x, at)
+}
+
+// Decode is DecodeTrieNodeReason.
+func (TrieNodeReasonCodec) Decode(v core.Value) (TrieNodeReason, error) {
+	return DecodeTrieNodeReason(v)
 }
 
 // TrieProofReason is `trie-proof-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieProofReasonKind).
@@ -3688,11 +4078,11 @@ func DecodeTrieProofReason(v core.Value) (TrieProofReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bit", core.DecodeUint)
+		f0, err := core.Required(f, "bit", core.UintCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "mode", DecodeTrieKeyMode)
+		f1, err := core.Required(f, "mode", TrieKeyModeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3707,11 +4097,11 @@ func DecodeTrieProofReason(v core.Value) (TrieProofReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bit", core.DecodeUint)
+		f0, err := core.Required(f, "bit", core.UintCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "mode", DecodeTrieKeyMode)
+		f1, err := core.Required(f, "mode", TrieKeyModeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3721,11 +4111,11 @@ func DecodeTrieProofReason(v core.Value) (TrieProofReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bit", core.DecodeUint)
+		f0, err := core.Required(f, "bit", core.UintCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "mode", DecodeTrieKeyMode)
+		f1, err := core.Required(f, "mode", TrieKeyModeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3736,6 +4126,19 @@ func DecodeTrieProofReason(v core.Value) (TrieProofReason, error) {
 		}
 		return TrieProofReasonIncompleteListing{}, nil
 	}
+}
+
+// TrieProofReasonCodec is TrieProofReason's codec (EncodeTrieProofReason, DecodeTrieProofReason), as composites and entry points take it.
+type TrieProofReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieProofReason.
+func (TrieProofReasonCodec) Encode(x TrieProofReason, at core.Encoding) (core.Value, error) {
+	return EncodeTrieProofReason(x, at)
+}
+
+// Decode is DecodeTrieProofReason.
+func (TrieProofReasonCodec) Decode(v core.Value) (TrieProofReason, error) {
+	return DecodeTrieProofReason(v)
 }
 
 // TrieProofReasonKind is `trie-proof-reason-kind` (shared/schemas/proofs-errors.cddl).
@@ -3780,6 +4183,19 @@ func DecodeTrieProofReasonKind(v core.Value) (TrieProofReasonKind, error) {
 	return core.DecodeTextChoice(v, TrieProofReasonKind.Valid)
 }
 
+// TrieProofReasonKindCodec is TrieProofReasonKind's codec (EncodeTrieProofReasonKind, DecodeTrieProofReasonKind), as composites and entry points take it.
+type TrieProofReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieProofReasonKind.
+func (TrieProofReasonKindCodec) Encode(x TrieProofReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeTrieProofReasonKind(x, at)
+}
+
+// Decode is DecodeTrieProofReasonKind.
+func (TrieProofReasonKindCodec) Decode(v core.Value) (TrieProofReasonKind, error) {
+	return DecodeTrieProofReasonKind(v)
+}
+
 // TrieQuery is `trie-query` (shared/schemas/proofs-errors.cddl).
 //
 // What a verified trie proof was asked that it does not reach: a key, a prefix's listing, or a range's.
@@ -3818,6 +4234,19 @@ func DecodeTrieQuery(v core.Value) (TrieQuery, error) {
 	return core.DecodeTextChoice(v, TrieQuery.Valid)
 }
 
+// TrieQueryCodec is TrieQuery's codec (EncodeTrieQuery, DecodeTrieQuery), as composites and entry points take it.
+type TrieQueryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieQuery.
+func (TrieQueryCodec) Encode(x TrieQuery, at core.Encoding) (core.Value, error) {
+	return EncodeTrieQuery(x, at)
+}
+
+// Decode is DecodeTrieQuery.
+func (TrieQueryCodec) Decode(v core.Value) (TrieQuery, error) {
+	return DecodeTrieQuery(v)
+}
+
 // TrieRecordField is `trie-record-field` (shared/schemas/proofs-errors.cddl).
 //
 // The digest field of a proof record.
@@ -3854,6 +4283,19 @@ func EncodeTrieRecordField(x TrieRecordField, at core.Encoding) (core.Value, err
 // DecodeTrieRecordField is the member of TrieRecordField that v is.
 func DecodeTrieRecordField(v core.Value) (TrieRecordField, error) {
 	return core.DecodeTextChoice(v, TrieRecordField.Valid)
+}
+
+// TrieRecordFieldCodec is TrieRecordField's codec (EncodeTrieRecordField, DecodeTrieRecordField), as composites and entry points take it.
+type TrieRecordFieldCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieRecordField.
+func (TrieRecordFieldCodec) Encode(x TrieRecordField, at core.Encoding) (core.Value, error) {
+	return EncodeTrieRecordField(x, at)
+}
+
+// Decode is DecodeTrieRecordField.
+func (TrieRecordFieldCodec) Decode(v core.Value) (TrieRecordField, error) {
+	return DecodeTrieRecordField(v)
 }
 
 // TrustedRoot is `trusted-root` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrustedRootKind).
@@ -3947,7 +4389,7 @@ func DecodeTrustedRoot(v core.Value) (TrustedRoot, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "hex", core.DecodeDigestHex)
+		f0, err := core.Required(f, "hex", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3957,12 +4399,25 @@ func DecodeTrustedRoot(v core.Value) (TrustedRoot, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return TrustedRootWidth{Bytes: f0}, nil
 	}
+}
+
+// TrustedRootCodec is TrustedRoot's codec (EncodeTrustedRoot, DecodeTrustedRoot), as composites and entry points take it.
+type TrustedRootCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrustedRoot.
+func (TrustedRootCodec) Encode(x TrustedRoot, at core.Encoding) (core.Value, error) {
+	return EncodeTrustedRoot(x, at)
+}
+
+// Decode is DecodeTrustedRoot.
+func (TrustedRootCodec) Decode(v core.Value) (TrustedRoot, error) {
+	return DecodeTrustedRoot(v)
 }
 
 // TrustedRootKind is `trusted-root-kind` (shared/schemas/proofs-errors.cddl).
@@ -3996,6 +4451,19 @@ func EncodeTrustedRootKind(x TrustedRootKind, at core.Encoding) (core.Value, err
 // DecodeTrustedRootKind is the member of TrustedRootKind that v is.
 func DecodeTrustedRootKind(v core.Value) (TrustedRootKind, error) {
 	return core.DecodeTextChoice(v, TrustedRootKind.Valid)
+}
+
+// TrustedRootKindCodec is TrustedRootKind's codec (EncodeTrustedRootKind, DecodeTrustedRootKind), as composites and entry points take it.
+type TrustedRootKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrustedRootKind.
+func (TrustedRootKindCodec) Encode(x TrustedRootKind, at core.Encoding) (core.Value, error) {
+	return EncodeTrustedRootKind(x, at)
+}
+
+// Decode is DecodeTrustedRootKind.
+func (TrustedRootKindCodec) Decode(v core.Value) (TrustedRootKind, error) {
+	return DecodeTrustedRootKind(v)
 }
 
 // VersionKeyFormat is `version-key-format` (shared/schemas/proofs-errors.cddl).
@@ -4037,6 +4505,19 @@ func DecodeVersionKeyFormat(v core.Value) (VersionKeyFormat, error) {
 	return core.DecodeTextChoice(v, VersionKeyFormat.Valid)
 }
 
+// VersionKeyFormatCodec is VersionKeyFormat's codec (EncodeVersionKeyFormat, DecodeVersionKeyFormat), as composites and entry points take it.
+type VersionKeyFormatCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVersionKeyFormat.
+func (VersionKeyFormatCodec) Encode(x VersionKeyFormat, at core.Encoding) (core.Value, error) {
+	return EncodeVersionKeyFormat(x, at)
+}
+
+// Decode is DecodeVersionKeyFormat.
+func (VersionKeyFormatCodec) Decode(v core.Value) (VersionKeyFormat, error) {
+	return DecodeVersionKeyFormat(v)
+}
+
 // VersionKeyHex is `version-key-hex` (shared/schemas/proofs-errors.cddl).
 //
 // A version as a versioned-trie refusal names it: its version key's full lowercase hex, never truncated and with no
@@ -4053,6 +4534,19 @@ func EncodeVersionKeyHex(x VersionKeyHex, at core.Encoding) (core.Value, error) 
 // DecodeVersionKeyHex is the VersionKeyHex of v.
 func DecodeVersionKeyHex(v core.Value) (VersionKeyHex, error) {
 	return core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: core.Some(2048)}.Decode(v)
+}
+
+// VersionKeyHexCodec is VersionKeyHex's codec (EncodeVersionKeyHex, DecodeVersionKeyHex), as composites and entry points take it.
+type VersionKeyHexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVersionKeyHex.
+func (VersionKeyHexCodec) Encode(x VersionKeyHex, at core.Encoding) (core.Value, error) {
+	return EncodeVersionKeyHex(x, at)
+}
+
+// Decode is DecodeVersionKeyHex.
+func (VersionKeyHexCodec) Decode(v core.Value) (VersionKeyHex, error) {
+	return DecodeVersionKeyHex(v)
 }
 
 // VersionRefusal is `version-refusal` (shared/schemas/proofs-errors.cddl): an error family, by kind (VersionRefusalKind).
@@ -4259,11 +4753,11 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "format", DecodeVersionKeyFormat)
+		f0, err := core.Required(f, "format", VersionKeyFormatCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -4273,11 +4767,11 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -4287,15 +4781,15 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "negative", core.DecodeBool)
+		f0, err := core.Required(f, "negative", core.BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "maximum", core.DecodeUint)
+		f2, err := core.Required(f, "maximum", core.UintCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4305,11 +4799,11 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "maximum", core.DecodeUint)
+		f1, err := core.Required(f, "maximum", core.UintCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4320,6 +4814,19 @@ func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
 		}
 		return VersionRefusalCallerKey{}, nil
 	}
+}
+
+// VersionRefusalCodec is VersionRefusal's codec (EncodeVersionRefusal, DecodeVersionRefusal), as composites and entry points take it.
+type VersionRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVersionRefusal.
+func (VersionRefusalCodec) Encode(x VersionRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeVersionRefusal(x, at)
+}
+
+// Decode is DecodeVersionRefusal.
+func (VersionRefusalCodec) Decode(v core.Value) (VersionRefusal, error) {
+	return DecodeVersionRefusal(v)
 }
 
 // VersionRefusalKind is `version-refusal-kind` (shared/schemas/proofs-errors.cddl).
@@ -4362,6 +4869,19 @@ func EncodeVersionRefusalKind(x VersionRefusalKind, at core.Encoding) (core.Valu
 // DecodeVersionRefusalKind is the member of VersionRefusalKind that v is.
 func DecodeVersionRefusalKind(v core.Value) (VersionRefusalKind, error) {
 	return core.DecodeTextChoice(v, VersionRefusalKind.Valid)
+}
+
+// VersionRefusalKindCodec is VersionRefusalKind's codec (EncodeVersionRefusalKind, DecodeVersionRefusalKind), as composites and entry points take it.
+type VersionRefusalKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVersionRefusalKind.
+func (VersionRefusalKindCodec) Encode(x VersionRefusalKind, at core.Encoding) (core.Value, error) {
+	return EncodeVersionRefusalKind(x, at)
+}
+
+// Decode is DecodeVersionRefusalKind.
+func (VersionRefusalKindCodec) Decode(v core.Value) (VersionRefusalKind, error) {
+	return DecodeVersionRefusalKind(v)
 }
 
 // VersionedTrieError is `versioned-trie-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (VersionedTrieErrorKind).
@@ -4733,11 +5253,11 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeOptional(e.Expected, inner, EncodeVersionKeyHex)
+		f1, err := core.EncodeOptional(e.Expected, inner, VersionKeyHexCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Actual, inner, EncodeVersionKeyHex)
+		f2, err := core.EncodeOptional(e.Actual, inner, VersionKeyHexCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4781,11 +5301,11 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Expected, inner, EncodeTrustedRoot)
+		f2, err := core.EncodeOptional(e.Expected, inner, TrustedRootCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.EncodeOptional(e.Computed, inner, core.EncodeDigestHex)
+		f3, err := core.EncodeOptional(e.Computed, inner, core.DigestHexCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4878,7 +5398,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", core.DecodeStateKeyError)
+		f0, err := core.Required(f, "error", core.StateKeyErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4888,7 +5408,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeVersionRefusal)
+		f0, err := core.Required(f, "reason", VersionRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4903,11 +5423,11 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "head", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "head", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "next", DecodeVersionKeyHex)
+		f1, err := core.Required(f, "next", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4917,11 +5437,11 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.OptionalField(f, "expected", DecodeVersionKeyHex)
+		f0, err := core.OptionalField(f, "expected", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "actual", DecodeVersionKeyHex)
+		f1, err := core.OptionalField(f, "actual", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4931,7 +5451,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4941,7 +5461,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4951,7 +5471,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4961,15 +5481,15 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "component", DecodeVtRootComponent)
+		f0, err := core.Required(f, "component", VtRootComponentCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "expected", DecodeTrustedRoot)
+		f1, err := core.OptionalField(f, "expected", TrustedRootCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.OptionalField(f, "computed", core.DecodeDigestHex)
+		f2, err := core.OptionalField(f, "computed", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4979,7 +5499,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "query", DecodeVtProofQuery)
+		f0, err := core.Required(f, "query", VtProofQueryCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4989,7 +5509,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeVtMalformedReason)
+		f0, err := core.Required(f, "reason", VtMalformedReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4999,11 +5519,11 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeVtLimitSubject)
+		f0, err := core.Required(f, "subject", VtLimitSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5013,15 +5533,15 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeVtLimitSubject)
+		f0, err := core.Required(f, "subject", VtLimitSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5031,7 +5551,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", storeerrors.DecodeStoreError)
+		f0, err := core.Required(f, "error", storeerrors.StoreErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5041,12 +5561,25 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", DecodeTrieError)
+		f0, err := core.Required(f, "error", TrieErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return VersionedTrieErrorTrie{Err: f0}, nil
 	}
+}
+
+// VersionedTrieErrorCodec is VersionedTrieError's codec (EncodeVersionedTrieError, DecodeVersionedTrieError), as composites and entry points take it.
+type VersionedTrieErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVersionedTrieError.
+func (VersionedTrieErrorCodec) Encode(x VersionedTrieError, at core.Encoding) (core.Value, error) {
+	return EncodeVersionedTrieError(x, at)
+}
+
+// Decode is DecodeVersionedTrieError.
+func (VersionedTrieErrorCodec) Decode(v core.Value) (VersionedTrieError, error) {
+	return DecodeVersionedTrieError(v)
 }
 
 // VersionedTrieErrorKind is `versioned-trie-error-kind` (shared/schemas/proofs-errors.cddl).
@@ -5123,6 +5656,19 @@ func DecodeVersionedTrieErrorKind(v core.Value) (VersionedTrieErrorKind, error) 
 	return core.DecodeTextChoice(v, VersionedTrieErrorKind.Valid)
 }
 
+// VersionedTrieErrorKindCodec is VersionedTrieErrorKind's codec (EncodeVersionedTrieErrorKind, DecodeVersionedTrieErrorKind), as composites and entry points take it.
+type VersionedTrieErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVersionedTrieErrorKind.
+func (VersionedTrieErrorKindCodec) Encode(x VersionedTrieErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeVersionedTrieErrorKind(x, at)
+}
+
+// Decode is DecodeVersionedTrieErrorKind.
+func (VersionedTrieErrorKindCodec) Decode(v core.Value) (VersionedTrieErrorKind, error) {
+	return DecodeVersionedTrieErrorKind(v)
+}
+
 // VtDigestSubject is `vt-digest-subject` (shared/schemas/proofs-errors.cddl).
 //
 // Which of a versioned-trie call's digests is refused: one inside a decoded record, the trusted root, or a state root (a
@@ -5163,6 +5709,19 @@ func EncodeVtDigestSubject(x VtDigestSubject, at core.Encoding) (core.Value, err
 // DecodeVtDigestSubject is the member of VtDigestSubject that v is.
 func DecodeVtDigestSubject(v core.Value) (VtDigestSubject, error) {
 	return core.DecodeTextChoice(v, VtDigestSubject.Valid)
+}
+
+// VtDigestSubjectCodec is VtDigestSubject's codec (EncodeVtDigestSubject, DecodeVtDigestSubject), as composites and entry points take it.
+type VtDigestSubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtDigestSubject.
+func (VtDigestSubjectCodec) Encode(x VtDigestSubject, at core.Encoding) (core.Value, error) {
+	return EncodeVtDigestSubject(x, at)
+}
+
+// Decode is DecodeVtDigestSubject.
+func (VtDigestSubjectCodec) Decode(v core.Value) (VtDigestSubject, error) {
+	return DecodeVtDigestSubject(v)
 }
 
 // VtLimitSubject is `vt-limit-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtLimitSubjectKind).
@@ -5361,7 +5920,7 @@ func DecodeVtLimitSubject(v core.Value) (VtLimitSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "key", core.DecodePreview)
+		f0, err := core.Required(f, "key", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5371,12 +5930,25 @@ func DecodeVtLimitSubject(v core.Value) (VtLimitSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "resource", DecodeVtSnapshotResource)
+		f0, err := core.Required(f, "resource", VtSnapshotResourceCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return VtLimitSubjectSnapshotTotal{Resource: f0}, nil
 	}
+}
+
+// VtLimitSubjectCodec is VtLimitSubject's codec (EncodeVtLimitSubject, DecodeVtLimitSubject), as composites and entry points take it.
+type VtLimitSubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtLimitSubject.
+func (VtLimitSubjectCodec) Encode(x VtLimitSubject, at core.Encoding) (core.Value, error) {
+	return EncodeVtLimitSubject(x, at)
+}
+
+// Decode is DecodeVtLimitSubject.
+func (VtLimitSubjectCodec) Decode(v core.Value) (VtLimitSubject, error) {
+	return DecodeVtLimitSubject(v)
 }
 
 // VtLimitSubjectKind is `vt-limit-subject-kind` (shared/schemas/proofs-errors.cddl).
@@ -5422,6 +5994,19 @@ func EncodeVtLimitSubjectKind(x VtLimitSubjectKind, at core.Encoding) (core.Valu
 // DecodeVtLimitSubjectKind is the member of VtLimitSubjectKind that v is.
 func DecodeVtLimitSubjectKind(v core.Value) (VtLimitSubjectKind, error) {
 	return core.DecodeTextChoice(v, VtLimitSubjectKind.Valid)
+}
+
+// VtLimitSubjectKindCodec is VtLimitSubjectKind's codec (EncodeVtLimitSubjectKind, DecodeVtLimitSubjectKind), as composites and entry points take it.
+type VtLimitSubjectKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtLimitSubjectKind.
+func (VtLimitSubjectKindCodec) Encode(x VtLimitSubjectKind, at core.Encoding) (core.Value, error) {
+	return EncodeVtLimitSubjectKind(x, at)
+}
+
+// Decode is DecodeVtLimitSubjectKind.
+func (VtLimitSubjectKindCodec) Decode(v core.Value) (VtLimitSubjectKind, error) {
+	return DecodeVtLimitSubjectKind(v)
 }
 
 // VtMalformedReason is `vt-malformed-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtMalformedReasonKind).
@@ -5947,7 +6532,7 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		f0, err := core.Required(f, "cause", core.DecodeRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5957,11 +6542,11 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeVtDigestSubject)
+		f0, err := core.Required(f, "subject", VtDigestSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "error", core.DecodeHashError)
+		f1, err := core.Required(f, "error", core.HashErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5971,7 +6556,7 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "part", DecodeVtProofPart)
+		f0, err := core.Required(f, "part", VtProofPartCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5981,7 +6566,7 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "slot", DecodeVtTopSlot)
+		f0, err := core.Required(f, "slot", VtTopSlotCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6021,11 +6606,11 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "actual", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", DecodeVersionKeyHex)
+		f1, err := core.Required(f, "expected", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6035,7 +6620,7 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6045,7 +6630,7 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6055,7 +6640,7 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6065,11 +6650,11 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "answer", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "answer", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "target", DecodeVersionKeyHex)
+		f1, err := core.Required(f, "target", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6079,7 +6664,7 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "target", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "target", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6089,7 +6674,7 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "key", core.DecodePreview)
+		f0, err := core.Required(f, "key", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6099,12 +6684,25 @@ func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "refusal", DecodeVtSnapshotRefusal)
+		f0, err := core.Required(f, "refusal", VtSnapshotRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return VtMalformedReasonSnapshot{Refusal: f0}, nil
 	}
+}
+
+// VtMalformedReasonCodec is VtMalformedReason's codec (EncodeVtMalformedReason, DecodeVtMalformedReason), as composites and entry points take it.
+type VtMalformedReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtMalformedReason.
+func (VtMalformedReasonCodec) Encode(x VtMalformedReason, at core.Encoding) (core.Value, error) {
+	return EncodeVtMalformedReason(x, at)
+}
+
+// Decode is DecodeVtMalformedReason.
+func (VtMalformedReasonCodec) Decode(v core.Value) (VtMalformedReason, error) {
+	return DecodeVtMalformedReason(v)
 }
 
 // VtMalformedReasonKind is `vt-malformed-reason-kind` (shared/schemas/proofs-errors.cddl).
@@ -6188,6 +6786,19 @@ func DecodeVtMalformedReasonKind(v core.Value) (VtMalformedReasonKind, error) {
 	return core.DecodeTextChoice(v, VtMalformedReasonKind.Valid)
 }
 
+// VtMalformedReasonKindCodec is VtMalformedReasonKind's codec (EncodeVtMalformedReasonKind, DecodeVtMalformedReasonKind), as composites and entry points take it.
+type VtMalformedReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtMalformedReasonKind.
+func (VtMalformedReasonKindCodec) Encode(x VtMalformedReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeVtMalformedReasonKind(x, at)
+}
+
+// Decode is DecodeVtMalformedReasonKind.
+func (VtMalformedReasonKindCodec) Decode(v core.Value) (VtMalformedReasonKind, error) {
+	return DecodeVtMalformedReasonKind(v)
+}
+
 // VtProofPart is `vt-proof-part` (shared/schemas/proofs-errors.cddl).
 //
 // Which part of a versioned-trie proof: the top trie, the state trie's or the history trie's.
@@ -6224,6 +6835,19 @@ func EncodeVtProofPart(x VtProofPart, at core.Encoding) (core.Value, error) {
 // DecodeVtProofPart is the member of VtProofPart that v is.
 func DecodeVtProofPart(v core.Value) (VtProofPart, error) {
 	return core.DecodeTextChoice(v, VtProofPart.Valid)
+}
+
+// VtProofPartCodec is VtProofPart's codec (EncodeVtProofPart, DecodeVtProofPart), as composites and entry points take it.
+type VtProofPartCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtProofPart.
+func (VtProofPartCodec) Encode(x VtProofPart, at core.Encoding) (core.Value, error) {
+	return EncodeVtProofPart(x, at)
+}
+
+// Decode is DecodeVtProofPart.
+func (VtProofPartCodec) Decode(v core.Value) (VtProofPart, error) {
+	return DecodeVtProofPart(v)
 }
 
 // VtProofQuery is `vt-proof-query` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtProofQueryKind).
@@ -6422,7 +7046,7 @@ func EncodeVtProofQuery(x VtProofQuery, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Until, inner, core.EncodePreview)
+		f2, err := core.EncodeOptional(e.Until, inner, core.PreviewCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6462,7 +7086,7 @@ func EncodeVtProofQuery(x VtProofQuery, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Until, inner, EncodeVersionKeyHex)
+		f2, err := core.EncodeOptional(e.Until, inner, VersionKeyHexCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6493,7 +7117,7 @@ func DecodeVtProofQuery(v core.Value) (VtProofQuery, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "key", core.DecodePreview)
+		f0, err := core.Required(f, "key", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6503,7 +7127,7 @@ func DecodeVtProofQuery(v core.Value) (VtProofQuery, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "namespace", core.DecodePreview)
+		f0, err := core.Required(f, "namespace", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6513,11 +7137,11 @@ func DecodeVtProofQuery(v core.Value) (VtProofQuery, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "from", core.DecodePreview)
+		f0, err := core.Required(f, "from", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "until", core.DecodePreview)
+		f1, err := core.OptionalField(f, "until", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6527,7 +7151,7 @@ func DecodeVtProofQuery(v core.Value) (VtProofQuery, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "slot", DecodeVtTopSlot)
+		f0, err := core.Required(f, "slot", VtTopSlotCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6537,7 +7161,7 @@ func DecodeVtProofQuery(v core.Value) (VtProofQuery, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6552,11 +7176,11 @@ func DecodeVtProofQuery(v core.Value) (VtProofQuery, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "from", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "from", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "until", DecodeVersionKeyHex)
+		f1, err := core.OptionalField(f, "until", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6566,12 +7190,25 @@ func DecodeVtProofQuery(v core.Value) (VtProofQuery, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return VtProofQueryHistoryThrough{Version: f0}, nil
 	}
+}
+
+// VtProofQueryCodec is VtProofQuery's codec (EncodeVtProofQuery, DecodeVtProofQuery), as composites and entry points take it.
+type VtProofQueryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtProofQuery.
+func (VtProofQueryCodec) Encode(x VtProofQuery, at core.Encoding) (core.Value, error) {
+	return EncodeVtProofQuery(x, at)
+}
+
+// Decode is DecodeVtProofQuery.
+func (VtProofQueryCodec) Decode(v core.Value) (VtProofQuery, error) {
+	return DecodeVtProofQuery(v)
 }
 
 // VtProofQueryKind is `vt-proof-query-kind` (shared/schemas/proofs-errors.cddl).
@@ -6625,6 +7262,19 @@ func DecodeVtProofQueryKind(v core.Value) (VtProofQueryKind, error) {
 	return core.DecodeTextChoice(v, VtProofQueryKind.Valid)
 }
 
+// VtProofQueryKindCodec is VtProofQueryKind's codec (EncodeVtProofQueryKind, DecodeVtProofQueryKind), as composites and entry points take it.
+type VtProofQueryKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtProofQueryKind.
+func (VtProofQueryKindCodec) Encode(x VtProofQueryKind, at core.Encoding) (core.Value, error) {
+	return EncodeVtProofQueryKind(x, at)
+}
+
+// Decode is DecodeVtProofQueryKind.
+func (VtProofQueryKindCodec) Decode(v core.Value) (VtProofQueryKind, error) {
+	return DecodeVtProofQueryKind(v)
+}
+
 // VtRootComponent is `vt-root-component` (shared/schemas/proofs-errors.cddl).
 //
 // Which recomputed root differs from the claimed or trusted one: the commitment root, the state trie's, the history
@@ -6667,6 +7317,19 @@ func DecodeVtRootComponent(v core.Value) (VtRootComponent, error) {
 	return core.DecodeTextChoice(v, VtRootComponent.Valid)
 }
 
+// VtRootComponentCodec is VtRootComponent's codec (EncodeVtRootComponent, DecodeVtRootComponent), as composites and entry points take it.
+type VtRootComponentCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtRootComponent.
+func (VtRootComponentCodec) Encode(x VtRootComponent, at core.Encoding) (core.Value, error) {
+	return EncodeVtRootComponent(x, at)
+}
+
+// Decode is DecodeVtRootComponent.
+func (VtRootComponentCodec) Decode(v core.Value) (VtRootComponent, error) {
+	return DecodeVtRootComponent(v)
+}
+
 // VtSnapshotPart is `vt-snapshot-part` (shared/schemas/proofs-errors.cddl).
 //
 // Which part of a snapshot a chunk holds.
@@ -6700,6 +7363,19 @@ func EncodeVtSnapshotPart(x VtSnapshotPart, at core.Encoding) (core.Value, error
 // DecodeVtSnapshotPart is the member of VtSnapshotPart that v is.
 func DecodeVtSnapshotPart(v core.Value) (VtSnapshotPart, error) {
 	return core.DecodeTextChoice(v, VtSnapshotPart.Valid)
+}
+
+// VtSnapshotPartCodec is VtSnapshotPart's codec (EncodeVtSnapshotPart, DecodeVtSnapshotPart), as composites and entry points take it.
+type VtSnapshotPartCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtSnapshotPart.
+func (VtSnapshotPartCodec) Encode(x VtSnapshotPart, at core.Encoding) (core.Value, error) {
+	return EncodeVtSnapshotPart(x, at)
+}
+
+// Decode is DecodeVtSnapshotPart.
+func (VtSnapshotPartCodec) Decode(v core.Value) (VtSnapshotPart, error) {
+	return DecodeVtSnapshotPart(v)
 }
 
 // VtSnapshotRefusal is `vt-snapshot-refusal` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtSnapshotRefusalKind).
@@ -7086,15 +7762,15 @@ func DecodeVtSnapshotRefusal(v core.Value) (VtSnapshotRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "part", DecodeVtSnapshotPart)
+		f0, err := core.Required(f, "part", VtSnapshotPartCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -7104,7 +7780,7 @@ func DecodeVtSnapshotRefusal(v core.Value) (VtSnapshotRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "key", core.DecodePreview)
+		f0, err := core.Required(f, "key", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -7114,11 +7790,11 @@ func DecodeVtSnapshotRefusal(v core.Value) (VtSnapshotRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "previous", core.DecodePreview)
+		f0, err := core.Required(f, "previous", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "next", core.DecodePreview)
+		f1, err := core.Required(f, "next", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -7128,11 +7804,11 @@ func DecodeVtSnapshotRefusal(v core.Value) (VtSnapshotRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "previous", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "previous", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "next", DecodeVersionKeyHex)
+		f1, err := core.Required(f, "next", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -7142,12 +7818,25 @@ func DecodeVtSnapshotRefusal(v core.Value) (VtSnapshotRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		f0, err := core.Required(f, "version", VersionKeyHexCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return VtSnapshotRefusalVersionAfterHead{Version: f0}, nil
 	}
+}
+
+// VtSnapshotRefusalCodec is VtSnapshotRefusal's codec (EncodeVtSnapshotRefusal, DecodeVtSnapshotRefusal), as composites and entry points take it.
+type VtSnapshotRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtSnapshotRefusal.
+func (VtSnapshotRefusalCodec) Encode(x VtSnapshotRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeVtSnapshotRefusal(x, at)
+}
+
+// Decode is DecodeVtSnapshotRefusal.
+func (VtSnapshotRefusalCodec) Decode(v core.Value) (VtSnapshotRefusal, error) {
+	return DecodeVtSnapshotRefusal(v)
 }
 
 // VtSnapshotRefusalKind is `vt-snapshot-refusal-kind` (shared/schemas/proofs-errors.cddl).
@@ -7213,6 +7902,19 @@ func DecodeVtSnapshotRefusalKind(v core.Value) (VtSnapshotRefusalKind, error) {
 	return core.DecodeTextChoice(v, VtSnapshotRefusalKind.Valid)
 }
 
+// VtSnapshotRefusalKindCodec is VtSnapshotRefusalKind's codec (EncodeVtSnapshotRefusalKind, DecodeVtSnapshotRefusalKind), as composites and entry points take it.
+type VtSnapshotRefusalKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtSnapshotRefusalKind.
+func (VtSnapshotRefusalKindCodec) Encode(x VtSnapshotRefusalKind, at core.Encoding) (core.Value, error) {
+	return EncodeVtSnapshotRefusalKind(x, at)
+}
+
+// Decode is DecodeVtSnapshotRefusalKind.
+func (VtSnapshotRefusalKindCodec) Decode(v core.Value) (VtSnapshotRefusalKind, error) {
+	return DecodeVtSnapshotRefusalKind(v)
+}
+
 // VtSnapshotResource is `vt-snapshot-resource` (shared/schemas/proofs-errors.cddl).
 //
 // What a snapshot reader's budget limits (versioned-trie.md section 7): state entries plus history entries, or their
@@ -7247,6 +7949,19 @@ func EncodeVtSnapshotResource(x VtSnapshotResource, at core.Encoding) (core.Valu
 // DecodeVtSnapshotResource is the member of VtSnapshotResource that v is.
 func DecodeVtSnapshotResource(v core.Value) (VtSnapshotResource, error) {
 	return core.DecodeTextChoice(v, VtSnapshotResource.Valid)
+}
+
+// VtSnapshotResourceCodec is VtSnapshotResource's codec (EncodeVtSnapshotResource, DecodeVtSnapshotResource), as composites and entry points take it.
+type VtSnapshotResourceCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtSnapshotResource.
+func (VtSnapshotResourceCodec) Encode(x VtSnapshotResource, at core.Encoding) (core.Value, error) {
+	return EncodeVtSnapshotResource(x, at)
+}
+
+// Decode is DecodeVtSnapshotResource.
+func (VtSnapshotResourceCodec) Decode(v core.Value) (VtSnapshotResource, error) {
+	return DecodeVtSnapshotResource(v)
 }
 
 // VtTopSlot is `vt-top-slot` (shared/schemas/proofs-errors.cddl).
@@ -7286,4 +8001,17 @@ func EncodeVtTopSlot(x VtTopSlot, at core.Encoding) (core.Value, error) {
 // DecodeVtTopSlot is the member of VtTopSlot that v is.
 func DecodeVtTopSlot(v core.Value) (VtTopSlot, error) {
 	return core.DecodeTextChoice(v, VtTopSlot.Valid)
+}
+
+// VtTopSlotCodec is VtTopSlot's codec (EncodeVtTopSlot, DecodeVtTopSlot), as composites and entry points take it.
+type VtTopSlotCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtTopSlot.
+func (VtTopSlotCodec) Encode(x VtTopSlot, at core.Encoding) (core.Value, error) {
+	return EncodeVtTopSlot(x, at)
+}
+
+// Decode is DecodeVtTopSlot.
+func (VtTopSlotCodec) Decode(v core.Value) (VtTopSlot, error) {
+	return DecodeVtTopSlot(v)
 }

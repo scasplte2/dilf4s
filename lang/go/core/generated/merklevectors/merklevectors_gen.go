@@ -21,6 +21,19 @@ func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
 
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
+}
+
 // MerkleBuiltWrap is `merkle-built-wrap` (shared/schemas/merkle-vectors.cddl).
 //
 // A step of a built value: replaces, "times" times over, every text "$" in the canonical value "template" by the value
@@ -56,15 +69,28 @@ func DecodeMerkleBuiltWrap(v core.Value) (MerkleBuiltWrap, error) {
 	if err != nil {
 		return MerkleBuiltWrap{}, err
 	}
-	f0, err := core.Required(f, "template", DecodeHex)
+	f0, err := core.Required(f, "template", HexCodec{})
 	if err != nil {
 		return MerkleBuiltWrap{}, err
 	}
-	f1, err := core.Required(f, "times", core.DecodeUint)
+	f1, err := core.Required(f, "times", core.UintCodec{})
 	if err != nil {
 		return MerkleBuiltWrap{}, err
 	}
 	return MerkleBuiltWrap{Template: f0, Times: f1}, nil
+}
+
+// MerkleBuiltWrapCodec is MerkleBuiltWrap's codec (EncodeMerkleBuiltWrap, DecodeMerkleBuiltWrap), as composites and entry points take it.
+type MerkleBuiltWrapCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleBuiltWrap.
+func (MerkleBuiltWrapCodec) Encode(x MerkleBuiltWrap, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleBuiltWrap(x, at)
+}
+
+// Decode is DecodeMerkleBuiltWrap.
+func (MerkleBuiltWrapCodec) Decode(v core.Value) (MerkleBuiltWrap, error) {
+	return DecodeMerkleBuiltWrap(v)
 }
 
 // MerkleCommitmentLimit is `merkle-commitment-limit` (shared/schemas/merkle-vectors.cddl).
@@ -108,7 +134,7 @@ func EncodeMerkleCommitmentLimit(x MerkleCommitmentLimit, at core.Encoding) (cor
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.EncodeOptional(x.Steps, inner, core.VecOf[MerkleBuiltWrap]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleBuiltWrap, Dec: DecodeMerkleBuiltWrap}.Encode)
+	f2, err := core.EncodeOptional(x.Steps, inner, core.VecOf[MerkleBuiltWrap]{Lo: 0, Hi: core.None[int](), Elem: MerkleBuiltWrapCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -120,7 +146,7 @@ func EncodeMerkleCommitmentLimit(x MerkleCommitmentLimit, at core.Encoding) (cor
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Commitment, inner, EncodeHex)
+	f5, err := core.EncodeOptional(x.Commitment, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -133,31 +159,44 @@ func DecodeMerkleCommitmentLimit(v core.Value) (MerkleCommitmentLimit, error) {
 	if err != nil {
 		return MerkleCommitmentLimit{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return MerkleCommitmentLimit{}, err
 	}
-	f1, err := core.Required(f, "value", DecodeHex)
+	f1, err := core.Required(f, "value", HexCodec{})
 	if err != nil {
 		return MerkleCommitmentLimit{}, err
 	}
-	f2, err := core.OptionalField(f, "steps", core.VecOf[MerkleBuiltWrap]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleBuiltWrap, Dec: DecodeMerkleBuiltWrap}.Decode)
+	f2, err := core.OptionalField(f, "steps", core.VecOf[MerkleBuiltWrap]{Lo: 0, Hi: core.None[int](), Elem: MerkleBuiltWrapCodec{}})
 	if err != nil {
 		return MerkleCommitmentLimit{}, err
 	}
-	f3, err := core.Required(f, "maxBytes", core.DecodeUint)
+	f3, err := core.Required(f, "maxBytes", core.UintCodec{})
 	if err != nil {
 		return MerkleCommitmentLimit{}, err
 	}
-	f4, err := core.Required(f, "outcome", DecodeMerkleCommitmentOutcome)
+	f4, err := core.Required(f, "outcome", MerkleCommitmentOutcomeCodec{})
 	if err != nil {
 		return MerkleCommitmentLimit{}, err
 	}
-	f5, err := core.OptionalField(f, "commitment", DecodeHex)
+	f5, err := core.OptionalField(f, "commitment", HexCodec{})
 	if err != nil {
 		return MerkleCommitmentLimit{}, err
 	}
 	return MerkleCommitmentLimit{Name: f0, Value: f1, Steps: f2, MaxBytes: f3, Outcome: f4, Commitment: f5}, nil
+}
+
+// MerkleCommitmentLimitCodec is MerkleCommitmentLimit's codec (EncodeMerkleCommitmentLimit, DecodeMerkleCommitmentLimit), as composites and entry points take it.
+type MerkleCommitmentLimitCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleCommitmentLimit.
+func (MerkleCommitmentLimitCodec) Encode(x MerkleCommitmentLimit, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleCommitmentLimit(x, at)
+}
+
+// Decode is DecodeMerkleCommitmentLimit.
+func (MerkleCommitmentLimitCodec) Decode(v core.Value) (MerkleCommitmentLimit, error) {
+	return DecodeMerkleCommitmentLimit(v)
 }
 
 // MerkleCommitmentOutcome is `merkle-commitment-outcome` (shared/schemas/merkle-vectors.cddl): a choice of MerkleCommitmentRefusal and MerkleCommitmentOutcomeAccepted, each held by value (a pointer to one is no alternative).
@@ -204,6 +243,19 @@ func DecodeMerkleCommitmentOutcome(v core.Value) (MerkleCommitmentOutcome, error
 	}
 }
 
+// MerkleCommitmentOutcomeCodec is MerkleCommitmentOutcome's codec (EncodeMerkleCommitmentOutcome, DecodeMerkleCommitmentOutcome), as composites and entry points take it.
+type MerkleCommitmentOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleCommitmentOutcome.
+func (MerkleCommitmentOutcomeCodec) Encode(x MerkleCommitmentOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleCommitmentOutcome(x, at)
+}
+
+// Decode is DecodeMerkleCommitmentOutcome.
+func (MerkleCommitmentOutcomeCodec) Decode(v core.Value) (MerkleCommitmentOutcome, error) {
+	return DecodeMerkleCommitmentOutcome(v)
+}
+
 // MerkleCommitmentRefusal is `merkle-commitment-refusal` (shared/schemas/merkle-vectors.cddl).
 type MerkleCommitmentRefusal struct {
 	// EncodeError is the `encodeError` entry.
@@ -229,11 +281,24 @@ func DecodeMerkleCommitmentRefusal(v core.Value) (MerkleCommitmentRefusal, error
 	if err != nil {
 		return MerkleCommitmentRefusal{}, err
 	}
-	f0, err := core.Required(f, "encodeError", core.DecodeEncodeError)
+	f0, err := core.Required(f, "encodeError", core.EncodeErrorCodec{})
 	if err != nil {
 		return MerkleCommitmentRefusal{}, err
 	}
 	return MerkleCommitmentRefusal{EncodeError: f0}, nil
+}
+
+// MerkleCommitmentRefusalCodec is MerkleCommitmentRefusal's codec (EncodeMerkleCommitmentRefusal, DecodeMerkleCommitmentRefusal), as composites and entry points take it.
+type MerkleCommitmentRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleCommitmentRefusal.
+func (MerkleCommitmentRefusalCodec) Encode(x MerkleCommitmentRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleCommitmentRefusal(x, at)
+}
+
+// Decode is DecodeMerkleCommitmentRefusal.
+func (MerkleCommitmentRefusalCodec) Decode(v core.Value) (MerkleCommitmentRefusal, error) {
+	return DecodeMerkleCommitmentRefusal(v)
 }
 
 // MerkleMalformed is `merkle-malformed` (shared/schemas/merkle-vectors.cddl).
@@ -287,23 +352,36 @@ func DecodeMerkleMalformed(v core.Value) (MerkleMalformed, error) {
 	if err != nil {
 		return MerkleMalformed{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return MerkleMalformed{}, err
 	}
-	f1, err := core.Required(f, "kind", DecodeMerkleProofKind)
+	f1, err := core.Required(f, "kind", MerkleProofKindCodec{})
 	if err != nil {
 		return MerkleMalformed{}, err
 	}
-	f2, err := core.Required(f, "cbor", DecodeHex)
+	f2, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return MerkleMalformed{}, err
 	}
-	f3, err := core.Required(f, "error", proofserrors.DecodeMerkleError)
+	f3, err := core.Required(f, "error", proofserrors.MerkleErrorCodec{})
 	if err != nil {
 		return MerkleMalformed{}, err
 	}
 	return MerkleMalformed{Name: f0, Kind: f1, Cbor: f2, Error: f3}, nil
+}
+
+// MerkleMalformedCodec is MerkleMalformed's codec (EncodeMerkleMalformed, DecodeMerkleMalformed), as composites and entry points take it.
+type MerkleMalformedCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleMalformed.
+func (MerkleMalformedCodec) Encode(x MerkleMalformed, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleMalformed(x, at)
+}
+
+// Decode is DecodeMerkleMalformed.
+func (MerkleMalformedCodec) Decode(v core.Value) (MerkleMalformed, error) {
+	return DecodeMerkleMalformed(v)
 }
 
 // MerkleProofKind is `merkle-proof-kind` (shared/schemas/merkle-vectors.cddl).
@@ -337,6 +415,19 @@ func EncodeMerkleProofKind(x MerkleProofKind, at core.Encoding) (core.Value, err
 // DecodeMerkleProofKind is the member of MerkleProofKind that v is.
 func DecodeMerkleProofKind(v core.Value) (MerkleProofKind, error) {
 	return core.DecodeTextChoice(v, MerkleProofKind.Valid)
+}
+
+// MerkleProofKindCodec is MerkleProofKind's codec (EncodeMerkleProofKind, DecodeMerkleProofKind), as composites and entry points take it.
+type MerkleProofKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleProofKind.
+func (MerkleProofKindCodec) Encode(x MerkleProofKind, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleProofKind(x, at)
+}
+
+// Decode is DecodeMerkleProofKind.
+func (MerkleProofKindCodec) Decode(v core.Value) (MerkleProofKind, error) {
+	return DecodeMerkleProofKind(v)
 }
 
 // MerkleValueCommitment is `merkle-value-commitment` (shared/schemas/merkle-vectors.cddl).
@@ -380,19 +471,32 @@ func DecodeMerkleValueCommitment(v core.Value) (MerkleValueCommitment, error) {
 	if err != nil {
 		return MerkleValueCommitment{}, err
 	}
-	f0, err := core.Required(f, "cbor", DecodeHex)
+	f0, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return MerkleValueCommitment{}, err
 	}
-	f1, err := core.Required(f, "commitment", DecodeHex)
+	f1, err := core.Required(f, "commitment", HexCodec{})
 	if err != nil {
 		return MerkleValueCommitment{}, err
 	}
-	f2, err := core.Required(f, "leafHash", DecodeHex)
+	f2, err := core.Required(f, "leafHash", HexCodec{})
 	if err != nil {
 		return MerkleValueCommitment{}, err
 	}
 	return MerkleValueCommitment{Cbor: f0, Commitment: f1, LeafHash: f2}, nil
+}
+
+// MerkleValueCommitmentCodec is MerkleValueCommitment's codec (EncodeMerkleValueCommitment, DecodeMerkleValueCommitment), as composites and entry points take it.
+type MerkleValueCommitmentCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleValueCommitment.
+func (MerkleValueCommitmentCodec) Encode(x MerkleValueCommitment, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleValueCommitment(x, at)
+}
+
+// Decode is DecodeMerkleValueCommitment.
+func (MerkleValueCommitmentCodec) Decode(v core.Value) (MerkleValueCommitment, error) {
+	return DecodeMerkleValueCommitment(v)
 }
 
 // MerkleVectorTree is `merkle-vector-tree` (shared/schemas/merkle-vectors.cddl).
@@ -441,19 +545,19 @@ func EncodeMerkleVectorTree(x MerkleVectorTree, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Inclusion, inner)
+	f3, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Inclusion, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Consistency, inner)
+	f4, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Consistency, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Rfc6962Inclusion, inner)
+	f5, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Rfc6962Inclusion, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Rfc6962Consistency, inner)
+	f6, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Rfc6962Consistency, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -466,35 +570,48 @@ func DecodeMerkleVectorTree(v core.Value) (MerkleVectorTree, error) {
 	if err != nil {
 		return MerkleVectorTree{}, err
 	}
-	f0, err := core.Required(f, "size", core.DecodeUint)
+	f0, err := core.Required(f, "size", core.UintCodec{})
 	if err != nil {
 		return MerkleVectorTree{}, err
 	}
-	f1, err := core.Required(f, "root", DecodeHex)
+	f1, err := core.Required(f, "root", HexCodec{})
 	if err != nil {
 		return MerkleVectorTree{}, err
 	}
-	f2, err := core.Required(f, "rfc6962Root", DecodeHex)
+	f2, err := core.Required(f, "rfc6962Root", HexCodec{})
 	if err != nil {
 		return MerkleVectorTree{}, err
 	}
-	f3, err := core.Required(f, "inclusion", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f3, err := core.Required(f, "inclusion", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return MerkleVectorTree{}, err
 	}
-	f4, err := core.Required(f, "consistency", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f4, err := core.Required(f, "consistency", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return MerkleVectorTree{}, err
 	}
-	f5, err := core.Required(f, "rfc6962Inclusion", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f5, err := core.Required(f, "rfc6962Inclusion", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return MerkleVectorTree{}, err
 	}
-	f6, err := core.Required(f, "rfc6962Consistency", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f6, err := core.Required(f, "rfc6962Consistency", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return MerkleVectorTree{}, err
 	}
 	return MerkleVectorTree{Size: f0, Root: f1, Rfc6962Root: f2, Inclusion: f3, Consistency: f4, Rfc6962Inclusion: f5, Rfc6962Consistency: f6}, nil
+}
+
+// MerkleVectorTreeCodec is MerkleVectorTree's codec (EncodeMerkleVectorTree, DecodeMerkleVectorTree), as composites and entry points take it.
+type MerkleVectorTreeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleVectorTree.
+func (MerkleVectorTreeCodec) Encode(x MerkleVectorTree, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleVectorTree(x, at)
+}
+
+// Decode is DecodeMerkleVectorTree.
+func (MerkleVectorTreeCodec) Decode(v core.Value) (MerkleVectorTree, error) {
+	return DecodeMerkleVectorTree(v)
 }
 
 // MerkleVectors is `merkle-vectors` (shared/schemas/merkle-vectors.cddl).
@@ -536,27 +653,27 @@ func EncodeMerkleVectors(x MerkleVectors, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Leaves, inner)
+	f3, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Leaves, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.LeafHashes, inner)
+	f4, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.LeafHashes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[MerkleVectorTree]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleVectorTree, Dec: DecodeMerkleVectorTree}.Encode(x.Trees, inner)
+	f5, err := core.VecOf[MerkleVectorTree]{Lo: 0, Hi: core.None[int](), Elem: MerkleVectorTreeCodec{}}.Encode(x.Trees, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[MerkleValueCommitment]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleValueCommitment, Dec: DecodeMerkleValueCommitment}.Encode(x.ValueCommitments, inner)
+	f6, err := core.VecOf[MerkleValueCommitment]{Lo: 0, Hi: core.None[int](), Elem: MerkleValueCommitmentCodec{}}.Encode(x.ValueCommitments, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[MerkleCommitmentLimit]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleCommitmentLimit, Dec: DecodeMerkleCommitmentLimit}.Encode(x.CommitmentLimits, inner)
+	f7, err := core.VecOf[MerkleCommitmentLimit]{Lo: 0, Hi: core.None[int](), Elem: MerkleCommitmentLimitCodec{}}.Encode(x.CommitmentLimits, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[MerkleMalformed]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleMalformed, Dec: DecodeMerkleMalformed}.Encode(x.Malformed, inner)
+	f8, err := core.VecOf[MerkleMalformed]{Lo: 0, Hi: core.None[int](), Elem: MerkleMalformedCodec{}}.Encode(x.Malformed, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -569,38 +686,51 @@ func DecodeMerkleVectors(v core.Value) (MerkleVectors, error) {
 	if err != nil {
 		return MerkleVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/merkle.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/merkle.md"}); err != nil {
 		return MerkleVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
 		return MerkleVectors{}, err
 	}
-	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {
+	if _, err := core.Required(f, "hash", core.LiteralText{Lit: "SHA-256"}); err != nil {
 		return MerkleVectors{}, err
 	}
-	f3, err := core.Required(f, "leaves", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f3, err := core.Required(f, "leaves", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return MerkleVectors{}, err
 	}
-	f4, err := core.Required(f, "leafHashes", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f4, err := core.Required(f, "leafHashes", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return MerkleVectors{}, err
 	}
-	f5, err := core.Required(f, "trees", core.VecOf[MerkleVectorTree]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleVectorTree, Dec: DecodeMerkleVectorTree}.Decode)
+	f5, err := core.Required(f, "trees", core.VecOf[MerkleVectorTree]{Lo: 0, Hi: core.None[int](), Elem: MerkleVectorTreeCodec{}})
 	if err != nil {
 		return MerkleVectors{}, err
 	}
-	f6, err := core.Required(f, "valueCommitments", core.VecOf[MerkleValueCommitment]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleValueCommitment, Dec: DecodeMerkleValueCommitment}.Decode)
+	f6, err := core.Required(f, "valueCommitments", core.VecOf[MerkleValueCommitment]{Lo: 0, Hi: core.None[int](), Elem: MerkleValueCommitmentCodec{}})
 	if err != nil {
 		return MerkleVectors{}, err
 	}
-	f7, err := core.Required(f, "commitmentLimits", core.VecOf[MerkleCommitmentLimit]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleCommitmentLimit, Dec: DecodeMerkleCommitmentLimit}.Decode)
+	f7, err := core.Required(f, "commitmentLimits", core.VecOf[MerkleCommitmentLimit]{Lo: 0, Hi: core.None[int](), Elem: MerkleCommitmentLimitCodec{}})
 	if err != nil {
 		return MerkleVectors{}, err
 	}
-	f8, err := core.Required(f, "malformed", core.VecOf[MerkleMalformed]{Lo: 0, Hi: core.None[int](), Enc: EncodeMerkleMalformed, Dec: DecodeMerkleMalformed}.Decode)
+	f8, err := core.Required(f, "malformed", core.VecOf[MerkleMalformed]{Lo: 0, Hi: core.None[int](), Elem: MerkleMalformedCodec{}})
 	if err != nil {
 		return MerkleVectors{}, err
 	}
 	return MerkleVectors{Leaves: f3, LeafHashes: f4, Trees: f5, ValueCommitments: f6, CommitmentLimits: f7, Malformed: f8}, nil
+}
+
+// MerkleVectorsCodec is MerkleVectors's codec (EncodeMerkleVectors, DecodeMerkleVectors), as composites and entry points take it.
+type MerkleVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleVectors.
+func (MerkleVectorsCodec) Encode(x MerkleVectors, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleVectors(x, at)
+}
+
+// Decode is DecodeMerkleVectors.
+func (MerkleVectorsCodec) Decode(v core.Value) (MerkleVectors, error) {
+	return DecodeMerkleVectors(v)
 }

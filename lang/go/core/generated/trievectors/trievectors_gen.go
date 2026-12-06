@@ -21,6 +21,19 @@ func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
 
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
+}
+
 // TrieBits is `trie-bits` (shared/schemas/trie-vectors.cddl).
 type TrieBits struct {
 	// Bits is the `bits` entry.
@@ -53,15 +66,28 @@ func DecodeTrieBits(v core.Value) (TrieBits, error) {
 	if err != nil {
 		return TrieBits{}, err
 	}
-	f0, err := core.Required(f, "bits", core.DecodeUint)
+	f0, err := core.Required(f, "bits", core.UintCodec{})
 	if err != nil {
 		return TrieBits{}, err
 	}
-	f1, err := core.Required(f, "bytes", DecodeHex)
+	f1, err := core.Required(f, "bytes", HexCodec{})
 	if err != nil {
 		return TrieBits{}, err
 	}
 	return TrieBits{Bits: f0, Bytes: f1}, nil
+}
+
+// TrieBitsCodec is TrieBits's codec (EncodeTrieBits, DecodeTrieBits), as composites and entry points take it.
+type TrieBitsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieBits.
+func (TrieBitsCodec) Encode(x TrieBits, at core.Encoding) (core.Value, error) {
+	return EncodeTrieBits(x, at)
+}
+
+// Decode is DecodeTrieBits.
+func (TrieBitsCodec) Decode(v core.Value) (TrieBits, error) {
+	return DecodeTrieBits(v)
 }
 
 // TrieBranchHash is `trie-branch-hash` (shared/schemas/trie-vectors.cddl).
@@ -110,23 +136,36 @@ func DecodeTrieBranchHash(v core.Value) (TrieBranchHash, error) {
 	if err != nil {
 		return TrieBranchHash{}, err
 	}
-	f0, err := core.Required(f, "segment", DecodeTrieBits)
+	f0, err := core.Required(f, "segment", TrieBitsCodec{})
 	if err != nil {
 		return TrieBranchHash{}, err
 	}
-	f1, err := core.Required(f, "valueHash", DecodeHex)
+	f1, err := core.Required(f, "valueHash", HexCodec{})
 	if err != nil {
 		return TrieBranchHash{}, err
 	}
-	f2, err := core.Required(f, "left", DecodeHex)
+	f2, err := core.Required(f, "left", HexCodec{})
 	if err != nil {
 		return TrieBranchHash{}, err
 	}
-	f3, err := core.Required(f, "hash", DecodeHex)
+	f3, err := core.Required(f, "hash", HexCodec{})
 	if err != nil {
 		return TrieBranchHash{}, err
 	}
 	return TrieBranchHash{Segment: f0, ValueHash: f1, Left: f2, Hash: f3}, nil
+}
+
+// TrieBranchHashCodec is TrieBranchHash's codec (EncodeTrieBranchHash, DecodeTrieBranchHash), as composites and entry points take it.
+type TrieBranchHashCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieBranchHash.
+func (TrieBranchHashCodec) Encode(x TrieBranchHash, at core.Encoding) (core.Value, error) {
+	return EncodeTrieBranchHash(x, at)
+}
+
+// Decode is DecodeTrieBranchHash.
+func (TrieBranchHashCodec) Decode(v core.Value) (TrieBranchHash, error) {
+	return DecodeTrieBranchHash(v)
 }
 
 // TrieEntry is `trie-entry` (shared/schemas/trie-vectors.cddl).
@@ -168,19 +207,32 @@ func DecodeTrieEntry(v core.Value) (TrieEntry, error) {
 	if err != nil {
 		return TrieEntry{}, err
 	}
-	f0, err := core.Required(f, "key", DecodeHex)
+	f0, err := core.Required(f, "key", HexCodec{})
 	if err != nil {
 		return TrieEntry{}, err
 	}
-	f1, err := core.Required(f, "value", DecodeHex)
+	f1, err := core.Required(f, "value", HexCodec{})
 	if err != nil {
 		return TrieEntry{}, err
 	}
-	f2, err := core.Required(f, "valueHash", DecodeHex)
+	f2, err := core.Required(f, "valueHash", HexCodec{})
 	if err != nil {
 		return TrieEntry{}, err
 	}
 	return TrieEntry{Key: f0, Value: f1, ValueHash: f2}, nil
+}
+
+// TrieEntryCodec is TrieEntry's codec (EncodeTrieEntry, DecodeTrieEntry), as composites and entry points take it.
+type TrieEntryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieEntry.
+func (TrieEntryCodec) Encode(x TrieEntry, at core.Encoding) (core.Value, error) {
+	return EncodeTrieEntry(x, at)
+}
+
+// Decode is DecodeTrieEntry.
+func (TrieEntryCodec) Decode(v core.Value) (TrieEntry, error) {
+	return DecodeTrieEntry(v)
 }
 
 // TrieFixedMode is `trie-fixed-mode` (shared/schemas/trie-vectors.cddl).
@@ -208,11 +260,24 @@ func DecodeTrieFixedMode(v core.Value) (TrieFixedMode, error) {
 	if err != nil {
 		return TrieFixedMode{}, err
 	}
-	f0, err := core.Required(f, "fixed", core.DecodeUint)
+	f0, err := core.Required(f, "fixed", core.UintCodec{})
 	if err != nil {
 		return TrieFixedMode{}, err
 	}
 	return TrieFixedMode{Fixed: f0}, nil
+}
+
+// TrieFixedModeCodec is TrieFixedMode's codec (EncodeTrieFixedMode, DecodeTrieFixedMode), as composites and entry points take it.
+type TrieFixedModeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieFixedMode.
+func (TrieFixedModeCodec) Encode(x TrieFixedMode, at core.Encoding) (core.Value, error) {
+	return EncodeTrieFixedMode(x, at)
+}
+
+// Decode is DecodeTrieFixedMode.
+func (TrieFixedModeCodec) Decode(v core.Value) (TrieFixedMode, error) {
+	return DecodeTrieFixedMode(v)
 }
 
 // TrieFixture is `trie-fixture` (shared/schemas/trie-vectors.cddl).
@@ -247,7 +312,7 @@ func EncodeTrieFixture(x TrieFixture, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[TrieEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieEntry, Dec: DecodeTrieEntry}.Encode(x.Entries, inner)
+	f2, err := core.VecOf[TrieEntry]{Lo: 0, Hi: core.None[int](), Elem: TrieEntryCodec{}}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -268,27 +333,40 @@ func DecodeTrieFixture(v core.Value) (TrieFixture, error) {
 	if err != nil {
 		return TrieFixture{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return TrieFixture{}, err
 	}
-	f1, err := core.Required(f, "mode", DecodeTrieMode)
+	f1, err := core.Required(f, "mode", TrieModeCodec{})
 	if err != nil {
 		return TrieFixture{}, err
 	}
-	f2, err := core.Required(f, "entries", core.VecOf[TrieEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieEntry, Dec: DecodeTrieEntry}.Decode)
+	f2, err := core.Required(f, "entries", core.VecOf[TrieEntry]{Lo: 0, Hi: core.None[int](), Elem: TrieEntryCodec{}})
 	if err != nil {
 		return TrieFixture{}, err
 	}
-	f3, err := core.Required(f, "root", DecodeHex)
+	f3, err := core.Required(f, "root", HexCodec{})
 	if err != nil {
 		return TrieFixture{}, err
 	}
-	f4, err := core.Required(f, "proof", DecodeTrieProofVector)
+	f4, err := core.Required(f, "proof", TrieProofVectorCodec{})
 	if err != nil {
 		return TrieFixture{}, err
 	}
 	return TrieFixture{Name: f0, Mode: f1, Entries: f2, Root: f3, Proof: f4}, nil
+}
+
+// TrieFixtureCodec is TrieFixture's codec (EncodeTrieFixture, DecodeTrieFixture), as composites and entry points take it.
+type TrieFixtureCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieFixture.
+func (TrieFixtureCodec) Encode(x TrieFixture, at core.Encoding) (core.Value, error) {
+	return EncodeTrieFixture(x, at)
+}
+
+// Decode is DecodeTrieFixture.
+func (TrieFixtureCodec) Decode(v core.Value) (TrieFixture, error) {
+	return DecodeTrieFixture(v)
 }
 
 // TrieLeafHash is `trie-leaf-hash` (shared/schemas/trie-vectors.cddl).
@@ -330,19 +408,32 @@ func DecodeTrieLeafHash(v core.Value) (TrieLeafHash, error) {
 	if err != nil {
 		return TrieLeafHash{}, err
 	}
-	f0, err := core.Required(f, "segment", DecodeTrieBits)
+	f0, err := core.Required(f, "segment", TrieBitsCodec{})
 	if err != nil {
 		return TrieLeafHash{}, err
 	}
-	f1, err := core.Required(f, "valueHash", DecodeHex)
+	f1, err := core.Required(f, "valueHash", HexCodec{})
 	if err != nil {
 		return TrieLeafHash{}, err
 	}
-	f2, err := core.Required(f, "hash", DecodeHex)
+	f2, err := core.Required(f, "hash", HexCodec{})
 	if err != nil {
 		return TrieLeafHash{}, err
 	}
 	return TrieLeafHash{Segment: f0, ValueHash: f1, Hash: f2}, nil
+}
+
+// TrieLeafHashCodec is TrieLeafHash's codec (EncodeTrieLeafHash, DecodeTrieLeafHash), as composites and entry points take it.
+type TrieLeafHashCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieLeafHash.
+func (TrieLeafHashCodec) Encode(x TrieLeafHash, at core.Encoding) (core.Value, error) {
+	return EncodeTrieLeafHash(x, at)
+}
+
+// Decode is DecodeTrieLeafHash.
+func (TrieLeafHashCodec) Decode(v core.Value) (TrieLeafHash, error) {
+	return DecodeTrieLeafHash(v)
 }
 
 // TrieListed is `trie-listed` (shared/schemas/trie-vectors.cddl).
@@ -377,15 +468,28 @@ func DecodeTrieListed(v core.Value) (TrieListed, error) {
 	if err != nil {
 		return TrieListed{}, err
 	}
-	f0, err := core.Required(f, "key", DecodeHex)
+	f0, err := core.Required(f, "key", HexCodec{})
 	if err != nil {
 		return TrieListed{}, err
 	}
-	f1, err := core.Required(f, "valueHash", DecodeHex)
+	f1, err := core.Required(f, "valueHash", HexCodec{})
 	if err != nil {
 		return TrieListed{}, err
 	}
 	return TrieListed{Key: f0, ValueHash: f1}, nil
+}
+
+// TrieListedCodec is TrieListed's codec (EncodeTrieListed, DecodeTrieListed), as composites and entry points take it.
+type TrieListedCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieListed.
+func (TrieListedCodec) Encode(x TrieListed, at core.Encoding) (core.Value, error) {
+	return EncodeTrieListed(x, at)
+}
+
+// Decode is DecodeTrieListed.
+func (TrieListedCodec) Decode(v core.Value) (TrieListed, error) {
+	return DecodeTrieListed(v)
 }
 
 // TrieLookup is `trie-lookup` (shared/schemas/trie-vectors.cddl).
@@ -420,15 +524,28 @@ func DecodeTrieLookup(v core.Value) (TrieLookup, error) {
 	if err != nil {
 		return TrieLookup{}, err
 	}
-	f0, err := core.Required(f, "key", DecodeHex)
+	f0, err := core.Required(f, "key", HexCodec{})
 	if err != nil {
 		return TrieLookup{}, err
 	}
-	f1, err := core.Required(f, "result", DecodeTrieLookupResult)
+	f1, err := core.Required(f, "result", TrieLookupResultCodec{})
 	if err != nil {
 		return TrieLookup{}, err
 	}
 	return TrieLookup{Key: f0, Result: f1}, nil
+}
+
+// TrieLookupCodec is TrieLookup's codec (EncodeTrieLookup, DecodeTrieLookup), as composites and entry points take it.
+type TrieLookupCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieLookup.
+func (TrieLookupCodec) Encode(x TrieLookup, at core.Encoding) (core.Value, error) {
+	return EncodeTrieLookup(x, at)
+}
+
+// Decode is DecodeTrieLookup.
+func (TrieLookupCodec) Decode(v core.Value) (TrieLookup, error) {
+	return DecodeTrieLookup(v)
 }
 
 // TrieLookupResult is `trie-lookup-result` (shared/schemas/trie-vectors.cddl): a choice of TriePresent, TrieLookupResultAbsent and TrieLookupResultNotCovered, each held by value (a pointer to one is no alternative).
@@ -480,6 +597,19 @@ func DecodeTrieLookupResult(v core.Value) (TrieLookupResult, error) {
 	default:
 		return TrieLookupResultNotCovered{}, nil
 	}
+}
+
+// TrieLookupResultCodec is TrieLookupResult's codec (EncodeTrieLookupResult, DecodeTrieLookupResult), as composites and entry points take it.
+type TrieLookupResultCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieLookupResult.
+func (TrieLookupResultCodec) Encode(x TrieLookupResult, at core.Encoding) (core.Value, error) {
+	return EncodeTrieLookupResult(x, at)
+}
+
+// Decode is DecodeTrieLookupResult.
+func (TrieLookupResultCodec) Decode(v core.Value) (TrieLookupResult, error) {
+	return DecodeTrieLookupResult(v)
 }
 
 // TrieMalformed is `trie-malformed` (shared/schemas/trie-vectors.cddl).
@@ -542,27 +672,40 @@ func DecodeTrieMalformed(v core.Value) (TrieMalformed, error) {
 	if err != nil {
 		return TrieMalformed{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return TrieMalformed{}, err
 	}
-	f1, err := core.Required(f, "mode", DecodeTrieMode)
+	f1, err := core.Required(f, "mode", TrieModeCodec{})
 	if err != nil {
 		return TrieMalformed{}, err
 	}
-	f2, err := core.Required(f, "root", DecodeHex)
+	f2, err := core.Required(f, "root", HexCodec{})
 	if err != nil {
 		return TrieMalformed{}, err
 	}
-	f3, err := core.Required(f, "cbor", DecodeHex)
+	f3, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return TrieMalformed{}, err
 	}
-	f4, err := core.Required(f, "error", proofserrors.DecodeTrieError)
+	f4, err := core.Required(f, "error", proofserrors.TrieErrorCodec{})
 	if err != nil {
 		return TrieMalformed{}, err
 	}
 	return TrieMalformed{Name: f0, Mode: f1, Root: f2, Cbor: f3, Error: f4}, nil
+}
+
+// TrieMalformedCodec is TrieMalformed's codec (EncodeTrieMalformed, DecodeTrieMalformed), as composites and entry points take it.
+type TrieMalformedCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieMalformed.
+func (TrieMalformedCodec) Encode(x TrieMalformed, at core.Encoding) (core.Value, error) {
+	return EncodeTrieMalformed(x, at)
+}
+
+// Decode is DecodeTrieMalformed.
+func (TrieMalformedCodec) Decode(v core.Value) (TrieMalformed, error) {
+	return DecodeTrieMalformed(v)
 }
 
 // TrieMode is `trie-mode` (shared/schemas/trie-vectors.cddl): a choice of TrieFixedMode and TrieVariableMode, each held by value (a pointer to one is no alternative).
@@ -608,6 +751,19 @@ func DecodeTrieMode(v core.Value) (TrieMode, error) {
 	}
 }
 
+// TrieModeCodec is TrieMode's codec (EncodeTrieMode, DecodeTrieMode), as composites and entry points take it.
+type TrieModeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieMode.
+func (TrieModeCodec) Encode(x TrieMode, at core.Encoding) (core.Value, error) {
+	return EncodeTrieMode(x, at)
+}
+
+// Decode is DecodeTrieMode.
+func (TrieModeCodec) Decode(v core.Value) (TrieMode, error) {
+	return DecodeTrieMode(v)
+}
+
 // TrieNodeHashes is `trie-node-hashes` (shared/schemas/trie-vectors.cddl).
 type TrieNodeHashes struct {
 	// Leaf is the `leaf` entry.
@@ -640,15 +796,28 @@ func DecodeTrieNodeHashes(v core.Value) (TrieNodeHashes, error) {
 	if err != nil {
 		return TrieNodeHashes{}, err
 	}
-	f0, err := core.Required(f, "leaf", DecodeTrieLeafHash)
+	f0, err := core.Required(f, "leaf", TrieLeafHashCodec{})
 	if err != nil {
 		return TrieNodeHashes{}, err
 	}
-	f1, err := core.Required(f, "branch", DecodeTrieBranchHash)
+	f1, err := core.Required(f, "branch", TrieBranchHashCodec{})
 	if err != nil {
 		return TrieNodeHashes{}, err
 	}
 	return TrieNodeHashes{Leaf: f0, Branch: f1}, nil
+}
+
+// TrieNodeHashesCodec is TrieNodeHashes's codec (EncodeTrieNodeHashes, DecodeTrieNodeHashes), as composites and entry points take it.
+type TrieNodeHashesCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieNodeHashes.
+func (TrieNodeHashesCodec) Encode(x TrieNodeHashes, at core.Encoding) (core.Value, error) {
+	return EncodeTrieNodeHashes(x, at)
+}
+
+// Decode is DecodeTrieNodeHashes.
+func (TrieNodeHashesCodec) Decode(v core.Value) (TrieNodeHashes, error) {
+	return DecodeTrieNodeHashes(v)
 }
 
 // TriePrefixListing is `trie-prefix-listing` (shared/schemas/trie-vectors.cddl).
@@ -670,7 +839,7 @@ func EncodeTriePrefixListing(x TriePrefixListing, at core.Encoding) (core.Value,
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Encode(x.Entries, inner)
+	f1, err := core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Elem: TrieListedCodec{}}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -683,15 +852,28 @@ func DecodeTriePrefixListing(v core.Value) (TriePrefixListing, error) {
 	if err != nil {
 		return TriePrefixListing{}, err
 	}
-	f0, err := core.Required(f, "prefix", DecodeHex)
+	f0, err := core.Required(f, "prefix", HexCodec{})
 	if err != nil {
 		return TriePrefixListing{}, err
 	}
-	f1, err := core.Required(f, "entries", core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Decode)
+	f1, err := core.Required(f, "entries", core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Elem: TrieListedCodec{}})
 	if err != nil {
 		return TriePrefixListing{}, err
 	}
 	return TriePrefixListing{Prefix: f0, Entries: f1}, nil
+}
+
+// TriePrefixListingCodec is TriePrefixListing's codec (EncodeTriePrefixListing, DecodeTriePrefixListing), as composites and entry points take it.
+type TriePrefixListingCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTriePrefixListing.
+func (TriePrefixListingCodec) Encode(x TriePrefixListing, at core.Encoding) (core.Value, error) {
+	return EncodeTriePrefixListing(x, at)
+}
+
+// Decode is DecodeTriePrefixListing.
+func (TriePrefixListingCodec) Decode(v core.Value) (TriePrefixListing, error) {
+	return DecodeTriePrefixListing(v)
 }
 
 // TriePresent is `trie-present` (shared/schemas/trie-vectors.cddl).
@@ -719,11 +901,24 @@ func DecodeTriePresent(v core.Value) (TriePresent, error) {
 	if err != nil {
 		return TriePresent{}, err
 	}
-	f0, err := core.Required(f, "present", DecodeHex)
+	f0, err := core.Required(f, "present", HexCodec{})
 	if err != nil {
 		return TriePresent{}, err
 	}
 	return TriePresent{Present: f0}, nil
+}
+
+// TriePresentCodec is TriePresent's codec (EncodeTriePresent, DecodeTriePresent), as composites and entry points take it.
+type TriePresentCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTriePresent.
+func (TriePresentCodec) Encode(x TriePresent, at core.Encoding) (core.Value, error) {
+	return EncodeTriePresent(x, at)
+}
+
+// Decode is DecodeTriePresent.
+func (TriePresentCodec) Decode(v core.Value) (TriePresent, error) {
+	return DecodeTriePresent(v)
 }
 
 // TrieProofVector is `trie-proof-vector` (shared/schemas/trie-vectors.cddl).
@@ -759,15 +954,15 @@ func EncodeTrieProofVector(x TrieProofVector, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Keys, inner)
+	f0, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Keys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Prefixes, inner)
+	f1, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Prefixes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[TrieRange]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRange, Dec: DecodeTrieRange}.Encode(x.Ranges, inner)
+	f2, err := core.VecOf[TrieRange]{Lo: 0, Hi: core.None[int](), Elem: TrieRangeCodec{}}.Encode(x.Ranges, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -775,15 +970,15 @@ func EncodeTrieProofVector(x TrieProofVector, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[TrieLookup]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieLookup, Dec: DecodeTrieLookup}.Encode(x.Lookups, inner)
+	f4, err := core.VecOf[TrieLookup]{Lo: 0, Hi: core.None[int](), Elem: TrieLookupCodec{}}.Encode(x.Lookups, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[TriePrefixListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeTriePrefixListing, Dec: DecodeTriePrefixListing}.Encode(x.PrefixListings, inner)
+	f5, err := core.VecOf[TriePrefixListing]{Lo: 0, Hi: core.None[int](), Elem: TriePrefixListingCodec{}}.Encode(x.PrefixListings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[TrieRangeListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRangeListing, Dec: DecodeTrieRangeListing}.Encode(x.RangeListings, inner)
+	f6, err := core.VecOf[TrieRangeListing]{Lo: 0, Hi: core.None[int](), Elem: TrieRangeListingCodec{}}.Encode(x.RangeListings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -796,35 +991,48 @@ func DecodeTrieProofVector(v core.Value) (TrieProofVector, error) {
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f0, err := core.Required(f, "keys", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f0, err := core.Required(f, "keys", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f1, err := core.Required(f, "prefixes", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f1, err := core.Required(f, "prefixes", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f2, err := core.Required(f, "ranges", core.VecOf[TrieRange]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRange, Dec: DecodeTrieRange}.Decode)
+	f2, err := core.Required(f, "ranges", core.VecOf[TrieRange]{Lo: 0, Hi: core.None[int](), Elem: TrieRangeCodec{}})
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f3, err := core.Required(f, "cbor", DecodeHex)
+	f3, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f4, err := core.Required(f, "lookups", core.VecOf[TrieLookup]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieLookup, Dec: DecodeTrieLookup}.Decode)
+	f4, err := core.Required(f, "lookups", core.VecOf[TrieLookup]{Lo: 0, Hi: core.None[int](), Elem: TrieLookupCodec{}})
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f5, err := core.Required(f, "prefixListings", core.VecOf[TriePrefixListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeTriePrefixListing, Dec: DecodeTriePrefixListing}.Decode)
+	f5, err := core.Required(f, "prefixListings", core.VecOf[TriePrefixListing]{Lo: 0, Hi: core.None[int](), Elem: TriePrefixListingCodec{}})
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f6, err := core.Required(f, "rangeListings", core.VecOf[TrieRangeListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRangeListing, Dec: DecodeTrieRangeListing}.Decode)
+	f6, err := core.Required(f, "rangeListings", core.VecOf[TrieRangeListing]{Lo: 0, Hi: core.None[int](), Elem: TrieRangeListingCodec{}})
 	if err != nil {
 		return TrieProofVector{}, err
 	}
 	return TrieProofVector{Keys: f0, Prefixes: f1, Ranges: f2, Cbor: f3, Lookups: f4, PrefixListings: f5, RangeListings: f6}, nil
+}
+
+// TrieProofVectorCodec is TrieProofVector's codec (EncodeTrieProofVector, DecodeTrieProofVector), as composites and entry points take it.
+type TrieProofVectorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieProofVector.
+func (TrieProofVectorCodec) Encode(x TrieProofVector, at core.Encoding) (core.Value, error) {
+	return EncodeTrieProofVector(x, at)
+}
+
+// Decode is DecodeTrieProofVector.
+func (TrieProofVectorCodec) Decode(v core.Value) (TrieProofVector, error) {
+	return DecodeTrieProofVector(v)
 }
 
 // TrieRange is `trie-range` (shared/schemas/trie-vectors.cddl).
@@ -849,7 +1057,7 @@ func EncodeTrieRange(x TrieRange, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Until, inner, EncodeHex)
+	f1, err := core.EncodeOptional(x.Until, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -862,15 +1070,28 @@ func DecodeTrieRange(v core.Value) (TrieRange, error) {
 	if err != nil {
 		return TrieRange{}, err
 	}
-	f0, err := core.Required(f, "from", DecodeHex)
+	f0, err := core.Required(f, "from", HexCodec{})
 	if err != nil {
 		return TrieRange{}, err
 	}
-	f1, err := core.OptionalField(f, "until", DecodeHex)
+	f1, err := core.OptionalField(f, "until", HexCodec{})
 	if err != nil {
 		return TrieRange{}, err
 	}
 	return TrieRange{From: f0, Until: f1}, nil
+}
+
+// TrieRangeCodec is TrieRange's codec (EncodeTrieRange, DecodeTrieRange), as composites and entry points take it.
+type TrieRangeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieRange.
+func (TrieRangeCodec) Encode(x TrieRange, at core.Encoding) (core.Value, error) {
+	return EncodeTrieRange(x, at)
+}
+
+// Decode is DecodeTrieRange.
+func (TrieRangeCodec) Decode(v core.Value) (TrieRange, error) {
+	return DecodeTrieRange(v)
 }
 
 // TrieRangeEntries is `trie-range-entries` (shared/schemas/trie-vectors.cddl).
@@ -885,7 +1106,7 @@ func EncodeTrieRangeEntries(x TrieRangeEntries, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Encode(x.Entries, inner)
+	f0, err := core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Elem: TrieListedCodec{}}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -898,11 +1119,24 @@ func DecodeTrieRangeEntries(v core.Value) (TrieRangeEntries, error) {
 	if err != nil {
 		return TrieRangeEntries{}, err
 	}
-	f0, err := core.Required(f, "entries", core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Decode)
+	f0, err := core.Required(f, "entries", core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Elem: TrieListedCodec{}})
 	if err != nil {
 		return TrieRangeEntries{}, err
 	}
 	return TrieRangeEntries{Entries: f0}, nil
+}
+
+// TrieRangeEntriesCodec is TrieRangeEntries's codec (EncodeTrieRangeEntries, DecodeTrieRangeEntries), as composites and entry points take it.
+type TrieRangeEntriesCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieRangeEntries.
+func (TrieRangeEntriesCodec) Encode(x TrieRangeEntries, at core.Encoding) (core.Value, error) {
+	return EncodeTrieRangeEntries(x, at)
+}
+
+// Decode is DecodeTrieRangeEntries.
+func (TrieRangeEntriesCodec) Decode(v core.Value) (TrieRangeEntries, error) {
+	return DecodeTrieRangeEntries(v)
 }
 
 // TrieRangeListing is `trie-range-listing` (shared/schemas/trie-vectors.cddl).
@@ -927,7 +1161,7 @@ func EncodeTrieRangeListing(x TrieRangeListing, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Until, inner, EncodeHex)
+	f1, err := core.EncodeOptional(x.Until, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -944,19 +1178,32 @@ func DecodeTrieRangeListing(v core.Value) (TrieRangeListing, error) {
 	if err != nil {
 		return TrieRangeListing{}, err
 	}
-	f0, err := core.Required(f, "from", DecodeHex)
+	f0, err := core.Required(f, "from", HexCodec{})
 	if err != nil {
 		return TrieRangeListing{}, err
 	}
-	f1, err := core.OptionalField(f, "until", DecodeHex)
+	f1, err := core.OptionalField(f, "until", HexCodec{})
 	if err != nil {
 		return TrieRangeListing{}, err
 	}
-	f2, err := core.Required(f, "result", DecodeTrieRangeResult)
+	f2, err := core.Required(f, "result", TrieRangeResultCodec{})
 	if err != nil {
 		return TrieRangeListing{}, err
 	}
 	return TrieRangeListing{From: f0, Until: f1, Result: f2}, nil
+}
+
+// TrieRangeListingCodec is TrieRangeListing's codec (EncodeTrieRangeListing, DecodeTrieRangeListing), as composites and entry points take it.
+type TrieRangeListingCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieRangeListing.
+func (TrieRangeListingCodec) Encode(x TrieRangeListing, at core.Encoding) (core.Value, error) {
+	return EncodeTrieRangeListing(x, at)
+}
+
+// Decode is DecodeTrieRangeListing.
+func (TrieRangeListingCodec) Decode(v core.Value) (TrieRangeListing, error) {
+	return DecodeTrieRangeListing(v)
 }
 
 // TrieRangeResult is `trie-range-result` (shared/schemas/trie-vectors.cddl): a choice of TrieRangeEntries and TrieRangeResultNotCovered, each held by value (a pointer to one is no alternative).
@@ -1001,6 +1248,19 @@ func DecodeTrieRangeResult(v core.Value) (TrieRangeResult, error) {
 	}
 }
 
+// TrieRangeResultCodec is TrieRangeResult's codec (EncodeTrieRangeResult, DecodeTrieRangeResult), as composites and entry points take it.
+type TrieRangeResultCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieRangeResult.
+func (TrieRangeResultCodec) Encode(x TrieRangeResult, at core.Encoding) (core.Value, error) {
+	return EncodeTrieRangeResult(x, at)
+}
+
+// Decode is DecodeTrieRangeResult.
+func (TrieRangeResultCodec) Decode(v core.Value) (TrieRangeResult, error) {
+	return DecodeTrieRangeResult(v)
+}
+
 // TrieVariableMode is `trie-variable-mode` (shared/schemas/trie-vectors.cddl).
 type TrieVariableMode struct {
 	// Variable is the `variable` entry.
@@ -1026,11 +1286,24 @@ func DecodeTrieVariableMode(v core.Value) (TrieVariableMode, error) {
 	if err != nil {
 		return TrieVariableMode{}, err
 	}
-	f0, err := core.Required(f, "variable", core.DecodeUint)
+	f0, err := core.Required(f, "variable", core.UintCodec{})
 	if err != nil {
 		return TrieVariableMode{}, err
 	}
 	return TrieVariableMode{Variable: f0}, nil
+}
+
+// TrieVariableModeCodec is TrieVariableMode's codec (EncodeTrieVariableMode, DecodeTrieVariableMode), as composites and entry points take it.
+type TrieVariableModeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieVariableMode.
+func (TrieVariableModeCodec) Encode(x TrieVariableMode, at core.Encoding) (core.Value, error) {
+	return EncodeTrieVariableMode(x, at)
+}
+
+// Decode is DecodeTrieVariableMode.
+func (TrieVariableModeCodec) Decode(v core.Value) (TrieVariableMode, error) {
+	return DecodeTrieVariableMode(v)
 }
 
 // TrieVectors is `trie-vectors` (shared/schemas/trie-vectors.cddl).
@@ -1074,11 +1347,11 @@ func EncodeTrieVectors(x TrieVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[TrieFixture]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieFixture, Dec: DecodeTrieFixture}.Encode(x.Fixtures, inner)
+	f5, err := core.VecOf[TrieFixture]{Lo: 0, Hi: core.None[int](), Elem: TrieFixtureCodec{}}.Encode(x.Fixtures, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[TrieMalformed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieMalformed, Dec: DecodeTrieMalformed}.Encode(x.Malformed, inner)
+	f6, err := core.VecOf[TrieMalformed]{Lo: 0, Hi: core.None[int](), Elem: TrieMalformedCodec{}}.Encode(x.Malformed, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1091,30 +1364,43 @@ func DecodeTrieVectors(v core.Value) (TrieVectors, error) {
 	if err != nil {
 		return TrieVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/trie.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/trie.md"}); err != nil {
 		return TrieVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
 		return TrieVectors{}, err
 	}
-	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {
+	if _, err := core.Required(f, "hash", core.LiteralText{Lit: "SHA-256"}); err != nil {
 		return TrieVectors{}, err
 	}
-	f3, err := core.Required(f, "emptyRoot", DecodeHex)
+	f3, err := core.Required(f, "emptyRoot", HexCodec{})
 	if err != nil {
 		return TrieVectors{}, err
 	}
-	f4, err := core.Required(f, "nodeHashes", DecodeTrieNodeHashes)
+	f4, err := core.Required(f, "nodeHashes", TrieNodeHashesCodec{})
 	if err != nil {
 		return TrieVectors{}, err
 	}
-	f5, err := core.Required(f, "fixtures", core.VecOf[TrieFixture]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieFixture, Dec: DecodeTrieFixture}.Decode)
+	f5, err := core.Required(f, "fixtures", core.VecOf[TrieFixture]{Lo: 0, Hi: core.None[int](), Elem: TrieFixtureCodec{}})
 	if err != nil {
 		return TrieVectors{}, err
 	}
-	f6, err := core.Required(f, "malformed", core.VecOf[TrieMalformed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieMalformed, Dec: DecodeTrieMalformed}.Decode)
+	f6, err := core.Required(f, "malformed", core.VecOf[TrieMalformed]{Lo: 0, Hi: core.None[int](), Elem: TrieMalformedCodec{}})
 	if err != nil {
 		return TrieVectors{}, err
 	}
 	return TrieVectors{EmptyRoot: f3, NodeHashes: f4, Fixtures: f5, Malformed: f6}, nil
+}
+
+// TrieVectorsCodec is TrieVectors's codec (EncodeTrieVectors, DecodeTrieVectors), as composites and entry points take it.
+type TrieVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieVectors.
+func (TrieVectorsCodec) Encode(x TrieVectors, at core.Encoding) (core.Value, error) {
+	return EncodeTrieVectors(x, at)
+}
+
+// Decode is DecodeTrieVectors.
+func (TrieVectorsCodec) Decode(v core.Value) (TrieVectors, error) {
+	return DecodeTrieVectors(v)
 }

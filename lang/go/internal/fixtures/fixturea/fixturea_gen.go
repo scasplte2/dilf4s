@@ -96,7 +96,7 @@ func DecodeInnerError(v core.Value) (InnerError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "what", core.Matching{Pattern: core.PatternHex}.Decode)
+		f0, err := core.Required(f, "what", core.Matching{Pattern: core.PatternHex})
 		if err != nil {
 			return nil, err
 		}
@@ -106,12 +106,25 @@ func DecodeInnerError(v core.Value) (InnerError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "name", core.DecodePreview)
+		f0, err := core.Required(f, "name", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return InnerErrorGone{Name: f0}, nil
 	}
+}
+
+// InnerErrorCodec is InnerError's codec (EncodeInnerError, DecodeInnerError), as composites and entry points take it.
+type InnerErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeInnerError.
+func (InnerErrorCodec) Encode(x InnerError, at core.Encoding) (core.Value, error) {
+	return EncodeInnerError(x, at)
+}
+
+// Decode is DecodeInnerError.
+func (InnerErrorCodec) Decode(v core.Value) (InnerError, error) {
+	return DecodeInnerError(v)
 }
 
 // InnerErrorKind is `inner-error-kind` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
@@ -147,6 +160,19 @@ func DecodeInnerErrorKind(v core.Value) (InnerErrorKind, error) {
 	return core.DecodeTextChoice(v, InnerErrorKind.Valid)
 }
 
+// InnerErrorKindCodec is InnerErrorKind's codec (EncodeInnerErrorKind, DecodeInnerErrorKind), as composites and entry points take it.
+type InnerErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeInnerErrorKind.
+func (InnerErrorKindCodec) Encode(x InnerErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeInnerErrorKind(x, at)
+}
+
+// Decode is DecodeInnerErrorKind.
+func (InnerErrorKindCodec) Decode(v core.Value) (InnerErrorKind, error) {
+	return DecodeInnerErrorKind(v)
+}
+
 // Item is `item` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
 type Item struct {
 	// X is the `x` entry.
@@ -172,11 +198,24 @@ func DecodeItem(v core.Value) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
-	f0, err := core.Required(f, "x", core.DecodeUint)
+	f0, err := core.Required(f, "x", core.UintCodec{})
 	if err != nil {
 		return Item{}, err
 	}
 	return Item{X: f0}, nil
+}
+
+// ItemCodec is Item's codec (EncodeItem, DecodeItem), as composites and entry points take it.
+type ItemCodec struct{ core.NoMisuse }
+
+// Encode is EncodeItem.
+func (ItemCodec) Encode(x Item, at core.Encoding) (core.Value, error) {
+	return EncodeItem(x, at)
+}
+
+// Decode is DecodeItem.
+func (ItemCodec) Decode(v core.Value) (Item, error) {
+	return DecodeItem(v)
 }
 
 // Items is `items` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
@@ -184,12 +223,25 @@ type Items = []Item
 
 // EncodeItems is the canonical value of x, encoded at at.
 func EncodeItems(x Items, at core.Encoding) (core.Value, error) {
-	return core.VecOf[Item]{Lo: 0, Hi: core.None[int](), Enc: EncodeItem, Dec: DecodeItem}.Encode(x, at)
+	return core.VecOf[Item]{Lo: 0, Hi: core.None[int](), Elem: ItemCodec{}}.Encode(x, at)
 }
 
 // DecodeItems is the Items of v.
 func DecodeItems(v core.Value) (Items, error) {
-	return core.VecOf[Item]{Lo: 0, Hi: core.None[int](), Enc: EncodeItem, Dec: DecodeItem}.Decode(v)
+	return core.VecOf[Item]{Lo: 0, Hi: core.None[int](), Elem: ItemCodec{}}.Decode(v)
+}
+
+// ItemsCodec is Items's codec (EncodeItems, DecodeItems), as composites and entry points take it.
+type ItemsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeItems.
+func (ItemsCodec) Encode(x Items, at core.Encoding) (core.Value, error) {
+	return EncodeItems(x, at)
+}
+
+// Decode is DecodeItems.
+func (ItemsCodec) Decode(v core.Value) (Items, error) {
+	return DecodeItems(v)
 }
 
 // Mode is `mode` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
@@ -223,6 +275,19 @@ func EncodeMode(x Mode, at core.Encoding) (core.Value, error) {
 // DecodeMode is the member of Mode that v is.
 func DecodeMode(v core.Value) (Mode, error) {
 	return core.DecodeTextChoice(v, Mode.Valid)
+}
+
+// ModeCodec is Mode's codec (EncodeMode, DecodeMode), as composites and entry points take it.
+type ModeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMode.
+func (ModeCodec) Encode(x Mode, at core.Encoding) (core.Value, error) {
+	return EncodeMode(x, at)
+}
+
+// Decode is DecodeMode.
+func (ModeCodec) Decode(v core.Value) (Mode, error) {
+	return DecodeMode(v)
 }
 
 // Notice is `notice` (lang/go/internal/fixtures/schemas/fixture-a.cddl): an error family, by kind (NoticeKind).
@@ -284,11 +349,24 @@ func DecodeNotice(v core.Value) (Notice, error) {
 	if err != nil {
 		return nil, err
 	}
-	f0, err := core.Required(f, "n", core.Uint32In{Lo: 0, Hi: 3}.Decode)
+	f0, err := core.Required(f, "n", core.Uint32In{Lo: 0, Hi: 3})
 	if err != nil {
 		return nil, err
 	}
 	return NoticeOnly{N: f0}, nil
+}
+
+// NoticeCodec is Notice's codec (EncodeNotice, DecodeNotice), as composites and entry points take it.
+type NoticeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeNotice.
+func (NoticeCodec) Encode(x Notice, at core.Encoding) (core.Value, error) {
+	return EncodeNotice(x, at)
+}
+
+// Decode is DecodeNotice.
+func (NoticeCodec) Decode(v core.Value) (Notice, error) {
+	return DecodeNotice(v)
 }
 
 // NoticeKind is `notice-kind` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
@@ -319,4 +397,17 @@ func EncodeNoticeKind(x NoticeKind, at core.Encoding) (core.Value, error) {
 // DecodeNoticeKind is the member of NoticeKind that v is.
 func DecodeNoticeKind(v core.Value) (NoticeKind, error) {
 	return core.DecodeTextChoice(v, NoticeKind.Valid)
+}
+
+// NoticeKindCodec is NoticeKind's codec (EncodeNoticeKind, DecodeNoticeKind), as composites and entry points take it.
+type NoticeKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeNoticeKind.
+func (NoticeKindCodec) Encode(x NoticeKind, at core.Encoding) (core.Value, error) {
+	return EncodeNoticeKind(x, at)
+}
+
+// Decode is DecodeNoticeKind.
+func (NoticeKindCodec) Decode(v core.Value) (NoticeKind, error) {
+	return DecodeNoticeKind(v)
 }

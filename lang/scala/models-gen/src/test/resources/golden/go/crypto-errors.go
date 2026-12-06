@@ -98,6 +98,19 @@ func DecodeCryptoBackendOperation(v core.Value) (CryptoBackendOperation, error) 
 	return core.DecodeTextChoice(v, CryptoBackendOperation.Valid)
 }
 
+// CryptoBackendOperationCodec is CryptoBackendOperation's codec (EncodeCryptoBackendOperation, DecodeCryptoBackendOperation), as composites and entry points take it.
+type CryptoBackendOperationCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoBackendOperation.
+func (CryptoBackendOperationCodec) Encode(x CryptoBackendOperation, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoBackendOperation(x, at)
+}
+
+// Decode is DecodeCryptoBackendOperation.
+func (CryptoBackendOperationCodec) Decode(v core.Value) (CryptoBackendOperation, error) {
+	return DecodeCryptoBackendOperation(v)
+}
+
 // CryptoEncodingReason is `crypto-encoding-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoEncodingReasonKind).
 //
 // Why bytes are not their subject (signing.md section 1), checked in this order: the length, then the subject's rules
@@ -350,11 +363,11 @@ func DecodeCryptoEncodingReason(v core.Value) (CryptoEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -399,12 +412,25 @@ func DecodeCryptoEncodingReason(v core.Value) (CryptoEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", DecodeEcrecoverError)
+		f0, err := core.Required(f, "error", EcrecoverErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return CryptoEncodingReasonRecovery{Err: f0}, nil
 	}
+}
+
+// CryptoEncodingReasonCodec is CryptoEncodingReason's codec (EncodeCryptoEncodingReason, DecodeCryptoEncodingReason), as composites and entry points take it.
+type CryptoEncodingReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoEncodingReason.
+func (CryptoEncodingReasonCodec) Encode(x CryptoEncodingReason, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoEncodingReason(x, at)
+}
+
+// Decode is DecodeCryptoEncodingReason.
+func (CryptoEncodingReasonCodec) Decode(v core.Value) (CryptoEncodingReason, error) {
+	return DecodeCryptoEncodingReason(v)
 }
 
 // CryptoEncodingReasonKind is `crypto-encoding-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -459,6 +485,19 @@ func EncodeCryptoEncodingReasonKind(x CryptoEncodingReasonKind, at core.Encoding
 // DecodeCryptoEncodingReasonKind is the member of CryptoEncodingReasonKind that v is.
 func DecodeCryptoEncodingReasonKind(v core.Value) (CryptoEncodingReasonKind, error) {
 	return core.DecodeTextChoice(v, CryptoEncodingReasonKind.Valid)
+}
+
+// CryptoEncodingReasonKindCodec is CryptoEncodingReasonKind's codec (EncodeCryptoEncodingReasonKind, DecodeCryptoEncodingReasonKind), as composites and entry points take it.
+type CryptoEncodingReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoEncodingReasonKind.
+func (CryptoEncodingReasonKindCodec) Encode(x CryptoEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoEncodingReasonKind(x, at)
+}
+
+// Decode is DecodeCryptoEncodingReasonKind.
+func (CryptoEncodingReasonKindCodec) Decode(v core.Value) (CryptoEncodingReasonKind, error) {
+	return DecodeCryptoEncodingReasonKind(v)
 }
 
 // CryptoError is `crypto-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoErrorKind).
@@ -590,11 +629,11 @@ func DecodeCryptoError(v core.Value) (CryptoError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeCryptoSubject)
+		f0, err := core.Required(f, "subject", CryptoSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", DecodeCryptoEncodingReason)
+		f1, err := core.Required(f, "reason", CryptoEncodingReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -604,7 +643,7 @@ func DecodeCryptoError(v core.Value) (CryptoError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeCryptoKeyReason)
+		f0, err := core.Required(f, "reason", CryptoKeyReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -614,12 +653,25 @@ func DecodeCryptoError(v core.Value) (CryptoError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "operation", DecodeCryptoBackendOperation)
+		f0, err := core.Required(f, "operation", CryptoBackendOperationCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return CryptoErrorBackendFailure{Operation: f0}, nil
 	}
+}
+
+// CryptoErrorCodec is CryptoError's codec (EncodeCryptoError, DecodeCryptoError), as composites and entry points take it.
+type CryptoErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoError.
+func (CryptoErrorCodec) Encode(x CryptoError, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoError(x, at)
+}
+
+// Decode is DecodeCryptoError.
+func (CryptoErrorCodec) Decode(v core.Value) (CryptoError, error) {
+	return DecodeCryptoError(v)
 }
 
 // CryptoErrorKind is `crypto-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -656,6 +708,19 @@ func EncodeCryptoErrorKind(x CryptoErrorKind, at core.Encoding) (core.Value, err
 // DecodeCryptoErrorKind is the member of CryptoErrorKind that v is.
 func DecodeCryptoErrorKind(v core.Value) (CryptoErrorKind, error) {
 	return core.DecodeTextChoice(v, CryptoErrorKind.Valid)
+}
+
+// CryptoErrorKindCodec is CryptoErrorKind's codec (EncodeCryptoErrorKind, DecodeCryptoErrorKind), as composites and entry points take it.
+type CryptoErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoErrorKind.
+func (CryptoErrorKindCodec) Encode(x CryptoErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoErrorKind(x, at)
+}
+
+// Decode is DecodeCryptoErrorKind.
+func (CryptoErrorKindCodec) Decode(v core.Value) (CryptoErrorKind, error) {
+	return DecodeCryptoErrorKind(v)
 }
 
 // CryptoKeyReason is `crypto-key-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoKeyReasonKind).
@@ -961,7 +1026,7 @@ func DecodeCryptoKeyReason(v core.Value) (CryptoKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		f0, err := core.Required(f, "scheme", SigningSchemeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -976,7 +1041,7 @@ func DecodeCryptoKeyReason(v core.Value) (CryptoKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		f0, err := core.Required(f, "scheme", SigningSchemeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -986,7 +1051,7 @@ func DecodeCryptoKeyReason(v core.Value) (CryptoKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		f0, err := core.Required(f, "scheme", SigningSchemeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -996,7 +1061,7 @@ func DecodeCryptoKeyReason(v core.Value) (CryptoKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		f0, err := core.Required(f, "scheme", SigningSchemeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1006,7 +1071,7 @@ func DecodeCryptoKeyReason(v core.Value) (CryptoKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		f0, err := core.Required(f, "scheme", SigningSchemeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1016,7 +1081,7 @@ func DecodeCryptoKeyReason(v core.Value) (CryptoKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1036,12 +1101,25 @@ func DecodeCryptoKeyReason(v core.Value) (CryptoKeyReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", DecodeEcrecoverError)
+		f0, err := core.Required(f, "error", EcrecoverErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return CryptoKeyReasonRecovery{Err: f0}, nil
 	}
+}
+
+// CryptoKeyReasonCodec is CryptoKeyReason's codec (EncodeCryptoKeyReason, DecodeCryptoKeyReason), as composites and entry points take it.
+type CryptoKeyReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoKeyReason.
+func (CryptoKeyReasonCodec) Encode(x CryptoKeyReason, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoKeyReason(x, at)
+}
+
+// Decode is DecodeCryptoKeyReason.
+func (CryptoKeyReasonCodec) Decode(v core.Value) (CryptoKeyReason, error) {
+	return DecodeCryptoKeyReason(v)
 }
 
 // CryptoKeyReasonKind is `crypto-key-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -1099,6 +1177,19 @@ func EncodeCryptoKeyReasonKind(x CryptoKeyReasonKind, at core.Encoding) (core.Va
 // DecodeCryptoKeyReasonKind is the member of CryptoKeyReasonKind that v is.
 func DecodeCryptoKeyReasonKind(v core.Value) (CryptoKeyReasonKind, error) {
 	return core.DecodeTextChoice(v, CryptoKeyReasonKind.Valid)
+}
+
+// CryptoKeyReasonKindCodec is CryptoKeyReasonKind's codec (EncodeCryptoKeyReasonKind, DecodeCryptoKeyReasonKind), as composites and entry points take it.
+type CryptoKeyReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoKeyReasonKind.
+func (CryptoKeyReasonKindCodec) Encode(x CryptoKeyReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoKeyReasonKind(x, at)
+}
+
+// Decode is DecodeCryptoKeyReasonKind.
+func (CryptoKeyReasonKindCodec) Decode(v core.Value) (CryptoKeyReasonKind, error) {
+	return DecodeCryptoKeyReasonKind(v)
 }
 
 // CryptoSubject is `crypto-subject` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoSubjectKind).
@@ -1387,7 +1478,7 @@ func DecodeCryptoSubject(v core.Value) (CryptoSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		f0, err := core.Required(f, "scheme", SigningSchemeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1397,7 +1488,7 @@ func DecodeCryptoSubject(v core.Value) (CryptoSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		f0, err := core.Required(f, "scheme", SigningSchemeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1407,7 +1498,7 @@ func DecodeCryptoSubject(v core.Value) (CryptoSubject, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		f0, err := core.Required(f, "scheme", SigningSchemeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1453,6 +1544,19 @@ func DecodeCryptoSubject(v core.Value) (CryptoSubject, error) {
 		}
 		return CryptoSubjectEcrecoverSignature{}, nil
 	}
+}
+
+// CryptoSubjectCodec is CryptoSubject's codec (EncodeCryptoSubject, DecodeCryptoSubject), as composites and entry points take it.
+type CryptoSubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoSubject.
+func (CryptoSubjectCodec) Encode(x CryptoSubject, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoSubject(x, at)
+}
+
+// Decode is DecodeCryptoSubject.
+func (CryptoSubjectCodec) Decode(v core.Value) (CryptoSubject, error) {
+	return DecodeCryptoSubject(v)
 }
 
 // CryptoSubjectKind is `crypto-subject-kind` (shared/schemas/crypto-errors.cddl).
@@ -1513,6 +1617,19 @@ func EncodeCryptoSubjectKind(x CryptoSubjectKind, at core.Encoding) (core.Value,
 // DecodeCryptoSubjectKind is the member of CryptoSubjectKind that v is.
 func DecodeCryptoSubjectKind(v core.Value) (CryptoSubjectKind, error) {
 	return core.DecodeTextChoice(v, CryptoSubjectKind.Valid)
+}
+
+// CryptoSubjectKindCodec is CryptoSubjectKind's codec (EncodeCryptoSubjectKind, DecodeCryptoSubjectKind), as composites and entry points take it.
+type CryptoSubjectKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoSubjectKind.
+func (CryptoSubjectKindCodec) Encode(x CryptoSubjectKind, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoSubjectKind(x, at)
+}
+
+// Decode is DecodeCryptoSubjectKind.
+func (CryptoSubjectKindCodec) Decode(v core.Value) (CryptoSubjectKind, error) {
+	return DecodeCryptoSubjectKind(v)
 }
 
 // DerivationReason is `derivation-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (DerivationReasonKind).
@@ -1801,7 +1918,7 @@ func DecodeDerivationReason(v core.Value) (DerivationReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1811,7 +1928,7 @@ func DecodeDerivationReason(v core.Value) (DerivationReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1821,7 +1938,7 @@ func DecodeDerivationReason(v core.Value) (DerivationReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1856,12 +1973,25 @@ func DecodeDerivationReason(v core.Value) (DerivationReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", DecodeCryptoError)
+		f0, err := core.Required(f, "error", CryptoErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return DerivationReasonCrypto{Err: f0}, nil
 	}
+}
+
+// DerivationReasonCodec is DerivationReason's codec (EncodeDerivationReason, DecodeDerivationReason), as composites and entry points take it.
+type DerivationReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeDerivationReason.
+func (DerivationReasonCodec) Encode(x DerivationReason, at core.Encoding) (core.Value, error) {
+	return EncodeDerivationReason(x, at)
+}
+
+// Decode is DecodeDerivationReason.
+func (DerivationReasonCodec) Decode(v core.Value) (DerivationReason, error) {
+	return DecodeDerivationReason(v)
 }
 
 // DerivationReasonKind is `derivation-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -1919,6 +2049,19 @@ func EncodeDerivationReasonKind(x DerivationReasonKind, at core.Encoding) (core.
 // DecodeDerivationReasonKind is the member of DerivationReasonKind that v is.
 func DecodeDerivationReasonKind(v core.Value) (DerivationReasonKind, error) {
 	return core.DecodeTextChoice(v, DerivationReasonKind.Valid)
+}
+
+// DerivationReasonKindCodec is DerivationReasonKind's codec (EncodeDerivationReasonKind, DecodeDerivationReasonKind), as composites and entry points take it.
+type DerivationReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeDerivationReasonKind.
+func (DerivationReasonKindCodec) Encode(x DerivationReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeDerivationReasonKind(x, at)
+}
+
+// Decode is DecodeDerivationReasonKind.
+func (DerivationReasonKindCodec) Decode(v core.Value) (DerivationReasonKind, error) {
+	return DecodeDerivationReasonKind(v)
 }
 
 // EcrecoverError is `ecrecover-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (EcrecoverErrorKind).
@@ -2068,7 +2211,7 @@ func DecodeEcrecoverError(v core.Value) (EcrecoverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -2078,7 +2221,7 @@ func DecodeEcrecoverError(v core.Value) (EcrecoverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -2088,7 +2231,7 @@ func DecodeEcrecoverError(v core.Value) (EcrecoverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -2098,12 +2241,25 @@ func DecodeEcrecoverError(v core.Value) (EcrecoverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "fault", DecodeEcrecoverKeyFault)
+		f0, err := core.Required(f, "fault", EcrecoverKeyFaultCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return EcrecoverErrorInvalidPublicKey{Fault: f0}, nil
 	}
+}
+
+// EcrecoverErrorCodec is EcrecoverError's codec (EncodeEcrecoverError, DecodeEcrecoverError), as composites and entry points take it.
+type EcrecoverErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverError.
+func (EcrecoverErrorCodec) Encode(x EcrecoverError, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverError(x, at)
+}
+
+// Decode is DecodeEcrecoverError.
+func (EcrecoverErrorCodec) Decode(v core.Value) (EcrecoverError, error) {
+	return DecodeEcrecoverError(v)
 }
 
 // EcrecoverErrorKind is `ecrecover-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -2143,6 +2299,19 @@ func EncodeEcrecoverErrorKind(x EcrecoverErrorKind, at core.Encoding) (core.Valu
 // DecodeEcrecoverErrorKind is the member of EcrecoverErrorKind that v is.
 func DecodeEcrecoverErrorKind(v core.Value) (EcrecoverErrorKind, error) {
 	return core.DecodeTextChoice(v, EcrecoverErrorKind.Valid)
+}
+
+// EcrecoverErrorKindCodec is EcrecoverErrorKind's codec (EncodeEcrecoverErrorKind, DecodeEcrecoverErrorKind), as composites and entry points take it.
+type EcrecoverErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverErrorKind.
+func (EcrecoverErrorKindCodec) Encode(x EcrecoverErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverErrorKind(x, at)
+}
+
+// Decode is DecodeEcrecoverErrorKind.
+func (EcrecoverErrorKindCodec) Decode(v core.Value) (EcrecoverErrorKind, error) {
+	return DecodeEcrecoverErrorKind(v)
 }
 
 // EcrecoverKeyFault is `ecrecover-key-fault` (shared/schemas/crypto-errors.cddl): an error family, by kind (EcrecoverKeyFaultKind).
@@ -2264,7 +2433,7 @@ func DecodeEcrecoverKeyFault(v core.Value) (EcrecoverKeyFault, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -2274,11 +2443,11 @@ func DecodeEcrecoverKeyFault(v core.Value) (EcrecoverKeyFault, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "length", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "length", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -2289,6 +2458,19 @@ func DecodeEcrecoverKeyFault(v core.Value) (EcrecoverKeyFault, error) {
 		}
 		return EcrecoverKeyFaultNotOnCurve{}, nil
 	}
+}
+
+// EcrecoverKeyFaultCodec is EcrecoverKeyFault's codec (EncodeEcrecoverKeyFault, DecodeEcrecoverKeyFault), as composites and entry points take it.
+type EcrecoverKeyFaultCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverKeyFault.
+func (EcrecoverKeyFaultCodec) Encode(x EcrecoverKeyFault, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverKeyFault(x, at)
+}
+
+// Decode is DecodeEcrecoverKeyFault.
+func (EcrecoverKeyFaultCodec) Decode(v core.Value) (EcrecoverKeyFault, error) {
+	return DecodeEcrecoverKeyFault(v)
 }
 
 // EcrecoverKeyFaultKind is `ecrecover-key-fault-kind` (shared/schemas/crypto-errors.cddl).
@@ -2327,6 +2509,19 @@ func DecodeEcrecoverKeyFaultKind(v core.Value) (EcrecoverKeyFaultKind, error) {
 	return core.DecodeTextChoice(v, EcrecoverKeyFaultKind.Valid)
 }
 
+// EcrecoverKeyFaultKindCodec is EcrecoverKeyFaultKind's codec (EncodeEcrecoverKeyFaultKind, DecodeEcrecoverKeyFaultKind), as composites and entry points take it.
+type EcrecoverKeyFaultKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverKeyFaultKind.
+func (EcrecoverKeyFaultKindCodec) Encode(x EcrecoverKeyFaultKind, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverKeyFaultKind(x, at)
+}
+
+// Decode is DecodeEcrecoverKeyFaultKind.
+func (EcrecoverKeyFaultKindCodec) Decode(v core.Value) (EcrecoverKeyFaultKind, error) {
+	return DecodeEcrecoverKeyFaultKind(v)
+}
+
 // Groth16Coordinate is `groth16-coordinate` (shared/schemas/crypto-errors.cddl).
 //
 // A coordinate of A, read to negate it.
@@ -2360,6 +2555,19 @@ func EncodeGroth16Coordinate(x Groth16Coordinate, at core.Encoding) (core.Value,
 // DecodeGroth16Coordinate is the member of Groth16Coordinate that v is.
 func DecodeGroth16Coordinate(v core.Value) (Groth16Coordinate, error) {
 	return core.DecodeTextChoice(v, Groth16Coordinate.Valid)
+}
+
+// Groth16CoordinateCodec is Groth16Coordinate's codec (EncodeGroth16Coordinate, DecodeGroth16Coordinate), as composites and entry points take it.
+type Groth16CoordinateCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16Coordinate.
+func (Groth16CoordinateCodec) Encode(x Groth16Coordinate, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16Coordinate(x, at)
+}
+
+// Decode is DecodeGroth16Coordinate.
+func (Groth16CoordinateCodec) Decode(v core.Value) (Groth16Coordinate, error) {
+	return DecodeGroth16Coordinate(v)
 }
 
 // Groth16Error is `groth16-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (Groth16ErrorKind).
@@ -2502,7 +2710,7 @@ func DecodeGroth16Error(v core.Value) (Groth16Error, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeGroth16MalformedReason)
+		f0, err := core.Required(f, "reason", Groth16MalformedReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2512,7 +2720,7 @@ func DecodeGroth16Error(v core.Value) (Groth16Error, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeGroth16InvalidReason)
+		f0, err := core.Required(f, "reason", Groth16InvalidReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2527,12 +2735,25 @@ func DecodeGroth16Error(v core.Value) (Groth16Error, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "framing", DecodeGroth16Framing)
+		f0, err := core.Required(f, "framing", Groth16FramingCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return Groth16ErrorRejected{Framing: f0}, nil
 	}
+}
+
+// Groth16ErrorCodec is Groth16Error's codec (EncodeGroth16Error, DecodeGroth16Error), as composites and entry points take it.
+type Groth16ErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16Error.
+func (Groth16ErrorCodec) Encode(x Groth16Error, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16Error(x, at)
+}
+
+// Decode is DecodeGroth16Error.
+func (Groth16ErrorCodec) Decode(v core.Value) (Groth16Error, error) {
+	return DecodeGroth16Error(v)
 }
 
 // Groth16ErrorKind is `groth16-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -2574,6 +2795,19 @@ func DecodeGroth16ErrorKind(v core.Value) (Groth16ErrorKind, error) {
 	return core.DecodeTextChoice(v, Groth16ErrorKind.Valid)
 }
 
+// Groth16ErrorKindCodec is Groth16ErrorKind's codec (EncodeGroth16ErrorKind, DecodeGroth16ErrorKind), as composites and entry points take it.
+type Groth16ErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16ErrorKind.
+func (Groth16ErrorKindCodec) Encode(x Groth16ErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16ErrorKind(x, at)
+}
+
+// Decode is DecodeGroth16ErrorKind.
+func (Groth16ErrorKindCodec) Decode(v core.Value) (Groth16ErrorKind, error) {
+	return DecodeGroth16ErrorKind(v)
+}
+
 // Groth16Framing is `groth16-framing` (shared/schemas/crypto-errors.cddl).
 //
 // SP1's framing of a proof (zk.md section 2): its verifier selector, its exit code (zero), its VK root.
@@ -2610,6 +2844,19 @@ func EncodeGroth16Framing(x Groth16Framing, at core.Encoding) (core.Value, error
 // DecodeGroth16Framing is the member of Groth16Framing that v is.
 func DecodeGroth16Framing(v core.Value) (Groth16Framing, error) {
 	return core.DecodeTextChoice(v, Groth16Framing.Valid)
+}
+
+// Groth16FramingCodec is Groth16Framing's codec (EncodeGroth16Framing, DecodeGroth16Framing), as composites and entry points take it.
+type Groth16FramingCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16Framing.
+func (Groth16FramingCodec) Encode(x Groth16Framing, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16Framing(x, at)
+}
+
+// Decode is DecodeGroth16Framing.
+func (Groth16FramingCodec) Decode(v core.Value) (Groth16Framing, error) {
+	return DecodeGroth16Framing(v)
 }
 
 // Groth16InvalidReason is `groth16-invalid-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (Groth16InvalidReasonKind).
@@ -2730,7 +2977,7 @@ func DecodeGroth16InvalidReason(v core.Value) (Groth16InvalidReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "point", DecodeGroth16ProofPoint)
+		f0, err := core.Required(f, "point", Groth16ProofPointCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2740,7 +2987,7 @@ func DecodeGroth16InvalidReason(v core.Value) (Groth16InvalidReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -2750,12 +2997,25 @@ func DecodeGroth16InvalidReason(v core.Value) (Groth16InvalidReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeZkPointReason)
+		f0, err := core.Required(f, "reason", ZkPointReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return Groth16InvalidReasonCurve{Reason: f0}, nil
 	}
+}
+
+// Groth16InvalidReasonCodec is Groth16InvalidReason's codec (EncodeGroth16InvalidReason, DecodeGroth16InvalidReason), as composites and entry points take it.
+type Groth16InvalidReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16InvalidReason.
+func (Groth16InvalidReasonCodec) Encode(x Groth16InvalidReason, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16InvalidReason(x, at)
+}
+
+// Decode is DecodeGroth16InvalidReason.
+func (Groth16InvalidReasonCodec) Decode(v core.Value) (Groth16InvalidReason, error) {
+	return DecodeGroth16InvalidReason(v)
 }
 
 // Groth16InvalidReasonKind is `groth16-invalid-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -2792,6 +3052,19 @@ func EncodeGroth16InvalidReasonKind(x Groth16InvalidReasonKind, at core.Encoding
 // DecodeGroth16InvalidReasonKind is the member of Groth16InvalidReasonKind that v is.
 func DecodeGroth16InvalidReasonKind(v core.Value) (Groth16InvalidReasonKind, error) {
 	return core.DecodeTextChoice(v, Groth16InvalidReasonKind.Valid)
+}
+
+// Groth16InvalidReasonKindCodec is Groth16InvalidReasonKind's codec (EncodeGroth16InvalidReasonKind, DecodeGroth16InvalidReasonKind), as composites and entry points take it.
+type Groth16InvalidReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16InvalidReasonKind.
+func (Groth16InvalidReasonKindCodec) Encode(x Groth16InvalidReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16InvalidReasonKind(x, at)
+}
+
+// Decode is DecodeGroth16InvalidReasonKind.
+func (Groth16InvalidReasonKindCodec) Decode(v core.Value) (Groth16InvalidReasonKind, error) {
+	return DecodeGroth16InvalidReasonKind(v)
 }
 
 // Groth16KeyPoint is `groth16-key-point` (shared/schemas/crypto-errors.cddl).
@@ -2836,6 +3109,19 @@ func EncodeGroth16KeyPoint(x Groth16KeyPoint, at core.Encoding) (core.Value, err
 // DecodeGroth16KeyPoint is the member of Groth16KeyPoint that v is.
 func DecodeGroth16KeyPoint(v core.Value) (Groth16KeyPoint, error) {
 	return core.DecodeTextChoice(v, Groth16KeyPoint.Valid)
+}
+
+// Groth16KeyPointCodec is Groth16KeyPoint's codec (EncodeGroth16KeyPoint, DecodeGroth16KeyPoint), as composites and entry points take it.
+type Groth16KeyPointCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16KeyPoint.
+func (Groth16KeyPointCodec) Encode(x Groth16KeyPoint, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16KeyPoint(x, at)
+}
+
+// Decode is DecodeGroth16KeyPoint.
+func (Groth16KeyPointCodec) Decode(v core.Value) (Groth16KeyPoint, error) {
+	return DecodeGroth16KeyPoint(v)
 }
 
 // Groth16MalformedReason is `groth16-malformed-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (Groth16MalformedReasonKind).
@@ -2985,7 +3271,7 @@ func EncodeGroth16MalformedReason(x Groth16MalformedReason, at core.Encoding) (c
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Index, inner, core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
+		f2, err := core.EncodeOptional(e.Index, inner, core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3013,7 +3299,7 @@ func EncodeGroth16MalformedReason(x Groth16MalformedReason, at core.Encoding) (c
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Index, inner, core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
+		f2, err := core.EncodeOptional(e.Index, inner, core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3068,19 +3354,19 @@ func DecodeGroth16MalformedReason(v core.Value) (Groth16MalformedReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeGroth16Subject)
+		f0, err := core.Required(f, "subject", Groth16SubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.OptionalField(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f3, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f3, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -3095,11 +3381,11 @@ func DecodeGroth16MalformedReason(v core.Value) (Groth16MalformedReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "point", DecodeGroth16KeyPoint)
+		f0, err := core.Required(f, "point", Groth16KeyPointCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.OptionalField(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3109,7 +3395,7 @@ func DecodeGroth16MalformedReason(v core.Value) (Groth16MalformedReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "coordinate", DecodeGroth16Coordinate)
+		f0, err := core.Required(f, "coordinate", Groth16CoordinateCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3119,11 +3405,11 @@ func DecodeGroth16MalformedReason(v core.Value) (Groth16MalformedReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3133,12 +3419,25 @@ func DecodeGroth16MalformedReason(v core.Value) (Groth16MalformedReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeZkMalformedReason)
+		f0, err := core.Required(f, "reason", ZkMalformedReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return Groth16MalformedReasonCurve{Reason: f0}, nil
 	}
+}
+
+// Groth16MalformedReasonCodec is Groth16MalformedReason's codec (EncodeGroth16MalformedReason, DecodeGroth16MalformedReason), as composites and entry points take it.
+type Groth16MalformedReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16MalformedReason.
+func (Groth16MalformedReasonCodec) Encode(x Groth16MalformedReason, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16MalformedReason(x, at)
+}
+
+// Decode is DecodeGroth16MalformedReason.
+func (Groth16MalformedReasonCodec) Decode(v core.Value) (Groth16MalformedReason, error) {
+	return DecodeGroth16MalformedReason(v)
 }
 
 // Groth16MalformedReasonKind is `groth16-malformed-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -3186,6 +3485,19 @@ func DecodeGroth16MalformedReasonKind(v core.Value) (Groth16MalformedReasonKind,
 	return core.DecodeTextChoice(v, Groth16MalformedReasonKind.Valid)
 }
 
+// Groth16MalformedReasonKindCodec is Groth16MalformedReasonKind's codec (EncodeGroth16MalformedReasonKind, DecodeGroth16MalformedReasonKind), as composites and entry points take it.
+type Groth16MalformedReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16MalformedReasonKind.
+func (Groth16MalformedReasonKindCodec) Encode(x Groth16MalformedReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16MalformedReasonKind(x, at)
+}
+
+// Decode is DecodeGroth16MalformedReasonKind.
+func (Groth16MalformedReasonKindCodec) Decode(v core.Value) (Groth16MalformedReasonKind, error) {
+	return DecodeGroth16MalformedReasonKind(v)
+}
+
 // Groth16ProofPoint is `groth16-proof-point` (shared/schemas/crypto-errors.cddl).
 //
 // A proof's point: A (G1), B (G2) or C (G1).
@@ -3222,6 +3534,19 @@ func EncodeGroth16ProofPoint(x Groth16ProofPoint, at core.Encoding) (core.Value,
 // DecodeGroth16ProofPoint is the member of Groth16ProofPoint that v is.
 func DecodeGroth16ProofPoint(v core.Value) (Groth16ProofPoint, error) {
 	return core.DecodeTextChoice(v, Groth16ProofPoint.Valid)
+}
+
+// Groth16ProofPointCodec is Groth16ProofPoint's codec (EncodeGroth16ProofPoint, DecodeGroth16ProofPoint), as composites and entry points take it.
+type Groth16ProofPointCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16ProofPoint.
+func (Groth16ProofPointCodec) Encode(x Groth16ProofPoint, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16ProofPoint(x, at)
+}
+
+// Decode is DecodeGroth16ProofPoint.
+func (Groth16ProofPointCodec) Decode(v core.Value) (Groth16ProofPoint, error) {
+	return DecodeGroth16ProofPoint(v)
 }
 
 // Groth16Subject is `groth16-subject` (shared/schemas/crypto-errors.cddl).
@@ -3279,6 +3604,19 @@ func EncodeGroth16Subject(x Groth16Subject, at core.Encoding) (core.Value, error
 // DecodeGroth16Subject is the member of Groth16Subject that v is.
 func DecodeGroth16Subject(v core.Value) (Groth16Subject, error) {
 	return core.DecodeTextChoice(v, Groth16Subject.Valid)
+}
+
+// Groth16SubjectCodec is Groth16Subject's codec (EncodeGroth16Subject, DecodeGroth16Subject), as composites and entry points take it.
+type Groth16SubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroth16Subject.
+func (Groth16SubjectCodec) Encode(x Groth16Subject, at core.Encoding) (core.Value, error) {
+	return EncodeGroth16Subject(x, at)
+}
+
+// Decode is DecodeGroth16Subject.
+func (Groth16SubjectCodec) Decode(v core.Value) (Groth16Subject, error) {
+	return DecodeGroth16Subject(v)
 }
 
 // GroupDecodeReason is `group-decode-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (GroupDecodeReasonKind).
@@ -3443,11 +3781,11 @@ func DecodeGroupDecodeReason(v core.Value) (GroupDecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -3457,7 +3795,7 @@ func DecodeGroupDecodeReason(v core.Value) (GroupDecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -3478,6 +3816,19 @@ func DecodeGroupDecodeReason(v core.Value) (GroupDecodeReason, error) {
 		}
 		return GroupDecodeReasonNonCanonicalEncoding{}, nil
 	}
+}
+
+// GroupDecodeReasonCodec is GroupDecodeReason's codec (EncodeGroupDecodeReason, DecodeGroupDecodeReason), as composites and entry points take it.
+type GroupDecodeReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroupDecodeReason.
+func (GroupDecodeReasonCodec) Encode(x GroupDecodeReason, at core.Encoding) (core.Value, error) {
+	return EncodeGroupDecodeReason(x, at)
+}
+
+// Decode is DecodeGroupDecodeReason.
+func (GroupDecodeReasonCodec) Decode(v core.Value) (GroupDecodeReason, error) {
+	return DecodeGroupDecodeReason(v)
 }
 
 // GroupDecodeReasonKind is `group-decode-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -3520,6 +3871,19 @@ func EncodeGroupDecodeReasonKind(x GroupDecodeReasonKind, at core.Encoding) (cor
 // DecodeGroupDecodeReasonKind is the member of GroupDecodeReasonKind that v is.
 func DecodeGroupDecodeReasonKind(v core.Value) (GroupDecodeReasonKind, error) {
 	return core.DecodeTextChoice(v, GroupDecodeReasonKind.Valid)
+}
+
+// GroupDecodeReasonKindCodec is GroupDecodeReasonKind's codec (EncodeGroupDecodeReasonKind, DecodeGroupDecodeReasonKind), as composites and entry points take it.
+type GroupDecodeReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeGroupDecodeReasonKind.
+func (GroupDecodeReasonKindCodec) Encode(x GroupDecodeReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeGroupDecodeReasonKind(x, at)
+}
+
+// Decode is DecodeGroupDecodeReasonKind.
+func (GroupDecodeReasonKindCodec) Decode(v core.Value) (GroupDecodeReasonKind, error) {
+	return DecodeGroupDecodeReasonKind(v)
 }
 
 // KesError is `kes-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (KesErrorKind).
@@ -3683,7 +4047,7 @@ func DecodeKesError(v core.Value) (KesError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeKesMalformedReason)
+		f0, err := core.Required(f, "reason", KesMalformedReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3693,15 +4057,15 @@ func DecodeKesError(v core.Value) (KesError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "period", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "period", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "first", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "first", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "total", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "total", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3711,7 +4075,7 @@ func DecodeKesError(v core.Value) (KesError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "period", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "period", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3721,12 +4085,25 @@ func DecodeKesError(v core.Value) (KesError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeKesInconsistency)
+		f0, err := core.Required(f, "reason", KesInconsistencyCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return KesErrorInconsistentKey{Reason: f0}, nil
 	}
+}
+
+// KesErrorCodec is KesError's codec (EncodeKesError, DecodeKesError), as composites and entry points take it.
+type KesErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesError.
+func (KesErrorCodec) Encode(x KesError, at core.Encoding) (core.Value, error) {
+	return EncodeKesError(x, at)
+}
+
+// Decode is DecodeKesError.
+func (KesErrorCodec) Decode(v core.Value) (KesError, error) {
+	return DecodeKesError(v)
 }
 
 // KesErrorKind is `kes-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -3766,6 +4143,19 @@ func EncodeKesErrorKind(x KesErrorKind, at core.Encoding) (core.Value, error) {
 // DecodeKesErrorKind is the member of KesErrorKind that v is.
 func DecodeKesErrorKind(v core.Value) (KesErrorKind, error) {
 	return core.DecodeTextChoice(v, KesErrorKind.Valid)
+}
+
+// KesErrorKindCodec is KesErrorKind's codec (EncodeKesErrorKind, DecodeKesErrorKind), as composites and entry points take it.
+type KesErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesErrorKind.
+func (KesErrorKindCodec) Encode(x KesErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeKesErrorKind(x, at)
+}
+
+// Decode is DecodeKesErrorKind.
+func (KesErrorKindCodec) Decode(v core.Value) (KesErrorKind, error) {
+	return DecodeKesErrorKind(v)
 }
 
 // KesInconsistency is `kes-inconsistency` (shared/schemas/crypto-errors.cddl): an error family, by kind (KesInconsistencyKind).
@@ -4020,7 +4410,7 @@ func DecodeKesInconsistency(v core.Value) (KesInconsistency, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "height", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f0, err := core.Required(f, "height", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -4030,11 +4420,11 @@ func DecodeKesInconsistency(v core.Value) (KesInconsistency, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "period", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "period", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "height", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f1, err := core.Required(f, "height", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -4044,7 +4434,7 @@ func DecodeKesInconsistency(v core.Value) (KesInconsistency, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "height", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f0, err := core.Required(f, "height", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -4059,7 +4449,7 @@ func DecodeKesInconsistency(v core.Value) (KesInconsistency, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "tree", DecodeKesTree)
+		f0, err := core.Required(f, "tree", KesTreeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4069,7 +4459,7 @@ func DecodeKesInconsistency(v core.Value) (KesInconsistency, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "tree", DecodeKesTree)
+		f0, err := core.Required(f, "tree", KesTreeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4084,12 +4474,25 @@ func DecodeKesInconsistency(v core.Value) (KesInconsistency, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "part", DecodeKesKeyPart)
+		f0, err := core.Required(f, "part", KesKeyPartCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return KesInconsistencyTruncated{Part: f0}, nil
 	}
+}
+
+// KesInconsistencyCodec is KesInconsistency's codec (EncodeKesInconsistency, DecodeKesInconsistency), as composites and entry points take it.
+type KesInconsistencyCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesInconsistency.
+func (KesInconsistencyCodec) Encode(x KesInconsistency, at core.Encoding) (core.Value, error) {
+	return EncodeKesInconsistency(x, at)
+}
+
+// Decode is DecodeKesInconsistency.
+func (KesInconsistencyCodec) Decode(v core.Value) (KesInconsistency, error) {
+	return DecodeKesInconsistency(v)
 }
 
 // KesInconsistencyKind is `kes-inconsistency-kind` (shared/schemas/crypto-errors.cddl).
@@ -4143,6 +4546,19 @@ func DecodeKesInconsistencyKind(v core.Value) (KesInconsistencyKind, error) {
 	return core.DecodeTextChoice(v, KesInconsistencyKind.Valid)
 }
 
+// KesInconsistencyKindCodec is KesInconsistencyKind's codec (EncodeKesInconsistencyKind, DecodeKesInconsistencyKind), as composites and entry points take it.
+type KesInconsistencyKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesInconsistencyKind.
+func (KesInconsistencyKindCodec) Encode(x KesInconsistencyKind, at core.Encoding) (core.Value, error) {
+	return EncodeKesInconsistencyKind(x, at)
+}
+
+// Decode is DecodeKesInconsistencyKind.
+func (KesInconsistencyKindCodec) Decode(v core.Value) (KesInconsistencyKind, error) {
+	return DecodeKesInconsistencyKind(v)
+}
+
 // KesKeyPart is `kes-key-part` (shared/schemas/crypto-errors.cddl).
 //
 // A part of a KES signing key's encoding: a sum tree's leaf or node (a Cardano key at a depth is a node), or a
@@ -4180,6 +4596,19 @@ func EncodeKesKeyPart(x KesKeyPart, at core.Encoding) (core.Value, error) {
 // DecodeKesKeyPart is the member of KesKeyPart that v is.
 func DecodeKesKeyPart(v core.Value) (KesKeyPart, error) {
 	return core.DecodeTextChoice(v, KesKeyPart.Valid)
+}
+
+// KesKeyPartCodec is KesKeyPart's codec (EncodeKesKeyPart, DecodeKesKeyPart), as composites and entry points take it.
+type KesKeyPartCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesKeyPart.
+func (KesKeyPartCodec) Encode(x KesKeyPart, at core.Encoding) (core.Value, error) {
+	return EncodeKesKeyPart(x, at)
+}
+
+// Decode is DecodeKesKeyPart.
+func (KesKeyPartCodec) Decode(v core.Value) (KesKeyPart, error) {
+	return DecodeKesKeyPart(v)
 }
 
 // KesMalformedReason is `kes-malformed-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (KesMalformedReasonKind).
@@ -4405,15 +4834,15 @@ func DecodeKesMalformedReason(v core.Value) (KesMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeKesSubject)
+		f0, err := core.Required(f, "subject", KesSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -4423,11 +4852,11 @@ func DecodeKesMalformedReason(v core.Value) (KesMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f1, err := core.Required(f, "max", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -4437,11 +4866,11 @@ func DecodeKesMalformedReason(v core.Value) (KesMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f1, err := core.Required(f, "max", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -4451,15 +4880,15 @@ func DecodeKesMalformedReason(v core.Value) (KesMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "superHeight", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "superHeight", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "subHeight", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "subHeight", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "max", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f2, err := core.Required(f, "max", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -4469,16 +4898,29 @@ func DecodeKesMalformedReason(v core.Value) (KesMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "outputSize", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "outputSize", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return KesMalformedReasonHashOutput{OutputSize: f0, Minimum: f1}, nil
 	}
+}
+
+// KesMalformedReasonCodec is KesMalformedReason's codec (EncodeKesMalformedReason, DecodeKesMalformedReason), as composites and entry points take it.
+type KesMalformedReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesMalformedReason.
+func (KesMalformedReasonCodec) Encode(x KesMalformedReason, at core.Encoding) (core.Value, error) {
+	return EncodeKesMalformedReason(x, at)
+}
+
+// Decode is DecodeKesMalformedReason.
+func (KesMalformedReasonCodec) Decode(v core.Value) (KesMalformedReason, error) {
+	return DecodeKesMalformedReason(v)
 }
 
 // KesMalformedReasonKind is `kes-malformed-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -4523,6 +4965,19 @@ func DecodeKesMalformedReasonKind(v core.Value) (KesMalformedReasonKind, error) 
 	return core.DecodeTextChoice(v, KesMalformedReasonKind.Valid)
 }
 
+// KesMalformedReasonKindCodec is KesMalformedReasonKind's codec (EncodeKesMalformedReasonKind, DecodeKesMalformedReasonKind), as composites and entry points take it.
+type KesMalformedReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesMalformedReasonKind.
+func (KesMalformedReasonKindCodec) Encode(x KesMalformedReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeKesMalformedReasonKind(x, at)
+}
+
+// Decode is DecodeKesMalformedReasonKind.
+func (KesMalformedReasonKindCodec) Decode(v core.Value) (KesMalformedReasonKind, error) {
+	return DecodeKesMalformedReasonKind(v)
+}
+
 // KesSubject is `kes-subject` (shared/schemas/crypto-errors.cddl).
 //
 // An exact-width input of a KES operation: a key pair's seed, a signing key, a verifying key or a signature.
@@ -4564,6 +5019,19 @@ func DecodeKesSubject(v core.Value) (KesSubject, error) {
 	return core.DecodeTextChoice(v, KesSubject.Valid)
 }
 
+// KesSubjectCodec is KesSubject's codec (EncodeKesSubject, DecodeKesSubject), as composites and entry points take it.
+type KesSubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesSubject.
+func (KesSubjectCodec) Encode(x KesSubject, at core.Encoding) (core.Value, error) {
+	return EncodeKesSubject(x, at)
+}
+
+// Decode is DecodeKesSubject.
+func (KesSubjectCodec) Decode(v core.Value) (KesSubject, error) {
+	return DecodeKesSubject(v)
+}
+
 // KesTree is `kes-tree` (shared/schemas/crypto-errors.cddl).
 //
 // A sum tree whose active leaf is meant: a sum key's own ("sum"), or a product key's super or sub tree.
@@ -4600,6 +5068,19 @@ func EncodeKesTree(x KesTree, at core.Encoding) (core.Value, error) {
 // DecodeKesTree is the member of KesTree that v is.
 func DecodeKesTree(v core.Value) (KesTree, error) {
 	return core.DecodeTextChoice(v, KesTree.Valid)
+}
+
+// KesTreeCodec is KesTree's codec (EncodeKesTree, DecodeKesTree), as composites and entry points take it.
+type KesTreeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesTree.
+func (KesTreeCodec) Encode(x KesTree, at core.Encoding) (core.Value, error) {
+	return EncodeKesTree(x, at)
+}
+
+// Decode is DecodeKesTree.
+func (KesTreeCodec) Decode(v core.Value) (KesTree, error) {
+	return DecodeKesTree(v)
 }
 
 // KeyError is `key-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (KeyErrorKind).
@@ -4743,7 +5224,7 @@ func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeOptional(e.Actual, inner, core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f1, err := core.EncodeOptional(e.Actual, inner, core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4767,7 +5248,7 @@ func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Separator, inner, core.EncodePreview)
+		f2, err := core.EncodeOptional(e.Separator, inner, core.PreviewCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4801,11 +5282,11 @@ func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Segment, inner, core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
+		f2, err := core.EncodeOptional(e.Segment, inner, core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.EncodeOptional(e.Digits, inner, core.Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
+		f3, err := core.EncodeOptional(e.Digits, inner, core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4826,7 +5307,7 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.OptionalField(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.OptionalField(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -4836,7 +5317,7 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeMnemonicReason)
+		f0, err := core.Required(f, "reason", MnemonicReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4846,11 +5327,11 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeWordListReason)
+		f0, err := core.Required(f, "reason", WordListReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "separator", core.DecodePreview)
+		f1, err := core.OptionalField(f, "separator", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4860,7 +5341,7 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodePassphraseReason)
+		f0, err := core.Required(f, "reason", PassphraseReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4870,7 +5351,7 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeDerivationReason)
+		f0, err := core.Required(f, "reason", DerivationReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4880,20 +5361,33 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "refusal", DecodePathRefusal)
+		f0, err := core.Required(f, "refusal", PathRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "segment", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.OptionalField(f, "segment", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.OptionalField(f, "digits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.OptionalField(f, "digits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return KeyErrorInvalidPath{Refusal: f0, Segment: f1, Digits: f2}, nil
 	}
+}
+
+// KeyErrorCodec is KeyError's codec (EncodeKeyError, DecodeKeyError), as composites and entry points take it.
+type KeyErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKeyError.
+func (KeyErrorCodec) Encode(x KeyError, at core.Encoding) (core.Value, error) {
+	return EncodeKeyError(x, at)
+}
+
+// Decode is DecodeKeyError.
+func (KeyErrorCodec) Decode(v core.Value) (KeyError, error) {
+	return DecodeKeyError(v)
 }
 
 // KeyErrorKind is `key-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -4939,6 +5433,19 @@ func EncodeKeyErrorKind(x KeyErrorKind, at core.Encoding) (core.Value, error) {
 // DecodeKeyErrorKind is the member of KeyErrorKind that v is.
 func DecodeKeyErrorKind(v core.Value) (KeyErrorKind, error) {
 	return core.DecodeTextChoice(v, KeyErrorKind.Valid)
+}
+
+// KeyErrorKindCodec is KeyErrorKind's codec (EncodeKeyErrorKind, DecodeKeyErrorKind), as composites and entry points take it.
+type KeyErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKeyErrorKind.
+func (KeyErrorKindCodec) Encode(x KeyErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeKeyErrorKind(x, at)
+}
+
+// Decode is DecodeKeyErrorKind.
+func (KeyErrorKindCodec) Decode(v core.Value) (KeyErrorKind, error) {
+	return DecodeKeyErrorKind(v)
 }
 
 // MnemonicReason is `mnemonic-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (MnemonicReasonKind).
@@ -5106,7 +5613,7 @@ func DecodeMnemonicReason(v core.Value) (MnemonicReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5116,7 +5623,7 @@ func DecodeMnemonicReason(v core.Value) (MnemonicReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5127,6 +5634,19 @@ func DecodeMnemonicReason(v core.Value) (MnemonicReason, error) {
 		}
 		return MnemonicReasonChecksum{}, nil
 	}
+}
+
+// MnemonicReasonCodec is MnemonicReason's codec (EncodeMnemonicReason, DecodeMnemonicReason), as composites and entry points take it.
+type MnemonicReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMnemonicReason.
+func (MnemonicReasonCodec) Encode(x MnemonicReason, at core.Encoding) (core.Value, error) {
+	return EncodeMnemonicReason(x, at)
+}
+
+// Decode is DecodeMnemonicReason.
+func (MnemonicReasonCodec) Decode(v core.Value) (MnemonicReason, error) {
+	return DecodeMnemonicReason(v)
 }
 
 // MnemonicReasonKind is `mnemonic-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -5171,6 +5691,19 @@ func DecodeMnemonicReasonKind(v core.Value) (MnemonicReasonKind, error) {
 	return core.DecodeTextChoice(v, MnemonicReasonKind.Valid)
 }
 
+// MnemonicReasonKindCodec is MnemonicReasonKind's codec (EncodeMnemonicReasonKind, DecodeMnemonicReasonKind), as composites and entry points take it.
+type MnemonicReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMnemonicReasonKind.
+func (MnemonicReasonKindCodec) Encode(x MnemonicReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeMnemonicReasonKind(x, at)
+}
+
+// Decode is DecodeMnemonicReasonKind.
+func (MnemonicReasonKindCodec) Decode(v core.Value) (MnemonicReasonKind, error) {
+	return DecodeMnemonicReasonKind(v)
+}
+
 // PassphraseReason is `passphrase-reason` (shared/schemas/crypto-errors.cddl).
 //
 // Why a passphrase is refused: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, a noncharacter or
@@ -5210,6 +5743,19 @@ func EncodePassphraseReason(x PassphraseReason, at core.Encoding) (core.Value, e
 // DecodePassphraseReason is the member of PassphraseReason that v is.
 func DecodePassphraseReason(v core.Value) (PassphraseReason, error) {
 	return core.DecodeTextChoice(v, PassphraseReason.Valid)
+}
+
+// PassphraseReasonCodec is PassphraseReason's codec (EncodePassphraseReason, DecodePassphraseReason), as composites and entry points take it.
+type PassphraseReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodePassphraseReason.
+func (PassphraseReasonCodec) Encode(x PassphraseReason, at core.Encoding) (core.Value, error) {
+	return EncodePassphraseReason(x, at)
+}
+
+// Decode is DecodePassphraseReason.
+func (PassphraseReasonCodec) Decode(v core.Value) (PassphraseReason, error) {
+	return DecodePassphraseReason(v)
 }
 
 // PathRefusal is `path-refusal` (shared/schemas/crypto-errors.cddl).
@@ -5259,6 +5805,19 @@ func EncodePathRefusal(x PathRefusal, at core.Encoding) (core.Value, error) {
 // DecodePathRefusal is the member of PathRefusal that v is.
 func DecodePathRefusal(v core.Value) (PathRefusal, error) {
 	return core.DecodeTextChoice(v, PathRefusal.Valid)
+}
+
+// PathRefusalCodec is PathRefusal's codec (EncodePathRefusal, DecodePathRefusal), as composites and entry points take it.
+type PathRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodePathRefusal.
+func (PathRefusalCodec) Encode(x PathRefusal, at core.Encoding) (core.Value, error) {
+	return EncodePathRefusal(x, at)
+}
+
+// Decode is DecodePathRefusal.
+func (PathRefusalCodec) Decode(v core.Value) (PathRefusal, error) {
+	return DecodePathRefusal(v)
 }
 
 // SigmaError is `sigma-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (SigmaErrorKind).
@@ -5415,7 +5974,7 @@ func DecodeSigmaError(v core.Value) (SigmaError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeSigmaPropositionReason)
+		f0, err := core.Required(f, "reason", SigmaPropositionReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5425,11 +5984,11 @@ func DecodeSigmaError(v core.Value) (SigmaError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "role", DecodeSigmaPointRole)
+		f0, err := core.Required(f, "role", SigmaPointRoleCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", DecodeGroupDecodeReason)
+		f1, err := core.Required(f, "reason", GroupDecodeReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5439,11 +5998,11 @@ func DecodeSigmaError(v core.Value) (SigmaError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -5454,6 +6013,19 @@ func DecodeSigmaError(v core.Value) (SigmaError, error) {
 		}
 		return SigmaErrorResponseOutOfRange{}, nil
 	}
+}
+
+// SigmaErrorCodec is SigmaError's codec (EncodeSigmaError, DecodeSigmaError), as composites and entry points take it.
+type SigmaErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaError.
+func (SigmaErrorCodec) Encode(x SigmaError, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaError(x, at)
+}
+
+// Decode is DecodeSigmaError.
+func (SigmaErrorCodec) Decode(v core.Value) (SigmaError, error) {
+	return DecodeSigmaError(v)
 }
 
 // SigmaErrorKind is `sigma-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -5493,6 +6065,19 @@ func EncodeSigmaErrorKind(x SigmaErrorKind, at core.Encoding) (core.Value, error
 // DecodeSigmaErrorKind is the member of SigmaErrorKind that v is.
 func DecodeSigmaErrorKind(v core.Value) (SigmaErrorKind, error) {
 	return core.DecodeTextChoice(v, SigmaErrorKind.Valid)
+}
+
+// SigmaErrorKindCodec is SigmaErrorKind's codec (EncodeSigmaErrorKind, DecodeSigmaErrorKind), as composites and entry points take it.
+type SigmaErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaErrorKind.
+func (SigmaErrorKindCodec) Encode(x SigmaErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaErrorKind(x, at)
+}
+
+// Decode is DecodeSigmaErrorKind.
+func (SigmaErrorKindCodec) Decode(v core.Value) (SigmaErrorKind, error) {
+	return DecodeSigmaErrorKind(v)
 }
 
 // SigmaPointRole is `sigma-point-role` (shared/schemas/crypto-errors.cddl).
@@ -5537,6 +6122,19 @@ func EncodeSigmaPointRole(x SigmaPointRole, at core.Encoding) (core.Value, error
 // DecodeSigmaPointRole is the member of SigmaPointRole that v is.
 func DecodeSigmaPointRole(v core.Value) (SigmaPointRole, error) {
 	return core.DecodeTextChoice(v, SigmaPointRole.Valid)
+}
+
+// SigmaPointRoleCodec is SigmaPointRole's codec (EncodeSigmaPointRole, DecodeSigmaPointRole), as composites and entry points take it.
+type SigmaPointRoleCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaPointRole.
+func (SigmaPointRoleCodec) Encode(x SigmaPointRole, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaPointRole(x, at)
+}
+
+// Decode is DecodeSigmaPointRole.
+func (SigmaPointRoleCodec) Decode(v core.Value) (SigmaPointRole, error) {
+	return DecodeSigmaPointRole(v)
 }
 
 // SigmaPropositionReason is `sigma-proposition-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (SigmaPropositionReasonKind).
@@ -5867,7 +6465,7 @@ func EncodeSigmaPropositionReason(x SigmaPropositionReason, at core.Encoding) (c
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeOptional(e.Actual, inner, core.EncodeValueKind)
+		f2, err := core.EncodeOptional(e.Actual, inner, core.ValueKindCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -5926,7 +6524,7 @@ func DecodeSigmaPropositionReason(v core.Value) (SigmaPropositionReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "role", DecodeSigmaPointRole)
+		f0, err := core.Required(f, "role", SigmaPointRoleCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5936,7 +6534,7 @@ func DecodeSigmaPropositionReason(v core.Value) (SigmaPropositionReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5946,7 +6544,7 @@ func DecodeSigmaPropositionReason(v core.Value) (SigmaPropositionReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5956,11 +6554,11 @@ func DecodeSigmaPropositionReason(v core.Value) (SigmaPropositionReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "k", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "k", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "children", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "children", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5975,7 +6573,7 @@ func DecodeSigmaPropositionReason(v core.Value) (SigmaPropositionReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5985,7 +6583,7 @@ func DecodeSigmaPropositionReason(v core.Value) (SigmaPropositionReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5995,11 +6593,11 @@ func DecodeSigmaPropositionReason(v core.Value) (SigmaPropositionReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "role", DecodeSigmaPointRole)
+		f0, err := core.Required(f, "role", SigmaPointRoleCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.OptionalField(f, "actual", core.DecodeValueKind)
+		f1, err := core.OptionalField(f, "actual", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6029,16 +6627,29 @@ func DecodeSigmaPropositionReason(v core.Value) (SigmaPropositionReason, error) 
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "proposition", DecodeSigmaPropositionType)
+		f0, err := core.Required(f, "proposition", SigmaPropositionTypeCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return SigmaPropositionReasonFields{Proposition: f0, Count: f1}, nil
 	}
+}
+
+// SigmaPropositionReasonCodec is SigmaPropositionReason's codec (EncodeSigmaPropositionReason, DecodeSigmaPropositionReason), as composites and entry points take it.
+type SigmaPropositionReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaPropositionReason.
+func (SigmaPropositionReasonCodec) Encode(x SigmaPropositionReason, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaPropositionReason(x, at)
+}
+
+// Decode is DecodeSigmaPropositionReason.
+func (SigmaPropositionReasonCodec) Decode(v core.Value) (SigmaPropositionReason, error) {
+	return DecodeSigmaPropositionReason(v)
 }
 
 // SigmaPropositionReasonKind is `sigma-proposition-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -6107,6 +6718,19 @@ func DecodeSigmaPropositionReasonKind(v core.Value) (SigmaPropositionReasonKind,
 	return core.DecodeTextChoice(v, SigmaPropositionReasonKind.Valid)
 }
 
+// SigmaPropositionReasonKindCodec is SigmaPropositionReasonKind's codec (EncodeSigmaPropositionReasonKind, DecodeSigmaPropositionReasonKind), as composites and entry points take it.
+type SigmaPropositionReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaPropositionReasonKind.
+func (SigmaPropositionReasonKindCodec) Encode(x SigmaPropositionReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaPropositionReasonKind(x, at)
+}
+
+// Decode is DecodeSigmaPropositionReasonKind.
+func (SigmaPropositionReasonKindCodec) Decode(v core.Value) (SigmaPropositionReasonKind, error) {
+	return DecodeSigmaPropositionReasonKind(v)
+}
+
 // SigmaPropositionType is `sigma-proposition-type` (shared/schemas/crypto-errors.cddl).
 //
 // A proposition's type (sigma.md section 3).
@@ -6149,6 +6773,19 @@ func EncodeSigmaPropositionType(x SigmaPropositionType, at core.Encoding) (core.
 // DecodeSigmaPropositionType is the member of SigmaPropositionType that v is.
 func DecodeSigmaPropositionType(v core.Value) (SigmaPropositionType, error) {
 	return core.DecodeTextChoice(v, SigmaPropositionType.Valid)
+}
+
+// SigmaPropositionTypeCodec is SigmaPropositionType's codec (EncodeSigmaPropositionType, DecodeSigmaPropositionType), as composites and entry points take it.
+type SigmaPropositionTypeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaPropositionType.
+func (SigmaPropositionTypeCodec) Encode(x SigmaPropositionType, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaPropositionType(x, at)
+}
+
+// Decode is DecodeSigmaPropositionType.
+func (SigmaPropositionTypeCodec) Decode(v core.Value) (SigmaPropositionType, error) {
+	return DecodeSigmaPropositionType(v)
 }
 
 // SigmaProverError is `sigma-prover-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (SigmaProverErrorKind).
@@ -6377,7 +7014,7 @@ func EncodeSigmaProverError(x SigmaProverError, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
+		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Elem: core.Uint32In{Lo: 0, Hi: 254}}.Encode(e.Path, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6387,7 +7024,7 @@ func EncodeSigmaProverError(x SigmaProverError, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
+		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Elem: core.Uint32In{Lo: 0, Hi: 254}}.Encode(e.Path, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6407,7 +7044,7 @@ func EncodeSigmaProverError(x SigmaProverError, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
+		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Elem: core.Uint32In{Lo: 0, Hi: 254}}.Encode(e.Path, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6436,7 +7073,7 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", DecodeSigmaError)
+		f0, err := core.Required(f, "error", SigmaErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6446,11 +7083,11 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -6465,11 +7102,11 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -6479,7 +7116,7 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
+		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Elem: core.Uint32In{Lo: 0, Hi: 254}})
 		if err != nil {
 			return nil, err
 		}
@@ -6489,7 +7126,7 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
+		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Elem: core.Uint32In{Lo: 0, Hi: 254}})
 		if err != nil {
 			return nil, err
 		}
@@ -6499,7 +7136,7 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint32In{Lo: 0, Hi: 254}.Decode)
+		f0, err := core.Required(f, "index", core.Uint32In{Lo: 0, Hi: 254})
 		if err != nil {
 			return nil, err
 		}
@@ -6509,20 +7146,33 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
+		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Elem: core.Uint32In{Lo: 0, Hi: 254}})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f1, err := core.Required(f, "expected", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
 		return SigmaProverErrorInvalidRealChildCount{Path: f0, Expected: f1, Actual: f2}, nil
 	}
+}
+
+// SigmaProverErrorCodec is SigmaProverError's codec (EncodeSigmaProverError, DecodeSigmaProverError), as composites and entry points take it.
+type SigmaProverErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaProverError.
+func (SigmaProverErrorCodec) Encode(x SigmaProverError, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaProverError(x, at)
+}
+
+// Decode is DecodeSigmaProverError.
+func (SigmaProverErrorCodec) Decode(v core.Value) (SigmaProverError, error) {
+	return DecodeSigmaProverError(v)
 }
 
 // SigmaProverErrorKind is `sigma-prover-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -6576,6 +7226,19 @@ func DecodeSigmaProverErrorKind(v core.Value) (SigmaProverErrorKind, error) {
 	return core.DecodeTextChoice(v, SigmaProverErrorKind.Valid)
 }
 
+// SigmaProverErrorKindCodec is SigmaProverErrorKind's codec (EncodeSigmaProverErrorKind, DecodeSigmaProverErrorKind), as composites and entry points take it.
+type SigmaProverErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigmaProverErrorKind.
+func (SigmaProverErrorKindCodec) Encode(x SigmaProverErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeSigmaProverErrorKind(x, at)
+}
+
+// Decode is DecodeSigmaProverErrorKind.
+func (SigmaProverErrorKindCodec) Decode(v core.Value) (SigmaProverErrorKind, error) {
+	return DecodeSigmaProverErrorKind(v)
+}
+
 // SigningScheme is `signing-scheme` (shared/schemas/crypto-errors.cddl).
 //
 // The signature schemes of signing.md section 1, by the names the specs and vectors write.
@@ -6627,6 +7290,19 @@ func EncodeSigningScheme(x SigningScheme, at core.Encoding) (core.Value, error) 
 // DecodeSigningScheme is the member of SigningScheme that v is.
 func DecodeSigningScheme(v core.Value) (SigningScheme, error) {
 	return core.DecodeTextChoice(v, SigningScheme.Valid)
+}
+
+// SigningSchemeCodec is SigningScheme's codec (EncodeSigningScheme, DecodeSigningScheme), as composites and entry points take it.
+type SigningSchemeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigningScheme.
+func (SigningSchemeCodec) Encode(x SigningScheme, at core.Encoding) (core.Value, error) {
+	return EncodeSigningScheme(x, at)
+}
+
+// Decode is DecodeSigningScheme.
+func (SigningSchemeCodec) Decode(v core.Value) (SigningScheme, error) {
+	return DecodeSigningScheme(v)
 }
 
 // VrfError is `vrf-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (VrfErrorKind).
@@ -6861,15 +7537,15 @@ func DecodeVrfError(v core.Value) (VrfError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "subject", DecodeVrfSubject)
+		f0, err := core.Required(f, "subject", VrfSubjectCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -6909,12 +7585,25 @@ func DecodeVrfError(v core.Value) (VrfError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeVrfHashToCurveReason)
+		f0, err := core.Required(f, "reason", VrfHashToCurveReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return VrfErrorHashToCurveFailed{Reason: f0}, nil
 	}
+}
+
+// VrfErrorCodec is VrfError's codec (EncodeVrfError, DecodeVrfError), as composites and entry points take it.
+type VrfErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVrfError.
+func (VrfErrorCodec) Encode(x VrfError, at core.Encoding) (core.Value, error) {
+	return EncodeVrfError(x, at)
+}
+
+// Decode is DecodeVrfError.
+func (VrfErrorCodec) Decode(v core.Value) (VrfError, error) {
+	return DecodeVrfError(v)
 }
 
 // VrfErrorKind is `vrf-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -6968,6 +7657,19 @@ func DecodeVrfErrorKind(v core.Value) (VrfErrorKind, error) {
 	return core.DecodeTextChoice(v, VrfErrorKind.Valid)
 }
 
+// VrfErrorKindCodec is VrfErrorKind's codec (EncodeVrfErrorKind, DecodeVrfErrorKind), as composites and entry points take it.
+type VrfErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVrfErrorKind.
+func (VrfErrorKindCodec) Encode(x VrfErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeVrfErrorKind(x, at)
+}
+
+// Decode is DecodeVrfErrorKind.
+func (VrfErrorKindCodec) Decode(v core.Value) (VrfErrorKind, error) {
+	return DecodeVrfErrorKind(v)
+}
+
 // VrfHashToCurveReason is `vrf-hash-to-curve-reason` (shared/schemas/crypto-errors.cddl).
 //
 // Why hashing to the curve found no point: TAI tried every counter in 0..255 ("countersExhausted"); Elligator 2 (ELL2
@@ -7006,6 +7708,19 @@ func EncodeVrfHashToCurveReason(x VrfHashToCurveReason, at core.Encoding) (core.
 // DecodeVrfHashToCurveReason is the member of VrfHashToCurveReason that v is.
 func DecodeVrfHashToCurveReason(v core.Value) (VrfHashToCurveReason, error) {
 	return core.DecodeTextChoice(v, VrfHashToCurveReason.Valid)
+}
+
+// VrfHashToCurveReasonCodec is VrfHashToCurveReason's codec (EncodeVrfHashToCurveReason, DecodeVrfHashToCurveReason), as composites and entry points take it.
+type VrfHashToCurveReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVrfHashToCurveReason.
+func (VrfHashToCurveReasonCodec) Encode(x VrfHashToCurveReason, at core.Encoding) (core.Value, error) {
+	return EncodeVrfHashToCurveReason(x, at)
+}
+
+// Decode is DecodeVrfHashToCurveReason.
+func (VrfHashToCurveReasonCodec) Decode(v core.Value) (VrfHashToCurveReason, error) {
+	return DecodeVrfHashToCurveReason(v)
 }
 
 // VrfSubject is `vrf-subject` (shared/schemas/crypto-errors.cddl).
@@ -7048,6 +7763,19 @@ func EncodeVrfSubject(x VrfSubject, at core.Encoding) (core.Value, error) {
 // DecodeVrfSubject is the member of VrfSubject that v is.
 func DecodeVrfSubject(v core.Value) (VrfSubject, error) {
 	return core.DecodeTextChoice(v, VrfSubject.Valid)
+}
+
+// VrfSubjectCodec is VrfSubject's codec (EncodeVrfSubject, DecodeVrfSubject), as composites and entry points take it.
+type VrfSubjectCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVrfSubject.
+func (VrfSubjectCodec) Encode(x VrfSubject, at core.Encoding) (core.Value, error) {
+	return EncodeVrfSubject(x, at)
+}
+
+// Decode is DecodeVrfSubject.
+func (VrfSubjectCodec) Decode(v core.Value) (VrfSubject, error) {
+	return DecodeVrfSubject(v)
 }
 
 // WordListReason is `word-list-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (WordListReasonKind).
@@ -7240,7 +7968,7 @@ func DecodeWordListReason(v core.Value) (WordListReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -7250,7 +7978,7 @@ func DecodeWordListReason(v core.Value) (WordListReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -7260,7 +7988,7 @@ func DecodeWordListReason(v core.Value) (WordListReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -7276,6 +8004,19 @@ func DecodeWordListReason(v core.Value) (WordListReason, error) {
 		}
 		return WordListReasonMissingResource{}, nil
 	}
+}
+
+// WordListReasonCodec is WordListReason's codec (EncodeWordListReason, DecodeWordListReason), as composites and entry points take it.
+type WordListReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeWordListReason.
+func (WordListReasonCodec) Encode(x WordListReason, at core.Encoding) (core.Value, error) {
+	return EncodeWordListReason(x, at)
+}
+
+// Decode is DecodeWordListReason.
+func (WordListReasonCodec) Decode(v core.Value) (WordListReason, error) {
+	return DecodeWordListReason(v)
 }
 
 // WordListReasonKind is `word-list-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -7321,6 +8062,19 @@ func EncodeWordListReasonKind(x WordListReasonKind, at core.Encoding) (core.Valu
 // DecodeWordListReasonKind is the member of WordListReasonKind that v is.
 func DecodeWordListReasonKind(v core.Value) (WordListReasonKind, error) {
 	return core.DecodeTextChoice(v, WordListReasonKind.Valid)
+}
+
+// WordListReasonKindCodec is WordListReasonKind's codec (EncodeWordListReasonKind, DecodeWordListReasonKind), as composites and entry points take it.
+type WordListReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeWordListReasonKind.
+func (WordListReasonKindCodec) Encode(x WordListReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeWordListReasonKind(x, at)
+}
+
+// Decode is DecodeWordListReasonKind.
+func (WordListReasonKindCodec) Decode(v core.Value) (WordListReasonKind, error) {
+	return DecodeWordListReasonKind(v)
 }
 
 // ZkCoordinate is `zk-coordinate` (shared/schemas/crypto-errors.cddl).
@@ -7377,6 +8131,19 @@ func DecodeZkCoordinate(v core.Value) (ZkCoordinate, error) {
 	return core.DecodeTextChoice(v, ZkCoordinate.Valid)
 }
 
+// ZkCoordinateCodec is ZkCoordinate's codec (EncodeZkCoordinate, DecodeZkCoordinate), as composites and entry points take it.
+type ZkCoordinateCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkCoordinate.
+func (ZkCoordinateCodec) Encode(x ZkCoordinate, at core.Encoding) (core.Value, error) {
+	return EncodeZkCoordinate(x, at)
+}
+
+// Decode is DecodeZkCoordinate.
+func (ZkCoordinateCodec) Decode(v core.Value) (ZkCoordinate, error) {
+	return DecodeZkCoordinate(v)
+}
+
 // ZkEncoding is `zk-encoding` (shared/schemas/crypto-errors.cddl).
 //
 // An exact-width encoding a BN254 operation reads: a G1 point (64 bytes), a G2 point (128) or a scalar (32).
@@ -7413,6 +8180,19 @@ func EncodeZkEncoding(x ZkEncoding, at core.Encoding) (core.Value, error) {
 // DecodeZkEncoding is the member of ZkEncoding that v is.
 func DecodeZkEncoding(v core.Value) (ZkEncoding, error) {
 	return core.DecodeTextChoice(v, ZkEncoding.Valid)
+}
+
+// ZkEncodingCodec is ZkEncoding's codec (EncodeZkEncoding, DecodeZkEncoding), as composites and entry points take it.
+type ZkEncodingCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkEncoding.
+func (ZkEncodingCodec) Encode(x ZkEncoding, at core.Encoding) (core.Value, error) {
+	return EncodeZkEncoding(x, at)
+}
+
+// Decode is DecodeZkEncoding.
+func (ZkEncodingCodec) Decode(v core.Value) (ZkEncoding, error) {
+	return DecodeZkEncoding(v)
 }
 
 // ZkError is `zk-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (ZkErrorKind).
@@ -7505,7 +8285,7 @@ func DecodeZkError(v core.Value) (ZkError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeZkMalformedReason)
+		f0, err := core.Required(f, "reason", ZkMalformedReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -7515,12 +8295,25 @@ func DecodeZkError(v core.Value) (ZkError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeZkPointReason)
+		f0, err := core.Required(f, "reason", ZkPointReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return ZkErrorInvalidPoint{Reason: f0}, nil
 	}
+}
+
+// ZkErrorCodec is ZkError's codec (EncodeZkError, DecodeZkError), as composites and entry points take it.
+type ZkErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkError.
+func (ZkErrorCodec) Encode(x ZkError, at core.Encoding) (core.Value, error) {
+	return EncodeZkError(x, at)
+}
+
+// Decode is DecodeZkError.
+func (ZkErrorCodec) Decode(v core.Value) (ZkError, error) {
+	return DecodeZkError(v)
 }
 
 // ZkErrorKind is `zk-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -7556,6 +8349,19 @@ func DecodeZkErrorKind(v core.Value) (ZkErrorKind, error) {
 	return core.DecodeTextChoice(v, ZkErrorKind.Valid)
 }
 
+// ZkErrorKindCodec is ZkErrorKind's codec (EncodeZkErrorKind, DecodeZkErrorKind), as composites and entry points take it.
+type ZkErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkErrorKind.
+func (ZkErrorKindCodec) Encode(x ZkErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeZkErrorKind(x, at)
+}
+
+// Decode is DecodeZkErrorKind.
+func (ZkErrorKindCodec) Decode(v core.Value) (ZkErrorKind, error) {
+	return DecodeZkErrorKind(v)
+}
+
 // ZkGroup is `zk-group` (shared/schemas/crypto-errors.cddl).
 //
 // A BN254 group.
@@ -7589,6 +8395,19 @@ func EncodeZkGroup(x ZkGroup, at core.Encoding) (core.Value, error) {
 // DecodeZkGroup is the member of ZkGroup that v is.
 func DecodeZkGroup(v core.Value) (ZkGroup, error) {
 	return core.DecodeTextChoice(v, ZkGroup.Valid)
+}
+
+// ZkGroupCodec is ZkGroup's codec (EncodeZkGroup, DecodeZkGroup), as composites and entry points take it.
+type ZkGroupCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkGroup.
+func (ZkGroupCodec) Encode(x ZkGroup, at core.Encoding) (core.Value, error) {
+	return EncodeZkGroup(x, at)
+}
+
+// Decode is DecodeZkGroup.
+func (ZkGroupCodec) Decode(v core.Value) (ZkGroup, error) {
+	return DecodeZkGroup(v)
 }
 
 // ZkMalformedReason is `zk-malformed-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (ZkMalformedReasonKind).
@@ -7802,15 +8621,15 @@ func DecodeZkMalformedReason(v core.Value) (ZkMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "encoding", DecodeZkEncoding)
+		f0, err := core.Required(f, "encoding", ZkEncodingCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -7820,7 +8639,7 @@ func DecodeZkMalformedReason(v core.Value) (ZkMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -7830,7 +8649,7 @@ func DecodeZkMalformedReason(v core.Value) (ZkMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "coordinate", DecodeZkCoordinate)
+		f0, err := core.Required(f, "coordinate", ZkCoordinateCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -7840,15 +8659,15 @@ func DecodeZkMalformedReason(v core.Value) (ZkMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "operation", DecodeZkOperation)
+		f0, err := core.Required(f, "operation", ZkOperationCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "status", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f1, err := core.Required(f, "status", core.Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "inputWidth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "inputWidth", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -7858,16 +8677,29 @@ func DecodeZkMalformedReason(v core.Value) (ZkMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "operation", DecodeZkOperation)
+		f0, err := core.Required(f, "operation", ZkOperationCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "inputWidth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "inputWidth", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
 		return ZkMalformedReasonBackendFailure{Operation: f0, InputWidth: f1}, nil
 	}
+}
+
+// ZkMalformedReasonCodec is ZkMalformedReason's codec (EncodeZkMalformedReason, DecodeZkMalformedReason), as composites and entry points take it.
+type ZkMalformedReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkMalformedReason.
+func (ZkMalformedReasonCodec) Encode(x ZkMalformedReason, at core.Encoding) (core.Value, error) {
+	return EncodeZkMalformedReason(x, at)
+}
+
+// Decode is DecodeZkMalformedReason.
+func (ZkMalformedReasonCodec) Decode(v core.Value) (ZkMalformedReason, error) {
+	return DecodeZkMalformedReason(v)
 }
 
 // ZkMalformedReasonKind is `zk-malformed-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -7912,6 +8744,19 @@ func DecodeZkMalformedReasonKind(v core.Value) (ZkMalformedReasonKind, error) {
 	return core.DecodeTextChoice(v, ZkMalformedReasonKind.Valid)
 }
 
+// ZkMalformedReasonKindCodec is ZkMalformedReasonKind's codec (EncodeZkMalformedReasonKind, DecodeZkMalformedReasonKind), as composites and entry points take it.
+type ZkMalformedReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkMalformedReasonKind.
+func (ZkMalformedReasonKindCodec) Encode(x ZkMalformedReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeZkMalformedReasonKind(x, at)
+}
+
+// Decode is DecodeZkMalformedReasonKind.
+func (ZkMalformedReasonKindCodec) Decode(v core.Value) (ZkMalformedReasonKind, error) {
+	return DecodeZkMalformedReasonKind(v)
+}
+
 // ZkOperation is `zk-operation` (shared/schemas/crypto-errors.cddl).
 //
 // A BN254 operation: EIP-196's addition and multiplication, EIP-197's pairing.
@@ -7948,6 +8793,19 @@ func EncodeZkOperation(x ZkOperation, at core.Encoding) (core.Value, error) {
 // DecodeZkOperation is the member of ZkOperation that v is.
 func DecodeZkOperation(v core.Value) (ZkOperation, error) {
 	return core.DecodeTextChoice(v, ZkOperation.Valid)
+}
+
+// ZkOperationCodec is ZkOperation's codec (EncodeZkOperation, DecodeZkOperation), as composites and entry points take it.
+type ZkOperationCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkOperation.
+func (ZkOperationCodec) Encode(x ZkOperation, at core.Encoding) (core.Value, error) {
+	return EncodeZkOperation(x, at)
+}
+
+// Decode is DecodeZkOperation.
+func (ZkOperationCodec) Decode(v core.Value) (ZkOperation, error) {
+	return DecodeZkOperation(v)
 }
 
 // ZkPointReason is `zk-point-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (ZkPointReasonKind).
@@ -8077,7 +8935,7 @@ func DecodeZkPointReason(v core.Value) (ZkPointReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "group", DecodeZkGroup)
+		f0, err := core.Required(f, "group", ZkGroupCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -8092,20 +8950,33 @@ func DecodeZkPointReason(v core.Value) (ZkPointReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "operation", DecodeZkOperation)
+		f0, err := core.Required(f, "operation", ZkOperationCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "status", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f1, err := core.Required(f, "status", core.Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "inputWidth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "inputWidth", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
 		return ZkPointReasonBackend{Operation: f0, Status: f1, InputWidth: f2}, nil
 	}
+}
+
+// ZkPointReasonCodec is ZkPointReason's codec (EncodeZkPointReason, DecodeZkPointReason), as composites and entry points take it.
+type ZkPointReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkPointReason.
+func (ZkPointReasonCodec) Encode(x ZkPointReason, at core.Encoding) (core.Value, error) {
+	return EncodeZkPointReason(x, at)
+}
+
+// Decode is DecodeZkPointReason.
+func (ZkPointReasonCodec) Decode(v core.Value) (ZkPointReason, error) {
+	return DecodeZkPointReason(v)
 }
 
 // ZkPointReasonKind is `zk-point-reason-kind` (shared/schemas/crypto-errors.cddl).
@@ -8142,4 +9013,17 @@ func EncodeZkPointReasonKind(x ZkPointReasonKind, at core.Encoding) (core.Value,
 // DecodeZkPointReasonKind is the member of ZkPointReasonKind that v is.
 func DecodeZkPointReasonKind(v core.Value) (ZkPointReasonKind, error) {
 	return core.DecodeTextChoice(v, ZkPointReasonKind.Valid)
+}
+
+// ZkPointReasonKindCodec is ZkPointReasonKind's codec (EncodeZkPointReasonKind, DecodeZkPointReasonKind), as composites and entry points take it.
+type ZkPointReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkPointReasonKind.
+func (ZkPointReasonKindCodec) Encode(x ZkPointReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeZkPointReasonKind(x, at)
+}
+
+// Decode is DecodeZkPointReasonKind.
+func (ZkPointReasonKindCodec) Decode(v core.Value) (ZkPointReasonKind, error) {
+	return DecodeZkPointReasonKind(v)
 }

@@ -207,7 +207,7 @@ func TestTextThatIsNotUTF8IsRefused(t *testing.T) {
 	if _, err := EncodeText("ab\xfe", Encoding{}); !errors.As(err, &bad) || bad.Offset != 2 {
 		t.Errorf("a model's text: %v", err)
 	}
-	if _, err := (TextMapCodec[uint64]{Enc: EncodeUint, Dec: DecodeUint}).Encode(TextMapFrom(map[string]uint64{"a\xed\xa0\x80": 1}), Encoding{}); !errors.As(err, &bad) || bad.Offset != 1 {
+	if _, err := (TextMapCodec[uint64]{Value: UintCodec{}}).Encode(TextMapFrom(map[string]uint64{"a\xed\xa0\x80": 1}), Encoding{}); !errors.As(err, &bad) || bad.Offset != 1 {
 		t.Errorf("a text map's key: %v", err)
 	}
 }

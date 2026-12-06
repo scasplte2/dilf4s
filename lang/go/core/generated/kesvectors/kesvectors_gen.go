@@ -21,6 +21,19 @@ func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
 
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
+}
+
 // KesCardanoParameters is `kes-cardano-parameters` (shared/schemas/kes-vectors.cddl).
 type KesCardanoParameters struct {
 	// Depth is the `depth` entry.
@@ -46,11 +59,24 @@ func DecodeKesCardanoParameters(v core.Value) (KesCardanoParameters, error) {
 	if err != nil {
 		return KesCardanoParameters{}, err
 	}
-	f0, err := core.Required(f, "depth", core.DecodeUint)
+	f0, err := core.Required(f, "depth", core.UintCodec{})
 	if err != nil {
 		return KesCardanoParameters{}, err
 	}
 	return KesCardanoParameters{Depth: f0}, nil
+}
+
+// KesCardanoParametersCodec is KesCardanoParameters's codec (EncodeKesCardanoParameters, DecodeKesCardanoParameters), as composites and entry points take it.
+type KesCardanoParametersCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesCardanoParameters.
+func (KesCardanoParametersCodec) Encode(x KesCardanoParameters, at core.Encoding) (core.Value, error) {
+	return EncodeKesCardanoParameters(x, at)
+}
+
+// Decode is DecodeKesCardanoParameters.
+func (KesCardanoParametersCodec) Decode(v core.Value) (KesCardanoParameters, error) {
+	return DecodeKesCardanoParameters(v)
 }
 
 // KesCheck is `kes-check` (shared/schemas/kes-vectors.cddl).
@@ -95,6 +121,19 @@ func DecodeKesCheck(v core.Value) (KesCheck, error) {
 	return core.DecodeTextChoice(v, KesCheck.Valid)
 }
 
+// KesCheckCodec is KesCheck's codec (EncodeKesCheck, DecodeKesCheck), as composites and entry points take it.
+type KesCheckCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesCheck.
+func (KesCheckCodec) Encode(x KesCheck, at core.Encoding) (core.Value, error) {
+	return EncodeKesCheck(x, at)
+}
+
+// Decode is DecodeKesCheck.
+func (KesCheckCodec) Decode(v core.Value) (KesCheck, error) {
+	return DecodeKesCheck(v)
+}
+
 // KesConstruction is `kes-construction` (shared/schemas/kes-vectors.cddl).
 type KesConstruction string
 
@@ -131,6 +170,19 @@ func DecodeKesConstruction(v core.Value) (KesConstruction, error) {
 	return core.DecodeTextChoice(v, KesConstruction.Valid)
 }
 
+// KesConstructionCodec is KesConstruction's codec (EncodeKesConstruction, DecodeKesConstruction), as composites and entry points take it.
+type KesConstructionCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesConstruction.
+func (KesConstructionCodec) Encode(x KesConstruction, at core.Encoding) (core.Value, error) {
+	return EncodeKesConstruction(x, at)
+}
+
+// Decode is DecodeKesConstruction.
+func (KesConstructionCodec) Decode(v core.Value) (KesConstruction, error) {
+	return DecodeKesConstruction(v)
+}
+
 // KesFailure is `kes-failure` (shared/schemas/kes-vectors.cddl).
 //
 // A KES refusal: its kind and every field of it, normative (conformance.md section 2).
@@ -158,11 +210,24 @@ func DecodeKesFailure(v core.Value) (KesFailure, error) {
 	if err != nil {
 		return KesFailure{}, err
 	}
-	f0, err := core.Required(f, "error", cryptoerrors.DecodeKesError)
+	f0, err := core.Required(f, "error", cryptoerrors.KesErrorCodec{})
 	if err != nil {
 		return KesFailure{}, err
 	}
 	return KesFailure{Error: f0}, nil
+}
+
+// KesFailureCodec is KesFailure's codec (EncodeKesFailure, DecodeKesFailure), as composites and entry points take it.
+type KesFailureCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesFailure.
+func (KesFailureCodec) Encode(x KesFailure, at core.Encoding) (core.Value, error) {
+	return EncodeKesFailure(x, at)
+}
+
+// Decode is DecodeKesFailure.
+func (KesFailureCodec) Decode(v core.Value) (KesFailure, error) {
+	return DecodeKesFailure(v)
 }
 
 // KesOutcome is `kes-outcome` (shared/schemas/kes-vectors.cddl): a choice of KesFailure, KesOutcomeAccepted and KesOutcomeRejected, each held by value (a pointer to one is no alternative).
@@ -214,6 +279,19 @@ func DecodeKesOutcome(v core.Value) (KesOutcome, error) {
 	default:
 		return KesOutcomeRejected{}, nil
 	}
+}
+
+// KesOutcomeCodec is KesOutcome's codec (EncodeKesOutcome, DecodeKesOutcome), as composites and entry points take it.
+type KesOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesOutcome.
+func (KesOutcomeCodec) Encode(x KesOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeKesOutcome(x, at)
+}
+
+// Decode is DecodeKesOutcome.
+func (KesOutcomeCodec) Decode(v core.Value) (KesOutcome, error) {
+	return DecodeKesOutcome(v)
 }
 
 // KesParameters is `kes-parameters` (shared/schemas/kes-vectors.cddl): a choice of KesSumParameters, KesProductParameters and KesCardanoParameters, each held by value (a pointer to one is no alternative).
@@ -269,6 +347,19 @@ func DecodeKesParameters(v core.Value) (KesParameters, error) {
 	}
 }
 
+// KesParametersCodec is KesParameters's codec (EncodeKesParameters, DecodeKesParameters), as composites and entry points take it.
+type KesParametersCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesParameters.
+func (KesParametersCodec) Encode(x KesParameters, at core.Encoding) (core.Value, error) {
+	return EncodeKesParameters(x, at)
+}
+
+// Decode is DecodeKesParameters.
+func (KesParametersCodec) Decode(v core.Value) (KesParameters, error) {
+	return DecodeKesParameters(v)
+}
+
 // KesPeriod is `kes-period` (shared/schemas/kes-vectors.cddl).
 type KesPeriod struct {
 	// Period is the `period` entry.
@@ -308,19 +399,32 @@ func DecodeKesPeriod(v core.Value) (KesPeriod, error) {
 	if err != nil {
 		return KesPeriod{}, err
 	}
-	f0, err := core.Required(f, "period", DecodeKesPeriodNumber)
+	f0, err := core.Required(f, "period", KesPeriodNumberCodec{})
 	if err != nil {
 		return KesPeriod{}, err
 	}
-	f1, err := core.Required(f, "key", DecodeHex)
+	f1, err := core.Required(f, "key", HexCodec{})
 	if err != nil {
 		return KesPeriod{}, err
 	}
-	f2, err := core.Required(f, "signature", DecodeHex)
+	f2, err := core.Required(f, "signature", HexCodec{})
 	if err != nil {
 		return KesPeriod{}, err
 	}
 	return KesPeriod{Period: f0, Key: f1, Signature: f2}, nil
+}
+
+// KesPeriodCodec is KesPeriod's codec (EncodeKesPeriod, DecodeKesPeriod), as composites and entry points take it.
+type KesPeriodCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesPeriod.
+func (KesPeriodCodec) Encode(x KesPeriod, at core.Encoding) (core.Value, error) {
+	return EncodeKesPeriod(x, at)
+}
+
+// Decode is DecodeKesPeriod.
+func (KesPeriodCodec) Decode(v core.Value) (KesPeriod, error) {
+	return DecodeKesPeriod(v)
 }
 
 // KesPeriodNumber is `kes-period-number` (shared/schemas/kes-vectors.cddl).
@@ -337,6 +441,19 @@ func EncodeKesPeriodNumber(x KesPeriodNumber, at core.Encoding) (core.Value, err
 // DecodeKesPeriodNumber is the KesPeriodNumber of v.
 func DecodeKesPeriodNumber(v core.Value) (KesPeriodNumber, error) {
 	return core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode(v)
+}
+
+// KesPeriodNumberCodec is KesPeriodNumber's codec (EncodeKesPeriodNumber, DecodeKesPeriodNumber), as composites and entry points take it.
+type KesPeriodNumberCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesPeriodNumber.
+func (KesPeriodNumberCodec) Encode(x KesPeriodNumber, at core.Encoding) (core.Value, error) {
+	return EncodeKesPeriodNumber(x, at)
+}
+
+// Decode is DecodeKesPeriodNumber.
+func (KesPeriodNumberCodec) Decode(v core.Value) (KesPeriodNumber, error) {
+	return DecodeKesPeriodNumber(v)
 }
 
 // KesProductParameters is `kes-product-parameters` (shared/schemas/kes-vectors.cddl).
@@ -378,19 +495,32 @@ func DecodeKesProductParameters(v core.Value) (KesProductParameters, error) {
 	if err != nil {
 		return KesProductParameters{}, err
 	}
-	f0, err := core.Required(f, "hash", core.DecodeText)
+	f0, err := core.Required(f, "hash", core.TextCodec{})
 	if err != nil {
 		return KesProductParameters{}, err
 	}
-	f1, err := core.Required(f, "superHeight", core.DecodeUint)
+	f1, err := core.Required(f, "superHeight", core.UintCodec{})
 	if err != nil {
 		return KesProductParameters{}, err
 	}
-	f2, err := core.Required(f, "subHeight", core.DecodeUint)
+	f2, err := core.Required(f, "subHeight", core.UintCodec{})
 	if err != nil {
 		return KesProductParameters{}, err
 	}
 	return KesProductParameters{Hash: f0, SuperHeight: f1, SubHeight: f2}, nil
+}
+
+// KesProductParametersCodec is KesProductParameters's codec (EncodeKesProductParameters, DecodeKesProductParameters), as composites and entry points take it.
+type KesProductParametersCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesProductParameters.
+func (KesProductParametersCodec) Encode(x KesProductParameters, at core.Encoding) (core.Value, error) {
+	return EncodeKesProductParameters(x, at)
+}
+
+// Decode is DecodeKesProductParameters.
+func (KesProductParametersCodec) Decode(v core.Value) (KesProductParameters, error) {
+	return DecodeKesProductParameters(v)
 }
 
 // KesRefusal is `kes-refusal` (shared/schemas/kes-vectors.cddl).
@@ -457,27 +587,27 @@ func EncodeKesRefusal(x KesRefusal, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.EncodeOptional(x.Seed, inner, EncodeHex)
+	f4, err := core.EncodeOptional(x.Seed, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Key, inner, EncodeHex)
+	f5, err := core.EncodeOptional(x.Key, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.VerifyingKey, inner, EncodeHex)
+	f6, err := core.EncodeOptional(x.VerifyingKey, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.EncodeOptional(x.Message, inner, EncodeHex)
+	f7, err := core.EncodeOptional(x.Message, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.EncodeOptional(x.Signature, inner, EncodeHex)
+	f8, err := core.EncodeOptional(x.Signature, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.EncodeOptional(x.Period, inner, EncodeKesPeriodNumber)
+	f9, err := core.EncodeOptional(x.Period, inner, KesPeriodNumberCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -494,51 +624,64 @@ func DecodeKesRefusal(v core.Value) (KesRefusal, error) {
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f1, err := core.Required(f, "check", DecodeKesCheck)
+	f1, err := core.Required(f, "check", KesCheckCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f2, err := core.Required(f, "construction", DecodeKesConstruction)
+	f2, err := core.Required(f, "construction", KesConstructionCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f3, err := core.Required(f, "parameters", DecodeKesParameters)
+	f3, err := core.Required(f, "parameters", KesParametersCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f4, err := core.OptionalField(f, "seed", DecodeHex)
+	f4, err := core.OptionalField(f, "seed", HexCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f5, err := core.OptionalField(f, "key", DecodeHex)
+	f5, err := core.OptionalField(f, "key", HexCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f6, err := core.OptionalField(f, "verifyingKey", DecodeHex)
+	f6, err := core.OptionalField(f, "verifyingKey", HexCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f7, err := core.OptionalField(f, "message", DecodeHex)
+	f7, err := core.OptionalField(f, "message", HexCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f8, err := core.OptionalField(f, "signature", DecodeHex)
+	f8, err := core.OptionalField(f, "signature", HexCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f9, err := core.OptionalField(f, "period", DecodeKesPeriodNumber)
+	f9, err := core.OptionalField(f, "period", KesPeriodNumberCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f10, err := core.Required(f, "outcome", DecodeKesOutcome)
+	f10, err := core.Required(f, "outcome", KesOutcomeCodec{})
 	if err != nil {
 		return KesRefusal{}, err
 	}
 	return KesRefusal{Name: f0, Check: f1, Construction: f2, Parameters: f3, Seed: f4, Key: f5, VerifyingKey: f6, Message: f7, Signature: f8, Period: f9, Outcome: f10}, nil
+}
+
+// KesRefusalCodec is KesRefusal's codec (EncodeKesRefusal, DecodeKesRefusal), as composites and entry points take it.
+type KesRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesRefusal.
+func (KesRefusalCodec) Encode(x KesRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeKesRefusal(x, at)
+}
+
+// Decode is DecodeKesRefusal.
+func (KesRefusalCodec) Decode(v core.Value) (KesRefusal, error) {
+	return DecodeKesRefusal(v)
 }
 
 // KesSumParameters is `kes-sum-parameters` (shared/schemas/kes-vectors.cddl).
@@ -573,15 +716,28 @@ func DecodeKesSumParameters(v core.Value) (KesSumParameters, error) {
 	if err != nil {
 		return KesSumParameters{}, err
 	}
-	f0, err := core.Required(f, "hash", core.DecodeText)
+	f0, err := core.Required(f, "hash", core.TextCodec{})
 	if err != nil {
 		return KesSumParameters{}, err
 	}
-	f1, err := core.Required(f, "height", core.DecodeUint)
+	f1, err := core.Required(f, "height", core.UintCodec{})
 	if err != nil {
 		return KesSumParameters{}, err
 	}
 	return KesSumParameters{Hash: f0, Height: f1}, nil
+}
+
+// KesSumParametersCodec is KesSumParameters's codec (EncodeKesSumParameters, DecodeKesSumParameters), as composites and entry points take it.
+type KesSumParametersCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesSumParameters.
+func (KesSumParametersCodec) Encode(x KesSumParameters, at core.Encoding) (core.Value, error) {
+	return EncodeKesSumParameters(x, at)
+}
+
+// Decode is DecodeKesSumParameters.
+func (KesSumParametersCodec) Decode(v core.Value) (KesSumParameters, error) {
+	return DecodeKesSumParameters(v)
 }
 
 // KesVector is `kes-vector` (shared/schemas/kes-vectors.cddl).
@@ -631,7 +787,7 @@ func EncodeKesVector(x KesVector, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[KesPeriod]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesPeriod, Dec: DecodeKesPeriod}.Encode(x.Periods, inner)
+	f5, err := core.VecOf[KesPeriod]{Lo: 0, Hi: core.None[int](), Elem: KesPeriodCodec{}}.Encode(x.Periods, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -644,31 +800,44 @@ func DecodeKesVector(v core.Value) (KesVector, error) {
 	if err != nil {
 		return KesVector{}, err
 	}
-	f0, err := core.Required(f, "construction", DecodeKesConstruction)
+	f0, err := core.Required(f, "construction", KesConstructionCodec{})
 	if err != nil {
 		return KesVector{}, err
 	}
-	f1, err := core.Required(f, "parameters", DecodeKesParameters)
+	f1, err := core.Required(f, "parameters", KesParametersCodec{})
 	if err != nil {
 		return KesVector{}, err
 	}
-	f2, err := core.Required(f, "seed", DecodeHex)
+	f2, err := core.Required(f, "seed", HexCodec{})
 	if err != nil {
 		return KesVector{}, err
 	}
-	f3, err := core.Required(f, "message", DecodeHex)
+	f3, err := core.Required(f, "message", HexCodec{})
 	if err != nil {
 		return KesVector{}, err
 	}
-	f4, err := core.Required(f, "verifyingKey", DecodeHex)
+	f4, err := core.Required(f, "verifyingKey", HexCodec{})
 	if err != nil {
 		return KesVector{}, err
 	}
-	f5, err := core.Required(f, "periods", core.VecOf[KesPeriod]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesPeriod, Dec: DecodeKesPeriod}.Decode)
+	f5, err := core.Required(f, "periods", core.VecOf[KesPeriod]{Lo: 0, Hi: core.None[int](), Elem: KesPeriodCodec{}})
 	if err != nil {
 		return KesVector{}, err
 	}
 	return KesVector{Construction: f0, Parameters: f1, Seed: f2, Message: f3, VerifyingKey: f4, Periods: f5}, nil
+}
+
+// KesVectorCodec is KesVector's codec (EncodeKesVector, DecodeKesVector), as composites and entry points take it.
+type KesVectorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesVector.
+func (KesVectorCodec) Encode(x KesVector, at core.Encoding) (core.Value, error) {
+	return EncodeKesVector(x, at)
+}
+
+// Decode is DecodeKesVector.
+func (KesVectorCodec) Decode(v core.Value) (KesVector, error) {
+	return DecodeKesVector(v)
 }
 
 // KesVectors is `kes-vectors` (shared/schemas/kes-vectors.cddl).
@@ -694,11 +863,11 @@ func EncodeKesVectors(x KesVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[KesVector]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesVector, Dec: DecodeKesVector}.Encode(x.Vectors, inner)
+	f2, err := core.VecOf[KesVector]{Lo: 0, Hi: core.None[int](), Elem: KesVectorCodec{}}.Encode(x.Vectors, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[KesRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesRefusal, Dec: DecodeKesRefusal}.Encode(x.Refusals, inner)
+	f3, err := core.VecOf[KesRefusal]{Lo: 0, Hi: core.None[int](), Elem: KesRefusalCodec{}}.Encode(x.Refusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -711,19 +880,32 @@ func DecodeKesVectors(v core.Value) (KesVectors, error) {
 	if err != nil {
 		return KesVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/kes.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/kes.md"}); err != nil {
 		return KesVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
 		return KesVectors{}, err
 	}
-	f2, err := core.Required(f, "vectors", core.VecOf[KesVector]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesVector, Dec: DecodeKesVector}.Decode)
+	f2, err := core.Required(f, "vectors", core.VecOf[KesVector]{Lo: 0, Hi: core.None[int](), Elem: KesVectorCodec{}})
 	if err != nil {
 		return KesVectors{}, err
 	}
-	f3, err := core.Required(f, "refusals", core.VecOf[KesRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesRefusal, Dec: DecodeKesRefusal}.Decode)
+	f3, err := core.Required(f, "refusals", core.VecOf[KesRefusal]{Lo: 0, Hi: core.None[int](), Elem: KesRefusalCodec{}})
 	if err != nil {
 		return KesVectors{}, err
 	}
 	return KesVectors{Vectors: f2, Refusals: f3}, nil
+}
+
+// KesVectorsCodec is KesVectors's codec (EncodeKesVectors, DecodeKesVectors), as composites and entry points take it.
+type KesVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKesVectors.
+func (KesVectorsCodec) Encode(x KesVectors, at core.Encoding) (core.Value, error) {
+	return EncodeKesVectors(x, at)
+}
+
+// Decode is DecodeKesVectors.
+func (KesVectorsCodec) Decode(v core.Value) (KesVectors, error) {
+	return DecodeKesVectors(v)
 }

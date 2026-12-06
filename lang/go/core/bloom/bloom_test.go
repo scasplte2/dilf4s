@@ -20,7 +20,7 @@ func vectors(t *testing.T) bloomvectors.BloomVectors {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := core.FromJSON(string(text), bloomvectors.DecodeBloomVectors)
+	v, err := core.FromJSON(string(text), bloomvectors.BloomVectorsCodec{})
 	if err != nil {
 		t.Fatalf("bloom_v1.json does not load: %v", err)
 	}

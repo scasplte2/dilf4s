@@ -70,31 +70,44 @@ func DecodeBip32PublicDerivation(v core.Value) (Bip32PublicDerivation, error) {
 	if err != nil {
 		return Bip32PublicDerivation{}, err
 	}
-	f0, err := core.Required(f, "parentPath", core.DecodeText)
+	f0, err := core.Required(f, "parentPath", core.TextCodec{})
 	if err != nil {
 		return Bip32PublicDerivation{}, err
 	}
-	f1, err := core.Required(f, "parentVerifyingKey", DecodeHex)
+	f1, err := core.Required(f, "parentVerifyingKey", HexCodec{})
 	if err != nil {
 		return Bip32PublicDerivation{}, err
 	}
-	f2, err := core.Required(f, "parentChainCode", DecodeHex)
+	f2, err := core.Required(f, "parentChainCode", HexCodec{})
 	if err != nil {
 		return Bip32PublicDerivation{}, err
 	}
-	f3, err := core.Required(f, "path", core.DecodeText)
+	f3, err := core.Required(f, "path", core.TextCodec{})
 	if err != nil {
 		return Bip32PublicDerivation{}, err
 	}
-	f4, err := core.Required(f, "verifyingKey", DecodeHex)
+	f4, err := core.Required(f, "verifyingKey", HexCodec{})
 	if err != nil {
 		return Bip32PublicDerivation{}, err
 	}
-	f5, err := core.Required(f, "chainCode", DecodeHex)
+	f5, err := core.Required(f, "chainCode", HexCodec{})
 	if err != nil {
 		return Bip32PublicDerivation{}, err
 	}
 	return Bip32PublicDerivation{ParentPath: f0, ParentVerifyingKey: f1, ParentChainCode: f2, Path: f3, VerifyingKey: f4, ChainCode: f5}, nil
+}
+
+// Bip32PublicDerivationCodec is Bip32PublicDerivation's codec (EncodeBip32PublicDerivation, DecodeBip32PublicDerivation), as composites and entry points take it.
+type Bip32PublicDerivationCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBip32PublicDerivation.
+func (Bip32PublicDerivationCodec) Encode(x Bip32PublicDerivation, at core.Encoding) (core.Value, error) {
+	return EncodeBip32PublicDerivation(x, at)
+}
+
+// Decode is DecodeBip32PublicDerivation.
+func (Bip32PublicDerivationCodec) Decode(v core.Value) (Bip32PublicDerivation, error) {
+	return DecodeBip32PublicDerivation(v)
 }
 
 // Bip32Vector is `bip32-vector` (shared/schemas/signing-vectors.cddl).
@@ -157,31 +170,44 @@ func DecodeBip32Vector(v core.Value) (Bip32Vector, error) {
 	if err != nil {
 		return Bip32Vector{}, err
 	}
-	f0, err := core.Required(f, "seed", DecodeHex)
+	f0, err := core.Required(f, "seed", HexCodec{})
 	if err != nil {
 		return Bip32Vector{}, err
 	}
-	f1, err := core.Required(f, "path", core.DecodeText)
+	f1, err := core.Required(f, "path", core.TextCodec{})
 	if err != nil {
 		return Bip32Vector{}, err
 	}
-	f2, err := core.Required(f, "master", DecodeExtendedKey)
+	f2, err := core.Required(f, "master", ExtendedKeyCodec{})
 	if err != nil {
 		return Bip32Vector{}, err
 	}
-	f3, err := core.Required(f, "child", DecodeExtendedKey)
+	f3, err := core.Required(f, "child", ExtendedKeyCodec{})
 	if err != nil {
 		return Bip32Vector{}, err
 	}
-	f4, err := core.Required(f, "verifyingKey", DecodeHex)
+	f4, err := core.Required(f, "verifyingKey", HexCodec{})
 	if err != nil {
 		return Bip32Vector{}, err
 	}
-	f5, err := core.Required(f, "publicDerivation", DecodeBip32PublicDerivation)
+	f5, err := core.Required(f, "publicDerivation", Bip32PublicDerivationCodec{})
 	if err != nil {
 		return Bip32Vector{}, err
 	}
 	return Bip32Vector{Seed: f0, Path: f1, Master: f2, Child: f3, VerifyingKey: f4, PublicDerivation: f5}, nil
+}
+
+// Bip32VectorCodec is Bip32Vector's codec (EncodeBip32Vector, DecodeBip32Vector), as composites and entry points take it.
+type Bip32VectorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBip32Vector.
+func (Bip32VectorCodec) Encode(x Bip32Vector, at core.Encoding) (core.Value, error) {
+	return EncodeBip32Vector(x, at)
+}
+
+// Decode is DecodeBip32Vector.
+func (Bip32VectorCodec) Decode(v core.Value) (Bip32Vector, error) {
+	return DecodeBip32Vector(v)
 }
 
 // Bip39Vector is `bip39-vector` (shared/schemas/signing-vectors.cddl).
@@ -230,23 +256,36 @@ func DecodeBip39Vector(v core.Value) (Bip39Vector, error) {
 	if err != nil {
 		return Bip39Vector{}, err
 	}
-	f0, err := core.Required(f, "entropy", DecodeHex)
+	f0, err := core.Required(f, "entropy", HexCodec{})
 	if err != nil {
 		return Bip39Vector{}, err
 	}
-	f1, err := core.Required(f, "mnemonic", core.DecodeText)
+	f1, err := core.Required(f, "mnemonic", core.TextCodec{})
 	if err != nil {
 		return Bip39Vector{}, err
 	}
-	f2, err := core.Required(f, "passphrase", core.DecodeText)
+	f2, err := core.Required(f, "passphrase", core.TextCodec{})
 	if err != nil {
 		return Bip39Vector{}, err
 	}
-	f3, err := core.Required(f, "seed", DecodeHex)
+	f3, err := core.Required(f, "seed", HexCodec{})
 	if err != nil {
 		return Bip39Vector{}, err
 	}
 	return Bip39Vector{Entropy: f0, Mnemonic: f1, Passphrase: f2, Seed: f3}, nil
+}
+
+// Bip39VectorCodec is Bip39Vector's codec (EncodeBip39Vector, DecodeBip39Vector), as composites and entry points take it.
+type Bip39VectorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBip39Vector.
+func (Bip39VectorCodec) Encode(x Bip39Vector, at core.Encoding) (core.Value, error) {
+	return EncodeBip39Vector(x, at)
+}
+
+// Decode is DecodeBip39Vector.
+func (Bip39VectorCodec) Decode(v core.Value) (Bip39Vector, error) {
+	return DecodeBip39Vector(v)
 }
 
 // BlsPopVector is `bls-pop-vector` (shared/schemas/signing-vectors.cddl).
@@ -290,19 +329,32 @@ func DecodeBlsPopVector(v core.Value) (BlsPopVector, error) {
 	if err != nil {
 		return BlsPopVector{}, err
 	}
-	f0, err := core.Required(f, "signingKey", DecodeHex)
+	f0, err := core.Required(f, "signingKey", HexCodec{})
 	if err != nil {
 		return BlsPopVector{}, err
 	}
-	f1, err := core.Required(f, "verifyingKey", DecodeHex)
+	f1, err := core.Required(f, "verifyingKey", HexCodec{})
 	if err != nil {
 		return BlsPopVector{}, err
 	}
-	f2, err := core.Required(f, "proof", DecodeHex)
+	f2, err := core.Required(f, "proof", HexCodec{})
 	if err != nil {
 		return BlsPopVector{}, err
 	}
 	return BlsPopVector{SigningKey: f0, VerifyingKey: f1, Proof: f2}, nil
+}
+
+// BlsPopVectorCodec is BlsPopVector's codec (EncodeBlsPopVector, DecodeBlsPopVector), as composites and entry points take it.
+type BlsPopVectorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBlsPopVector.
+func (BlsPopVectorCodec) Encode(x BlsPopVector, at core.Encoding) (core.Value, error) {
+	return EncodeBlsPopVector(x, at)
+}
+
+// Decode is DecodeBlsPopVector.
+func (BlsPopVectorCodec) Decode(v core.Value) (BlsPopVector, error) {
+	return DecodeBlsPopVector(v)
 }
 
 // CryptoRefusal is `crypto-refusal` (shared/schemas/signing-vectors.cddl).
@@ -332,11 +384,24 @@ func DecodeCryptoRefusal(v core.Value) (CryptoRefusal, error) {
 	if err != nil {
 		return CryptoRefusal{}, err
 	}
-	f0, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+	f0, err := core.Required(f, "error", cryptoerrors.CryptoErrorCodec{})
 	if err != nil {
 		return CryptoRefusal{}, err
 	}
 	return CryptoRefusal{Error: f0}, nil
+}
+
+// CryptoRefusalCodec is CryptoRefusal's codec (EncodeCryptoRefusal, DecodeCryptoRefusal), as composites and entry points take it.
+type CryptoRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCryptoRefusal.
+func (CryptoRefusalCodec) Encode(x CryptoRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeCryptoRefusal(x, at)
+}
+
+// Decode is DecodeCryptoRefusal.
+func (CryptoRefusalCodec) Decode(v core.Value) (CryptoRefusal, error) {
+	return DecodeCryptoRefusal(v)
 }
 
 // EcrecoverAddress is `ecrecover-address` (shared/schemas/signing-vectors.cddl).
@@ -366,11 +431,24 @@ func DecodeEcrecoverAddress(v core.Value) (EcrecoverAddress, error) {
 	if err != nil {
 		return EcrecoverAddress{}, err
 	}
-	f0, err := core.Required(f, "address", DecodeHex)
+	f0, err := core.Required(f, "address", HexCodec{})
 	if err != nil {
 		return EcrecoverAddress{}, err
 	}
 	return EcrecoverAddress{Address: f0}, nil
+}
+
+// EcrecoverAddressCodec is EcrecoverAddress's codec (EncodeEcrecoverAddress, DecodeEcrecoverAddress), as composites and entry points take it.
+type EcrecoverAddressCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverAddress.
+func (EcrecoverAddressCodec) Encode(x EcrecoverAddress, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverAddress(x, at)
+}
+
+// Decode is DecodeEcrecoverAddress.
+func (EcrecoverAddressCodec) Decode(v core.Value) (EcrecoverAddress, error) {
+	return DecodeEcrecoverAddress(v)
 }
 
 // EcrecoverKeyResult is `ecrecover-key-result` (shared/schemas/signing-vectors.cddl): a choice of EcrecoverAddress and CryptoRefusal, each held by value (a pointer to one is no alternative).
@@ -416,6 +494,19 @@ func DecodeEcrecoverKeyResult(v core.Value) (EcrecoverKeyResult, error) {
 	}
 }
 
+// EcrecoverKeyResultCodec is EcrecoverKeyResult's codec (EncodeEcrecoverKeyResult, DecodeEcrecoverKeyResult), as composites and entry points take it.
+type EcrecoverKeyResultCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverKeyResult.
+func (EcrecoverKeyResultCodec) Encode(x EcrecoverKeyResult, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverKeyResult(x, at)
+}
+
+// Decode is DecodeEcrecoverKeyResult.
+func (EcrecoverKeyResultCodec) Decode(v core.Value) (EcrecoverKeyResult, error) {
+	return DecodeEcrecoverKeyResult(v)
+}
+
 // EcrecoverPublicKey is `ecrecover-public-key` (shared/schemas/signing-vectors.cddl).
 //
 // The address of "publicKey", SEC1's compressed (33 bytes, `02` or `03`) or uncompressed (65 bytes, `04`) form of a
@@ -458,19 +549,32 @@ func DecodeEcrecoverPublicKey(v core.Value) (EcrecoverPublicKey, error) {
 	if err != nil {
 		return EcrecoverPublicKey{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return EcrecoverPublicKey{}, err
 	}
-	f1, err := core.Required(f, "publicKey", DecodeHex)
+	f1, err := core.Required(f, "publicKey", HexCodec{})
 	if err != nil {
 		return EcrecoverPublicKey{}, err
 	}
-	f2, err := core.Required(f, "result", DecodeEcrecoverKeyResult)
+	f2, err := core.Required(f, "result", EcrecoverKeyResultCodec{})
 	if err != nil {
 		return EcrecoverPublicKey{}, err
 	}
 	return EcrecoverPublicKey{Name: f0, PublicKey: f1, Result: f2}, nil
+}
+
+// EcrecoverPublicKeyCodec is EcrecoverPublicKey's codec (EncodeEcrecoverPublicKey, DecodeEcrecoverPublicKey), as composites and entry points take it.
+type EcrecoverPublicKeyCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverPublicKey.
+func (EcrecoverPublicKeyCodec) Encode(x EcrecoverPublicKey, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverPublicKey(x, at)
+}
+
+// Decode is DecodeEcrecoverPublicKey.
+func (EcrecoverPublicKeyCodec) Decode(v core.Value) (EcrecoverPublicKey, error) {
+	return DecodeEcrecoverPublicKey(v)
 }
 
 // EcrecoverRecovered is `ecrecover-recovered` (shared/schemas/signing-vectors.cddl): a choice of EcrecoverAddress, CryptoRefusal and EcrecoverRecoveredNoKey, each held by value (a pointer to one is no alternative).
@@ -525,6 +629,19 @@ func DecodeEcrecoverRecovered(v core.Value) (EcrecoverRecovered, error) {
 	}
 }
 
+// EcrecoverRecoveredCodec is EcrecoverRecovered's codec (EncodeEcrecoverRecovered, DecodeEcrecoverRecovered), as composites and entry points take it.
+type EcrecoverRecoveredCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverRecovered.
+func (EcrecoverRecoveredCodec) Encode(x EcrecoverRecovered, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverRecovered(x, at)
+}
+
+// Decode is DecodeEcrecoverRecovered.
+func (EcrecoverRecoveredCodec) Decode(v core.Value) (EcrecoverRecovered, error) {
+	return DecodeEcrecoverRecovered(v)
+}
+
 // EcrecoverRecovery is `ecrecover-recovery` (shared/schemas/signing-vectors.cddl).
 //
 // The address of the key that made "signature" (`r || s || v`, `v` in {27, 28} or {0, 1}) over the 32-byte "digest".
@@ -576,23 +693,36 @@ func DecodeEcrecoverRecovery(v core.Value) (EcrecoverRecovery, error) {
 	if err != nil {
 		return EcrecoverRecovery{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return EcrecoverRecovery{}, err
 	}
-	f1, err := core.Required(f, "digest", DecodeHex)
+	f1, err := core.Required(f, "digest", HexCodec{})
 	if err != nil {
 		return EcrecoverRecovery{}, err
 	}
-	f2, err := core.Required(f, "signature", DecodeHex)
+	f2, err := core.Required(f, "signature", HexCodec{})
 	if err != nil {
 		return EcrecoverRecovery{}, err
 	}
-	f3, err := core.Required(f, "result", DecodeEcrecoverRecovered)
+	f3, err := core.Required(f, "result", EcrecoverRecoveredCodec{})
 	if err != nil {
 		return EcrecoverRecovery{}, err
 	}
 	return EcrecoverRecovery{Name: f0, Digest: f1, Signature: f2, Result: f3}, nil
+}
+
+// EcrecoverRecoveryCodec is EcrecoverRecovery's codec (EncodeEcrecoverRecovery, DecodeEcrecoverRecovery), as composites and entry points take it.
+type EcrecoverRecoveryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverRecovery.
+func (EcrecoverRecoveryCodec) Encode(x EcrecoverRecovery, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverRecovery(x, at)
+}
+
+// Decode is DecodeEcrecoverRecovery.
+func (EcrecoverRecoveryCodec) Decode(v core.Value) (EcrecoverRecovery, error) {
+	return DecodeEcrecoverRecovery(v)
 }
 
 // EcrecoverVectors is `ecrecover-vectors` (shared/schemas/signing-vectors.cddl).
@@ -614,11 +744,11 @@ func EncodeEcrecoverVectors(x EcrecoverVectors, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: core.None[int](), Enc: EncodeEcrecoverRecovery, Dec: DecodeEcrecoverRecovery}.Encode(x.Recoveries, inner)
+	f0, err := core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: core.None[int](), Elem: EcrecoverRecoveryCodec{}}.Encode(x.Recoveries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeEcrecoverPublicKey, Dec: DecodeEcrecoverPublicKey}.Encode(x.PublicKeys, inner)
+	f1, err := core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: core.None[int](), Elem: EcrecoverPublicKeyCodec{}}.Encode(x.PublicKeys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -631,15 +761,28 @@ func DecodeEcrecoverVectors(v core.Value) (EcrecoverVectors, error) {
 	if err != nil {
 		return EcrecoverVectors{}, err
 	}
-	f0, err := core.Required(f, "recoveries", core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: core.None[int](), Enc: EncodeEcrecoverRecovery, Dec: DecodeEcrecoverRecovery}.Decode)
+	f0, err := core.Required(f, "recoveries", core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: core.None[int](), Elem: EcrecoverRecoveryCodec{}})
 	if err != nil {
 		return EcrecoverVectors{}, err
 	}
-	f1, err := core.Required(f, "publicKeys", core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeEcrecoverPublicKey, Dec: DecodeEcrecoverPublicKey}.Decode)
+	f1, err := core.Required(f, "publicKeys", core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: core.None[int](), Elem: EcrecoverPublicKeyCodec{}})
 	if err != nil {
 		return EcrecoverVectors{}, err
 	}
 	return EcrecoverVectors{Recoveries: f0, PublicKeys: f1}, nil
+}
+
+// EcrecoverVectorsCodec is EcrecoverVectors's codec (EncodeEcrecoverVectors, DecodeEcrecoverVectors), as composites and entry points take it.
+type EcrecoverVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEcrecoverVectors.
+func (EcrecoverVectorsCodec) Encode(x EcrecoverVectors, at core.Encoding) (core.Value, error) {
+	return EncodeEcrecoverVectors(x, at)
+}
+
+// Decode is DecodeEcrecoverVectors.
+func (EcrecoverVectorsCodec) Decode(v core.Value) (EcrecoverVectors, error) {
+	return DecodeEcrecoverVectors(v)
 }
 
 // Eip2333Case is `eip2333-case` (shared/schemas/signing-vectors.cddl).
@@ -691,23 +834,36 @@ func DecodeEip2333Case(v core.Value) (Eip2333Case, error) {
 	if err != nil {
 		return Eip2333Case{}, err
 	}
-	f0, err := core.Required(f, "seed", DecodeHex)
+	f0, err := core.Required(f, "seed", HexCodec{})
 	if err != nil {
 		return Eip2333Case{}, err
 	}
-	f1, err := core.Required(f, "masterKey", DecodeHex)
+	f1, err := core.Required(f, "masterKey", HexCodec{})
 	if err != nil {
 		return Eip2333Case{}, err
 	}
-	f2, err := core.Required(f, "childIndex", core.Uint32In{Lo: 0, Hi: 4294967295}.Decode)
+	f2, err := core.Required(f, "childIndex", core.Uint32In{Lo: 0, Hi: 4294967295})
 	if err != nil {
 		return Eip2333Case{}, err
 	}
-	f3, err := core.Required(f, "childKey", DecodeHex)
+	f3, err := core.Required(f, "childKey", HexCodec{})
 	if err != nil {
 		return Eip2333Case{}, err
 	}
 	return Eip2333Case{Seed: f0, MasterKey: f1, ChildIndex: f2, ChildKey: f3}, nil
+}
+
+// Eip2333CaseCodec is Eip2333Case's codec (EncodeEip2333Case, DecodeEip2333Case), as composites and entry points take it.
+type Eip2333CaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEip2333Case.
+func (Eip2333CaseCodec) Encode(x Eip2333Case, at core.Encoding) (core.Value, error) {
+	return EncodeEip2333Case(x, at)
+}
+
+// Decode is DecodeEip2333Case.
+func (Eip2333CaseCodec) Decode(v core.Value) (Eip2333Case, error) {
+	return DecodeEip2333Case(v)
 }
 
 // Eip2333ChildRefusal is `eip2333-child-refusal` (shared/schemas/signing-vectors.cddl).
@@ -760,23 +916,36 @@ func DecodeEip2333ChildRefusal(v core.Value) (Eip2333ChildRefusal, error) {
 	if err != nil {
 		return Eip2333ChildRefusal{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return Eip2333ChildRefusal{}, err
 	}
-	f1, err := core.Required(f, "parentKey", DecodeHex)
+	f1, err := core.Required(f, "parentKey", HexCodec{})
 	if err != nil {
 		return Eip2333ChildRefusal{}, err
 	}
-	f2, err := core.Required(f, "childIndex", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+	f2, err := core.Required(f, "childIndex", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 	if err != nil {
 		return Eip2333ChildRefusal{}, err
 	}
-	f3, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+	f3, err := core.Required(f, "error", cryptoerrors.CryptoErrorCodec{})
 	if err != nil {
 		return Eip2333ChildRefusal{}, err
 	}
 	return Eip2333ChildRefusal{Name: f0, ParentKey: f1, ChildIndex: f2, Error: f3}, nil
+}
+
+// Eip2333ChildRefusalCodec is Eip2333ChildRefusal's codec (EncodeEip2333ChildRefusal, DecodeEip2333ChildRefusal), as composites and entry points take it.
+type Eip2333ChildRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEip2333ChildRefusal.
+func (Eip2333ChildRefusalCodec) Encode(x Eip2333ChildRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeEip2333ChildRefusal(x, at)
+}
+
+// Decode is DecodeEip2333ChildRefusal.
+func (Eip2333ChildRefusalCodec) Decode(v core.Value) (Eip2333ChildRefusal, error) {
+	return DecodeEip2333ChildRefusal(v)
 }
 
 // Eip2333MasterRefusal is `eip2333-master-refusal` (shared/schemas/signing-vectors.cddl).
@@ -820,19 +989,32 @@ func DecodeEip2333MasterRefusal(v core.Value) (Eip2333MasterRefusal, error) {
 	if err != nil {
 		return Eip2333MasterRefusal{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return Eip2333MasterRefusal{}, err
 	}
-	f1, err := core.Required(f, "seed", DecodeHex)
+	f1, err := core.Required(f, "seed", HexCodec{})
 	if err != nil {
 		return Eip2333MasterRefusal{}, err
 	}
-	f2, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+	f2, err := core.Required(f, "error", cryptoerrors.CryptoErrorCodec{})
 	if err != nil {
 		return Eip2333MasterRefusal{}, err
 	}
 	return Eip2333MasterRefusal{Name: f0, Seed: f1, Error: f2}, nil
+}
+
+// Eip2333MasterRefusalCodec is Eip2333MasterRefusal's codec (EncodeEip2333MasterRefusal, DecodeEip2333MasterRefusal), as composites and entry points take it.
+type Eip2333MasterRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEip2333MasterRefusal.
+func (Eip2333MasterRefusalCodec) Encode(x Eip2333MasterRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeEip2333MasterRefusal(x, at)
+}
+
+// Decode is DecodeEip2333MasterRefusal.
+func (Eip2333MasterRefusalCodec) Decode(v core.Value) (Eip2333MasterRefusal, error) {
+	return DecodeEip2333MasterRefusal(v)
 }
 
 // Eip2333Vectors is `eip2333-vectors` (shared/schemas/signing-vectors.cddl).
@@ -856,15 +1038,15 @@ func EncodeEip2333Vectors(x Eip2333Vectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[Eip2333Case]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333Case, Dec: DecodeEip2333Case}.Encode(x.Cases, inner)
+	f0, err := core.VecOf[Eip2333Case]{Lo: 0, Hi: core.None[int](), Elem: Eip2333CaseCodec{}}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333MasterRefusal, Dec: DecodeEip2333MasterRefusal}.Encode(x.MasterRefusals, inner)
+	f1, err := core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: core.None[int](), Elem: Eip2333MasterRefusalCodec{}}.Encode(x.MasterRefusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333ChildRefusal, Dec: DecodeEip2333ChildRefusal}.Encode(x.ChildRefusals, inner)
+	f2, err := core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: core.None[int](), Elem: Eip2333ChildRefusalCodec{}}.Encode(x.ChildRefusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -877,19 +1059,32 @@ func DecodeEip2333Vectors(v core.Value) (Eip2333Vectors, error) {
 	if err != nil {
 		return Eip2333Vectors{}, err
 	}
-	f0, err := core.Required(f, "cases", core.VecOf[Eip2333Case]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333Case, Dec: DecodeEip2333Case}.Decode)
+	f0, err := core.Required(f, "cases", core.VecOf[Eip2333Case]{Lo: 0, Hi: core.None[int](), Elem: Eip2333CaseCodec{}})
 	if err != nil {
 		return Eip2333Vectors{}, err
 	}
-	f1, err := core.Required(f, "masterRefusals", core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333MasterRefusal, Dec: DecodeEip2333MasterRefusal}.Decode)
+	f1, err := core.Required(f, "masterRefusals", core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: core.None[int](), Elem: Eip2333MasterRefusalCodec{}})
 	if err != nil {
 		return Eip2333Vectors{}, err
 	}
-	f2, err := core.Required(f, "childRefusals", core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333ChildRefusal, Dec: DecodeEip2333ChildRefusal}.Decode)
+	f2, err := core.Required(f, "childRefusals", core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: core.None[int](), Elem: Eip2333ChildRefusalCodec{}})
 	if err != nil {
 		return Eip2333Vectors{}, err
 	}
 	return Eip2333Vectors{Cases: f0, MasterRefusals: f1, ChildRefusals: f2}, nil
+}
+
+// Eip2333VectorsCodec is Eip2333Vectors's codec (EncodeEip2333Vectors, DecodeEip2333Vectors), as composites and entry points take it.
+type Eip2333VectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeEip2333Vectors.
+func (Eip2333VectorsCodec) Encode(x Eip2333Vectors, at core.Encoding) (core.Value, error) {
+	return EncodeEip2333Vectors(x, at)
+}
+
+// Decode is DecodeEip2333Vectors.
+func (Eip2333VectorsCodec) Decode(v core.Value) (Eip2333Vectors, error) {
+	return DecodeEip2333Vectors(v)
 }
 
 // ExtendedKey is `extended-key` (shared/schemas/signing-vectors.cddl).
@@ -924,15 +1119,28 @@ func DecodeExtendedKey(v core.Value) (ExtendedKey, error) {
 	if err != nil {
 		return ExtendedKey{}, err
 	}
-	f0, err := core.Required(f, "key", DecodeHex)
+	f0, err := core.Required(f, "key", HexCodec{})
 	if err != nil {
 		return ExtendedKey{}, err
 	}
-	f1, err := core.Required(f, "chainCode", DecodeHex)
+	f1, err := core.Required(f, "chainCode", HexCodec{})
 	if err != nil {
 		return ExtendedKey{}, err
 	}
 	return ExtendedKey{Key: f0, ChainCode: f1}, nil
+}
+
+// ExtendedKeyCodec is ExtendedKey's codec (EncodeExtendedKey, DecodeExtendedKey), as composites and entry points take it.
+type ExtendedKeyCodec struct{ core.NoMisuse }
+
+// Encode is EncodeExtendedKey.
+func (ExtendedKeyCodec) Encode(x ExtendedKey, at core.Encoding) (core.Value, error) {
+	return EncodeExtendedKey(x, at)
+}
+
+// Decode is DecodeExtendedKey.
+func (ExtendedKeyCodec) Decode(v core.Value) (ExtendedKey, error) {
+	return DecodeExtendedKey(v)
 }
 
 // Hex is `hex` (shared/schemas/signing-vectors.cddl).
@@ -946,6 +1154,19 @@ func EncodeHex(x Hex, at core.Encoding) (core.Value, error) {
 // DecodeHex is the Hex of v.
 func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
+}
+
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
 }
 
 // IcarusVector is `icarus-vector` (shared/schemas/signing-vectors.cddl).
@@ -1023,7 +1244,7 @@ func EncodeIcarusVector(x IcarusVector, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Encode(x.Signatures, inner)
+	f9, err := core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Elem: SignedMessageCodec{}}.Encode(x.Signatures, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1036,47 +1257,60 @@ func DecodeIcarusVector(v core.Value) (IcarusVector, error) {
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f0, err := core.Required(f, "entropy", DecodeHex)
+	f0, err := core.Required(f, "entropy", HexCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f1, err := core.Required(f, "passphrase", core.DecodeText)
+	f1, err := core.Required(f, "passphrase", core.TextCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f2, err := core.Required(f, "root", DecodeExtendedKey)
+	f2, err := core.Required(f, "root", ExtendedKeyCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f3, err := core.Required(f, "accountPath", core.DecodeText)
+	f3, err := core.Required(f, "accountPath", core.TextCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f4, err := core.Required(f, "account", DecodeExtendedKey)
+	f4, err := core.Required(f, "account", ExtendedKeyCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f5, err := core.Required(f, "accountVerifyingKey", DecodeHex)
+	f5, err := core.Required(f, "accountVerifyingKey", HexCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f6, err := core.Required(f, "addressPath", core.DecodeText)
+	f6, err := core.Required(f, "addressPath", core.TextCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f7, err := core.Required(f, "address", DecodeExtendedKey)
+	f7, err := core.Required(f, "address", ExtendedKeyCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f8, err := core.Required(f, "addressVerifyingKey", DecodeHex)
+	f8, err := core.Required(f, "addressVerifyingKey", HexCodec{})
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f9, err := core.Required(f, "signatures", core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Decode)
+	f9, err := core.Required(f, "signatures", core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Elem: SignedMessageCodec{}})
 	if err != nil {
 		return IcarusVector{}, err
 	}
 	return IcarusVector{Entropy: f0, Passphrase: f1, Root: f2, AccountPath: f3, Account: f4, AccountVerifyingKey: f5, AddressPath: f6, Address: f7, AddressVerifyingKey: f8, Signatures: f9}, nil
+}
+
+// IcarusVectorCodec is IcarusVector's codec (EncodeIcarusVector, DecodeIcarusVector), as composites and entry points take it.
+type IcarusVectorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeIcarusVector.
+func (IcarusVectorCodec) Encode(x IcarusVector, at core.Encoding) (core.Value, error) {
+	return EncodeIcarusVector(x, at)
+}
+
+// Decode is DecodeIcarusVector.
+func (IcarusVectorCodec) Decode(v core.Value) (IcarusVector, error) {
+	return DecodeIcarusVector(v)
 }
 
 // KeyCheck is `key-check` (shared/schemas/signing-vectors.cddl).
@@ -1128,6 +1362,19 @@ func EncodeKeyCheck(x KeyCheck, at core.Encoding) (core.Value, error) {
 // DecodeKeyCheck is the member of KeyCheck that v is.
 func DecodeKeyCheck(v core.Value) (KeyCheck, error) {
 	return core.DecodeTextChoice(v, KeyCheck.Valid)
+}
+
+// KeyCheckCodec is KeyCheck's codec (EncodeKeyCheck, DecodeKeyCheck), as composites and entry points take it.
+type KeyCheckCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKeyCheck.
+func (KeyCheckCodec) Encode(x KeyCheck, at core.Encoding) (core.Value, error) {
+	return EncodeKeyCheck(x, at)
+}
+
+// Decode is DecodeKeyCheck.
+func (KeyCheckCodec) Decode(v core.Value) (KeyCheck, error) {
+	return DecodeKeyCheck(v)
 }
 
 // KeyDecodingCase is `key-decoding-case` (shared/schemas/signing-vectors.cddl).
@@ -1188,27 +1435,40 @@ func DecodeKeyDecodingCase(v core.Value) (KeyDecodingCase, error) {
 	if err != nil {
 		return KeyDecodingCase{}, err
 	}
-	f0, err := core.Required(f, "scheme", core.DecodeText)
+	f0, err := core.Required(f, "scheme", core.TextCodec{})
 	if err != nil {
 		return KeyDecodingCase{}, err
 	}
-	f1, err := core.Required(f, "name", core.DecodeText)
+	f1, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return KeyDecodingCase{}, err
 	}
-	f2, err := core.Required(f, "part", DecodeKeyPart)
+	f2, err := core.Required(f, "part", KeyPartCodec{})
 	if err != nil {
 		return KeyDecodingCase{}, err
 	}
-	f3, err := core.Required(f, "bytes", DecodeHex)
+	f3, err := core.Required(f, "bytes", HexCodec{})
 	if err != nil {
 		return KeyDecodingCase{}, err
 	}
-	f4, err := core.Required(f, "result", DecodeKeyDecodingResult)
+	f4, err := core.Required(f, "result", KeyDecodingResultCodec{})
 	if err != nil {
 		return KeyDecodingCase{}, err
 	}
 	return KeyDecodingCase{Scheme: f0, Name: f1, Part: f2, Bytes: f3, Result: f4}, nil
+}
+
+// KeyDecodingCaseCodec is KeyDecodingCase's codec (EncodeKeyDecodingCase, DecodeKeyDecodingCase), as composites and entry points take it.
+type KeyDecodingCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKeyDecodingCase.
+func (KeyDecodingCaseCodec) Encode(x KeyDecodingCase, at core.Encoding) (core.Value, error) {
+	return EncodeKeyDecodingCase(x, at)
+}
+
+// Decode is DecodeKeyDecodingCase.
+func (KeyDecodingCaseCodec) Decode(v core.Value) (KeyDecodingCase, error) {
+	return DecodeKeyDecodingCase(v)
 }
 
 // KeyDecodingResult is `key-decoding-result` (shared/schemas/signing-vectors.cddl): a choice of CryptoRefusal and KeyDecodingResultAccepted, each held by value (a pointer to one is no alternative).
@@ -1253,6 +1513,19 @@ func DecodeKeyDecodingResult(v core.Value) (KeyDecodingResult, error) {
 	}
 }
 
+// KeyDecodingResultCodec is KeyDecodingResult's codec (EncodeKeyDecodingResult, DecodeKeyDecodingResult), as composites and entry points take it.
+type KeyDecodingResultCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKeyDecodingResult.
+func (KeyDecodingResultCodec) Encode(x KeyDecodingResult, at core.Encoding) (core.Value, error) {
+	return EncodeKeyDecodingResult(x, at)
+}
+
+// Decode is DecodeKeyDecodingResult.
+func (KeyDecodingResultCodec) Decode(v core.Value) (KeyDecodingResult, error) {
+	return DecodeKeyDecodingResult(v)
+}
+
 // KeyPart is `key-part` (shared/schemas/signing-vectors.cddl).
 type KeyPart string
 
@@ -1284,6 +1557,19 @@ func EncodeKeyPart(x KeyPart, at core.Encoding) (core.Value, error) {
 // DecodeKeyPart is the member of KeyPart that v is.
 func DecodeKeyPart(v core.Value) (KeyPart, error) {
 	return core.DecodeTextChoice(v, KeyPart.Valid)
+}
+
+// KeyPartCodec is KeyPart's codec (EncodeKeyPart, DecodeKeyPart), as composites and entry points take it.
+type KeyPartCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKeyPart.
+func (KeyPartCodec) Encode(x KeyPart, at core.Encoding) (core.Value, error) {
+	return EncodeKeyPart(x, at)
+}
+
+// Decode is DecodeKeyPart.
+func (KeyPartCodec) Decode(v core.Value) (KeyPart, error) {
+	return DecodeKeyPart(v)
 }
 
 // KeyRefusal is `key-refusal` (shared/schemas/signing-vectors.cddl).
@@ -1343,35 +1629,35 @@ func EncodeKeyRefusal(x KeyRefusal, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.EncodeOptional(x.Entropy, inner, EncodeHex)
+	f2, err := core.EncodeOptional(x.Entropy, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Phrase, inner, core.EncodeText)
+	f3, err := core.EncodeOptional(x.Phrase, inner, core.TextCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.EncodeOptional(x.Passphrase, inner, core.EncodeText)
+	f4, err := core.EncodeOptional(x.Passphrase, inner, core.TextCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Words, inner, core.VecOf[string]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeText, Dec: core.DecodeText}.Encode)
+	f5, err := core.EncodeOptional(x.Words, inner, core.VecOf[string]{Lo: 0, Hi: core.None[int](), Elem: core.TextCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.Seed, inner, EncodeHex)
+	f6, err := core.EncodeOptional(x.Seed, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.EncodeOptional(x.VerifyingKey, inner, EncodeHex)
+	f7, err := core.EncodeOptional(x.VerifyingKey, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.EncodeOptional(x.ChainCode, inner, EncodeHex)
+	f8, err := core.EncodeOptional(x.ChainCode, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.EncodeOptional(x.Path, inner, core.EncodeText)
+	f9, err := core.EncodeOptional(x.Path, inner, core.TextCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1388,51 +1674,64 @@ func DecodeKeyRefusal(v core.Value) (KeyRefusal, error) {
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f1, err := core.Required(f, "check", DecodeKeyCheck)
+	f1, err := core.Required(f, "check", KeyCheckCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f2, err := core.OptionalField(f, "entropy", DecodeHex)
+	f2, err := core.OptionalField(f, "entropy", HexCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f3, err := core.OptionalField(f, "phrase", core.DecodeText)
+	f3, err := core.OptionalField(f, "phrase", core.TextCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f4, err := core.OptionalField(f, "passphrase", core.DecodeText)
+	f4, err := core.OptionalField(f, "passphrase", core.TextCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f5, err := core.OptionalField(f, "words", core.VecOf[string]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeText, Dec: core.DecodeText}.Decode)
+	f5, err := core.OptionalField(f, "words", core.VecOf[string]{Lo: 0, Hi: core.None[int](), Elem: core.TextCodec{}})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f6, err := core.OptionalField(f, "seed", DecodeHex)
+	f6, err := core.OptionalField(f, "seed", HexCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f7, err := core.OptionalField(f, "verifyingKey", DecodeHex)
+	f7, err := core.OptionalField(f, "verifyingKey", HexCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f8, err := core.OptionalField(f, "chainCode", DecodeHex)
+	f8, err := core.OptionalField(f, "chainCode", HexCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f9, err := core.OptionalField(f, "path", core.DecodeText)
+	f9, err := core.OptionalField(f, "path", core.TextCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f10, err := core.Required(f, "error", cryptoerrors.DecodeKeyError)
+	f10, err := core.Required(f, "error", cryptoerrors.KeyErrorCodec{})
 	if err != nil {
 		return KeyRefusal{}, err
 	}
 	return KeyRefusal{Name: f0, Check: f1, Entropy: f2, Phrase: f3, Passphrase: f4, Words: f5, Seed: f6, VerifyingKey: f7, ChainCode: f8, Path: f9, Error: f10}, nil
+}
+
+// KeyRefusalCodec is KeyRefusal's codec (EncodeKeyRefusal, DecodeKeyRefusal), as composites and entry points take it.
+type KeyRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKeyRefusal.
+func (KeyRefusalCodec) Encode(x KeyRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeKeyRefusal(x, at)
+}
+
+// Decode is DecodeKeyRefusal.
+func (KeyRefusalCodec) Decode(v core.Value) (KeyRefusal, error) {
+	return DecodeKeyRefusal(v)
 }
 
 // KeyRefusalError is `key-refusal-error` (shared/schemas/signing-vectors.cddl).
@@ -1462,11 +1761,24 @@ func DecodeKeyRefusalError(v core.Value) (KeyRefusalError, error) {
 	if err != nil {
 		return KeyRefusalError{}, err
 	}
-	f0, err := core.Required(f, "error", cryptoerrors.DecodeKeyError)
+	f0, err := core.Required(f, "error", cryptoerrors.KeyErrorCodec{})
 	if err != nil {
 		return KeyRefusalError{}, err
 	}
 	return KeyRefusalError{Error: f0}, nil
+}
+
+// KeyRefusalErrorCodec is KeyRefusalError's codec (EncodeKeyRefusalError, DecodeKeyRefusalError), as composites and entry points take it.
+type KeyRefusalErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeKeyRefusalError.
+func (KeyRefusalErrorCodec) Encode(x KeyRefusalError, at core.Encoding) (core.Value, error) {
+	return EncodeKeyRefusalError(x, at)
+}
+
+// Decode is DecodeKeyRefusalError.
+func (KeyRefusalErrorCodec) Decode(v core.Value) (KeyRefusalError, error) {
+	return DecodeKeyRefusalError(v)
 }
 
 // PathCase is `path-case` (shared/schemas/signing-vectors.cddl).
@@ -1503,15 +1815,28 @@ func DecodePathCase(v core.Value) (PathCase, error) {
 	if err != nil {
 		return PathCase{}, err
 	}
-	f0, err := core.Required(f, "path", core.DecodeText)
+	f0, err := core.Required(f, "path", core.TextCodec{})
 	if err != nil {
 		return PathCase{}, err
 	}
-	f1, err := core.Required(f, "result", DecodePathResult)
+	f1, err := core.Required(f, "result", PathResultCodec{})
 	if err != nil {
 		return PathCase{}, err
 	}
 	return PathCase{Path: f0, Result: f1}, nil
+}
+
+// PathCaseCodec is PathCase's codec (EncodePathCase, DecodePathCase), as composites and entry points take it.
+type PathCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodePathCase.
+func (PathCaseCodec) Encode(x PathCase, at core.Encoding) (core.Value, error) {
+	return EncodePathCase(x, at)
+}
+
+// Decode is DecodePathCase.
+func (PathCaseCodec) Decode(v core.Value) (PathCase, error) {
+	return DecodePathCase(v)
 }
 
 // PathIndices is `path-indices` (shared/schemas/signing-vectors.cddl).
@@ -1526,7 +1851,7 @@ func EncodePathIndices(x PathIndices, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode(x.Indices, inner)
+	f0, err := core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Elem: core.UintCodec{}}.Encode(x.Indices, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1539,11 +1864,24 @@ func DecodePathIndices(v core.Value) (PathIndices, error) {
 	if err != nil {
 		return PathIndices{}, err
 	}
-	f0, err := core.Required(f, "indices", core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode)
+	f0, err := core.Required(f, "indices", core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Elem: core.UintCodec{}})
 	if err != nil {
 		return PathIndices{}, err
 	}
 	return PathIndices{Indices: f0}, nil
+}
+
+// PathIndicesCodec is PathIndices's codec (EncodePathIndices, DecodePathIndices), as composites and entry points take it.
+type PathIndicesCodec struct{ core.NoMisuse }
+
+// Encode is EncodePathIndices.
+func (PathIndicesCodec) Encode(x PathIndices, at core.Encoding) (core.Value, error) {
+	return EncodePathIndices(x, at)
+}
+
+// Decode is DecodePathIndices.
+func (PathIndicesCodec) Decode(v core.Value) (PathIndices, error) {
+	return DecodePathIndices(v)
 }
 
 // PathResult is `path-result` (shared/schemas/signing-vectors.cddl): a choice of PathIndices and KeyRefusalError, each held by value (a pointer to one is no alternative).
@@ -1592,6 +1930,19 @@ func DecodePathResult(v core.Value) (PathResult, error) {
 	}
 }
 
+// PathResultCodec is PathResult's codec (EncodePathResult, DecodePathResult), as composites and entry points take it.
+type PathResultCodec struct{ core.NoMisuse }
+
+// Encode is EncodePathResult.
+func (PathResultCodec) Encode(x PathResult, at core.Encoding) (core.Value, error) {
+	return EncodePathResult(x, at)
+}
+
+// Decode is DecodePathResult.
+func (PathResultCodec) Decode(v core.Value) (PathResult, error) {
+	return DecodePathResult(v)
+}
+
 // SignedMessage is `signed-message` (shared/schemas/signing-vectors.cddl).
 type SignedMessage struct {
 	// Message is the `message` entry.
@@ -1624,15 +1975,28 @@ func DecodeSignedMessage(v core.Value) (SignedMessage, error) {
 	if err != nil {
 		return SignedMessage{}, err
 	}
-	f0, err := core.Required(f, "message", DecodeHex)
+	f0, err := core.Required(f, "message", HexCodec{})
 	if err != nil {
 		return SignedMessage{}, err
 	}
-	f1, err := core.Required(f, "signature", DecodeHex)
+	f1, err := core.Required(f, "signature", HexCodec{})
 	if err != nil {
 		return SignedMessage{}, err
 	}
 	return SignedMessage{Message: f0, Signature: f1}, nil
+}
+
+// SignedMessageCodec is SignedMessage's codec (EncodeSignedMessage, DecodeSignedMessage), as composites and entry points take it.
+type SignedMessageCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSignedMessage.
+func (SignedMessageCodec) Encode(x SignedMessage, at core.Encoding) (core.Value, error) {
+	return EncodeSignedMessage(x, at)
+}
+
+// Decode is DecodeSignedMessage.
+func (SignedMessageCodec) Decode(v core.Value) (SignedMessage, error) {
+	return DecodeSignedMessage(v)
 }
 
 // SigningKey is `signing-key` (shared/schemas/signing-vectors.cddl).
@@ -1668,7 +2032,7 @@ func EncodeSigningKey(x SigningKey, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Encode(x.Signatures, inner)
+	f3, err := core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Elem: SignedMessageCodec{}}.Encode(x.Signatures, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1681,23 +2045,36 @@ func DecodeSigningKey(v core.Value) (SigningKey, error) {
 	if err != nil {
 		return SigningKey{}, err
 	}
-	f0, err := core.Required(f, "seed", DecodeHex)
+	f0, err := core.Required(f, "seed", HexCodec{})
 	if err != nil {
 		return SigningKey{}, err
 	}
-	f1, err := core.Required(f, "signingKey", DecodeHex)
+	f1, err := core.Required(f, "signingKey", HexCodec{})
 	if err != nil {
 		return SigningKey{}, err
 	}
-	f2, err := core.Required(f, "verifyingKey", DecodeHex)
+	f2, err := core.Required(f, "verifyingKey", HexCodec{})
 	if err != nil {
 		return SigningKey{}, err
 	}
-	f3, err := core.Required(f, "signatures", core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Decode)
+	f3, err := core.Required(f, "signatures", core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Elem: SignedMessageCodec{}})
 	if err != nil {
 		return SigningKey{}, err
 	}
 	return SigningKey{Seed: f0, SigningKey: f1, VerifyingKey: f2, Signatures: f3}, nil
+}
+
+// SigningKeyCodec is SigningKey's codec (EncodeSigningKey, DecodeSigningKey), as composites and entry points take it.
+type SigningKeyCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigningKey.
+func (SigningKeyCodec) Encode(x SigningKey, at core.Encoding) (core.Value, error) {
+	return EncodeSigningKey(x, at)
+}
+
+// Decode is DecodeSigningKey.
+func (SigningKeyCodec) Decode(v core.Value) (SigningKey, error) {
+	return DecodeSigningKey(v)
 }
 
 // SigningScheme is `signing-scheme` (shared/schemas/signing-vectors.cddl).
@@ -1719,7 +2096,7 @@ func EncodeSigningScheme(x SigningScheme, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[SigningKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigningKey, Dec: DecodeSigningKey}.Encode(x.Keys, inner)
+	f1, err := core.VecOf[SigningKey]{Lo: 0, Hi: core.None[int](), Elem: SigningKeyCodec{}}.Encode(x.Keys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1732,15 +2109,28 @@ func DecodeSigningScheme(v core.Value) (SigningScheme, error) {
 	if err != nil {
 		return SigningScheme{}, err
 	}
-	f0, err := core.Required(f, "scheme", core.DecodeText)
+	f0, err := core.Required(f, "scheme", core.TextCodec{})
 	if err != nil {
 		return SigningScheme{}, err
 	}
-	f1, err := core.Required(f, "keys", core.VecOf[SigningKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigningKey, Dec: DecodeSigningKey}.Decode)
+	f1, err := core.Required(f, "keys", core.VecOf[SigningKey]{Lo: 0, Hi: core.None[int](), Elem: SigningKeyCodec{}})
 	if err != nil {
 		return SigningScheme{}, err
 	}
 	return SigningScheme{Scheme: f0, Keys: f1}, nil
+}
+
+// SigningSchemeCodec is SigningScheme's codec (EncodeSigningScheme, DecodeSigningScheme), as composites and entry points take it.
+type SigningSchemeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigningScheme.
+func (SigningSchemeCodec) Encode(x SigningScheme, at core.Encoding) (core.Value, error) {
+	return EncodeSigningScheme(x, at)
+}
+
+// Decode is DecodeSigningScheme.
+func (SigningSchemeCodec) Decode(v core.Value) (SigningScheme, error) {
+	return DecodeSigningScheme(v)
 }
 
 // SigningVectors is `signing-vectors` (shared/schemas/signing-vectors.cddl).
@@ -1803,11 +2193,11 @@ func EncodeSigningVectors(x SigningVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[SigningScheme]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigningScheme, Dec: DecodeSigningScheme}.Encode(x.Signing, inner)
+	f3, err := core.VecOf[SigningScheme]{Lo: 0, Hi: core.None[int](), Elem: SigningSchemeCodec{}}.Encode(x.Signing, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[Bip39Vector]{Lo: 0, Hi: core.None[int](), Enc: EncodeBip39Vector, Dec: DecodeBip39Vector}.Encode(x.Bip39, inner)
+	f4, err := core.VecOf[Bip39Vector]{Lo: 0, Hi: core.None[int](), Elem: Bip39VectorCodec{}}.Encode(x.Bip39, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1823,23 +2213,23 @@ func EncodeSigningVectors(x SigningVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[BlsPopVector]{Lo: 0, Hi: core.None[int](), Enc: EncodeBlsPopVector, Dec: DecodeBlsPopVector}.Encode(x.BlsPop, inner)
+	f8, err := core.VecOf[BlsPopVector]{Lo: 0, Hi: core.None[int](), Elem: BlsPopVectorCodec{}}.Encode(x.BlsPop, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVerificationCase, Dec: DecodeVerificationCase}.Encode(x.Verification, inner)
+	f9, err := core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Elem: VerificationCaseCodec{}}.Encode(x.Verification, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeKeyDecodingCase, Dec: DecodeKeyDecodingCase}.Encode(x.KeyDecoding, inner)
+	f10, err := core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Elem: KeyDecodingCaseCodec{}}.Encode(x.KeyDecoding, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Enc: EncodePathCase, Dec: DecodePathCase}.Encode(x.Paths, inner)
+	f11, err := core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Elem: PathCaseCodec{}}.Encode(x.Paths, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeKeyRefusal, Dec: DecodeKeyRefusal}.Encode(x.KeyRefusals, inner)
+	f12, err := core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Elem: KeyRefusalCodec{}}.Encode(x.KeyRefusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1860,65 +2250,78 @@ func DecodeSigningVectors(v core.Value) (SigningVectors, error) {
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/signing.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/signing.md"}); err != nil {
 		return SigningVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
 		return SigningVectors{}, err
 	}
-	f2, err := core.Required(f, "randomness", DecodeHex)
+	f2, err := core.Required(f, "randomness", HexCodec{})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f3, err := core.Required(f, "signing", core.VecOf[SigningScheme]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigningScheme, Dec: DecodeSigningScheme}.Decode)
+	f3, err := core.Required(f, "signing", core.VecOf[SigningScheme]{Lo: 0, Hi: core.None[int](), Elem: SigningSchemeCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f4, err := core.Required(f, "bip39", core.VecOf[Bip39Vector]{Lo: 0, Hi: core.None[int](), Enc: EncodeBip39Vector, Dec: DecodeBip39Vector}.Decode)
+	f4, err := core.Required(f, "bip39", core.VecOf[Bip39Vector]{Lo: 0, Hi: core.None[int](), Elem: Bip39VectorCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f5, err := core.Required(f, "slip10Ed25519", DecodeSlip10Vector)
+	f5, err := core.Required(f, "slip10Ed25519", Slip10VectorCodec{})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f6, err := core.Required(f, "bip32Secp256k1", DecodeBip32Vector)
+	f6, err := core.Required(f, "bip32Secp256k1", Bip32VectorCodec{})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f7, err := core.Required(f, "ed25519Bip32", DecodeIcarusVector)
+	f7, err := core.Required(f, "ed25519Bip32", IcarusVectorCodec{})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f8, err := core.Required(f, "blsPop", core.VecOf[BlsPopVector]{Lo: 0, Hi: core.None[int](), Enc: EncodeBlsPopVector, Dec: DecodeBlsPopVector}.Decode)
+	f8, err := core.Required(f, "blsPop", core.VecOf[BlsPopVector]{Lo: 0, Hi: core.None[int](), Elem: BlsPopVectorCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f9, err := core.Required(f, "verification", core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVerificationCase, Dec: DecodeVerificationCase}.Decode)
+	f9, err := core.Required(f, "verification", core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Elem: VerificationCaseCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f10, err := core.Required(f, "keyDecoding", core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeKeyDecodingCase, Dec: DecodeKeyDecodingCase}.Decode)
+	f10, err := core.Required(f, "keyDecoding", core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Elem: KeyDecodingCaseCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f11, err := core.Required(f, "paths", core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Enc: EncodePathCase, Dec: DecodePathCase}.Decode)
+	f11, err := core.Required(f, "paths", core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Elem: PathCaseCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f12, err := core.Required(f, "keyRefusals", core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeKeyRefusal, Dec: DecodeKeyRefusal}.Decode)
+	f12, err := core.Required(f, "keyRefusals", core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Elem: KeyRefusalCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f13, err := core.Required(f, "ecrecover", DecodeEcrecoverVectors)
+	f13, err := core.Required(f, "ecrecover", EcrecoverVectorsCodec{})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f14, err := core.Required(f, "eip2333", DecodeEip2333Vectors)
+	f14, err := core.Required(f, "eip2333", Eip2333VectorsCodec{})
 	if err != nil {
 		return SigningVectors{}, err
 	}
 	return SigningVectors{Randomness: f2, Signing: f3, Bip39: f4, Slip10Ed25519: f5, Bip32Secp256k1: f6, Ed25519Bip32: f7, BlsPop: f8, Verification: f9, KeyDecoding: f10, Paths: f11, KeyRefusals: f12, Ecrecover: f13, Eip2333: f14}, nil
+}
+
+// SigningVectorsCodec is SigningVectors's codec (EncodeSigningVectors, DecodeSigningVectors), as composites and entry points take it.
+type SigningVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSigningVectors.
+func (SigningVectorsCodec) Encode(x SigningVectors, at core.Encoding) (core.Value, error) {
+	return EncodeSigningVectors(x, at)
+}
+
+// Decode is DecodeSigningVectors.
+func (SigningVectorsCodec) Decode(v core.Value) (SigningVectors, error) {
+	return DecodeSigningVectors(v)
 }
 
 // Slip10Vector is `slip10-vector` (shared/schemas/signing-vectors.cddl).
@@ -1967,23 +2370,36 @@ func DecodeSlip10Vector(v core.Value) (Slip10Vector, error) {
 	if err != nil {
 		return Slip10Vector{}, err
 	}
-	f0, err := core.Required(f, "seed", DecodeHex)
+	f0, err := core.Required(f, "seed", HexCodec{})
 	if err != nil {
 		return Slip10Vector{}, err
 	}
-	f1, err := core.Required(f, "path", core.DecodeText)
+	f1, err := core.Required(f, "path", core.TextCodec{})
 	if err != nil {
 		return Slip10Vector{}, err
 	}
-	f2, err := core.Required(f, "master", DecodeExtendedKey)
+	f2, err := core.Required(f, "master", ExtendedKeyCodec{})
 	if err != nil {
 		return Slip10Vector{}, err
 	}
-	f3, err := core.Required(f, "child", DecodeExtendedKey)
+	f3, err := core.Required(f, "child", ExtendedKeyCodec{})
 	if err != nil {
 		return Slip10Vector{}, err
 	}
 	return Slip10Vector{Seed: f0, Path: f1, Master: f2, Child: f3}, nil
+}
+
+// Slip10VectorCodec is Slip10Vector's codec (EncodeSlip10Vector, DecodeSlip10Vector), as composites and entry points take it.
+type Slip10VectorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeSlip10Vector.
+func (Slip10VectorCodec) Encode(x Slip10Vector, at core.Encoding) (core.Value, error) {
+	return EncodeSlip10Vector(x, at)
+}
+
+// Decode is DecodeSlip10Vector.
+func (Slip10VectorCodec) Decode(v core.Value) (Slip10Vector, error) {
+	return DecodeSlip10Vector(v)
 }
 
 // VerificationCase is `verification-case` (shared/schemas/signing-vectors.cddl).
@@ -2053,31 +2469,44 @@ func DecodeVerificationCase(v core.Value) (VerificationCase, error) {
 	if err != nil {
 		return VerificationCase{}, err
 	}
-	f0, err := core.Required(f, "scheme", core.DecodeText)
+	f0, err := core.Required(f, "scheme", core.TextCodec{})
 	if err != nil {
 		return VerificationCase{}, err
 	}
-	f1, err := core.Required(f, "name", core.DecodeText)
+	f1, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return VerificationCase{}, err
 	}
-	f2, err := core.Required(f, "verifyingKey", DecodeHex)
+	f2, err := core.Required(f, "verifyingKey", HexCodec{})
 	if err != nil {
 		return VerificationCase{}, err
 	}
-	f3, err := core.Required(f, "message", DecodeHex)
+	f3, err := core.Required(f, "message", HexCodec{})
 	if err != nil {
 		return VerificationCase{}, err
 	}
-	f4, err := core.Required(f, "signature", DecodeHex)
+	f4, err := core.Required(f, "signature", HexCodec{})
 	if err != nil {
 		return VerificationCase{}, err
 	}
-	f5, err := core.Required(f, "result", DecodeVerificationResult)
+	f5, err := core.Required(f, "result", VerificationResultCodec{})
 	if err != nil {
 		return VerificationCase{}, err
 	}
 	return VerificationCase{Scheme: f0, Name: f1, VerifyingKey: f2, Message: f3, Signature: f4, Result: f5}, nil
+}
+
+// VerificationCaseCodec is VerificationCase's codec (EncodeVerificationCase, DecodeVerificationCase), as composites and entry points take it.
+type VerificationCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVerificationCase.
+func (VerificationCaseCodec) Encode(x VerificationCase, at core.Encoding) (core.Value, error) {
+	return EncodeVerificationCase(x, at)
+}
+
+// Decode is DecodeVerificationCase.
+func (VerificationCaseCodec) Decode(v core.Value) (VerificationCase, error) {
+	return DecodeVerificationCase(v)
 }
 
 // VerificationPart is `verification-part` (shared/schemas/signing-vectors.cddl).
@@ -2118,6 +2547,19 @@ func DecodeVerificationPart(v core.Value) (VerificationPart, error) {
 	return core.DecodeTextChoice(v, VerificationPart.Valid)
 }
 
+// VerificationPartCodec is VerificationPart's codec (EncodeVerificationPart, DecodeVerificationPart), as composites and entry points take it.
+type VerificationPartCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVerificationPart.
+func (VerificationPartCodec) Encode(x VerificationPart, at core.Encoding) (core.Value, error) {
+	return EncodeVerificationPart(x, at)
+}
+
+// Decode is DecodeVerificationPart.
+func (VerificationPartCodec) Decode(v core.Value) (VerificationPart, error) {
+	return DecodeVerificationPart(v)
+}
+
 // VerificationRefusal is `verification-refusal` (shared/schemas/signing-vectors.cddl).
 type VerificationRefusal struct {
 	// Part is the `part` entry.
@@ -2150,15 +2592,28 @@ func DecodeVerificationRefusal(v core.Value) (VerificationRefusal, error) {
 	if err != nil {
 		return VerificationRefusal{}, err
 	}
-	f0, err := core.Required(f, "part", DecodeVerificationPart)
+	f0, err := core.Required(f, "part", VerificationPartCodec{})
 	if err != nil {
 		return VerificationRefusal{}, err
 	}
-	f1, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+	f1, err := core.Required(f, "error", cryptoerrors.CryptoErrorCodec{})
 	if err != nil {
 		return VerificationRefusal{}, err
 	}
 	return VerificationRefusal{Part: f0, Error: f1}, nil
+}
+
+// VerificationRefusalCodec is VerificationRefusal's codec (EncodeVerificationRefusal, DecodeVerificationRefusal), as composites and entry points take it.
+type VerificationRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVerificationRefusal.
+func (VerificationRefusalCodec) Encode(x VerificationRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeVerificationRefusal(x, at)
+}
+
+// Decode is DecodeVerificationRefusal.
+func (VerificationRefusalCodec) Decode(v core.Value) (VerificationRefusal, error) {
+	return DecodeVerificationRefusal(v)
 }
 
 // VerificationResult is `verification-result` (shared/schemas/signing-vectors.cddl): a choice of VerificationRefusal, VerificationResultValid and VerificationResultInvalid, each held by value (a pointer to one is no alternative).
@@ -2210,4 +2665,17 @@ func DecodeVerificationResult(v core.Value) (VerificationResult, error) {
 	default:
 		return VerificationResultInvalid{}, nil
 	}
+}
+
+// VerificationResultCodec is VerificationResult's codec (EncodeVerificationResult, DecodeVerificationResult), as composites and entry points take it.
+type VerificationResultCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVerificationResult.
+func (VerificationResultCodec) Encode(x VerificationResult, at core.Encoding) (core.Value, error) {
+	return EncodeVerificationResult(x, at)
+}
+
+// Decode is DecodeVerificationResult.
+func (VerificationResultCodec) Decode(v core.Value) (VerificationResult, error) {
+	return DecodeVerificationResult(v)
 }

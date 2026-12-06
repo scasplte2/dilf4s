@@ -104,9 +104,21 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("\tNote core.Optional[string]\n")), "optional"))
       .and(expect(out.exists(_.contains("\tN uint32\n")), "the smallest native integer"))
       .and(expect(out.exists(s => !s.contains("Version ")), "a literal carries no data"))
-      .and(expect(out.exists(_.contains("core.Required(f, \"version\", core.LiteralInt(1))")), "but is checked"))
+      .and(expect(out.exists(_.contains("core.Required(f, \"version\", core.LiteralInt{Lit: 1})")), "but is checked"))
       .and(expect(out.exists(_.contains("func EncodeR(x R, at core.Encoding) (core.Value, error) {")), "the encoder"))
       .and(expect(out.exists(_.contains("func DecodeR(v core.Value) (R, error) {")), "the decoder"))
+      .and(expect(out.exists(_.contains("core.Required(f, \"n\", core.Uint32In{Lo: 0, Hi: 255})")), "a field's codec value"))
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "type RCodec struct{ core.NoMisuse }\n\n// Encode is EncodeR.\n" +
+              "func (RCodec) Encode(x R, at core.Encoding) (core.Value, error) {\n\treturn EncodeR(x, at)\n}\n"
+            )
+          ),
+          "the codec value, which composites and entry points take"
+        )
+      )
   }
 
   pureTest("a choice with records is a sealed interface; a record of another package is wrapped, a text is a struct") {
@@ -216,9 +228,9 @@ object GoEmitterSuite extends SimpleIOSuite {
           )
             .exists(o =>
               o.contains("\tKs []K\n") && o.contains(
-                "core.VecOf[K]{Lo: 1, Hi: core.Some(3), Enc: EncodeK, Dec: DecodeK}.Encode(e.Ks, inner)"
+                "core.VecOf[K]{Lo: 1, Hi: core.Some(3), Elem: KCodec{}}.Encode(e.Ks, inner)"
               ) &&
-              o.contains("core.EncodePreview(e.P, inner)") && o.contains("core.Required(f, \"p\", core.DecodePreview)")
+              o.contains("core.EncodePreview(e.P, inner)") && o.contains("core.Required(f, \"p\", core.PreviewCodec{})")
             ),
           "a bounded array (G1) and a preview"
         )
@@ -349,6 +361,10 @@ object GoEmitterSuite extends SimpleIOSuite {
       Left(GenError.NameClash("t", "EncodeSampleError", Vector("encode-sample-error", "sample-error"))),
       go("sample-error-kind = \"A\" / \"B\"\nsample-error = { \"kind\": \"A\" // \"kind\": \"B\" }\nencode-sample-error = uint\n")
     )
+  }
+
+  pureTest("a rule's codec type is a declaration too: a rule named like one is a name clash") {
+    expect.same(Left(GenError.NameClash("t", "XCodec", Vector("x", "x-codec"))), go("x = { \"n\": uint }\nx-codec = uint\n"))
   }
 
   pureTest("a choice decodes by the selector's index, its last alternative the default: no unknown index") {

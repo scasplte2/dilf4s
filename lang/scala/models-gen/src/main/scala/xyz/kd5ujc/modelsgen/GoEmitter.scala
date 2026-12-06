@@ -130,9 +130,12 @@ final class GoEmitter(
     case _ => false
   }
 
-  /** A Go type, its encoder (a `func(T, int) (Value, error)` expression) and its decoder (`func(Value) (T, error)`). */
+  /**
+   * A Go type, its encoder (a `func(T, Encoding) (Value, error)` expression), its decoder (`func(Value) (T, error)`)
+   * and its codec (a `core.Codec[T]` value, which carries its misuse to the composites and entry points given it).
+   */
   private enum Storage { case Data, Literal }
-  private final case class Go(tpe: String, enc: String, dec: String, storage: Storage = Storage.Data)
+  private final case class Go(tpe: String, enc: String, dec: String, codec: String, storage: Storage = Storage.Data)
 
   /**
    * `from` is the module the code is emitted into: an alias's target is checked in the alias's own context (`rule`),
@@ -140,15 +143,16 @@ final class GoEmitter(
    */
   private def go(rule: QName, t: FieldType, resolving: Set[QName], from: String): Either[GenError, Go] = {
     def c(n:       String) = rt(from, n)
-    def codec(tpe: String, value: String) = Go(tpe, s"$value.Encode", s"$value.Decode")
+    def codec(tpe: String, value: String) = Go(tpe, s"$value.Encode", s"$value.Decode", value)
+    def leaf(tpe: String, n: String) = Go(tpe, c(s"Encode$n"), c(s"Decode$n"), s"${c(s"${n}Codec")}{}")
     t match {
-      case FieldType.Uint     => Go("uint64", c("EncodeUint"), c("DecodeUint")).asRight
-      case FieldType.Int      => Go(c("Int"), c("EncodeInt"), c("DecodeInt")).asRight
-      case FieldType.Nint     => Go(c("Int"), c("EncodeNint"), c("DecodeNint")).asRight
-      case FieldType.Bytes    => Go("[]byte", c("EncodeBytes"), c("DecodeBytes")).asRight
-      case FieldType.Text     => Go("string", c("EncodeText"), c("DecodeText")).asRight
-      case FieldType.Bool     => Go("bool", c("EncodeBool"), c("DecodeBool")).asRight
-      case FieldType.AnyValue => Go(c("Value"), c("EncodeAny"), c("DecodeAny")).asRight
+      case FieldType.Uint     => leaf("uint64", "Uint").asRight
+      case FieldType.Int      => leaf(c("Int"), "Int").asRight
+      case FieldType.Nint     => leaf(c("Int"), "Nint").asRight
+      case FieldType.Bytes    => leaf("[]byte", "Bytes").asRight
+      case FieldType.Text     => leaf("string", "Text").asRight
+      case FieldType.Bool     => leaf("bool", "Bool").asRight
+      case FieldType.AnyValue => Go(c("Value"), c("EncodeAny"), c("DecodeAny"), s"${c("AnyCodec")}{}").asRight
       case FieldType.IntRange(lo, hi) =>
         NativeInteger
           .forRange(lo, hi)
@@ -156,15 +160,15 @@ final class GoEmitter(
             codec(n.goType, s"${c(n.goCodec)}{Lo: $lo, Hi: $hi}")
           }
           .asRight
-      case FieldType.SizedBytes(lo, hi) if lo == hi => Go(s"[$lo]byte", s"encodeBytes$lo", s"decodeBytes$lo").asRight
+      case FieldType.SizedBytes(lo, hi) if lo == hi => codec(s"[$lo]byte", s"bytes$lo{}").asRight
       case FieldType.SizedBytes(lo, hi)             => codec("[]byte", s"${c("SizedBytes")}{Lo: $lo, Hi: ${bound(upTo(hi), c)}}").asRight
       case FieldType.SizedText(lo, hi)              => codec("string", s"${c("SizedText")}{Lo: $lo, Hi: ${bound(upTo(hi), c)}}").asRight
       case FieldType.Matching(p, None)              => codec("string", s"${c("Matching")}{Pattern: ${c(patternName(p))}}").asRight
       case FieldType.Matching(p, Some((lo, hi))) =>
         codec("string", s"${c("SizedMatching")}{Pattern: ${c(patternName(p))}, Lo: $lo, Hi: ${bound(upTo(hi), c)}}").asRight
-      case FieldType.LitInt(_) | FieldType.LitText(_) => Go("", "", "", Storage.Literal).asRight
+      case FieldType.LitInt(_) | FieldType.LitText(_) => Go("", "", "", "", Storage.Literal).asRight
       // an error's field: the core's Preview, decoded only as PreviewOf could have built it
-      case FieldType.Preview => Go(c("Preview"), c("EncodePreview"), c("DecodePreview")).asRight
+      case FieldType.Preview => leaf(c("Preview"), "Preview").asRight
       case FieldType.Ref(q) =>
         models.get(q).toRight(GenError.UnresolvedName(rule.module, q.name)).flatMap {
           case ModelRule.Alias(_) if resolving(q) => outside(rule, ProfileRefusal.AliasCycle(q)).asLeft
@@ -173,18 +177,23 @@ final class GoEmitter(
         }
       case FieldType.TextMap(value) =>
         go(rule, value, resolving, from).flatMap(element(rule, _)).map { v =>
-          codec(s"${c("TextMap")}[${v.tpe}]", s"${c("TextMapCodec")}[${v.tpe}]{Enc: ${v.enc}, Dec: ${v.dec}}")
+          codec(s"${c("TextMap")}[${v.tpe}]", s"${c("TextMapCodec")}[${v.tpe}]{Value: ${v.codec}}")
         }
       case FieldType.Vec(e, min, max) =>
         go(rule, e, resolving, from).flatMap(element(rule, _)).map { v =>
-          codec(s"[]${v.tpe}", s"${c("VecOf")}[${v.tpe}]{Lo: $min, Hi: ${bound(max, c)}, Enc: ${v.enc}, Dec: ${v.dec}}")
+          codec(s"[]${v.tpe}", s"${c("VecOf")}[${v.tpe}]{Lo: $min, Hi: ${bound(max, c)}, Elem: ${v.codec}}")
         }
     }
   }
 
-  /** A rule with a codec of its own, by its type and functions. */
+  /** A rule with a codec of its own, by its type, functions and codec. */
   private def named(from: String, q: QName): Go =
-    Go(qualify(from, q, typeName(q)), qualify(from, q, s"Encode${typeName(q)}"), qualify(from, q, s"Decode${typeName(q)}"))
+    Go(
+      qualify(from, q, typeName(q)),
+      qualify(from, q, s"Encode${typeName(q)}"),
+      qualify(from, q, s"Decode${typeName(q)}"),
+      s"${qualify(from, q, s"${typeName(q)}Codec")}{}"
+    )
 
   /** Literals carry no data, so they only make sense as required record fields. */
   private def element(rule: QName, g: Go): Either[GenError, Go] =
@@ -227,14 +236,8 @@ final class GoEmitter(
         if (literal.isDefined && f.optional) outside(rule, ProfileRefusal.OptionalLiteral(f.key)).asLeft
         else if (!name.headOption.exists(_.isUpper)) outside(rule, ProfileRefusal.NoExportedFieldName(f.key)).asLeft
         else {
-          val held =
-            if (boxed)
-              Go(
-                s"*${g.tpe}",
-                s"${rt(rule.module, "Pointer")}[${g.tpe}]{Enc: ${g.enc}, Dec: ${g.dec}}.Encode",
-                s"${rt(rule.module, "Pointer")}[${g.tpe}]{Enc: ${g.enc}, Dec: ${g.dec}}.Decode"
-              )
-            else g
+          val pointer = s"${rt(rule.module, "Pointer")}[${g.tpe}]{Elem: ${g.codec}}"
+          val held = if (boxed) Go(s"*${g.tpe}", s"$pointer.Encode", s"$pointer.Decode", pointer) else g
           Field(f.key, name, held, f.optional, literal, f.doc).asRight
         }
       }
@@ -255,9 +258,30 @@ final class GoEmitter(
       s"type $name struct {\n${fs.map(f => s"${documented(f.doc, fallback(f), "\t")}\n\t${f.name} ${fieldType(f, from)}").mkString("\n\n")}\n}"
 
   private def literalValue(t: FieldType, from: String): (String, String) = t match {
-    case FieldType.LitInt(v)  => (s"${rt(from, "EncodeLiteralInt")}($v, inner)", s"${rt(from, "LiteralInt")}($v)")
-    case FieldType.LitText(v) => (s"${rt(from, "EncodeLiteralText")}(${string(v)}, inner)", s"${rt(from, "LiteralText")}(${string(v)})")
+    case FieldType.LitInt(v)  => (s"${rt(from, "EncodeLiteralInt")}($v, inner)", s"${rt(from, "LiteralInt")}{Lit: $v}")
+    case FieldType.LitText(v) => (s"${rt(from, "EncodeLiteralText")}(${string(v)}, inner)", s"${rt(from, "LiteralText")}{Lit: ${string(v)}}")
     case _                    => ("", "")
+  }
+
+  /**
+   * The codec type of the rule whose Go type is `n`, declared in `from`: the value the composites and entry points take,
+   * by its functions. Every part it is built from was checked when it was generated, so it has no misuse.
+   */
+  private def codecType(n: String, from: String): String = {
+    val value = rt(from, "Value")
+    s"""
+       |// ${n}Codec is $n's codec (Encode$n, Decode$n), as composites and entry points take it.
+       |type ${n}Codec struct{ ${rt(from, "NoMisuse")} }
+       |
+       |// Encode is Encode$n.
+       |func (${n}Codec) Encode(x $n, at ${rt(from, "Encoding")}) ($value, error) {
+       |\treturn Encode$n(x, at)
+       |}
+       |
+       |// Decode is Decode$n.
+       |func (${n}Codec) Decode(v $value) ($n, error) {
+       |\treturn Decode$n(v)
+       |}""".stripMargin
   }
 
   private def record(rule: QName, profiled: Vector[ProfileField]): Either[GenError, String] =
@@ -273,7 +297,7 @@ final class GoEmitter(
             case Some(l) =>
               s"\tf$i, err := ${literalValue(l, from)._1}\n\tif err != nil {\n\t\t$fail\n\t}"
             case None if f.optional =>
-              s"\tf$i, err := ${rt(from, "EncodeOptional")}(x.${f.name}, inner, ${f.go.enc})\n\tif err != nil {\n\t\t$fail\n\t}"
+              s"\tf$i, err := ${rt(from, "EncodeOptional")}(x.${f.name}, inner, ${f.go.codec})\n\tif err != nil {\n\t\t$fail\n\t}"
             case None =>
               s"\tf$i, err := ${f.go.enc}(x.${f.name}, inner)\n\tif err != nil {\n\t\t$fail\n\t}"
           }
@@ -292,7 +316,7 @@ final class GoEmitter(
               s"\tif _, err := ${rt(from, "Required")}(f, ${string(f.key)}, ${literalValue(l, from)._2}); err != nil {\n\t\treturn $zero, err\n\t}"
             case None =>
               val call = if (f.optional) "OptionalField" else "Required"
-              s"\tf$i, err := ${rt(from, call)}(f, ${string(f.key)}, ${f.go.dec})\n\tif err != nil {\n\t\treturn $zero, err\n\t}"
+              s"\tf$i, err := ${rt(from, call)}(f, ${string(f.key)}, ${f.go.codec})\n\tif err != nil {\n\t\treturn $zero, err\n\t}"
           }
       }
       val build = fs.zipWithIndex.collect { case (f, i) if f.literal.isEmpty => s"${f.name}: f$i" }.mkString(", ")
@@ -313,6 +337,7 @@ final class GoEmitter(
          |func Decode$n(v $value) ($n, error) {
          |$decodeBody
          |}
+         |${codecType(n, from)}
          |""".stripMargin
     }
 
@@ -357,6 +382,7 @@ final class GoEmitter(
        |func Decode$n(v $value) ($n, error) {
        |\treturn $dec
        |}
+       |${codecType(n, from)}
        |""".stripMargin
   }
 
@@ -513,6 +539,7 @@ final class GoEmitter(
            |${switchCases(recordDecodes ++ textDecodes ++ choiceDecodes)}
            |\t}
            |}
+           |${codecType(n, from)}
            |""".stripMargin
       }
   }
@@ -571,7 +598,7 @@ final class GoEmitter(
             val encodes = fs.zipWithIndex.map {
               case (f, i) =>
                 val call =
-                  if (f.optional) s"${rt(from, "EncodeOptional")}(e.${f.name}, inner, ${f.go.enc})" else s"${f.go.enc}(e.${f.name}, inner)"
+                  if (f.optional) s"${rt(from, "EncodeOptional")}(e.${f.name}, inner, ${f.go.codec})" else s"${f.go.enc}(e.${f.name}, inner)"
                 s"\t\tf${i + 1}, err := $call\n\t\tif err != nil {\n\t\t\t$fail\n\t\t}"
             }
             val entries = s"${rt(from, "Req")}(\"kind\", f0)" +: fs.zipWithIndex.map {
@@ -589,7 +616,7 @@ final class GoEmitter(
               val reads = fs.zipWithIndex.map {
                 case (f, i) =>
                   val call = if (f.optional) "OptionalField" else "Required"
-                  s"\t\tf$i, err := ${rt(from, call)}(f, ${string(f.key)}, ${f.go.dec})\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}"
+                  s"\t\tf$i, err := ${rt(from, call)}(f, ${string(f.key)}, ${f.go.codec})\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}"
               }
               val build = fs.zipWithIndex.map { case (f, i) => s"${f.name}: f$i" }.mkString(", ")
               s"\t\tf, err := ${rt(from, "RecordFields")}(v, $keys)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n${reads.mkString("\n")}\n\t\treturn $n${c.kind}{$build}, nil"
@@ -621,7 +648,8 @@ final class GoEmitter(
              |// Decode$n is the $n that v is, by its "kind" first.
              |func Decode$n(v $value) ($n, error) {
              |$decodeBody
-             |}""".stripMargin
+             |}
+             |${codecType(n, from)}""".stripMargin
         s"""${doc(rule, n, s": an error family, by kind ($k)")}
            |type $n interface {
            |\terror
@@ -655,6 +683,7 @@ final class GoEmitter(
          |func Decode$n(v $value) ($n, error) {
          |\treturn ${g.dec}(v)
          |}
+         |${codecType(n, rule.module)}
          |""".stripMargin
     }
 
@@ -663,16 +692,20 @@ final class GoEmitter(
        |const ${typeName(rule)} = $v
        |""".stripMargin
 
-  /** The pair of helpers holding a byte string of `size` bytes as an array. */
+  /** The codec of a byte string of `size` bytes, held as an array. */
   private def fixedHelpers(size: Int, from: String): String = {
     val value = rt(from, "Value")
-    s"""// encodeBytes$size is the byte string holding a copy of x.
-       |func encodeBytes$size(x [$size]byte, at ${rt(from, "Encoding")}) ($value, error) {
+    s"""// bytes$size is the codec of a byte string of $size bytes, held as an array, which is copied by value and so never
+       |// aliased.
+       |type bytes$size struct{ ${rt(from, "NoMisuse")} }
+       |
+       |// Encode is the byte string holding a copy of x.
+       |func (bytes$size) Encode(x [$size]byte, at ${rt(from, "Encoding")}) ($value, error) {
        |\treturn ${rt(from, "EncodeBytes")}(x[:], at)
        |}
        |
-       |// decodeBytes$size is the byte string v, if it is exactly $size bytes long.
-       |func decodeBytes$size(v $value) ([$size]byte, error) {
+       |// Decode is the byte string v, if it is exactly $size bytes long.
+       |func (bytes$size) Decode(v $value) ([$size]byte, error) {
        |\tvar x [$size]byte
        |\terr := ${rt(from, "DecodeFixedBytes")}(v, x[:])
        |\treturn x, err
@@ -685,7 +718,7 @@ final class GoEmitter(
     rules.flatMap {
       case (q, rule) =>
         val t = typeName(q)
-        val codecs = Vector(s"Encode$t", s"Decode$t").map(_ -> q.name)
+        val codecs = Vector(s"Encode$t", s"Decode$t", s"${t}Codec").map(_ -> q.name)
         rule match {
           case ModelRule.Record(_) | ModelRule.Alias(_) => (t -> q.name) +: codecs
           case ModelRule.Union(as, own, cs) =>
@@ -935,8 +968,12 @@ object GoEmitter {
 
   /** Names package core declares by hand, which a core module must not declare too. */
   private val CoreNames: Set[String] = Set(
+    "AnyCodec",
     "Array",
     "BigBound",
+    "BoolCodec",
+    "BytesCodec",
+    "Codec",
     "Bool",
     "Build",
     "BuildStep",
@@ -965,6 +1002,7 @@ object GoEmitter {
     "FromCBOR",
     "FromHex",
     "FromJSON",
+    "Funcs",
     "HashAlgorithms",
     "HashCommitment",
     "HashParts",
@@ -974,11 +1012,14 @@ object GoEmitter {
     "Int64",
     "Int64In",
     "IntFromBig",
+    "IntCodec",
     "IntIn",
     "IntOf",
     "IntValue",
     "Integer",
     "Keys",
+    "LiteralInt",
+    "LiteralText",
     "Kind",
     "Map",
     "Matching",
@@ -996,6 +1037,8 @@ object GoEmitter {
     "DefaultEncodingWeight",
     "ToCBORWithin",
     "NewDomainTag",
+    "NintCodec",
+    "NoMisuse",
     "NewTaggedHash",
     "None",
     "Null",
@@ -1004,12 +1047,15 @@ object GoEmitter {
     "Optional",
     "Pointer",
     "Preview",
+    "PreviewCodec",
     "PreviewOf",
     "Rational",
     "RationalOf",
     "Req",
     "Required",
+    "SizedBytes",
     "SizedMatching",
+    "SizedText",
     "Some",
     "StagedBytes",
     "StartHash",
@@ -1017,6 +1063,7 @@ object GoEmitter {
     "TaggedHashOf",
     "Text",
     "TextMap",
+    "TextCodec",
     "TextMapCodec",
     "TextEntry",
     "NewTextMap",
@@ -1028,6 +1075,7 @@ object GoEmitter {
     "Uint32In",
     "Uint64",
     "Uint64In",
+    "UintCodec",
     "UintOf",
     "Value",
     "ValueCommitment",

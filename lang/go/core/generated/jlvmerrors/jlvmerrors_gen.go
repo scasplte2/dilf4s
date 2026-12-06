@@ -136,7 +136,7 @@ func DecodeJlvmArgumentCount(v core.Value) (JlvmArgumentCount, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -146,11 +146,11 @@ func DecodeJlvmArgumentCount(v core.Value) (JlvmArgumentCount, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -160,12 +160,25 @@ func DecodeJlvmArgumentCount(v core.Value) (JlvmArgumentCount, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "min", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmArgumentCountAtLeast{Min: f0}, nil
 	}
+}
+
+// JlvmArgumentCountCodec is JlvmArgumentCount's codec (EncodeJlvmArgumentCount, DecodeJlvmArgumentCount), as composites and entry points take it.
+type JlvmArgumentCountCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmArgumentCount.
+func (JlvmArgumentCountCodec) Encode(x JlvmArgumentCount, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmArgumentCount(x, at)
+}
+
+// Decode is DecodeJlvmArgumentCount.
+func (JlvmArgumentCountCodec) Decode(v core.Value) (JlvmArgumentCount, error) {
+	return DecodeJlvmArgumentCount(v)
 }
 
 // JlvmArgumentCountKind is `jlvm-argument-count-kind` (shared/schemas/jlvm-errors.cddl).
@@ -202,6 +215,19 @@ func EncodeJlvmArgumentCountKind(x JlvmArgumentCountKind, at core.Encoding) (cor
 // DecodeJlvmArgumentCountKind is the member of JlvmArgumentCountKind that v is.
 func DecodeJlvmArgumentCountKind(v core.Value) (JlvmArgumentCountKind, error) {
 	return core.DecodeTextChoice(v, JlvmArgumentCountKind.Valid)
+}
+
+// JlvmArgumentCountKindCodec is JlvmArgumentCountKind's codec (EncodeJlvmArgumentCountKind, DecodeJlvmArgumentCountKind), as composites and entry points take it.
+type JlvmArgumentCountKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmArgumentCountKind.
+func (JlvmArgumentCountKindCodec) Encode(x JlvmArgumentCountKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmArgumentCountKind(x, at)
+}
+
+// Decode is DecodeJlvmArgumentCountKind.
+func (JlvmArgumentCountKindCodec) Decode(v core.Value) (JlvmArgumentCountKind, error) {
+	return DecodeJlvmArgumentCountKind(v)
 }
 
 // JlvmArithmeticReason is `jlvm-arithmetic-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmArithmeticReasonKind).
@@ -335,7 +361,7 @@ func DecodeJlvmArithmeticReason(v core.Value) (JlvmArithmeticReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -345,20 +371,33 @@ func DecodeJlvmArithmeticReason(v core.Value) (JlvmArithmeticReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "negative", core.DecodeBool)
+		f0, err := core.Required(f, "negative", core.BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "numeratorBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "numeratorBits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "denominatorBits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "denominatorBits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmArithmeticReasonNonTerminatingDecimal{Negative: f0, NumeratorBits: f1, DenominatorBits: f2}, nil
 	}
+}
+
+// JlvmArithmeticReasonCodec is JlvmArithmeticReason's codec (EncodeJlvmArithmeticReason, DecodeJlvmArithmeticReason), as composites and entry points take it.
+type JlvmArithmeticReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmArithmeticReason.
+func (JlvmArithmeticReasonCodec) Encode(x JlvmArithmeticReason, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmArithmeticReason(x, at)
+}
+
+// Decode is DecodeJlvmArithmeticReason.
+func (JlvmArithmeticReasonCodec) Decode(v core.Value) (JlvmArithmeticReason, error) {
+	return DecodeJlvmArithmeticReason(v)
 }
 
 // JlvmArithmeticReasonKind is `jlvm-arithmetic-reason-kind` (shared/schemas/jlvm-errors.cddl).
@@ -395,6 +434,19 @@ func EncodeJlvmArithmeticReasonKind(x JlvmArithmeticReasonKind, at core.Encoding
 // DecodeJlvmArithmeticReasonKind is the member of JlvmArithmeticReasonKind that v is.
 func DecodeJlvmArithmeticReasonKind(v core.Value) (JlvmArithmeticReasonKind, error) {
 	return core.DecodeTextChoice(v, JlvmArithmeticReasonKind.Valid)
+}
+
+// JlvmArithmeticReasonKindCodec is JlvmArithmeticReasonKind's codec (EncodeJlvmArithmeticReasonKind, DecodeJlvmArithmeticReasonKind), as composites and entry points take it.
+type JlvmArithmeticReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmArithmeticReasonKind.
+func (JlvmArithmeticReasonKindCodec) Encode(x JlvmArithmeticReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmArithmeticReasonKind(x, at)
+}
+
+// Decode is DecodeJlvmArithmeticReasonKind.
+func (JlvmArithmeticReasonKindCodec) Decode(v core.Value) (JlvmArithmeticReasonKind, error) {
+	return DecodeJlvmArithmeticReasonKind(v)
 }
 
 // JlvmCallName is `jlvm-call-name` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCallNameKind).
@@ -516,11 +568,11 @@ func DecodeJlvmCallName(v core.Value) (JlvmCallName, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "name", core.DecodePreview)
+		f1, err := core.Required(f, "name", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -535,12 +587,25 @@ func DecodeJlvmCallName(v core.Value) (JlvmCallName, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", DecodeJlvmRemovedOp)
+		f0, err := core.Required(f, "op", JlvmRemovedOpCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmCallNameRemoved{Op: f0}, nil
 	}
+}
+
+// JlvmCallNameCodec is JlvmCallName's codec (EncodeJlvmCallName, DecodeJlvmCallName), as composites and entry points take it.
+type JlvmCallNameCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmCallName.
+func (JlvmCallNameCodec) Encode(x JlvmCallName, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmCallName(x, at)
+}
+
+// Decode is DecodeJlvmCallName.
+func (JlvmCallNameCodec) Decode(v core.Value) (JlvmCallName, error) {
+	return DecodeJlvmCallName(v)
 }
 
 // JlvmCallNameKind is `jlvm-call-name-kind` (shared/schemas/jlvm-errors.cddl).
@@ -577,6 +642,19 @@ func EncodeJlvmCallNameKind(x JlvmCallNameKind, at core.Encoding) (core.Value, e
 // DecodeJlvmCallNameKind is the member of JlvmCallNameKind that v is.
 func DecodeJlvmCallNameKind(v core.Value) (JlvmCallNameKind, error) {
 	return core.DecodeTextChoice(v, JlvmCallNameKind.Valid)
+}
+
+// JlvmCallNameKindCodec is JlvmCallNameKind's codec (EncodeJlvmCallNameKind, DecodeJlvmCallNameKind), as composites and entry points take it.
+type JlvmCallNameKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmCallNameKind.
+func (JlvmCallNameKindCodec) Encode(x JlvmCallNameKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmCallNameKind(x, at)
+}
+
+// Decode is DecodeJlvmCallNameKind.
+func (JlvmCallNameKindCodec) Decode(v core.Value) (JlvmCallNameKind, error) {
+	return DecodeJlvmCallNameKind(v)
 }
 
 // JlvmConstruct is `jlvm-construct` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmConstructKind).
@@ -683,7 +761,7 @@ func DecodeJlvmConstruct(v core.Value) (JlvmConstruct, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -699,6 +777,19 @@ func DecodeJlvmConstruct(v core.Value) (JlvmConstruct, error) {
 		}
 		return JlvmConstructObjectLiteral{}, nil
 	}
+}
+
+// JlvmConstructCodec is JlvmConstruct's codec (EncodeJlvmConstruct, DecodeJlvmConstruct), as composites and entry points take it.
+type JlvmConstructCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmConstruct.
+func (JlvmConstructCodec) Encode(x JlvmConstruct, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmConstruct(x, at)
+}
+
+// Decode is DecodeJlvmConstruct.
+func (JlvmConstructCodec) Decode(v core.Value) (JlvmConstruct, error) {
+	return DecodeJlvmConstruct(v)
 }
 
 // JlvmConstructKind is `jlvm-construct-kind` (shared/schemas/jlvm-errors.cddl).
@@ -735,6 +826,19 @@ func EncodeJlvmConstructKind(x JlvmConstructKind, at core.Encoding) (core.Value,
 // DecodeJlvmConstructKind is the member of JlvmConstructKind that v is.
 func DecodeJlvmConstructKind(v core.Value) (JlvmConstructKind, error) {
 	return core.DecodeTextChoice(v, JlvmConstructKind.Valid)
+}
+
+// JlvmConstructKindCodec is JlvmConstructKind's codec (EncodeJlvmConstructKind, DecodeJlvmConstructKind), as composites and entry points take it.
+type JlvmConstructKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmConstructKind.
+func (JlvmConstructKindCodec) Encode(x JlvmConstructKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmConstructKind(x, at)
+}
+
+// Decode is DecodeJlvmConstructKind.
+func (JlvmConstructKindCodec) Decode(v core.Value) (JlvmConstructKind, error) {
+	return DecodeJlvmConstructKind(v)
 }
 
 // JlvmCryptoCause is `jlvm-crypto-cause` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCryptoCauseKind).
@@ -1103,7 +1207,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+		f0, err := core.Required(f, "error", cryptoerrors.CryptoErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1113,7 +1217,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", cryptoerrors.DecodeSigmaError)
+		f0, err := core.Required(f, "error", cryptoerrors.SigmaErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1123,7 +1227,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", cryptoerrors.DecodeZkError)
+		f0, err := core.Required(f, "error", cryptoerrors.ZkErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1133,7 +1237,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", cryptoerrors.DecodeGroth16Error)
+		f0, err := core.Required(f, "error", cryptoerrors.Groth16ErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1143,7 +1247,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", cryptoerrors.DecodeVrfError)
+		f0, err := core.Required(f, "error", cryptoerrors.VrfErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1153,7 +1257,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", core.DecodeHashError)
+		f0, err := core.Required(f, "error", core.HashErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1163,7 +1267,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", proofserrors.DecodeMerkleError)
+		f0, err := core.Required(f, "error", proofserrors.MerkleErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1173,7 +1277,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", proofserrors.DecodeTrieError)
+		f0, err := core.Required(f, "error", proofserrors.TrieErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1183,7 +1287,7 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", proofserrors.DecodePoseidonError)
+		f0, err := core.Required(f, "error", proofserrors.PoseidonErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1193,12 +1297,25 @@ func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", proofserrors.DecodePoseidonMerkleError)
+		f0, err := core.Required(f, "error", proofserrors.PoseidonMerkleErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmCryptoCausePoseidonMerkle{Err: f0}, nil
 	}
+}
+
+// JlvmCryptoCauseCodec is JlvmCryptoCause's codec (EncodeJlvmCryptoCause, DecodeJlvmCryptoCause), as composites and entry points take it.
+type JlvmCryptoCauseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmCryptoCause.
+func (JlvmCryptoCauseCodec) Encode(x JlvmCryptoCause, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmCryptoCause(x, at)
+}
+
+// Decode is DecodeJlvmCryptoCause.
+func (JlvmCryptoCauseCodec) Decode(v core.Value) (JlvmCryptoCause, error) {
+	return DecodeJlvmCryptoCause(v)
 }
 
 // JlvmCryptoCauseKind is `jlvm-crypto-cause-kind` (shared/schemas/jlvm-errors.cddl).
@@ -1256,6 +1373,19 @@ func EncodeJlvmCryptoCauseKind(x JlvmCryptoCauseKind, at core.Encoding) (core.Va
 // DecodeJlvmCryptoCauseKind is the member of JlvmCryptoCauseKind that v is.
 func DecodeJlvmCryptoCauseKind(v core.Value) (JlvmCryptoCauseKind, error) {
 	return core.DecodeTextChoice(v, JlvmCryptoCauseKind.Valid)
+}
+
+// JlvmCryptoCauseKindCodec is JlvmCryptoCauseKind's codec (EncodeJlvmCryptoCauseKind, DecodeJlvmCryptoCauseKind), as composites and entry points take it.
+type JlvmCryptoCauseKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmCryptoCauseKind.
+func (JlvmCryptoCauseKindCodec) Encode(x JlvmCryptoCauseKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmCryptoCauseKind(x, at)
+}
+
+// Decode is DecodeJlvmCryptoCauseKind.
+func (JlvmCryptoCauseKindCodec) Decode(v core.Value) (JlvmCryptoCauseKind, error) {
+	return DecodeJlvmCryptoCauseKind(v)
 }
 
 // JlvmCryptoReason is `jlvm-crypto-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCryptoReasonKind).
@@ -1530,7 +1660,7 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "role", DecodeJlvmRole)
+		f0, err := core.Required(f, "role", JlvmRoleCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1550,15 +1680,15 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "role", DecodeJlvmRole)
+		f0, err := core.Required(f, "role", JlvmRoleCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1568,11 +1698,11 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1582,11 +1712,11 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1596,7 +1726,7 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "head", DecodeJlvmTreeHead)
+		f0, err := core.Required(f, "head", JlvmTreeHeadCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1606,12 +1736,25 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "head", DecodeJlvmTreeHead)
+		f0, err := core.Required(f, "head", JlvmTreeHeadCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmCryptoReasonTreeHead{Head: f0}, nil
 	}
+}
+
+// JlvmCryptoReasonCodec is JlvmCryptoReason's codec (EncodeJlvmCryptoReason, DecodeJlvmCryptoReason), as composites and entry points take it.
+type JlvmCryptoReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmCryptoReason.
+func (JlvmCryptoReasonCodec) Encode(x JlvmCryptoReason, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmCryptoReason(x, at)
+}
+
+// Decode is DecodeJlvmCryptoReason.
+func (JlvmCryptoReasonCodec) Decode(v core.Value) (JlvmCryptoReason, error) {
+	return DecodeJlvmCryptoReason(v)
 }
 
 // JlvmCryptoReasonKind is `jlvm-crypto-reason-kind` (shared/schemas/jlvm-errors.cddl).
@@ -1663,6 +1806,19 @@ func EncodeJlvmCryptoReasonKind(x JlvmCryptoReasonKind, at core.Encoding) (core.
 // DecodeJlvmCryptoReasonKind is the member of JlvmCryptoReasonKind that v is.
 func DecodeJlvmCryptoReasonKind(v core.Value) (JlvmCryptoReasonKind, error) {
 	return core.DecodeTextChoice(v, JlvmCryptoReasonKind.Valid)
+}
+
+// JlvmCryptoReasonKindCodec is JlvmCryptoReasonKind's codec (EncodeJlvmCryptoReasonKind, DecodeJlvmCryptoReasonKind), as composites and entry points take it.
+type JlvmCryptoReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmCryptoReasonKind.
+func (JlvmCryptoReasonKindCodec) Encode(x JlvmCryptoReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmCryptoReasonKind(x, at)
+}
+
+// Decode is DecodeJlvmCryptoReasonKind.
+func (JlvmCryptoReasonKindCodec) Decode(v core.Value) (JlvmCryptoReasonKind, error) {
+	return DecodeJlvmCryptoReasonKind(v)
 }
 
 // JlvmDomainReason is `jlvm-domain-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmDomainReasonKind).
@@ -1968,7 +2124,7 @@ func DecodeJlvmDomainReason(v core.Value) (JlvmDomainReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", proofserrors.DecodeTrieKeyReason)
+		f0, err := core.Required(f, "reason", proofserrors.TrieKeyReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1978,7 +2134,7 @@ func DecodeJlvmDomainReason(v core.Value) (JlvmDomainReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1988,7 +2144,7 @@ func DecodeJlvmDomainReason(v core.Value) (JlvmDomainReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "width", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "width", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1998,12 +2154,25 @@ func DecodeJlvmDomainReason(v core.Value) (JlvmDomainReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "refusal", DecodeJlvmPathRefusal)
+		f0, err := core.Required(f, "refusal", JlvmPathRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmDomainReasonComputedPath{Refusal: f0}, nil
 	}
+}
+
+// JlvmDomainReasonCodec is JlvmDomainReason's codec (EncodeJlvmDomainReason, DecodeJlvmDomainReason), as composites and entry points take it.
+type JlvmDomainReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmDomainReason.
+func (JlvmDomainReasonCodec) Encode(x JlvmDomainReason, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmDomainReason(x, at)
+}
+
+// Decode is DecodeJlvmDomainReason.
+func (JlvmDomainReasonCodec) Decode(v core.Value) (JlvmDomainReason, error) {
+	return DecodeJlvmDomainReason(v)
 }
 
 // JlvmDomainReasonKind is `jlvm-domain-reason-kind` (shared/schemas/jlvm-errors.cddl).
@@ -2061,6 +2230,19 @@ func EncodeJlvmDomainReasonKind(x JlvmDomainReasonKind, at core.Encoding) (core.
 // DecodeJlvmDomainReasonKind is the member of JlvmDomainReasonKind that v is.
 func DecodeJlvmDomainReasonKind(v core.Value) (JlvmDomainReasonKind, error) {
 	return core.DecodeTextChoice(v, JlvmDomainReasonKind.Valid)
+}
+
+// JlvmDomainReasonKindCodec is JlvmDomainReasonKind's codec (EncodeJlvmDomainReasonKind, DecodeJlvmDomainReasonKind), as composites and entry points take it.
+type JlvmDomainReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmDomainReasonKind.
+func (JlvmDomainReasonKindCodec) Encode(x JlvmDomainReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmDomainReasonKind(x, at)
+}
+
+// Decode is DecodeJlvmDomainReasonKind.
+func (JlvmDomainReasonKindCodec) Decode(v core.Value) (JlvmDomainReasonKind, error) {
+	return DecodeJlvmDomainReasonKind(v)
 }
 
 // JlvmError is `jlvm-error` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmErrorKind).
@@ -2334,7 +2516,7 @@ func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.EncodeOptional(e.Cause, inner, EncodeJlvmCryptoCause)
+		f3, err := core.EncodeOptional(e.Cause, inner, JlvmCryptoCauseCodec{})
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -2375,7 +2557,7 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeJlvmMalformedReason)
+		f0, err := core.Required(f, "reason", JlvmMalformedReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2385,11 +2567,11 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		f0, err := core.Required(f, "op", JlvmSiteCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", DecodeJlvmTypeReason)
+		f1, err := core.Required(f, "reason", JlvmTypeReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2399,15 +2581,15 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		f0, err := core.Required(f, "op", JlvmSiteCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", DecodeJlvmArgumentCount)
+		f1, err := core.Required(f, "expected", JlvmArgumentCountCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -2417,11 +2599,11 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		f0, err := core.Required(f, "op", JlvmSiteCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", DecodeJlvmArithmeticReason)
+		f1, err := core.Required(f, "reason", JlvmArithmeticReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2431,11 +2613,11 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		f0, err := core.Required(f, "op", JlvmSiteCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", DecodeJlvmDomainReason)
+		f1, err := core.Required(f, "reason", JlvmDomainReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2445,15 +2627,15 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		f0, err := core.Required(f, "op", JlvmSiteCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", DecodeJlvmCryptoReason)
+		f1, err := core.Required(f, "reason", JlvmCryptoReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.OptionalField(f, "cause", DecodeJlvmCryptoCause)
+		f2, err := core.OptionalField(f, "cause", JlvmCryptoCauseCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2463,7 +2645,7 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeJlvmLimitReason)
+		f0, err := core.Required(f, "reason", JlvmLimitReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2473,12 +2655,25 @@ func DecodeJlvmError(v core.Value) (JlvmError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "available", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "available", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmErrorOutOfGas{Available: f0}, nil
 	}
+}
+
+// JlvmErrorCodec is JlvmError's codec (EncodeJlvmError, DecodeJlvmError), as composites and entry points take it.
+type JlvmErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmError.
+func (JlvmErrorCodec) Encode(x JlvmError, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmError(x, at)
+}
+
+// Decode is DecodeJlvmError.
+func (JlvmErrorCodec) Decode(v core.Value) (JlvmError, error) {
+	return DecodeJlvmError(v)
 }
 
 // JlvmErrorKind is `jlvm-error-kind` (shared/schemas/jlvm-errors.cddl).
@@ -2530,6 +2725,19 @@ func EncodeJlvmErrorKind(x JlvmErrorKind, at core.Encoding) (core.Value, error) 
 // DecodeJlvmErrorKind is the member of JlvmErrorKind that v is.
 func DecodeJlvmErrorKind(v core.Value) (JlvmErrorKind, error) {
 	return core.DecodeTextChoice(v, JlvmErrorKind.Valid)
+}
+
+// JlvmErrorKindCodec is JlvmErrorKind's codec (EncodeJlvmErrorKind, DecodeJlvmErrorKind), as composites and entry points take it.
+type JlvmErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmErrorKind.
+func (JlvmErrorKindCodec) Encode(x JlvmErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmErrorKind(x, at)
+}
+
+// Decode is DecodeJlvmErrorKind.
+func (JlvmErrorKindCodec) Decode(v core.Value) (JlvmErrorKind, error) {
+	return DecodeJlvmErrorKind(v)
 }
 
 // JlvmLimitReason is `jlvm-limit-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmLimitReasonKind).
@@ -2972,11 +3180,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -2986,11 +3194,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "construct", DecodeJlvmConstruct)
+		f0, err := core.Required(f, "construct", JlvmConstructCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3000,11 +3208,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "construct", DecodeJlvmConstruct)
+		f0, err := core.Required(f, "construct", JlvmConstructCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "cause", core.DecodeCanonicalError)
+		f1, err := core.Required(f, "cause", core.CanonicalErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3014,11 +3222,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3028,11 +3236,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3047,11 +3255,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3061,11 +3269,11 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3075,7 +3283,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3085,7 +3293,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3095,7 +3303,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3105,7 +3313,7 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3115,12 +3323,25 @@ func DecodeJlvmLimitReason(v core.Value) (JlvmLimitReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmLimitReasonProgramEncoding{Max: f0}, nil
 	}
+}
+
+// JlvmLimitReasonCodec is JlvmLimitReason's codec (EncodeJlvmLimitReason, DecodeJlvmLimitReason), as composites and entry points take it.
+type JlvmLimitReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmLimitReason.
+func (JlvmLimitReasonCodec) Encode(x JlvmLimitReason, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmLimitReason(x, at)
+}
+
+// Decode is DecodeJlvmLimitReason.
+func (JlvmLimitReasonCodec) Decode(v core.Value) (JlvmLimitReason, error) {
+	return DecodeJlvmLimitReason(v)
 }
 
 // JlvmLimitReasonKind is `jlvm-limit-reason-kind` (shared/schemas/jlvm-errors.cddl).
@@ -3187,6 +3408,19 @@ func EncodeJlvmLimitReasonKind(x JlvmLimitReasonKind, at core.Encoding) (core.Va
 // DecodeJlvmLimitReasonKind is the member of JlvmLimitReasonKind that v is.
 func DecodeJlvmLimitReasonKind(v core.Value) (JlvmLimitReasonKind, error) {
 	return core.DecodeTextChoice(v, JlvmLimitReasonKind.Valid)
+}
+
+// JlvmLimitReasonKindCodec is JlvmLimitReasonKind's codec (EncodeJlvmLimitReasonKind, DecodeJlvmLimitReasonKind), as composites and entry points take it.
+type JlvmLimitReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmLimitReasonKind.
+func (JlvmLimitReasonKindCodec) Encode(x JlvmLimitReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmLimitReasonKind(x, at)
+}
+
+// Decode is DecodeJlvmLimitReasonKind.
+func (JlvmLimitReasonKindCodec) Decode(v core.Value) (JlvmLimitReasonKind, error) {
+	return DecodeJlvmLimitReasonKind(v)
 }
 
 // JlvmMalformedReason is `jlvm-malformed-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmMalformedReasonKind).
@@ -3749,7 +3983,7 @@ func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.VecOf[core.PathSegment]{Lo: 0, Hi: core.Some(16), Enc: core.EncodePathSegment, Dec: core.DecodePathSegment}.Encode(e.Path, inner)
+		f2, err := core.VecOf[core.PathSegment]{Lo: 0, Hi: core.Some(16), Elem: core.PathSegmentCodec{}}.Encode(e.Path, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4010,7 +4244,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeCanonicalError)
+		f0, err := core.Required(f, "cause", core.CanonicalErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4020,7 +4254,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeRenderError)
+		f0, err := core.Required(f, "cause", core.RenderErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4030,15 +4264,15 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeDecodeReason)
+		f0, err := core.Required(f, "reason", core.DecodeReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "path", core.VecOf[core.PathSegment]{Lo: 0, Hi: core.Some(16), Enc: core.EncodePathSegment, Dec: core.DecodePathSegment}.Decode)
+		f1, err := core.Required(f, "path", core.VecOf[core.PathSegment]{Lo: 0, Hi: core.Some(16), Elem: core.PathSegmentCodec{}})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -4083,7 +4317,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "refusal", DecodeJlvmPathRefusal)
+		f0, err := core.Required(f, "refusal", JlvmPathRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4093,7 +4327,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.DecodePreview)
+		f0, err := core.Required(f, "path", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4108,7 +4342,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4118,7 +4352,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4128,11 +4362,11 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.DecodeValueKind)
+		f1, err := core.Required(f, "actual", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4142,11 +4376,11 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.DecodePreview)
+		f0, err := core.Required(f, "path", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "name", core.DecodePreview)
+		f1, err := core.Required(f, "name", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4156,7 +4390,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeCanonicalError)
+		f0, err := core.Required(f, "cause", core.CanonicalErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4166,15 +4400,15 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", DecodeJlvmArgumentCount)
+		f1, err := core.Required(f, "expected", JlvmArgumentCountCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -4184,7 +4418,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "name", core.DecodePreview)
+		f0, err := core.Required(f, "name", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4209,7 +4443,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "name", core.DecodePreview)
+		f0, err := core.Required(f, "name", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4219,11 +4453,11 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "form", DecodeJlvmOperationForm)
+		f1, err := core.Required(f, "form", JlvmOperationFormCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4233,7 +4467,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4243,7 +4477,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "call", DecodeJlvmCallName)
+		f0, err := core.Required(f, "call", JlvmCallNameCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4253,7 +4487,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "op", DecodeJlvmRemovedOp)
+		f0, err := core.Required(f, "op", JlvmRemovedOpCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4263,12 +4497,25 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "name", core.DecodePreview)
+		f0, err := core.Required(f, "name", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmMalformedReasonUnknownOperation{Name: f0}, nil
 	}
+}
+
+// JlvmMalformedReasonCodec is JlvmMalformedReason's codec (EncodeJlvmMalformedReason, DecodeJlvmMalformedReason), as composites and entry points take it.
+type JlvmMalformedReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmMalformedReason.
+func (JlvmMalformedReasonCodec) Encode(x JlvmMalformedReason, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmMalformedReason(x, at)
+}
+
+// Decode is DecodeJlvmMalformedReason.
+func (JlvmMalformedReasonCodec) Decode(v core.Value) (JlvmMalformedReason, error) {
+	return DecodeJlvmMalformedReason(v)
 }
 
 // JlvmMalformedReasonKind is `jlvm-malformed-reason-kind` (shared/schemas/jlvm-errors.cddl).
@@ -4385,6 +4632,19 @@ func DecodeJlvmMalformedReasonKind(v core.Value) (JlvmMalformedReasonKind, error
 	return core.DecodeTextChoice(v, JlvmMalformedReasonKind.Valid)
 }
 
+// JlvmMalformedReasonKindCodec is JlvmMalformedReasonKind's codec (EncodeJlvmMalformedReasonKind, DecodeJlvmMalformedReasonKind), as composites and entry points take it.
+type JlvmMalformedReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmMalformedReasonKind.
+func (JlvmMalformedReasonKindCodec) Encode(x JlvmMalformedReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmMalformedReasonKind(x, at)
+}
+
+// Decode is DecodeJlvmMalformedReasonKind.
+func (JlvmMalformedReasonKindCodec) Decode(v core.Value) (JlvmMalformedReasonKind, error) {
+	return DecodeJlvmMalformedReasonKind(v)
+}
+
 // JlvmOperationForm is `jlvm-operation-form` (shared/schemas/jlvm-errors.cddl).
 //
 // The dispatcher an operation has no handler in.
@@ -4418,6 +4678,19 @@ func EncodeJlvmOperationForm(x JlvmOperationForm, at core.Encoding) (core.Value,
 // DecodeJlvmOperationForm is the member of JlvmOperationForm that v is.
 func DecodeJlvmOperationForm(v core.Value) (JlvmOperationForm, error) {
 	return core.DecodeTextChoice(v, JlvmOperationForm.Valid)
+}
+
+// JlvmOperationFormCodec is JlvmOperationForm's codec (EncodeJlvmOperationForm, DecodeJlvmOperationForm), as composites and entry points take it.
+type JlvmOperationFormCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmOperationForm.
+func (JlvmOperationFormCodec) Encode(x JlvmOperationForm, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmOperationForm(x, at)
+}
+
+// Decode is DecodeJlvmOperationForm.
+func (JlvmOperationFormCodec) Decode(v core.Value) (JlvmOperationForm, error) {
+	return DecodeJlvmOperationForm(v)
 }
 
 // JlvmPathRefusal is `jlvm-path-refusal` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmPathRefusalKind).
@@ -4510,7 +4783,7 @@ func DecodeJlvmPathRefusal(v core.Value) (JlvmPathRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.DecodePreview)
+		f0, err := core.Required(f, "path", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4520,12 +4793,25 @@ func DecodeJlvmPathRefusal(v core.Value) (JlvmPathRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.DecodePreview)
+		f0, err := core.Required(f, "path", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmPathRefusalEmptyBindingName{Path: f0}, nil
 	}
+}
+
+// JlvmPathRefusalCodec is JlvmPathRefusal's codec (EncodeJlvmPathRefusal, DecodeJlvmPathRefusal), as composites and entry points take it.
+type JlvmPathRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmPathRefusal.
+func (JlvmPathRefusalCodec) Encode(x JlvmPathRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmPathRefusal(x, at)
+}
+
+// Decode is DecodeJlvmPathRefusal.
+func (JlvmPathRefusalCodec) Decode(v core.Value) (JlvmPathRefusal, error) {
+	return DecodeJlvmPathRefusal(v)
 }
 
 // JlvmPathRefusalKind is `jlvm-path-refusal-kind` (shared/schemas/jlvm-errors.cddl).
@@ -4559,6 +4845,19 @@ func EncodeJlvmPathRefusalKind(x JlvmPathRefusalKind, at core.Encoding) (core.Va
 // DecodeJlvmPathRefusalKind is the member of JlvmPathRefusalKind that v is.
 func DecodeJlvmPathRefusalKind(v core.Value) (JlvmPathRefusalKind, error) {
 	return core.DecodeTextChoice(v, JlvmPathRefusalKind.Valid)
+}
+
+// JlvmPathRefusalKindCodec is JlvmPathRefusalKind's codec (EncodeJlvmPathRefusalKind, DecodeJlvmPathRefusalKind), as composites and entry points take it.
+type JlvmPathRefusalKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmPathRefusalKind.
+func (JlvmPathRefusalKindCodec) Encode(x JlvmPathRefusalKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmPathRefusalKind(x, at)
+}
+
+// Decode is DecodeJlvmPathRefusalKind.
+func (JlvmPathRefusalKindCodec) Decode(v core.Value) (JlvmPathRefusalKind, error) {
+	return DecodeJlvmPathRefusalKind(v)
 }
 
 // JlvmRemovedOp is `jlvm-removed-op` (shared/schemas/jlvm-errors.cddl).
@@ -4606,6 +4905,19 @@ func EncodeJlvmRemovedOp(x JlvmRemovedOp, at core.Encoding) (core.Value, error) 
 // DecodeJlvmRemovedOp is the member of JlvmRemovedOp that v is.
 func DecodeJlvmRemovedOp(v core.Value) (JlvmRemovedOp, error) {
 	return core.DecodeTextChoice(v, JlvmRemovedOp.Valid)
+}
+
+// JlvmRemovedOpCodec is JlvmRemovedOp's codec (EncodeJlvmRemovedOp, DecodeJlvmRemovedOp), as composites and entry points take it.
+type JlvmRemovedOpCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmRemovedOp.
+func (JlvmRemovedOpCodec) Encode(x JlvmRemovedOp, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmRemovedOp(x, at)
+}
+
+// Decode is DecodeJlvmRemovedOp.
+func (JlvmRemovedOpCodec) Decode(v core.Value) (JlvmRemovedOp, error) {
+	return DecodeJlvmRemovedOp(v)
 }
 
 // JlvmRole is `jlvm-role` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmRoleKind).
@@ -5453,7 +5765,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "head", DecodeJlvmTreeHead)
+		f0, err := core.Required(f, "head", JlvmTreeHeadCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5533,7 +5845,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5543,7 +5855,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5553,7 +5865,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5563,7 +5875,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5573,7 +5885,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5594,6 +5906,19 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		}
 		return JlvmRoleSpread{}, nil
 	}
+}
+
+// JlvmRoleCodec is JlvmRole's codec (EncodeJlvmRole, DecodeJlvmRole), as composites and entry points take it.
+type JlvmRoleCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmRole.
+func (JlvmRoleCodec) Encode(x JlvmRole, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmRole(x, at)
+}
+
+// Decode is DecodeJlvmRole.
+func (JlvmRoleCodec) Decode(v core.Value) (JlvmRole, error) {
+	return DecodeJlvmRole(v)
 }
 
 // JlvmRoleKind is `jlvm-role-kind` (shared/schemas/jlvm-errors.cddl).
@@ -5723,6 +6048,19 @@ func EncodeJlvmRoleKind(x JlvmRoleKind, at core.Encoding) (core.Value, error) {
 // DecodeJlvmRoleKind is the member of JlvmRoleKind that v is.
 func DecodeJlvmRoleKind(v core.Value) (JlvmRoleKind, error) {
 	return core.DecodeTextChoice(v, JlvmRoleKind.Valid)
+}
+
+// JlvmRoleKindCodec is JlvmRoleKind's codec (EncodeJlvmRoleKind, DecodeJlvmRoleKind), as composites and entry points take it.
+type JlvmRoleKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmRoleKind.
+func (JlvmRoleKindCodec) Encode(x JlvmRoleKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmRoleKind(x, at)
+}
+
+// Decode is DecodeJlvmRoleKind.
+func (JlvmRoleKindCodec) Decode(v core.Value) (JlvmRoleKind, error) {
+	return DecodeJlvmRoleKind(v)
 }
 
 // JlvmSite is `jlvm-site` (shared/schemas/jlvm-errors.cddl): a choice of JlvmSiteVar and JlvmSiteJlvmOp, each held by value (a pointer to one is no alternative).
@@ -5958,6 +6296,19 @@ func DecodeJlvmSite(v core.Value) (JlvmSite, error) {
 	}
 }
 
+// JlvmSiteCodec is JlvmSite's codec (EncodeJlvmSite, DecodeJlvmSite), as composites and entry points take it.
+type JlvmSiteCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmSite.
+func (JlvmSiteCodec) Encode(x JlvmSite, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmSite(x, at)
+}
+
+// Decode is DecodeJlvmSite.
+func (JlvmSiteCodec) Decode(v core.Value) (JlvmSite, error) {
+	return DecodeJlvmSite(v)
+}
+
 // JlvmTreeHead is `jlvm-tree-head` (shared/schemas/jlvm-errors.cddl).
 //
 // A trusted Merkle tree head's argument: merkle_verify's head, merkle_consistency_verify's old or new head.
@@ -5994,6 +6345,19 @@ func EncodeJlvmTreeHead(x JlvmTreeHead, at core.Encoding) (core.Value, error) {
 // DecodeJlvmTreeHead is the member of JlvmTreeHead that v is.
 func DecodeJlvmTreeHead(v core.Value) (JlvmTreeHead, error) {
 	return core.DecodeTextChoice(v, JlvmTreeHead.Valid)
+}
+
+// JlvmTreeHeadCodec is JlvmTreeHead's codec (EncodeJlvmTreeHead, DecodeJlvmTreeHead), as composites and entry points take it.
+type JlvmTreeHeadCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmTreeHead.
+func (JlvmTreeHeadCodec) Encode(x JlvmTreeHead, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmTreeHead(x, at)
+}
+
+// Decode is DecodeJlvmTreeHead.
+func (JlvmTreeHeadCodec) Decode(v core.Value) (JlvmTreeHead, error) {
+	return DecodeJlvmTreeHead(v)
 }
 
 // JlvmTypeReason is `jlvm-type-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmTypeReasonKind).
@@ -6154,7 +6518,7 @@ func EncodeJlvmTypeReason(x JlvmTypeReason, at core.Encoding) (core.Value, error
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.VecOf[core.ValueKind]{Lo: 1, Hi: core.Some(8), Enc: core.EncodeValueKind, Dec: core.DecodeValueKind}.Encode(e.Expected, inner)
+		f1, err := core.VecOf[core.ValueKind]{Lo: 1, Hi: core.Some(8), Elem: core.ValueKindCodec{}}.Encode(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6247,15 +6611,15 @@ func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.VecOf[core.ValueKind]{Lo: 1, Hi: core.Some(8), Enc: core.EncodeValueKind, Dec: core.DecodeValueKind}.Decode)
+		f0, err := core.Required(f, "expected", core.VecOf[core.ValueKind]{Lo: 1, Hi: core.Some(8), Elem: core.ValueKindCodec{}})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.DecodeValueKind)
+		f1, err := core.Required(f, "actual", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "role", DecodeJlvmRole)
+		f2, err := core.Required(f, "role", JlvmRoleCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6265,11 +6629,11 @@ func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "left", core.DecodeValueKind)
+		f0, err := core.Required(f, "left", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "right", core.DecodeValueKind)
+		f1, err := core.Required(f, "right", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6279,7 +6643,7 @@ func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.DecodeValueKind)
+		f0, err := core.Required(f, "actual", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6289,7 +6653,7 @@ func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.DecodeValueKind)
+		f0, err := core.Required(f, "actual", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6299,11 +6663,11 @@ func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "needle", core.DecodeValueKind)
+		f0, err := core.Required(f, "needle", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "haystack", core.DecodeValueKind)
+		f1, err := core.Required(f, "haystack", core.ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6313,7 +6677,7 @@ func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeCanonicalError)
+		f0, err := core.Required(f, "cause", core.CanonicalErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -6324,6 +6688,19 @@ func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
 		}
 		return JlvmTypeReasonEntry{}, nil
 	}
+}
+
+// JlvmTypeReasonCodec is JlvmTypeReason's codec (EncodeJlvmTypeReason, DecodeJlvmTypeReason), as composites and entry points take it.
+type JlvmTypeReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmTypeReason.
+func (JlvmTypeReasonCodec) Encode(x JlvmTypeReason, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmTypeReason(x, at)
+}
+
+// Decode is DecodeJlvmTypeReason.
+func (JlvmTypeReasonCodec) Decode(v core.Value) (JlvmTypeReason, error) {
+	return DecodeJlvmTypeReason(v)
 }
 
 // JlvmTypeReasonKind is `jlvm-type-reason-kind` (shared/schemas/jlvm-errors.cddl).
@@ -6372,6 +6749,19 @@ func EncodeJlvmTypeReasonKind(x JlvmTypeReasonKind, at core.Encoding) (core.Valu
 // DecodeJlvmTypeReasonKind is the member of JlvmTypeReasonKind that v is.
 func DecodeJlvmTypeReasonKind(v core.Value) (JlvmTypeReasonKind, error) {
 	return core.DecodeTextChoice(v, JlvmTypeReasonKind.Valid)
+}
+
+// JlvmTypeReasonKindCodec is JlvmTypeReasonKind's codec (EncodeJlvmTypeReasonKind, DecodeJlvmTypeReasonKind), as composites and entry points take it.
+type JlvmTypeReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmTypeReasonKind.
+func (JlvmTypeReasonKindCodec) Encode(x JlvmTypeReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmTypeReasonKind(x, at)
+}
+
+// Decode is DecodeJlvmTypeReasonKind.
+func (JlvmTypeReasonKindCodec) Decode(v core.Value) (JlvmTypeReasonKind, error) {
+	return DecodeJlvmTypeReasonKind(v)
 }
 
 // JlvmWarning is `jlvm-warning` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmWarningKind).
@@ -6436,11 +6826,24 @@ func DecodeJlvmWarning(v core.Value) (JlvmWarning, error) {
 	if err != nil {
 		return nil, err
 	}
-	f0, err := core.Required(f, "path", core.DecodePreview)
+	f0, err := core.Required(f, "path", core.PreviewCodec{})
 	if err != nil {
 		return nil, err
 	}
 	return JlvmWarningAmbiguousPath{Path: f0}, nil
+}
+
+// JlvmWarningCodec is JlvmWarning's codec (EncodeJlvmWarning, DecodeJlvmWarning), as composites and entry points take it.
+type JlvmWarningCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmWarning.
+func (JlvmWarningCodec) Encode(x JlvmWarning, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmWarning(x, at)
+}
+
+// Decode is DecodeJlvmWarning.
+func (JlvmWarningCodec) Decode(v core.Value) (JlvmWarning, error) {
+	return DecodeJlvmWarning(v)
 }
 
 // JlvmWarningKind is `jlvm-warning-kind` (shared/schemas/jlvm-errors.cddl).
@@ -6471,4 +6874,17 @@ func EncodeJlvmWarningKind(x JlvmWarningKind, at core.Encoding) (core.Value, err
 // DecodeJlvmWarningKind is the member of JlvmWarningKind that v is.
 func DecodeJlvmWarningKind(v core.Value) (JlvmWarningKind, error) {
 	return core.DecodeTextChoice(v, JlvmWarningKind.Valid)
+}
+
+// JlvmWarningKindCodec is JlvmWarningKind's codec (EncodeJlvmWarningKind, DecodeJlvmWarningKind), as composites and entry points take it.
+type JlvmWarningKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmWarningKind.
+func (JlvmWarningKindCodec) Encode(x JlvmWarningKind, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmWarningKind(x, at)
+}
+
+// Decode is DecodeJlvmWarningKind.
+func (JlvmWarningKindCodec) Decode(v core.Value) (JlvmWarningKind, error) {
+	return DecodeJlvmWarningKind(v)
 }

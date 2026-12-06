@@ -243,19 +243,19 @@ func TestCDDLIntegersFollowRFC8610(t *testing.T) {
 
 func TestARecursiveModelRoundTripsThroughCBOR(t *testing.T) {
 	program := `{"jlvm":1,"expr":{"op":"+","args":[{"lit":1},{"var":"x","default":{"path":{"lit":"y"}}},{"map":{"k":{}}}]}}`
-	parsed, err := core.FromJSON(program, jlvm.DecodeJlvmProgram)
+	parsed, err := core.FromJSON(program, jlvm.JlvmProgramCodec{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := core.ToCBOR(parsed, jlvm.EncodeJlvmProgram)
+	b, err := core.ToCBOR(parsed, jlvm.JlvmProgramCodec{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := core.FromCBOR(b, jlvm.DecodeJlvmProgram)
+	again, err := core.FromCBOR(b, jlvm.JlvmProgramCodec{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b2, err := core.ToCBOR(again, jlvm.EncodeJlvmProgram)
+	b2, err := core.ToCBOR(again, jlvm.JlvmProgramCodec{})
 	if err != nil || string(b) != string(b2) {
 		t.Fatalf("a second round trip differs: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestEncodingASharedModelIsBoundedByTheBudget(t *testing.T) {
 		if _, err := jlvm.EncodeJlvmExpr(x, core.EncodingWithin(10_000)); !errors.As(err, &tooLarge) || tooLarge.Limit != 10_000 {
 			t.Errorf("%s within 10,000: %v", name, err)
 		}
-		if _, err := core.ToCBORWithin(x, jlvm.EncodeJlvmExpr, 1000); !errors.As(err, &tooLarge) || tooLarge.Limit != 1000 {
+		if _, err := core.ToCBORWithin(x, jlvm.JlvmExprCodec{}, 1000); !errors.As(err, &tooLarge) || tooLarge.Limit != 1000 {
 			t.Errorf("%s as CBOR within 1,000: %v", name, err)
 		}
 	}
@@ -303,7 +303,7 @@ func TestEncodingASharedModelIsBoundedByTheBudget(t *testing.T) {
 		t.Error("a literal over the default budget encoded")
 	}
 	var tooLarge core.TooLarge
-	if _, err := core.ToCBOR(make([]byte, core.DefaultEncodingWeight), core.EncodeBytes); !errors.As(err, &tooLarge) || tooLarge.Limit != core.DefaultEncodingWeight {
+	if _, err := core.ToCBOR(make([]byte, core.DefaultEncodingWeight), core.BytesCodec{}); !errors.As(err, &tooLarge) || tooLarge.Limit != core.DefaultEncodingWeight {
 		t.Errorf("bytes over the default budget: %v", err)
 	}
 	// an encoding within its budget is the whole value, and an Encoding root is reusable: each encode counts its own
@@ -471,11 +471,11 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 // charged to it, so the record encodes within the seven bytes its value takes either way.
 func TestANullMemberIsRefusedForItsValueAlone(t *testing.T) {
 	for _, v := range []jlvm.JlvmVar{{Var: "x"}, {Var: "x", Default: core.Some(core.Null())}} {
-		got, err := core.ToCBORWithin(v, jlvm.EncodeJlvmVar, 7)
+		got, err := core.ToCBORWithin(v, jlvm.JlvmVarCodec{}, 7)
 		if err != nil || fmt.Sprintf("%x", got) != "a1637661726178" {
 			t.Errorf("%+v within 7 bytes: %x, %v", v, got, err)
 		}
-		if _, err := core.ToCBORWithin(v, jlvm.EncodeJlvmVar, 6); !errors.As(err, new(core.TooLarge)) {
+		if _, err := core.ToCBORWithin(v, jlvm.JlvmVarCodec{}, 6); !errors.As(err, new(core.TooLarge)) {
 			t.Errorf("%+v within 6 bytes: %v", v, err)
 		}
 	}

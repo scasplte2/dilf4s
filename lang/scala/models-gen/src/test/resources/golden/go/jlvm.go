@@ -24,7 +24,7 @@ func EncodeJlvmApply(x JlvmApply, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Encode(x.Args, inner)
+	f1, err := core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Elem: JlvmExprCodec{}}.Encode(x.Args, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -37,15 +37,28 @@ func DecodeJlvmApply(v core.Value) (JlvmApply, error) {
 	if err != nil {
 		return JlvmApply{}, err
 	}
-	f0, err := core.Required(f, "op", DecodeJlvmOp)
+	f0, err := core.Required(f, "op", JlvmOpCodec{})
 	if err != nil {
 		return JlvmApply{}, err
 	}
-	f1, err := core.Required(f, "args", core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Decode)
+	f1, err := core.Required(f, "args", core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Elem: JlvmExprCodec{}})
 	if err != nil {
 		return JlvmApply{}, err
 	}
 	return JlvmApply{Op: f0, Args: f1}, nil
+}
+
+// JlvmApplyCodec is JlvmApply's codec (EncodeJlvmApply, DecodeJlvmApply), as composites and entry points take it.
+type JlvmApplyCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmApply.
+func (JlvmApplyCodec) Encode(x JlvmApply, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmApply(x, at)
+}
+
+// Decode is DecodeJlvmApply.
+func (JlvmApplyCodec) Decode(v core.Value) (JlvmApply, error) {
+	return DecodeJlvmApply(v)
 }
 
 // JlvmArray is `jlvm-array` (shared/schemas/jlvm.cddl).
@@ -60,7 +73,7 @@ func EncodeJlvmArray(x JlvmArray, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Encode(x.Arr, inner)
+	f0, err := core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Elem: JlvmExprCodec{}}.Encode(x.Arr, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -73,11 +86,24 @@ func DecodeJlvmArray(v core.Value) (JlvmArray, error) {
 	if err != nil {
 		return JlvmArray{}, err
 	}
-	f0, err := core.Required(f, "arr", core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Decode)
+	f0, err := core.Required(f, "arr", core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Elem: JlvmExprCodec{}})
 	if err != nil {
 		return JlvmArray{}, err
 	}
 	return JlvmArray{Arr: f0}, nil
+}
+
+// JlvmArrayCodec is JlvmArray's codec (EncodeJlvmArray, DecodeJlvmArray), as composites and entry points take it.
+type JlvmArrayCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmArray.
+func (JlvmArrayCodec) Encode(x JlvmArray, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmArray(x, at)
+}
+
+// Decode is DecodeJlvmArray.
+func (JlvmArrayCodec) Decode(v core.Value) (JlvmArray, error) {
+	return DecodeJlvmArray(v)
 }
 
 // JlvmExpr is `jlvm-expr` (shared/schemas/jlvm.cddl): a choice of JlvmNull, JlvmLit, JlvmVar, JlvmVarAt, JlvmApply, JlvmSpread, JlvmArray and JlvmMap, each held by value (a pointer to one is no alternative).
@@ -183,17 +209,43 @@ func DecodeJlvmExpr(v core.Value) (JlvmExpr, error) {
 	}
 }
 
+// JlvmExprCodec is JlvmExpr's codec (EncodeJlvmExpr, DecodeJlvmExpr), as composites and entry points take it.
+type JlvmExprCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmExpr.
+func (JlvmExprCodec) Encode(x JlvmExpr, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmExpr(x, at)
+}
+
+// Decode is DecodeJlvmExpr.
+func (JlvmExprCodec) Decode(v core.Value) (JlvmExpr, error) {
+	return DecodeJlvmExpr(v)
+}
+
 // JlvmFields is `jlvm-fields` (shared/schemas/jlvm.cddl).
 type JlvmFields = core.TextMap[JlvmExpr]
 
 // EncodeJlvmFields is the canonical value of x, encoded at at.
 func EncodeJlvmFields(x JlvmFields, at core.Encoding) (core.Value, error) {
-	return core.TextMapCodec[JlvmExpr]{Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Encode(x, at)
+	return core.TextMapCodec[JlvmExpr]{Value: JlvmExprCodec{}}.Encode(x, at)
 }
 
 // DecodeJlvmFields is the JlvmFields of v.
 func DecodeJlvmFields(v core.Value) (JlvmFields, error) {
-	return core.TextMapCodec[JlvmExpr]{Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Decode(v)
+	return core.TextMapCodec[JlvmExpr]{Value: JlvmExprCodec{}}.Decode(v)
+}
+
+// JlvmFieldsCodec is JlvmFields's codec (EncodeJlvmFields, DecodeJlvmFields), as composites and entry points take it.
+type JlvmFieldsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmFields.
+func (JlvmFieldsCodec) Encode(x JlvmFields, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmFields(x, at)
+}
+
+// Decode is DecodeJlvmFields.
+func (JlvmFieldsCodec) Decode(v core.Value) (JlvmFields, error) {
+	return DecodeJlvmFields(v)
 }
 
 // JlvmLit is `jlvm-lit` (shared/schemas/jlvm.cddl).
@@ -221,11 +273,24 @@ func DecodeJlvmLit(v core.Value) (JlvmLit, error) {
 	if err != nil {
 		return JlvmLit{}, err
 	}
-	f0, err := core.Required(f, "lit", core.DecodeAny)
+	f0, err := core.Required(f, "lit", core.AnyCodec{})
 	if err != nil {
 		return JlvmLit{}, err
 	}
 	return JlvmLit{Lit: f0}, nil
+}
+
+// JlvmLitCodec is JlvmLit's codec (EncodeJlvmLit, DecodeJlvmLit), as composites and entry points take it.
+type JlvmLitCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmLit.
+func (JlvmLitCodec) Encode(x JlvmLit, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmLit(x, at)
+}
+
+// Decode is DecodeJlvmLit.
+func (JlvmLitCodec) Decode(v core.Value) (JlvmLit, error) {
+	return DecodeJlvmLit(v)
 }
 
 // JlvmMap is `jlvm-map` (shared/schemas/jlvm.cddl).
@@ -253,11 +318,24 @@ func DecodeJlvmMap(v core.Value) (JlvmMap, error) {
 	if err != nil {
 		return JlvmMap{}, err
 	}
-	f0, err := core.Required(f, "map", DecodeJlvmFields)
+	f0, err := core.Required(f, "map", JlvmFieldsCodec{})
 	if err != nil {
 		return JlvmMap{}, err
 	}
 	return JlvmMap{Map: f0}, nil
+}
+
+// JlvmMapCodec is JlvmMap's codec (EncodeJlvmMap, DecodeJlvmMap), as composites and entry points take it.
+type JlvmMapCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmMap.
+func (JlvmMapCodec) Encode(x JlvmMap, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmMap(x, at)
+}
+
+// Decode is DecodeJlvmMap.
+func (JlvmMapCodec) Decode(v core.Value) (JlvmMap, error) {
+	return DecodeJlvmMap(v)
 }
 
 // JlvmNull is `jlvm-null` (shared/schemas/jlvm.cddl).
@@ -280,6 +358,19 @@ func DecodeJlvmNull(v core.Value) (JlvmNull, error) {
 		return JlvmNull{}, err
 	}
 	return JlvmNull{}, nil
+}
+
+// JlvmNullCodec is JlvmNull's codec (EncodeJlvmNull, DecodeJlvmNull), as composites and entry points take it.
+type JlvmNullCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmNull.
+func (JlvmNullCodec) Encode(x JlvmNull, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmNull(x, at)
+}
+
+// Decode is DecodeJlvmNull.
+func (JlvmNullCodec) Decode(v core.Value) (JlvmNull, error) {
+	return DecodeJlvmNull(v)
 }
 
 // JlvmOp is `jlvm-op` (shared/schemas/jlvm.cddl).
@@ -595,6 +686,19 @@ func DecodeJlvmOp(v core.Value) (JlvmOp, error) {
 	return core.DecodeTextChoice(v, JlvmOp.Valid)
 }
 
+// JlvmOpCodec is JlvmOp's codec (EncodeJlvmOp, DecodeJlvmOp), as composites and entry points take it.
+type JlvmOpCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmOp.
+func (JlvmOpCodec) Encode(x JlvmOp, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmOp(x, at)
+}
+
+// Decode is DecodeJlvmOp.
+func (JlvmOpCodec) Decode(v core.Value) (JlvmOp, error) {
+	return DecodeJlvmOp(v)
+}
+
 // JlvmProgram is `jlvm-program` (shared/schemas/jlvm.cddl).
 type JlvmProgram struct {
 	// Expr is the `expr` entry.
@@ -624,14 +728,27 @@ func DecodeJlvmProgram(v core.Value) (JlvmProgram, error) {
 	if err != nil {
 		return JlvmProgram{}, err
 	}
-	if _, err := core.Required(f, "jlvm", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "jlvm", core.LiteralInt{Lit: 1}); err != nil {
 		return JlvmProgram{}, err
 	}
-	f1, err := core.Required(f, "expr", DecodeJlvmExpr)
+	f1, err := core.Required(f, "expr", JlvmExprCodec{})
 	if err != nil {
 		return JlvmProgram{}, err
 	}
 	return JlvmProgram{Expr: f1}, nil
+}
+
+// JlvmProgramCodec is JlvmProgram's codec (EncodeJlvmProgram, DecodeJlvmProgram), as composites and entry points take it.
+type JlvmProgramCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmProgram.
+func (JlvmProgramCodec) Encode(x JlvmProgram, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmProgram(x, at)
+}
+
+// Decode is DecodeJlvmProgram.
+func (JlvmProgramCodec) Decode(v core.Value) (JlvmProgram, error) {
+	return DecodeJlvmProgram(v)
 }
 
 // JlvmSpread is `jlvm-spread` (shared/schemas/jlvm.cddl).
@@ -670,15 +787,28 @@ func DecodeJlvmSpread(v core.Value) (JlvmSpread, error) {
 	if err != nil {
 		return JlvmSpread{}, err
 	}
-	f0, err := core.Required(f, "spread", DecodeJlvmOp)
+	f0, err := core.Required(f, "spread", JlvmOpCodec{})
 	if err != nil {
 		return JlvmSpread{}, err
 	}
-	f1, err := core.Required(f, "arg", DecodeJlvmExpr)
+	f1, err := core.Required(f, "arg", JlvmExprCodec{})
 	if err != nil {
 		return JlvmSpread{}, err
 	}
 	return JlvmSpread{Spread: f0, Arg: f1}, nil
+}
+
+// JlvmSpreadCodec is JlvmSpread's codec (EncodeJlvmSpread, DecodeJlvmSpread), as composites and entry points take it.
+type JlvmSpreadCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmSpread.
+func (JlvmSpreadCodec) Encode(x JlvmSpread, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmSpread(x, at)
+}
+
+// Decode is DecodeJlvmSpread.
+func (JlvmSpreadCodec) Decode(v core.Value) (JlvmSpread, error) {
+	return DecodeJlvmSpread(v)
 }
 
 // JlvmVar is `jlvm-var` (shared/schemas/jlvm.cddl).
@@ -702,7 +832,7 @@ func EncodeJlvmVar(x JlvmVar, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Default, inner, core.EncodeAny)
+	f1, err := core.EncodeOptional(x.Default, inner, core.AnyCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -715,15 +845,28 @@ func DecodeJlvmVar(v core.Value) (JlvmVar, error) {
 	if err != nil {
 		return JlvmVar{}, err
 	}
-	f0, err := core.Required(f, "var", core.DecodeText)
+	f0, err := core.Required(f, "var", core.TextCodec{})
 	if err != nil {
 		return JlvmVar{}, err
 	}
-	f1, err := core.OptionalField(f, "default", core.DecodeAny)
+	f1, err := core.OptionalField(f, "default", core.AnyCodec{})
 	if err != nil {
 		return JlvmVar{}, err
 	}
 	return JlvmVar{Var: f0, Default: f1}, nil
+}
+
+// JlvmVarCodec is JlvmVar's codec (EncodeJlvmVar, DecodeJlvmVar), as composites and entry points take it.
+type JlvmVarCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmVar.
+func (JlvmVarCodec) Encode(x JlvmVar, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmVar(x, at)
+}
+
+// Decode is DecodeJlvmVar.
+func (JlvmVarCodec) Decode(v core.Value) (JlvmVar, error) {
+	return DecodeJlvmVar(v)
 }
 
 // JlvmVarAt is `jlvm-var-at` (shared/schemas/jlvm.cddl).
@@ -747,7 +890,7 @@ func EncodeJlvmVarAt(x JlvmVarAt, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Default, inner, core.EncodeAny)
+	f1, err := core.EncodeOptional(x.Default, inner, core.AnyCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -760,13 +903,26 @@ func DecodeJlvmVarAt(v core.Value) (JlvmVarAt, error) {
 	if err != nil {
 		return JlvmVarAt{}, err
 	}
-	f0, err := core.Required(f, "path", DecodeJlvmExpr)
+	f0, err := core.Required(f, "path", JlvmExprCodec{})
 	if err != nil {
 		return JlvmVarAt{}, err
 	}
-	f1, err := core.OptionalField(f, "default", core.DecodeAny)
+	f1, err := core.OptionalField(f, "default", core.AnyCodec{})
 	if err != nil {
 		return JlvmVarAt{}, err
 	}
 	return JlvmVarAt{Path: f0, Default: f1}, nil
+}
+
+// JlvmVarAtCodec is JlvmVarAt's codec (EncodeJlvmVarAt, DecodeJlvmVarAt), as composites and entry points take it.
+type JlvmVarAtCodec struct{ core.NoMisuse }
+
+// Encode is EncodeJlvmVarAt.
+func (JlvmVarAtCodec) Encode(x JlvmVarAt, at core.Encoding) (core.Value, error) {
+	return EncodeJlvmVarAt(x, at)
+}
+
+// Decode is DecodeJlvmVarAt.
+func (JlvmVarAtCodec) Decode(v core.Value) (JlvmVarAt, error) {
+	return DecodeJlvmVarAt(v)
 }

@@ -27,20 +27,20 @@ func renderOf[T any](t *testing.T, x T, enc func(T, core.Encoding) (core.Value, 
 }
 
 // roundTrip checks x encodes to the canonical JSON want, and that it and its CBOR decode back to x, field for field.
-func roundTrip[T any](t *testing.T, x T, want string, enc func(T, core.Encoding) (core.Value, error), dec func(core.Value) (T, error)) {
+func roundTrip[T any](t *testing.T, x T, want string, c core.Codec[T]) {
 	t.Helper()
-	if got := renderOf(t, x, enc); got != want {
+	if got := renderOf(t, x, c.Encode); got != want {
 		t.Errorf("%T renders as %s, want %s", x, got, want)
 	}
-	fromJSON, err := core.FromJSON(want, dec)
+	fromJSON, err := core.FromJSON(want, c)
 	if err != nil || !reflect.DeepEqual(fromJSON, x) {
 		t.Errorf("%s decodes from JSON as %#v, %v; want %#v", want, fromJSON, err, x)
 	}
-	b, err := core.ToCBOR(x, enc)
+	b, err := core.ToCBOR(x, c)
 	if err != nil {
 		t.Fatalf("%v: %v", x, err)
 	}
-	fromCBOR, err := core.FromCBOR(b, dec)
+	fromCBOR, err := core.FromCBOR(b, c)
 	if err != nil || !reflect.DeepEqual(fromCBOR, x) {
 		t.Errorf("%x decodes from CBOR as %#v, %v; want %#v", b, fromCBOR, err, x)
 	}
@@ -87,23 +87,23 @@ func mustJSON(t *testing.T, text string) core.Value {
 // a nested family as its own map, an absent optional field left out.
 func TestAFamilyRoundTripsAsItsKindAndFields(t *testing.T) {
 	roundTrip[core.CanonicalError](t, core.CanonicalErrorDuplicateKey{Key: core.PreviewOf("abc")},
-		`{"key":{"head":"abc","length":3},"kind":"DuplicateKey"}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+		`{"key":{"head":"abc","length":3},"kind":"DuplicateKey"}`, core.CanonicalErrorCodec{})
 	long := strings.Repeat("é", 40)
 	roundTrip[core.CanonicalError](t, core.CanonicalErrorDuplicateKey{Key: core.PreviewOf(long)},
-		`{"key":{"head":"`+strings.Repeat("é", 32)+`","length":80},"kind":"DuplicateKey"}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+		`{"key":{"head":"`+strings.Repeat("é", 32)+`","length":80},"kind":"DuplicateKey"}`, core.CanonicalErrorCodec{})
 	roundTrip[core.CanonicalError](t,
 		core.CanonicalErrorInvalidNumber{Length: core.Some(uint64(6)), Offset: core.Some(uint64(2)), Bound: core.Some[core.NumberBound](core.NumberBoundDigits{Digits: 5, Limit: 4})},
-		`{"bound":{"digits":5,"kind":"Digits","limit":4},"kind":"InvalidNumber","length":6,"offset":2}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+		`{"bound":{"digits":5,"kind":"Digits","limit":4},"kind":"InvalidNumber","length":6,"offset":2}`, core.CanonicalErrorCodec{})
 	roundTrip[core.CanonicalError](t, core.CanonicalErrorInvalidNumber{},
-		`{"kind":"InvalidNumber"}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+		`{"kind":"InvalidNumber"}`, core.CanonicalErrorCodec{})
 	roundTrip[core.CanonicalError](t, core.CanonicalErrorUnpairedSurrogate{},
-		`{"kind":"UnpairedSurrogate"}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+		`{"kind":"UnpairedSurrogate"}`, core.CanonicalErrorCodec{})
 	roundTrip[core.IntegerBound](t, core.IntegerBoundExact{Value: core.IntOf(-5)},
-		`{"kind":"Exact","value":-5}`, core.EncodeIntegerBound, core.DecodeIntegerBound)
+		`{"kind":"Exact","value":-5}`, core.IntegerBoundCodec{})
 	roundTrip[core.IntegerBound](t, core.IntegerBoundWide{Negative: true, Bits: 200},
-		`{"bits":200,"kind":"Wide","negative":true}`, core.EncodeIntegerBound, core.DecodeIntegerBound)
+		`{"bits":200,"kind":"Wide","negative":true}`, core.IntegerBoundCodec{})
 	roundTrip[core.DecodeReason](t, core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindMap, core.ValueKindText}, Actual: core.ValueKindInt},
-		`{"actual":"int","expected":["map","text"],"kind":"ExpectedType"}`, core.EncodeDecodeReason, core.DecodeDecodeReason)
+		`{"actual":"int","expected":["map","text"],"kind":"ExpectedType"}`, core.DecodeReasonCodec{})
 	roundTrip[core.DecodeRefusal](t,
 		core.DecodeRefusalDecode{
 			Reason: core.DecodeReasonMissingKey{Key: core.PreviewOf("x")},
@@ -111,11 +111,11 @@ func TestAFamilyRoundTripsAsItsKindAndFields(t *testing.T) {
 			Depth:  2,
 		},
 		`{"depth":2,"kind":"Decode","path":[{"key":{"head":"a","length":1},"kind":"Key"},{"index":3,"kind":"Index"}],"reason":{"key":{"head":"x","length":1},"kind":"MissingKey"}}`,
-		core.EncodeDecodeRefusal, core.DecodeDecodeRefusal)
+		core.DecodeRefusalCodec{})
 	roundTrip[core.DecodeRefusal](t, core.DecodeRefusalCanonical{Cause: core.CanonicalErrorTrailingBytes{Offset: 9}},
-		`{"cause":{"kind":"TrailingBytes","offset":9},"kind":"Canonical"}`, core.EncodeDecodeRefusal, core.DecodeDecodeRefusal)
+		`{"cause":{"kind":"TrailingBytes","offset":9},"kind":"Canonical"}`, core.DecodeRefusalCodec{})
 	roundTrip[core.HashError](t, core.HashErrorInvalidHex{Offset: 4},
-		`{"kind":"InvalidHex","offset":4}`, core.EncodeHashError, core.DecodeHashError)
+		`{"kind":"InvalidHex","offset":4}`, core.HashErrorCodec{})
 }
 
 // A bounded array is refused past its maximum on both sides: an ExpectedType lists at most 8 kinds.
@@ -219,7 +219,7 @@ func TestACallersStringIsPreviewedByPreviewOf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, missing := core.Required(fields, "\xff", core.DecodeText)
+	_, missing := core.Required(fields, "\xff", core.TextCodec{})
 	cases := []struct {
 		what   string
 		err    error
@@ -516,12 +516,12 @@ func TestAPathIsTyped(t *testing.T) {
 	if key.Error() != "[3]: the value weighs over 1" || index.Error() != key.Error() {
 		t.Errorf("rendered: %q and %q", key.Error(), index.Error())
 	}
-	_, err := core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Dec: core.DecodeUint}.Decode(mustJSON(t, `[1,"x"]`))
+	_, err := core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Elem: core.UintCodec{}}.Decode(mustJSON(t, `[1,"x"]`))
 	text := core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindInt}, Actual: core.ValueKindText}
 	expectRefusal(t, "an array's element", err, []core.PathSegment{core.PathSegmentIndex{Index: 1}}, text)
-	_, err = core.TextMapCodec[uint64]{Dec: core.DecodeUint}.Decode(mustJSON(t, `{"[1]":"x"}`))
+	_, err = core.TextMapCodec[uint64]{Value: core.UintCodec{}}.Decode(mustJSON(t, `{"[1]":"x"}`))
 	expectRefusal(t, "a map's member", err, keys("[1]"), text)
-	_, err = core.VecOf[core.TextMap[uint64]]{Lo: 0, Hi: core.None[int](), Dec: core.TextMapCodec[uint64]{Dec: core.DecodeUint}.Decode}.Decode(mustJSON(t, `[{"a":1},{"b":"x"}]`))
+	_, err = core.VecOf[core.TextMap[uint64]]{Lo: 0, Hi: core.None[int](), Elem: core.TextMapCodec[uint64]{Value: core.UintCodec{}}}.Decode(mustJSON(t, `[{"a":1},{"b":"x"}]`))
 	expectRefusal(t, "a member of an element", err, []core.PathSegment{core.PathSegmentIndex{Index: 1}, core.PathSegmentKey{Key: core.PreviewOf("b")}}, text)
 }
 
@@ -553,7 +553,7 @@ func TestADecodeFailureProjectsOntoTheWire(t *testing.T) {
 		t.Errorf("a failure at the root projects as %#v", root)
 	}
 
-	refusal, ok := core.ModelRefusal(func() error { _, err := core.FromCBOR([]byte{0x18, 0x01}, core.DecodeUint); return err }())
+	refusal, ok := core.ModelRefusal(func() error { _, err := core.FromCBOR([]byte{0x18, 0x01}, core.UintCodec{}); return err }())
 	if want := core.DecodeRefusal(core.DecodeRefusalCanonical{Cause: core.CanonicalErrorNonCanonical{Offset: 0, Reason: core.NonCanonicalReasonNonShortestArgument}}); !ok || refusal != want {
 		t.Errorf("FromCBOR of non-canonical CBOR: %#v, %v; want %#v", refusal, ok, want)
 	}
@@ -562,9 +562,12 @@ func TestADecodeFailureProjectsOntoTheWire(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		return core.Required(f, "a", core.DecodeUint)
+		return core.Required(f, "a", core.UintCodec{})
 	}
-	refusal, ok = core.ModelRefusal(func() error { _, err := core.FromJSON(`{"a":"x"}`, record); return err }())
+	refusal, ok = core.ModelRefusal(func() error {
+		_, err := core.FromJSON(`{"a":"x"}`, core.Funcs[uint64]{Enc: core.EncodeUint, Dec: record})
+		return err
+	}())
 	d, isDecode := refusal.(core.DecodeRefusalDecode)
 	text := core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindInt}, Actual: core.ValueKindText}
 	if !ok || !isDecode || !reflect.DeepEqual(d.Reason, core.DecodeReason(text)) || !slices.Equal(d.Path, keys("a")) || d.Depth != 1 {
@@ -643,9 +646,9 @@ func TestAnEncoderRefusesWithTheDecodersPayload(t *testing.T) {
 			}(),
 			core.SchemaReasonTextLength{Actual: 4, Lower: 1, Upper: core.Some(uint32(3))}, core.DecodeReasonTextLength{Actual: 4, Lower: 1, Upper: core.Some(uint32(3))}},
 		{"an array past its size",
-			encode(core.VecOf[uint64]{Lo: 1, Hi: core.Some(2), Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode([]uint64{1, 2, 3}, core.Encoding{})),
+			encode(core.VecOf[uint64]{Lo: 1, Hi: core.Some(2), Elem: core.UintCodec{}}.Encode([]uint64{1, 2, 3}, core.Encoding{})),
 			func() error {
-				_, err := core.VecOf[uint64]{Lo: 1, Hi: core.Some(2), Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode(mustJSON(t, `[1,2,3]`))
+				_, err := core.VecOf[uint64]{Lo: 1, Hi: core.Some(2), Elem: core.UintCodec{}}.Decode(mustJSON(t, `[1,2,3]`))
 				return err
 			}(),
 			core.SchemaReasonArrayLength{Actual: 3, Lower: 1, Upper: core.Some(uint32(2))}, core.DecodeReasonArrayLength{Actual: 3, Lower: 1, Upper: core.Some(uint32(2))}},
@@ -773,7 +776,6 @@ func TestSizeBoundsPastTheCeilingOrOutOfOrderAreTheCodecsMisuse(t *testing.T) {
 	ceiling := core.MaxEncodedBytes
 	encoding := core.CanonicalError(core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonMisuse{Misuse: core.CodecMisuseSchemaSizeBounds}})
 	decoding := error(core.Failure(core.DecodeReasonMisuse{Misuse: core.CodecMisuseSchemaSizeBounds}))
-	refuse := func(core.Value) (core.Value, error) { return core.Value{}, nil }
 	type bounds struct {
 		lo int
 		hi core.Optional[int]
@@ -807,10 +809,28 @@ func TestSizeBoundsPastTheCeilingOrOutOfOrderAreTheCodecsMisuse(t *testing.T) {
 		check("matching encoded", err, encoding)
 		_, err = core.SizedMatching{Pattern: core.PatternHex, Lo: b.lo, Hi: b.hi}.Decode(core.Null())
 		check("matching decoded, before the value", err, decoding)
-		_, err = core.VecOf[core.Value]{Lo: b.lo, Hi: b.hi, Enc: core.EncodeAny, Dec: refuse}.Encode(nil, core.Encoding{})
+		vec := core.VecOf[core.Value]{Lo: b.lo, Hi: b.hi, Elem: core.AnyCodec{}}
+		_, err = vec.Encode(nil, core.Encoding{})
 		check("array encoded", err, encoding)
-		_, err = core.VecOf[core.Value]{Lo: b.lo, Hi: b.hi, Enc: core.EncodeAny, Dec: refuse}.Decode(core.Null())
+		_, err = vec.Decode(core.Null())
 		check("array decoded, before the value", err, decoding)
+		// the codec's misuse, which a codec built from it carries and every entry point refuses first
+		_, err = core.TextMapCodec[[]core.Value]{Value: vec}.Decode(core.Null())
+		check("a map of arrays decoded, before the value", err, decoding)
+		_, err = core.ToCBORWithin(nil, vec, 0)
+		check("ToCBORWithin, before its limit", err, encoding)
+		_, err = core.FromCBOR([]byte{0xff}, vec)
+		check("FromCBOR, before its input", err, decoding)
+		_, err = core.DecodeWithin(core.Null(), 0, vec)
+		check("DecodeWithin, before its weight", err, decoding)
+		for what, m := range map[string]core.Optional[core.CodecMisuse]{
+			"bytes": core.SizedBytes{Lo: b.lo, Hi: b.hi}.Misuse(), "text": core.SizedText{Lo: b.lo, Hi: b.hi}.Misuse(),
+			"matching": core.SizedMatching{Pattern: core.PatternHex, Lo: b.lo, Hi: b.hi}.Misuse(), "array": vec.Misuse(),
+		} {
+			if got, ok := m.Get(); !ok || got != core.CodecMisuseSchemaSizeBounds {
+				t.Errorf("%s %s: misuse %v", what, at, m)
+			}
+		}
 	}
 	bound := uint32(ceiling)
 	if got, err := (core.SizedBytes{Lo: 0, Hi: core.Some(0)}).Decode(core.Bytes(nil)); err != nil || len(got) != 0 {
