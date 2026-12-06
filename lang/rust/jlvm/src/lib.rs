@@ -12,6 +12,8 @@
 //! - [`Jlvm::evaluate`] runs it on an explicit continuation stack, charging every unit of work before doing it.
 //! - The cryptographic operations go through a [`CryptoBackend`]; [`Native`] implements it on `dilf4s-signing` and
 //!   `dilf4s-proofs`.
+//! - [`proved::statement`] computes a proved call's statement, what the SP1 guest commits for it, and
+//!   [`proved::check_statement`] checks a proof's public values against a call (`docs/specs/zk-jlvm.md`).
 //!
 //! The crate is `no_std` (it needs `alloc`), pure Rust, and never panics on any input. Nothing it does recurses on
 //! program or data structure beyond the bounds those are checked against first (see the module docs).
@@ -36,6 +38,7 @@ mod native;
 mod node;
 mod op;
 mod ops;
+pub mod proved;
 mod radix;
 mod ratio;
 mod render;

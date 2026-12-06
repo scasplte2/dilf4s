@@ -61,7 +61,8 @@ final case class JlvmFixtureFailure(error: JlvmFixtureFailure.Refusal) extends R
 }
 
 object JlvmFixtureFailure {
-  type Refusal = JlvmError | CanonicalError | DecodeFailure | Cbor.TooLarge | SigmaError | FixtureShape
+  type Refusal = JlvmError | CanonicalError | DecodeFailure | Cbor.TooLarge | SigmaError | FixtureShape | ProvedCall.NoStatement |
+    ProvedCall.Undecodable
 
   /** The fixture's value, or the test fails with its typed refusal. */
   def value[E <: Refusal, A](e: Either[E, A]): A = e.left.map(JlvmFixtureFailure(_)).toTry.get

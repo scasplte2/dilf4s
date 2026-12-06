@@ -16,9 +16,10 @@ use dilf4s_core::generated::zk_jlvm_vectors::{
 use dilf4s_core::hash::HashError;
 use dilf4s_core::json::RenderError;
 use dilf4s_core::{CanonicalError, DecodeFailure, hex, json};
+use dilf4s_jlvm::proved::{NoStatement, Undecodable, decode_statement, public_values, result_digest};
 use dilf4s_jlvm::{CryptoFailure, Jlvm, Native};
 use dilf4s_proofs::zk::groth16::{self, Groth16Error};
-use dilf4s_zk_cases::call::{Call, Rejected, Undecodable, Unparsed, decode_statement, public_values, statement};
+use dilf4s_zk_cases::call::{Call, Rejected, Unparsed, statement};
 use sp1_sdk::{SP1Proof, SP1ProofMode, SP1ProofWithPublicValues};
 
 use crate::GuestKey;
@@ -92,7 +93,7 @@ pub enum VectorError {
         /// The row.
         row: String,
         /// Why.
-        cause: Box<Rejected>,
+        cause: Box<NoStatement>,
     },
     /// The native statement disagrees with its row: another outcome, or other gas.
     Disagrees {
@@ -184,7 +185,8 @@ impl core::error::Error for VectorError {
             Self::Schema { cause, .. } => Some(cause.as_ref()),
             Self::NotACall { cause, .. } => Some(cause.as_ref()),
             Self::Backend(e) => Some(e),
-            Self::NoStatement { cause, .. } | Self::ValueDigest { cause, .. } => Some(cause.as_ref()),
+            Self::NoStatement { cause, .. } => Some(cause.as_ref()),
+            Self::ValueDigest { cause, .. } => Some(cause.as_ref()),
             Self::ValueHex { cause, .. } | Self::ProofHex { cause, .. } => Some(cause),
             Self::Unverified { cause, .. } => Some(cause.as_ref()),
             Self::Render(e) => Some(e),
@@ -503,7 +505,7 @@ pub fn native(jlvm: &Jlvm<Native>, row: &JlvmCase, call: &Call) -> Result<ZkJlvm
             let bytes = hex::decode(&v.cbor).map_err(|cause| VectorError::ValueHex { row: row.name.clone(), cause })?;
             let value = dilf4s_core::cbor::decode(&bytes)
                 .map_err(|cause| VectorError::ValueCbor { row: row.name.clone(), cause })?;
-            dilf4s_zk_cases::call::value_digest(dilf4s_zk_cases::call::RESULT_TAG, &value)
+            result_digest(&value)
                 .map_err(|cause| VectorError::ValueDigest { row: row.name.clone(), cause: Box::new(cause) })?
                 == r.result
         }

@@ -11,6 +11,7 @@ from typing import Final, Literal, final
 from dilf4s import _jlvm_types as _j
 from dilf4s import _native_types as _t
 from dilf4s import _proof_types as _p
+from dilf4s import _proved_types as _pv
 from dilf4s._preview import Preview as _Preview
 from dilf4s._result import Result as _Result
 from dilf4s.errors import build as _build
@@ -162,6 +163,26 @@ def jlvm_evaluate(
     bindings: dict[str, Value] | None = None,
     gas_limit: int | None = None,
 ) -> _Result[_j.Outcome, _Mismatch]: ...
+
+JLVM_INPUT_TAG: Final[str]
+JLVM_BINDING_TAG: Final[str]
+JLVM_BINDINGS_TAG: Final[str]
+JLVM_RESULT_TAG: Final[str]
+
+def jlvm_statement(
+    program: Program,
+    data: Value,
+    bindings: dict[str, Value] | None = None,
+    gas_limit: int | None = None,
+) -> _Result[_pv.Statement, _pv.NoStatement | _Mismatch]: ...
+def jlvm_decode_statement(public_values: _Bytes) -> _Result[_pv.Statement, _pv.Undecodable | _Mismatch]: ...
+def jlvm_check_statement(
+    program: Program,
+    data: Value,
+    public_values: _Bytes,
+    bindings: dict[str, Value] | None = None,
+    gas_limit: int | None = None,
+) -> _Result[_pv.Statement, _pv.StatementRefusal | _Mismatch]: ...
 
 # ------------------------------------------------------------------------------------------------ signing
 

@@ -125,7 +125,10 @@ public class NeverThrowsTest {
     refusal(TrieError.class, TrieError.TypeMismatch::new),
     refusal(StateKeyError.class, StateKeyError.TypeMismatch::new),
     refusal(VersionedTrieError.class, VersionedTrieError.TypeMismatch::new),
-    refusal(JlvmError.class, JlvmError.TypeMismatch::new)
+    refusal(JlvmError.class, JlvmError.TypeMismatch::new),
+    refusal(ProvedCall.NoStatement.class, ProvedCall.NoStatement.TypeMismatch::new),
+    refusal(ProvedCall.Undecodable.class, ProvedCall.Undecodable.TypeMismatch::new),
+    refusal(ProvedCall.Refusal.class, ProvedCall.Refusal.TypeMismatch::new)
   );
 
   /** The host type of each Java type a parameter of the API has: the schema's member the binding names it by. */
@@ -357,8 +360,8 @@ public class NeverThrowsTest {
   }
 
   // the exact sizes of the scan: a method added to the API, or a parameter, changes them
-  private static final int STATIC_METHODS = 241;
-  private static final long STATIC_NULLS = 340;
+  private static final int STATIC_METHODS = 245;
+  private static final long STATIC_NULLS = 352;
   private static final int INSTANCE_CALLS = 77;
   private static final long INSTANCE_NULLS = 13;
 }
