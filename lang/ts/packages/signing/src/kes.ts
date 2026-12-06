@@ -3,7 +3,7 @@
  * Keys are immutable values: evolving returns a new key. Their bytes never print.
  */
 import { err, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, isAlgorithm, mint, outputSizeOf, ownCopy, receiverType } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, isAlgorithm, mint, outputSizeOf, ownCopy, receiverType } from "@kd5ujc/dilf4s-core/internal";
 import { ed25519 as noble } from "@noble/curves/ed25519.js";
 import { blake2b } from "@noble/hashes/blake2.js";
 
@@ -64,14 +64,13 @@ function sized(subject: KesSubject, expected: number, bytes: unknown, position: 
 type KesCheck<S> = (scheme: S, vk: Uint8Array, period: number, message: Uint8Array, signature: Uint8Array) => boolean;
 
 /**
- * A KES verification: the message (copied once), the period (a number), the key and the signature (each measured,
- * then copied), the period's range, in that order, then `check`'s verdict, shared and frozen. A passing check
- * allocates the three copies, nothing else.
+ * A KES verification: the message (its type, in O(1), unread), the period (a number), the key and the signature (each
+ * measured, then copied), the period's range, in that order, then the message copied once, last, and `check`'s
+ * verdict, shared and frozen. A passing check allocates the three copies, nothing else.
  */
 function verifyChecked<S>(scheme: S, vkLength: number, sigLength: number, total: number, check: KesCheck<S>, vk: unknown, period: unknown, message: unknown, signature: unknown): Result<boolean, KesRefusal> {
   // `verify(vk, period, message, signature)`: the arguments at 0 to 3
-  const m = messageOf(message);
-  if (m === undefined) return err(argumentType("bytes", 2));
+  if (bytesLength(message) === undefined) return err(argumentType("bytes", 2));
   const notInteger = integerError(period, 1);
   if (notInteger !== undefined) return err(notInteger);
   const p = period as number;
@@ -79,7 +78,9 @@ function verifyChecked<S>(scheme: S, vkLength: number, sigLength: number, total:
   if (!(k instanceof Uint8Array)) return k;
   const s = sized("signature", sigLength, signature, 3);
   if (!(s instanceof Uint8Array)) return s;
-  return inRange(p, total) ? verdict(check(scheme, k, p, m, s)) : err(outOfRange(p, 0, total));
+  if (!inRange(p, total)) return err(outOfRange(p, 0, total));
+  const m = messageOf(message);
+  return m === undefined ? err(argumentType("bytes", 2)) : verdict(check(scheme, k, p, m, s));
 }
 
 const SUM_KEY = mint();

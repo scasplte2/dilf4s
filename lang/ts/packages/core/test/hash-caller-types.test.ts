@@ -349,12 +349,12 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
     expect(MAX_OUTPUT_SIZE, "the longest digest").toBe(64);
   });
 
-  it("an entry point copies no local argument: a 64 MiB digest input and its hex are read in place", { timeout: 60_000 }, () => {
+  it("an entry point copies no unbounded argument whole: a 64 MiB digest input goes in one reused 64 KiB piece, its hex in place", { timeout: 60_000 }, () => {
     const big = new Uint8Array(64 << 20);
     const before = process.memoryUsage().arrayBuffers;
     expectOk(digest(sha, big), "digests");
     expectOk(hashParts(sha, [big, big]), "hashes the parts");
-    expect(process.memoryUsage().arrayBuffers - before, "no copy of the 64 MiB input").toBeLessThan(1 << 20);
+    expect(process.memoryUsage().arrayBuffers - before, "no whole copy of the 64 MiB input").toBeLessThan(1 << 20);
   });
 
   it("digestFromBytes owns what it returns: a shared buffer a worker grows, or one given ArrayBuffer's prototype", { timeout: 30_000 }, async () => {

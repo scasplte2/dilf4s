@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { ArrayValue, hashCommitment, hashParts, NullValue, thrownCause, type Thrown } from "../src/index.js";
+import { ArrayValue, codec, hashCommitment, hashParts, MapValue, NullValue, thrownCause, type Thrown } from "../src/index.js";
 import { attempt, isArrayGuarded, isReadableArray, isRevokedProxy, keepThrown, readGuarded, REVOKED } from "../src/internal.js";
 
 describe("attempt", () => {
@@ -74,6 +74,15 @@ describe("the guard, for an object whose prototypes reach a revoked Proxy", () =
     expect(hashParts("SHA-256", empty as never), "hashParts").toStrictEqual(notAnArray(1));
     expect(hashCommitment("SHA-256", empty as never, NullValue.instance), "hashCommitment's prefix").toStrictEqual(notAnArray(1));
     expect(ArrayValue.of([]).ok, "an ordinary empty array, taken").toBe(true);
+    expect(codec.oneOfText("a", empty as never), "codec.oneOfText's alternatives, never asked for a method").toStrictEqual(notAnArray(1));
+    expect(codec.oneOfText("a", 5 as never), "alternatives that are not an array").toStrictEqual(notAnArray(1));
+    expect(codec.oneOfText("a", ["b", "a"]).ok, "one of ordinary alternatives").toBe(true);
+    const entry: unknown[] = ["k", NullValue.instance];
+    Object.setPrototypeOf(entry, revoked.proxy);
+    expect(MapValue.of([entry as never]), "a map entry whose prototype is one: no entry").toStrictEqual({
+      ok: false,
+      error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "mapEntry", position: 0, element: 0 } },
+    });
   });
 
   it("asks each link again once a prototype trap, which the walk runs, has revoked one already passed", () => {

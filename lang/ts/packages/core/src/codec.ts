@@ -594,10 +594,17 @@ export const preview: Codec<Preview> = leafOf(
   },
 );
 
-/** One of `texts`, for the text alternatives of a choice. */
+/**
+ * One of `texts`, for the text alternatives of a choice. The alternatives are read by index, each once and through the
+ * guard, never through a method of the array: `texts` that is not an array (or one whose prototypes reach a revoked
+ * Proxy) is a `TypeMismatch` of argument 1.
+ */
 export function oneOfText(t: string, texts: readonly string[]): Result<Value, CanonicalError> {
   if (!isString(t)) return notA("text");
-  return texts.includes(t) ? TextValue.of(t) : refuse({ kind: "UnknownTextAlternative", actual: Preview.of(t) });
+  const length: unknown = isReadableArray(texts) ? texts.length : undefined;
+  if (!isArrayLength(length)) return err(argumentType("array", 1));
+  for (let i = 0; i < length; i++) if (readGuarded(texts, i) === t) return TextValue.of(t);
+  return refuse({ kind: "UnknownTextAlternative", actual: Preview.of(t) });
 }
 
 /** A labelled integer enumeration: each label is written as its integer. */

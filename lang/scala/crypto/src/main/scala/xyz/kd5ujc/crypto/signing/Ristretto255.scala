@@ -110,11 +110,13 @@ object Ristretto255Schnorr {
     message:    ByteVector,
     randomness: ByteVector
   ): Either[CryptoError.InvalidKey, Signature[Ristretto255Schnorr]] = {
-    val k = hashToScalarWith(nonceHash)("hedged-nonce-v1", randomness, key.bytes, message)
+    // one copy, read by both hashes: a ByteVector may view an array its caller still writes
+    val m = ByteVector.view(message.toArray)
+    val k = hashToScalarWith(nonceHash)("hedged-nonce-v1", randomness, key.bytes, m)
     Either.cond(
       !k.equals(Scalar.ZERO), {
         val r = ByteVector.view(Constants.RISTRETTO_GENERATOR_TABLE.multiply(k).compress().toByteArray)
-        val c = hashToScalar("chal", r, publicKeyOf.verifyingKey(key).bytes, message)
+        val c = hashToScalar("chal", r, publicKeyOf.verifyingKey(key).bytes, m)
         Signature[Ristretto255Schnorr](r ++ ByteVector.view(c.multiplyAndAdd(secret(key), k).toByteArray))
       },
       CryptoError.zeroNonce

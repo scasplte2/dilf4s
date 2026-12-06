@@ -3,7 +3,7 @@
  * of libsodium implements it. The suites are distinct types, and none accepts another's proofs.
  */
 import { err, ok, type models, type Result, type Thrown, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, attempt, keepThrown, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, bytesLength, keepThrown, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ed25519_hasher } from "@noble/curves/ed25519.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 
@@ -361,19 +361,20 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     },
     verifyBytes: (key: Uint8Array, alpha: Uint8Array, proof: Uint8Array): Result<VrfOutput<S>, VrfRefusal> => {
       // each copied once through core's boundary, the key and proof within their widths (a longer one refused
-      // uncopied, as verifyRaw words it), alpha whole: the key, the proof's Gamma and c, and alpha are each read more
-      // than once, and every read is of one snapshot
+      // uncopied, as verifyRaw words it), alpha whole but last, once every cheaper check has passed: the key, the
+      // proof's Gamma and c, and alpha are each read more than once, and every read is of one snapshot
       const p = ownCopy(proof, 80);
       const k = ownCopy(key, 32);
-      const a = messageOf(alpha);
-      // `verifyBytes(key, alpha, proof)`: refused in the order read, as the lengths are checked below
+      // `verifyBytes(key, alpha, proof)`: refused in the order read, as the lengths are checked below; alpha's type in
+      // O(1), unread
       if (p === undefined) return err(argumentType("bytes", 2));
       if (k === undefined) return err(argumentType("bytes", 0));
-      if (a === undefined) return err(argumentType("bytes", 1));
+      if (bytesLength(alpha) === undefined) return err(argumentType("bytes", 1));
       // the proof's length first, any length but 80 (shorter or past the bound), then the key's, as verifyRaw orders them
       if (typeof p === "number" || p.length !== 80) return err(malformed("proof", 80, typeof p === "number" ? p : p.length));
       if (typeof k === "number") return err(malformed("publicKey", 32, k));
-      return verifyRaw(k, a, p);
+      const a = messageOf(alpha);
+      return a === undefined ? err(argumentType("bytes", 1)) : verifyRaw(k, a, p);
     },
     fromSeed: (given: Uint8Array): Result<KeyPair<S>, VrfRefusal> => {
       const s = vrfSized("seed", 32, given);

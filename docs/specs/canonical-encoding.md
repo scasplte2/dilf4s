@@ -139,10 +139,12 @@ read only the snapshot, never the caller's object again, and no byte read twice 
 try-and-increment hash's tries, a verifier's decoding and hashing of a key, a decoder's check and its decoding, a trie
 walk's branch bit and segment) can differ between the reads: two messages under one nonce would give a signing key
 away, and a verdict would be on no single input. The one exception is a reader that reads each byte once, in one pass,
-and runs no caller code meanwhile (data to hash, bytes rendered as hexadecimal): it reads the caller's memory in place
-when that memory is stable (this realm's own `ArrayBuffer`, unshared and not resizable by the engine's brand checks,
-never by a prototype, so its length cannot change), and otherwise one copy, so a write meanwhile changes what that one
-pass reads, never two reads apart. A test scans the sources of every package, and fails on a planted violation: no
+and runs no caller code meanwhile: it reads the caller's memory in place when that memory is stable (this realm's own
+`ArrayBuffer`, unshared and not resizable by the engine's brand checks, never by a prototype, so its length cannot
+change), and otherwise one copy, so a write meanwhile changes what that one pass reads, never two reads apart. Bytes
+rendered as hexadecimal are read so. Data to hash, which has no bound, is read so into private pieces of at most 64 KiB,
+and only those pieces reach the hash function: a hash function may read its input more than once (BLAKE2b reads a
+block's words again in each round of its compression). A test scans the sources of every package, and fails on a planted violation: no
 public-facing code reads caller bytes around the boundary, and each in-place reader is on an allowlist, by file, with
 what reads it once.
 

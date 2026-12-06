@@ -99,4 +99,39 @@ object ZeroNonceSuite extends SimpleIOSuite with Checkers {
         )
       )
   }
+
+  /**
+   * A message whose array its caller writes while the signer runs (a `ByteVector.view`): the nonce's hash writes it,
+   * as another thread could between the nonce's read and the challenge's, and returns SHA-512 of what it was given.
+   */
+  private def writtenDuring(
+    sign: (ByteVector => Array[Byte], ByteVector) => Either[CryptoError, ByteVector]
+  ): Either[CryptoError, ByteVector] = {
+    val backing = message.toArray
+    sign(
+      in => {
+        backing(0) = (backing(0) ^ 0xff).toByte
+        Ed25519.sha512(in)
+      },
+      ByteVector.view(backing)
+    )
+  }
+
+  pureTest(
+    "Ed25519 and ristretto255 sign one copy of the message: a write to its array between the nonce and the challenge changes nothing"
+  ) {
+    val key = Ristretto255Schnorr.seedDerivation.fromSeed(seed).fixture.signing
+    val randomness = ByteVector.fill(32)(0x42)
+    expect
+      .same(
+        Ed25519.signer.sign(new SigningKey[Ed25519](seed), message).map(_.bytes),
+        writtenDuring((hash, m) => Ed25519.signSeed(hash)(seed, m))
+      )
+      .and(
+        expect.same(
+          Ristretto255Schnorr.signWithRandomness(key, message, randomness).map(_.bytes),
+          writtenDuring((hash, m) => Ristretto255Schnorr.signWith(hash)(key, m, randomness).map(_.bytes))
+        )
+      )
+  }
 }

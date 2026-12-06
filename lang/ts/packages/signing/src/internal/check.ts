@@ -77,11 +77,16 @@ export type RandomnessSource = "Given" | "Host";
 
 /**
  * `n` fresh bytes of the host's randomness (`@noble/hashes` `randomBytes`, which throws where the host has no
- * `crypto.getRandomValues`), the SDK's own source where a caller gives none; failing that, the refusal of the randomness
+ * `crypto.getRandomValues`), copied once (only the SDK holds them; anything but `n` bytes is no randomness), the SDK's
+ * own source where a caller gives none; failing that, the refusal of the randomness
  * at argument `position` (a `TypeMismatch` of host type `randomness`: the source gave no bytes), made for this call and
  * keeping what was thrown under `randomBytes` (core's `thrownCause`).
  */
 export function freshBytes(n: number, position: number): Uint8Array | Err<TypeMismatch> {
   const drawn = attempt("randomBytes", randomBytes, n);
-  return drawn.ok ? drawn.value : err(keepThrown(argumentType("randomness", position), drawn.error));
+  if (!drawn.ok) return err(keepThrown(argumentType("randomness", position), drawn.error));
+  // one copy, through the boundary: what the host's generator filled, or gave back in its place, may be kept by a
+  // replaced generator and written later; anything but exactly `n` bytes gave no randomness
+  const own = ownCopy(drawn.value, n);
+  return own instanceof Uint8Array && own.length === n ? own : err(argumentType("randomness", position));
 }

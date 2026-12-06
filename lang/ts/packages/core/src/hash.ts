@@ -14,13 +14,33 @@ import { keccak_256, sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
 import { onePassView, ownCopy, UNBOUNDED } from "./bytes.js";
 
 /**
- * Data to hash, through {@link onePassView}: it has no length bound of its own, and the hash absorbs each byte once, in
- * one pass, so it is read in place where its memory is stable. Nothing hashed this way is read again.
+ * Data to hash, through {@link onePassView}: it has no length bound of its own, so it is not copied whole; {@link absorb}
+ * reads each of its bytes once, into a bounded private piece, and the hash reads only that piece.
  */
 const dataOf = (x: unknown): Uint8Array | undefined => {
   const b = onePassView(x, UNBOUNDED);
   return typeof b === "number" ? undefined : b;
 };
+
+/** The most of a caller's data copied at once before it is hashed: a multiple of every block size here. */
+const ABSORB_PIECE = 1 << 16;
+
+/**
+ * Hashes `data` (a caller's, from {@link dataOf}) into `h` a piece at a time, each piece a private copy: each byte of the
+ * caller's memory is read once, by the copy, and the hash function reads only the copies, however it reads its input
+ * (BLAKE2b reads a block's words again in each of its rounds, so a write between them would change an in-place block
+ * mid-compression). One piece of at most {@link ABSORB_PIECE} bytes is reused, so the memory used is bounded whatever
+ * the data's size: noble's hashes keep no reference to an input once `update` returns (a partial block is copied into
+ * their own buffer).
+ */
+function absorb(h: RawHash, data: Uint8Array): void {
+  const piece = new Uint8Array(Math.min(ABSORB_PIECE, data.length));
+  for (let at = 0; at < data.length; at += piece.length) {
+    const n = Math.min(piece.length, data.length - at);
+    piece.set(data.subarray(at, at + n));
+    h.update(n === piece.length ? piece : piece.subarray(0, n));
+  }
+}
 import { checkedLimit } from "./budget.js";
 import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type EncodeError, type TypeMismatch } from "./error.js";
@@ -186,7 +206,7 @@ class CheckedHashing implements Hashing {
     if (!HASHING.has(this)) return err(receiverType("hashing"));
     const view = dataOf(data);
     if (view === undefined) return err(argumentType("bytes", 0));
-    this.#hash.update(view);
+    absorb(this.#hash, view);
     return ok(this);
   }
 
@@ -308,7 +328,11 @@ export function expandMessageXmd(
   const suffix = new Uint8Array(tag.length + 1);
   suffix.set(tag);
   suffix[tag.length] = tag.length;
-  const b0 = hashPartsOf(algorithm, [new Uint8Array(blockSizeOf(algorithm)), msg, Uint8Array.of(length >> 8, length & 0xff), Uint8Array.of(0), suffix]);
+  const first = startHashOf(algorithm);
+  first.update(new Uint8Array(blockSizeOf(algorithm)));
+  absorb(first, msg);
+  for (const p of [Uint8Array.of(length >> 8, length & 0xff), Uint8Array.of(0), suffix]) first.update(p);
+  const b0 = first.digest();
   const size = outputSizeOf(algorithm);
   const ell = Math.ceil(length / size);
   const out = new Uint8Array(ell * size);
@@ -337,7 +361,7 @@ export function hashParts(algorithm: HashAlgorithm, parts: readonly Uint8Array[]
     // guarded: an earlier part's read (a Proxy's trap) may have revoked the array
     const part = dataOf(readGuarded(parts, i));
     if (part === undefined) return err(argumentType("bytes", 1, i));
-    h.update(part);
+    absorb(h, part);
   }
   return ok(h.digest());
 }
@@ -350,7 +374,10 @@ export function digest(algorithm: HashAlgorithm, data: Uint8Array): Result<Uint8
   const refused = refuseAlgorithm(algorithm);
   if (refused !== undefined) return refused;
   const view = dataOf(data);
-  return view === undefined ? err(argumentType("bytes", 1)) : ok(digestOf(algorithm, view));
+  if (view === undefined) return err(argumentType("bytes", 1));
+  const h = startHashOf(algorithm);
+  absorb(h, view);
+  return ok(h.digest());
 }
 
 /** The DomainTag grammar of section 4. Without the `m` flag, `$` matches only at the very end, as Java's `matches`. */
@@ -472,7 +499,7 @@ export class TaggedHash {
       const view = dataOf(message);
       if (view === undefined) return err(argumentType("bytes", position));
       const h = t.#start();
-      h.update(view);
+      absorb(h, view);
       return ok(h.digest());
     };
     contentAt = (t, value, maxBytes, [valueAt, limitAt]) => {

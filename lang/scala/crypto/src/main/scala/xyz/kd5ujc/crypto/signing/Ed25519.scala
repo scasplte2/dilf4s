@@ -92,11 +92,13 @@ object Ed25519 {
     a:       => ByteVector,
     message: ByteVector
   ): Either[CryptoError.InvalidKey, ByteVector] = {
-    val r = Scalar.fromBytesModOrderWide(nonceHash(prefix ++ message))
+    // one copy, read by both hashes: a ByteVector may view an array its caller still writes
+    val m = ByteVector.view(message.toArray)
+    val r = Scalar.fromBytesModOrderWide(nonceHash(prefix ++ m))
     Either.cond(
       !r.equals(Scalar.ZERO), {
         val rPoint = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(r).compress().toByteArray)
-        val k = Scalar.fromBytesModOrderWide(sha512(rPoint ++ a ++ message))
+        val k = Scalar.fromBytesModOrderWide(sha512(rPoint ++ a ++ m))
         rPoint ++ ByteVector.view(k.multiplyAndAdd(s, r).toByteArray)
       },
       CryptoError.zeroNonce

@@ -3,6 +3,7 @@
  * answered `Invalid Request` in its turn, input that cannot be answered is skipped without stopping the reading, and an
  * over-long line is skipped to its end.
  */
+import { EventEmitter } from "node:events";
 import { PassThrough, Readable, Writable } from "node:stream";
 
 import { thrownCause } from "@kd5ujc/dilf4s-core";
@@ -10,7 +11,7 @@ import { JSONRPCMessageSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
 
 import { admitted, ReplyNotSent, TransportError, type NotAMessage, type StdioTransport } from "../src/index.js";
-import { stdioTransport, type Later } from "../src/stdio.js";
+import { stdioTransport, type Input, type Later } from "../src/stdio.js";
 import { serve, settle } from "./support.js";
 
 const ping = (id: number): string => `${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`;
@@ -441,6 +442,58 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect([output.listenerCount("error"), output.listenerCount("close")], "released at the next look").toEqual([0, 0]);
     expect(clock.pending(), "no look asked for once released").toBe(0);
     expect(reported, "nothing reported").toEqual([]);
+  });
+
+  it("looks again after a send made after close whose write settles while the output is still being destroyed", async () => {
+    const writes: ((error?: Error | null) => void)[] = [];
+    const finishes: ((error: Error | null) => void)[] = [];
+    const output = new Writable({
+      emitClose: false,
+      write: (_chunk, _encoding, done) => {
+        writes.push(done);
+      },
+      destroy: (_error, done) => {
+        finishes.push(done);
+      },
+    });
+    const clock = byHand();
+    const transport = stdioTransport(new PassThrough(), output, 64, clock.later);
+    void transport.start();
+    void transport.close();
+    expect([output.listenerCount("error"), clock.pending()], "released at close, no look asked for").toEqual([0, 0]);
+    const sent = transport.send({ jsonrpc: "2.0", id: 1, result: {} }).then(
+      () => "sent",
+      (x: unknown) => x,
+    );
+    expect(output.listenerCount("error"), "listening again for the write").toBe(1);
+    output.destroy();
+    expect([output.destroyed, output.closed], "being destroyed").toEqual([true, false]);
+    writes[0]?.(null);
+    await sent;
+    expect(output.listenerCount("error"), "kept: its destroying may still fail").toBe(1);
+    expect(clock.pending(), "a look asked for").toBe(1);
+    finishes[0]?.(null);
+    clock.run();
+    expect([output.listenerCount("error"), output.listenerCount("close")], "released at the next look").toEqual([0, 0]);
+    expect(clock.pending(), "no look asked for once released").toBe(0);
+  });
+
+  it("frames a chunk from one copy: a handler that rewrites the chunk while a message runs changes no later line", () => {
+    const emitter = new EventEmitter();
+    const input = Object.assign(emitter, { errored: null, closed: false, destroy: () => undefined }) as unknown as Input;
+    const transport = stdioTransport(input, sink(), 1024);
+    const chunk = new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"a"}\n{"jsonrpc":"2.0","id":2,"method":"b"}\n');
+    const methods: unknown[] = [];
+    transport.onmessage = (m) => {
+      methods.push(Reflect.get(m, "method"));
+      // the second line's method, and its newline, rewritten in the caller's chunk
+      chunk.set(new TextEncoder().encode("c"), chunk.length - 4);
+      chunk[chunk.length - 1] = 0x20;
+    };
+    void transport.start();
+    emitter.emit("data", chunk);
+    expect(methods, "both lines as they were when the chunk came").toEqual(["a", "b"]);
+    void transport.close();
   });
 
   it("asks for no look when it listens to nothing at close, and none without the capability", () => {

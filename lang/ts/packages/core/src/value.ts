@@ -863,7 +863,8 @@ export class MapValue {
 
   /** Checks and keeps the `i`th entry read: a `[string, Value]` array (read by index), with a key not seen before. */
   static #entry(seen: KeySet, kept: Entry[], entry: unknown, i: number): CanonicalError | undefined {
-    if (!isArrayGuarded(entry)) return argumentType("mapEntry", 0, i);
+    // an entry whose prototypes reach a revoked Proxy is no entry, as any array reader refuses it
+    if (!isReadableArray(entry)) return argumentType("mapEntry", 0, i);
     // guarded: the key's read (a Proxy's trap) may have revoked the entry; neither check takes REVOKED
     const key: unknown = readGuarded(entry, 0);
     const value: unknown = readGuarded(entry, 1);

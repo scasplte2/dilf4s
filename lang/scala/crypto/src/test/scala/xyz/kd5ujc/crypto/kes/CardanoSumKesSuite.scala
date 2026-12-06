@@ -7,6 +7,7 @@ import cats.effect.IO
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.hash.{Blake2b256, Hasher, Sha256}
+import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -106,7 +107,7 @@ object CardanoSumKesSuite extends SimpleIOSuite with Checkers {
         .same(8, keys.size)
         .and(expect(keys.forall(k => sum3.verifyingKey(k) == vk), "the root key never changes"))
         .and(keys.foldMap { k =>
-          val sig = sum3.sign(k, hex"cafe").toOption.get
+          val sig = sum3.sign(k, hex"cafe").fixture
           expect
             .same(sum3.signatureLength, sig.size)
             .and(expect.same(Right(true), sum3.verify(vk, k.period, hex"cafe", sig)))
@@ -129,7 +130,7 @@ object CardanoSumKesSuite extends SimpleIOSuite with Checkers {
     expect
       .same(608L, k0.bytes.size)
       .and(expect.same(448L, sum6.signatureLength))
-      .and(expect.same(sum6.sign(k40, hex"01"), sum6.sign(reloaded, hex"01")))
+      .and(expect.same(sum6.sign(k40, hex"01").fixture, sum6.sign(reloaded, hex"01").fixture))
       .and(expect.same(sum6.evolve(k40).map(_.bytes), sum6.evolve(reloaded).map(_.bytes)))
       .and(expect.same(ByteVector.low(32), k40.bytes.slice(512, 544)))
       .and(expect(!k0.toString.contains(k0.bytes.toHex.take(16)), "redacted"))
@@ -155,7 +156,7 @@ object CardanoSumKesSuite extends SimpleIOSuite with Checkers {
   pureTest("malformed inputs and out-of-range periods are typed errors") {
     val k = sum6.generate(ByteVector.fill(32)(2)).toOption.get
     val vk = sum6.verifyingKey(k)
-    val sig = sum6.sign(k, hex"").toOption.get
+    val sig = sum6.sign(k, hex"").fixture
     def width(subject: KesError.Subject, expected: Long, actual: Long) =
       Left(KesError.Malformed(KesError.MalformedReason.Width(subject, expected, actual)))
     expect

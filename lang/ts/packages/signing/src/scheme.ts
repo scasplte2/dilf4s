@@ -181,13 +181,14 @@ export function verifyBytesWith<S extends SchemeName>(
   return (key, message, signature) => {
     const keyLength = bytesLength(key);
     if (keyLength === undefined) return notKey;
-    const m = messages.read(message);
-    if (m === undefined) return notMessage;
+    // measured in O(1), unread: the message, of any length, is copied only once every cheaper check has passed
+    const messageLength = bytesLength(message);
+    if (messageLength === undefined) return notMessage;
     const signatureLength = bytesLength(signature);
     if (signatureLength === undefined) return notSignature;
     const width =
       misfit(encodings.verifyingKey, keyLength) ??
-      (messages.encoding === undefined ? undefined : misfit(messages.encoding, m.length)) ??
+      (messages.encoding === undefined ? undefined : misfit(messages.encoding, messageLength)) ??
       misfit(encodings.signature, signatureLength);
     if (width !== undefined) return width;
     const k = codec.verifyingKey(key);
@@ -195,6 +196,11 @@ export function verifyBytesWith<S extends SchemeName>(
     // the signature's decoder takes it first: here it is argument 2
     const s = movedTo(codec.signature(signature), 2);
     if (!s.ok) return s;
+    const m = messages.read(message);
+    if (m === undefined) return notMessage;
+    // the snapshot's width, which a resizable buffer may have changed since it was measured
+    const snapshotWidth = messages.encoding === undefined ? undefined : misfit(messages.encoding, m.length);
+    if (snapshotWidth !== undefined) return snapshotWidth;
     // the decoded key and signature are this scheme's own: their bytes are read, never copied again
     const kb = ownVerifyingKey(k.value, codec.name);
     const sb = ownSignature(s.value, codec.name);

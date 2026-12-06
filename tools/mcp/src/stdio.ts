@@ -167,6 +167,8 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   let pending = 0;
   let awaiting = false;
   let silent = false;
+  // whether a look asked of `later` is still to come: at most one at a time
+  let looking = false;
   // the input's listeners, kept after close while the input may still report (Input), and whether it has given its
   // `error` or `close` event, after which it reports nothing
   let inputListening = false;
@@ -203,6 +205,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
             reject(error);
           }
           release();
+          arm();
         });
       }).finally(() => {
         // a write that threw before it took its callback (an output's own exception, the sender's rejection as it is)
@@ -210,6 +213,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
         if (called) return;
         pending -= 1;
         release();
+        arm();
       });
     },
     close: () => {
@@ -225,16 +229,26 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       held = 0;
       release();
       // a stream that gives no event once destroyed (`emitClose: false`) is looked at again until it can report nothing
-      if (inputListening || listening) later?.(lookAgain);
+      arm();
       transport.onclose?.();
       return Promise.resolve();
     },
   };
+  /**
+   * Once closed, asks `later` for a look while the transport still listens to a stream and no look is to come: at close,
+   * and after each write a send made (one made after close listens again, and may leave a stream being destroyed).
+   */
+  function arm(): void {
+    if (!closed || later === undefined || looking || (!inputListening && !listening)) return;
+    looking = true;
+    later(lookAgain);
+  }
   /** Stops listening to either stream that can report nothing more, and asks to look again while it still listens. */
   function lookAgain(): void {
+    looking = false;
     releaseInput();
     release();
-    if (inputListening || listening) later?.(lookAgain);
+    arm();
   }
   function onInputError(e: Error): void {
     inputHeard = true;
@@ -296,7 +310,10 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     held += part.length;
   }
   function onData(chunk: Uint8Array): void {
-    for (let rest = chunk; rest.length > 0 && !closed; ) {
+    // one copy, the chunk read once (`new Uint8Array` copies, where a Buffer's `slice` would only view it): where a line
+    // ends and what it holds come from that one read, and no view of the chunk is kept while a message runs caller code
+    const own = new Uint8Array(chunk);
+    for (let rest = own; rest.length > 0 && !closed; ) {
       const end = rest.indexOf(0x0a);
       const part = end < 0 ? rest : rest.subarray(0, end);
       rest = end < 0 ? rest.subarray(rest.length) : rest.subarray(end + 1);

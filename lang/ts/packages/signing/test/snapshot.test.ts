@@ -9,7 +9,12 @@
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 /** The hook run inside a call (a write to the caller's buffer), and how many times it ran. */
-const state = vi.hoisted((): { touch: (() => void) | undefined; touched: number; taiTries: number } => ({ touch: undefined, touched: 0, taiTries: 0 }));
+const state = vi.hoisted((): { touch: (() => void) | undefined; before: (() => void) | undefined; touched: number; taiTries: number } => ({
+  touch: undefined,
+  before: undefined,
+  touched: 0,
+  taiTries: 0,
+}));
 
 /**
  * `o` (noble's frozen objects) with its method `name` running the hook first: noble's own read of the message follows
@@ -33,6 +38,7 @@ vi.mock(import("@noble/hashes/sha2.js"), async (original) => {
     (f: (x: Uint8Array) => Uint8Array, counts: (x: Uint8Array) => boolean) =>
     (x: Uint8Array): Uint8Array => {
       if (counts(x)) state.taiTries += 1;
+      state.before?.();
       const out = f(x);
       state.touch?.();
       return out;
@@ -60,6 +66,8 @@ import type { Result } from "@kd5ujc/dilf4s-core";
 import {
   bip340,
   blsPop,
+  generateMnemonic,
+  toEntropy,
   CardanoSumKes,
   ecvrfDraft03,
   ecvrfEll2,
@@ -235,6 +243,65 @@ describe("the VRF proves and verifies alpha as it was when the call began", () =
       const out = okOf(vrf.verify(p.verifying as never, message.slice(), pf as never), "verified").bytes;
       const changed = whileChanging(message.slice(), (a) => vrf.verifyBytes(p.verifying.bytes, a, pf.bytes));
       expect(okOf(changed.made, `${vrf.name} verifyBytes`).bytes, `${vrf.name}: the snapshot's output`).toEqual(out);
+    }
+  });
+  test("verifyBytes and verify: a key, a proof or alpha written between reads is verified as it was, in every suite", () => {
+    for (const vrf of suites) {
+      const p = okOf(vrf.fromSeed(seed), "a key pair");
+      const pf = okOf(vrf.prove(p.signing as never, message.slice()), "proved").proof;
+      const out = okOf(vrf.verifyBytes(p.verifying.bytes, message.slice(), pf.bytes), "verified").bytes;
+      const viaKey = whileChanging(p.verifying.bytes.slice(), (k) => vrf.verifyBytes(k, message.slice(), pf.bytes));
+      expect(viaKey.touched, `${vrf.name}: the key changed after it was taken`).toBeGreaterThanOrEqual(1);
+      expect(okOf(viaKey.made, `${vrf.name} verifyBytes, its key written`).bytes, `${vrf.name}: the key's snapshot verified`).toEqual(out);
+      const viaProof = whileChanging(pf.bytes.slice(), (b) => vrf.verifyBytes(p.verifying.bytes, message.slice(), b));
+      expect(viaProof.touched, `${vrf.name}: the proof changed after it was taken`).toBeGreaterThanOrEqual(1);
+      expect(okOf(viaProof.made, `${vrf.name} verifyBytes, its proof written`).bytes, `${vrf.name}: the proof's snapshot verified`).toEqual(out);
+      const viaVerify = whileChanging(message.slice(), (a) => vrf.verify(p.verifying as never, a, pf as never));
+      expect(viaVerify.touched, `${vrf.name}: alpha changed after it was taken`).toBeGreaterThanOrEqual(1);
+      expect(okOf(viaVerify.made, `${vrf.name} verify, alpha written`).bytes, `${vrf.name}: alpha's snapshot verified`).toEqual(out);
+    }
+  });
+});
+
+describe("the host's randomness is the SDK's own copy", () => {
+  test("a generator that keeps the array it filled, written before the checksum is hashed, gives a mnemonic of the entropy drawn", () => {
+    const kept: Uint8Array[] = [];
+    const spy = vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementation(<T extends ArrayBufferView | null>(array: T): T => {
+      if (array instanceof Uint8Array) {
+        array.set(Uint8Array.from({ length: array.length }, (_, i) => (i * 37 + 11) & 0xff));
+        kept.push(array);
+      }
+      return array;
+    });
+    onTestFinished(() => {
+      spy.mockRestore();
+      state.before = undefined;
+    });
+    const drawn = Uint8Array.from({ length: 16 }, (_, i) => (i * 37 + 11) & 0xff);
+    let writes = 0;
+    state.before = () => {
+      const k = kept[0];
+      if (k === undefined) return;
+      writes += 1;
+      k[0] = (k[0] ?? 0) ^ 0xff;
+    };
+    const mnemonic = okOf(generateMnemonic(16), "a mnemonic");
+    state.before = undefined;
+    expect(writes, "the generator's array written before the checksum was hashed").toBeGreaterThanOrEqual(1);
+    const back = okOf(toEntropy(mnemonic.phrase), "its checksum holds");
+    expect(back.entropy.bytes, "the entropy as drawn").toEqual(drawn);
+  });
+
+  test("a generator that gives back anything but the bytes asked gives no randomness", () => {
+    for (const [name, given] of [
+      ["a number", 16],
+      ["too few bytes", new Uint8Array(15)],
+      ["not bytes", [1, 2, 3]],
+    ] as const) {
+      const spy = vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementation(() => given as never);
+      const r = generateMnemonic(16);
+      spy.mockRestore();
+      expect(r, `${name}: the randomness at argument 2 refused`).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "randomness", position: 2 } } });
     }
   });
 });

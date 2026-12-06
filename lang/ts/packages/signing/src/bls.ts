@@ -12,7 +12,7 @@ import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeyS
 import { signatureBytes, signingKeyBytes, verifyingKeyBytes } from "./keys.js";
 import { messageOf, readArray, verdict } from "./internal/check.js";
 import type { KeyPair, Signature, SigningKey, VerifyingKey } from "./keys.js";
-import { argumentType, attempt, isArrayGuarded, keepThrown, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, bytesLength, isArrayGuarded, keepThrown, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 /** A message copied (kept, or in use while caller code runs): a message has no length bound in the spec. */
 function messageCopy(x: unknown): Uint8Array | undefined {
@@ -313,12 +313,15 @@ export const blsPop: BlsScheme = Object.freeze({
     return p.ok ? verdict(verifyWith(k.value, k.value, p.value, POP_DST_BYTES)) : p;
   },
   hashToG2: (message: Uint8Array, dst: Uint8Array) => {
-    const m = messageOf(message);
+    // the message's type in O(1), unread: it is copied last, once the DST has passed
+    const messageIsBytes = bytesLength(message) !== undefined;
     // within its bound: a DST longer than 255 bytes is refused uncopied
     const d = ownCopy(dst, 255);
-    if (m === undefined) return err(argumentType("bytes", 0));
+    if (!messageIsBytes) return err(argumentType("bytes", 0));
     if (d === undefined) return err(argumentType("bytes", 1));
     if (typeof d === "number" || d.length === 0) return err(invalidEncoding({ kind: "HashToCurveDst" }, { kind: "InvalidDst" }));
+    const m = messageOf(message);
+    if (m === undefined) return err(argumentType("bytes", 0));
     const p = bls12_381.G2.hashToCurve(m, { DST: d });
     return ok(p.toBytes(false));
   },
