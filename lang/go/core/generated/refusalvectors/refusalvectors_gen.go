@@ -33,12 +33,28 @@ func DecodeBuiltCopies(v core.Value) (BuiltCopies, error) {
 	if err != nil {
 		return BuiltCopies{}, err
 	}
-	f0, err := core.Required(f, "copies", core.DecodeUint)
+	f0, err := core.Required(f, "copies", core.UintCodec{})
 	if err != nil {
 		return BuiltCopies{}, err
 	}
 	return BuiltCopies{Copies: f0}, nil
 }
+
+// BuiltCopiesCodec is BuiltCopies's codec (EncodeBuiltCopies, DecodeBuiltCopies), as composites and entry points take it.
+type BuiltCopiesCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBuiltCopies.
+func (BuiltCopiesCodec) Encode(x BuiltCopies, at core.Encoding) (core.Value, error) {
+	return EncodeBuiltCopies(x, at)
+}
+
+// Decode is DecodeBuiltCopies.
+func (BuiltCopiesCodec) Decode(v core.Value) (BuiltCopies, error) {
+	return DecodeBuiltCopies(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltCopiesCodec) IsNil() bool { return c == nil }
 
 // BuiltStep is `built-step` (shared/schemas/refusal-vectors.cddl): a choice of BuiltWrap and BuiltCopies, each held by value (a pointer to one is no alternative).
 type BuiltStep interface {
@@ -83,6 +99,22 @@ func DecodeBuiltStep(v core.Value) (BuiltStep, error) {
 	}
 }
 
+// BuiltStepCodec is BuiltStep's codec (EncodeBuiltStep, DecodeBuiltStep), as composites and entry points take it.
+type BuiltStepCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBuiltStep.
+func (BuiltStepCodec) Encode(x BuiltStep, at core.Encoding) (core.Value, error) {
+	return EncodeBuiltStep(x, at)
+}
+
+// Decode is DecodeBuiltStep.
+func (BuiltStepCodec) Decode(v core.Value) (BuiltStep, error) {
+	return DecodeBuiltStep(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltStepCodec) IsNil() bool { return c == nil }
+
 // BuiltValue is `built-value` (shared/schemas/refusal-vectors.cddl).
 //
 // A canonical value given by how it is built, so that a value with shared parts, far heavier than its description,
@@ -108,7 +140,7 @@ func EncodeBuiltValue(x BuiltValue, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Steps, inner, core.VecOf[BuiltStep]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Encode)
+	f1, err := core.EncodeOptional(x.Steps, inner, core.VecOf[BuiltStep]{Lo: 0, Hi: core.None[int](), Elem: BuiltStepCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -121,16 +153,32 @@ func DecodeBuiltValue(v core.Value) (BuiltValue, error) {
 	if err != nil {
 		return BuiltValue{}, err
 	}
-	f0, err := core.Required(f, "leaf", DecodeHex)
+	f0, err := core.Required(f, "leaf", HexCodec{})
 	if err != nil {
 		return BuiltValue{}, err
 	}
-	f1, err := core.OptionalField(f, "steps", core.VecOf[BuiltStep]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Decode)
+	f1, err := core.OptionalField(f, "steps", core.VecOf[BuiltStep]{Lo: 0, Hi: core.None[int](), Elem: BuiltStepCodec{}})
 	if err != nil {
 		return BuiltValue{}, err
 	}
 	return BuiltValue{Leaf: f0, Steps: f1}, nil
 }
+
+// BuiltValueCodec is BuiltValue's codec (EncodeBuiltValue, DecodeBuiltValue), as composites and entry points take it.
+type BuiltValueCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBuiltValue.
+func (BuiltValueCodec) Encode(x BuiltValue, at core.Encoding) (core.Value, error) {
+	return EncodeBuiltValue(x, at)
+}
+
+// Decode is DecodeBuiltValue.
+func (BuiltValueCodec) Decode(v core.Value) (BuiltValue, error) {
+	return DecodeBuiltValue(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltValueCodec) IsNil() bool { return c == nil }
 
 // BuiltWrap is `built-wrap` (shared/schemas/refusal-vectors.cddl).
 type BuiltWrap struct {
@@ -164,16 +212,32 @@ func DecodeBuiltWrap(v core.Value) (BuiltWrap, error) {
 	if err != nil {
 		return BuiltWrap{}, err
 	}
-	f0, err := core.Required(f, "template", DecodeHex)
+	f0, err := core.Required(f, "template", HexCodec{})
 	if err != nil {
 		return BuiltWrap{}, err
 	}
-	f1, err := core.Required(f, "times", core.DecodeUint)
+	f1, err := core.Required(f, "times", core.UintCodec{})
 	if err != nil {
 		return BuiltWrap{}, err
 	}
 	return BuiltWrap{Template: f0, Times: f1}, nil
 }
+
+// BuiltWrapCodec is BuiltWrap's codec (EncodeBuiltWrap, DecodeBuiltWrap), as composites and entry points take it.
+type BuiltWrapCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBuiltWrap.
+func (BuiltWrapCodec) Encode(x BuiltWrap, at core.Encoding) (core.Value, error) {
+	return EncodeBuiltWrap(x, at)
+}
+
+// Decode is DecodeBuiltWrap.
+func (BuiltWrapCodec) Decode(v core.Value) (BuiltWrap, error) {
+	return DecodeBuiltWrap(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltWrapCodec) IsNil() bool { return c == nil }
 
 // Hex is `hex` (shared/schemas/refusal-vectors.cddl).
 type Hex = string
@@ -187,6 +251,22 @@ func EncodeHex(x Hex, at core.Encoding) (core.Value, error) {
 func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
+
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
 
 // MerkleRefusal is `merkle-refusal` (shared/schemas/refusal-vectors.cddl).
 type MerkleRefusal struct {
@@ -213,12 +293,28 @@ func DecodeMerkleRefusal(v core.Value) (MerkleRefusal, error) {
 	if err != nil {
 		return MerkleRefusal{}, err
 	}
-	f0, err := core.Required(f, "merkle", proofserrors.DecodeMerkleError)
+	f0, err := core.Required(f, "merkle", proofserrors.MerkleErrorCodec{})
 	if err != nil {
 		return MerkleRefusal{}, err
 	}
 	return MerkleRefusal{Merkle: f0}, nil
 }
+
+// MerkleRefusalCodec is MerkleRefusal's codec (EncodeMerkleRefusal, DecodeMerkleRefusal), as composites and entry points take it.
+type MerkleRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeMerkleRefusal.
+func (MerkleRefusalCodec) Encode(x MerkleRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeMerkleRefusal(x, at)
+}
+
+// Decode is DecodeMerkleRefusal.
+func (MerkleRefusalCodec) Decode(v core.Value) (MerkleRefusal, error) {
+	return DecodeMerkleRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleRefusalCodec) IsNil() bool { return c == nil }
 
 // PoseidonRefusal is `poseidon-refusal` (shared/schemas/refusal-vectors.cddl).
 type PoseidonRefusal struct {
@@ -245,12 +341,28 @@ func DecodePoseidonRefusal(v core.Value) (PoseidonRefusal, error) {
 	if err != nil {
 		return PoseidonRefusal{}, err
 	}
-	f0, err := core.Required(f, "poseidonMerkle", proofserrors.DecodePoseidonMerkleError)
+	f0, err := core.Required(f, "poseidonMerkle", proofserrors.PoseidonMerkleErrorCodec{})
 	if err != nil {
 		return PoseidonRefusal{}, err
 	}
 	return PoseidonRefusal{PoseidonMerkle: f0}, nil
 }
+
+// PoseidonRefusalCodec is PoseidonRefusal's codec (EncodePoseidonRefusal, DecodePoseidonRefusal), as composites and entry points take it.
+type PoseidonRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodePoseidonRefusal.
+func (PoseidonRefusalCodec) Encode(x PoseidonRefusal, at core.Encoding) (core.Value, error) {
+	return EncodePoseidonRefusal(x, at)
+}
+
+// Decode is DecodePoseidonRefusal.
+func (PoseidonRefusalCodec) Decode(v core.Value) (PoseidonRefusal, error) {
+	return DecodePoseidonRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonRefusalCodec) IsNil() bool { return c == nil }
 
 // RefusalCase is `refusal-case` (shared/schemas/refusal-vectors.cddl).
 //
@@ -348,83 +460,83 @@ func EncodeRefusalCase(x RefusalCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.EncodeOptional(x.Input, inner, EncodeBuiltValue)
+	f2, err := core.EncodeOptional(x.Input, inner, BuiltValueCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Inputs, inner, core.VecOf[BuiltValue]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltValue, Dec: DecodeBuiltValue}.Encode)
+	f3, err := core.EncodeOptional(x.Inputs, inner, core.VecOf[BuiltValue]{Lo: 0, Hi: core.None[int](), Elem: BuiltValueCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.EncodeOptional(x.Zeros, inner, core.EncodeUint)
+	f4, err := core.EncodeOptional(x.Zeros, inner, core.UintCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Chunk, inner, EncodeHex)
+	f5, err := core.EncodeOptional(x.Chunk, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.Mode, inner, EncodeRefusalMode)
+	f6, err := core.EncodeOptional(x.Mode, inner, RefusalModeCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.EncodeOptional(x.Root, inner, EncodeHex)
+	f7, err := core.EncodeOptional(x.Root, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.EncodeOptional(x.OldRoot, inner, EncodeHex)
+	f8, err := core.EncodeOptional(x.OldRoot, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.EncodeOptional(x.LeafHash, inner, EncodeHex)
+	f9, err := core.EncodeOptional(x.LeafHash, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.EncodeOptional(x.Key, inner, EncodeHex)
+	f10, err := core.EncodeOptional(x.Key, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.EncodeOptional(x.StateKey, inner, core.EncodeText)
+	f11, err := core.EncodeOptional(x.StateKey, inner, core.TextCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.EncodeOptional(x.At, inner, core.EncodeUint)
+	f12, err := core.EncodeOptional(x.At, inner, core.UintCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f13, err := core.EncodeOptional(x.Size, inner, core.EncodeInt)
+	f13, err := core.EncodeOptional(x.Size, inner, core.IntCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f14, err := core.EncodeOptional(x.OldSize, inner, core.EncodeInt)
+	f14, err := core.EncodeOptional(x.OldSize, inner, core.IntCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f15, err := core.EncodeOptional(x.Prefix, inner, EncodeHex)
+	f15, err := core.EncodeOptional(x.Prefix, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f16, err := core.EncodeOptional(x.From, inner, EncodeHex)
+	f16, err := core.EncodeOptional(x.From, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f17, err := core.EncodeOptional(x.Until, inner, EncodeHex)
+	f17, err := core.EncodeOptional(x.Until, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f18, err := core.EncodeOptional(x.Claim, inner, EncodeBuiltValue)
+	f18, err := core.EncodeOptional(x.Claim, inner, BuiltValueCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f19, err := core.EncodeOptional(x.Entries, inner, core.VecOf[RefusalEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Encode)
+	f19, err := core.EncodeOptional(x.Entries, inner, core.VecOf[RefusalEntry]{Lo: 0, Hi: core.None[int](), Elem: RefusalEntryCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f20, err := core.EncodeOptional(x.Batch, inner, core.VecOf[RefusalUpsert]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Encode)
+	f20, err := core.EncodeOptional(x.Batch, inner, core.VecOf[RefusalUpsert]{Lo: 0, Hi: core.None[int](), Elem: RefusalUpsertCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f21, err := core.EncodeOptional(x.Holds, inner, core.EncodeBool)
+	f21, err := core.EncodeOptional(x.Holds, inner, core.BoolCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -441,100 +553,116 @@ func DecodeRefusalCase(v core.Value) (RefusalCase, error) {
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f1, err := core.Required(f, "check", DecodeRefusalCheck)
+	f1, err := core.Required(f, "check", RefusalCheckCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f2, err := core.OptionalField(f, "input", DecodeBuiltValue)
+	f2, err := core.OptionalField(f, "input", BuiltValueCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f3, err := core.OptionalField(f, "inputs", core.VecOf[BuiltValue]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltValue, Dec: DecodeBuiltValue}.Decode)
+	f3, err := core.OptionalField(f, "inputs", core.VecOf[BuiltValue]{Lo: 0, Hi: core.None[int](), Elem: BuiltValueCodec{}})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f4, err := core.OptionalField(f, "zeros", core.DecodeUint)
+	f4, err := core.OptionalField(f, "zeros", core.UintCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f5, err := core.OptionalField(f, "chunk", DecodeHex)
+	f5, err := core.OptionalField(f, "chunk", HexCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f6, err := core.OptionalField(f, "mode", DecodeRefusalMode)
+	f6, err := core.OptionalField(f, "mode", RefusalModeCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f7, err := core.OptionalField(f, "root", DecodeHex)
+	f7, err := core.OptionalField(f, "root", HexCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f8, err := core.OptionalField(f, "oldRoot", DecodeHex)
+	f8, err := core.OptionalField(f, "oldRoot", HexCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f9, err := core.OptionalField(f, "leafHash", DecodeHex)
+	f9, err := core.OptionalField(f, "leafHash", HexCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f10, err := core.OptionalField(f, "key", DecodeHex)
+	f10, err := core.OptionalField(f, "key", HexCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f11, err := core.OptionalField(f, "stateKey", core.DecodeText)
+	f11, err := core.OptionalField(f, "stateKey", core.TextCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f12, err := core.OptionalField(f, "at", core.DecodeUint)
+	f12, err := core.OptionalField(f, "at", core.UintCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f13, err := core.OptionalField(f, "size", core.DecodeInt)
+	f13, err := core.OptionalField(f, "size", core.IntCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f14, err := core.OptionalField(f, "oldSize", core.DecodeInt)
+	f14, err := core.OptionalField(f, "oldSize", core.IntCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f15, err := core.OptionalField(f, "prefix", DecodeHex)
+	f15, err := core.OptionalField(f, "prefix", HexCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f16, err := core.OptionalField(f, "from", DecodeHex)
+	f16, err := core.OptionalField(f, "from", HexCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f17, err := core.OptionalField(f, "until", DecodeHex)
+	f17, err := core.OptionalField(f, "until", HexCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f18, err := core.OptionalField(f, "claim", DecodeBuiltValue)
+	f18, err := core.OptionalField(f, "claim", BuiltValueCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f19, err := core.OptionalField(f, "entries", core.VecOf[RefusalEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Decode)
+	f19, err := core.OptionalField(f, "entries", core.VecOf[RefusalEntry]{Lo: 0, Hi: core.None[int](), Elem: RefusalEntryCodec{}})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f20, err := core.OptionalField(f, "batch", core.VecOf[RefusalUpsert]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Decode)
+	f20, err := core.OptionalField(f, "batch", core.VecOf[RefusalUpsert]{Lo: 0, Hi: core.None[int](), Elem: RefusalUpsertCodec{}})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f21, err := core.OptionalField(f, "holds", core.DecodeBool)
+	f21, err := core.OptionalField(f, "holds", core.BoolCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f22, err := core.Required(f, "outcome", DecodeRefusalOutcome)
+	f22, err := core.Required(f, "outcome", RefusalOutcomeCodec{})
 	if err != nil {
 		return RefusalCase{}, err
 	}
 	return RefusalCase{Name: f0, Check: f1, Input: f2, Inputs: f3, Zeros: f4, Chunk: f5, Mode: f6, Root: f7, OldRoot: f8, LeafHash: f9, Key: f10, StateKey: f11, At: f12, Size: f13, OldSize: f14, Prefix: f15, From: f16, Until: f17, Claim: f18, Entries: f19, Batch: f20, Holds: f21, Outcome: f22}, nil
 }
+
+// RefusalCaseCodec is RefusalCase's codec (EncodeRefusalCase, DecodeRefusalCase), as composites and entry points take it.
+type RefusalCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalCase.
+func (RefusalCaseCodec) Encode(x RefusalCase, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalCase(x, at)
+}
+
+// Decode is DecodeRefusalCase.
+func (RefusalCaseCodec) Decode(v core.Value) (RefusalCase, error) {
+	return DecodeRefusalCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalCaseCodec) IsNil() bool { return c == nil }
 
 // RefusalCheck is `refusal-check` (shared/schemas/refusal-vectors.cddl).
 type RefusalCheck string
@@ -614,6 +742,22 @@ func DecodeRefusalCheck(v core.Value) (RefusalCheck, error) {
 	return core.DecodeTextChoice(v, RefusalCheck.Valid)
 }
 
+// RefusalCheckCodec is RefusalCheck's codec (EncodeRefusalCheck, DecodeRefusalCheck), as composites and entry points take it.
+type RefusalCheckCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalCheck.
+func (RefusalCheckCodec) Encode(x RefusalCheck, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalCheck(x, at)
+}
+
+// Decode is DecodeRefusalCheck.
+func (RefusalCheckCodec) Decode(v core.Value) (RefusalCheck, error) {
+	return DecodeRefusalCheck(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalCheckCodec) IsNil() bool { return c == nil }
+
 // RefusalEntry is `refusal-entry` (shared/schemas/refusal-vectors.cddl).
 type RefusalEntry struct {
 	// Key is the `key` entry.
@@ -646,16 +790,32 @@ func DecodeRefusalEntry(v core.Value) (RefusalEntry, error) {
 	if err != nil {
 		return RefusalEntry{}, err
 	}
-	f0, err := core.Required(f, "key", DecodeHex)
+	f0, err := core.Required(f, "key", HexCodec{})
 	if err != nil {
 		return RefusalEntry{}, err
 	}
-	f1, err := core.Required(f, "value", DecodeBuiltValue)
+	f1, err := core.Required(f, "value", BuiltValueCodec{})
 	if err != nil {
 		return RefusalEntry{}, err
 	}
 	return RefusalEntry{Key: f0, Value: f1}, nil
 }
+
+// RefusalEntryCodec is RefusalEntry's codec (EncodeRefusalEntry, DecodeRefusalEntry), as composites and entry points take it.
+type RefusalEntryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalEntry.
+func (RefusalEntryCodec) Encode(x RefusalEntry, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalEntry(x, at)
+}
+
+// Decode is DecodeRefusalEntry.
+func (RefusalEntryCodec) Decode(v core.Value) (RefusalEntry, error) {
+	return DecodeRefusalEntry(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalEntryCodec) IsNil() bool { return c == nil }
 
 // RefusalFixedMode is `refusal-fixed-mode` (shared/schemas/refusal-vectors.cddl).
 type RefusalFixedMode struct {
@@ -682,12 +842,28 @@ func DecodeRefusalFixedMode(v core.Value) (RefusalFixedMode, error) {
 	if err != nil {
 		return RefusalFixedMode{}, err
 	}
-	f0, err := core.Required(f, "fixed", core.DecodeUint)
+	f0, err := core.Required(f, "fixed", core.UintCodec{})
 	if err != nil {
 		return RefusalFixedMode{}, err
 	}
 	return RefusalFixedMode{Fixed: f0}, nil
 }
+
+// RefusalFixedModeCodec is RefusalFixedMode's codec (EncodeRefusalFixedMode, DecodeRefusalFixedMode), as composites and entry points take it.
+type RefusalFixedModeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalFixedMode.
+func (RefusalFixedModeCodec) Encode(x RefusalFixedMode, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalFixedMode(x, at)
+}
+
+// Decode is DecodeRefusalFixedMode.
+func (RefusalFixedModeCodec) Decode(v core.Value) (RefusalFixedMode, error) {
+	return DecodeRefusalFixedMode(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalFixedModeCodec) IsNil() bool { return c == nil }
 
 // RefusalMode is `refusal-mode` (shared/schemas/refusal-vectors.cddl): a choice of RefusalFixedMode and RefusalVariableMode, each held by value (a pointer to one is no alternative).
 type RefusalMode interface {
@@ -731,6 +907,22 @@ func DecodeRefusalMode(v core.Value) (RefusalMode, error) {
 		return rec, nil
 	}
 }
+
+// RefusalModeCodec is RefusalMode's codec (EncodeRefusalMode, DecodeRefusalMode), as composites and entry points take it.
+type RefusalModeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalMode.
+func (RefusalModeCodec) Encode(x RefusalMode, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalMode(x, at)
+}
+
+// Decode is DecodeRefusalMode.
+func (RefusalModeCodec) Decode(v core.Value) (RefusalMode, error) {
+	return DecodeRefusalMode(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalModeCodec) IsNil() bool { return c == nil }
 
 // RefusalOutcome is `refusal-outcome` (shared/schemas/refusal-vectors.cddl): a choice of VtRefusal, MerkleRefusal, TrieRefusal, PoseidonRefusal and RefusalOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
@@ -811,6 +1003,22 @@ func DecodeRefusalOutcome(v core.Value) (RefusalOutcome, error) {
 	}
 }
 
+// RefusalOutcomeCodec is RefusalOutcome's codec (EncodeRefusalOutcome, DecodeRefusalOutcome), as composites and entry points take it.
+type RefusalOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalOutcome.
+func (RefusalOutcomeCodec) Encode(x RefusalOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalOutcome(x, at)
+}
+
+// Decode is DecodeRefusalOutcome.
+func (RefusalOutcomeCodec) Decode(v core.Value) (RefusalOutcome, error) {
+	return DecodeRefusalOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalOutcomeCodec) IsNil() bool { return c == nil }
+
 // RefusalUpsert is `refusal-upsert` (shared/schemas/refusal-vectors.cddl).
 //
 // A write in a commit's batch: a state key and its value.
@@ -845,16 +1053,32 @@ func DecodeRefusalUpsert(v core.Value) (RefusalUpsert, error) {
 	if err != nil {
 		return RefusalUpsert{}, err
 	}
-	f0, err := core.Required(f, "stateKey", core.DecodeText)
+	f0, err := core.Required(f, "stateKey", core.TextCodec{})
 	if err != nil {
 		return RefusalUpsert{}, err
 	}
-	f1, err := core.Required(f, "value", DecodeBuiltValue)
+	f1, err := core.Required(f, "value", BuiltValueCodec{})
 	if err != nil {
 		return RefusalUpsert{}, err
 	}
 	return RefusalUpsert{StateKey: f0, Value: f1}, nil
 }
+
+// RefusalUpsertCodec is RefusalUpsert's codec (EncodeRefusalUpsert, DecodeRefusalUpsert), as composites and entry points take it.
+type RefusalUpsertCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalUpsert.
+func (RefusalUpsertCodec) Encode(x RefusalUpsert, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalUpsert(x, at)
+}
+
+// Decode is DecodeRefusalUpsert.
+func (RefusalUpsertCodec) Decode(v core.Value) (RefusalUpsert, error) {
+	return DecodeRefusalUpsert(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalUpsertCodec) IsNil() bool { return c == nil }
 
 // RefusalVariableMode is `refusal-variable-mode` (shared/schemas/refusal-vectors.cddl).
 type RefusalVariableMode struct {
@@ -881,12 +1105,28 @@ func DecodeRefusalVariableMode(v core.Value) (RefusalVariableMode, error) {
 	if err != nil {
 		return RefusalVariableMode{}, err
 	}
-	f0, err := core.Required(f, "variable", core.DecodeUint)
+	f0, err := core.Required(f, "variable", core.UintCodec{})
 	if err != nil {
 		return RefusalVariableMode{}, err
 	}
 	return RefusalVariableMode{Variable: f0}, nil
 }
+
+// RefusalVariableModeCodec is RefusalVariableMode's codec (EncodeRefusalVariableMode, DecodeRefusalVariableMode), as composites and entry points take it.
+type RefusalVariableModeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalVariableMode.
+func (RefusalVariableModeCodec) Encode(x RefusalVariableMode, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalVariableMode(x, at)
+}
+
+// Decode is DecodeRefusalVariableMode.
+func (RefusalVariableModeCodec) Decode(v core.Value) (RefusalVariableMode, error) {
+	return DecodeRefusalVariableMode(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalVariableModeCodec) IsNil() bool { return c == nil }
 
 // RefusalVectors is `refusal-vectors` (shared/schemas/refusal-vectors.cddl).
 type RefusalVectors struct {
@@ -912,7 +1152,7 @@ func EncodeRefusalVectors(x RefusalVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[RefusalCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalCase, Dec: DecodeRefusalCase}.Encode(x.Cases, inner)
+	f3, err := core.VecOf[RefusalCase]{Lo: 0, Hi: core.None[int](), Elem: RefusalCaseCodec{}}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -925,21 +1165,37 @@ func DecodeRefusalVectors(v core.Value) (RefusalVectors, error) {
 	if err != nil {
 		return RefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/conformance.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/conformance.md"}); err != nil {
 		return RefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
 		return RefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {
+	if _, err := core.Required(f, "hash", core.LiteralText{Lit: "SHA-256"}); err != nil {
 		return RefusalVectors{}, err
 	}
-	f3, err := core.Required(f, "cases", core.VecOf[RefusalCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalCase, Dec: DecodeRefusalCase}.Decode)
+	f3, err := core.Required(f, "cases", core.VecOf[RefusalCase]{Lo: 0, Hi: core.None[int](), Elem: RefusalCaseCodec{}})
 	if err != nil {
 		return RefusalVectors{}, err
 	}
 	return RefusalVectors{Cases: f3}, nil
 }
+
+// RefusalVectorsCodec is RefusalVectors's codec (EncodeRefusalVectors, DecodeRefusalVectors), as composites and entry points take it.
+type RefusalVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeRefusalVectors.
+func (RefusalVectorsCodec) Encode(x RefusalVectors, at core.Encoding) (core.Value, error) {
+	return EncodeRefusalVectors(x, at)
+}
+
+// Decode is DecodeRefusalVectors.
+func (RefusalVectorsCodec) Decode(v core.Value) (RefusalVectors, error) {
+	return DecodeRefusalVectors(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalVectorsCodec) IsNil() bool { return c == nil }
 
 // TrieRefusal is `trie-refusal` (shared/schemas/refusal-vectors.cddl).
 type TrieRefusal struct {
@@ -966,12 +1222,28 @@ func DecodeTrieRefusal(v core.Value) (TrieRefusal, error) {
 	if err != nil {
 		return TrieRefusal{}, err
 	}
-	f0, err := core.Required(f, "trie", proofserrors.DecodeTrieError)
+	f0, err := core.Required(f, "trie", proofserrors.TrieErrorCodec{})
 	if err != nil {
 		return TrieRefusal{}, err
 	}
 	return TrieRefusal{Trie: f0}, nil
 }
+
+// TrieRefusalCodec is TrieRefusal's codec (EncodeTrieRefusal, DecodeTrieRefusal), as composites and entry points take it.
+type TrieRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeTrieRefusal.
+func (TrieRefusalCodec) Encode(x TrieRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeTrieRefusal(x, at)
+}
+
+// Decode is DecodeTrieRefusal.
+func (TrieRefusalCodec) Decode(v core.Value) (TrieRefusal, error) {
+	return DecodeTrieRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieRefusalCodec) IsNil() bool { return c == nil }
 
 // VtRefusal is `vt-refusal` (shared/schemas/refusal-vectors.cddl).
 type VtRefusal struct {
@@ -998,9 +1270,25 @@ func DecodeVtRefusal(v core.Value) (VtRefusal, error) {
 	if err != nil {
 		return VtRefusal{}, err
 	}
-	f0, err := core.Required(f, "versionedTrie", proofserrors.DecodeVersionedTrieError)
+	f0, err := core.Required(f, "versionedTrie", proofserrors.VersionedTrieErrorCodec{})
 	if err != nil {
 		return VtRefusal{}, err
 	}
 	return VtRefusal{VersionedTrie: f0}, nil
 }
+
+// VtRefusalCodec is VtRefusal's codec (EncodeVtRefusal, DecodeVtRefusal), as composites and entry points take it.
+type VtRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtRefusal.
+func (VtRefusalCodec) Encode(x VtRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeVtRefusal(x, at)
+}
+
+// Decode is DecodeVtRefusal.
+func (VtRefusalCodec) Decode(v core.Value) (VtRefusal, error) {
+	return DecodeVtRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtRefusalCodec) IsNil() bool { return c == nil }

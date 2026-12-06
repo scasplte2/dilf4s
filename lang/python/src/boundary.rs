@@ -46,8 +46,6 @@ pub(crate) enum Fault {
     /// A Python exception (the interpreter's, a caller's iterator's, or a module of the package failing to import),
     /// raised as itself.
     Raised(PyErr),
-    /// A schema's choice of texts its generated codec gave no text for: each encodes as its literal, so none does.
-    Unencoded(CanonicalError),
     /// A version of one version key's type given to a versioned trie of the other: each trie reads its version
     /// arguments as its own key's, so none is.
     ForeignVersion,
@@ -103,7 +101,6 @@ impl Fault {
         };
         match self {
             Self::Raised(e) => e,
-            Self::Unencoded(e) => with_cause(alloc::format!("a schema text without its encoding: {e}"), e.py(py)),
             Self::ForeignVersion => {
                 pyo3::exceptions::PyRuntimeError::new_err("a version of another version key reached a versioned trie")
             }

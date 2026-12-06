@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { models, Value, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { codec, models, Value, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, trie } from "../src/index.js";
 import { TRIE } from "../src/trie-internal.js";
@@ -398,7 +398,10 @@ describe("producing proofs", () => {
       const at = records(limit - base);
       const past = records(limit - base + 1);
       const atValue = expectOk(models.trie.TrieProof.encode(at), shape);
-      const pastValue = expectOk(models.trie.TrieProof.encode(past), shape);
+      // the encoder's default budget is the proof weight: it refuses the records past it before building more, so a
+      // value past it is built within a larger budget
+      expect(models.trie.TrieProof.encode(past), `${shape} past the limit, encoded`).toEqual({ ok: false, error: { kind: "TooLarge", limit } });
+      const pastValue = expectOk(codec.encodeWithin(models.trie.TrieProof, past, MAX_PROOF_WEIGHT + 1n), shape);
       expect([atValue.weight, pastValue.weight], shape).toEqual([MAX_PROOF_WEIGHT, MAX_PROOF_WEIGHT + 1n]);
       expect(expectErr(trie.TrieProof.fromRecords(T, at), shape), `${shape} at the limit`).toEqual(atLimit(limit - base));
       expect(expectErr(trie.TrieProof.decode(T, atValue), shape), `${shape} at the limit, as a value`).toEqual(atLimit(limit - base));

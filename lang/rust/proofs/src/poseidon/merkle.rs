@@ -1,9 +1,11 @@
 //! The sparse Poseidon Merkle tree (docs/specs/zk.md §4): fixed depth `d`, positions in `[0, 2^d)`, empty leaves 0,
 //! `node = poseidon([left, right])`, siblings root-first. Compatible with metakit and the SP1 shielded-transfer circuit.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use ark_ff::AdditiveGroup;
+use dilf4s_core::CanonicalError;
 use dilf4s_core::codec::{Model, ModelError};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::poseidon::PoseidonMerkleProof as Wire;
@@ -72,14 +74,19 @@ impl PoseidonMerkleProof {
         Self::new(w.position.magnitude().clone(), siblings)
     }
 
-    /// The canonical `poseidon-merkle-proof` value.
+    /// The canonical `poseidon-merkle-proof` value. The type bounds it ([`PoseidonMerkleProof::new`]: a position below
+    /// 2^256 and at most [`MAX_DEPTH`] siblings, each a field element, about a thousand of weight in all), so it is built
+    /// from its parts with no weight budget, which it could not exceed: its only refusal is the data model's, as
+    /// `Encoding` keeping it.
     pub fn to_value(&self) -> Result<Value, PoseidonMerkleError> {
-        Wire {
-            position: BigInt::from(self.position.clone()),
-            siblings: self.siblings.iter().map(|s| fr_to_int(*s)).collect(),
-        }
-        .to_value()
-        .map_err(|e| undecodable(ModelError::Canonical(e)))
+        let canonical = |e: CanonicalError| undecodable(ModelError::Canonical(e));
+        let int = |n: BigInt| Value::integer(n).map_err(|e| canonical(e.into()));
+        let siblings = self.siblings.iter().map(|s| int(fr_to_int(*s))).collect::<Result<Vec<_>, _>>()?;
+        Value::map([
+            (String::from("position"), int(BigInt::from(self.position.clone()))?),
+            (String::from("siblings"), Value::array(siblings).map_err(canonical)?),
+        ])
+        .map_err(canonical)
     }
 
     /// The leaf position.

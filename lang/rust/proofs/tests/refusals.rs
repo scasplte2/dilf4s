@@ -177,7 +177,7 @@ fn commit(c: &RefusalCase) -> Option<Refused> {
         .or_else(|| {
             let head = w::VersionedTrieHead { v: 1u64.to_be_bytes().to_vec(), s: vec![0; 32], h: vec![0; 32] };
             let delta = w::VersionedTrieDelta { parent: None, head, upserts: upserts.clone(), removes: vec![] }
-                .to_value()
+                .to_value_within(u64::MAX)
                 .unwrap();
             (delta.weight() > MAX_PROOF_WEIGHT)
                 .then_some(VersionedTrieError::TooLarge { subject: VtLimitSubject::Delta, limit: MAX_PROOF_WEIGHT })

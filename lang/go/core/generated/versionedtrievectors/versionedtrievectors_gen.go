@@ -21,6 +21,22 @@ func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
 
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieVectors is `versioned-trie-vectors` (shared/schemas/versioned-trie-vectors.cddl).
 type VersionedTrieVectors struct {
 	// Width is the `width` entry.
@@ -90,7 +106,7 @@ func EncodeVersionedTrieVectors(x VersionedTrieVectors, at core.Encoding) (core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[VtCommit]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtCommit, Dec: DecodeVtCommit}.Encode(x.Commits, inner)
+	f6, err := core.VecOf[VtCommit]{Lo: 0, Hi: core.None[int](), Elem: VtCommitCodec{}}.Encode(x.Commits, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -98,7 +114,7 @@ func EncodeVersionedTrieVectors(x VersionedTrieVectors, at core.Encoding) (core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[VtProof]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtProof, Dec: DecodeVtProof}.Encode(x.Proofs, inner)
+	f8, err := core.VecOf[VtProof]{Lo: 0, Hi: core.None[int](), Elem: VtProofCodec{}}.Encode(x.Proofs, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -106,23 +122,23 @@ func EncodeVersionedTrieVectors(x VersionedTrieVectors, at core.Encoding) (core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.VecOf[VtStateKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtStateKey, Dec: DecodeVtStateKey}.Encode(x.StateKeys, inner)
+	f10, err := core.VecOf[VtStateKey]{Lo: 0, Hi: core.None[int](), Elem: VtStateKeyCodec{}}.Encode(x.StateKeys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[VtStateKeyBytes]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtStateKeyBytes, Dec: DecodeVtStateKeyBytes}.Encode(x.StateKeyBytes, inner)
+	f11, err := core.VecOf[VtStateKeyBytes]{Lo: 0, Hi: core.None[int](), Elem: VtStateKeyBytesCodec{}}.Encode(x.StateKeyBytes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.VecOf[VtNamespace]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtNamespace, Dec: DecodeVtNamespace}.Encode(x.Namespaces, inner)
+	f12, err := core.VecOf[VtNamespace]{Lo: 0, Hi: core.None[int](), Elem: VtNamespaceCodec{}}.Encode(x.Namespaces, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f13, err := core.VecOf[VtVersionKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersionKey, Dec: DecodeVtVersionKey}.Encode(x.VersionKeys, inner)
+	f13, err := core.VecOf[VtVersionKey]{Lo: 0, Hi: core.None[int](), Elem: VtVersionKeyCodec{}}.Encode(x.VersionKeys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f14, err := core.VecOf[VtVersionErrorCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersionErrorCase, Dec: DecodeVtVersionErrorCase}.Encode(x.VersionErrors, inner)
+	f14, err := core.VecOf[VtVersionErrorCase]{Lo: 0, Hi: core.None[int](), Elem: VtVersionErrorCaseCodec{}}.Encode(x.VersionErrors, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -135,65 +151,81 @@ func DecodeVersionedTrieVectors(v core.Value) (VersionedTrieVectors, error) {
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/versioned-trie.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/versioned-trie.md"}); err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {
+	if _, err := core.Required(f, "hash", core.LiteralText{Lit: "SHA-256"}); err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f3, err := core.Required(f, "width", core.DecodeUint)
+	f3, err := core.Required(f, "width", core.UintCodec{})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f4, err := core.Required(f, "emptyStateRoot", DecodeHex)
+	f4, err := core.Required(f, "emptyStateRoot", HexCodec{})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f5, err := core.Required(f, "head", DecodeVtHeadKat)
+	f5, err := core.Required(f, "head", VtHeadKatCodec{})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f6, err := core.Required(f, "commits", core.VecOf[VtCommit]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtCommit, Dec: DecodeVtCommit}.Decode)
+	f6, err := core.Required(f, "commits", core.VecOf[VtCommit]{Lo: 0, Hi: core.None[int](), Elem: VtCommitCodec{}})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f7, err := core.Required(f, "root", DecodeHex)
+	f7, err := core.Required(f, "root", HexCodec{})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f8, err := core.Required(f, "proofs", core.VecOf[VtProof]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtProof, Dec: DecodeVtProof}.Decode)
+	f8, err := core.Required(f, "proofs", core.VecOf[VtProof]{Lo: 0, Hi: core.None[int](), Elem: VtProofCodec{}})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f9, err := core.Required(f, "snapshot", DecodeVtSnapshot)
+	f9, err := core.Required(f, "snapshot", VtSnapshotCodec{})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f10, err := core.Required(f, "stateKeys", core.VecOf[VtStateKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtStateKey, Dec: DecodeVtStateKey}.Decode)
+	f10, err := core.Required(f, "stateKeys", core.VecOf[VtStateKey]{Lo: 0, Hi: core.None[int](), Elem: VtStateKeyCodec{}})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f11, err := core.Required(f, "stateKeyBytes", core.VecOf[VtStateKeyBytes]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtStateKeyBytes, Dec: DecodeVtStateKeyBytes}.Decode)
+	f11, err := core.Required(f, "stateKeyBytes", core.VecOf[VtStateKeyBytes]{Lo: 0, Hi: core.None[int](), Elem: VtStateKeyBytesCodec{}})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f12, err := core.Required(f, "namespaces", core.VecOf[VtNamespace]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtNamespace, Dec: DecodeVtNamespace}.Decode)
+	f12, err := core.Required(f, "namespaces", core.VecOf[VtNamespace]{Lo: 0, Hi: core.None[int](), Elem: VtNamespaceCodec{}})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f13, err := core.Required(f, "versionKeys", core.VecOf[VtVersionKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersionKey, Dec: DecodeVtVersionKey}.Decode)
+	f13, err := core.Required(f, "versionKeys", core.VecOf[VtVersionKey]{Lo: 0, Hi: core.None[int](), Elem: VtVersionKeyCodec{}})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f14, err := core.Required(f, "versionErrors", core.VecOf[VtVersionErrorCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersionErrorCase, Dec: DecodeVtVersionErrorCase}.Decode)
+	f14, err := core.Required(f, "versionErrors", core.VecOf[VtVersionErrorCase]{Lo: 0, Hi: core.None[int](), Elem: VtVersionErrorCaseCodec{}})
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
 	return VersionedTrieVectors{Width: f3, EmptyStateRoot: f4, Head: f5, Commits: f6, Root: f7, Proofs: f8, Snapshot: f9, StateKeys: f10, StateKeyBytes: f11, Namespaces: f12, VersionKeys: f13, VersionErrors: f14}, nil
 }
+
+// VersionedTrieVectorsCodec is VersionedTrieVectors's codec (EncodeVersionedTrieVectors, DecodeVersionedTrieVectors), as composites and entry points take it.
+type VersionedTrieVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVersionedTrieVectors.
+func (VersionedTrieVectorsCodec) Encode(x VersionedTrieVectors, at core.Encoding) (core.Value, error) {
+	return EncodeVersionedTrieVectors(x, at)
+}
+
+// Decode is DecodeVersionedTrieVectors.
+func (VersionedTrieVectorsCodec) Decode(v core.Value) (VersionedTrieVectors, error) {
+	return DecodeVersionedTrieVectors(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieVectorsCodec) IsNil() bool { return c == nil }
 
 // VtBudgetOutcome is `vt-budget-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtOverBudget and VtBudgetOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type VtBudgetOutcome interface {
@@ -237,6 +269,22 @@ func DecodeVtBudgetOutcome(v core.Value) (VtBudgetOutcome, error) {
 	}
 }
 
+// VtBudgetOutcomeCodec is VtBudgetOutcome's codec (EncodeVtBudgetOutcome, DecodeVtBudgetOutcome), as composites and entry points take it.
+type VtBudgetOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtBudgetOutcome.
+func (VtBudgetOutcomeCodec) Encode(x VtBudgetOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeVtBudgetOutcome(x, at)
+}
+
+// Decode is DecodeVtBudgetOutcome.
+func (VtBudgetOutcomeCodec) Decode(v core.Value) (VtBudgetOutcome, error) {
+	return DecodeVtBudgetOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtBudgetOutcomeCodec) IsNil() bool { return c == nil }
+
 // VtClaim is `vt-claim` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // A key's value (canonical CBOR) or, with no "value", its absence.
@@ -258,7 +306,7 @@ func EncodeVtClaim(x VtClaim, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Value, inner, EncodeHex)
+	f1, err := core.EncodeOptional(x.Value, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -271,16 +319,32 @@ func DecodeVtClaim(v core.Value) (VtClaim, error) {
 	if err != nil {
 		return VtClaim{}, err
 	}
-	f0, err := core.Required(f, "key", core.DecodeText)
+	f0, err := core.Required(f, "key", core.TextCodec{})
 	if err != nil {
 		return VtClaim{}, err
 	}
-	f1, err := core.OptionalField(f, "value", DecodeHex)
+	f1, err := core.OptionalField(f, "value", HexCodec{})
 	if err != nil {
 		return VtClaim{}, err
 	}
 	return VtClaim{Key: f0, Value: f1}, nil
 }
+
+// VtClaimCodec is VtClaim's codec (EncodeVtClaim, DecodeVtClaim), as composites and entry points take it.
+type VtClaimCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtClaim.
+func (VtClaimCodec) Encode(x VtClaim, at core.Encoding) (core.Value, error) {
+	return EncodeVtClaim(x, at)
+}
+
+// Decode is DecodeVtClaim.
+func (VtClaimCodec) Decode(v core.Value) (VtClaim, error) {
+	return DecodeVtClaim(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtClaimCodec) IsNil() bool { return c == nil }
 
 // VtCommit is `vt-commit` (shared/schemas/versioned-trie-vectors.cddl).
 type VtCommit struct {
@@ -316,11 +380,11 @@ func EncodeVtCommit(x VtCommit, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Encode(x.Upserts, inner)
+	f1, err := core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Elem: VtEntryCodec{}}.Encode(x.Upserts, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[string]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeText, Dec: core.DecodeText}.Encode(x.Removes, inner)
+	f2, err := core.VecOf[string]{Lo: 0, Hi: core.None[int](), Elem: core.TextCodec{}}.Encode(x.Removes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -349,36 +413,52 @@ func DecodeVtCommit(v core.Value) (VtCommit, error) {
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f0, err := core.Required(f, "version", core.DecodeUint)
+	f0, err := core.Required(f, "version", core.UintCodec{})
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f1, err := core.Required(f, "upserts", core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Decode)
+	f1, err := core.Required(f, "upserts", core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Elem: VtEntryCodec{}})
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f2, err := core.Required(f, "removes", core.VecOf[string]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeText, Dec: core.DecodeText}.Decode)
+	f2, err := core.Required(f, "removes", core.VecOf[string]{Lo: 0, Hi: core.None[int](), Elem: core.TextCodec{}})
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f3, err := core.Required(f, "stateRoot", DecodeHex)
+	f3, err := core.Required(f, "stateRoot", HexCodec{})
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f4, err := core.Required(f, "historyRoot", DecodeHex)
+	f4, err := core.Required(f, "historyRoot", HexCodec{})
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f5, err := core.Required(f, "root", DecodeHex)
+	f5, err := core.Required(f, "root", HexCodec{})
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f6, err := core.Required(f, "delta", DecodeHex)
+	f6, err := core.Required(f, "delta", HexCodec{})
 	if err != nil {
 		return VtCommit{}, err
 	}
 	return VtCommit{Version: f0, Upserts: f1, Removes: f2, StateRoot: f3, HistoryRoot: f4, Root: f5, Delta: f6}, nil
 }
+
+// VtCommitCodec is VtCommit's codec (EncodeVtCommit, DecodeVtCommit), as composites and entry points take it.
+type VtCommitCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtCommit.
+func (VtCommitCodec) Encode(x VtCommit, at core.Encoding) (core.Value, error) {
+	return EncodeVtCommit(x, at)
+}
+
+// Decode is DecodeVtCommit.
+func (VtCommitCodec) Decode(v core.Value) (VtCommit, error) {
+	return DecodeVtCommit(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtCommitCodec) IsNil() bool { return c == nil }
 
 // VtEntry is `vt-entry` (shared/schemas/versioned-trie-vectors.cddl).
 type VtEntry struct {
@@ -412,16 +492,32 @@ func DecodeVtEntry(v core.Value) (VtEntry, error) {
 	if err != nil {
 		return VtEntry{}, err
 	}
-	f0, err := core.Required(f, "key", core.DecodeText)
+	f0, err := core.Required(f, "key", core.TextCodec{})
 	if err != nil {
 		return VtEntry{}, err
 	}
-	f1, err := core.Required(f, "value", DecodeHex)
+	f1, err := core.Required(f, "value", HexCodec{})
 	if err != nil {
 		return VtEntry{}, err
 	}
 	return VtEntry{Key: f0, Value: f1}, nil
 }
+
+// VtEntryCodec is VtEntry's codec (EncodeVtEntry, DecodeVtEntry), as composites and entry points take it.
+type VtEntryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtEntry.
+func (VtEntryCodec) Encode(x VtEntry, at core.Encoding) (core.Value, error) {
+	return EncodeVtEntry(x, at)
+}
+
+// Decode is DecodeVtEntry.
+func (VtEntryCodec) Decode(v core.Value) (VtEntry, error) {
+	return DecodeVtEntry(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtEntryCodec) IsNil() bool { return c == nil }
 
 // VtHeadKat is `vt-head-kat` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -485,32 +581,48 @@ func DecodeVtHeadKat(v core.Value) (VtHeadKat, error) {
 	if err != nil {
 		return VtHeadKat{}, err
 	}
-	f0, err := core.Required(f, "version", core.DecodeUint)
+	f0, err := core.Required(f, "version", core.UintCodec{})
 	if err != nil {
 		return VtHeadKat{}, err
 	}
-	f1, err := core.Required(f, "vkey", DecodeHex)
+	f1, err := core.Required(f, "vkey", HexCodec{})
 	if err != nil {
 		return VtHeadKat{}, err
 	}
-	f2, err := core.Required(f, "stateRoot", DecodeHex)
+	f2, err := core.Required(f, "stateRoot", HexCodec{})
 	if err != nil {
 		return VtHeadKat{}, err
 	}
-	f3, err := core.Required(f, "historyRoot", DecodeHex)
+	f3, err := core.Required(f, "historyRoot", HexCodec{})
 	if err != nil {
 		return VtHeadKat{}, err
 	}
-	f4, err := core.Required(f, "cbor", DecodeHex)
+	f4, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return VtHeadKat{}, err
 	}
-	f5, err := core.Required(f, "root", DecodeHex)
+	f5, err := core.Required(f, "root", HexCodec{})
 	if err != nil {
 		return VtHeadKat{}, err
 	}
 	return VtHeadKat{Version: f0, Vkey: f1, StateRoot: f2, HistoryRoot: f3, Cbor: f4, Root: f5}, nil
 }
+
+// VtHeadKatCodec is VtHeadKat's codec (EncodeVtHeadKat, DecodeVtHeadKat), as composites and entry points take it.
+type VtHeadKatCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtHeadKat.
+func (VtHeadKatCodec) Encode(x VtHeadKat, at core.Encoding) (core.Value, error) {
+	return EncodeVtHeadKat(x, at)
+}
+
+// Decode is DecodeVtHeadKat.
+func (VtHeadKatCodec) Decode(v core.Value) (VtHeadKat, error) {
+	return DecodeVtHeadKat(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtHeadKatCodec) IsNil() bool { return c == nil }
 
 // VtInvalidVersion is `vt-invalid-version` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -543,15 +655,31 @@ func DecodeVtInvalidVersion(v core.Value) (VtInvalidVersion, error) {
 	if err != nil {
 		return VtInvalidVersion{}, err
 	}
-	if _, err := core.Required(f, "kind", core.LiteralText("InvalidVersion")); err != nil {
+	if _, err := core.Required(f, "kind", core.LiteralText{Lit: "InvalidVersion"}); err != nil {
 		return VtInvalidVersion{}, err
 	}
-	f1, err := core.Required(f, "reason", proofserrors.DecodeVersionRefusal)
+	f1, err := core.Required(f, "reason", proofserrors.VersionRefusalCodec{})
 	if err != nil {
 		return VtInvalidVersion{}, err
 	}
 	return VtInvalidVersion{Reason: f1}, nil
 }
+
+// VtInvalidVersionCodec is VtInvalidVersion's codec (EncodeVtInvalidVersion, DecodeVtInvalidVersion), as composites and entry points take it.
+type VtInvalidVersionCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtInvalidVersion.
+func (VtInvalidVersionCodec) Encode(x VtInvalidVersion, at core.Encoding) (core.Value, error) {
+	return EncodeVtInvalidVersion(x, at)
+}
+
+// Decode is DecodeVtInvalidVersion.
+func (VtInvalidVersionCodec) Decode(v core.Value) (VtInvalidVersion, error) {
+	return DecodeVtInvalidVersion(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtInvalidVersionCodec) IsNil() bool { return c == nil }
 
 // VtKind is `vt-kind` (shared/schemas/versioned-trie-vectors.cddl).
 type VtKind string
@@ -598,6 +726,22 @@ func DecodeVtKind(v core.Value) (VtKind, error) {
 	return core.DecodeTextChoice(v, VtKind.Valid)
 }
 
+// VtKindCodec is VtKind's codec (EncodeVtKind, DecodeVtKind), as composites and entry points take it.
+type VtKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtKind.
+func (VtKindCodec) Encode(x VtKind, at core.Encoding) (core.Value, error) {
+	return EncodeVtKind(x, at)
+}
+
+// Decode is DecodeVtKind.
+func (VtKindCodec) Decode(v core.Value) (VtKind, error) {
+	return DecodeVtKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtKindCodec) IsNil() bool { return c == nil }
+
 // VtListing is `vt-listing` (shared/schemas/versioned-trie-vectors.cddl).
 type VtListing struct {
 	// Namespace is the `namespace` entry.
@@ -617,7 +761,7 @@ func EncodeVtListing(x VtListing, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Encode(x.Entries, inner)
+	f1, err := core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Elem: VtEntryCodec{}}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -630,16 +774,32 @@ func DecodeVtListing(v core.Value) (VtListing, error) {
 	if err != nil {
 		return VtListing{}, err
 	}
-	f0, err := core.Required(f, "namespace", core.DecodeText)
+	f0, err := core.Required(f, "namespace", core.TextCodec{})
 	if err != nil {
 		return VtListing{}, err
 	}
-	f1, err := core.Required(f, "entries", core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Decode)
+	f1, err := core.Required(f, "entries", core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Elem: VtEntryCodec{}})
 	if err != nil {
 		return VtListing{}, err
 	}
 	return VtListing{Namespace: f0, Entries: f1}, nil
 }
+
+// VtListingCodec is VtListing's codec (EncodeVtListing, DecodeVtListing), as composites and entry points take it.
+type VtListingCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtListing.
+func (VtListingCodec) Encode(x VtListing, at core.Encoding) (core.Value, error) {
+	return EncodeVtListing(x, at)
+}
+
+// Decode is DecodeVtListing.
+func (VtListingCodec) Decode(v core.Value) (VtListing, error) {
+	return DecodeVtListing(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtListingCodec) IsNil() bool { return c == nil }
 
 // VtNamespace is `vt-namespace` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -675,16 +835,32 @@ func DecodeVtNamespace(v core.Value) (VtNamespace, error) {
 	if err != nil {
 		return VtNamespace{}, err
 	}
-	f0, err := core.Required(f, "namespace", core.DecodeText)
+	f0, err := core.Required(f, "namespace", core.TextCodec{})
 	if err != nil {
 		return VtNamespace{}, err
 	}
-	f1, err := core.Required(f, "outcome", DecodeVtStateKeyOutcome)
+	f1, err := core.Required(f, "outcome", VtStateKeyOutcomeCodec{})
 	if err != nil {
 		return VtNamespace{}, err
 	}
 	return VtNamespace{Namespace: f0, Outcome: f1}, nil
 }
+
+// VtNamespaceCodec is VtNamespace's codec (EncodeVtNamespace, DecodeVtNamespace), as composites and entry points take it.
+type VtNamespaceCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtNamespace.
+func (VtNamespaceCodec) Encode(x VtNamespace, at core.Encoding) (core.Value, error) {
+	return EncodeVtNamespace(x, at)
+}
+
+// Decode is DecodeVtNamespace.
+func (VtNamespaceCodec) Decode(v core.Value) (VtNamespace, error) {
+	return DecodeVtNamespace(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtNamespaceCodec) IsNil() bool { return c == nil }
 
 // VtOverBudget is `vt-over-budget` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -729,20 +905,36 @@ func DecodeVtOverBudget(v core.Value) (VtOverBudget, error) {
 	if err != nil {
 		return VtOverBudget{}, err
 	}
-	f0, err := core.Required(f, "chunk", core.DecodeUint)
+	f0, err := core.Required(f, "chunk", core.UintCodec{})
 	if err != nil {
 		return VtOverBudget{}, err
 	}
-	f1, err := core.Required(f, "error", proofserrors.DecodeVersionedTrieError)
+	f1, err := core.Required(f, "error", proofserrors.VersionedTrieErrorCodec{})
 	if err != nil {
 		return VtOverBudget{}, err
 	}
-	f2, err := core.Required(f, "reached", core.DecodeUint)
+	f2, err := core.Required(f, "reached", core.UintCodec{})
 	if err != nil {
 		return VtOverBudget{}, err
 	}
 	return VtOverBudget{Chunk: f0, Error: f1, Reached: f2}, nil
 }
+
+// VtOverBudgetCodec is VtOverBudget's codec (EncodeVtOverBudget, DecodeVtOverBudget), as composites and entry points take it.
+type VtOverBudgetCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtOverBudget.
+func (VtOverBudgetCodec) Encode(x VtOverBudget, at core.Encoding) (core.Value, error) {
+	return EncodeVtOverBudget(x, at)
+}
+
+// Decode is DecodeVtOverBudget.
+func (VtOverBudgetCodec) Decode(v core.Value) (VtOverBudget, error) {
+	return DecodeVtOverBudget(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtOverBudgetCodec) IsNil() bool { return c == nil }
 
 // VtProof is `vt-proof` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -791,11 +983,11 @@ func EncodeVtProof(x VtProof, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.EncodeOptional(x.At, inner, core.EncodeUint)
+	f2, err := core.EncodeOptional(x.At, inner, core.UintCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Until, inner, core.EncodeUint)
+	f3, err := core.EncodeOptional(x.Until, inner, core.UintCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -803,19 +995,19 @@ func EncodeVtProof(x VtProof, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Claims, inner, core.VecOf[VtClaim]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtClaim, Dec: DecodeVtClaim}.Encode)
+	f5, err := core.EncodeOptional(x.Claims, inner, core.VecOf[VtClaim]{Lo: 0, Hi: core.None[int](), Elem: VtClaimCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.Listings, inner, core.VecOf[VtListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtListing, Dec: DecodeVtListing}.Encode)
+	f6, err := core.EncodeOptional(x.Listings, inner, core.VecOf[VtListing]{Lo: 0, Hi: core.None[int](), Elem: VtListingCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.EncodeOptional(x.Answer, inner, EncodeVtVersion)
+	f7, err := core.EncodeOptional(x.Answer, inner, VtVersionCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.EncodeOptional(x.Versions, inner, core.VecOf[VtVersion]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersion, Dec: DecodeVtVersion}.Encode)
+	f8, err := core.EncodeOptional(x.Versions, inner, core.VecOf[VtVersion]{Lo: 0, Hi: core.None[int](), Elem: VtVersionCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -828,44 +1020,60 @@ func DecodeVtProof(v core.Value) (VtProof, error) {
 	if err != nil {
 		return VtProof{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return VtProof{}, err
 	}
-	f1, err := core.Required(f, "kind", DecodeVtKind)
+	f1, err := core.Required(f, "kind", VtKindCodec{})
 	if err != nil {
 		return VtProof{}, err
 	}
-	f2, err := core.OptionalField(f, "at", core.DecodeUint)
+	f2, err := core.OptionalField(f, "at", core.UintCodec{})
 	if err != nil {
 		return VtProof{}, err
 	}
-	f3, err := core.OptionalField(f, "until", core.DecodeUint)
+	f3, err := core.OptionalField(f, "until", core.UintCodec{})
 	if err != nil {
 		return VtProof{}, err
 	}
-	f4, err := core.Required(f, "cbor", DecodeHex)
+	f4, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return VtProof{}, err
 	}
-	f5, err := core.OptionalField(f, "claims", core.VecOf[VtClaim]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtClaim, Dec: DecodeVtClaim}.Decode)
+	f5, err := core.OptionalField(f, "claims", core.VecOf[VtClaim]{Lo: 0, Hi: core.None[int](), Elem: VtClaimCodec{}})
 	if err != nil {
 		return VtProof{}, err
 	}
-	f6, err := core.OptionalField(f, "listings", core.VecOf[VtListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtListing, Dec: DecodeVtListing}.Decode)
+	f6, err := core.OptionalField(f, "listings", core.VecOf[VtListing]{Lo: 0, Hi: core.None[int](), Elem: VtListingCodec{}})
 	if err != nil {
 		return VtProof{}, err
 	}
-	f7, err := core.OptionalField(f, "answer", DecodeVtVersion)
+	f7, err := core.OptionalField(f, "answer", VtVersionCodec{})
 	if err != nil {
 		return VtProof{}, err
 	}
-	f8, err := core.OptionalField(f, "versions", core.VecOf[VtVersion]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersion, Dec: DecodeVtVersion}.Decode)
+	f8, err := core.OptionalField(f, "versions", core.VecOf[VtVersion]{Lo: 0, Hi: core.None[int](), Elem: VtVersionCodec{}})
 	if err != nil {
 		return VtProof{}, err
 	}
 	return VtProof{Name: f0, Kind: f1, At: f2, Until: f3, Cbor: f4, Claims: f5, Listings: f6, Answer: f7, Versions: f8}, nil
 }
+
+// VtProofCodec is VtProof's codec (EncodeVtProof, DecodeVtProof), as composites and entry points take it.
+type VtProofCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtProof.
+func (VtProofCodec) Encode(x VtProof, at core.Encoding) (core.Value, error) {
+	return EncodeVtProof(x, at)
+}
+
+// Decode is DecodeVtProof.
+func (VtProofCodec) Decode(v core.Value) (VtProof, error) {
+	return DecodeVtProof(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtProofCodec) IsNil() bool { return c == nil }
 
 // VtSchemaOutcome is `vt-schema-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtSchemaRefusal and VtSchemaOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type VtSchemaOutcome interface {
@@ -909,6 +1117,22 @@ func DecodeVtSchemaOutcome(v core.Value) (VtSchemaOutcome, error) {
 	}
 }
 
+// VtSchemaOutcomeCodec is VtSchemaOutcome's codec (EncodeVtSchemaOutcome, DecodeVtSchemaOutcome), as composites and entry points take it.
+type VtSchemaOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtSchemaOutcome.
+func (VtSchemaOutcomeCodec) Encode(x VtSchemaOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeVtSchemaOutcome(x, at)
+}
+
+// Decode is DecodeVtSchemaOutcome.
+func (VtSchemaOutcomeCodec) Decode(v core.Value) (VtSchemaOutcome, error) {
+	return DecodeVtSchemaOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSchemaOutcomeCodec) IsNil() bool { return c == nil }
+
 // VtSchemaRefusal is `vt-schema-refusal` (shared/schemas/versioned-trie-vectors.cddl).
 type VtSchemaRefusal struct {
 	// Error is the `error` entry.
@@ -934,12 +1158,28 @@ func DecodeVtSchemaRefusal(v core.Value) (VtSchemaRefusal, error) {
 	if err != nil {
 		return VtSchemaRefusal{}, err
 	}
-	f0, err := core.Required(f, "error", core.DecodeCanonicalError)
+	f0, err := core.Required(f, "error", core.CanonicalErrorCodec{})
 	if err != nil {
 		return VtSchemaRefusal{}, err
 	}
 	return VtSchemaRefusal{Error: f0}, nil
 }
+
+// VtSchemaRefusalCodec is VtSchemaRefusal's codec (EncodeVtSchemaRefusal, DecodeVtSchemaRefusal), as composites and entry points take it.
+type VtSchemaRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtSchemaRefusal.
+func (VtSchemaRefusalCodec) Encode(x VtSchemaRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeVtSchemaRefusal(x, at)
+}
+
+// Decode is DecodeVtSchemaRefusal.
+func (VtSchemaRefusalCodec) Decode(v core.Value) (VtSchemaRefusal, error) {
+	return DecodeVtSchemaRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSchemaRefusalCodec) IsNil() bool { return c == nil }
 
 // VtSnapshot is `vt-snapshot` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -967,11 +1207,11 @@ func EncodeVtSnapshot(x VtSnapshot, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[Hex]{Lo: 1, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Chunks, inner)
+	f1, err := core.VecOf[Hex]{Lo: 1, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Chunks, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: core.None[int](), Enc: EncodeVtSnapshotBudget, Dec: DecodeVtSnapshotBudget}.Encode(x.Budgets, inner)
+	f2, err := core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: core.None[int](), Elem: VtSnapshotBudgetCodec{}}.Encode(x.Budgets, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -984,20 +1224,36 @@ func DecodeVtSnapshot(v core.Value) (VtSnapshot, error) {
 	if err != nil {
 		return VtSnapshot{}, err
 	}
-	f0, err := core.Required(f, "chunkEntries", core.DecodeUint)
+	f0, err := core.Required(f, "chunkEntries", core.UintCodec{})
 	if err != nil {
 		return VtSnapshot{}, err
 	}
-	f1, err := core.Required(f, "chunks", core.VecOf[Hex]{Lo: 1, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f1, err := core.Required(f, "chunks", core.VecOf[Hex]{Lo: 1, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return VtSnapshot{}, err
 	}
-	f2, err := core.Required(f, "budgets", core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: core.None[int](), Enc: EncodeVtSnapshotBudget, Dec: DecodeVtSnapshotBudget}.Decode)
+	f2, err := core.Required(f, "budgets", core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: core.None[int](), Elem: VtSnapshotBudgetCodec{}})
 	if err != nil {
 		return VtSnapshot{}, err
 	}
 	return VtSnapshot{ChunkEntries: f0, Chunks: f1, Budgets: f2}, nil
 }
+
+// VtSnapshotCodec is VtSnapshot's codec (EncodeVtSnapshot, DecodeVtSnapshot), as composites and entry points take it.
+type VtSnapshotCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtSnapshot.
+func (VtSnapshotCodec) Encode(x VtSnapshot, at core.Encoding) (core.Value, error) {
+	return EncodeVtSnapshot(x, at)
+}
+
+// Decode is DecodeVtSnapshot.
+func (VtSnapshotCodec) Decode(v core.Value) (VtSnapshot, error) {
+	return DecodeVtSnapshot(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSnapshotCodec) IsNil() bool { return c == nil }
 
 // VtSnapshotBudget is `vt-snapshot-budget` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1049,24 +1305,40 @@ func DecodeVtSnapshotBudget(v core.Value) (VtSnapshotBudget, error) {
 	if err != nil {
 		return VtSnapshotBudget{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return VtSnapshotBudget{}, err
 	}
-	f1, err := core.Required(f, "items", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+	f1, err := core.Required(f, "items", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 	if err != nil {
 		return VtSnapshotBudget{}, err
 	}
-	f2, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+	f2, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 	if err != nil {
 		return VtSnapshotBudget{}, err
 	}
-	f3, err := core.Required(f, "outcome", DecodeVtBudgetOutcome)
+	f3, err := core.Required(f, "outcome", VtBudgetOutcomeCodec{})
 	if err != nil {
 		return VtSnapshotBudget{}, err
 	}
 	return VtSnapshotBudget{Name: f0, Items: f1, Bytes: f2, Outcome: f3}, nil
 }
+
+// VtSnapshotBudgetCodec is VtSnapshotBudget's codec (EncodeVtSnapshotBudget, DecodeVtSnapshotBudget), as composites and entry points take it.
+type VtSnapshotBudgetCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtSnapshotBudget.
+func (VtSnapshotBudgetCodec) Encode(x VtSnapshotBudget, at core.Encoding) (core.Value, error) {
+	return EncodeVtSnapshotBudget(x, at)
+}
+
+// Decode is DecodeVtSnapshotBudget.
+func (VtSnapshotBudgetCodec) Decode(v core.Value) (VtSnapshotBudget, error) {
+	return DecodeVtSnapshotBudget(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSnapshotBudgetCodec) IsNil() bool { return c == nil }
 
 // VtStateKey is `vt-state-key` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1111,20 +1383,36 @@ func DecodeVtStateKey(v core.Value) (VtStateKey, error) {
 	if err != nil {
 		return VtStateKey{}, err
 	}
-	f0, err := core.Required(f, "key", core.DecodeText)
+	f0, err := core.Required(f, "key", core.TextCodec{})
 	if err != nil {
 		return VtStateKey{}, err
 	}
-	f1, err := core.Required(f, "schema", DecodeVtSchemaOutcome)
+	f1, err := core.Required(f, "schema", VtSchemaOutcomeCodec{})
 	if err != nil {
 		return VtStateKey{}, err
 	}
-	f2, err := core.Required(f, "outcome", DecodeVtStateKeyOutcome)
+	f2, err := core.Required(f, "outcome", VtStateKeyOutcomeCodec{})
 	if err != nil {
 		return VtStateKey{}, err
 	}
 	return VtStateKey{Key: f0, Schema: f1, Outcome: f2}, nil
 }
+
+// VtStateKeyCodec is VtStateKey's codec (EncodeVtStateKey, DecodeVtStateKey), as composites and entry points take it.
+type VtStateKeyCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtStateKey.
+func (VtStateKeyCodec) Encode(x VtStateKey, at core.Encoding) (core.Value, error) {
+	return EncodeVtStateKey(x, at)
+}
+
+// Decode is DecodeVtStateKey.
+func (VtStateKeyCodec) Decode(v core.Value) (VtStateKey, error) {
+	return DecodeVtStateKey(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtStateKeyCodec) IsNil() bool { return c == nil }
 
 // VtStateKeyBytes is `vt-state-key-bytes` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1160,16 +1448,32 @@ func DecodeVtStateKeyBytes(v core.Value) (VtStateKeyBytes, error) {
 	if err != nil {
 		return VtStateKeyBytes{}, err
 	}
-	f0, err := core.Required(f, "bytes", DecodeHex)
+	f0, err := core.Required(f, "bytes", HexCodec{})
 	if err != nil {
 		return VtStateKeyBytes{}, err
 	}
-	f1, err := core.Required(f, "outcome", DecodeVtStateKeyOutcome)
+	f1, err := core.Required(f, "outcome", VtStateKeyOutcomeCodec{})
 	if err != nil {
 		return VtStateKeyBytes{}, err
 	}
 	return VtStateKeyBytes{Bytes: f0, Outcome: f1}, nil
 }
+
+// VtStateKeyBytesCodec is VtStateKeyBytes's codec (EncodeVtStateKeyBytes, DecodeVtStateKeyBytes), as composites and entry points take it.
+type VtStateKeyBytesCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtStateKeyBytes.
+func (VtStateKeyBytesCodec) Encode(x VtStateKeyBytes, at core.Encoding) (core.Value, error) {
+	return EncodeVtStateKeyBytes(x, at)
+}
+
+// Decode is DecodeVtStateKeyBytes.
+func (VtStateKeyBytesCodec) Decode(v core.Value) (VtStateKeyBytes, error) {
+	return DecodeVtStateKeyBytes(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtStateKeyBytesCodec) IsNil() bool { return c == nil }
 
 // VtStateKeyOutcome is `vt-state-key-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtStateKeyRefusal and VtStateKeyOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
@@ -1215,6 +1519,22 @@ func DecodeVtStateKeyOutcome(v core.Value) (VtStateKeyOutcome, error) {
 	}
 }
 
+// VtStateKeyOutcomeCodec is VtStateKeyOutcome's codec (EncodeVtStateKeyOutcome, DecodeVtStateKeyOutcome), as composites and entry points take it.
+type VtStateKeyOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtStateKeyOutcome.
+func (VtStateKeyOutcomeCodec) Encode(x VtStateKeyOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeVtStateKeyOutcome(x, at)
+}
+
+// Decode is DecodeVtStateKeyOutcome.
+func (VtStateKeyOutcomeCodec) Decode(v core.Value) (VtStateKeyOutcome, error) {
+	return DecodeVtStateKeyOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtStateKeyOutcomeCodec) IsNil() bool { return c == nil }
+
 // VtStateKeyRefusal is `vt-state-key-refusal` (shared/schemas/versioned-trie-vectors.cddl).
 type VtStateKeyRefusal struct {
 	// Error is the `error` entry.
@@ -1240,12 +1560,28 @@ func DecodeVtStateKeyRefusal(v core.Value) (VtStateKeyRefusal, error) {
 	if err != nil {
 		return VtStateKeyRefusal{}, err
 	}
-	f0, err := core.Required(f, "error", core.DecodeStateKeyError)
+	f0, err := core.Required(f, "error", core.StateKeyErrorCodec{})
 	if err != nil {
 		return VtStateKeyRefusal{}, err
 	}
 	return VtStateKeyRefusal{Error: f0}, nil
 }
+
+// VtStateKeyRefusalCodec is VtStateKeyRefusal's codec (EncodeVtStateKeyRefusal, DecodeVtStateKeyRefusal), as composites and entry points take it.
+type VtStateKeyRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtStateKeyRefusal.
+func (VtStateKeyRefusalCodec) Encode(x VtStateKeyRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeVtStateKeyRefusal(x, at)
+}
+
+// Decode is DecodeVtStateKeyRefusal.
+func (VtStateKeyRefusalCodec) Decode(v core.Value) (VtStateKeyRefusal, error) {
+	return DecodeVtStateKeyRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtStateKeyRefusalCodec) IsNil() bool { return c == nil }
 
 // VtUnknownVersion is `vt-unknown-version` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1278,15 +1614,31 @@ func DecodeVtUnknownVersion(v core.Value) (VtUnknownVersion, error) {
 	if err != nil {
 		return VtUnknownVersion{}, err
 	}
-	if _, err := core.Required(f, "kind", core.LiteralText("UnknownVersion")); err != nil {
+	if _, err := core.Required(f, "kind", core.LiteralText{Lit: "UnknownVersion"}); err != nil {
 		return VtUnknownVersion{}, err
 	}
-	f1, err := core.Required(f, "version", proofserrors.DecodeVersionKeyHex)
+	f1, err := core.Required(f, "version", proofserrors.VersionKeyHexCodec{})
 	if err != nil {
 		return VtUnknownVersion{}, err
 	}
 	return VtUnknownVersion{Version: f1}, nil
 }
+
+// VtUnknownVersionCodec is VtUnknownVersion's codec (EncodeVtUnknownVersion, DecodeVtUnknownVersion), as composites and entry points take it.
+type VtUnknownVersionCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtUnknownVersion.
+func (VtUnknownVersionCodec) Encode(x VtUnknownVersion, at core.Encoding) (core.Value, error) {
+	return EncodeVtUnknownVersion(x, at)
+}
+
+// Decode is DecodeVtUnknownVersion.
+func (VtUnknownVersionCodec) Decode(v core.Value) (VtUnknownVersion, error) {
+	return DecodeVtUnknownVersion(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtUnknownVersionCodec) IsNil() bool { return c == nil }
 
 // VtVersion is `vt-version` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1305,11 +1657,11 @@ func EncodeVtVersion(x VtVersion, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.EncodeOptional(x.Version, inner, core.EncodeUint)
+	f0, err := core.EncodeOptional(x.Version, inner, core.UintCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.StateRoot, inner, EncodeHex)
+	f1, err := core.EncodeOptional(x.StateRoot, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1322,16 +1674,32 @@ func DecodeVtVersion(v core.Value) (VtVersion, error) {
 	if err != nil {
 		return VtVersion{}, err
 	}
-	f0, err := core.OptionalField(f, "version", core.DecodeUint)
+	f0, err := core.OptionalField(f, "version", core.UintCodec{})
 	if err != nil {
 		return VtVersion{}, err
 	}
-	f1, err := core.OptionalField(f, "stateRoot", DecodeHex)
+	f1, err := core.OptionalField(f, "stateRoot", HexCodec{})
 	if err != nil {
 		return VtVersion{}, err
 	}
 	return VtVersion{Version: f0, StateRoot: f1}, nil
 }
+
+// VtVersionCodec is VtVersion's codec (EncodeVtVersion, DecodeVtVersion), as composites and entry points take it.
+type VtVersionCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtVersion.
+func (VtVersionCodec) Encode(x VtVersion, at core.Encoding) (core.Value, error) {
+	return EncodeVtVersion(x, at)
+}
+
+// Decode is DecodeVtVersion.
+func (VtVersionCodec) Decode(v core.Value) (VtVersion, error) {
+	return DecodeVtVersion(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionCodec) IsNil() bool { return c == nil }
 
 // VtVersionCheck is `vt-version-check` (shared/schemas/versioned-trie-vectors.cddl).
 type VtVersionCheck string
@@ -1365,6 +1733,22 @@ func EncodeVtVersionCheck(x VtVersionCheck, at core.Encoding) (core.Value, error
 func DecodeVtVersionCheck(v core.Value) (VtVersionCheck, error) {
 	return core.DecodeTextChoice(v, VtVersionCheck.Valid)
 }
+
+// VtVersionCheckCodec is VtVersionCheck's codec (EncodeVtVersionCheck, DecodeVtVersionCheck), as composites and entry points take it.
+type VtVersionCheckCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtVersionCheck.
+func (VtVersionCheckCodec) Encode(x VtVersionCheck, at core.Encoding) (core.Value, error) {
+	return EncodeVtVersionCheck(x, at)
+}
+
+// Decode is DecodeVtVersionCheck.
+func (VtVersionCheckCodec) Decode(v core.Value) (VtVersionCheck, error) {
+	return DecodeVtVersionCheck(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionCheckCodec) IsNil() bool { return c == nil }
 
 // VtVersionError is `vt-version-error` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtVersionNotIncreasing, VtUnknownVersion and VtInvalidVersion, each held by value (a pointer to one is no alternative).
 type VtVersionError interface {
@@ -1418,6 +1802,22 @@ func DecodeVtVersionError(v core.Value) (VtVersionError, error) {
 		return rec, nil
 	}
 }
+
+// VtVersionErrorCodec is VtVersionError's codec (EncodeVtVersionError, DecodeVtVersionError), as composites and entry points take it.
+type VtVersionErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtVersionError.
+func (VtVersionErrorCodec) Encode(x VtVersionError, at core.Encoding) (core.Value, error) {
+	return EncodeVtVersionError(x, at)
+}
+
+// Decode is DecodeVtVersionError.
+func (VtVersionErrorCodec) Decode(v core.Value) (VtVersionError, error) {
+	return DecodeVtVersionError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionErrorCodec) IsNil() bool { return c == nil }
 
 // VtVersionErrorCase is `vt-version-error-case` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1473,19 +1873,19 @@ func EncodeVtVersionErrorCase(x VtVersionErrorCase, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Deltas, inner, core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode)
+	f3, err := core.EncodeOptional(x.Deltas, inner, core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.EncodeOptional(x.Root, inner, EncodeHex)
+	f4, err := core.EncodeOptional(x.Root, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Proof, inner, EncodeHex)
+	f5, err := core.EncodeOptional(x.Proof, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.At, inner, EncodeHex)
+	f6, err := core.EncodeOptional(x.At, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1502,40 +1902,56 @@ func DecodeVtVersionErrorCase(v core.Value) (VtVersionErrorCase, error) {
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f1, err := core.Required(f, "width", core.DecodeUint)
+	f1, err := core.Required(f, "width", core.UintCodec{})
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f2, err := core.Required(f, "check", DecodeVtVersionCheck)
+	f2, err := core.Required(f, "check", VtVersionCheckCodec{})
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f3, err := core.OptionalField(f, "deltas", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f3, err := core.OptionalField(f, "deltas", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f4, err := core.OptionalField(f, "root", DecodeHex)
+	f4, err := core.OptionalField(f, "root", HexCodec{})
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f5, err := core.OptionalField(f, "proof", DecodeHex)
+	f5, err := core.OptionalField(f, "proof", HexCodec{})
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f6, err := core.OptionalField(f, "at", DecodeHex)
+	f6, err := core.OptionalField(f, "at", HexCodec{})
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f7, err := core.Required(f, "outcome", DecodeVtVersionError)
+	f7, err := core.Required(f, "outcome", VtVersionErrorCodec{})
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
 	return VtVersionErrorCase{Name: f0, Width: f1, Check: f2, Deltas: f3, Root: f4, Proof: f5, At: f6, Outcome: f7}, nil
 }
+
+// VtVersionErrorCaseCodec is VtVersionErrorCase's codec (EncodeVtVersionErrorCase, DecodeVtVersionErrorCase), as composites and entry points take it.
+type VtVersionErrorCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtVersionErrorCase.
+func (VtVersionErrorCaseCodec) Encode(x VtVersionErrorCase, at core.Encoding) (core.Value, error) {
+	return EncodeVtVersionErrorCase(x, at)
+}
+
+// Decode is DecodeVtVersionErrorCase.
+func (VtVersionErrorCaseCodec) Decode(v core.Value) (VtVersionErrorCase, error) {
+	return DecodeVtVersionErrorCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionErrorCaseCodec) IsNil() bool { return c == nil }
 
 // VtVersionKey is `vt-version-key` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1582,20 +1998,36 @@ func DecodeVtVersionKey(v core.Value) (VtVersionKey, error) {
 	if err != nil {
 		return VtVersionKey{}, err
 	}
-	f0, err := core.Required(f, "version", core.DecodeUint)
+	f0, err := core.Required(f, "version", core.UintCodec{})
 	if err != nil {
 		return VtVersionKey{}, err
 	}
-	f1, err := core.Required(f, "key", DecodeHex)
+	f1, err := core.Required(f, "key", HexCodec{})
 	if err != nil {
 		return VtVersionKey{}, err
 	}
-	f2, err := core.Required(f, "outcome", DecodeVtVersionKeyOutcome)
+	f2, err := core.Required(f, "outcome", VtVersionKeyOutcomeCodec{})
 	if err != nil {
 		return VtVersionKey{}, err
 	}
 	return VtVersionKey{Version: f0, Key: f1, Outcome: f2}, nil
 }
+
+// VtVersionKeyCodec is VtVersionKey's codec (EncodeVtVersionKey, DecodeVtVersionKey), as composites and entry points take it.
+type VtVersionKeyCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtVersionKey.
+func (VtVersionKeyCodec) Encode(x VtVersionKey, at core.Encoding) (core.Value, error) {
+	return EncodeVtVersionKey(x, at)
+}
+
+// Decode is DecodeVtVersionKey.
+func (VtVersionKeyCodec) Decode(v core.Value) (VtVersionKey, error) {
+	return DecodeVtVersionKey(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionKeyCodec) IsNil() bool { return c == nil }
 
 // VtVersionKeyOutcome is `vt-version-key-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtInvalidVersion and VtVersionKeyOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type VtVersionKeyOutcome interface {
@@ -1639,6 +2071,22 @@ func DecodeVtVersionKeyOutcome(v core.Value) (VtVersionKeyOutcome, error) {
 	}
 }
 
+// VtVersionKeyOutcomeCodec is VtVersionKeyOutcome's codec (EncodeVtVersionKeyOutcome, DecodeVtVersionKeyOutcome), as composites and entry points take it.
+type VtVersionKeyOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtVersionKeyOutcome.
+func (VtVersionKeyOutcomeCodec) Encode(x VtVersionKeyOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeVtVersionKeyOutcome(x, at)
+}
+
+// Decode is DecodeVtVersionKeyOutcome.
+func (VtVersionKeyOutcomeCodec) Decode(v core.Value) (VtVersionKeyOutcome, error) {
+	return DecodeVtVersionKeyOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionKeyOutcomeCodec) IsNil() bool { return c == nil }
+
 // VtVersionNotIncreasing is `vt-version-not-increasing` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // A delta whose version is not above the replica's head: the head's key and the delta's.
@@ -1677,16 +2125,32 @@ func DecodeVtVersionNotIncreasing(v core.Value) (VtVersionNotIncreasing, error) 
 	if err != nil {
 		return VtVersionNotIncreasing{}, err
 	}
-	if _, err := core.Required(f, "kind", core.LiteralText("VersionNotIncreasing")); err != nil {
+	if _, err := core.Required(f, "kind", core.LiteralText{Lit: "VersionNotIncreasing"}); err != nil {
 		return VtVersionNotIncreasing{}, err
 	}
-	f1, err := core.Required(f, "head", proofserrors.DecodeVersionKeyHex)
+	f1, err := core.Required(f, "head", proofserrors.VersionKeyHexCodec{})
 	if err != nil {
 		return VtVersionNotIncreasing{}, err
 	}
-	f2, err := core.Required(f, "next", proofserrors.DecodeVersionKeyHex)
+	f2, err := core.Required(f, "next", proofserrors.VersionKeyHexCodec{})
 	if err != nil {
 		return VtVersionNotIncreasing{}, err
 	}
 	return VtVersionNotIncreasing{Head: f1, Next: f2}, nil
 }
+
+// VtVersionNotIncreasingCodec is VtVersionNotIncreasing's codec (EncodeVtVersionNotIncreasing, DecodeVtVersionNotIncreasing), as composites and entry points take it.
+type VtVersionNotIncreasingCodec struct{ core.NoMisuse }
+
+// Encode is EncodeVtVersionNotIncreasing.
+func (VtVersionNotIncreasingCodec) Encode(x VtVersionNotIncreasing, at core.Encoding) (core.Value, error) {
+	return EncodeVtVersionNotIncreasing(x, at)
+}
+
+// Decode is DecodeVtVersionNotIncreasing.
+func (VtVersionNotIncreasingCodec) Decode(v core.Value) (VtVersionNotIncreasing, error) {
+	return DecodeVtVersionNotIncreasing(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionNotIncreasingCodec) IsNil() bool { return c == nil }

@@ -57,24 +57,40 @@ func DecodeBloomCombination(v core.Value) (BloomCombination, error) {
 	if err != nil {
 		return BloomCombination{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return BloomCombination{}, err
 	}
-	f1, err := core.Required(f, "left", DecodeHex)
+	f1, err := core.Required(f, "left", HexCodec{})
 	if err != nil {
 		return BloomCombination{}, err
 	}
-	f2, err := core.Required(f, "right", DecodeHex)
+	f2, err := core.Required(f, "right", HexCodec{})
 	if err != nil {
 		return BloomCombination{}, err
 	}
-	f3, err := core.Required(f, "outcome", DecodeBloomCombinationOutcome)
+	f3, err := core.Required(f, "outcome", BloomCombinationOutcomeCodec{})
 	if err != nil {
 		return BloomCombination{}, err
 	}
 	return BloomCombination{Name: f0, Left: f1, Right: f2, Outcome: f3}, nil
 }
+
+// BloomCombinationCodec is BloomCombination's codec (EncodeBloomCombination, DecodeBloomCombination), as composites and entry points take it.
+type BloomCombinationCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomCombination.
+func (BloomCombinationCodec) Encode(x BloomCombination, at core.Encoding) (core.Value, error) {
+	return EncodeBloomCombination(x, at)
+}
+
+// Decode is DecodeBloomCombination.
+func (BloomCombinationCodec) Decode(v core.Value) (BloomCombination, error) {
+	return DecodeBloomCombination(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomCombinationCodec) IsNil() bool { return c == nil }
 
 // BloomCombinationOutcome is `bloom-combination-outcome` (shared/schemas/bloom-vectors.cddl): a choice of BloomCombined and BloomRefused, each held by value (a pointer to one is no alternative).
 type BloomCombinationOutcome interface {
@@ -119,6 +135,22 @@ func DecodeBloomCombinationOutcome(v core.Value) (BloomCombinationOutcome, error
 	}
 }
 
+// BloomCombinationOutcomeCodec is BloomCombinationOutcome's codec (EncodeBloomCombinationOutcome, DecodeBloomCombinationOutcome), as composites and entry points take it.
+type BloomCombinationOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomCombinationOutcome.
+func (BloomCombinationOutcomeCodec) Encode(x BloomCombinationOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeBloomCombinationOutcome(x, at)
+}
+
+// Decode is DecodeBloomCombinationOutcome.
+func (BloomCombinationOutcomeCodec) Decode(v core.Value) (BloomCombinationOutcome, error) {
+	return DecodeBloomCombinationOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomCombinationOutcomeCodec) IsNil() bool { return c == nil }
+
 // BloomCombined is `bloom-combined` (shared/schemas/bloom-vectors.cddl).
 type BloomCombined struct {
 	// Union is the `union` entry.
@@ -151,16 +183,32 @@ func DecodeBloomCombined(v core.Value) (BloomCombined, error) {
 	if err != nil {
 		return BloomCombined{}, err
 	}
-	f0, err := core.Required(f, "union", DecodeHex)
+	f0, err := core.Required(f, "union", HexCodec{})
 	if err != nil {
 		return BloomCombined{}, err
 	}
-	f1, err := core.Required(f, "intersect", DecodeHex)
+	f1, err := core.Required(f, "intersect", HexCodec{})
 	if err != nil {
 		return BloomCombined{}, err
 	}
 	return BloomCombined{Union: f0, Intersect: f1}, nil
 }
+
+// BloomCombinedCodec is BloomCombined's codec (EncodeBloomCombined, DecodeBloomCombined), as composites and entry points take it.
+type BloomCombinedCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomCombined.
+func (BloomCombinedCodec) Encode(x BloomCombined, at core.Encoding) (core.Value, error) {
+	return EncodeBloomCombined(x, at)
+}
+
+// Decode is DecodeBloomCombined.
+func (BloomCombinedCodec) Decode(v core.Value) (BloomCombined, error) {
+	return DecodeBloomCombined(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomCombinedCodec) IsNil() bool { return c == nil }
 
 // BloomDecoding is `bloom-decoding` (shared/schemas/bloom-vectors.cddl).
 //
@@ -205,20 +253,36 @@ func DecodeBloomDecoding(v core.Value) (BloomDecoding, error) {
 	if err != nil {
 		return BloomDecoding{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return BloomDecoding{}, err
 	}
-	f1, err := core.Required(f, "cbor", DecodeHex)
+	f1, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return BloomDecoding{}, err
 	}
-	f2, err := core.Required(f, "outcome", DecodeBloomOutcome)
+	f2, err := core.Required(f, "outcome", BloomOutcomeCodec{})
 	if err != nil {
 		return BloomDecoding{}, err
 	}
 	return BloomDecoding{Name: f0, Cbor: f1, Outcome: f2}, nil
 }
+
+// BloomDecodingCodec is BloomDecoding's codec (EncodeBloomDecoding, DecodeBloomDecoding), as composites and entry points take it.
+type BloomDecodingCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomDecoding.
+func (BloomDecodingCodec) Encode(x BloomDecoding, at core.Encoding) (core.Value, error) {
+	return EncodeBloomDecoding(x, at)
+}
+
+// Decode is DecodeBloomDecoding.
+func (BloomDecodingCodec) Decode(v core.Value) (BloomDecoding, error) {
+	return DecodeBloomDecoding(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomDecodingCodec) IsNil() bool { return c == nil }
 
 // BloomFilterCase is `bloom-filter-case` (shared/schemas/bloom-vectors.cddl).
 //
@@ -273,11 +337,11 @@ func EncodeBloomFilterCase(x BloomFilterCase, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Items, inner)
+	f3, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Items, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Values, inner)
+	f4, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.Values, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -289,11 +353,11 @@ func EncodeBloomFilterCase(x BloomFilterCase, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[BloomItemQuery]{Lo: 0, Hi: core.None[int](), Enc: EncodeBloomItemQuery, Dec: DecodeBloomItemQuery}.Encode(x.ItemQueries, inner)
+	f7, err := core.VecOf[BloomItemQuery]{Lo: 0, Hi: core.None[int](), Elem: BloomItemQueryCodec{}}.Encode(x.ItemQueries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[BloomValueQuery]{Lo: 0, Hi: core.None[int](), Enc: EncodeBloomValueQuery, Dec: DecodeBloomValueQuery}.Encode(x.ValueQueries, inner)
+	f8, err := core.VecOf[BloomValueQuery]{Lo: 0, Hi: core.None[int](), Elem: BloomValueQueryCodec{}}.Encode(x.ValueQueries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -306,44 +370,60 @@ func DecodeBloomFilterCase(v core.Value) (BloomFilterCase, error) {
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f1, err := core.Required(f, "m", core.DecodeUint)
+	f1, err := core.Required(f, "m", core.UintCodec{})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f2, err := core.Required(f, "k", core.DecodeUint)
+	f2, err := core.Required(f, "k", core.UintCodec{})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f3, err := core.Required(f, "items", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f3, err := core.Required(f, "items", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f4, err := core.Required(f, "values", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f4, err := core.Required(f, "values", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f5, err := core.Required(f, "cbor", DecodeHex)
+	f5, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f6, err := core.Required(f, "setBits", core.DecodeUint)
+	f6, err := core.Required(f, "setBits", core.UintCodec{})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f7, err := core.Required(f, "itemQueries", core.VecOf[BloomItemQuery]{Lo: 0, Hi: core.None[int](), Enc: EncodeBloomItemQuery, Dec: DecodeBloomItemQuery}.Decode)
+	f7, err := core.Required(f, "itemQueries", core.VecOf[BloomItemQuery]{Lo: 0, Hi: core.None[int](), Elem: BloomItemQueryCodec{}})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f8, err := core.Required(f, "valueQueries", core.VecOf[BloomValueQuery]{Lo: 0, Hi: core.None[int](), Enc: EncodeBloomValueQuery, Dec: DecodeBloomValueQuery}.Decode)
+	f8, err := core.Required(f, "valueQueries", core.VecOf[BloomValueQuery]{Lo: 0, Hi: core.None[int](), Elem: BloomValueQueryCodec{}})
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
 	return BloomFilterCase{Name: f0, M: f1, K: f2, Items: f3, Values: f4, Cbor: f5, SetBits: f6, ItemQueries: f7, ValueQueries: f8}, nil
 }
+
+// BloomFilterCaseCodec is BloomFilterCase's codec (EncodeBloomFilterCase, DecodeBloomFilterCase), as composites and entry points take it.
+type BloomFilterCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomFilterCase.
+func (BloomFilterCaseCodec) Encode(x BloomFilterCase, at core.Encoding) (core.Value, error) {
+	return EncodeBloomFilterCase(x, at)
+}
+
+// Decode is DecodeBloomFilterCase.
+func (BloomFilterCaseCodec) Decode(v core.Value) (BloomFilterCase, error) {
+	return DecodeBloomFilterCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomFilterCaseCodec) IsNil() bool { return c == nil }
 
 // BloomIndices is `bloom-indices` (shared/schemas/bloom-vectors.cddl).
 //
@@ -388,7 +468,7 @@ func EncodeBloomIndices(x BloomIndices, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[uint64]{Lo: 1, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode(x.Indices, inner)
+	f4, err := core.VecOf[uint64]{Lo: 1, Hi: core.None[int](), Elem: core.UintCodec{}}.Encode(x.Indices, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -401,28 +481,44 @@ func DecodeBloomIndices(v core.Value) (BloomIndices, error) {
 	if err != nil {
 		return BloomIndices{}, err
 	}
-	f0, err := core.Required(f, "m", core.DecodeUint)
+	f0, err := core.Required(f, "m", core.UintCodec{})
 	if err != nil {
 		return BloomIndices{}, err
 	}
-	f1, err := core.Required(f, "k", core.DecodeUint)
+	f1, err := core.Required(f, "k", core.UintCodec{})
 	if err != nil {
 		return BloomIndices{}, err
 	}
-	f2, err := core.Required(f, "item", DecodeHex)
+	f2, err := core.Required(f, "item", HexCodec{})
 	if err != nil {
 		return BloomIndices{}, err
 	}
-	f3, err := core.Required(f, "digest", DecodeHex)
+	f3, err := core.Required(f, "digest", HexCodec{})
 	if err != nil {
 		return BloomIndices{}, err
 	}
-	f4, err := core.Required(f, "indices", core.VecOf[uint64]{Lo: 1, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode)
+	f4, err := core.Required(f, "indices", core.VecOf[uint64]{Lo: 1, Hi: core.None[int](), Elem: core.UintCodec{}})
 	if err != nil {
 		return BloomIndices{}, err
 	}
 	return BloomIndices{M: f0, K: f1, Item: f2, Digest: f3, Indices: f4}, nil
 }
+
+// BloomIndicesCodec is BloomIndices's codec (EncodeBloomIndices, DecodeBloomIndices), as composites and entry points take it.
+type BloomIndicesCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomIndices.
+func (BloomIndicesCodec) Encode(x BloomIndices, at core.Encoding) (core.Value, error) {
+	return EncodeBloomIndices(x, at)
+}
+
+// Decode is DecodeBloomIndices.
+func (BloomIndicesCodec) Decode(v core.Value) (BloomIndices, error) {
+	return DecodeBloomIndices(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomIndicesCodec) IsNil() bool { return c == nil }
 
 // BloomItemQuery is `bloom-item-query` (shared/schemas/bloom-vectors.cddl).
 type BloomItemQuery struct {
@@ -456,16 +552,32 @@ func DecodeBloomItemQuery(v core.Value) (BloomItemQuery, error) {
 	if err != nil {
 		return BloomItemQuery{}, err
 	}
-	f0, err := core.Required(f, "item", DecodeHex)
+	f0, err := core.Required(f, "item", HexCodec{})
 	if err != nil {
 		return BloomItemQuery{}, err
 	}
-	f1, err := core.Required(f, "contains", core.DecodeBool)
+	f1, err := core.Required(f, "contains", core.BoolCodec{})
 	if err != nil {
 		return BloomItemQuery{}, err
 	}
 	return BloomItemQuery{Item: f0, Contains: f1}, nil
 }
+
+// BloomItemQueryCodec is BloomItemQuery's codec (EncodeBloomItemQuery, DecodeBloomItemQuery), as composites and entry points take it.
+type BloomItemQueryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomItemQuery.
+func (BloomItemQueryCodec) Encode(x BloomItemQuery, at core.Encoding) (core.Value, error) {
+	return EncodeBloomItemQuery(x, at)
+}
+
+// Decode is DecodeBloomItemQuery.
+func (BloomItemQueryCodec) Decode(v core.Value) (BloomItemQuery, error) {
+	return DecodeBloomItemQuery(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomItemQueryCodec) IsNil() bool { return c == nil }
 
 // BloomOutcome is `bloom-outcome` (shared/schemas/bloom-vectors.cddl): a choice of BloomRefused and BloomOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type BloomOutcome interface {
@@ -509,6 +621,22 @@ func DecodeBloomOutcome(v core.Value) (BloomOutcome, error) {
 	}
 }
 
+// BloomOutcomeCodec is BloomOutcome's codec (EncodeBloomOutcome, DecodeBloomOutcome), as composites and entry points take it.
+type BloomOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomOutcome.
+func (BloomOutcomeCodec) Encode(x BloomOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeBloomOutcome(x, at)
+}
+
+// Decode is DecodeBloomOutcome.
+func (BloomOutcomeCodec) Decode(v core.Value) (BloomOutcome, error) {
+	return DecodeBloomOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomOutcomeCodec) IsNil() bool { return c == nil }
+
 // BloomParamsCase is `bloom-params-case` (shared/schemas/bloom-vectors.cddl).
 //
 // Filter parameters: "accepted", or the whole refusal, the bits checked before the hashes.
@@ -550,20 +678,36 @@ func DecodeBloomParamsCase(v core.Value) (BloomParamsCase, error) {
 	if err != nil {
 		return BloomParamsCase{}, err
 	}
-	f0, err := core.Required(f, "m", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+	f0, err := core.Required(f, "m", core.Int32In{Lo: -2147483648, Hi: 2147483647})
 	if err != nil {
 		return BloomParamsCase{}, err
 	}
-	f1, err := core.Required(f, "k", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+	f1, err := core.Required(f, "k", core.Int32In{Lo: -2147483648, Hi: 2147483647})
 	if err != nil {
 		return BloomParamsCase{}, err
 	}
-	f2, err := core.Required(f, "outcome", DecodeBloomOutcome)
+	f2, err := core.Required(f, "outcome", BloomOutcomeCodec{})
 	if err != nil {
 		return BloomParamsCase{}, err
 	}
 	return BloomParamsCase{M: f0, K: f1, Outcome: f2}, nil
 }
+
+// BloomParamsCaseCodec is BloomParamsCase's codec (EncodeBloomParamsCase, DecodeBloomParamsCase), as composites and entry points take it.
+type BloomParamsCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomParamsCase.
+func (BloomParamsCaseCodec) Encode(x BloomParamsCase, at core.Encoding) (core.Value, error) {
+	return EncodeBloomParamsCase(x, at)
+}
+
+// Decode is DecodeBloomParamsCase.
+func (BloomParamsCaseCodec) Decode(v core.Value) (BloomParamsCase, error) {
+	return DecodeBloomParamsCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomParamsCaseCodec) IsNil() bool { return c == nil }
 
 // BloomRefused is `bloom-refused` (shared/schemas/bloom-vectors.cddl).
 type BloomRefused struct {
@@ -590,12 +734,28 @@ func DecodeBloomRefused(v core.Value) (BloomRefused, error) {
 	if err != nil {
 		return BloomRefused{}, err
 	}
-	f0, err := core.Required(f, "error", bloomerrors.DecodeBloomError)
+	f0, err := core.Required(f, "error", bloomerrors.BloomErrorCodec{})
 	if err != nil {
 		return BloomRefused{}, err
 	}
 	return BloomRefused{Error: f0}, nil
 }
+
+// BloomRefusedCodec is BloomRefused's codec (EncodeBloomRefused, DecodeBloomRefused), as composites and entry points take it.
+type BloomRefusedCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomRefused.
+func (BloomRefusedCodec) Encode(x BloomRefused, at core.Encoding) (core.Value, error) {
+	return EncodeBloomRefused(x, at)
+}
+
+// Decode is DecodeBloomRefused.
+func (BloomRefusedCodec) Decode(v core.Value) (BloomRefused, error) {
+	return DecodeBloomRefused(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomRefusedCodec) IsNil() bool { return c == nil }
 
 // BloomValueQuery is `bloom-value-query` (shared/schemas/bloom-vectors.cddl).
 type BloomValueQuery struct {
@@ -629,16 +789,32 @@ func DecodeBloomValueQuery(v core.Value) (BloomValueQuery, error) {
 	if err != nil {
 		return BloomValueQuery{}, err
 	}
-	f0, err := core.Required(f, "value", DecodeHex)
+	f0, err := core.Required(f, "value", HexCodec{})
 	if err != nil {
 		return BloomValueQuery{}, err
 	}
-	f1, err := core.Required(f, "contains", core.DecodeBool)
+	f1, err := core.Required(f, "contains", core.BoolCodec{})
 	if err != nil {
 		return BloomValueQuery{}, err
 	}
 	return BloomValueQuery{Value: f0, Contains: f1}, nil
 }
+
+// BloomValueQueryCodec is BloomValueQuery's codec (EncodeBloomValueQuery, DecodeBloomValueQuery), as composites and entry points take it.
+type BloomValueQueryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomValueQuery.
+func (BloomValueQueryCodec) Encode(x BloomValueQuery, at core.Encoding) (core.Value, error) {
+	return EncodeBloomValueQuery(x, at)
+}
+
+// Decode is DecodeBloomValueQuery.
+func (BloomValueQueryCodec) Decode(v core.Value) (BloomValueQuery, error) {
+	return DecodeBloomValueQuery(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomValueQueryCodec) IsNil() bool { return c == nil }
 
 // BloomVectors is `bloom-vectors` (shared/schemas/bloom-vectors.cddl).
 type BloomVectors struct {
@@ -680,23 +856,23 @@ func EncodeBloomVectors(x BloomVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[BloomIndices]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomIndices, Dec: DecodeBloomIndices}.Encode(x.Indices, inner)
+	f4, err := core.VecOf[BloomIndices]{Lo: 1, Hi: core.None[int](), Elem: BloomIndicesCodec{}}.Encode(x.Indices, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[BloomFilterCase]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomFilterCase, Dec: DecodeBloomFilterCase}.Encode(x.Filters, inner)
+	f5, err := core.VecOf[BloomFilterCase]{Lo: 1, Hi: core.None[int](), Elem: BloomFilterCaseCodec{}}.Encode(x.Filters, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[BloomCombination]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomCombination, Dec: DecodeBloomCombination}.Encode(x.Combinations, inner)
+	f6, err := core.VecOf[BloomCombination]{Lo: 1, Hi: core.None[int](), Elem: BloomCombinationCodec{}}.Encode(x.Combinations, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[BloomParamsCase]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomParamsCase, Dec: DecodeBloomParamsCase}.Encode(x.Params, inner)
+	f7, err := core.VecOf[BloomParamsCase]{Lo: 1, Hi: core.None[int](), Elem: BloomParamsCaseCodec{}}.Encode(x.Params, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[BloomDecoding]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomDecoding, Dec: DecodeBloomDecoding}.Encode(x.Decodings, inner)
+	f8, err := core.VecOf[BloomDecoding]{Lo: 1, Hi: core.None[int](), Elem: BloomDecodingCodec{}}.Encode(x.Decodings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -709,40 +885,56 @@ func DecodeBloomVectors(v core.Value) (BloomVectors, error) {
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/bloom.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/bloom.md"}); err != nil {
 		return BloomVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 1}); err != nil {
 		return BloomVectors{}, err
 	}
-	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {
+	if _, err := core.Required(f, "hash", core.LiteralText{Lit: "SHA-256"}); err != nil {
 		return BloomVectors{}, err
 	}
-	if _, err := core.Required(f, "tag", core.LiteralText("dilf4s/bloom/v1")); err != nil {
+	if _, err := core.Required(f, "tag", core.LiteralText{Lit: "dilf4s/bloom/v1"}); err != nil {
 		return BloomVectors{}, err
 	}
-	f4, err := core.Required(f, "indices", core.VecOf[BloomIndices]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomIndices, Dec: DecodeBloomIndices}.Decode)
+	f4, err := core.Required(f, "indices", core.VecOf[BloomIndices]{Lo: 1, Hi: core.None[int](), Elem: BloomIndicesCodec{}})
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	f5, err := core.Required(f, "filters", core.VecOf[BloomFilterCase]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomFilterCase, Dec: DecodeBloomFilterCase}.Decode)
+	f5, err := core.Required(f, "filters", core.VecOf[BloomFilterCase]{Lo: 1, Hi: core.None[int](), Elem: BloomFilterCaseCodec{}})
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	f6, err := core.Required(f, "combinations", core.VecOf[BloomCombination]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomCombination, Dec: DecodeBloomCombination}.Decode)
+	f6, err := core.Required(f, "combinations", core.VecOf[BloomCombination]{Lo: 1, Hi: core.None[int](), Elem: BloomCombinationCodec{}})
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	f7, err := core.Required(f, "params", core.VecOf[BloomParamsCase]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomParamsCase, Dec: DecodeBloomParamsCase}.Decode)
+	f7, err := core.Required(f, "params", core.VecOf[BloomParamsCase]{Lo: 1, Hi: core.None[int](), Elem: BloomParamsCaseCodec{}})
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	f8, err := core.Required(f, "decodings", core.VecOf[BloomDecoding]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomDecoding, Dec: DecodeBloomDecoding}.Decode)
+	f8, err := core.Required(f, "decodings", core.VecOf[BloomDecoding]{Lo: 1, Hi: core.None[int](), Elem: BloomDecodingCodec{}})
 	if err != nil {
 		return BloomVectors{}, err
 	}
 	return BloomVectors{Indices: f4, Filters: f5, Combinations: f6, Params: f7, Decodings: f8}, nil
 }
+
+// BloomVectorsCodec is BloomVectors's codec (EncodeBloomVectors, DecodeBloomVectors), as composites and entry points take it.
+type BloomVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBloomVectors.
+func (BloomVectorsCodec) Encode(x BloomVectors, at core.Encoding) (core.Value, error) {
+	return EncodeBloomVectors(x, at)
+}
+
+// Decode is DecodeBloomVectors.
+func (BloomVectorsCodec) Decode(v core.Value) (BloomVectors, error) {
+	return DecodeBloomVectors(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomVectorsCodec) IsNil() bool { return c == nil }
 
 // Hex is `hex` (shared/schemas/bloom-vectors.cddl).
 type Hex = string
@@ -756,3 +948,19 @@ func EncodeHex(x Hex, at core.Encoding) (core.Value, error) {
 func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
+
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }

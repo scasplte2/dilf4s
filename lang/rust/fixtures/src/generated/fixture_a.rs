@@ -11,9 +11,9 @@ pub struct Item {
 }
 
 impl c::Model for Item {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("x", &c::UINT, &self.x, inner)?,
         ])
     }

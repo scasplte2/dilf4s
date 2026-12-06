@@ -191,13 +191,38 @@ object Proofs {
   private def bytesLeafOf[H](h: Hasher[H], tagged: Boolean, leaf: Array[Byte]): Array[Byte] =
     hashing[H](tagged)(using h).leaf(bv(leaf)).bytes.toArray
 
-  def merkleRoot(tagged: Boolean, a: Algorithm, leafHashes: java.util.List[Array[Byte]]): Result[Array[Byte], JMerkleError] =
-    merkleRootOf(Hashes.hasher(a), tagged, leafHashes)
+  /** A Merkle producer's outcome ([[CallerRead.outcome]]): a null leaf hash as the family's `TypeMismatch`. */
+  private def leafRead[A](e: Either[CallerRead[MerkleError], A]): Result[A, JMerkleError] =
+    CallerRead.outcome(e)(Errors.merkleError, new JMerkleError.TypeMismatch(_))
 
-  private def merkleRootOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]]): Result[Array[Byte], JMerkleError] = {
+  /**
+   * The caller's leaf hashes, the list at `position`, as digests of `H`: each element read once, in order
+   * ([[CallerRead.captured]]: the first null is `HostNull` of `BYTES` at its index, and nothing past it is read); then
+   * every width, in order, on views of the arrays read; then each copied, so no array is copied and nothing is hashed
+   * before every width passes.
+   */
+  private def leafDigests[H](position: Int, leafHashes: java.util.List[Array[Byte]])(
+    using h: Hasher[H]
+  ): Either[CallerRead[MerkleError], Vector[Digest[H]]] =
+    for {
+      arrays <- CallerRead.captured(leafHashes, HostType.BYTES, position)(Some(_))
+      _ <- arrays.zipWithIndex.traverse_ {
+        case (d, i) => CallerRead.refused(Digest.fromBytes[H](ByteVector.view(d)).leftMap(leafHashError(i, _)))
+      }
+      ds <- arrays.zipWithIndex.traverse { case (d, i) => CallerRead.refused(Digest.fromBytes[H](bv(d)).leftMap(leafHashError(i, _))) }
+    } yield ds
+
+  private def leafHashError(index: Int, e: xyz.kd5ujc.core.hash.HashError): MerkleError =
+    MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.LeafHashes(index), e))
+
+  /** The root of the caller's leaf hashes, the list at `position` ([[leafDigests]]: read once, measured, then copied). */
+  def merkleRoot(tagged: Boolean, a: Algorithm, position: Int, leafHashes: java.util.List[Array[Byte]]): Result[Array[Byte], JMerkleError] =
+    merkleRootOf(Hashes.hasher(a), tagged, position, leafHashes)
+
+  private def merkleRootOf[H](h: Hasher[H], tagged: Boolean, position: Int, leafHashes: java.util.List[Array[Byte]]) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes).map(ds => MerkleTree.fromLeafHashes[H](ds).root.bytes.toArray))
+    leafRead(leafDigests[H](position, leafHashes).map(ds => MerkleTree.fromLeafHashes[H](ds).root.bytes.toArray))
   }
 
   private def inclusionOf[H](p: InclusionProof[H]): xyz.kd5ujc.dilf4s.Merkle.InclusionProof =
@@ -212,36 +237,47 @@ object Proofs {
   private def consistency[H: Hasher](p: xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof): Either[MerkleError, ConsistencyProof[H]] =
     digests[H](MerkleError.DigestSubject.Path(_))(p.path()).flatMap(ConsistencyProof.from(p.oldSize(), p.newSize(), _))
 
+  /** The inclusion proof of leaf `index` of the caller's leaf hashes, the list at `position` ([[leafDigests]]). */
   def inclusionProof(
     tagged:     Boolean,
     a:          Algorithm,
+    position:   Int,
     leafHashes: java.util.List[Array[Byte]],
     index:      Long
-  ): Result[xyz.kd5ujc.dilf4s.Merkle.InclusionProof, JMerkleError] = inclusionProofOf(Hashes.hasher(a), tagged, leafHashes, index)
+  ): Result[xyz.kd5ujc.dilf4s.Merkle.InclusionProof, JMerkleError] = inclusionProofOf(Hashes.hasher(a), tagged, position, leafHashes, index)
 
-  private def inclusionProofOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]], index: Long) = {
+  private def inclusionProofOf[H](h: Hasher[H], tagged: Boolean, position: Int, leafHashes: java.util.List[Array[Byte]], index: Long) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(
-      digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes)
-        .flatMap(ds => MerkleTree.fromLeafHashes[H](ds).inclusionProof(index))
+    leafRead(
+      leafDigests[H](position, leafHashes)
+        .flatMap(ds => CallerRead.refused(MerkleTree.fromLeafHashes[H](ds).inclusionProof(index)))
         .map(inclusionOf)
     )
   }
 
+  /** The consistency proof from the first `oldSize` of the caller's leaf hashes, the list at `position` ([[leafDigests]]). */
   def consistencyProof(
     tagged:     Boolean,
     a:          Algorithm,
+    position:   Int,
     leafHashes: java.util.List[Array[Byte]],
     oldSize:    Long
-  ): Result[xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof, JMerkleError] = consistencyProofOf(Hashes.hasher(a), tagged, leafHashes, oldSize)
+  ): Result[xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof, JMerkleError] =
+    consistencyProofOf(Hashes.hasher(a), tagged, position, leafHashes, oldSize)
 
-  private def consistencyProofOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]], oldSize: Long) = {
+  private def consistencyProofOf[H](
+    h:          Hasher[H],
+    tagged:     Boolean,
+    position:   Int,
+    leafHashes: java.util.List[Array[Byte]],
+    oldSize:    Long
+  ) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(
-      digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes)
-        .flatMap(ds => MerkleTree.fromLeafHashes[H](ds).consistencyProof(oldSize))
+    leafRead(
+      leafDigests[H](position, leafHashes)
+        .flatMap(ds => CallerRead.refused(MerkleTree.fromLeafHashes[H](ds).consistencyProof(oldSize)))
         .map(consistencyOf)
     )
   }
@@ -393,7 +429,7 @@ object Proofs {
     given Hasher[H] = h
     read(
       for {
-        es <- captured(entries, HostType.KEY_VALUE_HASH, 2)(entryParts)
+        es <- CallerRead.captured(entries, HostType.KEY_VALUE_HASH, 2)(entryParts)
         _  <- refused(entriesFit[H](m, es))
         t  <- refused(built[H](m, es))
       } yield t.root.bytes.toArray
@@ -429,10 +465,10 @@ object Proofs {
     // the positions are Trie.prove's parameters
     read(
       for {
-        es <- captured(entries, HostType.KEY_VALUE_HASH, 2)(entryParts)
-        ks <- captured(keys, HostType.BYTES, 3)(Some(_))
-        ps <- captured(prefixes, HostType.BYTES, 4)(Some(_))
-        rs <- captured(ranges, HostType.MAP_ENTRY, 5)(rangeParts)
+        es <- CallerRead.captured(entries, HostType.KEY_VALUE_HASH, 2)(entryParts)
+        ks <- CallerRead.captured(keys, HostType.BYTES, 3)(Some(_))
+        ps <- CallerRead.captured(prefixes, HostType.BYTES, 4)(Some(_))
+        rs <- CallerRead.captured(ranges, HostType.MAP_ENTRY, 5)(rangeParts)
         _  <- refused(entriesFit[H](m, es))
         _  <- refused(ks.traverse_(k => m.path(ByteVector.view(k))))
         t  <- refused(built[H](m, es))
@@ -441,19 +477,6 @@ object Proofs {
       } yield v
     )
   }
-
-  /**
-   * Each element of the caller's list, read once, in order, and taken apart by `parts`, which reads each of its parts
-   * once: the first element that is null, or of which `parts` finds a part null, is `HostNull` of `element` at
-   * `position` and its index, and nothing past it is read. What is read is never read again, so each reference is
-   * the one the caller returned. The arrays are the caller's, not copies: the checks and the copies that follow run
-   * once every list is read, with none of the caller's code run between them, so an array the caller's code changes
-   * while the lists are read (a later element's getter writing an earlier element's array) is taken as it stands then.
-   */
-  private def captured[A, B](as: java.util.List[A], element: HostType, position: Int)(
-    parts: A => Option[B]
-  ): Either[CallerRead, Vector[B]] =
-    indexed(as)((a, i) => Option(a).flatMap(parts).toRight(CallerRead.HostNull(element, position, i.toLong)))
 
   /** An entry's key, then its value hash, each read once. */
   private def entryParts(e: java.util.Map.Entry[Array[Byte], Array[Byte]]): Option[(Array[Byte], Array[Byte])] =
@@ -612,25 +635,11 @@ object Proofs {
   type Claims = java.util.List[? <: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value]]
   type ClaimValue = java.util.function.Function[xyz.kd5ujc.dilf4s.Value, CanonicalValue]
 
-  /**
-   * Why the bridge's own read of a caller's list stopped: what the reference refuses, or an element, or a part of one,
-   * the caller returns as null on this read (refused as the boundary's null check refuses one: the element's host type,
-   * the list's position among the method's parameters, and the element's index).
-   */
-  private enum CallerRead {
-    case Refused(error: TrieError)
-    case HostNull(element: HostType, position: Int, index: Long)
-  }
+  private def refused[A](e: Either[TrieError, A]): Either[CallerRead[TrieError], A] = CallerRead.refused(e)
 
-  private def refused[A](e: Either[TrieError, A]): Either[CallerRead, A] = e.leftMap(CallerRead.Refused(_))
-
-  /** A call's outcome: the reference's refusal as the family's; a null the caller gave as `TypeMismatch`. */
-  private def read[A](e: Either[CallerRead, A]): Result[A, JTrieError] =
-    Values.result(e.left.map {
-      case CallerRead.Refused(error) => Errors.trieError(error)
-      case CallerRead.HostNull(element, position, index) =>
-        new JTrieError.TypeMismatch(new SchemaReason.ArgumentType(element, position.toLong, java.util.OptionalLong.of(index)))
-    })
+  /** A trie call's outcome ([[CallerRead.outcome]]): a null the caller gave as the family's `TypeMismatch`. */
+  private def read[A](e: Either[CallerRead[TrieError], A]): Result[A, JTrieError] =
+    CallerRead.outcome(e)(Errors.trieError, new JTrieError.TypeMismatch(_))
 
   /**
    * The claims as the reference checks them (`TrieProofs.claimedEntries`), each fetched from the caller's list in order
@@ -642,7 +651,7 @@ object Proofs {
     entriesAt: Int,
     entries:   Claims,
     value:     ClaimValue
-  ): Either[CallerRead, List[(ByteVector, CanonicalValue)]] =
+  ): Either[CallerRead[TrieError], List[(ByteVector, CanonicalValue)]] =
     fetched(m, entriesAt, entries.iterator, value, 0L, Nil).flatTap(cs => refused(TrieProofs.claimedEntries(m, cs)))
 
   @tailrec
@@ -653,7 +662,7 @@ object Proofs {
     value:     ClaimValue,
     index:     Long,
     done:      List[(ByteVector, CanonicalValue)]
-  ): Either[CallerRead, List[(ByteVector, CanonicalValue)]] =
+  ): Either[CallerRead[TrieError], List[(ByteVector, CanonicalValue)]] =
     if (!rest.hasNext) done.reverse.asRight
     else
       fetchedOf(m, entriesAt, rest.next(), index, value) match {
@@ -673,7 +682,7 @@ object Proofs {
     entry:     java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value],
     index:     Long,
     value:     ClaimValue
-  ): Either[CallerRead, (ByteVector, CanonicalValue)] =
+  ): Either[CallerRead[TrieError], (ByteVector, CanonicalValue)] =
     (for {
       e   <- Option(entry)
       raw <- Option(e.getValue)

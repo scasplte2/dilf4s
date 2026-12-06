@@ -3,7 +3,7 @@
  * Keys are immutable values: evolving returns a new key. Their bytes never print.
  */
 import { err, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, isAlgorithm, mint, outputSizeOf, ownCopy, receiverType } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isAlgorithm, isBytes, mint, outputSizeOf, ownCopy, receiverType } from "@kd5ujc/dilf4s-core/internal";
 import { ed25519 as noble } from "@noble/curves/ed25519.js";
 import { blake2b } from "@noble/hashes/blake2.js";
 
@@ -63,16 +63,19 @@ function sized(subject: KesSubject, expected: number, bytes: unknown, position: 
 type KesCheck<S> = (scheme: S, vk: Uint8Array, period: number, message: Uint8Array, signature: Uint8Array) => boolean;
 
 /**
- * A KES verification: the message (a plain view), the period (a number), the key and the signature (each measured,
- * then copied), the period's range, in that order, then `check`'s verdict, shared and frozen. A passing check
- * allocates the message's view and the two copies, nothing else.
+ * A KES verification: every argument's type, in argument order (the key, the period, the message and the signature),
+ * before any width (conformance.md section 5); then the key's and the signature's lengths (each measured, then copied)
+ * and the period's range, in that order (kes.md), then `check`'s verdict, shared and frozen. A passing check allocates
+ * the message's view and the two copies, nothing else.
  */
 function verifyChecked<S>(scheme: S, vkLength: number, sigLength: number, total: number, check: KesCheck<S>, vk: unknown, period: unknown, message: unknown, signature: unknown): Result<boolean, KesRefusal> {
   // `verify(vk, period, message, signature)`: the arguments at 0 to 3
-  const m = viewOf(message);
-  if (m === undefined) return err(argumentType("bytes", 2));
+  if (!isBytes(vk)) return err(argumentType("bytes", 0));
   const notInteger = integerError(period, 1);
   if (notInteger !== undefined) return err(notInteger);
+  const m = viewOf(message);
+  if (m === undefined) return err(argumentType("bytes", 2));
+  if (!isBytes(signature)) return err(argumentType("bytes", 3));
   const p = period as number;
   const k = sized("verifyingKey", vkLength, vk, 0);
   if (!(k instanceof Uint8Array)) return k;
@@ -387,10 +390,12 @@ export class KesSum {
     if (!SUM.has(this)) return err(NOT_SUM);
     // decoding retains slices of the input: it is measured by its internal length, then copied once, so a wrong-sized
     // input is refused without copying it, and the bytes decoded are the bytes measured
-    const raw = sized("signingKey", this.keyLength, input, 0);
-    if (!(raw instanceof Uint8Array)) return raw;
+    // both arguments' types before the input's width (conformance.md section 5)
+    if (!isBytes(input)) return err(argumentType("bytes", 0));
     const notInteger = integerError(period, 1);
     if (notInteger !== undefined) return err(notInteger);
+    const raw = sized("signingKey", this.keyLength, input, 0);
+    if (!(raw instanceof Uint8Array)) return raw;
     if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, 0, this.totalPeriods));
     const t = this.#ops.decode(raw, this.height, period, undefined);
     return t.ok ? ok(new KesSumKey(INTERNAL, this, this.#ops, t.value, period)) : t;
@@ -573,10 +578,12 @@ export class KesProduct {
    */
   load(input: Uint8Array, period: number): Result<KesProductKey, KesRefusal> {
     if (!PRODUCT.has(this)) return err(NOT_PRODUCT);
-    const raw = sized("signingKey", this.keyLength, input, 0);
-    if (!(raw instanceof Uint8Array)) return raw;
+    // both arguments' types before the input's width (conformance.md section 5)
+    if (!isBytes(input)) return err(argumentType("bytes", 0));
     const notInteger = integerError(period, 1);
     if (notInteger !== undefined) return err(notInteger);
+    const raw = sized("signingKey", this.keyLength, input, 0);
+    if (!(raw instanceof Uint8Array)) return raw;
     if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, 0, this.totalPeriods));
     const ops = this.#ops;
     const subPeriods = 2 ** this.subHeight;
@@ -799,10 +806,12 @@ export class CardanoSumKes {
   load(input: Uint8Array, period: number): Result<CardanoSumKesKey, KesRefusal> {
     if (!CARDANO.has(this)) return err(NOT_CARDANO);
     // the key keeps the encoding itself, so it must own it: measured, then copied once
-    const raw = sized("signingKey", this.signingKeyLength, input, 0);
-    if (!(raw instanceof Uint8Array)) return raw;
+    // both arguments' types before the input's width (conformance.md section 5)
+    if (!isBytes(input)) return err(argumentType("bytes", 0));
     const notInteger = integerError(period, 1);
     if (notInteger !== undefined) return err(notInteger);
+    const raw = sized("signingKey", this.signingKeyLength, input, 0);
+    if (!(raw instanceof Uint8Array)) return raw;
     if (!inRange(period, this.totalPeriods)) return err(outOfRange(period, 0, this.totalPeriods));
     const c = cardanoCheck(raw, this.depth, period);
     return c.ok ? ok(new CardanoSumKesKey(INTERNAL, this, raw, period)) : c;

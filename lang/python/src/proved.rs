@@ -4,7 +4,7 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use dilf4s_core::cbor::TooLarge;
-use dilf4s_core::codec::{Model, ToCborError};
+use dilf4s_core::codec::ToCborError;
 
 use dilf4s_core::error::{DecodeRefusal, EncodeError, HostType};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError, ZkJlvmOutcome, ZkJlvmStatement};
@@ -21,11 +21,11 @@ use crate::boundary::{
 use crate::errors::{Refusal, preview};
 use crate::jlvm::{jlvm, program_arg};
 use crate::value::PyValue;
-use crate::value::to_python;
 
-/// A schema text (a kind, a site) as its wire text.
-fn wire<'py, M: Model>(py: Python<'py>, m: &M) -> Result<Bound<'py, PyAny>, Fault> {
-    Ok(to_python(py, &m.to_value().map_err(Fault::Unencoded)?)?)
+/// A schema text (a kind, a site) as its wire text: the generated `Display` of a choice of texts writes each
+/// alternative's text as the schema writes it, so this cannot fail.
+fn wire<'py, M: core::fmt::Display>(py: Python<'py>, m: &M) -> Bound<'py, PyAny> {
+    PyString::new(py, &alloc::string::ToString::to_string(m)).into_any()
 }
 
 fn proved<'py>(py: Python<'py>, name: &str, fields: &[(&str, Bound<'py, PyAny>)]) -> Result<Bound<'py, PyAny>, Fault> {
@@ -38,25 +38,25 @@ fn too_large(py: Python<'_>, e: TooLarge) -> Result<Bound<'_, PyAny>, Fault> {
 
 fn cause<'py>(py: Python<'py>, c: &ZkJlvmCause) -> Result<Bound<'py, PyAny>, Fault> {
     match c {
-        ZkJlvmCause::ZkJlvmSigningCause(x) => proved(py, "SigningCause", &[("signing", wire(py, &x.signing)?)]),
-        ZkJlvmCause::ZkJlvmSigmaCause(x) => proved(py, "SigmaCause", &[("sigma", wire(py, &x.sigma)?)]),
-        ZkJlvmCause::ZkJlvmZkCause(x) => proved(py, "ZkCause", &[("zk", wire(py, &x.zk)?)]),
-        ZkJlvmCause::ZkJlvmGroth16Cause(x) => proved(py, "Groth16Cause", &[("groth16", wire(py, &x.groth16)?)]),
-        ZkJlvmCause::ZkJlvmVrfCause(x) => proved(py, "VrfCause", &[("vrf", wire(py, &x.vrf)?)]),
-        ZkJlvmCause::ZkJlvmHashCause(x) => proved(py, "HashCause", &[("hash", wire(py, &x.hash)?)]),
-        ZkJlvmCause::ZkJlvmMerkleCause(x) => proved(py, "MerkleCause", &[("merkle", wire(py, &x.merkle)?)]),
-        ZkJlvmCause::ZkJlvmTrieCause(x) => proved(py, "TrieCause", &[("trie", wire(py, &x.trie)?)]),
-        ZkJlvmCause::ZkJlvmPoseidonCause(x) => proved(py, "PoseidonCause", &[("poseidon", wire(py, &x.poseidon)?)]),
+        ZkJlvmCause::ZkJlvmSigningCause(x) => proved(py, "SigningCause", &[("signing", wire(py, &x.signing))]),
+        ZkJlvmCause::ZkJlvmSigmaCause(x) => proved(py, "SigmaCause", &[("sigma", wire(py, &x.sigma))]),
+        ZkJlvmCause::ZkJlvmZkCause(x) => proved(py, "ZkCause", &[("zk", wire(py, &x.zk))]),
+        ZkJlvmCause::ZkJlvmGroth16Cause(x) => proved(py, "Groth16Cause", &[("groth16", wire(py, &x.groth16))]),
+        ZkJlvmCause::ZkJlvmVrfCause(x) => proved(py, "VrfCause", &[("vrf", wire(py, &x.vrf))]),
+        ZkJlvmCause::ZkJlvmHashCause(x) => proved(py, "HashCause", &[("hash", wire(py, &x.hash))]),
+        ZkJlvmCause::ZkJlvmMerkleCause(x) => proved(py, "MerkleCause", &[("merkle", wire(py, &x.merkle))]),
+        ZkJlvmCause::ZkJlvmTrieCause(x) => proved(py, "TrieCause", &[("trie", wire(py, &x.trie))]),
+        ZkJlvmCause::ZkJlvmPoseidonCause(x) => proved(py, "PoseidonCause", &[("poseidon", wire(py, &x.poseidon))]),
         ZkJlvmCause::ZkJlvmPoseidonMerkleCause(x) => {
-            proved(py, "PoseidonMerkleCause", &[("poseidon_merkle", wire(py, &x.poseidon_merkle)?)])
+            proved(py, "PoseidonMerkleCause", &[("poseidon_merkle", wire(py, &x.poseidon_merkle))])
         }
     }
 }
 
 fn failed<'py>(py: Python<'py>, e: &ZkJlvmError) -> Result<Bound<'py, PyAny>, Fault> {
-    let op = e.op.as_ref().map(|s| wire(py, s)).transpose()?.unwrap_or_else(|| py_none(py));
+    let op = e.op.as_ref().map_or_else(|| py_none(py), |s| wire(py, s));
     let c = e.cause.as_ref().map(|c| cause(py, c)).transpose()?.unwrap_or_else(|| py_none(py));
-    proved(py, "Failed", &[("error", wire(py, &e.error)?), ("op", op), ("cause", c)])
+    proved(py, "Failed", &[("error", wire(py, &e.error)), ("op", op), ("cause", c)])
 }
 
 fn outcome<'py>(py: Python<'py>, o: &ZkJlvmOutcome) -> Result<Bound<'py, PyAny>, Fault> {

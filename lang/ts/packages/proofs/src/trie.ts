@@ -476,10 +476,10 @@ export class TrieProof {
         }
       }
     }
-    const v = models.trie.TrieProof.encode(out);
-    if (!v.ok) return err(valueRefusal({ kind: "Canonical", cause: v.error }));
-    // a proof every verifier would refuse is never emitted
-    return v.value.weight <= MAX_PROOF_WEIGHT ? v : err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
+    // a proof every verifier would refuse is never emitted: refused by the encoder's budget before more is built
+    const v = codec.encodeWithin(models.trie.TrieProof, out, MAX_PROOF_WEIGHT);
+    if (v.ok) return v;
+    return err(v.error.kind === "TooLarge" ? { kind: "TooLarge", limit: v.error.limit } : valueRefusal({ kind: "Canonical", cause: v.error }));
   }
 }
 Object.freeze(TrieProof);

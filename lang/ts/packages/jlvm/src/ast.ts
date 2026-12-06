@@ -4,7 +4,7 @@
  * codec. {@link Program} bounds a tree's size and depth before anything else reads it, and checks that it has exactly
  * one surface and canonical form (jlvm.md section 1).
  */
-import { cbor, models, NullValue, Preview, type CanonicalError, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { cbor, codec, models, NullValue, Preview, type CanonicalError, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { argumentType, compareCodePoints, digestOf, hashPartsOf, isAlgorithm, receiverType, utf8LengthOf } from "@kd5ujc/dilf4s-core/internal";
 
 import { limit, malformed, type JlvmError, type PathRefusal } from "./error.js";
@@ -459,8 +459,10 @@ export function programOf(expr: Expr): Result<Program, JlvmError> {
   if (bounded !== undefined) return { ok: false, error: bounded };
   const surface = surfaceDepth(expr);
   if (surface > MAX_SURFACE_DEPTH) return { ok: false, error: limit({ kind: "SurfaceDepth", actual: surface, max: MAX_SURFACE_DEPTH }) };
-  const c = models.jlvm.JlvmProgram.encode({ jlvm: 1n, expr });
-  return c.ok ? { ok: true, value: make(expr, c.value) } : { ok: false, error: canonicalError(c.error) };
+  // within the heaviest form a program may have: past it is `Limit`, as a form decoded past it is
+  const c = codec.encodeWithin(models.jlvm.JlvmProgram, { jlvm: 1n, expr }, MAX_CANONICAL_WEIGHT);
+  if (c.ok) return { ok: true, value: make(expr, c.value) };
+  return { ok: false, error: c.error.kind === "TooLarge" ? limit({ kind: "CanonicalWeight", max: c.error.limit }) : canonicalError(c.error) };
 }
 
 /** The program a canonical form denotes (`Parser.fromCanonical`): it must decode, then pass {@link programOf}. */

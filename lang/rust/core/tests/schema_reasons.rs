@@ -5,7 +5,9 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::arithmetic_side_effects, reason = "tests fail by panicking")]
 
 use dilf4s_core::built::{BuildError, MAX_COPIES, Step, build};
-use dilf4s_core::codec::{Codec, Matching, Model, ModelError, SizedBytes, SizedText, TextPattern, U64In, VecOf};
+use dilf4s_core::codec::{
+    Codec, Matching, Model, ModelError, SizedBytes, SizedText, TextPattern, ToCborError, U64In, VecOf,
+};
 use dilf4s_core::error::{
     BuildErrorKind, DecodeReason, DecodeRefusal, EncodeError, IntegerBound, NumberErrorKind, PathSegment,
     ProfilePattern, RenderErrorKind, SchemaReason,
@@ -18,12 +20,17 @@ fn mismatch(reason: SchemaReason) -> CanonicalError {
     CanonicalError::TypeMismatch { reason }
 }
 
+/// An encoder's refusal of a value outside its schema.
+fn refused(reason: SchemaReason) -> ToCborError {
+    ToCborError::Canonical(mismatch(reason))
+}
+
 #[test]
 fn an_encoder_refuses_by_the_decoders_reason_and_payload() {
     let bytes = SizedBytes { lo: 2, hi: Some(4) };
     assert_eq!(
         bytes.encode(&vec![0u8; 5]),
-        Err(mismatch(SchemaReason::ByteLength { actual: 5, lower: 2, upper: Some(4) }))
+        Err(refused(SchemaReason::ByteLength { actual: 5, lower: 2, upper: Some(4) }))
     );
     assert_eq!(
         bytes.decode(&Value::bytes(vec![0u8; 5])).unwrap_err().reason,
@@ -32,16 +39,16 @@ fn an_encoder_refuses_by_the_decoders_reason_and_payload() {
     let text = SizedText { lo: 2, hi: None };
     assert_eq!(
         text.encode(&String::from("a")),
-        Err(mismatch(SchemaReason::TextLength { actual: 1, lower: 2, upper: None }))
+        Err(refused(SchemaReason::TextLength { actual: 1, lower: 2, upper: None }))
     );
     let array = VecOf { element: U64In { lo: 0, hi: 1 }, min: 1, max: Some(2) };
     assert_eq!(
         array.encode(&vec![0, 0, 0]),
-        Err(mismatch(SchemaReason::ArrayLength { actual: 3, lower: 1, upper: Some(2) }))
+        Err(refused(SchemaReason::ArrayLength { actual: 3, lower: 1, upper: Some(2) }))
     );
     assert_eq!(
         U64In { lo: 3, hi: 7 }.encode(&8),
-        Err(mismatch(SchemaReason::IntegerRange {
+        Err(refused(SchemaReason::IntegerRange {
             negative: false,
             bits: 4,
             lower: Some(IntegerBound::Exact { value: BigInt::from(3u8) }),
@@ -56,7 +63,7 @@ fn an_encoder_refuses_by_the_decoders_reason_and_payload() {
     ] {
         assert_eq!(
             Matching(pattern).encode(&String::from("Z")),
-            Err(mismatch(SchemaReason::PatternMismatch { pattern: profile, actual: Preview::of("Z") })),
+            Err(refused(SchemaReason::PatternMismatch { pattern: profile, actual: Preview::of("Z") })),
             "{pattern:?}"
         );
         assert_eq!(

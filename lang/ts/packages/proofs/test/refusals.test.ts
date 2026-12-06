@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { digestFromBytes, fromHex, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { codec, digestFromBytes, fromHex, MAX_WEIGHT, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, versioned } from "../src/index.js";
 import { bytes, expectOk, loadVectors, required, valueOf } from "./vectors.js";
@@ -200,7 +200,8 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
         if (!deep.ok) return vtRan(deep);
       }
       const head = { v: expectOk(fromHex("0000000000000001"), "vkey"), s: new Uint8Array(32), h: new Uint8Array(32) };
-      const delta = expectOk(models.versionedTrie.VersionedTrieDelta.encode({ head, upserts, removes: [] }), "delta");
+      // built within the largest budget, so its weight is compared here, past the default one
+      const delta = expectOk(codec.encodeWithin(models.versionedTrie.VersionedTrieDelta, { head, upserts, removes: [] }, MAX_WEIGHT), "delta");
       if (delta.weight > MAX_PROOF_WEIGHT) return { kind: "refused", family: "versionedTrie", error: { kind: "TooLarge", subject: { kind: "Delta" }, limit: Number(MAX_PROOF_WEIGHT) } };
       for (const u of upserts) {
         const checked = vt.checkValue(expectOk(versioned.StateKey.parse(u.k), "state key"), u.v);

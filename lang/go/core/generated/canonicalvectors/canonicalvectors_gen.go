@@ -39,16 +39,32 @@ func DecodeCanonicalAlgorithm(v core.Value) (CanonicalAlgorithm, error) {
 	if err != nil {
 		return CanonicalAlgorithm{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return CanonicalAlgorithm{}, err
 	}
-	f1, err := core.Required(f, "outcome", DecodeHashOutcome)
+	f1, err := core.Required(f, "outcome", HashOutcomeCodec{})
 	if err != nil {
 		return CanonicalAlgorithm{}, err
 	}
 	return CanonicalAlgorithm{Name: f0, Outcome: f1}, nil
 }
+
+// CanonicalAlgorithmCodec is CanonicalAlgorithm's codec (EncodeCanonicalAlgorithm, DecodeCanonicalAlgorithm), as composites and entry points take it.
+type CanonicalAlgorithmCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalAlgorithm.
+func (CanonicalAlgorithmCodec) Encode(x CanonicalAlgorithm, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalAlgorithm(x, at)
+}
+
+// Decode is DecodeCanonicalAlgorithm.
+func (CanonicalAlgorithmCodec) Decode(v core.Value) (CanonicalAlgorithm, error) {
+	return DecodeCanonicalAlgorithm(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalAlgorithmCodec) IsNil() bool { return c == nil }
 
 // CanonicalBuiltWrap is `canonical-built-wrap` (shared/schemas/canonical-vectors.cddl).
 //
@@ -85,16 +101,32 @@ func DecodeCanonicalBuiltWrap(v core.Value) (CanonicalBuiltWrap, error) {
 	if err != nil {
 		return CanonicalBuiltWrap{}, err
 	}
-	f0, err := core.Required(f, "template", DecodeHex)
+	f0, err := core.Required(f, "template", HexCodec{})
 	if err != nil {
 		return CanonicalBuiltWrap{}, err
 	}
-	f1, err := core.Required(f, "times", core.DecodeUint)
+	f1, err := core.Required(f, "times", core.UintCodec{})
 	if err != nil {
 		return CanonicalBuiltWrap{}, err
 	}
 	return CanonicalBuiltWrap{Template: f0, Times: f1}, nil
 }
+
+// CanonicalBuiltWrapCodec is CanonicalBuiltWrap's codec (EncodeCanonicalBuiltWrap, DecodeCanonicalBuiltWrap), as composites and entry points take it.
+type CanonicalBuiltWrapCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalBuiltWrap.
+func (CanonicalBuiltWrapCodec) Encode(x CanonicalBuiltWrap, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalBuiltWrap(x, at)
+}
+
+// Decode is DecodeCanonicalBuiltWrap.
+func (CanonicalBuiltWrapCodec) Decode(v core.Value) (CanonicalBuiltWrap, error) {
+	return DecodeCanonicalBuiltWrap(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalBuiltWrapCodec) IsNil() bool { return c == nil }
 
 // CanonicalCborRejection is `canonical-cbor-rejection` (shared/schemas/canonical-vectors.cddl).
 //
@@ -130,16 +162,32 @@ func DecodeCanonicalCborRejection(v core.Value) (CanonicalCborRejection, error) 
 	if err != nil {
 		return CanonicalCborRejection{}, err
 	}
-	f0, err := core.Required(f, "cbor", DecodeHex)
+	f0, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return CanonicalCborRejection{}, err
 	}
-	f1, err := core.Required(f, "error", core.DecodeCanonicalError)
+	f1, err := core.Required(f, "error", core.CanonicalErrorCodec{})
 	if err != nil {
 		return CanonicalCborRejection{}, err
 	}
 	return CanonicalCborRejection{Cbor: f0, Error: f1}, nil
 }
+
+// CanonicalCborRejectionCodec is CanonicalCborRejection's codec (EncodeCanonicalCborRejection, DecodeCanonicalCborRejection), as composites and entry points take it.
+type CanonicalCborRejectionCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalCborRejection.
+func (CanonicalCborRejectionCodec) Encode(x CanonicalCborRejection, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalCborRejection(x, at)
+}
+
+// Decode is DecodeCanonicalCborRejection.
+func (CanonicalCborRejectionCodec) Decode(v core.Value) (CanonicalCborRejection, error) {
+	return DecodeCanonicalCborRejection(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalCborRejectionCodec) IsNil() bool { return c == nil }
 
 // CanonicalDigest is `canonical-digest` (shared/schemas/canonical-vectors.cddl).
 //
@@ -182,20 +230,36 @@ func DecodeCanonicalDigest(v core.Value) (CanonicalDigest, error) {
 	if err != nil {
 		return CanonicalDigest{}, err
 	}
-	f0, err := core.Required(f, "algorithm", core.DecodeText)
+	f0, err := core.Required(f, "algorithm", core.TextCodec{})
 	if err != nil {
 		return CanonicalDigest{}, err
 	}
-	f1, err := core.Required(f, "message", DecodeHex)
+	f1, err := core.Required(f, "message", HexCodec{})
 	if err != nil {
 		return CanonicalDigest{}, err
 	}
-	f2, err := core.Required(f, "digest", DecodeHex)
+	f2, err := core.Required(f, "digest", HexCodec{})
 	if err != nil {
 		return CanonicalDigest{}, err
 	}
 	return CanonicalDigest{Algorithm: f0, Message: f1, Digest: f2}, nil
 }
+
+// CanonicalDigestCodec is CanonicalDigest's codec (EncodeCanonicalDigest, DecodeCanonicalDigest), as composites and entry points take it.
+type CanonicalDigestCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalDigest.
+func (CanonicalDigestCodec) Encode(x CanonicalDigest, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalDigest(x, at)
+}
+
+// Decode is DecodeCanonicalDigest.
+func (CanonicalDigestCodec) Decode(v core.Value) (CanonicalDigest, error) {
+	return DecodeCanonicalDigest(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalDigestCodec) IsNil() bool { return c == nil }
 
 // CanonicalDigestHex is `canonical-digest-hex` (shared/schemas/canonical-vectors.cddl).
 //
@@ -233,7 +297,7 @@ func EncodeCanonicalDigestHex(x CanonicalDigestHex, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Offset, inner, core.EncodeUint)
+	f3, err := core.EncodeOptional(x.Offset, inner, core.UintCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -246,24 +310,40 @@ func DecodeCanonicalDigestHex(v core.Value) (CanonicalDigestHex, error) {
 	if err != nil {
 		return CanonicalDigestHex{}, err
 	}
-	f0, err := core.Required(f, "algorithm", core.DecodeText)
+	f0, err := core.Required(f, "algorithm", core.TextCodec{})
 	if err != nil {
 		return CanonicalDigestHex{}, err
 	}
-	f1, err := core.Required(f, "hex", core.DecodeText)
+	f1, err := core.Required(f, "hex", core.TextCodec{})
 	if err != nil {
 		return CanonicalDigestHex{}, err
 	}
-	f2, err := core.Required(f, "outcome", DecodeHashOutcome)
+	f2, err := core.Required(f, "outcome", HashOutcomeCodec{})
 	if err != nil {
 		return CanonicalDigestHex{}, err
 	}
-	f3, err := core.OptionalField(f, "offset", core.DecodeUint)
+	f3, err := core.OptionalField(f, "offset", core.UintCodec{})
 	if err != nil {
 		return CanonicalDigestHex{}, err
 	}
 	return CanonicalDigestHex{Algorithm: f0, Hex: f1, Outcome: f2, Offset: f3}, nil
 }
+
+// CanonicalDigestHexCodec is CanonicalDigestHex's codec (EncodeCanonicalDigestHex, DecodeCanonicalDigestHex), as composites and entry points take it.
+type CanonicalDigestHexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalDigestHex.
+func (CanonicalDigestHexCodec) Encode(x CanonicalDigestHex, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalDigestHex(x, at)
+}
+
+// Decode is DecodeCanonicalDigestHex.
+func (CanonicalDigestHexCodec) Decode(v core.Value) (CanonicalDigestHex, error) {
+	return DecodeCanonicalDigestHex(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalDigestHexCodec) IsNil() bool { return c == nil }
 
 // CanonicalDomainTag is `canonical-domain-tag` (shared/schemas/canonical-vectors.cddl).
 //
@@ -299,16 +379,32 @@ func DecodeCanonicalDomainTag(v core.Value) (CanonicalDomainTag, error) {
 	if err != nil {
 		return CanonicalDomainTag{}, err
 	}
-	f0, err := core.Required(f, "tag", core.DecodeText)
+	f0, err := core.Required(f, "tag", core.TextCodec{})
 	if err != nil {
 		return CanonicalDomainTag{}, err
 	}
-	f1, err := core.Required(f, "outcome", DecodeHashOutcome)
+	f1, err := core.Required(f, "outcome", HashOutcomeCodec{})
 	if err != nil {
 		return CanonicalDomainTag{}, err
 	}
 	return CanonicalDomainTag{Tag: f0, Outcome: f1}, nil
 }
+
+// CanonicalDomainTagCodec is CanonicalDomainTag's codec (EncodeCanonicalDomainTag, DecodeCanonicalDomainTag), as composites and entry points take it.
+type CanonicalDomainTagCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalDomainTag.
+func (CanonicalDomainTagCodec) Encode(x CanonicalDomainTag, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalDomainTag(x, at)
+}
+
+// Decode is DecodeCanonicalDomainTag.
+func (CanonicalDomainTagCodec) Decode(v core.Value) (CanonicalDomainTag, error) {
+	return DecodeCanonicalDomainTag(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalDomainTagCodec) IsNil() bool { return c == nil }
 
 // CanonicalExpansion is `canonical-expansion` (shared/schemas/canonical-vectors.cddl).
 //
@@ -363,11 +459,11 @@ func EncodeCanonicalExpansion(x CanonicalExpansion, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Output, inner, EncodeHex)
+	f5, err := core.EncodeOptional(x.Output, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.Refusal, inner, core.EncodeExpansionRefusal)
+	f6, err := core.EncodeOptional(x.Refusal, inner, core.ExpansionRefusalCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -380,36 +476,52 @@ func DecodeCanonicalExpansion(v core.Value) (CanonicalExpansion, error) {
 	if err != nil {
 		return CanonicalExpansion{}, err
 	}
-	f0, err := core.Required(f, "algorithm", core.DecodeText)
+	f0, err := core.Required(f, "algorithm", core.TextCodec{})
 	if err != nil {
 		return CanonicalExpansion{}, err
 	}
-	f1, err := core.Required(f, "message", DecodeHex)
+	f1, err := core.Required(f, "message", HexCodec{})
 	if err != nil {
 		return CanonicalExpansion{}, err
 	}
-	f2, err := core.Required(f, "dst", DecodeHex)
+	f2, err := core.Required(f, "dst", HexCodec{})
 	if err != nil {
 		return CanonicalExpansion{}, err
 	}
-	f3, err := core.Required(f, "length", core.DecodeUint)
+	f3, err := core.Required(f, "length", core.UintCodec{})
 	if err != nil {
 		return CanonicalExpansion{}, err
 	}
-	f4, err := core.Required(f, "outcome", DecodeHashOutcome)
+	f4, err := core.Required(f, "outcome", HashOutcomeCodec{})
 	if err != nil {
 		return CanonicalExpansion{}, err
 	}
-	f5, err := core.OptionalField(f, "output", DecodeHex)
+	f5, err := core.OptionalField(f, "output", HexCodec{})
 	if err != nil {
 		return CanonicalExpansion{}, err
 	}
-	f6, err := core.OptionalField(f, "refusal", core.DecodeExpansionRefusal)
+	f6, err := core.OptionalField(f, "refusal", core.ExpansionRefusalCodec{})
 	if err != nil {
 		return CanonicalExpansion{}, err
 	}
 	return CanonicalExpansion{Algorithm: f0, Message: f1, Dst: f2, Length: f3, Outcome: f4, Output: f5, Refusal: f6}, nil
 }
+
+// CanonicalExpansionCodec is CanonicalExpansion's codec (EncodeCanonicalExpansion, DecodeCanonicalExpansion), as composites and entry points take it.
+type CanonicalExpansionCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalExpansion.
+func (CanonicalExpansionCodec) Encode(x CanonicalExpansion, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalExpansion(x, at)
+}
+
+// Decode is DecodeCanonicalExpansion.
+func (CanonicalExpansionCodec) Decode(v core.Value) (CanonicalExpansion, error) {
+	return DecodeCanonicalExpansion(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalExpansionCodec) IsNil() bool { return c == nil }
 
 // CanonicalJsonAccepted is `canonical-json-accepted` (shared/schemas/canonical-vectors.cddl).
 //
@@ -459,24 +571,40 @@ func DecodeCanonicalJsonAccepted(v core.Value) (CanonicalJsonAccepted, error) {
 	if err != nil {
 		return CanonicalJsonAccepted{}, err
 	}
-	f0, err := core.Required(f, "json", core.DecodeText)
+	f0, err := core.Required(f, "json", core.TextCodec{})
 	if err != nil {
 		return CanonicalJsonAccepted{}, err
 	}
-	f1, err := core.Required(f, "cbor", DecodeHex)
+	f1, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return CanonicalJsonAccepted{}, err
 	}
-	f2, err := core.Required(f, "contentHash", DecodeHex)
+	f2, err := core.Required(f, "contentHash", HexCodec{})
 	if err != nil {
 		return CanonicalJsonAccepted{}, err
 	}
-	f3, err := core.Required(f, "render", core.DecodeText)
+	f3, err := core.Required(f, "render", core.TextCodec{})
 	if err != nil {
 		return CanonicalJsonAccepted{}, err
 	}
 	return CanonicalJsonAccepted{Json: f0, Cbor: f1, ContentHash: f2, Render: f3}, nil
 }
+
+// CanonicalJsonAcceptedCodec is CanonicalJsonAccepted's codec (EncodeCanonicalJsonAccepted, DecodeCanonicalJsonAccepted), as composites and entry points take it.
+type CanonicalJsonAcceptedCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalJsonAccepted.
+func (CanonicalJsonAcceptedCodec) Encode(x CanonicalJsonAccepted, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalJsonAccepted(x, at)
+}
+
+// Decode is DecodeCanonicalJsonAccepted.
+func (CanonicalJsonAcceptedCodec) Decode(v core.Value) (CanonicalJsonAccepted, error) {
+	return DecodeCanonicalJsonAccepted(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalJsonAcceptedCodec) IsNil() bool { return c == nil }
 
 // CanonicalJsonCase is `canonical-json-case` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalJsonAccepted and CanonicalJsonRejected, each held by value (a pointer to one is no alternative).
 type CanonicalJsonCase interface {
@@ -521,6 +649,22 @@ func DecodeCanonicalJsonCase(v core.Value) (CanonicalJsonCase, error) {
 	}
 }
 
+// CanonicalJsonCaseCodec is CanonicalJsonCase's codec (EncodeCanonicalJsonCase, DecodeCanonicalJsonCase), as composites and entry points take it.
+type CanonicalJsonCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalJsonCase.
+func (CanonicalJsonCaseCodec) Encode(x CanonicalJsonCase, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalJsonCase(x, at)
+}
+
+// Decode is DecodeCanonicalJsonCase.
+func (CanonicalJsonCaseCodec) Decode(v core.Value) (CanonicalJsonCase, error) {
+	return DecodeCanonicalJsonCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalJsonCaseCodec) IsNil() bool { return c == nil }
+
 // CanonicalJsonRejected is `canonical-json-rejected` (shared/schemas/canonical-vectors.cddl).
 //
 // A refusal: the whole error (conformance.md section 2). Every character before a refused offset is ASCII, where the
@@ -556,16 +700,32 @@ func DecodeCanonicalJsonRejected(v core.Value) (CanonicalJsonRejected, error) {
 	if err != nil {
 		return CanonicalJsonRejected{}, err
 	}
-	f0, err := core.Required(f, "json", core.DecodeText)
+	f0, err := core.Required(f, "json", core.TextCodec{})
 	if err != nil {
 		return CanonicalJsonRejected{}, err
 	}
-	f1, err := core.Required(f, "error", core.DecodeCanonicalError)
+	f1, err := core.Required(f, "error", core.CanonicalErrorCodec{})
 	if err != nil {
 		return CanonicalJsonRejected{}, err
 	}
 	return CanonicalJsonRejected{Json: f0, Error: f1}, nil
 }
+
+// CanonicalJsonRejectedCodec is CanonicalJsonRejected's codec (EncodeCanonicalJsonRejected, DecodeCanonicalJsonRejected), as composites and entry points take it.
+type CanonicalJsonRejectedCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalJsonRejected.
+func (CanonicalJsonRejectedCodec) Encode(x CanonicalJsonRejected, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalJsonRejected(x, at)
+}
+
+// Decode is DecodeCanonicalJsonRejected.
+func (CanonicalJsonRejectedCodec) Decode(v core.Value) (CanonicalJsonRejected, error) {
+	return DecodeCanonicalJsonRejected(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalJsonRejectedCodec) IsNil() bool { return c == nil }
 
 // CanonicalLimitCase is `canonical-limit-case` (shared/schemas/canonical-vectors.cddl).
 //
@@ -618,7 +778,7 @@ func EncodeCanonicalLimitCase(x CanonicalLimitCase, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Steps, inner, core.VecOf[CanonicalBuiltWrap]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalBuiltWrap, Dec: DecodeCanonicalBuiltWrap}.Encode)
+	f3, err := core.EncodeOptional(x.Steps, inner, core.VecOf[CanonicalBuiltWrap]{Lo: 0, Hi: core.None[int](), Elem: CanonicalBuiltWrapCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -630,7 +790,7 @@ func EncodeCanonicalLimitCase(x CanonicalLimitCase, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.Output, inner, core.EncodeText)
+	f6, err := core.EncodeOptional(x.Output, inner, core.TextCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -643,36 +803,52 @@ func DecodeCanonicalLimitCase(v core.Value) (CanonicalLimitCase, error) {
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f0, err := core.Required(f, "name", core.DecodeText)
+	f0, err := core.Required(f, "name", core.TextCodec{})
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f1, err := core.Required(f, "encoding", DecodeCanonicalLimitEncoding)
+	f1, err := core.Required(f, "encoding", CanonicalLimitEncodingCodec{})
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f2, err := core.Required(f, "value", DecodeHex)
+	f2, err := core.Required(f, "value", HexCodec{})
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f3, err := core.OptionalField(f, "steps", core.VecOf[CanonicalBuiltWrap]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalBuiltWrap, Dec: DecodeCanonicalBuiltWrap}.Decode)
+	f3, err := core.OptionalField(f, "steps", core.VecOf[CanonicalBuiltWrap]{Lo: 0, Hi: core.None[int](), Elem: CanonicalBuiltWrapCodec{}})
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f4, err := core.Required(f, "maxBytes", core.DecodeUint)
+	f4, err := core.Required(f, "maxBytes", core.UintCodec{})
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f5, err := core.Required(f, "outcome", DecodeCanonicalLimitOutcome)
+	f5, err := core.Required(f, "outcome", CanonicalLimitOutcomeCodec{})
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f6, err := core.OptionalField(f, "output", core.DecodeText)
+	f6, err := core.OptionalField(f, "output", core.TextCodec{})
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
 	return CanonicalLimitCase{Name: f0, Encoding: f1, Value: f2, Steps: f3, MaxBytes: f4, Outcome: f5, Output: f6}, nil
 }
+
+// CanonicalLimitCaseCodec is CanonicalLimitCase's codec (EncodeCanonicalLimitCase, DecodeCanonicalLimitCase), as composites and entry points take it.
+type CanonicalLimitCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalLimitCase.
+func (CanonicalLimitCaseCodec) Encode(x CanonicalLimitCase, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalLimitCase(x, at)
+}
+
+// Decode is DecodeCanonicalLimitCase.
+func (CanonicalLimitCaseCodec) Decode(v core.Value) (CanonicalLimitCase, error) {
+	return DecodeCanonicalLimitCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitCaseCodec) IsNil() bool { return c == nil }
 
 // CanonicalLimitEncodeRefusal is `canonical-limit-encode-refusal` (shared/schemas/canonical-vectors.cddl).
 type CanonicalLimitEncodeRefusal struct {
@@ -699,12 +875,28 @@ func DecodeCanonicalLimitEncodeRefusal(v core.Value) (CanonicalLimitEncodeRefusa
 	if err != nil {
 		return CanonicalLimitEncodeRefusal{}, err
 	}
-	f0, err := core.Required(f, "encodeError", core.DecodeEncodeError)
+	f0, err := core.Required(f, "encodeError", core.EncodeErrorCodec{})
 	if err != nil {
 		return CanonicalLimitEncodeRefusal{}, err
 	}
 	return CanonicalLimitEncodeRefusal{EncodeError: f0}, nil
 }
+
+// CanonicalLimitEncodeRefusalCodec is CanonicalLimitEncodeRefusal's codec (EncodeCanonicalLimitEncodeRefusal, DecodeCanonicalLimitEncodeRefusal), as composites and entry points take it.
+type CanonicalLimitEncodeRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalLimitEncodeRefusal.
+func (CanonicalLimitEncodeRefusalCodec) Encode(x CanonicalLimitEncodeRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalLimitEncodeRefusal(x, at)
+}
+
+// Decode is DecodeCanonicalLimitEncodeRefusal.
+func (CanonicalLimitEncodeRefusalCodec) Decode(v core.Value) (CanonicalLimitEncodeRefusal, error) {
+	return DecodeCanonicalLimitEncodeRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitEncodeRefusalCodec) IsNil() bool { return c == nil }
 
 // CanonicalLimitEncoding is `canonical-limit-encoding` (shared/schemas/canonical-vectors.cddl).
 type CanonicalLimitEncoding string
@@ -741,6 +933,22 @@ func EncodeCanonicalLimitEncoding(x CanonicalLimitEncoding, at core.Encoding) (c
 func DecodeCanonicalLimitEncoding(v core.Value) (CanonicalLimitEncoding, error) {
 	return core.DecodeTextChoice(v, CanonicalLimitEncoding.Valid)
 }
+
+// CanonicalLimitEncodingCodec is CanonicalLimitEncoding's codec (EncodeCanonicalLimitEncoding, DecodeCanonicalLimitEncoding), as composites and entry points take it.
+type CanonicalLimitEncodingCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalLimitEncoding.
+func (CanonicalLimitEncodingCodec) Encode(x CanonicalLimitEncoding, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalLimitEncoding(x, at)
+}
+
+// Decode is DecodeCanonicalLimitEncoding.
+func (CanonicalLimitEncodingCodec) Decode(v core.Value) (CanonicalLimitEncoding, error) {
+	return DecodeCanonicalLimitEncoding(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitEncodingCodec) IsNil() bool { return c == nil }
 
 // CanonicalLimitOutcome is `canonical-limit-outcome` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalLimitEncodeRefusal, CanonicalLimitRenderRefusal and CanonicalLimitOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
@@ -796,6 +1004,22 @@ func DecodeCanonicalLimitOutcome(v core.Value) (CanonicalLimitOutcome, error) {
 	}
 }
 
+// CanonicalLimitOutcomeCodec is CanonicalLimitOutcome's codec (EncodeCanonicalLimitOutcome, DecodeCanonicalLimitOutcome), as composites and entry points take it.
+type CanonicalLimitOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalLimitOutcome.
+func (CanonicalLimitOutcomeCodec) Encode(x CanonicalLimitOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalLimitOutcome(x, at)
+}
+
+// Decode is DecodeCanonicalLimitOutcome.
+func (CanonicalLimitOutcomeCodec) Decode(v core.Value) (CanonicalLimitOutcome, error) {
+	return DecodeCanonicalLimitOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitOutcomeCodec) IsNil() bool { return c == nil }
+
 // CanonicalLimitRenderRefusal is `canonical-limit-render-refusal` (shared/schemas/canonical-vectors.cddl).
 type CanonicalLimitRenderRefusal struct {
 	// RenderError is the `renderError` entry.
@@ -821,12 +1045,28 @@ func DecodeCanonicalLimitRenderRefusal(v core.Value) (CanonicalLimitRenderRefusa
 	if err != nil {
 		return CanonicalLimitRenderRefusal{}, err
 	}
-	f0, err := core.Required(f, "renderError", core.DecodeRenderError)
+	f0, err := core.Required(f, "renderError", core.RenderErrorCodec{})
 	if err != nil {
 		return CanonicalLimitRenderRefusal{}, err
 	}
 	return CanonicalLimitRenderRefusal{RenderError: f0}, nil
 }
+
+// CanonicalLimitRenderRefusalCodec is CanonicalLimitRenderRefusal's codec (EncodeCanonicalLimitRenderRefusal, DecodeCanonicalLimitRenderRefusal), as composites and entry points take it.
+type CanonicalLimitRenderRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalLimitRenderRefusal.
+func (CanonicalLimitRenderRefusalCodec) Encode(x CanonicalLimitRenderRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalLimitRenderRefusal(x, at)
+}
+
+// Decode is DecodeCanonicalLimitRenderRefusal.
+func (CanonicalLimitRenderRefusalCodec) Decode(v core.Value) (CanonicalLimitRenderRefusal, error) {
+	return DecodeCanonicalLimitRenderRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitRenderRefusalCodec) IsNil() bool { return c == nil }
 
 // CanonicalModelCase is `canonical-model-case` (shared/schemas/canonical-vectors.cddl).
 type CanonicalModelCase struct {
@@ -867,20 +1107,36 @@ func DecodeCanonicalModelCase(v core.Value) (CanonicalModelCase, error) {
 	if err != nil {
 		return CanonicalModelCase{}, err
 	}
-	f0, err := core.Required(f, "value", core.DecodeText)
+	f0, err := core.Required(f, "value", core.TextCodec{})
 	if err != nil {
 		return CanonicalModelCase{}, err
 	}
-	f1, err := core.Required(f, "cbor", DecodeHex)
+	f1, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return CanonicalModelCase{}, err
 	}
-	f2, err := core.Required(f, "contentHash", DecodeHex)
+	f2, err := core.Required(f, "contentHash", HexCodec{})
 	if err != nil {
 		return CanonicalModelCase{}, err
 	}
 	return CanonicalModelCase{Value: f0, Cbor: f1, ContentHash: f2}, nil
 }
+
+// CanonicalModelCaseCodec is CanonicalModelCase's codec (EncodeCanonicalModelCase, DecodeCanonicalModelCase), as composites and entry points take it.
+type CanonicalModelCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalModelCase.
+func (CanonicalModelCaseCodec) Encode(x CanonicalModelCase, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalModelCase(x, at)
+}
+
+// Decode is DecodeCanonicalModelCase.
+func (CanonicalModelCaseCodec) Decode(v core.Value) (CanonicalModelCase, error) {
+	return DecodeCanonicalModelCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalModelCaseCodec) IsNil() bool { return c == nil }
 
 // CanonicalRenderRejection is `canonical-render-rejection` (shared/schemas/canonical-vectors.cddl).
 //
@@ -916,16 +1172,32 @@ func DecodeCanonicalRenderRejection(v core.Value) (CanonicalRenderRejection, err
 	if err != nil {
 		return CanonicalRenderRejection{}, err
 	}
-	f0, err := core.Required(f, "cbor", DecodeHex)
+	f0, err := core.Required(f, "cbor", HexCodec{})
 	if err != nil {
 		return CanonicalRenderRejection{}, err
 	}
-	f1, err := core.Required(f, "error", core.DecodeRenderError)
+	f1, err := core.Required(f, "error", core.RenderErrorCodec{})
 	if err != nil {
 		return CanonicalRenderRejection{}, err
 	}
 	return CanonicalRenderRejection{Cbor: f0, Error: f1}, nil
 }
+
+// CanonicalRenderRejectionCodec is CanonicalRenderRejection's codec (EncodeCanonicalRenderRejection, DecodeCanonicalRenderRejection), as composites and entry points take it.
+type CanonicalRenderRejectionCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalRenderRejection.
+func (CanonicalRenderRejectionCodec) Encode(x CanonicalRenderRejection, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalRenderRejection(x, at)
+}
+
+// Decode is DecodeCanonicalRenderRejection.
+func (CanonicalRenderRejectionCodec) Decode(v core.Value) (CanonicalRenderRejection, error) {
+	return DecodeCanonicalRenderRejection(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalRenderRejectionCodec) IsNil() bool { return c == nil }
 
 // CanonicalTaggedHash is `canonical-tagged-hash` (shared/schemas/canonical-vectors.cddl).
 type CanonicalTaggedHash struct {
@@ -973,24 +1245,40 @@ func DecodeCanonicalTaggedHash(v core.Value) (CanonicalTaggedHash, error) {
 	if err != nil {
 		return CanonicalTaggedHash{}, err
 	}
-	f0, err := core.Required(f, "algorithm", core.DecodeText)
+	f0, err := core.Required(f, "algorithm", core.TextCodec{})
 	if err != nil {
 		return CanonicalTaggedHash{}, err
 	}
-	f1, err := core.Required(f, "tag", core.DecodeText)
+	f1, err := core.Required(f, "tag", core.TextCodec{})
 	if err != nil {
 		return CanonicalTaggedHash{}, err
 	}
-	f2, err := core.Required(f, "message", DecodeHex)
+	f2, err := core.Required(f, "message", HexCodec{})
 	if err != nil {
 		return CanonicalTaggedHash{}, err
 	}
-	f3, err := core.Required(f, "digest", DecodeHex)
+	f3, err := core.Required(f, "digest", HexCodec{})
 	if err != nil {
 		return CanonicalTaggedHash{}, err
 	}
 	return CanonicalTaggedHash{Algorithm: f0, Tag: f1, Message: f2, Digest: f3}, nil
 }
+
+// CanonicalTaggedHashCodec is CanonicalTaggedHash's codec (EncodeCanonicalTaggedHash, DecodeCanonicalTaggedHash), as composites and entry points take it.
+type CanonicalTaggedHashCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalTaggedHash.
+func (CanonicalTaggedHashCodec) Encode(x CanonicalTaggedHash, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalTaggedHash(x, at)
+}
+
+// Decode is DecodeCanonicalTaggedHash.
+func (CanonicalTaggedHashCodec) Decode(v core.Value) (CanonicalTaggedHash, error) {
+	return DecodeCanonicalTaggedHash(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalTaggedHashCodec) IsNil() bool { return c == nil }
 
 // CanonicalVectors is `canonical-vectors` (shared/schemas/canonical-vectors.cddl).
 type CanonicalVectors struct {
@@ -1056,47 +1344,47 @@ func EncodeCanonicalVectors(x CanonicalVectors, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[CanonicalJsonCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalJsonCase, Dec: DecodeCanonicalJsonCase}.Encode(x.Json, inner)
+	f4, err := core.VecOf[CanonicalJsonCase]{Lo: 0, Hi: core.None[int](), Elem: CanonicalJsonCaseCodec{}}.Encode(x.Json, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[CanonicalModelCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalModelCase, Dec: DecodeCanonicalModelCase}.Encode(x.Model, inner)
+	f5, err := core.VecOf[CanonicalModelCase]{Lo: 0, Hi: core.None[int](), Elem: CanonicalModelCaseCodec{}}.Encode(x.Model, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[CanonicalRenderRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalRenderRejection, Dec: DecodeCanonicalRenderRejection}.Encode(x.RenderRejections, inner)
+	f6, err := core.VecOf[CanonicalRenderRejection]{Lo: 0, Hi: core.None[int](), Elem: CanonicalRenderRejectionCodec{}}.Encode(x.RenderRejections, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[CanonicalLimitCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalLimitCase, Dec: DecodeCanonicalLimitCase}.Encode(x.Limits, inner)
+	f7, err := core.VecOf[CanonicalLimitCase]{Lo: 0, Hi: core.None[int](), Elem: CanonicalLimitCaseCodec{}}.Encode(x.Limits, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalCborRejection, Dec: DecodeCanonicalCborRejection}.Encode(x.CborRejections, inner)
+	f8, err := core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Elem: CanonicalCborRejectionCodec{}}.Encode(x.CborRejections, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalTaggedHash, Dec: DecodeCanonicalTaggedHash}.Encode(x.TaggedHash, inner)
+	f9, err := core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTaggedHashCodec{}}.Encode(x.TaggedHash, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDigest, Dec: DecodeCanonicalDigest}.Encode(x.Digests, inner)
+	f10, err := core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestCodec{}}.Encode(x.Digests, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDomainTag, Dec: DecodeCanonicalDomainTag}.Encode(x.DomainTags, inner)
+	f11, err := core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDomainTagCodec{}}.Encode(x.DomainTags, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalAlgorithm, Dec: DecodeCanonicalAlgorithm}.Encode(x.Algorithms, inner)
+	f12, err := core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Elem: CanonicalAlgorithmCodec{}}.Encode(x.Algorithms, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f13, err := core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDigestHex, Dec: DecodeCanonicalDigestHex}.Encode(x.DigestHex, inner)
+	f13, err := core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestHexCodec{}}.Encode(x.DigestHex, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f14, err := core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalExpansion, Dec: DecodeCanonicalExpansion}.Encode(x.Expansions, inner)
+	f14, err := core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Elem: CanonicalExpansionCodec{}}.Encode(x.Expansions, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1109,66 +1397,82 @@ func DecodeCanonicalVectors(v core.Value) (CanonicalVectors, error) {
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	if _, err := core.Required(f, "spec", core.LiteralText("docs/specs/canonical-encoding.md")); err != nil {
+	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/canonical-encoding.md"}); err != nil {
 		return CanonicalVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
 		return CanonicalVectors{}, err
 	}
-	f2, err := core.Required(f, "contentHashTag", core.DecodeText)
+	f2, err := core.Required(f, "contentHashTag", core.TextCodec{})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f3, err := core.Required(f, "contentHashAlgorithm", core.DecodeText)
+	f3, err := core.Required(f, "contentHashAlgorithm", core.TextCodec{})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f4, err := core.Required(f, "json", core.VecOf[CanonicalJsonCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalJsonCase, Dec: DecodeCanonicalJsonCase}.Decode)
+	f4, err := core.Required(f, "json", core.VecOf[CanonicalJsonCase]{Lo: 0, Hi: core.None[int](), Elem: CanonicalJsonCaseCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f5, err := core.Required(f, "model", core.VecOf[CanonicalModelCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalModelCase, Dec: DecodeCanonicalModelCase}.Decode)
+	f5, err := core.Required(f, "model", core.VecOf[CanonicalModelCase]{Lo: 0, Hi: core.None[int](), Elem: CanonicalModelCaseCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f6, err := core.Required(f, "renderRejections", core.VecOf[CanonicalRenderRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalRenderRejection, Dec: DecodeCanonicalRenderRejection}.Decode)
+	f6, err := core.Required(f, "renderRejections", core.VecOf[CanonicalRenderRejection]{Lo: 0, Hi: core.None[int](), Elem: CanonicalRenderRejectionCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f7, err := core.Required(f, "limits", core.VecOf[CanonicalLimitCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalLimitCase, Dec: DecodeCanonicalLimitCase}.Decode)
+	f7, err := core.Required(f, "limits", core.VecOf[CanonicalLimitCase]{Lo: 0, Hi: core.None[int](), Elem: CanonicalLimitCaseCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f8, err := core.Required(f, "cborRejections", core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalCborRejection, Dec: DecodeCanonicalCborRejection}.Decode)
+	f8, err := core.Required(f, "cborRejections", core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Elem: CanonicalCborRejectionCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f9, err := core.Required(f, "taggedHash", core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalTaggedHash, Dec: DecodeCanonicalTaggedHash}.Decode)
+	f9, err := core.Required(f, "taggedHash", core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTaggedHashCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f10, err := core.Required(f, "digests", core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDigest, Dec: DecodeCanonicalDigest}.Decode)
+	f10, err := core.Required(f, "digests", core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f11, err := core.Required(f, "domainTags", core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDomainTag, Dec: DecodeCanonicalDomainTag}.Decode)
+	f11, err := core.Required(f, "domainTags", core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDomainTagCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f12, err := core.Required(f, "algorithms", core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalAlgorithm, Dec: DecodeCanonicalAlgorithm}.Decode)
+	f12, err := core.Required(f, "algorithms", core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Elem: CanonicalAlgorithmCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f13, err := core.Required(f, "digestHex", core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDigestHex, Dec: DecodeCanonicalDigestHex}.Decode)
+	f13, err := core.Required(f, "digestHex", core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestHexCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f14, err := core.Required(f, "expansions", core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalExpansion, Dec: DecodeCanonicalExpansion}.Decode)
+	f14, err := core.Required(f, "expansions", core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Elem: CanonicalExpansionCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
 	return CanonicalVectors{ContentHashTag: f2, ContentHashAlgorithm: f3, Json: f4, Model: f5, RenderRejections: f6, Limits: f7, CborRejections: f8, TaggedHash: f9, Digests: f10, DomainTags: f11, Algorithms: f12, DigestHex: f13, Expansions: f14}, nil
 }
+
+// CanonicalVectorsCodec is CanonicalVectors's codec (EncodeCanonicalVectors, DecodeCanonicalVectors), as composites and entry points take it.
+type CanonicalVectorsCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalVectors.
+func (CanonicalVectorsCodec) Encode(x CanonicalVectors, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalVectors(x, at)
+}
+
+// Decode is DecodeCanonicalVectors.
+func (CanonicalVectorsCodec) Decode(v core.Value) (CanonicalVectors, error) {
+	return DecodeCanonicalVectors(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalVectorsCodec) IsNil() bool { return c == nil }
 
 // HashOutcome is `hash-outcome` (shared/schemas/canonical-vectors.cddl): a choice of HashOutcomeAccepted and HashOutcomeHashErrorKind, each held by value (a pointer to one is no alternative).
 //
@@ -1224,6 +1528,22 @@ func DecodeHashOutcome(v core.Value) (HashOutcome, error) {
 	}
 }
 
+// HashOutcomeCodec is HashOutcome's codec (EncodeHashOutcome, DecodeHashOutcome), as composites and entry points take it.
+type HashOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHashOutcome.
+func (HashOutcomeCodec) Encode(x HashOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeHashOutcome(x, at)
+}
+
+// Decode is DecodeHashOutcome.
+func (HashOutcomeCodec) Decode(v core.Value) (HashOutcome, error) {
+	return DecodeHashOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HashOutcomeCodec) IsNil() bool { return c == nil }
+
 // Hex is `hex` (shared/schemas/canonical-vectors.cddl).
 type Hex = string
 
@@ -1236,3 +1556,19 @@ func EncodeHex(x Hex, at core.Encoding) (core.Value, error) {
 func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
+
+// HexCodec is Hex's codec (EncodeHex, DecodeHex), as composites and entry points take it.
+type HexCodec struct{ core.NoMisuse }
+
+// Encode is EncodeHex.
+func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
+	return EncodeHex(x, at)
+}
+
+// Decode is DecodeHex.
+func (HexCodec) Decode(v core.Value) (Hex, error) {
+	return DecodeHex(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
