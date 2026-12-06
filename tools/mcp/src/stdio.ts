@@ -109,8 +109,9 @@ export interface Input {
  * the text, with the error it failed with, if it did. The stream's `error` event is reported as its own, and listened
  * for whenever it may still report one of the transport's writes: while the transport is open, and while a write is
  * pending, before or after `close` (a reply admitted before the close may be written after it); and, once a write the
- * stream could still report has failed, or while it has an error (`errored`, perhaps still queued at the close), until
- * its `error` or `close` event. A Node stream emits `error` at most once,
+ * stream could still report has failed, or while it has an error (`errored`, perhaps still queued at the close) or is
+ * being destroyed (`destroyed` but not yet `closed`: an asynchronous `_destroy` may still fail), until its `error` or
+ * `close` event. A Node stream emits `error` at most once,
  * and nothing after `close`; one already `destroyed` or `errored` when a write begins reports none of that write's
  * failure, nor does one destroyed without an error by the time it fails it (it fails the writes it held). Its `closed`
  * flag is no such sign: Node sets it before the `error` event it has queued.
@@ -118,6 +119,7 @@ export interface Input {
 export interface Output {
   write(text: string, written: (error: Error | null | undefined) => void): boolean;
   readonly destroyed: boolean;
+  readonly closed: boolean;
   readonly errored: Error | null;
   on(event: "error", listener: (e: Error) => void): unknown;
   on(event: "close", listener: () => void): unknown;
@@ -131,8 +133,11 @@ const hasErrored = (s: { readonly errored: Error | null }): boolean => s.errored
 /** Whether an output is destroyed, read anew each time. */
 const isDestroyed = (s: Output): boolean => s.destroyed;
 
-/** Whether an input has finished destroying itself, read anew each time. */
-const isClosed = (s: Input): boolean => s.closed;
+/** Whether a stream has finished destroying itself, read anew each time. */
+const isClosed = (s: { readonly closed: boolean }): boolean => s.closed;
+
+/** Whether an output is being destroyed: `destroyed`, and its `_destroy` not yet done (it may still fail). */
+const isTearingDown = (s: Output): boolean => s.destroyed && !isClosed(s);
 
 /** A transport over `input` and `output`, reading lines of at most `maxLineBytes`. */
 export function stdioTransport(input: Input, output: Output, maxLineBytes: number): StdioTransport {
@@ -242,10 +247,11 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   }
   /**
    * Stops listening to the output once closed and the stream can report nothing more: no write pending, and neither a
-   * failed write it could report nor an error of its own (one Node has set and queued) still to come.
+   * failed write it could report, nor an error of its own (one Node has set and queued, or one a destroying still under
+   * way may give), still to come.
    */
   function release(): void {
-    if (!closed || !listening || pending > 0 || ((awaiting || hasErrored(output)) && !silent)) return;
+    if (!closed || !listening || pending > 0 || ((awaiting || hasErrored(output) || isTearingDown(output)) && !silent)) return;
     output.off("error", onOutputError);
     output.off("close", onOutputClose);
     listening = false;

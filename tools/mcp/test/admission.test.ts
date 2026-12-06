@@ -307,6 +307,60 @@ describe("admission", { timeout: 60_000 }, () => {
     expect(reason?.kind === "Threw" ? reason.cause.thrown : undefined, "that very value").toBe(thrown);
   });
 
+  it("reads a message's id once, before its snapshot, and never through a getter: one that throws runs once, its throw the cause reported", async () => {
+    const { inner, replies } = recording();
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    const reported: Error[] = [];
+    outer.onerror = (e) => reported.push(e);
+    await outer.start();
+    const thrown = new RangeError("an id getter's own");
+    let runs = 0;
+    const message = Object.defineProperty({ jsonrpc: "2.0", method: "tools/list" }, "id", {
+      enumerable: true,
+      get: () => {
+        runs += 1;
+        throw thrown;
+      },
+    });
+    inner.onmessage?.(message as unknown as JSONRPCMessage);
+    expect(runs, "run once, by the snapshot").toBe(1);
+    expect(replies, "no reply names an id an accessor holds").toEqual([]);
+    const unread = reported[0];
+    const reason = unread instanceof UnreadableMessage ? unread.reason : undefined;
+    expect(reported, "reported once, never thrown").toHaveLength(1);
+    expect(reason?.kind === "Threw" ? reason.cause : undefined, "JSON.stringify's throw, the getter's own").toStrictEqual({ call: "jsonStringify", thrown });
+    expect(reason?.kind === "Threw" ? reason.cause.thrown : undefined, "that very value").toBe(thrown);
+  });
+
+  it("counts a sparse array's holes as JSON.stringify reads them, through its prototypes: inherited shared rows are refused, nothing expanded", async () => {
+    const { inner, replies } = recording();
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    const delivered: unknown[] = [];
+    outer.onmessage = (m) => delivered.push(m);
+    await outer.start();
+    const row = Array.from({ length: 4000 }, () => 0);
+    // 4000 holes, each read through the prototype, an array of 4000 references to one row
+    const sparse: unknown[] = new Array<unknown>(4000);
+    Object.setPrototypeOf(sparse, Array.from({ length: 4000 }, () => row));
+    let snapshotted = false;
+    const params = Object.defineProperty({ rows: sparse }, "toJSON", {
+      enumerable: false,
+      value: () => {
+        snapshotted = true;
+        return {};
+      },
+    });
+    inner.onmessage?.({ jsonrpc: "2.0", id: 6, method: "tools/call", params } as unknown as JSONRPCMessage);
+    await settle(() => replies.length >= 1);
+    expect(replies, "answered TooManyValues, by its id").toStrictEqual([{ jsonrpc: "2.0", id: 6, error: { code: -32600, message: `the request holds more than ${MAX_MESSAGE_VALUES.toString()} JSON values` } }]);
+    expect(delivered, "nothing passed on").toEqual([]);
+    expect(snapshotted, "no snapshot taken").toBe(false);
+    const hole: unknown[] = [];
+    hole.length = 2;
+    hole[1] = "b";
+    expect(withinBound({ list: hole }), "an ordinary hole, one value").toBe(true);
+  });
+
   it("names a reply by the stdio transport's rule: an envelope with an id and no method is answered, a fractional id is not", async () => {
     const { inner, replies } = recording();
     const made = createServer();

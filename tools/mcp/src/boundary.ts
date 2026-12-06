@@ -56,11 +56,47 @@ export function ownProperties(o: object, max: number): Result<readonly OwnProper
   return ownOf(o, max, "All");
 }
 
+/** Whether `x` is itself a revoked Proxy: the guard's one question, of one object alone (core's `attempt`, O(1)). */
+const revokedHere = (x: object): boolean => !attempt("arrayIsArray", Array.isArray, x).ok;
+
+/** The most prototypes a hole is looked up through: as core's guard, which refuses a longer chain. */
+const MAX_LINKS = 4096;
+
 /**
- * The elements of the array `a`, at most `max`: its length read once, then each slot once, by index, through its
- * descriptor, never through its iterator, so no getter runs (an accessor's slot, or a hole, holds `undefined`). A
- * revoked Proxy, or one revoked while it is read, is `Revoked`; a length that is no array's (a Proxy's trap may give
- * anything) holds no elements.
+ * `a`'s prototypes, nearest first, each asked once (`Object.getPrototypeOf`; a Proxy's trap may answer), or `REVOKED`
+ * when one is a revoked Proxy or there are more than {@link MAX_LINKS} (a trap can make the chain endless).
+ */
+function prototypesOf(a: object): readonly object[] | typeof REVOKED {
+  const out: object[] = [];
+  for (let p: object | null = a; p !== null; ) {
+    if (revokedHere(p)) return REVOKED;
+    const up = Object.getPrototypeOf(p) as object | null;
+    if (up !== null && out.length === MAX_LINKS) return REVOKED;
+    if (up !== null) out.push(up);
+    p = up;
+  }
+  return out;
+}
+
+/**
+ * What `JSON.stringify` reads for index `i` of an array without an own slot there: the first of `chain`'s data
+ * properties `i` (an accessor's value is `undefined`, never run), or `undefined`; `REVOKED` when a link is now revoked.
+ */
+function inheritedSlot(chain: readonly object[], i: number): unknown {
+  for (const p of chain) {
+    if (revokedHere(p)) return REVOKED;
+    const found = Object.getOwnPropertyDescriptor(p, i);
+    if (found !== undefined) return found.value;
+  }
+  return undefined;
+}
+
+/**
+ * The elements of the array `a`, at most `max`, as `JSON.stringify` reads them: its length read once, then each slot
+ * once, by index, through its descriptor, never through its iterator, so no getter runs (an accessor's slot holds
+ * `undefined`). A hole is read as `JSON.stringify` reads it, through `a`'s prototypes (read once, at the first hole), so
+ * data a prototype holds there is counted too. A revoked Proxy, or one revoked while it is read, is `Revoked`; a length
+ * that is no array's (a Proxy's trap may give anything) holds no elements.
  */
 export function elementsOf(a: readonly unknown[], max: number): Result<readonly unknown[], NoParts> {
   const length: unknown = readGuarded(a, "length");
@@ -68,10 +104,19 @@ export function elementsOf(a: readonly unknown[], max: number): Result<readonly 
   if (!isArrayLength(length)) return ok([]);
   if (length > max) return err({ kind: "TooMany", max });
   const out: unknown[] = [];
+  let chain: readonly object[] | typeof REVOKED | undefined;
   for (let i = 0; i < length; i++) {
     // guarded: the length's read, or an earlier slot's (a Proxy's trap), may have revoked it
     if (isRevokedProxy(a)) return err(REVOKED_PARTS);
-    out.push(Object.getOwnPropertyDescriptor(a, i)?.value);
+    const own = Object.getOwnPropertyDescriptor(a, i);
+    if (own !== undefined) {
+      out.push(own.value);
+      continue;
+    }
+    chain ??= prototypesOf(a);
+    const inherited = chain === REVOKED ? REVOKED : inheritedSlot(chain, i);
+    if (inherited === REVOKED) return err(REVOKED_PARTS);
+    out.push(inherited);
   }
   return ok(out);
 }
@@ -80,16 +125,18 @@ export function elementsOf(a: readonly unknown[], max: number): Result<readonly 
 const hasOwnGuarded = (o: object, key: string): boolean => !isRevokedProxy(o) && Object.hasOwn(o, key);
 
 /**
- * The id a reply to `m` can name, or none: `m` is an object, no array, with its own `id`, a string or a safe integer,
- * and it names a method or, naming none, is no response (it has neither `result` nor `error` of its own). Each part is
- * asked once, guarded. The one rule for every message answered before the SDK sees it: the stdio transport's
- * `InvalidRequest`, and each request admission answers itself.
+ * The id a reply to `m` can name, or none: `m` is an object, no array, whose own `id` is a data property holding a
+ * string or a safe integer (an accessor's is never run, and names nothing), and it names a method or, naming none, is
+ * no response (it has neither `result` nor `error` of its own). Each part is asked once, guarded, and no getter runs.
+ * The one rule for every message answered before the SDK sees it: the stdio transport's `InvalidRequest`, and each
+ * request admission answers itself.
  */
 export function replyId(m: unknown): string | number | undefined {
-  if (typeof m !== "object" || m === null || isRevokedProxy(m) || isArrayGuarded(m) || !hasOwnGuarded(m, "id")) return undefined;
+  if (typeof m !== "object" || m === null || isRevokedProxy(m) || isArrayGuarded(m)) return undefined;
   const response = hasOwnGuarded(m, "result") || hasOwnGuarded(m, "error");
   if (response && !hasOwnGuarded(m, "method")) return undefined;
-  const id = readGuarded(m, "id");
+  // guarded: a trap the questions above ran may have revoked it
+  const id: unknown = isRevokedProxy(m) ? undefined : Object.getOwnPropertyDescriptor(m, "id")?.value;
   return typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id)) ? id : undefined;
 }
 

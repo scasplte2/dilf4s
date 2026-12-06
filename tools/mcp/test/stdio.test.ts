@@ -323,6 +323,31 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect(output.listenerCount("close"), "released once heard").toBe(0);
   });
 
+  it("keeps listening at close while an idle output's asynchronous destroying is under way, and reports the error it gives once", async () => {
+    const failure = new Error("the output's own destroying, later");
+    const output = new Writable({
+      write: (_chunk, _encoding, done) => {
+        done();
+      },
+      destroy: (_error, done) => {
+        setImmediate(() => {
+          done(failure);
+        });
+      },
+    });
+    const transport = stdioTransport(new PassThrough(), output, 64);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    await transport.start();
+    output.destroy();
+    expect([output.destroyed, output.errored, output.closed], "destroyed, no error yet, not closed").toEqual([true, null, false]);
+    await transport.close();
+    await settle(() => reported.length >= 1 && output.listenerCount("error") === 0);
+    expect(reported, "the error its destroying gave, reported once as the transport's").toEqual([failure]);
+    expect(reported[0], "that very error").toBe(failure);
+    expect(output.listenerCount("close"), "released once heard").toBe(0);
+  });
+
   it("stops listening to an output destroyed without an error that never closes, once the write it held fails", async () => {
     const output = new Writable({
       emitClose: false,

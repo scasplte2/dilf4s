@@ -171,27 +171,30 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
   const outer: StdioTransport = {
     start: () => {
       inner.onmessage = (given, extra) => {
-        // the bound first, guarded, before anything expands what arrived; past it, a request is answered by the id read
-        // of it, and anything else dropped
-        if (!withinBound(given)) {
-          refuse(given, TOO_MANY, dropped);
+        // the bound first, guarded, before anything expands what arrived, then the id a reply can name, read of it
+        // once, with no getter run: nothing of what arrived is read again once its snapshot is taken, so a snapshot that
+        // fails keeps what it threw, and its refusal names the id read before
+        const within = withinBound(given);
+        const id = replyId(given);
+        if (!within) {
+          answerOr(id, TOO_MANY, dropped);
           return;
         }
         const snapshot = jsonSnapshot(given);
         if (!snapshot.ok) {
-          refuse(given, { kind: "Unreadable", reason: snapshot.error }, () => outer.onerror?.(new UnreadableMessage(snapshot.error)));
+          answerOr(id, { kind: "Unreadable", reason: snapshot.error }, () => outer.onerror?.(new UnreadableMessage(snapshot.error)));
           return;
         }
         // JSON data, bounded and validated as the SDK will need it, each id read of the data itself
         const data = snapshot.value;
         if (isCancellation(data)) return;
         if (!withinBound(data)) {
-          refuse(data, TOO_MANY, dropped);
+          answerOr(replyId(data), TOO_MANY, dropped);
           return;
         }
         const valid = JSONRPCMessageSchema.safeParse(data);
         if (!valid.success) {
-          refuse(data, { kind: "NotAMessage", cause: valid.error }, () => outer.onerror?.(new TransportError({ kind: "NotJsonRpc", cause: valid.error })));
+          answerOr(replyId(data), { kind: "NotAMessage", cause: valid.error }, () => outer.onerror?.(new TransportError({ kind: "NotJsonRpc", cause: valid.error })));
           return;
         }
         waiting.push({ kind: "Message", message: valid.data, extra, request: isRequest(valid.data) });
@@ -236,11 +239,10 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
     else input.resume();
   }
   /**
-   * Queues `refusal` as the answer to `m`, by the id a reply can name (`replyId`, the stdio transport's own rule), read
-   * of it, guarded; else `unanswerable` is what becomes of it.
+   * Queues `refusal` as the answer to request `id`, the id a reply can name (`replyId`, the stdio transport's own rule);
+   * with none, `unanswerable` is what becomes of the message.
    */
-  function refuse(m: unknown, refusal: AdmissionRefusal, unanswerable: () => void): void {
-    const id = replyId(m);
+  function answerOr(id: RequestId | undefined, refusal: AdmissionRefusal, unanswerable: () => void): void {
     if (id === undefined) {
       unanswerable();
       return;
