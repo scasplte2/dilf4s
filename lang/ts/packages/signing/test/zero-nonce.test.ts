@@ -23,7 +23,7 @@ import { CardanoSumKes, ed25519, ed25519Bip32, KesProduct, KesSum, ristretto255S
 
 /** The value `r` holds, which must be one. */
 function okOf<T>(r: Result<T, unknown>, what: string): T {
-  if (!r.ok) throw new Error(`${what}: refused`);
+  if (!r.ok) throw new Error(`${what}: refused`, { cause: r.error });
   return r.value;
 }
 

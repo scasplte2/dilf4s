@@ -58,7 +58,7 @@ fn check_key(
     let (sk, vk, sign): (Vec<u8>, Vec<u8>, Signer) = match scheme {
         "Ed25519" => {
             let (sk, vk) = ed25519::from_seed(&seed).map_err(|e| e.to_string())?;
-            (sk.as_bytes().to_vec(), vk.as_bytes().to_vec(), Box::new(move |m| sk.sign(m).as_bytes().to_vec()))
+            (sk.as_bytes().to_vec(), vk.as_bytes().to_vec(), Box::new(move |m| sk.sign(m).unwrap().as_bytes().to_vec()))
         }
         "P-256-ECDSA" => {
             let (sk, vk) = ecdsa::p256::from_seed(&seed).map_err(|e| e.to_string())?;
@@ -89,7 +89,11 @@ fn check_key(
         "ristretto255-Schnorr" => {
             let (sk, vk) = ristretto255::from_seed(&seed).map_err(|e| e.to_string())?;
             let aux = *aux;
-            (sk.to_bytes().to_vec(), vk.as_bytes().to_vec(), Box::new(move |m| sk.sign(m, &aux).as_bytes().to_vec()))
+            (
+                sk.to_bytes().to_vec(),
+                vk.as_bytes().to_vec(),
+                Box::new(move |m| sk.sign(m, &aux).unwrap().as_bytes().to_vec()),
+            )
         }
         "BLS12-381-PoP" => {
             let (sk, vk) = bls::from_seed(&seed).map_err(|e| e.to_string())?;
@@ -133,7 +137,7 @@ fn ristretto255_nonces_are_bound_to_the_message() {
         let rs: std::collections::BTreeSet<[u8; 32]> = key
             .signatures
             .iter()
-            .map(|s| sk.sign(&bytes(&s.message), &aux).as_bytes()[..32].try_into().unwrap())
+            .map(|s| sk.sign(&bytes(&s.message), &aux).unwrap().as_bytes()[..32].try_into().unwrap())
             .collect();
         assert_eq!(rs.len(), key.signatures.len(), "ristretto255: a distinct R per message under {}", key.seed);
     }
@@ -230,7 +234,7 @@ fn slip10_bip32_and_icarus_derivations() {
 
     let n = run(&i.signatures, |s| {
         let m = bytes(&s.message);
-        let sig = address.key.sign(&m);
+        let sig = address.key.sign(&m).unwrap();
         same("Icarus signature", &s.signature, &hex::encode(sig.as_bytes()))?;
         ensure("Icarus signature verifies", ed25519::verify(&address_vk, &m, &sig))
     });

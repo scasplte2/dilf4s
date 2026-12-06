@@ -144,6 +144,7 @@ object SigningErrorAdapterSuite extends FunSuite {
         KeyReason.BlsSubgroup            -> new JCrypto.KeyReason.BlsSubgroup(),
         KeyReason.Eip2333SeedLength(31)  -> new JCrypto.KeyReason.Eip2333SeedLength(31),
         KeyReason.Eip2333Index(1L << 32) -> new JCrypto.KeyReason.Eip2333Index(1L << 32),
+        KeyReason.ZeroNonce              -> new JCrypto.KeyReason.ZeroNonce(),
         KeyReason.Recovery(Ecrecover.Error.InvalidPublicKey(Ecrecover.KeyFault.NotOnCurve(foreign))) ->
         new JCrypto.KeyReason.Recovery(new JCrypto.RecoveryError.InvalidPublicKey(new JCrypto.KeyFault.NotOnCurve(foreign)))
       )

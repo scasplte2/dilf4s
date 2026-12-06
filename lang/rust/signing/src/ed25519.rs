@@ -185,8 +185,8 @@ mod signing {
     use zeroize::{Zeroize, ZeroizeOnDrop};
 
     use super::{Signature, VerifyingKey};
-    use crate::error::{CryptoError, CryptoSubject, SigningScheme};
-    use crate::util::{exact, join, sha512};
+    use crate::error::{CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
+    use crate::util::{exact, invalid_key, join, sha512};
 
     /// An RFC 8032 secret key: the 32-byte seed.
     #[derive(Clone, Zeroize, ZeroizeOnDrop)]
@@ -211,11 +211,17 @@ mod signing {
             VerifyingKey::from_point(EdwardsPoint::mul_base(&s))
         }
 
-        /// RFC 8032 section 5.1.6 (pure Ed25519, no context).
-        pub fn sign(&self, message: &[u8]) -> Signature {
+        /// RFC 8032 section 5.1.6 (pure Ed25519, no context). A nonce of zero, which no input is known to reach, is
+        /// refused (`InvalidKey` of reason `ZeroNonce`) before anything is multiplied: its signature would give the
+        /// key away.
+        pub fn sign(&self, message: &[u8]) -> Result<Signature, CryptoError> {
+            self.sign_with(sha512, message)
+        }
+
+        /// [`Self::sign`] with `nonce_hash` in SHA-512's place for the nonce: the seam a test makes give zero.
+        pub(crate) fn sign_with(&self, nonce_hash: NonceHash, message: &[u8]) -> Result<Signature, CryptoError> {
             let (s, prefix) = expand(&self.seed);
-            let a = EdwardsPoint::mul_base(&s).compress().to_bytes();
-            Signature::from_array(sign_expanded(&s, &prefix, &a, message))
+            sign_expanded(nonce_hash, &s, &prefix, message).map(Signature::from_array)
         }
     }
 
@@ -262,17 +268,33 @@ mod signing {
         bytes
     }
 
-    /// `r = SHA-512(prefix || M) mod L`, `R = [r]B`, `S = r + SHA-512(R || A || M) s mod L`.
-    pub(crate) fn sign_expanded(s: &Scalar, prefix: &[u8; 32], a: &[u8; 32], message: &[u8]) -> [u8; 64] {
-        let r = Scalar::from_bytes_mod_order_wide(&sha512(&[prefix, message]));
+    /// The hash a signer reduces its nonce from: SHA-512, or, in a test, one that gives zero.
+    pub(crate) type NonceHash = fn(&[&[u8]]) -> [u8; 64];
+
+    /// `r = H(prefix || M) mod L`, `R = [r]B`, `A = [s]B`, `S = r + SHA-512(R || A || M) s mod L`: RFC 8032's signing
+    /// (section 5.1.6) by a secret scalar `s`, for Ed25519, Ed25519-BIP32 and the KES leaves, with `H` = `nonce_hash`
+    /// (SHA-512 but in a test). A nonce of zero is refused (`InvalidKey` of reason `ZeroNonce`) before anything is
+    /// multiplied: its signature, the identity as `R` and `k s` as `S`, would give the key away. No input is known to
+    /// reach it.
+    pub(crate) fn sign_expanded(
+        nonce_hash: NonceHash,
+        s: &Scalar,
+        prefix: &[u8; 32],
+        message: &[u8],
+    ) -> Result<[u8; 64], CryptoError> {
+        let r = Scalar::from_bytes_mod_order_wide(&nonce_hash(&[prefix, message]));
+        if r == Scalar::ZERO {
+            return Err(invalid_key(CryptoKeyReason::ZeroNonce));
+        }
+        let a = EdwardsPoint::mul_base(s).compress().to_bytes();
         let r_point = EdwardsPoint::mul_base(&r).compress().to_bytes();
-        let k = Scalar::from_bytes_mod_order_wide(&sha512(&[&r_point, a, message]));
-        join(&r_point, &(r + k * s).to_bytes())
+        let k = Scalar::from_bytes_mod_order_wide(&sha512(&[&r_point, &a, message]));
+        Ok(join(&r_point, &(r + k * s).to_bytes()))
     }
 }
 
 #[cfg(feature = "sign")]
-pub(crate) use signing::sign_expanded;
+pub(crate) use signing::{NonceHash, sign_expanded};
 #[cfg(feature = "sign")]
 #[allow(unused_imports, reason = "used by the VRF")]
 pub(crate) use signing::{clamp, expand};
@@ -358,5 +380,46 @@ mod tests {
         let order_two = decode_zip215(&minus_one(0)).unwrap();
         assert!(order_two != identity && order_two.mul_by_cofactor() == identity);
         assert_eq!(decode_zip215(&minus_one(0x80)), Some(order_two), "y = -1 with the sign bit");
+    }
+}
+
+#[cfg(all(test, feature = "sign"))]
+mod zero_nonce {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
+
+    use curve25519_dalek::constants::ED25519_BASEPOINT_COMPRESSED;
+    use curve25519_dalek::scalar::Scalar;
+
+    use super::{NonceHash, SigningKey, sign_expanded, verify};
+    use crate::util::sha512;
+    use crate::util::zero_nonce::{REFUSAL, one, order, zero};
+
+    /// A nonce hash that reduces to zero mod L (zero, or L itself) is refused, exactly, by Ed25519's signer and by the
+    /// expanded signer Ed25519-BIP32 and the KES leaves share. The refusal comes before anything is multiplied: the
+    /// check follows the nonce's reduction and precedes `[s]B` and `[r]B` in `sign_expanded`.
+    #[test]
+    fn a_nonce_reducing_to_zero_is_refused_typed_by_every_ed25519_signer() {
+        let key = SigningKey::from_bytes(&[9; 32]).unwrap();
+        let hashes: [NonceHash; 2] = [zero, order];
+        for hash in hashes {
+            assert_eq!(key.sign_with(hash, b"a nonce of zero"), Err(REFUSAL));
+            assert_eq!(sign_expanded(hash, &Scalar::ONE, &[7; 32], b"a nonce of zero"), Err(REFUSAL));
+        }
+    }
+
+    /// Only zero is refused: a nonce of one signs, its `R` the base point, and the signature verifies.
+    #[test]
+    fn a_nonce_of_one_signs_and_verifies() {
+        let key = SigningKey::from_bytes(&[9; 32]).unwrap();
+        let signature = key.sign_with(one, b"m").unwrap();
+        assert_eq!(signature.as_bytes()[..32], ED25519_BASEPOINT_COMPRESSED.to_bytes());
+        assert!(verify(&key.verifying_key(), b"m", &signature));
+    }
+
+    /// With SHA-512, the seam is the public signer, byte for byte.
+    #[test]
+    fn the_seam_with_sha512_is_the_signer() {
+        let key = SigningKey::from_bytes(&[9; 32]).unwrap();
+        assert_eq!(key.sign_with(sha512, b"m"), key.sign(b"m"));
     }
 }

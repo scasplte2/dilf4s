@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 use dilf4s_core::error::HostType;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_signing::error::SigmaPropositionReason;
-use dilf4s_signing::kes::{CardanoKey, CardanoSumKes, KesProduct, KesSum, ProductKey, SumKey};
+use dilf4s_signing::kes::{CardanoKey, CardanoSumKes, KesProduct, KesRefusal, KesSum, ProductKey, SumKey};
 use dilf4s_signing::keys::path::{ChildIndex, HARDENED_OFFSET};
 use dilf4s_signing::keys::unicode15::assigned_text;
 use dilf4s_signing::keys::{ExtendedKey, bip32, bip39, icarus, path, slip10};
@@ -581,13 +581,13 @@ impl PySigningKey {
             };
             let e = crypto(py);
             let sig: Vec<u8> = match &self.0 {
-                Secret::Ed25519(k) => k.sign(&m).as_bytes().to_vec(),
-                Secret::Ed25519Bip32(k) => k.sign(&m).as_bytes().to_vec(),
+                Secret::Ed25519(k) => k.sign(&m).map_err(e)?.as_bytes().to_vec(),
+                Secret::Ed25519Bip32(k) => k.sign(&m).map_err(e)?.as_bytes().to_vec(),
                 Secret::P256(k) => k.sign(&m).map_err(e)?.as_bytes().to_vec(),
                 Secret::Secp256k1(k) => k.sign(&m).map_err(e)?.as_bytes().to_vec(),
                 Secret::Bip340(k) => k.sign(&bip340_message(&m).map_err(&e)?, &a).map_err(e)?.as_bytes().to_vec(),
                 Secret::Tagged(k) => k.sign(&m, &a).map_err(e)?.as_bytes().to_vec(),
-                Secret::Ristretto(k) => k.sign(&m, &a).as_bytes().to_vec(),
+                Secret::Ristretto(k) => k.sign(&m, &a).map_err(e)?.as_bytes().to_vec(),
                 Secret::Bls(k) => py.detach(|| k.sign(&m)).as_bytes().to_vec(),
             };
             Ok(py_bytes(py, &sig))
@@ -1248,6 +1248,12 @@ fn kes_error<'py>(py: Python<'py>) -> impl Fn(KesError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
+/// The refusal of a KES operation that signs with a leaf: the scheme's own, as `KesError`, or the leaf signer's (a zero
+/// nonce), as the `CryptoError` it is, as TypeScript gives it.
+fn kes_refusal<'py>(py: Python<'py>) -> impl Fn(KesRefusal) -> Fail<'py> {
+    move |e| e.refuse(py)
+}
+
 fn hash_algorithm_arg<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<HashAlgorithm, Fail<'py>> {
     as_algorithm(obj, place)
 }
@@ -1358,7 +1364,10 @@ impl PyKes {
             let e = kes_error(py);
             let key = match &self.0 {
                 Construction::Sum(x) => KesSecret::Sum(*x, py.detach(|| x.generate(&s)).map_err(e)?),
-                Construction::Product(x) => KesSecret::Product(*x, py.detach(|| x.generate(&s)).map_err(e)?),
+                // a product certifies its first sub tree: a leaf's refusal may come back
+                Construction::Product(x) => {
+                    KesSecret::Product(*x, py.detach(|| x.generate(&s)).map_err(kes_refusal(py))?)
+                }
                 Construction::Cardano(x) => KesSecret::Cardano(*x, py.detach(|| x.generate(&s)).map_err(e)?),
             };
             Ok(py_kes_key(py, key)?)
@@ -1418,11 +1427,11 @@ impl PyKesKey {
         let py = message.py();
         call(py, || {
             let m = bytes(message, at(0))?;
-            let e = kes_error(py);
+            let e = kes_refusal(py);
             let sig = match &self.0 {
                 KesSecret::Sum(s, k) => s.sign(k, &m).map_err(e)?,
                 KesSecret::Product(s, k) => s.sign(k, &m).map_err(e)?,
-                KesSecret::Cardano(s, k) => s.sign(k, &m),
+                KesSecret::Cardano(s, k) => s.sign(k, &m).map_err(e)?,
             };
             Ok(py_bytes(py, &sig))
         })
@@ -1455,8 +1464,10 @@ impl PyKesKey {
                 let next = py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(e)?;
                 KesSecret::Sum(*s, next)
             }
+            // a product certifies a sub tree as its super tree evolves: a leaf's refusal may come back
             KesSecret::Product(s, k) => {
-                let next = py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(e)?;
+                let next =
+                    py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(kes_refusal(py))?;
                 KesSecret::Product(*s, next)
             }
             KesSecret::Cardano(s, k) => {

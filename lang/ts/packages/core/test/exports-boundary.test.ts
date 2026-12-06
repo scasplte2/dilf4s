@@ -166,7 +166,7 @@ describe("the packages' exports boundary", { timeout: 60_000 }, () => {
     const text = [
       '/// <reference path="../../../core/src/value.ts" />',
       'import { ok } from "@kd5ujc/dilf4s-core";',
-      'import { ownBytes } from "@kd5ujc/dilf4s-core/internal";',
+      'import { ownCopy } from "@kd5ujc/dilf4s-core/internal";',
       'import { local } from "../check.js";',
       'import { sha256 } from "@noble/hashes/sha2.js";',
       '// import { evil } from "@kd5ujc/dilf4s-core/src/bytes.js";',

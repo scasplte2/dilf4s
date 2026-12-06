@@ -2,10 +2,18 @@ package xyz.kd5ujc.dilf4s.internal
 
 import xyz.kd5ujc.crypto.kes.KesError
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError}
+import xyz.kd5ujc.crypto.signing.CryptoError
 import xyz.kd5ujc.crypto.vrf.{Vrf, VrfError}
 import xyz.kd5ujc.crypto.zk.{Groth16Error, ZkError}
-import xyz.kd5ujc.dilf4s.error.{Groth16Error => JGroth16, KesError => JKes, SigmaError => JSigma, VrfError => JVrf, ZkError => JZk}
-import xyz.kd5ujc.models.crypto_errors.{Groth16ErrorKind, KesErrorKind, VrfErrorKind, ZkErrorKind}
+import xyz.kd5ujc.dilf4s.error.{
+  CryptoError => JCrypto,
+  Groth16Error => JGroth16,
+  KesError => JKes,
+  SigmaError => JSigma,
+  VrfError => JVrf,
+  ZkError => JZk
+}
+import xyz.kd5ujc.models.crypto_errors.{CryptoErrorKind, Groth16ErrorKind, KesErrorKind, VrfErrorKind, ZkErrorKind}
 
 import weaver.FunSuite
 
@@ -59,7 +67,23 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
     expect
       .same(KesErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.kesError(c._1))))
-      .and(expect.same(JKes.Kind.values.toVector.filterNot(_ == JKes.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
+      .and(expect.same(cases.map(_._2), cases.map(c => Errors.kesRefusal(c._1))))
+      .and(
+        expect.same(
+          JKes.Kind.values.toVector.filterNot(k => k == JKes.Kind.TYPE_MISMATCH || k == JKes.Kind.LEAF_REFUSED),
+          cases.map(_._2.kind)
+        )
+      )
+  }
+
+  test("a KES leaf signer's zero nonce is Java's LeafRefused of the exact InvalidKey, crypto-error's kind on the wire") {
+    val refused = Errors.kesRefusal(CryptoError.zeroNonce)
+    val expected = new JKes.LeafRefused(new JCrypto.InvalidKey(new JCrypto.KeyReason.ZeroNonce()))
+    expect
+      .same(expected, refused)
+      .and(expect.same(JKes.Kind.LEAF_REFUSED, refused.kind))
+      .and(expect.same("InvalidKey", refused.kind.wire))
+      .and(expect.same(CryptoErrorKind.InvalidKey.wire, refused.kind.wire))
   }
 
   test("every KES malformed reason and inconsistency is typed in Java, and rendered only by what() and message()") {

@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import { models, Value, type HostType, type SchemaReason } from "@kd5ujc/dilf4s-core";
 
-import { ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { onePassView, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 
-import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, versioned } from "../src/index.js";
+import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, versioned, zk } from "../src/index.js";
 import { bytesEqual } from "../src/bytes.js";
 import { isSized, measured, type Measured, type Oversized } from "../src/check.js";
 import { bytes, expectErr, expectOk, int, loadVectors, valueOf, snapshotBudget } from "./vectors.js";
@@ -94,6 +94,19 @@ const verified = (): trie.VerifiedTrieProof => {
   if (v === null) throw new Error("root mismatch");
   return v;
 };
+
+describe("an array whose prototype is a revoked Proxy", () => {
+  it("is refused even when empty, as an argument that is not an array, never taken as empty", () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const empty: unknown[] = [];
+    Object.setPrototypeOf(empty, revoked.proxy);
+    const notAnArray = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "array", position: 0 } } };
+    expect(zk.pairing(empty as never), "a pairing's pairs").toStrictEqual(notAnArray);
+    expect(poseidon.hash(empty as never), "Poseidon's inputs").toStrictEqual(notAnArray);
+    expect(zk.pairing([]), "an ordinary empty array, taken").toStrictEqual({ ok: true, value: true });
+  });
+});
 
 describe("a trie key is read by its internal length, for the check and the walk alike", () => {
   it("a key lying about its length never proves a present key absent", () => {
@@ -1265,7 +1278,7 @@ describe("a bounded copy copies the one view whose length it checked", () => {
       worker.postMessage(sab);
       for (let i = 0; i < 2000; i++) {
         // past the bound only its length comes back; within it, one owned copy of what was measured
-        for (const got of [ownBytes(tracking, 1), ownCopy(tracking, 1)]) {
+        for (const got of [onePassView(tracking, 1), ownCopy(tracking, 1)]) {
           if (got instanceof Uint8Array && (got.buffer === sab || got.length > 1)) tooLong += 1;
         }
       }

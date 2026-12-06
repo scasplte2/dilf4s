@@ -6,36 +6,29 @@
  * Internal: not exported from the package.
  */
 import { err, isValue, ok, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, close, isAlgorithm, isArrayGuarded, isArrayLength, isResult, isRevokedProxy, openWith, ownBytes, ownCopy, readGuarded, UNBOUNDED, readStep, REVOKED, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, close, isAlgorithm, isArrayLength, isReadableArray, isResult, isRevokedProxy, openWith, ownCopy, readGuarded, readStep, REVOKED, UNBOUNDED, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
 import type { HashAlgorithm } from "@kd5ujc/dilf4s-core";
 
 // Each check names the argument it refuses by its position in the public call the caller made (from 0, a method's
 // receiver not counted) and the host type the call takes there (core's `argumentType`): never what was given.
 
 /**
- * `x` if it is a `Uint8Array` of exactly `width` bytes, through core's byte boundary (`ownBytes`: a view of stable
- * memory, or one copy); else its length, measured by its internal length with nothing copied (`bytesLength`); or
- * `undefined` for what is not bytes. For a fixed-width argument whose width a check refuses before any copy is made.
+ * `x` if it is a `Uint8Array` of exactly `width` bytes, through core's byte boundary (`ownCopy`: one snapshot); else
+ * its length, measured by its internal length with nothing copied (`bytesLength`); or `undefined` for what is not
+ * bytes. For a fixed-width argument whose width a check refuses before any copy is made.
  */
 export function exactBytes(x: unknown, width: number): Uint8Array | number | undefined {
-  const n = bytesLength(x);
-  return n === undefined || n !== width ? n : ownBytes(x, width);
-}
-
-/** {@link exactBytes} for bytes kept, or still in use while caller code runs: always one copy (`ownCopy`). */
-export function exactCopy(x: unknown, width: number): Uint8Array | number | undefined {
   const n = bytesLength(x);
   return n === undefined || n !== width ? n : ownCopy(x, width);
 }
 
 /**
- * `x` through core's byte boundary within `max` bytes (`ownBytes`: measured by its internal length, a view of stable
- * memory or else one copy), or a refusal; past `max`, uncopied. For bytes read before any caller code runs again;
- * bytes kept, or in use while caller code runs, take `ownCopy`.
+ * `x` through core's byte boundary (`ownCopy`: measured by its internal length, then one snapshot), or the refusal of
+ * what is not bytes.
  */
 export const bytesArg = (x: unknown, position: number): Result<Uint8Array, TypeMismatch> => {
   // bytes with no bound of their own (data to hash, to commit): the boundary refuses only what is not bytes
-  const view = ownBytes(x, UNBOUNDED);
+  const view = ownCopy(x, UNBOUNDED);
   return view === undefined || typeof view === "number" ? err(argumentType("bytes", position)) : ok(view);
 };
 
@@ -114,14 +107,15 @@ export const algorithmArg = (x: unknown, position: number): Result<HashAlgorithm
 export const isObject = (x: unknown): x is object => ((typeof x === "object" && x !== null) || typeof x === "function") && !isRevokedProxy(x);
 
 /**
- * A caller's array, read by index: `isArrayGuarded` first (no trap runs on a Proxy for it, and a revoked Proxy is refused), then its length once and
- * each item once, each given to `item`, whose first refusal is the result. An array that is none (or is revoked while
+ * A caller's array, read by index: `isReadableArray` first (a revoked Proxy, or an array whose prototypes reach one, is
+ * refused; only a Proxy's `getPrototypeOf` trap may run), then its length once and each item once, each given to
+ * `item`, whose first refusal is the result. An array that is none (or is revoked while
  * it is read) is refused as the argument at `position` that is not `expected`: the array itself, or the argument that
  * holds it. `bound`, when given, refuses the length (read once) before any item is read: an array with a size limit
  * is never walked past it.
  */
 export function readArray<T, E>(x: unknown, expected: HostType, position: number, item: (v: unknown, i: number) => Result<T, E>, bound?: (length: number) => E | undefined): Result<T[], E | TypeMismatch> {
-  if (!isArrayGuarded(x)) return err(argumentType(expected, position));
+  if (!isReadableArray(x)) return err(argumentType(expected, position));
   const length: unknown = (x as readonly unknown[]).length;
   if (!isArrayLength(length)) return err(argumentType(expected, position));
   const outside = bound?.(length);
@@ -148,7 +142,7 @@ export function readArrayItems<T, E>(x: readonly unknown[], expected: HostType, 
  * bytes is copied before the next is read, since reading it (a getter, a Proxy's trap) may run caller code.
  */
 export function readPair(x: unknown): readonly unknown[] | undefined {
-  return isArrayGuarded(x) ? x : undefined;
+  return isReadableArray(x) ? x : undefined;
 }
 
 /**

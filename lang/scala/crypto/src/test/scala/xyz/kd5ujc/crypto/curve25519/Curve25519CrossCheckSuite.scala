@@ -11,6 +11,7 @@ import xyz.kd5ujc.core.hash.{Hasher, Sha512}
 import xyz.kd5ujc.crypto.signing.{Ed25519, Signature, VerifyingKey}
 import xyz.kd5ujc.crypto.vrf._
 import xyz.kd5ujc.models.crypto_errors.VrfErrorKind
+import xyz.kd5ujc.test.fixture
 
 import cafe.cryptography.curve25519.{CompressedEdwardsY, Constants, EdwardsPoint, Scalar}
 import org.bouncycastle.crypto.digests.SHA512Digest
@@ -275,7 +276,7 @@ object Curve25519CrossCheckSuite extends SimpleIOSuite with Checkers {
   pureTest("honest signatures and edge encodings of A and R: the same verdicts") {
     val kp = Ed25519.seedDerivation.fromSeed(ByteVector.fill(32)(9)).toOption.get
     val msg = ByteVector("cross-check".getBytes(US_ASCII))
-    val sig = Ed25519.signer.sign(kp.signing, msg).bytes
+    val sig = Ed25519.signer.sign(kp.signing, msg).fixture.bytes
     expect(ours(kp.verifying.bytes, msg, sig)).and(
       edges.foldMap(e =>
         agree(e, msg, sig).and(agree(kp.verifying.bytes, msg, e ++ sig.drop(32))).and(agree(e, msg, e ++ ByteVector.low(32)))

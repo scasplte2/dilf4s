@@ -45,6 +45,9 @@ All hashes use the tagged form of `canonical-encoding.md` §4 over `H`:
 
 - **Signing at period `t`.** The signature is `vk_leaf (32) ‖ Ed25519 sig (64) ‖ w_0 … w_{h−1}` (`n` bytes each,
   bottom-up). `w_i` is the sibling root at level `i`: `R` if bit `i` of `t` is 0, otherwise `L`. Length: `96 + n·h`.
+  A leaf whose Ed25519 nonce is zero refuses to sign (`signing.md` §1.1, `InvalidKey` of reason `ZeroNonce`), and so
+  does every operation that signs with a leaf (a signature; for the product construction, generating a key and evolving
+  into a new sub tree, which certify it): the refusal is the leaf's, never a signature.
 - **Verification.**
   1. Start with `acc = leaf(vk_leaf)`.
   2. For each level `i`: if bit `i` of `t` is 0, `acc = node(acc, w_i)`; otherwise `acc = node(w_i, acc)`.

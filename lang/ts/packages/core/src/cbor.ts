@@ -1,6 +1,6 @@
 /** The dilf4s deterministic CBOR profile (docs/specs/canonical-encoding.md section 2). */
 import { byteLimit, checkedLimit, Meter, tooLarge } from "./budget.js";
-import { isLocalBuffer, plainBytes } from "./bytes.js";
+import { copyBytes, plainBytes } from "./bytes.js";
 import { argumentType, type CanonicalError, type EncodeError, type NonCanonicalReason, type TooLarge, type TypeMismatch, type UnsupportedItem } from "./error.js";
 import { toHexOf } from "./hex.js";
 import { err, ok, type Result } from "./result.js";
@@ -405,17 +405,18 @@ const unexpectedEnd = (offset: number): CanonicalError => ({ kind: "UnexpectedEn
  * {@link MAX_DEPTH}: a fractional one is rounded down, a negative one is 0, and a greater one is {@link MAX_DEPTH}.
  *
  * The bytes are read through a plain view of their own memory (`plainBytes`): a subclass's `length`, accessors or
- * iterator are never consulted. They are read in place when that memory is an `ArrayBuffer` of this realm, which
- * nothing can change while the decoder runs (it runs no caller code); a `SharedArrayBuffer`, which another thread may
- * write at any time, or another realm's buffer is copied once first. Each byte string decoded is copied once into its
- * value, which then holds no view of the input.
+ * iterator are never consulted. They are copied once, before anything is decoded, and the decoder reads that snapshot:
+ * it reads some bytes twice (a map key's, decoded as text and compared with the next key's for the canonical order),
+ * and the caller's memory, this realm's own `ArrayBuffer` included, may change while it runs (another thread, or the
+ * host's asynchronous I/O). Each byte string decoded is copied once more into its value, which holds no view of the
+ * input.
  */
 export function decode(bytes: Uint8Array, maxDepth: number = MAX_DEPTH): Result<Value, CanonicalError> {
   if (typeof (maxDepth as unknown) !== "number" || Number.isNaN(maxDepth)) return err(argumentType("number", 1));
   const view = plainBytes(bytes);
   if (view === undefined) return err(argumentType("bytes", 0));
-  // read in place unless another thread, or another realm, may hold the memory: then one copy, read alone
-  const input = isLocalBuffer(view) ? view : new Uint8Array(view);
+  // one snapshot, which nothing else can write: the decoder reads some of its bytes twice
+  const input = copyBytes(view);
   return new Decoder(input, Math.max(0, Math.min(Math.floor(maxDepth), MAX_DEPTH))).run();
 }
 

@@ -54,6 +54,14 @@ a later triple's short key. The Java and Python bindings' tests pin these two-fa
 
 Signing follows RFC 8032 §5.1.6 (pure Ed25519, no context). The secret key is the 32-byte seed.
 
+**A zero nonce is refused.** When the nonce `r = SHA-512(prefix ‖ M) mod L` is zero, every implementation refuses to
+sign, as `InvalidKey` of reason `ZeroNonce` (`crypto-errors.cddl`), right after that reduction and before anything is
+multiplied: the signature would be the identity as `R` and `k · s` as `S`, which gives the secret scalar away. No input
+is known to reach it (SHA-512 of the nonce's input would have to be a multiple of `L`); each implementation tests the
+refusal through a nonce hash made to give zero. The same rule holds for Ed25519-BIP32 (§1.2), each KES leaf, an Ed25519 key
+signing under this section (`kes.md`), and ristretto255's hedged nonce (§1.5). BIP-340's own rule (fail if
+`k' = 0`) is the same refusal.
+
 **Verification is ZIP-215**, the consensus rule:
 
 - `A` and `R` must decode to curve points. Non-canonical `y` encodings (`y ≥ p`) and the sign bit on `x = 0` are accepted.
@@ -103,7 +111,7 @@ anyone sign.
 
 - `kL` is read as a 256-bit LE integer. It must be a multiple of 8 with bit 255 clear. Decoders reject anything else.
 - `A = [kL mod L]B`.
-- `r = SHA-512(kR ‖ M) mod L`, `R = [r]B`.
+- `r = SHA-512(kR ‖ M) mod L`, `R = [r]B`; `r = 0` is refused as in §1.1.
 - `S = (r + SHA-512(R ‖ A ‖ M) · kL) mod L`.
 
 Signatures verify under §1.1.
@@ -168,7 +176,7 @@ Signing:
 
 - `k = Hn(a ‖ sk ‖ M)`, where `a` is 32 bytes of fresh randomness (`42…42` in the vectors), `sk` is the 32-byte
   canonical little-endian secret scalar, and `M` is the message bytes, of any length including zero. `a` and `sk` are
-  fixed width, so the input needs no length prefix.
+  fixed width, so the input needs no length prefix. `k = 0` is refused as in §1.1, before `R` is computed.
 - `R = [k]G`.
 - `c = H2(R ‖ PK ‖ M)`.
 - `z = k + c · sk mod L`.

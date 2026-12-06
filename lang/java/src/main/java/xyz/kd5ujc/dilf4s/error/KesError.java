@@ -1,12 +1,16 @@
 package xyz.kd5ujc.dilf4s.error;
 
-/** A KES refusal ({@code docs/specs/kes.md} section 5), or a null argument ({@link TypeMismatch}). */
+/**
+ * A KES refusal ({@code docs/specs/kes.md} section 5), a leaf signer's refusal ({@link LeafRefused}), or a null argument
+ * ({@link TypeMismatch}).
+ */
 public sealed interface KesError
   permits
     KesError.Malformed,
     KesError.PeriodOutOfRange,
     KesError.Exhausted,
     KesError.InconsistentKey,
+    KesError.LeafRefused,
     KesError.TypeMismatch {
 
   /**
@@ -293,6 +297,22 @@ public sealed interface KesError
   }
 
   /**
+   * A leaf's Ed25519 signer refused, in a call that signs with one (a signature; a product key's generation or
+   * evolution, whose super leaf certifies each sub tree): its nonce was zero, so its signature would give the leaf key
+   * away ({@link CryptoError.KeyReason.ZeroNonce}). The refusal is the signer's own, kept whole: its wire form is
+   * {@code crypto-error}'s {@code InvalidKey}, as {@link TypeMismatch}'s is {@code canonical-error}'s. No input is known
+   * to reach it.
+   *
+   * @param refusal the leaf signer's refusal
+   */
+  record LeafRefused(CryptoError.InvalidKey refusal) implements KesError {
+    @Override
+    public Kind kind() {
+      return Kind.LEAF_REFUSED;
+    }
+  }
+
+  /**
    * {@code TypeMismatch}: a null argument, or a null element or component of one: the schema's {@code ArgumentType}
    * (its wire form is {@code canonical-error}'s {@code TypeMismatch} holding it, as each SDK refuses an argument not
    * of its host type).
@@ -316,6 +336,8 @@ public sealed interface KesError
     EXHAUSTED("Exhausted"),
     /** {@code InconsistentKey}. */
     INCONSISTENT_KEY("InconsistentKey"),
+    /** {@code InvalidKey}: a leaf signer's refusal ({@link LeafRefused}), {@code crypto-error}'s kind. */
+    LEAF_REFUSED("InvalidKey"),
     /** {@code TypeMismatch}: a null argument ({@link SchemaReason.ArgumentType}). */
     TYPE_MISMATCH("TypeMismatch");
 
