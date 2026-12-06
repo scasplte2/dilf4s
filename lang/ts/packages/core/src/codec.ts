@@ -394,14 +394,6 @@ const isFunction = (f: unknown): boolean => typeof f === "function" && !isRevoke
 export type ModelError = { readonly kind: "Canonical"; readonly cause: CanonicalError } | { readonly kind: "Decode"; readonly failure: DecodeFailure };
 
 /**
- * A typed encoder's refusal as a model's ({@link ModelError}), for a family that reports a value it cannot encode as one
- * it cannot decode: outside its schema is `Canonical`; past a budget is the decode failure `OverWeight` with the limit
- * as applied, as a value of that weight is refused when decoded within it.
- */
-export const modelErrorOf = (e: CanonicalError | TooLarge): ModelError =>
-  e.kind === "TooLarge" ? { kind: "Decode", failure: overWeight(BigInt(e.limit)) } : { kind: "Canonical", cause: e };
-
-/**
  * `e` as the wire holds it (`decode-refusal` of `shared/schemas/codec-errors.cddl`, the same in every SDK): a canonical
  * refusal as its cause, or a decode failure's reason, the first 16 steps of its path and the whole path's length.
  */

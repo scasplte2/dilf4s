@@ -123,6 +123,9 @@ fn head_kat() {
     assert_eq!(dilf4s_core::hex::encode(&vt.vkey(&k.version).unwrap()), k.vkey);
     assert_eq!(vt.root(&head).unwrap(), d(&k.root));
     assert_eq!(dilf4s_core::hex::encode(&vt.head_to_wire(&head).unwrap().to_cbor().unwrap()), k.cbor);
+    // built from its bounded parts, the head is the generated encoder's value
+    assert_eq!(vt.encode_head(&head), Ok(vt.head_to_wire(&head).unwrap().to_value().unwrap()));
+    assert_eq!(dilf4s_core::hex::encode(&dilf4s_core::cbor::encode(&vt.encode_head(&head).unwrap()).unwrap()), k.cbor);
     assert_eq!(d(&k.root), d(&v.root));
 }
 

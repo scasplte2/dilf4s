@@ -9,7 +9,7 @@
  * the verifiers work on owned data only. A version key the caller supplies is the caller's code: what it returns is
  * checked before it is used.
  */
-import { cbor, codec, decodeUtf8, err, isValue, models, ok, Preview, utf8Length, type HashAlgorithm, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { BytesValue, cbor, codec, decodeUtf8, err, isValue, MapValue, models, ok, Preview, utf8Length, type HashAlgorithm, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { argumentType, isArrayGuarded, isArrayLength, isRevokedProxy, keepGiven, mint, misused, ownBytes, ownCopy, readGuarded, receiverType, REVOKED, toHexOf, valueType } from "@kd5ujc/dilf4s-core/internal";
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
@@ -1023,8 +1023,20 @@ export class VersionedTrie<V> {
     if (!v.ok) return v;
     const sized = this.#sizedHead(h.value);
     if (!sized.ok) return sized;
-    const e = models.versionedTrie.VersionedTrieHead.encode({ v: v.value, s: sized.value.stateRoot, h: sized.value.historyRoot });
-    return e.ok ? e : valueRefusal(codec.modelErrorOf(e.error));
+    // its parts bounded by the profile (a version key at most MAX_FIXED_BYTES long, and two digests of the algorithm), it
+    // is built from them with no weight budget, which it could not exceed: its only refusal is the data model's
+    const fields: [string, Value][] = [];
+    for (const [k, b] of [
+      ["v", v.value],
+      ["s", sized.value.stateRoot],
+      ["h", sized.value.historyRoot],
+    ] as const) {
+      const x = BytesValue.of(b);
+      if (!x.ok) return valueRefusal({ kind: "Canonical", cause: x.error });
+      fields.push([k, x.value]);
+    }
+    const m = MapValue.of(fields);
+    return m.ok ? m : valueRefusal({ kind: "Canonical", cause: m.error });
   }
 
   /** A proof from its canonical value (`versioned-trie-proof`); one heavier than `MAX_PROOF_WEIGHT` is `Malformed`. */

@@ -1,5 +1,6 @@
 //! Proofs and deltas, decoded from their canonical values (`shared/schemas/versioned-trie.cddl`).
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use dilf4s_core::codec::{Model, ModelError};
@@ -68,9 +69,13 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         self.head_from_wire(&wire)
     }
 
-    /// A head's canonical `versioned-trie-head` value.
+    /// A head's canonical `versioned-trie-head` value. The configuration bounds its parts (a version key at most
+    /// [`crate::trie::MAX_FIXED_BYTES`] long, and two digests of `H`), so it is built from them with no weight budget,
+    /// which it could not exceed: its only refusal is the data model's, as `Malformed` keeping it.
     pub fn encode_head(&self, head: &Head<K::Version, H>) -> Result<Value, VersionedTrieError> {
-        self.head_to_wire(head)?.to_value().map_err(|e| undecodable(e.model_error()))
+        let w::VersionedTrieHead { v, s, h } = self.head_to_wire(head)?;
+        Value::map([("v", v), ("s", s), ("h", h)].map(|(k, b)| (String::from(k), Value::bytes(b))))
+            .map_err(|e| undecodable(ModelError::Canonical(e)))
     }
 
     /// A head's wire record.

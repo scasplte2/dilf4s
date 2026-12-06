@@ -158,18 +158,6 @@ pub enum ToCborError {
     TooLarge(cbor::TooLarge),
 }
 
-impl ToCborError {
-    /// This refusal as a model's ([`ModelError`]), for a family that reports a value it cannot encode as one it cannot
-    /// decode: outside its schema is `Canonical`; past a budget is the decode failure `OverWeight` with the limit as
-    /// applied, as a value of that weight is refused when decoded within it.
-    pub fn model_error(self) -> ModelError {
-        match self {
-            Self::Canonical(e) => ModelError::Canonical(e),
-            Self::TooLarge(t) => ModelError::Decode(over_weight(u64::try_from(t.limit).unwrap_or(u64::MAX))),
-        }
-    }
-}
-
 impl From<CanonicalError> for ToCborError {
     fn from(e: CanonicalError) -> Self {
         Self::Canonical(e)
