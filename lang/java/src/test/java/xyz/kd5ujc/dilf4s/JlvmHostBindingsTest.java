@@ -5,20 +5,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.math.BigInteger;
+import java.util.AbstractMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
+import xyz.kd5ujc.dilf4s.error.HostType;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.Preview;
+import xyz.kd5ujc.dilf4s.error.SchemaReason;
 
 /**
  * The host bindings are read as given and never merged (jlvm.md section 4.1): before an evaluation compiles or runs,
  * with no gas used, a limit outside the range is {@code Limit}, then a name given twice is {@code DuplicateBinding},
  * then a name that is not text is {@code BindingName}, the first such name in code-point order; through both entry
- * points.
+ * points. The bindings are read once, after the limit.
  */
 public class JlvmHostBindingsTest {
 
@@ -65,9 +70,7 @@ public class JlvmHostBindingsTest {
     refused("a name twice", DUPLICATE, both(READ_A, twice, Jlvm.DEFAULT_GAS_LIMIT));
     refused("before the program is compiled", DUPLICATE, both(UNCOMPILABLE, twice, Jlvm.DEFAULT_GAS_LIMIT));
     refused("before a name that is not text", DUPLICATE, both(READ_A, withNotText, Jlvm.DEFAULT_GAS_LIMIT));
-    for (final Jlvm.Outcome o : both(READ_A, twice, -1L)) {
-      assertEquals(JlvmError.Limit.class, o.result().failure().orElseThrow().getClass(), "the limit first");
-    }
+    refused("the limit first", new JlvmError.Limit(new JlvmError.LimitReason.NegativeGas()), both(READ_A, twice, -1L));
   }
 
   @Test
@@ -92,11 +95,63 @@ public class JlvmHostBindingsTest {
       () -> refused("in any map order", notText(bmpPreview), both(READ_A, reversed, Jlvm.DEFAULT_GAS_LIMIT)),
       () -> refused("of three", notText(new Preview("�", 3, false)), both(READ_A, three, Jlvm.DEFAULT_GAS_LIMIT)),
       () -> refused("before compiling", notText(bmpPreview), both(UNCOMPILABLE, two, Jlvm.DEFAULT_GAS_LIMIT)),
-      () -> {
-        for (final Jlvm.Outcome o : both(READ_A, two, Jlvm.MAX_GAS_LIMIT + 1)) {
-          assertEquals(JlvmError.Limit.class, o.result().failure().orElseThrow().getClass(), "the limit first");
-        }
+      () -> refused(
+        "the limit first",
+        new JlvmError.Limit(new JlvmError.LimitReason.GasRange(54, Jlvm.MAX_GAS_LIMIT)),
+        both(READ_A, two, Jlvm.MAX_GAS_LIMIT + 1)
+      )
+    );
+  }
+
+  /** A map of one binding, {@code a}, whose entry gives {@code first} on its first read and null after, counting reads. */
+  private static Map<String, Value> fickle(int[] reads, Value first) {
+    final Map.Entry<String, Value> entry = new Map.Entry<>() {
+      @Override
+      public String getKey() {
+        return "a";
       }
+
+      @Override
+      public Value getValue() {
+        return reads[0]++ == 0 ? first : null;
+      }
+
+      @Override
+      public Value setValue(Value v) {
+        throw new UnsupportedOperationException();
+      }
+    };
+    return new AbstractMap<>() {
+      @Override
+      public Set<Map.Entry<String, Value>> entrySet() {
+        return Set.of(entry);
+      }
+    };
+  }
+
+  @Test
+  void theBindingsAreReadOnceAfterTheLimit() {
+    final int[] read = {0};
+    final Jlvm.Outcome o = ok(Jlvm.evaluate(backends(), READ_A, DATA, fickle(read, integer(7)), Jlvm.DEFAULT_GAS_LIMIT), "evaluate");
+    final int[] compiledRead = {0};
+    final Jlvm.Compiled compiled = ok(Jlvm.compile(READ_A), "compile");
+    final Jlvm.Outcome c = ok(Jlvm.evaluate(backends(), compiled, DATA, fickle(compiledRead, integer(7)), Jlvm.DEFAULT_GAS_LIMIT), "evaluate compiled");
+    final int[] nullRead = {0};
+    final int[] limitRead = {0};
+    final JlvmError nullBinding = new JlvmError.TypeMismatch(new SchemaReason.ArgumentType(HostType.MAP, 3, OptionalLong.empty()));
+    assertAll(
+      () -> assertEquals("7", ok(Jlvm.renderValue(ok(o.result(), "the value")), "its rendering"), "the value read"),
+      () -> assertEquals(1, read[0], "the value read once"),
+      () -> assertEquals("7", ok(Jlvm.renderValue(ok(c.result(), "the value")), "its rendering"), "compiled, the value read"),
+      () -> assertEquals(1, compiledRead[0], "compiled, the value read once"),
+      () -> assertEquals(
+        Optional.of(nullBinding),
+        Jlvm.evaluate(backends(), READ_A, DATA, fickle(nullRead, null), Jlvm.DEFAULT_GAS_LIMIT).failure(),
+        "a value null on its one read"
+      ),
+      () -> assertEquals(1, nullRead[0], "a null value read once"),
+      () -> refused("the limit", new JlvmError.Limit(new JlvmError.LimitReason.NegativeGas()), both(READ_A, fickle(limitRead, null), -1L)),
+      () -> assertEquals(0, limitRead[0], "no binding read past a refused limit")
     );
   }
 

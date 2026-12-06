@@ -139,8 +139,8 @@ final class GoEmitter(
     }.toSet
   }
 
-  /** The methods a cyclic record's type has, which no field of it may be named. */
-  private val ShowMethods: Vector[String] = Vector("ShowAt", "String", "Format")
+  /** The methods a cyclic record's type, or a pointer to it, has, which no field of it may be named. */
+  private val ShowMethods: Vector[String] = Vector("ShowAt", "String", "Format", "ShowPointer")
 
   /** The record a field type holds by value, through aliases, if any. */
   @scala.annotation.tailrec
@@ -255,7 +255,7 @@ final class GoEmitter(
     fs.traverse {
       case (f, t) =>
         shower(rule, t, from).map { base =>
-          val boxed = if (f.go.tpe.startsWith("*")) s"${rt(from, "ShowPointerOf")}($base)" else base
+          val boxed = if (f.boxed) s"${rt(from, "ShowPointerOf")}($base)" else base
           val held = if (f.optional) s"${rt(from, "ShowOptionalOf")}($boxed)" else boxed
           (f.name, s"$held(s, depth+1, x.${f.name})")
         }
@@ -281,6 +281,12 @@ final class GoEmitter(
          |
          |// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
          |func (x $n) Format(f fmt.State, verb rune) { ${rt(from, "FormatShown")}(f, verb, x) }
+         |
+         |// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+         |// none is an alternative, and a nil one is never followed.
+         |func (x *$n) ShowPointer(s $show, depth int) {
+         |	${rt(from, "ShowPointerOf")}(${rt(from, "ShowValue")}[$n])(s, depth, x)
+         |}
          |""".stripMargin
     }
   }
@@ -311,7 +317,16 @@ final class GoEmitter(
   private def documented(text: Vector[String], fallback: String, indent: String): String =
     (if (text.isEmpty) Vector(s"$indent// $fallback") else lines(text, indent)).mkString("\n")
 
-  private final case class Field(key: String, name: String, go: Go, optional: Boolean, literal: Option[FieldType], doc: Vector[String])
+  /** A record's field: `boxed` when it holds its record's own cycle by value, which Go holds through a pointer. */
+  private final case class Field(
+    key:      String,
+    name:     String,
+    go:       Go,
+    optional: Boolean,
+    literal:  Option[FieldType],
+    doc:      Vector[String],
+    boxed:    Boolean
+  )
 
   private def fields(rule: QName, profiled: Vector[ProfileField], inError: Boolean): Either[GenError, Vector[Field]] =
     profiled.traverse { f =>
@@ -328,7 +343,7 @@ final class GoEmitter(
         else {
           val pointer = s"${rt(rule.module, "Pointer")}[${g.tpe}]{Elem: ${g.codec}}"
           val held = if (boxed) Go(s"*${g.tpe}", s"$pointer.Encode", s"$pointer.Decode", pointer) else g
-          Field(f.key, name, held, f.optional, literal, f.doc).asRight
+          Field(f.key, name, held, f.optional, literal, f.doc, boxed).asRight
         }
       }
     }.flatMap { fs =>
@@ -842,7 +857,10 @@ final class GoEmitter(
         }
     }
 
-  /** The modules each module's code names, so its package imports them. */
+  /**
+   * The modules each module's code names, so its package imports them: a cyclic record's show code names, besides its
+   * fields' types, what each alias it holds expands to ([[shower]]), another module's alias included.
+   */
   def references(name: String): Set[String] = {
     def refs(t: FieldType): Set[QName] = t match {
       case FieldType.Ref(q)       => Set(q)
@@ -850,14 +868,30 @@ final class GoEmitter(
       case FieldType.Vec(e, _, _) => refs(e)
       case _                      => Set.empty
     }
-    models.toVector.collect { case (q, m) if q.module == name => m }.flatMap {
+    def expanded(t: FieldType, seen: Set[QName]): Set[QName] = t match {
+      case FieldType.Ref(q) if !seen(q) =>
+        models.get(q) match {
+          case Some(ModelRule.Alias(target)) => expanded(target, seen + q) + q
+          case _                             => Set(q)
+        }
+      case FieldType.TextMap(v)   => expanded(v, seen)
+      case FieldType.Vec(e, _, _) => expanded(e, seen)
+      case _                      => Set.empty
+    }
+    models.toVector.collect { case (q, m) if q.module == name => q -> m }.flatMap {
+      case (q, ModelRule.Record(fs)) if cyclic(q) => fs.flatMap(f => expanded(f.tpe, Set.empty))
+      case (_, m)                                 => ruleReferences(m, refs)
+    }.map(_.module).filterNot(samePackage(name, _)).toSet
+  }
+
+  private def ruleReferences(m: ModelRule, refs: FieldType => Set[QName]): Vector[QName] =
+    m match {
       case ModelRule.Record(fs)          => fs.flatMap(f => refs(f.tpe))
       case ModelRule.Union(as, _, cs)    => as.map(_.rule) ++ cs.map(_.rule)
       case ModelRule.ErrorFamily(ks, cs) => ks +: cs.flatMap(_.fields.flatMap(f => refs(f.tpe)))
       case ModelRule.Alias(t)            => refs(t).toVector
       case _                             => Vector.empty
-    }.map(_.module).filterNot(samePackage(name, _)).toSet
-  }
+    }
 
   /** The first cycle among the packages the modules make, as the modules on it, if any. */
   private def importCycle(modules: Vector[String]): Option[Vector[String]] = {
@@ -1168,6 +1202,7 @@ object GoEmitter {
     "ShowTextMapOf",
     "ShowValue",
     "Shower",
+    "PointerShower",
     "Req",
     "Required",
     "SizedBytes",
@@ -1284,6 +1319,8 @@ object GoEmitter {
     "inner",
     "depth",
     "at",
+    "s",
+    "verb",
     "core",
     "fmt",
     "generated"

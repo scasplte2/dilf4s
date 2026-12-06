@@ -85,6 +85,12 @@ func (x JlvmApply) String() string { return core.ShowOf(x) }
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x JlvmApply) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *JlvmApply) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmApply])(s, depth, x)
+}
+
 // JlvmArray is `jlvm-array` (shared/schemas/jlvm.cddl).
 type JlvmArray struct {
 	// Arr is the `arr` entry.
@@ -148,6 +154,12 @@ func (x JlvmArray) String() string { return core.ShowOf(x) }
 
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x JlvmArray) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *JlvmArray) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmArray])(s, depth, x)
+}
 
 // JlvmExpr is `jlvm-expr` (shared/schemas/jlvm.cddl): a choice of JlvmNull, JlvmLit, JlvmVar, JlvmVarAt, JlvmApply, JlvmSpread, JlvmArray and JlvmMap, each held by value (a pointer to one is no alternative).
 type JlvmExpr interface {
@@ -408,6 +420,12 @@ func (x JlvmMap) String() string { return core.ShowOf(x) }
 
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x JlvmMap) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *JlvmMap) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmMap])(s, depth, x)
+}
 
 // JlvmNull is `jlvm-null` (shared/schemas/jlvm.cddl).
 //
@@ -912,6 +930,12 @@ func (x JlvmSpread) String() string { return core.ShowOf(x) }
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x JlvmSpread) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *JlvmSpread) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmSpread])(s, depth, x)
+}
+
 // JlvmVar is `jlvm-var` (shared/schemas/jlvm.cddl).
 //
 // "$name.path" reads a binding (host, let or callback); any other path reads the input data.
@@ -1051,3 +1075,9 @@ func (x JlvmVarAt) String() string { return core.ShowOf(x) }
 
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x JlvmVarAt) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *JlvmVarAt) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmVarAt])(s, depth, x)
+}

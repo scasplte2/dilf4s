@@ -405,8 +405,10 @@ path:
   range (`Limit`, §7); a name the host gives twice, two keys of the same text (`Malformed` `DuplicateBinding`); a name
   that is not text, one holding a lone surrogate (`Malformed` `BindingName`, previewed), the first such name in
   code-point order with a lone surrogate as its own code point. Only then is the program compiled (a program that
-  does not compile uses no gas, §7). A host whose map cannot hold either (a Rust `BTreeMap<String, _>`) never reaches
-  them.
+  does not compile uses no gas, §7). The bindings are read once, after the limit, so the names checked are the names
+  bound: an SDK that checks each binding's host type (the Java binding each entry for null, the Python binding each
+  entry's `str` name and `Value`) does so then, before the names. A host whose map cannot hold either refusal (a Rust
+  `BTreeMap<String, _>`) never reaches it.
 
 ### 4.2 Lazy forms
 

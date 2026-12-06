@@ -7,7 +7,7 @@ same gas and the same ordered warning kinds and preview contents.
 """
 
 from functools import cache
-from typing import Final, get_args
+from typing import Final, cast, get_args
 
 import pytest
 
@@ -393,9 +393,9 @@ class Twin(str):
 
 def test_the_host_bindings_are_never_merged_and_their_names_are_text() -> None:
     """jlvm.md section 4.1: before the program is compiled or run, with no gas used, a limit outside its range is
-    `Limit`, then a name given twice is `Malformed` `DuplicateBinding`, then a name that is not text (a `str` holding a
-    surrogate code point) is `Malformed` `BindingName`, the first such name in code-point order; through both entry
-    points. A program that does not compile is refused after them."""
+    `Limit` (before an entry's type is read), then a name given twice is `Malformed` `DuplicateBinding`, then a name
+    that is not text (a `str` holding a surrogate code point) is `Malformed` `BindingName`, the first such name in
+    code-point order; through both entry points. A program that does not compile is refused after them."""
     read_a = ok(parse('{"var": "$a"}'), "parse")
     # compiles to Malformed(BindingName("a.b")): a let name with '.'
     uncompilable = ok(parse('{"let": [[["a.b", 1]], 1]}'), "parse")
@@ -423,8 +423,8 @@ def test_the_host_bindings_are_never_merged_and_their_names_are_text() -> None:
     refused("the first in code-point order", not_text("\uff00\ufffd", 6), {"a": one, astral: data, bmp: data})
     refused("in any order", not_text("\uff00\ufffd", 6), {bmp: data, astral: data, "a": one})
     refused("a surrogate its own code point", not_text("\ufffdx", 4), {"\ue000": data, bmp: data, "\udc00x": data})
-    # the limit first
-    for names in (twice, {"\ud800": data}):
+    # the limit first, before an entry's type is read: every argument's own type, then the limit, then the entries
+    for names in (twice, {"\ud800": data}, cast("dict[str, Value]", {1: data}), cast("dict[str, Value]", {"a": 1})):
         for target in (read_a, compiled, uncompilable):
             o = ok(evaluate(target, data, names, -1), "a negative limit")
             assert o == Outcome(0, Err(jlvm_errors.Limit(reason=jlvm_limit_reason.NegativeGas())), ()), repr(o)

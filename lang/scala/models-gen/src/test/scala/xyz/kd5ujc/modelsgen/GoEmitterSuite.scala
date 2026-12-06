@@ -299,7 +299,8 @@ object GoEmitterSuite extends SimpleIOSuite {
       m <- Vector(
         s"func (x $t) ShowAt(s *core.Show, depth int) {\n\tif !s.Open(depth, \"$t{\") {\n\t\treturn\n\t}\n",
         s"func (x $t) String() string { return core.ShowOf(x) }\n",
-        s"func (x $t) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }\n"
+        s"func (x $t) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }\n",
+        s"func (x *$t) ShowPointer(s *core.Show, depth int) {\n\tcore.ShowPointerOf(core.ShowValue[$t])(s, depth, x)\n}\n"
       )
     } yield m
     (shows ++ methods)
@@ -310,6 +311,31 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(go("r = { \"x\": uint }\n").exists(s => !s.contains("ShowAt") && !s.contains("\"fmt\"")), "nothing shown, no fmt"))
   }
 
+  pureTest("a recursive model's record imports the package each alias it holds expands to, another module's alias included") {
+    val leaf = "item = { \"v\": uint }\n"
+    val middle = ";# import leaf as leaf\nitems = [* leaf.item]\n"
+    val top = ";# import middle as middle\nchain = { \"items\": middle.items, ? \"next\": chain }\n"
+    val out = gen("leaf" -> leaf, "middle" -> middle, "top" -> top).map(_.getOrElse(GoEmitter.pathOf("top"), ""))
+    val path = "github.com/scasplte2/dilf4s/lang/go/core/generated"
+    expect(out.exists(_.contains("\tcore.ShowSliceOf(core.ShowValue[leaf.Item])(s, depth+1, x.Items)\n")), "the alias expanded")
+      .and(
+        expect(
+          out.exists(
+            _.contains(s"import (\n\t\"fmt\"\n\t\"github.com/scasplte2/dilf4s/lang/go/core\"\n\t\"$path/leaf\"\n\t\"$path/middle\"\n)")
+          ),
+          out.map(identity).fixtureAt("the generated sources")
+        )
+      )
+      // a record of no cycle names the alias alone
+      .and(
+        expect(
+          gen("leaf" -> leaf, "middle" -> middle, "flat" -> ";# import middle as middle\nflat = { \"items\": middle.items }\n")
+            .exists(m => m.get(GoEmitter.pathOf("flat")).exists(!_.contains(s"$path/leaf"))),
+          "no leaf import"
+        )
+      )
+  }
+
   pureTest("a field of a recursive model's record named like a method its type has is refused, as is a core module's Show") {
     def refused(key: String, method: String) =
       Left(
@@ -318,12 +344,17 @@ object GoEmitterSuite extends SimpleIOSuite {
           UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Go, ProfileRefusal.MethodField(key, method)))
         )
       )
-    Vector("string" -> "String", "format" -> "Format", "show-at" -> "ShowAt").map {
+    Vector("string" -> "String", "format" -> "Format", "show-at" -> "ShowAt", "show-pointer" -> "ShowPointer").map {
       case (key, method) => expect.same(refused(key, method), goOnly(s"n = { \"$key\": uint, ? \"next\": n }\n"))
     }
       .reduce(_ and _)
       // a record of no cycle has no such method
-      .and(expect(goOnly("r = { \"string\": uint, \"format\": uint, \"show-at\": uint }\n").isRight, "no cycle, no methods"))
+      .and(
+        expect(
+          goOnly("r = { \"string\": uint, \"format\": uint, \"show-at\": uint, \"show-pointer\": uint }\n").isRight,
+          "no cycle, no methods"
+        )
+      )
       .and(
         expect.same(
           Some(GenError.ReservedName("codec-errors", Language.Go, "Show")),
@@ -358,6 +389,9 @@ object GoEmitterSuite extends SimpleIOSuite {
           "a keyword"
         )
       )
+      // the parameters of a recursive model's ShowAt and Format, which would shadow a package of that name
+      .and(expect.same(Left(GenError.ReservedName("s", Language.Go, "s")), gen("s" -> "r = uint\n")))
+      .and(expect.same(Left(GenError.ReservedName("verb", Language.Go, "verb")), gen("verb" -> "r = uint\n")))
       .and(
         expect.same(
           Left(

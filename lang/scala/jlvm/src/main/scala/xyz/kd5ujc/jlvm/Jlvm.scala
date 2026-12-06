@@ -66,8 +66,8 @@ final class Jlvm private (crypto: CryptoOps) {
   /**
    * Evaluates `compiled` against `data`. `env` holds the host bindings by name, as the host gives them (a `Map`, or
    * entries that may name a binding twice), read as `$name` (e.g. `$ordinal`); `let` and callback bindings shadow them.
-   * Out of gas, the whole limit is used. Refused before it runs, with no gas used ([[refusal]]): a limit over
-   * [[GasLimit.Max]] (`Limit`), then a name `env` gives twice, then a name that is not text.
+   * Out of gas, the whole limit is used. Refused before it runs, with no gas used ([[admitted]]): a limit over
+   * [[GasLimit.Max]] (`Limit`), then a name `env` gives twice, then a name that is not text. `env` is traversed once.
    *
    * Every byte string in `data`, `env` and a program's literals is flat ([[FlatBytes]]: core's `CBytes` compacts what it
    * is given, once, when the host builds the value), so none is a rope. A host's lazy view (`ByteVector.viewAt`, `map`,
@@ -88,23 +88,31 @@ final class Jlvm private (crypto: CryptoOps) {
     env:      Iterable[(String, CanonicalValue)],
     config:   Config,
     kernels:  Kernels
-  ): Outcome = refusal(env, config).fold(run(compiled, data, env, config, kernels))(refused)
+  ): Outcome = admitted(env, config).fold(refused, run(compiled, data, _, config, kernels))
 
   /**
-   * What an evaluation refuses before it compiles or runs, with no gas used (jlvm.md section 4.1): a limit over
-   * [[GasLimit.Max]] (`Limit`), then the host bindings' names ([[HostNames.refusal]]): a name `env` gives twice
-   * (`Malformed` `DuplicateBinding`), then a name that is not text, the first in code-point order (`Malformed`
-   * `BindingName`). Host bindings are never merged, so none is dropped or replaced.
+   * The host bindings an evaluation runs with, `env` traversed once, so the names checked are the ones bound (a view or
+   * a collection that can be traversed only once gives no other); or what it refuses before it compiles or runs, with
+   * no gas used (jlvm.md section 4.1): a limit over [[GasLimit.Max]] (`Limit`), before `env` is read; then the names
+   * ([[HostNames.refusal]]): a name `env` gives twice (`Malformed` `DuplicateBinding`), then a name that is not text,
+   * the first in code-point order (`Malformed` `BindingName`). Host bindings are never merged, so none is dropped or
+   * replaced.
    */
-  private def refusal(env: Iterable[(String, CanonicalValue)], config: Config): Option[JlvmError] =
-    GasLimit.refusal(config.limit).orElse(HostNames.refusal(env.view.map(_._1)))
+  private def admitted(
+    env:    Iterable[(String, CanonicalValue)],
+    config: Config
+  ): Either[JlvmError, Vector[(String, CanonicalValue)]] =
+    GasLimit
+      .refusal(config.limit)
+      .toLeft(env.toVector)
+      .flatMap(entries => HostNames.refusal(entries.view.map(_._1)).toLeft(entries))
 
   private def refused(e: JlvmError): Outcome = Outcome(Gas.Zero, Left(e))
 
   private def run(
     compiled: Compiled,
     data:     CanonicalValue,
-    env:      Iterable[(String, CanonicalValue)],
+    env:      Vector[(String, CanonicalValue)],
     config:   Config,
     kernels:  Kernels
   ): Outcome = {
@@ -141,7 +149,7 @@ final class Jlvm private (crypto: CryptoOps) {
    * checked first ([[refusal]]): a limit over [[GasLimit.Max]] is `Limit`, whatever the program.
    */
   def evaluate(program: Program, data: CanonicalValue, env: Iterable[(String, CanonicalValue)], config: Config): Outcome =
-    refusal(env, config).fold(Compiled(program).fold(refused, run(_, data, env, config, Kernels.Default)))(refused)
+    admitted(env, config).fold(refused, entries => Compiled(program).fold(refused, run(_, data, entries, config, Kernels.Default)))
 }
 
 object Jlvm {

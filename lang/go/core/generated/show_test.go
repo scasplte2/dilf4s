@@ -2,6 +2,7 @@ package generated_test
 
 import (
 	"fmt"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -20,11 +21,13 @@ var verbs = []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"}
 func TestARecursiveModelFormatsWithinItsDepthOnASmallStack(t *testing.T) {
 	defer debug.SetMaxStack(debug.SetMaxStack(16 << 20))
 	const deep = 200_000
-	var applied, arrayed, mapped, pathed, spread jlvm.JlvmExpr = jlvm.JlvmNull{}, jlvm.JlvmNull{}, jlvm.JlvmNull{}, jlvm.JlvmNull{}, jlvm.JlvmNull{}
+	var applied, arrayed, pointed, mapped, pathed, spread jlvm.JlvmExpr = jlvm.JlvmNull{}, jlvm.JlvmNull{}, jlvm.JlvmNull{}, jlvm.JlvmNull{}, jlvm.JlvmNull{}, jlvm.JlvmNull{}
 	sigma := sigmavectors.SigmaProposition{Type: sigmavectors.SigmaTypeDlog}
 	for range deep {
 		applied = jlvm.JlvmApply{Op: jlvm.JlvmOpAdd, Args: []jlvm.JlvmExpr{applied}}
 		arrayed = jlvm.JlvmArray{Arr: []jlvm.JlvmExpr{arrayed}}
+		// a pointer to a record is no alternative, but a choice can hold one
+		pointed = &jlvm.JlvmArray{Arr: []jlvm.JlvmExpr{pointed}}
 		mapped = jlvm.JlvmMap{Map: core.TextMapFrom(map[string]jlvm.JlvmExpr{"k": mapped})}
 		pathed = jlvm.JlvmVarAt{Path: pathed}
 		spread = jlvm.JlvmSpread{Spread: jlvm.JlvmOpAdd, Arg: spread}
@@ -37,6 +40,7 @@ func TestARecursiveModelFormatsWithinItsDepthOnASmallStack(t *testing.T) {
 	}{
 		{"an application", applied, "JlvmApply{"},
 		{"an array", arrayed, "JlvmArray{"},
+		{"pointers a choice holds", pointed, "JlvmArray{"},
 		{"a map", mapped, "JlvmMap{"},
 		{"a computed path", pathed, "JlvmVarAt{"},
 		{"a spread", spread, "JlvmSpread{"},
@@ -107,6 +111,35 @@ func TestARecursiveModelShowsEachLevelWithinItsDepth(t *testing.T) {
 	}
 	if got, want := fmt.Sprint(core.Some[jlvm.JlvmExpr](x)), fmt.Sprint(x); got != want {
 		t.Errorf("a present Optional: %s, want %s", got, want)
+	}
+}
+
+// A pointer to a record a choice holds, which no alternative is, is shown as what it points to, and a nil one as
+// "nil", never followed, by fmt and by the String of the record holding it.
+func TestAPointerAChoiceHoldsIsShownAndANilOneIsNotFollowed(t *testing.T) {
+	var none *jlvm.JlvmArray
+	x := jlvm.JlvmArray{Arr: []jlvm.JlvmExpr{none, &jlvm.JlvmApply{Op: jlvm.JlvmOpAdd}, &jlvm.JlvmNull{}}}
+	want := "JlvmArray{Arr: [nil, &JlvmApply{Op: +, Args: []}, &{}]}"
+	if got := x.String(); got != want {
+		t.Errorf("String: %s, want %s", got, want)
+	}
+	if got := fmt.Sprint(x); got != want {
+		t.Errorf("fmt: %s, want %s", got, want)
+	}
+}
+
+// A leaf a record holds (text here) is read only as far as the budget shows it.
+func TestALongLeafIsReadOnlyAsFarAsTheBudget(t *testing.T) {
+	x := sigmavectors.SigmaProposition{Type: sigmavectors.SigmaTypeDlog, Pk: core.Some("0x" + strings.Repeat("ab", 8<<20))}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out := fmt.Sprint(x)
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+		t.Errorf("%d bytes allocated", allocated)
+	}
+	if len(out) != core.DebugBudget+len("…") || !strings.HasPrefix(out, "SigmaProposition{Type: dlog, Pk: 0xabab") {
+		t.Errorf("%d bytes, %q", len(out), out[:min(len(out), 48)])
 	}
 }
 

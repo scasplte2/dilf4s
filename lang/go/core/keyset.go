@@ -114,7 +114,8 @@ func (m TextMap[T]) Get(key string) (T, bool) {
 func (m TextMap[T]) Keys() []string { return slices.Clone(m.keys) }
 
 // ShowAt shows the map as `{"k": v}`, in canonical key order (Show): a value that shows itself (a recursive model's
-// record) at depth, anything else as fmt formats it.
+// record) at depth, anything else by ShowValue. A map of slices of records shows each slice as fmt formats it, each
+// record within its own bound, as fmt formats any slice of them.
 func (m TextMap[T]) ShowAt(s *Show, depth int) { ShowTextMapOf(ShowValue[T])(s, depth, m) }
 
 // String is the map as `{"k": v}`, in canonical key order, within DebugBudget bytes (ShowOf).

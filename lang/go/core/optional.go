@@ -31,7 +31,8 @@ func (o Optional[T]) OrElse(d T) T {
 }
 
 // ShowAt shows the value when present, else "none" (Show): a value that shows itself (a recursive model's record) at
-// depth, anything else as fmt formats it.
+// depth, anything else by ShowValue. An Optional holds a value of any type, so one holding a slice of records shows
+// the slice as fmt formats it, each record within its own bound, as fmt formats any slice of them.
 func (o Optional[T]) ShowAt(s *Show, depth int) { ShowOptionalOf(ShowValue[T])(s, depth, o) }
 
 // String is the value's own form when present, else "none", within DebugBudget bytes (ShowOf).

@@ -373,6 +373,12 @@ func (x SigmaProposition) String() string { return core.ShowOf(x) }
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x SigmaProposition) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *SigmaProposition) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[SigmaProposition])(s, depth, x)
+}
+
 // SigmaType is `sigma-type` (shared/schemas/sigma-vectors.cddl).
 type SigmaType string
 

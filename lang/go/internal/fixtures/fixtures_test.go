@@ -11,6 +11,7 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core"
 	"github.com/scasplte2/dilf4s/lang/go/internal/fixtures/fixturea"
 	"github.com/scasplte2/dilf4s/lang/go/internal/fixtures/fixtureb"
+	"github.com/scasplte2/dilf4s/lang/go/internal/fixtures/fixturec"
 )
 
 // modelCodec is a generated model by its rule, as a decode-then-encode round trip of a canonical value.
@@ -184,9 +185,16 @@ func TestARecursiveModelFormatsWithinABound(t *testing.T) {
 	if got, want := fmt.Sprint(fixtureb.Pong{}), "Pong{Ping: nil}"; got != want {
 		t.Errorf("a nil pointer: %s, want %s", got, want)
 	}
+	if got, want := fmt.Sprint(fixtureb.Tree{Left: (*fixtureb.Tree)(nil), Right: &fixtureb.Leaf{Leaf: 2}}), "Tree{Left: nil, Right: &{2}}"; got != want {
+		t.Errorf("pointers a choice holds: %s, want %s", got, want)
+	}
+	c := fixturec.Chain{Items: fixtureb.ItemsAgain{{X: 1}}, Next: core.Some(&fixturec.Chain{})}
+	if got, want := fmt.Sprint(c), "Chain{Items: [{1}], Next: &Chain{Items: [], Next: none}}"; got != want {
+		t.Errorf("another package's alias: %s, want %s", got, want)
+	}
 	const deep = 200_000
-	next, children, ping := fixtureb.Node{}, fixtureb.Node{}, fixtureb.Ping{}
-	var branch fixtureb.Branch = fixtureb.Leaf{Leaf: 1}
+	next, children, ping, chain := fixtureb.Node{}, fixtureb.Node{}, fixtureb.Ping{}, fixturec.Chain{}
+	var branch, pointed fixtureb.Branch = fixtureb.Leaf{Leaf: 1}, fixtureb.Leaf{Leaf: 1}
 	for range deep {
 		prev := next
 		next = fixtureb.Node{Next: core.Some(&prev)}
@@ -194,6 +202,9 @@ func TestARecursiveModelFormatsWithinABound(t *testing.T) {
 		inner := ping
 		ping = fixtureb.Ping{Pong: core.Some(&fixtureb.Pong{Ping: &inner})}
 		branch = fixtureb.Tree{Left: branch, Right: fixtureb.Leaf{Leaf: 2}}
+		pointed = &fixtureb.Tree{Left: pointed, Right: fixtureb.Leaf{Leaf: 2}}
+		before := chain
+		chain = fixturec.Chain{Items: fixtureb.ItemsAgain{{X: 1}}, Next: core.Some(&before)}
 	}
 	// a caller's pointers can close a cycle, which has no depth at all
 	cycle := fixtureb.Node{Value: 3}
@@ -210,6 +221,8 @@ func TestARecursiveModelFormatsWithinABound(t *testing.T) {
 		// a Ping and a Pong at each level of the cycle, each a record
 		{"through another record", ping, "Ping{", core.DebugDepth / 2},
 		{"through a choice", branch, "Tree{", core.DebugDepth},
+		{"through pointers a choice holds", pointed, "Tree{", core.DebugDepth},
+		{"beside another package's alias", chain, "Chain{", core.DebugDepth},
 	}
 	for _, c := range cases {
 		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {

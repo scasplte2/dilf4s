@@ -769,6 +769,12 @@ func (x Node) String() string { return core.ShowOf(x) }
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x Node) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *Node) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Node])(s, depth, x)
+}
+
 // Op is `op` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Op string
 
@@ -1069,6 +1075,12 @@ func (x Ping) String() string { return core.ShowOf(x) }
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x Ping) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *Ping) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Ping])(s, depth, x)
+}
+
 // Pong is `pong` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Pong struct {
 	// Ping is the `ping` entry.
@@ -1132,6 +1144,12 @@ func (x Pong) String() string { return core.ShowOf(x) }
 
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x Pong) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *Pong) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Pong])(s, depth, x)
+}
 
 // Tree is `tree` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 //
@@ -1211,6 +1229,12 @@ func (x Tree) String() string { return core.ShowOf(x) }
 
 // Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
 func (x Tree) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *Tree) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Tree])(s, depth, x)
+}
 
 // Wide is `wide` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Wide uint32

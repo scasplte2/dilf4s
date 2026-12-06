@@ -1,12 +1,17 @@
 package xyz.kd5ujc.dilf4s.internal
 
+import java.util.function.{Function => JFunction}
+
+import cats.syntax.all._
+
 import scala.jdk.CollectionConverters._
+import scala.jdk.OptionConverters._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.hash.Hasher
 import xyz.kd5ujc.dilf4s.Hashing.Algorithm
-import xyz.kd5ujc.dilf4s.Result
 import xyz.kd5ujc.dilf4s.error.{JlvmError => JJlvmError}
+import xyz.kd5ujc.dilf4s.{Result, Value}
 import xyz.kd5ujc.jlvm._
 
 import scodec.bits.ByteVector
@@ -17,6 +22,8 @@ import scodec.bits.ByteVector
  * (`Jlvm.load[F]`, which loads the native secp256k1, BLS12-381 and gnark backends): given it, evaluation is pure.
  */
 object Programs {
+
+  private type Wrap = JFunction[Value, CanonicalValue]
 
   // qualified: the jlvm wildcard import has a Values of its own
   private def jlvm[A](e: Either[JlvmError, A]): Result[A, JJlvmError] =
@@ -67,31 +74,58 @@ object Programs {
 
   private def evaluated(o: Outcome): Evaluated = new Evaluated(o.gasUsed.value, jlvm(o.result), o.warnings.map(warning).asJava)
 
-  /** The bindings as given, never merged: the reference refuses a name given twice. */
-  private def bindings(env: java.util.List[java.util.Map.Entry[String, CanonicalValue]]): Vector[(String, CanonicalValue)] =
-    env.asScala.iterator.map(e => e.getKey -> e.getValue).toVector
+  /**
+   * The bindings, read once, from the entry set's own iterator (never its size): each entry, and its name and then its
+   * value, taken a single time, no value read for a null name, and nothing past the first entry that is null or holds
+   * a null (`None`: the map's `TypeMismatch`). What is read is never read again, so each name and value is the one the
+   * caller returned. Never merged: the reference refuses a name given twice.
+   */
+  private def bindings(env: java.util.Map[String, ? <: Value], wrap: Wrap): Option[Vector[(String, CanonicalValue)]] =
+    LazyList
+      .from(env.entrySet.iterator.asScala)
+      .foldLeftM(Vector.empty[(String, Value)])((read, e) =>
+        Option(e).flatMap(x => Option(x.getKey).flatMap(name => Option[Value](x.getValue).map(name -> _))).map(read :+ _)
+      )
+      .map(_.map((name, v) => name -> wrap(v)))
+
+  /**
+   * The bindings an evaluation under `c` runs with: none read when its limit is refused, which the reference then
+   * refuses before it reads them (`Limit`); else [[bindings]].
+   */
+  private def admitted(env: java.util.Map[String, ? <: Value], wrap: Wrap, c: Config): Option[Vector[(String, CanonicalValue)]] =
+    GasLimit.refusal(c.limit).fold(bindings(env, wrap))(_ => Some(Vector.empty))
 
   /** `schedule` 1, the only one published (`GasSchedule.Latest`). The limit as given, so one outside 0 to `MaxGasLimit` is `Limit`. */
   private def config(gasLimit: Long): Config = Config(limit = GasLimit.of(gasLimit), schedule = GasSchedule.V1)
 
-  /** Compiles and evaluates: a program that does not compile uses no gas. */
+  /**
+   * Compiles and evaluates, the limit checked before the bindings are read once ([[admitted]]): empty for an entry, name
+   * or value the caller's map gives as null (the map's `TypeMismatch`). A program that does not compile uses no gas.
+   */
   def evaluate(
     j:        Jlvm,
     p:        Program,
     data:     CanonicalValue,
-    env:      java.util.List[java.util.Map.Entry[String, CanonicalValue]],
+    env:      java.util.Map[String, ? <: Value],
+    wrap:     Wrap,
     gasLimit: Long
-  ): Evaluated =
-    evaluated(j.evaluate(p, data, bindings(env), config(gasLimit)))
+  ): java.util.Optional[Evaluated] = {
+    val c = config(gasLimit)
+    admitted(env, wrap, c).map(b => evaluated(j.evaluate(p, data, b, c))).toJava
+  }
 
+  /** [[evaluate]] on a program already compiled. */
   def evaluateCompiled(
     j:        Jlvm,
-    c:        Compiled,
+    compiled: Compiled,
     data:     CanonicalValue,
-    env:      java.util.List[java.util.Map.Entry[String, CanonicalValue]],
+    env:      java.util.Map[String, ? <: Value],
+    wrap:     Wrap,
     gasLimit: Long
-  ): Evaluated =
-    evaluated(j.evaluate(c, data, bindings(env), config(gasLimit)))
+  ): java.util.Optional[Evaluated] = {
+    val c = config(gasLimit)
+    admitted(env, wrap, c).map(b => evaluated(j.evaluate(compiled, data, b, c))).toJava
+  }
 
   val DefaultGasLimit: Long = GasLimit.Default.amount.value
   val MaxGasLimit: Long = GasLimit.Max.amount.value

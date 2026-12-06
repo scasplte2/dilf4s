@@ -180,7 +180,7 @@ A refusal costs no more than the spec says, whatever the input:
   each level's work as it runs. Rust's generated recursive models clone, compare and drop with stacks of their own,
   and format 16 levels (as a value's `Debug`), recursing no deeper; Go's generated records of a recursive model's
   cycle format themselves, under any verb, 16 levels deep and within 64 KiB (as a value's `String`), as `fmt`'s own
-  walk would recurse once per level. Two walks do not yet meet this rule: Scala's generated recursive models compare,
+  walk would recurse once per level, reading text, bytes and keys only as far as the 64 KiB show. Two walks do not yet meet this rule: Scala's generated recursive models compare,
   hash and render recursively (`parity.md` GAP-45); and Scala's generated decoders recurse once per level within the
   bound, more than a 1 MiB stack holds at 256 (GAP-46).
 - **Ceilings.** Every SDK has the same two ceilings (`limits.cddl`), and refuses past them as `TooLarge`, never with

@@ -36,8 +36,9 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
     }
 
     /// A replica of `snapshot`, which must pass every check of the snapshot reader against `trusted` within `budget`
-    /// and rebuild its state root and history root. The snapshot's own head is only a claim. Each chunk is copied
-    /// only once the one before it is checked, so a snapshot over the budget is refused before it is all copied.
+    /// and rebuild its state root and history root. The snapshot's own head is only a claim. Each chunk is read
+    /// borrowed and copied only once it passes, so a snapshot over the budget, or a state root of another width, is
+    /// refused before it is copied.
     pub fn from_snapshot(
         vt: &VersionedTrie<K, H>,
         trusted: Head<K::Version, H>,
@@ -49,10 +50,15 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
     {
         // the trusted head's roots measured before it is copied into the head chunk
         sized_head(&trusted)?;
-        let chunks = core::iter::once(SnapshotChunk::Head(trusted.clone()))
-            .chain(snapshot.entries.chunks(MAX_CHUNK_ENTRIES).map(|c| SnapshotChunk::State(c.to_vec())))
-            .chain(snapshot.history.chunks(MAX_CHUNK_ENTRIES).map(|c| SnapshotChunk::History(c.to_vec())));
-        vt.read_snapshot(trusted, budget, chunks)
+        let mut reader = vt.snapshot_reader(trusted.clone(), budget)?;
+        reader.feed(SnapshotChunk::Head(trusted))?;
+        for c in snapshot.entries.chunks(MAX_CHUNK_ENTRIES) {
+            reader.feed_entries(c)?;
+        }
+        for c in snapshot.history.chunks(MAX_CHUNK_ENTRIES) {
+            reader.feed_history(c)?;
+        }
+        reader.finish()
     }
 
     /// The replica of entries and versions the snapshot reader has checked (keys and versions strictly increase,
@@ -167,13 +173,14 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         for (k, v) in &delta.upserts {
             state = state.insert(hashing, k.as_bytes(), (k.clone(), v.clone()), self.vt.state_value_hash(k, v)?)?;
         }
+        // the claimed roots measured before they are compared: one of another width matches no root
         let state_root = state.root(hashing);
-        if state_root != delta.head.state_root {
+        if !matches(&delta.head.state_root, &state_root) {
             return Err(mismatch(VtRootComponent::State, &delta.head.state_root, &state_root));
         }
         let history = self.history.insert(hashing, &nk, (), self.vt.slot_hash(state_root.as_bytes()))?;
         let history_root = history.root(hashing);
-        if history_root != delta.head.history_root {
+        if !matches(&delta.head.history_root, &history_root) {
             return Err(mismatch(VtRootComponent::History, &delta.head.history_root, &history_root));
         }
         self.state = state;
@@ -181,6 +188,12 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         self.head = Some(delta.head.clone());
         Ok(())
     }
+}
+
+/// Whether a delta's claimed root is the one the replica computed, as bytes: measured first, so one of another width
+/// than its algorithm's, which a caller's hasher can give, is never compared.
+fn matches<H: Hasher>(claimed: &Digest<H>, computed: &Digest<H>) -> bool {
+    claimed.as_bytes().len() == H::ALGORITHM.output_size() && claimed.as_bytes() == computed.as_bytes()
 }
 
 /// A copy that shares every node with the original: both tries are persistent, so a clone costs O(1) besides the

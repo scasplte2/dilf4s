@@ -20,8 +20,8 @@ use pyo3::pyclass::CompareOp;
 use pyo3::types::{PyDict, PyString};
 
 use crate::boundary::{
-    Answer, At, Fail, Fault, HostName, Module, at, bytes, call, first_not_text, gas_limit_arg, host_name, instance,
-    json_text, of_kind, py_bool, py_bytes, py_str, py_tuple, py_u64, repeated, value,
+    Answer, At, Fail, Fault, Module, at, bytes, call, distinct_names, first_not_text, gas_limit_arg, instance,
+    json_text, of_kind, py_bool, py_bytes, py_str, py_tuple, py_u64, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::{Refusal, preview};
@@ -221,29 +221,35 @@ pub(crate) fn bindings_held<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At
         .collect()
 }
 
+/// The bindings' type: `None` or a `dict`, else a `TypeMismatch` (`bindings`), in O(1), nothing read.
+pub(crate) fn bindings_type<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result<(), Fail<'py>> {
+    match bindings.filter(|b| !b.is_none()) {
+        Some(b) if b.cast::<PyDict>().is_err() => Err(place.refused(HostType::Bindings)),
+        _ => Ok(()),
+    }
+}
+
 /// An evaluation refused before it compiles or runs: no gas used.
 fn refused_outcome(e: JlvmError) -> Outcome {
     Outcome { gas_used: Gas::new(0), result: Err(e), warnings: Vec::new() }
 }
 
 /// Why the bindings' names refuse an evaluation (jlvm.md section 4.1), after the limit and before the program is
-/// compiled: a name given twice (`Malformed` `DuplicateBinding`), then a name that is not text, the first in code-point
-/// order (`Malformed` `BindingName`, previewed). Else the bindings by name, none merged.
-fn host_env(
-    names: &[HostName<'_>],
-    held: &[(Bound<'_, PyString>, Bound<'_, PyValue>)],
-) -> Result<BTreeMap<String, Value>, JlvmError> {
-    if repeated(names).is_some() {
-        return Err(JlvmError::Malformed(MalformedReason::DuplicateBinding));
+/// compiled: a name given twice (`Malformed` `DuplicateBinding`), found as the names are read, in the dict's order, none
+/// past it read; then a name that is not text, the first in code-point order (`Malformed` `BindingName`, previewed).
+/// Else the bindings by name, none merged.
+fn host_env(held: &[Held<'_>]) -> PyResult<Result<BTreeMap<String, Value>, JlvmError>> {
+    let Ok(names) = distinct_names(held.iter().map(|(k, _)| k))? else {
+        return Ok(Err(JlvmError::Malformed(MalformedReason::DuplicateBinding)));
+    };
+    if let Some(n) = first_not_text(&names) {
+        return Ok(Err(JlvmError::Malformed(MalformedReason::BindingName(n.preview()))));
     }
-    if let Some(n) = first_not_text(names) {
-        return Err(JlvmError::Malformed(MalformedReason::BindingName(n.preview())));
-    }
-    Ok(names
+    Ok(Ok(names
         .iter()
         .zip(held)
         .filter_map(|(n, (_, v))| n.text().map(|t| (String::from(t), v.get().0.clone())))
-        .collect())
+        .collect()))
 }
 
 /// The program at `place` (else a `TypeMismatch`, `program`).
@@ -254,9 +260,11 @@ pub(crate) fn program_arg<'a, 'py>(program: &'a Bound<'py, PyAny>, place: At) ->
 /// Evaluates a program (or a compiled one) against `data` (a `Value`), with host `bindings` (a `dict` of names to
 /// `Value`s, read as `$name`) and a gas limit (2**24 unless given), on the latest gas schedule. The outcome is the gas
 /// used, whether it succeeded or failed (the whole limit when out of gas), the value or the error, and the warnings.
-/// Refused before the program is compiled, with no gas used: a limit outside 0 to the maximum (`Limit`), then a name
-/// the bindings give twice (`Malformed` `DuplicateBinding`), then a name that is not text (`Malformed` `BindingName`).
-/// A program that does not compile uses no gas. The GIL is released while it runs.
+/// Every argument's type is checked first, each in O(1) and in parameter order, then the limit, then the bindings'
+/// entries, each as the dict's iterator gives it, then their names. Refused before the program is compiled, with no gas
+/// used: a limit outside 0 to the maximum (`Limit`), then a name the bindings give twice (`Malformed`
+/// `DuplicateBinding`), then a name that is not text (`Malformed` `BindingName`). A program that does not compile uses
+/// no gas. The GIL is released while it runs.
 #[pyfunction]
 #[pyo3(signature = (program, data, bindings = None, gas_limit = None))]
 fn jlvm_evaluate(
@@ -274,21 +282,22 @@ fn jlvm_evaluate(
             (None, Some(c)) => Target::Compiled(&c.get().0),
             (None, None) => return Err(at(0).refused(HostType::ProgramOrCompiled)),
         };
-        let data = value(data, at(1))?;
-        let held = bindings_held(bindings, at(2))?;
+        let d = data.cast::<PyValue>().map_err(|_| at(1).refused(HostType::Value))?;
+        bindings_type(bindings, at(2))?;
         let limit = match gas_limit.filter(|g| !g.is_none()).map(|g| gas_limit_arg(g, at(3))).transpose()? {
             None => GasLimit::DEFAULT.0.value(),
             Some(Ok(limit)) => limit,
             // a limit Rust's u64 cannot hold is refused as one past 2**53 - 1 is: Limit, with no gas used
             Some(Err(reason)) => return Ok(outcome(py, &refused_outcome(JlvmError::Limit(reason)))?),
         };
-        // then the names, each read once: a dict holds no name twice, nor a name that is not text, that the Rust SDK's
-        // bindings could hold
-        let names = held.iter().map(|(k, _)| host_name(k)).collect::<PyResult<Vec<_>>>()?;
-        let env = match host_env(&names, &held) {
+        // then the entries' types, then the names, each read once: a dict holds no name twice, nor a name that is not
+        // text, that the Rust SDK's bindings could hold
+        let held = bindings_held(bindings, at(2))?;
+        let env = match host_env(&held)? {
             Ok(env) => env,
             Err(e) => return Ok(outcome(py, &refused_outcome(e))?),
         };
+        let data = d.get().0.clone();
         let config = Config { limit: GasLimit(Gas::new(limit)), schedule: GasSchedule::LATEST };
         let jlvm = jlvm()?;
         let o = py.detach(|| match target {

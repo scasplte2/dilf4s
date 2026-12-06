@@ -14,6 +14,13 @@ type Shower interface {
 	ShowAt(s *Show, depth int)
 }
 
+// PointerShower is a pointer to a record of a recursive model's cycle, which a choice may hold though it is no
+// alternative: it shows what it points to, or "nil", so that a nil one is never followed.
+type PointerShower interface {
+	// ShowPointer writes the record the pointer points to into s, depth levels in, or "nil".
+	ShowPointer(s *Show, depth int)
+}
+
 // Show is a bounded diagnostic rendering in progress, as a generated recursive model's String writes it: at most
 // DebugDepth levels of the model's records and DebugBudget bytes, the rest elided as "…", as a Value's String bounds
 // itself. A model built deeper than any stack holds is shown recursing at most DebugDepth levels, and one sharing a
@@ -22,6 +29,8 @@ type Shower interface {
 type Show struct {
 	b    strings.Builder
 	left int
+	// cut reports whether something was elided for the budget, and "…" written in its place: nothing more is written.
+	cut bool
 }
 
 // ShowOf is x shown, from depth 0, within DebugDepth levels and DebugBudget bytes.
@@ -37,12 +46,13 @@ func FormatShown(f fmt.State, verb rune, x Shower) {
 	_, _ = fmt.Fprintf(f, fmt.FormatString(f, verb), ShowOf(x))
 }
 
-// Spent reports whether the budget is spent: nothing more is written.
-func (s *Show) Spent() bool { return s.left <= 0 }
+// Spent reports whether the budget is spent: something was elided, and nothing more is written. A rendering that fills
+// the budget exactly is not spent until more is written, which is then elided.
+func (s *Show) Spent() bool { return s.cut }
 
 // Text writes t, or as much of it as the budget holds, cut before a code point, and then "…".
 func (s *Show) Text(t string) {
-	if s.left <= 0 {
+	if s.cut {
 		return
 	}
 	if len(t) <= s.left {
@@ -56,7 +66,20 @@ func (s *Show) Text(t string) {
 	}
 	s.b.WriteString(t[:cut])
 	s.b.WriteString("…")
-	s.left = 0
+	s.left, s.cut = 0, true
+}
+
+// prefix is t, or a prefix of t cut before a code point that is longer than n bytes: as much of t as can show within
+// n bytes, its escaped or formatted form never shorter.
+func prefix(t string, n int) string {
+	if len(t) <= n+utf8.UTFMax {
+		return t
+	}
+	cut := n + utf8.UTFMax
+	for !utf8.RuneStart(t[cut]) {
+		cut--
+	}
+	return t[:cut]
 }
 
 // Open begins a record of a recursive model depth levels in, writing head, and reports whether its fields are shown:
@@ -73,17 +96,27 @@ func (s *Show) Open(depth int, head string) bool {
 	return !s.Spent()
 }
 
-// ShowValue shows v: a Shower shows itself, depth levels in; anything else as fmt formats it with %v, within the
-// budget.
+// ShowValue shows v: a Shower shows itself, depth levels in, and a PointerShower what it points to; text and bytes as
+// fmt formats them with %v, read only as far as the budget holds; anything else as fmt formats it, whole, then cut to
+// the budget, costing its own size. A record of a recursive model fmt reaches inside such a value (a slice of them, or
+// a record of no cycle holding one) formats itself, within its own bound, as fmt formats each element of a slice.
 func ShowValue[T any](s *Show, depth int, v T) {
 	if s.Spent() {
 		return
 	}
-	if x, ok := any(v).(Shower); ok {
+	switch x := any(v).(type) {
+	case PointerShower:
+		x.ShowPointer(s, depth)
+	case Shower:
 		x.ShowAt(s, depth)
-		return
+	case string:
+		s.Text(x)
+	case []byte:
+		// each byte but the last is at least two bytes of its form, so half as many bytes as the budget holds fill it
+		s.Text(fmt.Sprint(x[:min(len(x), s.left/2+1)]))
+	default:
+		s.Text(fmt.Sprint(v))
 	}
-	s.Text(fmt.Sprint(v))
 }
 
 // ShowSliceOf shows a slice as "[a, b]", each element by elem, at the slice's depth; none past the budget is read.
@@ -137,7 +170,8 @@ func ShowTextMapOf[T any](elem func(*Show, int, T)) func(*Show, int, TextMap[T])
 			if i > 0 {
 				s.Text(", ")
 			}
-			s.Text(strconv.Quote(k) + ": ")
+			// a key quoted only as far as the budget can show it
+			s.Text(strconv.Quote(prefix(k, s.left)) + ": ")
 			elem(s, depth, m.vals[i])
 		}
 		s.Text("}")

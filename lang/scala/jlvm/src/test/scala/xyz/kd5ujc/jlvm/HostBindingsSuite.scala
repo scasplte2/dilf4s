@@ -14,7 +14,8 @@ import weaver.{Expectations, IOSuite}
 /**
  * The host bindings are read as given and never merged (jlvm.md section 4.1): before an evaluation compiles or runs,
  * with no gas used, a limit over the maximum is `Limit`, then a name given twice is `DuplicateBinding`, then a name that
- * is not text is `BindingName`, the first such name in code-point order; only then is the program compiled.
+ * is not text is `BindingName`, the first such name in code-point order; only then is the program compiled. The
+ * bindings are traversed once.
  */
 object HostBindingsSuite extends IOSuite {
   override type Res = Jlvm
@@ -92,6 +93,33 @@ object HostBindingsSuite extends IOSuite {
             both(jlvm, readA, names, GasLimit.Max.requested + 1)
           )
         )
+    }
+  }
+
+  /** Entries that can be traversed only once (a second traversal gives none), as an iterator a host wraps does. */
+  private def once(entries: (String, CanonicalValue)*): Iterable[(String, CanonicalValue)] = {
+    val it = entries.iterator
+    new Iterable[(String, CanonicalValue)] { def iterator: Iterator[(String, CanonicalValue)] = it }
+  }
+
+  test("the bindings are traversed once, so the names checked are the names bound; none is read past a refused limit") { jlvm =>
+    IO {
+      val unread = once("a" -> CInt(7))
+      expect
+        .same(Right(CInt(7)), jlvm.evaluate(readA, CNull, once("a" -> CInt(7)), Config()).result)
+        .and(
+          expect.same(
+            Outcome(Gas.Zero, Left(notText("\ud800"))),
+            jlvm.evaluate(readA, CNull, once("a" -> CInt(7), "\ud800" -> CNull), Config())
+          )
+        )
+        .and(
+          expect.same(
+            Outcome(Gas.Zero, Left(JlvmError.Limit(LimitReason.NegativeGas(-1)))),
+            jlvm.evaluate(readA, CNull, unread, Config(limit = GasLimit.of(-1)))
+          )
+        )
+        .and(expect(unread.iterator.hasNext, "the bindings are not read past a refused limit"))
     }
   }
 
