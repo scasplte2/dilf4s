@@ -536,8 +536,10 @@ impl Codec for BigIntIn {
                 upper: self.hi.map(|b| bound(b.value())),
             }));
         }
-        // its width, then its weight, from its bit length, before it is copied
-        let bits = crate::value::bit_length(value);
+        // its width, then its weight, from its bit length, before it is copied; a magnitude wider than the width and the
+        // sign bit is too wide whatever its low bits are, refused before they are scanned for a negative power of two
+        let wide = value.bits() > crate::value::MAX_INTEGER_BITS.saturating_add(1);
+        let bits = if wide { u64::MAX } else { crate::value::bit_length(value) };
         if bits > crate::value::MAX_INTEGER_BITS {
             return Err(ToCborError::Canonical(IntegerTooWide.into()));
         }
@@ -974,9 +976,11 @@ const RESERVED_VALUES: usize = 1 << 10;
 /// A homogeneous array of `min` to `max` elements.
 /// Bounds other than `0 <= min <= max <= `[`cbor::MAX_ENCODED_BYTES`] ([`size_bounds`]), or a misused element
 /// ([`Codec::misuse`]), make a codec that refuses every value as its misuse (`SchemaSizeBounds`), before reading it. An array of a zero-sized type may be any length in
-/// no memory: encoding refuses one past 2^63 - 1 as `ValueType` (`Int64`), checked before its length against the bounds,
-/// and then, unbounded, one longer than any array of values whose encoding is within the ceiling (each element is at
-/// least a byte) as `ValueType` (`Array`), each before any element is encoded.
+/// no memory: encoding refuses one past 2^63 - 1 as `ValueType` (`Int64`), checked before its length against the bounds;
+/// then, past the budget, one longer than the budget left (each element weighs at least 1) as `TooLarge` with the budget,
+/// and, within a budget past the ceiling, one longer than any array whose encoding is within the ceiling (its head, then
+/// at least a byte per element) as `TooLarge` with [`cbor::MAX_ENCODED_BYTES`]; on a target whose arrays of values hold
+/// fewer, one longer than [`MAX_VALUES`] as `ValueType` (`Array`); each before any element is encoded.
 #[derive(Clone, Copy, Debug)]
 pub struct VecOf<C> {
     /// The element codec.

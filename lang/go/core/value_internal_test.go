@@ -678,6 +678,13 @@ func encodingBy[T any](enc func(T, Encoding) (Value, error)) Codec[T] {
 // it first, both ways, before it reads its input or checks a budget or a limit: a composite or an entry point given no
 // codec is NotACodec, a function pair without one of its functions is its misuse (the encoder's first), and an empty
 // array, an empty map or an absent value never hides a part's.
+// callersCodec is a codec type of the caller's own passed by pointer, which implements NilCodec as Codec asks of one.
+type callersCodec struct{ NoMisuse }
+
+func (*callersCodec) Encode(x uint64, at Encoding) (Value, error) { return EncodeUint(x, at) }
+func (*callersCodec) Decode(v Value) (uint64, error)              { return DecodeUint(v) }
+func (c *callersCodec) IsNil() bool                               { return c == nil }
+
 func TestAMisusedCodecIsRefusedFirstEverywhere(t *testing.T) {
 	type misused struct {
 		name   string
@@ -761,6 +768,12 @@ func TestAMisusedCodecIsRefusedFirstEverywhere(t *testing.T) {
 				return err
 			},
 			func() error { _, err := DecodeWithin[HashAlgorithm](empty, 0, (*HashAlgorithmCodec)(nil)); return err }},
+		{"a nil pointer to a caller's codec that implements NilCodec", CodecMisuseNotACodec,
+			func() error { _, err := ToCBORWithin[uint64](1, (*callersCodec)(nil), 0); return err },
+			func() error {
+				_, err := (VecOf[uint64]{Lo: 0, Hi: None[int](), Elem: (*callersCodec)(nil)}).Decode(empty)
+				return err
+			}},
 		{"an array's bounds beside a nil pointer to its element", CodecMisuseSchemaSizeBounds,
 			func() error {
 				_, err := (VecOf[[]byte]{Lo: 2, Hi: Some(1), Elem: (*SizedBytes)(nil)}).Encode(nil, Encoding{})

@@ -121,6 +121,21 @@ describe("the encoding budget", () => {
     const abc = codec.literalText("abc");
     expect(codec.encodeWithin(abc, "abc", 3n)).toStrictEqual(tooLarge(3));
     expect(expectOk(codec.encodeWithin(abc, "abc", 4n), "within its weight").weight).toBe(4n);
+    // each result its own: changing one changes neither the codec nor the next
+    const first = codec.encodeWithin(abc, "abc", 4n) as { ok: boolean; value: unknown };
+    first.value = null;
+    expect(expectOk(codec.encodeWithin(abc, "abc", 4n), "after a caller changed one").weight).toBe(4n);
+    // a text with an unpaired surrogate (three bytes, as a union's) is charged before it is refused, as a union's is
+    const lone = "\ud800";
+    const surrogate = codec.literalText(lone);
+    const union = codec.union<string>("Lone", [], [lone]);
+    for (const [name, c] of [["the literal", surrogate], ["the union", union]] as const) {
+      expect(codec.encodeWithin(c, lone, 3n), `${name}, past its weight`).toStrictEqual(tooLarge(3));
+      const refused = codec.encodeWithin(c, lone, 4n);
+      expect(refused, `${name}, within it`).toStrictEqual({ ok: false, error: { kind: "UnpairedSurrogate" } });
+      (refused as { ok: boolean; error: { kind: string } }).error.kind = "changed";
+      expect(codec.encodeWithin(c, lone, 4n), `${name}, after a caller changed one`).toStrictEqual({ ok: false, error: { kind: "UnpairedSurrogate" } });
+    }
   });
 
   it("charges a null at the root, which no container charges", () => {

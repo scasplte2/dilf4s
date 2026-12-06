@@ -141,7 +141,9 @@ func (e Encoding) Nested() (Encoding, error) {
 // built from a misused part is misused as it is, and no empty array, absent field or unchosen alternative hides it. Each
 // of Encode and Decode, and every entry point, refuses it before it reads a value or its input, or checks a budget or a
 // limit (docs/specs/conformance.md section 6): encoding as TypeMismatch (SchemaReasonMisuse), decoding as a
-// DecodeFailure (DecodeReasonMisuse). A nil codec, or a nil part, is NotACodec.
+// DecodeFailure (DecodeReasonMisuse). A nil codec or part is NotACodec, and so is a nil pointer to a codec type that
+// implements NilCodec, as every codec type of this package and every generated one does. A codec type of the caller's
+// own that is passed by pointer implements NilCodec to be refused so: without it, a nil one is asked its misuse.
 type Codec[T any] interface {
 	// Encode is the canonical value of x, encoded at at.
 	Encode(x T, at Encoding) (Value, error)
@@ -165,7 +167,9 @@ func noDecoder() error { return Failure(DecodeReasonMisuse{Misuse: CodecMisuseNo
 
 // NilCodec is a codec's pointer, which may be nil: a nil one is NotACodec, as a nil codec is, at every entry point and
 // in every composite, never dereferenced. Each codec type of this package, and each generated one, implements it on its
-// pointer; a codec type of the caller's own that is passed by pointer implements it the same way.
+// pointer; a codec type of the caller's own that is passed by pointer implements it the same way, or a nil one is asked
+// its Misuse (which, promoted from an embedded NoMisuse, dereferences it), since Go cannot tell a nil pointer inside an
+// interface without reflection, which this module does not use.
 type NilCodec interface {
 	// IsNil reports whether the pointer is nil.
 	IsNil() bool

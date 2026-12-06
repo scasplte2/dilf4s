@@ -278,13 +278,13 @@ const sizedWeight = (n: number): bigint => 1n + BigInt(n);
 const allowanceLeft = (t: Tally): bigint => (t.budget > DEFAULT_ENCODING_WEIGHT ? t.budget : DEFAULT_ENCODING_WEIGHT) - t.dropped;
 
 /**
- * A caller's map key's weight, measured only when its UTF-16 length, which is no more than its UTF-8 length, fits
- * `left`: past it, the weight of that length, which is refused as the measured one would be, so a key past the budget
- * is never scanned.
+ * A text's weight (a map key's, a union's text), measured only when its UTF-16 length, which is no more than its UTF-8
+ * length, fits `left`: past it, the weight of that length, which is refused as the measured one would be, so a text
+ * past the budget is never scanned.
  */
-function keyWeight(key: string, left: bigint): bigint {
-  const lower = sizedWeight(key.length);
-  return lower > left ? lower : sizedWeight(utf8LengthOf(key));
+function textWeight(s: string, left: bigint): bigint {
+  const lower = sizedWeight(s.length);
+  return lower > left ? lower : sizedWeight(utf8LengthOf(s));
 }
 
 /**
@@ -772,14 +772,16 @@ export function sizedMatching(pattern: TextPattern, lo: number, hi: number | nul
 /** Exactly the text `literal`, as its literal type: any other value is refused, as decoding refuses it. */
 export function literalText<S extends string>(literal: S): Codec<S> {
   if (!isString(literal)) return refusing("schemaTextLiteral");
-  // built once, with the codec: each value it encodes is charged it before it is given, and nothing is built for one
+  // measured and built once, with the codec: each value it encodes is charged the text's weight before anything else
+  // (as a union's text is), then given in a result of its own, a refusal of the text built afresh
+  const weight = sizedWeight(utf8LengthOf(literal));
   const built = TextValue.of(literal);
   return leafOf(
     (s, _depth, room) => {
       if ((s as unknown) === literal) {
-        if (!built.ok) return built;
-        const over = room(built.value.weight);
-        return over === undefined ? built : err(over);
+        const over = room(weight);
+        if (over !== undefined) return err(over);
+        return built.ok ? ok(built.value) : TextValue.of(literal);
       }
       return isString(s) ? refuse({ kind: "TextLiteral", expected: Preview.of(literal), actual: Preview.of(s) }) : notA("text");
     },
@@ -1503,7 +1505,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       if (typeof v === "string" && s.texts.length > 0) {
         // one of the union's own texts, which costs no more to measure than the codec does, charged before it is built
         if (!s.texts.includes(v)) return { done: oneOfText(v, s.texts) };
-        const over = charge(tally, sizedWeight(utf8LengthOf(v)));
+        const over = charge(tally, textWeight(v, tally.budget - tally.kept));
         return { done: over ?? TextValue.of(v) };
       }
       const fit = typeof v === "object" && v !== null ? s.alternatives.find((a) => hasFieldsOf(v, a.required, a.allowed, s.known)) : undefined;
@@ -1573,7 +1575,7 @@ function nextEncoding(top: Encoding, v: Value, stack: Encoding[], tally: Tally):
     }
     case "textMap": {
       // its key, kept with its value or dropped with a null
-      const counted = v.kind === "null" ? drop(tally, keyWeight(top.key, allowanceLeft(tally) - 1n) + 1n) : charge(tally, keyWeight(top.key, tally.budget - tally.kept));
+      const counted = v.kind === "null" ? drop(tally, textWeight(top.key, allowanceLeft(tally) - 1n) + 1n) : charge(tally, textWeight(top.key, tally.budget - tally.kept));
       if (counted !== undefined) return { done: counted };
       top.out.push([top.key, v]);
       break;

@@ -99,6 +99,14 @@ fn an_integer_is_checked_by_its_width_then_its_weight_before_it_is_copied() {
         Err(ToCborError::Canonical(CanonicalError::IntegerTooWide { limit: MAX_INTEGER_BITS })),
         "its width before the budget"
     );
+    // a negative power of two is one bit narrower than its magnitude: -2^MAX_INTEGER_BITS fits, -2^(MAX + 1) does not
+    let narrowest = -(BigInt::from(1) << MAX_INTEGER_BITS);
+    assert_eq!(unbounded.encode_within(&narrowest, u64::MAX).map(|v| v.weight()), Ok(1 + MAX_INTEGER_BITS / 64));
+    assert_eq!(
+        unbounded.encode_within(&(narrowest * 2), u64::MAX),
+        Err(ToCborError::Canonical(CanonicalError::IntegerTooWide { limit: MAX_INTEGER_BITS })),
+        "a negative power of two past the width"
+    );
     // 65 bits weigh 2
     let two = BigInt::from(1) << 64_u32;
     assert_eq!(unbounded.encode_within(&two, 1), Err(too_large(1)), "past the budget");
