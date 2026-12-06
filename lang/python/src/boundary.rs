@@ -14,6 +14,7 @@
 
 use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -466,6 +467,96 @@ fn surrogates_passed(s: &Bound<'_, PyString>) -> PyResult<Vec<u8>> {
     let py = s.py();
     let encoded = py.get_type::<PyString>().getattr("encode")?.call1((s, "utf-8", "surrogatepass"))?;
     Ok(encoded.cast::<PyBytes>().map_err(PyErr::from)?.as_bytes().to_vec())
+}
+
+/// A host binding's name as the caller's `str` gives it (jlvm.md section 4.1): its text, or, when it holds a surrogate
+/// code point, which no text holds, its code points in generalized UTF-8 (each surrogate in its 3-byte form, as
+/// `surrogatepass` writes it). Either form's byte order is code-point order, a surrogate its own code point, as every
+/// SDK orders names, and names are equal and ordered by it. A name that is not text holds the bytes `surrogatepass`
+/// gave, shared, never copied, by every clone.
+#[derive(Clone)]
+pub(crate) enum HostName<'a> {
+    Text(&'a str),
+    NotText(Rc<Vec<u8>>),
+}
+
+impl PartialEq for HostName<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.code_points() == other.code_points()
+    }
+}
+
+impl Eq for HostName<'_> {}
+
+impl PartialOrd for HostName<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for HostName<'_> {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.code_points().cmp(other.code_points())
+    }
+}
+
+impl HostName<'_> {
+    /// The name's code points, encoded.
+    pub(crate) fn code_points(&self) -> &[u8] {
+        match self {
+            Self::Text(t) => t.as_bytes(),
+            Self::NotText(b) => b,
+        }
+    }
+
+    /// The name previewed: each surrogate as U+FFFD, three UTF-8 bytes, as every SDK previews an unpaired surrogate.
+    pub(crate) fn preview(&self) -> dilf4s_core::Preview {
+        match self {
+            Self::Text(t) => dilf4s_core::Preview::of(t),
+            Self::NotText(b) => dilf4s_core::Preview::of(&from_wtf8(b, |out, _| out.push(char::REPLACEMENT_CHARACTER))),
+        }
+    }
+
+    /// The name's text, if it is text.
+    pub(crate) const fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(t) => Some(t),
+            Self::NotText(_) => None,
+        }
+    }
+}
+
+/// The name a `str` gives, read once with the concrete API.
+pub(crate) fn host_name<'a>(s: &'a Bound<'_, PyString>) -> PyResult<HostName<'a>> {
+    let py = s.py();
+    match s.to_str() {
+        Ok(t) => Ok(HostName::Text(t)),
+        Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => Ok(HostName::NotText(Rc::new(surrogates_passed(s)?))),
+        Err(e) => Err(e),
+    }
+}
+
+/// The names `strs` give, each read once ([`host_name`]), in order, up to the first found again: the same code points as
+/// an earlier one (`Err`, that name), with none past it read. Names are compared, never hashed; a dict holds two keys
+/// of the same text apart only when a `str` subclass's `__eq__` or `__hash__` tells them apart.
+pub(crate) fn distinct_names<'a, 'py: 'a>(
+    strs: impl IntoIterator<Item = &'a Bound<'py, PyString>>,
+) -> PyResult<Result<Vec<HostName<'a>>, HostName<'a>>> {
+    let mut seen = alloc::collections::BTreeSet::new();
+    let mut names = Vec::new();
+    for s in strs {
+        let name = host_name(s)?;
+        if !seen.insert(name.clone()) {
+            return Ok(Err(name));
+        }
+        names.push(name);
+    }
+    Ok(Ok(names))
+}
+
+/// The first of `names`, in code-point order, that is not text.
+pub(crate) fn first_not_text<'n, 'a>(names: &'n [HostName<'a>]) -> Option<&'n HostName<'a>> {
+    names.iter().filter(|n| n.text().is_none()).min()
 }
 
 /// JSON text, each surrogate code point (which no Rust text holds) transcribed so the parser refuses it where it

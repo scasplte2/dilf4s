@@ -2,12 +2,17 @@ package fixtures_test
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
+	"runtime"
+	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/scasplte2/dilf4s/lang/go/core"
 	"github.com/scasplte2/dilf4s/lang/go/internal/fixtures/fixturea"
 	"github.com/scasplte2/dilf4s/lang/go/internal/fixtures/fixtureb"
+	"github.com/scasplte2/dilf4s/lang/go/internal/fixtures/fixturec"
 )
 
 // modelCodec is a generated model by its rule, as a decode-then-encode round trip of a canonical value.
@@ -163,6 +168,118 @@ func TestAForkedModelIsBoundedByTheBudget(t *testing.T) {
 	small := fixtureb.Tree{Left: fixtureb.Leaf{Leaf: 1}, Right: fixtureb.Leaf{Leaf: 2}}
 	if back := roundTrip(t, fixtureb.Branch(small), fixtureb.EncodeBranch, fixtureb.DecodeBranch); back != fixtureb.Branch(small) {
 		t.Fatalf("a small tree decodes as %#v", back)
+	}
+}
+
+// Each record of a recursive model's cycle formats itself within core.DebugDepth levels, wherever it holds itself (by
+// pointer, optionally, in a slice, through a choice or through another record), so one a caller builds 200,000 levels
+// deep formats on a 16 MiB stack, under every verb; a model sharing a part at each level stops at core.DebugBudget
+// bytes (GAP-47).
+func TestARecursiveModelFormatsWithinABound(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(16 << 20))
+	leaf := fixtureb.Node{Value: 1}
+	n := fixtureb.Node{Value: 2, Next: core.Some(&leaf), Children: []fixtureb.Node{leaf}}
+	shown := "Node{Value: 2, Next: &Node{Value: 1, Next: none, Children: []}, Children: [Node{Value: 1, Next: none, Children: []}]}"
+	if got := fmt.Sprint(n); got != shown {
+		t.Errorf("a node: %s, want %s", got, shown)
+	}
+	if got, want := fmt.Sprint(fixtureb.Pong{}), "Pong{Ping: nil}"; got != want {
+		t.Errorf("a nil pointer: %s, want %s", got, want)
+	}
+	if got, want := fmt.Sprint(fixtureb.Tree{Left: (*fixtureb.Tree)(nil), Right: &fixtureb.Leaf{Leaf: 2}}), "Tree{Left: nil, Right: &{2}}"; got != want {
+		t.Errorf("pointers a choice holds: %s, want %s", got, want)
+	}
+	c := fixturec.Chain{
+		Items:  fixtureb.ItemsAgain{{X: 1}},
+		Next:   core.Some(&fixturec.Chain{Choice: core.Some[fixtureb.Choice](fixtureb.ChoiceItem{Value: fixturea.Item{X: 3}})}),
+		Choice: core.Some[fixtureb.Choice](fixtureb.ChoiceMode{Value: fixturea.ModeOn}),
+	}
+	shownChain := "Chain{Items: [{1}], Next: &Chain{Items: [], Next: none, Choice: {{3}}}, Choice: {on}}"
+	if got := fmt.Sprint(c); got != shownChain {
+		t.Errorf("another package's alias and choice: %s, want %s", got, shownChain)
+	}
+	if got, want := fmt.Sprint(fixtureb.ChoiceMode{Value: fixturea.ModeOn}), "{on}"; got != want {
+		t.Errorf("a wrapper as fmt formats it: %s, want %s", got, want)
+	}
+	// a pointer to a wrapper, which a choice may hold though no alternative, and a nil one, never followed
+	for _, w := range []struct {
+		held fixtureb.Choice
+		want string
+	}{
+		{(*fixtureb.ChoiceMode)(nil), "Chain{Items: [], Next: none, Choice: nil}"},
+		{&fixtureb.ChoiceMode{Value: fixturea.ModeOn}, "Chain{Items: [], Next: none, Choice: &{on}}"},
+	} {
+		held := fixturec.Chain{Choice: core.Some(w.held)}
+		if got := held.String(); got != w.want {
+			t.Errorf("a pointer to a wrapper: String: %s, want %s", got, w.want)
+		}
+		if got := fmt.Sprint(held); got != w.want {
+			t.Errorf("a pointer to a wrapper: fmt: %s, want %s", got, w.want)
+		}
+	}
+	const deep = 200_000
+	next, children, ping, chain := fixtureb.Node{}, fixtureb.Node{}, fixtureb.Ping{}, fixturec.Chain{}
+	var branch, pointed fixtureb.Branch = fixtureb.Leaf{Leaf: 1}, fixtureb.Leaf{Leaf: 1}
+	for range deep {
+		prev := next
+		next = fixtureb.Node{Next: core.Some(&prev)}
+		children = fixtureb.Node{Children: []fixtureb.Node{children}}
+		inner := ping
+		ping = fixtureb.Ping{Pong: core.Some(&fixtureb.Pong{Ping: &inner})}
+		branch = fixtureb.Tree{Left: branch, Right: fixtureb.Leaf{Leaf: 2}}
+		pointed = &fixtureb.Tree{Left: pointed, Right: fixtureb.Leaf{Leaf: 2}}
+		before := chain
+		chain = fixturec.Chain{Items: fixtureb.ItemsAgain{{X: 1}}, Next: core.Some(&before)}
+	}
+	// a caller's pointers can close a cycle, which has no depth at all
+	cycle := fixtureb.Node{Value: 3}
+	cycle.Next = core.Some(&cycle)
+	cases := []struct {
+		name   string
+		x      any
+		record string
+		levels int
+	}{
+		{"through an optional pointer", next, "Node{", core.DebugDepth},
+		{"around a cycle of pointers", cycle, "Node{", core.DebugDepth},
+		{"through a slice", children, "Node{", core.DebugDepth},
+		// a Ping and a Pong at each level of the cycle, each a record
+		{"through another record", ping, "Ping{", core.DebugDepth / 2},
+		{"through a choice", branch, "Tree{", core.DebugDepth},
+		{"through pointers a choice holds", pointed, "Tree{", core.DebugDepth},
+		{"beside another package's alias", chain, "Chain{", core.DebugDepth},
+	}
+	for _, c := range cases {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
+			out := fmt.Sprintf(verb, c.x)
+			if got := strings.Count(out, c.record); got != c.levels || !strings.Contains(out, "…") {
+				t.Errorf("%s under %s shows %d levels of %s (want %d), eliding: %v", c.name, verb, got, c.record, c.levels, strings.Contains(out, "…"))
+			}
+		}
+	}
+	var forked fixtureb.Branch = fixtureb.Leaf{Leaf: 1}
+	for range 60 {
+		forked = fixtureb.Tree{Left: forked, Right: forked}
+	}
+	if out := fmt.Sprint(forked); len(out) != core.DebugBudget+len("…") || !strings.HasSuffix(out, "…") {
+		t.Errorf("a forked tree: %d bytes", len(out))
+	}
+}
+
+// A choice of texts, held directly or wrapped as another package's choice's alternative, is read only as far as the
+// budget shows it: a caller may build one of any length.
+func TestALongTextChoiceIsReadOnlyAsFarAsTheBudget(t *testing.T) {
+	long := fixturea.Mode(strings.Repeat("o", 16<<20))
+	wrapped := fixturec.Chain{Choice: core.Some[fixtureb.Choice](fixtureb.ChoiceMode{Value: long})}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out := fmt.Sprint(wrapped)
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+		t.Errorf("%d bytes allocated", allocated)
+	}
+	if len(out) != core.DebugBudget+len("…") || !strings.HasPrefix(out, "Chain{Items: [], Next: none, Choice: {ooo") {
+		t.Errorf("%d bytes, %q", len(out), out[:min(len(out), 48)])
 	}
 }
 

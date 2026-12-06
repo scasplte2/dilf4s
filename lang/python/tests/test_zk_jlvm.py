@@ -11,6 +11,7 @@ from dilf4s.core import TypeMismatch, cbor_decode, cbor_encode
 from dilf4s.errors import canonical, decode_reason, decode_refusal, encode
 from dilf4s.jlvm import (
     MAX_PROVED_GAS_LIMIT,
+    BindingNameUnencodable,
     BindingsMismatch,
     BindingValueTooLarge,
     DuplicateBinding,
@@ -330,11 +331,9 @@ def test_each_argument_type_then_the_gas_limit_then_the_bindings_are_checked_in_
     # the gas limit's range before the bindings are read
     assert jlvm.statement(c.program, c.data, untyped({"x": 1}), over) == Err(GasLimitOutOfRange(False, 65))
     assert jlvm.statement(c.program, c.data, untyped({"x": 1}), c.gas_limit) == type_mismatch(argument("bindings", 2))
-    # a name no Rust text holds (a lone surrogate) is not the bindings the call takes
-    assert jlvm.statement(c.program, c.data, {"\ud800": NULL}, c.gas_limit) == type_mismatch(argument("bindings", 2))
-    assert jlvm.check_statement(c.program, c.data, b"", {"\ud800": NULL}, c.gas_limit) == type_mismatch(
-        argument("bindings", 3)
-    )
+    # the bindings' entries' types before any name is read
+    mistyped = untyped({"\ud800": NULL, "y": 1})
+    assert jlvm.statement(c.program, c.data, mistyped, c.gas_limit) == type_mismatch(argument("bindings", 2))
 
 
 class Twin(str):
@@ -361,11 +360,67 @@ def test_a_name_the_bindings_give_twice_is_refused() -> None:
     # every entry's type before any name is read: a value not a `Value` after the name given twice
     mistyped = untyped({Twin("x"): NULL, Twin("x"): NULL, "y": 1})
     assert jlvm.statement(c.program, c.data, mistyped, c.gas_limit) == type_mismatch(argument("bindings", 2))
-    # the names in the dict's order, up to the first found again: a name no Rust text holds after it is not read
-    surrogate_after: dict[str, Value] = {Twin("x"): NULL, Twin("x"): NULL, "\ud800": NULL}
-    assert jlvm.statement(c.program, c.data, surrogate_after, c.gas_limit) == Err(duplicate)
-    surrogate_before: dict[str, Value] = {"\ud800": NULL, Twin("x"): NULL, Twin("x"): NULL}
-    assert jlvm.statement(c.program, c.data, surrogate_before, c.gas_limit) == type_mismatch(argument("bindings", 2))
+    # a name given twice before a name that is not text, wherever it stands
+    for names in (
+        {Twin("x"): NULL, Twin("x"): NULL, "\ud800": NULL},
+        {"\ud800": NULL, Twin("x"): NULL, Twin("x"): NULL},
+    ):
+        assert jlvm.statement(c.program, c.data, names, c.gas_limit) == Err(duplicate)
+    # names that are not text are compared by their code points: a surrogate given twice is a name given twice
+    surrogate_twice: dict[str, Value] = {Twin("\ud800"): NULL, Twin("\ud800"): NULL}
+    assert jlvm.statement(c.program, c.data, surrogate_twice, c.gas_limit) == Err(
+        DuplicateBinding(Preview("\ufffd", 3, False))
+    )
+
+
+def test_a_name_that_is_not_text_is_binding_name_where_the_bindings_digest_is_computed() -> None:
+    """A name holding a surrogate code point has no CBOR text: `BindingName`, with the canonical refusal of its
+    unpaired surrogate, as the reference refuses it: the first such name in code-point order, after the program's and
+    the input's digests (and, checked, after the fields compared before the bindings)."""
+    row = FILE["calls"][0]
+    c = call(row)
+    pv = bytes.fromhex(row["publicValues"])
+    unpaired = canonical.UnpairedSurrogate()
+    lone = BindingNameUnencodable(Preview("\ufffd", 3, False), unpaired)
+    assert jlvm.statement(c.program, c.data, {"\ud800": NULL}, c.gas_limit) == Err(lone)
+    assert jlvm.check_statement(c.program, c.data, pv, {"\ud800": NULL}, c.gas_limit) == Err(NoStatementRefused(lone))
+    # U+FF00 orders before U+1F600 by code point, after it by UTF-16 code unit (0xD83D); a surrogate is its own code
+    # point, after U+D7FF and before U+E000
+    bmp, astral = "\uff00\ud800", "\U0001f600\ud800"
+    first = BindingNameUnencodable(Preview("\uff00\ufffd", 6, False), unpaired)
+    for names in ({**c.bindings, astral: NULL, bmp: NULL}, {bmp: NULL, astral: NULL, **c.bindings}):
+        assert jlvm.statement(c.program, c.data, names, c.gas_limit) == Err(first), "the first in code-point order"
+        assert jlvm.check_statement(c.program, c.data, pv, names, c.gas_limit) == Err(NoStatementRefused(first))
+    three = {"\ue000": NULL, bmp: NULL, "\udc00x": NULL, "\ud7ff": NULL}
+    assert jlvm.statement(c.program, c.data, three, c.gas_limit) == Err(
+        BindingNameUnencodable(Preview("\ufffdx", 4, False), unpaired)
+    )
+    # after the input's digest
+    heavy = NULL
+    for _ in range(40):
+        heavy = ok(Value.array([heavy, heavy]), "doubled")
+    ceiling = encode.TooLarge(limit=CEILING)
+    assert jlvm.statement(c.program, heavy, {"\ud800": NULL}, c.gas_limit) == Err(InputTooLarge(ceiling))
+    assert jlvm.check_statement(c.program, heavy, pv, {"\ud800": NULL}, c.gas_limit) == Err(
+        NoStatementRefused(InputTooLarge(ceiling))
+    )
+    # before any value's commitment: the names are all read first
+    assert jlvm.statement(c.program, c.data, {"a": heavy, "\ud800": NULL}, c.gas_limit) == Err(lone)
+    # checked: after the public values are decoded and each field before the bindings compared, in the check's order;
+    # a field after them changed is never reached
+    lone_name = {"\ud800": NULL}
+    assert jlvm.check_statement(c.program, c.data, pv + b"\x00", lone_name, c.gas_limit) == Err(
+        PublicValuesRefused(NotCbor(canonical.TrailingBytes(len(pv))))
+    )
+    s = ok(statement_of(c), "the statement")
+    for f in FIELDS:
+        changed = encoded(mutated(fields_of(pv), f))
+        committed = ok(jlvm.decode_statement(changed), f)
+        before = f in ("language", "schedule", "gasLimit", "program", "input")
+        want = StatementMismatch(mismatch(s, committed, f)) if before else NoStatementRefused(lone)
+        assert jlvm.check_statement(c.program, c.data, changed, lone_name, c.gas_limit) == Err(want), f
+    # the gas limit's range before it
+    assert jlvm.statement(c.program, c.data, lone_name, MAX_PROVED_GAS_LIMIT + 1) == Err(GasLimitOutOfRange(False, 65))
 
 
 def text(t: str) -> Value:

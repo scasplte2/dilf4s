@@ -117,6 +117,15 @@ func AllKesCheck() []KesCheck {
 	return []KesCheck{KesCheckParameters, KesCheckGenerate, KesCheckLoad, KesCheckEvolve, KesCheckVerify}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x KesCheck) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *KesCheck) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[KesCheck])(s, depth, x)
+}
+
 // EncodeKesCheck is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeKesCheck(x KesCheck, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "KesCheck", at)
@@ -167,6 +176,15 @@ func (x KesConstruction) Valid() bool {
 // AllKesConstruction is every member of KesConstruction, in schema order: a fresh slice.
 func AllKesConstruction() []KesConstruction {
 	return []KesConstruction{KesConstructionDilf4sSum, KesConstructionDilf4sProduct, KesConstructionCardanoSum}
+}
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x KesConstruction) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *KesConstruction) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[KesConstruction])(s, depth, x)
 }
 
 // EncodeKesConstruction is the canonical value of x; a value that is not a member is a TypeMismatch.

@@ -5,10 +5,9 @@ use alloc::vec::Vec;
 
 use dilf4s_core::codec::{Model, ModelError};
 use dilf4s_core::generated::versioned_trie as w;
-use dilf4s_core::hash::{Digest, HashError, Hasher};
+use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 
-use super::keys::size;
 use super::{
     Head, StateKey, VersionKey, VersionedTrie, VersionedTrieError, VtDigestSubject, VtMalformedReason, undecodable,
 };
@@ -57,19 +56,6 @@ pub(super) fn digest<H: Hasher>(bytes: &[u8]) -> Result<Digest<H>, VersionedTrie
         .map_err(|error| VtMalformedReason::InvalidDigest { subject: VtDigestSubject::Encoded, error }.into())
 }
 
-/// A head's root as its bytes, read once, if they are its algorithm's width: else `Malformed`, as the subject names it.
-fn root_bytes<H: Hasher>(subject: VtDigestSubject, root: &Digest<H>) -> Result<&[u8], VersionedTrieError> {
-    let bytes = root.as_bytes();
-    let expected = H::ALGORITHM.output_size();
-    if bytes.len() == expected {
-        Ok(bytes)
-    } else {
-        let error =
-            HashError::InvalidLength { algorithm: H::ALGORITHM, expected: size(expected), actual: size(bytes.len()) };
-        Err(VtMalformedReason::InvalidDigest { subject, error }.into())
-    }
-}
-
 impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
     /// A head from its wire record.
     pub fn head_from_wire(&self, wire: &w::VersionedTrieHead) -> Result<Head<K::Version, H>, VersionedTrieError> {
@@ -98,8 +84,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
     /// either is copied.
     pub fn head_to_wire(&self, head: &Head<K::Version, H>) -> Result<w::VersionedTrieHead, VersionedTrieError> {
         let v = self.vkey(&head.version)?;
-        let s = root_bytes(VtDigestSubject::StateRoot, &head.state_root)?;
-        let h = root_bytes(VtDigestSubject::HistoryRoot, &head.history_root)?;
+        let (s, h) = super::sized_head(head)?;
         Ok(w::VersionedTrieHead { v, s: s.to_vec(), h: h.to_vec() })
     }
 

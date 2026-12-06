@@ -173,6 +173,18 @@ type ZkJlvmOutcomeHexZkJlvmError struct {
 	Value zkjlvm.ZkJlvmError
 }
 
+// ShowAt writes x into s as fmt formats it, its value by core.ShowValue, depth levels in (core.Show).
+func (x ZkJlvmOutcomeHexZkJlvmError) ShowAt(s *core.Show, depth int) {
+	s.Text("{")
+	core.ShowValue(s, depth, x.Value)
+	s.Text("}")
+}
+
+// ShowPointer shows the wrapper x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *ZkJlvmOutcomeHexZkJlvmError) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[ZkJlvmOutcomeHexZkJlvmError])(s, depth, x)
+}
+
 func (ZkJlvmResultHex) isZkJlvmOutcomeHex() {}
 
 func (ZkJlvmOutcomeHexZkJlvmError) isZkJlvmOutcomeHex() {}

@@ -7,7 +7,7 @@ same gas and the same ordered warning kinds and preview contents.
 """
 
 from functools import cache
-from typing import Final, get_args
+from typing import Final, cast, get_args
 
 import pytest
 
@@ -377,6 +377,62 @@ def test_a_gas_limit_outside_its_range_is_limit_through_both_entry_points() -> N
             assert o.gas_used == 0, f"limit {limit}: no gas used, got {o.gas_used}"
         for wrong in (1.5, "10", True):
             assert evaluate(target, data, None, wrong) == type_mismatch(argument("integer", 3)), f"limit {wrong!r}"  # type: ignore[arg-type]
+
+
+class Twin(str):
+    """A name a dict holds apart from every other: its own `__eq__` and `__hash__` are by identity."""
+
+    __slots__ = ()
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
+
+    def __hash__(self) -> int:
+        return id(self)
+
+
+def test_the_host_bindings_are_never_merged_and_their_names_are_text() -> None:
+    """jlvm.md section 4.1: before the program is compiled or run, with no gas used, a limit outside its range is
+    `Limit` (before an entry's type is read), then a name given twice is `Malformed` `DuplicateBinding`, then a name
+    that is not text (a `str` holding a surrogate code point) is `Malformed` `BindingName`, the first such name in
+    code-point order; through both entry points. A program that does not compile is refused after them."""
+    read_a = ok(parse('{"var": "$a"}'), "parse")
+    # compiles to Malformed(BindingName("a.b")): a let name with '.'
+    uncompilable = ok(parse('{"let": [[["a.b", 1]], 1]}'), "parse")
+    data = ok(parse_value("null"), "data")
+    one, two = ok(Value.int(1), "1"), ok(Value.int(2), "2")
+    duplicate = jlvm_errors.Malformed(reason=jlvm_malformed_reason.DuplicateBinding())
+
+    def not_text(head: str, length: int) -> JlvmError:
+        return jlvm_errors.Malformed(reason=jlvm_malformed_reason.BindingName(name=Preview(head, length, False)))
+
+    compiled = ok(jlvm.compile(read_a), "compile")
+
+    def refused(what: str, error: JlvmError, bindings: dict[str, Value]) -> None:
+        for entry, target in (("program", read_a), ("compiled", compiled), ("uncompilable", uncompilable)):
+            assert evaluate(target, data, bindings) == Ok(Outcome(0, Err(error), ())), f"{what}, {entry}"
+
+    twice: dict[str, Value] = {Twin("a"): one, Twin("a"): two}
+    assert len(twice) == 2, "two keys"
+    refused("a name given twice", duplicate, twice)
+    refused("a name given twice before one that is not text", duplicate, {"\ud800": data, **twice})
+    refused("a surrogate given twice", duplicate, {Twin("\ud800"): data, Twin("\ud800"): data})
+    refused("one name", not_text("\ufffd", 3), {"\ud800": data})
+    # U+FF00 orders before U+1F600 by code point, after it by UTF-16 code unit (0xD83D)
+    bmp, astral = "\uff00\ud800", "\U0001f600\ud800"
+    refused("the first in code-point order", not_text("\uff00\ufffd", 6), {"a": one, astral: data, bmp: data})
+    refused("in any order", not_text("\uff00\ufffd", 6), {bmp: data, astral: data, "a": one})
+    refused("a surrogate its own code point", not_text("\ufffdx", 4), {"\ue000": data, bmp: data, "\udc00x": data})
+    # the limit first, before an entry's type is read: every argument's own type, then the limit, then the entries
+    for names in (twice, {"\ud800": data}, cast("dict[str, Value]", {1: data}), cast("dict[str, Value]", {"a": 1})):
+        for target in (read_a, compiled, uncompilable):
+            o = ok(evaluate(target, data, names, -1), "a negative limit")
+            assert o == Outcome(0, Err(jlvm_errors.Limit(reason=jlvm_limit_reason.NegativeGas())), ()), repr(o)
+    # names given once evaluate; a program that does not compile is refused after them
+    ran = ok(evaluate(read_a, data, {"a": one, "b": data}), "names given once")
+    assert ran.result == Ok(one), repr(ran)
+    let_name = not_text("a.b", 3)
+    assert evaluate(uncompilable, data, {"a": one}) == Ok(Outcome(0, Err(let_name), ())), "the let name"
 
 
 def preview(text: str) -> Preview:
