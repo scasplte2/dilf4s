@@ -362,8 +362,8 @@ object Parser {
     }
 
   /**
-   * How deep [[render]] nests a program's JSON, counted as the canonical JSON parser counts it (non-empty arrays and
-   * objects), so [[Program.from]] can bound it without rendering. It follows [[toJson]] case by case. A worklist of
+   * How deep [[render]] nests a program's JSON, counted as the canonical JSON parser counts it (every array and object,
+   * empty ones included), so [[Program.from]] can bound it without rendering. It follows [[toJson]] case by case. A worklist of
    * (expression, nesting of the JSON container holding it), so an unchecked tree cannot overflow the stack.
    */
   private[jlvm] def surfaceDepth(e: Expr, kernels: Kernels): Int = {
@@ -379,12 +379,15 @@ object Parser {
     go(List(e -> 0), 0)
   }
 
-  /** A literal value's nesting: bounded by the value depth (256), so this recursion is bounded too. */
+  /**
+   * A literal value's nesting, every array and map counted, an empty one as 1: bounded by the value depth (256), so this
+   * recursion is bounded too.
+   */
   private def valueDepth(v: CanonicalValue): Int =
     v match {
-      case CanonicalValue.CArray(vs) if vs.nonEmpty => 1 + vs.foldLeft(0)((d, x) => math.max(d, valueDepth(x)))
-      case CanonicalValue.CMap(m) if m.nonEmpty     => 1 + m.values.foldLeft(0)((d, x) => math.max(d, valueDepth(x)))
-      case _                                        => 0
+      case CanonicalValue.CArray(vs) => 1 + vs.foldLeft(0)((d, x) => math.max(d, valueDepth(x)))
+      case CanonicalValue.CMap(m)    => 1 + m.values.foldLeft(0)((d, x) => math.max(d, valueDepth(x)))
+      case _                         => 0
     }
 
   /** A literal or default as [[toJson]] writes it: quoted, `{"literal": v}`, when it is an array or a map. */
@@ -412,20 +415,18 @@ object Parser {
           case Expr.Arr(Vector(Expr.Lit(CanonicalValue.CText(_)), x)) => (l + 4, List(x -> (l + 4)))
           case other                                                  => (l + 3, List(other -> (l + 3)))
         }
-        (steps.foldLeft(l + 2)((d, s) => math.max(d, s._1)), (body -> (l + 2)) :: steps.flatMap(_._2))
-      case Expr.Apply(_, as) => (if (as.isEmpty) l + 1 else l + 2, as.toList.map(_ -> (l + 2)))
+        (steps.foldLeft(l + 3)((d, s) => math.max(d, s._1)), (body -> (l + 2)) :: steps.flatMap(_._2))
+      case Expr.Apply(_, as) => (l + 2, as.toList.map(_ -> (l + 2)))
       case Expr.Spread(_, a) => (l + 1, List(a -> (l + 1)))
       case Expr.Arr(items) =>
         items.toList match {
           // a leading text naming a call is quoted
           case Expr.Lit(CanonicalValue.CText(s)) :: rest if callName(s) => (l + 2, rest.map(_ -> (l + 1)))
-          case Nil                                                      => (l, Nil)
           case is                                                       => (l + 1, is.map(_ -> (l + 1)))
         }
       case Expr.Obj(fields) =>
         fields.toList match {
           case List((k, x)) if !k.startsWith(DataPrefix) => (l + 2, List(x -> (l + 2)))
-          case Nil                                       => (l, Nil)
           case fs                                        => (l + 1, fs.map(_._2 -> (l + 1)))
         }
     }
