@@ -510,6 +510,16 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         arg("bytes", 4, 1),
     ),
     (
+        "Groth16VerifyingKey.from_bytes IC type before an earlier argument's width",
+        lambda: proofs.Groth16VerifyingKey.from_bytes(b"", bytes(128), bytes(128), bytes(128), untyped([1])),
+        arg("bytes", 4, 0),
+    ),
+    (
+        "groth16_verify input type before the proof's width",
+        lambda: proofs.groth16_verify(SP1, b"", untyped([1])),
+        arg("bytes", 2, 0),
+    ),
+    (
         "groth16_verify input type before width",
         lambda: proofs.groth16_verify(SP1, PROOF, untyped([b"", 1, R32, R32, R32])),
         arg("bytes", 2, 1),
@@ -618,7 +628,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 276
+    assert len(CASES) == 278
 
 
 def test_any_int_is_a_byte_limit() -> None:

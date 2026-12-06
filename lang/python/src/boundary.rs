@@ -17,7 +17,6 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use dilf4s_core::codec::ToCborError;
 use dilf4s_core::error::{HostType, SchemaReason};
 use dilf4s_core::{BigInt, CanonicalError};
 use pyo3::IntoPyObjectExt;
@@ -47,9 +46,6 @@ pub(crate) enum Fault {
     /// A Python exception (the interpreter's, a caller's iterator's, or a module of the package failing to import),
     /// raised as itself.
     Raised(PyErr),
-    /// A schema's choice of texts its generated codec gave no text for (refused, or past the encoding budget): each
-    /// encodes as its literal, so none does.
-    Unencoded(ToCborError),
     /// A version of one version key's type given to a versioned trie of the other: each trie reads its version
     /// arguments as its own key's, so none is.
     ForeignVersion,
@@ -100,9 +96,6 @@ impl Fault {
     fn raised(self) -> PyErr {
         match self {
             Self::Raised(e) => e,
-            Self::Unencoded(e) => {
-                pyo3::exceptions::PyRuntimeError::new_err(alloc::format!("a schema text without its encoding: {e}"))
-            }
             Self::ForeignVersion => {
                 pyo3::exceptions::PyRuntimeError::new_err("a version of another version key reached a versioned trie")
             }
