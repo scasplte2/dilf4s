@@ -34,6 +34,9 @@ func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
+
 // ZkAdd is `zk-add` (shared/schemas/zk-vectors.cddl).
 type ZkAdd struct {
 	// Name is the `name` entry.
@@ -112,6 +115,9 @@ func (ZkAddCodec) Decode(v core.Value) (ZkAdd, error) {
 	return DecodeZkAdd(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkAddCodec) IsNil() bool { return c == nil }
+
 // ZkBool is `zk-bool` (shared/schemas/zk-vectors.cddl).
 type ZkBool struct {
 	// Value is the `value` entry.
@@ -156,6 +162,9 @@ func (ZkBoolCodec) Encode(x ZkBool, at core.Encoding) (core.Value, error) {
 func (ZkBoolCodec) Decode(v core.Value) (ZkBool, error) {
 	return DecodeZkBool(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkBoolCodec) IsNil() bool { return c == nil }
 
 // ZkBoolResult is `zk-bool-result` (shared/schemas/zk-vectors.cddl): a choice of ZkBool and ZkFailure, each held by value (a pointer to one is no alternative).
 type ZkBoolResult interface {
@@ -213,6 +222,9 @@ func (ZkBoolResultCodec) Decode(v core.Value) (ZkBoolResult, error) {
 	return DecodeZkBoolResult(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkBoolResultCodec) IsNil() bool { return c == nil }
+
 // ZkFailure is `zk-failure` (shared/schemas/zk-vectors.cddl).
 //
 // Malformed: a wrong length or a coordinate not below p. InvalidPoint: off the curve or twist, or a G2 point outside
@@ -261,6 +273,9 @@ func (ZkFailureCodec) Decode(v core.Value) (ZkFailure, error) {
 	return DecodeZkFailure(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkFailureCodec) IsNil() bool { return c == nil }
+
 // ZkGroth16Failure is `zk-groth16-failure` (shared/schemas/zk-vectors.cddl).
 //
 // A Groth16 refusal, whole.
@@ -307,6 +322,9 @@ func (ZkGroth16FailureCodec) Encode(x ZkGroth16Failure, at core.Encoding) (core.
 func (ZkGroth16FailureCodec) Decode(v core.Value) (ZkGroth16Failure, error) {
 	return DecodeZkGroth16Failure(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkGroth16FailureCodec) IsNil() bool { return c == nil }
 
 // ZkGroth16Result is `zk-groth16-result` (shared/schemas/zk-vectors.cddl): a choice of ZkGroth16Failure and ZkGroth16ResultVerified, each held by value (a pointer to one is no alternative).
 //
@@ -365,6 +383,9 @@ func (ZkGroth16ResultCodec) Encode(x ZkGroth16Result, at core.Encoding) (core.Va
 func (ZkGroth16ResultCodec) Decode(v core.Value) (ZkGroth16Result, error) {
 	return DecodeZkGroth16Result(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkGroth16ResultCodec) IsNil() bool { return c == nil }
 
 // ZkMul is `zk-mul` (shared/schemas/zk-vectors.cddl).
 type ZkMul struct {
@@ -444,6 +465,9 @@ func (ZkMulCodec) Decode(v core.Value) (ZkMul, error) {
 	return DecodeZkMul(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkMulCodec) IsNil() bool { return c == nil }
+
 // ZkPair is `zk-pair` (shared/schemas/zk-vectors.cddl).
 type ZkPair struct {
 	// G1 is the `g1` entry.
@@ -499,6 +523,9 @@ func (ZkPairCodec) Encode(x ZkPair, at core.Encoding) (core.Value, error) {
 func (ZkPairCodec) Decode(v core.Value) (ZkPair, error) {
 	return DecodeZkPair(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkPairCodec) IsNil() bool { return c == nil }
 
 // ZkPairing is `zk-pairing` (shared/schemas/zk-vectors.cddl).
 //
@@ -569,6 +596,9 @@ func (ZkPairingCodec) Decode(v core.Value) (ZkPairing, error) {
 	return DecodeZkPairing(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkPairingCodec) IsNil() bool { return c == nil }
+
 // ZkPoint is `zk-point` (shared/schemas/zk-vectors.cddl).
 type ZkPoint struct {
 	// Point is the `point` entry.
@@ -613,6 +643,9 @@ func (ZkPointCodec) Encode(x ZkPoint, at core.Encoding) (core.Value, error) {
 func (ZkPointCodec) Decode(v core.Value) (ZkPoint, error) {
 	return DecodeZkPoint(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkPointCodec) IsNil() bool { return c == nil }
 
 // ZkPointResult is `zk-point-result` (shared/schemas/zk-vectors.cddl): a choice of ZkPoint and ZkFailure, each held by value (a pointer to one is no alternative).
 type ZkPointResult interface {
@@ -669,6 +702,9 @@ func (ZkPointResultCodec) Encode(x ZkPointResult, at core.Encoding) (core.Value,
 func (ZkPointResultCodec) Decode(v core.Value) (ZkPointResult, error) {
 	return DecodeZkPointResult(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkPointResultCodec) IsNil() bool { return c == nil }
 
 // ZkSp1Groth16 is `zk-sp1-groth16` (shared/schemas/zk-vectors.cddl).
 type ZkSp1Groth16 struct {
@@ -758,6 +794,9 @@ func (ZkSp1Groth16Codec) Encode(x ZkSp1Groth16, at core.Encoding) (core.Value, e
 func (ZkSp1Groth16Codec) Decode(v core.Value) (ZkSp1Groth16, error) {
 	return DecodeZkSp1Groth16(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkSp1Groth16Codec) IsNil() bool { return c == nil }
 
 // ZkVectors is `zk-vectors` (shared/schemas/zk-vectors.cddl).
 type ZkVectors struct {
@@ -861,3 +900,6 @@ func (ZkVectorsCodec) Encode(x ZkVectors, at core.Encoding) (core.Value, error) 
 func (ZkVectorsCodec) Decode(v core.Value) (ZkVectors, error) {
 	return DecodeZkVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkVectorsCodec) IsNil() bool { return c == nil }

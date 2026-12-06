@@ -54,6 +54,9 @@ func (BuiltCopiesCodec) Decode(v core.Value) (BuiltCopies, error) {
 	return DecodeBuiltCopies(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltCopiesCodec) IsNil() bool { return c == nil }
+
 // BuiltStep is `built-step` (shared/schemas/jlvm-vectors.cddl): a choice of BuiltWrap and BuiltCopies, each held by value (a pointer to one is no alternative).
 type BuiltStep interface {
 	isBuiltStep()
@@ -109,6 +112,9 @@ func (BuiltStepCodec) Encode(x BuiltStep, at core.Encoding) (core.Value, error) 
 func (BuiltStepCodec) Decode(v core.Value) (BuiltStep, error) {
 	return DecodeBuiltStep(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltStepCodec) IsNil() bool { return c == nil }
 
 // BuiltValue is `built-value` (shared/schemas/jlvm-vectors.cddl).
 //
@@ -171,6 +177,9 @@ func (BuiltValueCodec) Decode(v core.Value) (BuiltValue, error) {
 	return DecodeBuiltValue(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltValueCodec) IsNil() bool { return c == nil }
+
 // BuiltWrap is `built-wrap` (shared/schemas/jlvm-vectors.cddl).
 type BuiltWrap struct {
 	// Template is the `template` entry.
@@ -227,6 +236,9 @@ func (BuiltWrapCodec) Decode(v core.Value) (BuiltWrap, error) {
 	return DecodeBuiltWrap(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltWrapCodec) IsNil() bool { return c == nil }
+
 // Hex is `hex` (shared/schemas/jlvm-vectors.cddl).
 type Hex = string
 
@@ -252,6 +264,9 @@ func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
 func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
 
 // JlvmAlias is `jlvm-alias` (shared/schemas/jlvm-vectors.cddl).
 //
@@ -356,6 +371,9 @@ func (JlvmAliasCodec) Encode(x JlvmAlias, at core.Encoding) (core.Value, error) 
 func (JlvmAliasCodec) Decode(v core.Value) (JlvmAlias, error) {
 	return DecodeJlvmAlias(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmAliasCodec) IsNil() bool { return c == nil }
 
 // JlvmCase is `jlvm-case` (shared/schemas/jlvm-vectors.cddl).
 type JlvmCase struct {
@@ -502,6 +520,9 @@ func (JlvmCaseCodec) Decode(v core.Value) (JlvmCase, error) {
 	return DecodeJlvmCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmCaseCodec) IsNil() bool { return c == nil }
+
 // JlvmDecoding is `jlvm-decoding` (shared/schemas/jlvm-vectors.cddl).
 //
 // A canonical form read as a program (jlvm.md section 1, "Reading a canonical form"): "form", a value built with
@@ -573,6 +594,9 @@ func (JlvmDecodingCodec) Decode(v core.Value) (JlvmDecoding, error) {
 	return DecodeJlvmDecoding(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmDecodingCodec) IsNil() bool { return c == nil }
+
 // JlvmError is `jlvm-error` (shared/schemas/jlvm-vectors.cddl).
 type JlvmError struct {
 	// Error is the `error` entry.
@@ -617,6 +641,9 @@ func (JlvmErrorCodec) Encode(x JlvmError, at core.Encoding) (core.Value, error) 
 func (JlvmErrorCodec) Decode(v core.Value) (JlvmError, error) {
 	return DecodeJlvmError(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmErrorCodec) IsNil() bool { return c == nil }
 
 // JlvmOutcome is `jlvm-outcome` (shared/schemas/jlvm-vectors.cddl): a choice of JlvmValue and JlvmError, each held by value (a pointer to one is no alternative).
 //
@@ -678,6 +705,9 @@ func (JlvmOutcomeCodec) Decode(v core.Value) (JlvmOutcome, error) {
 	return DecodeJlvmOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmOutcomeCodec) IsNil() bool { return c == nil }
+
 // JlvmSweep is `jlvm-sweep` (shared/schemas/jlvm-vectors.cddl): a choice of JlvmSweepEmpty and JlvmSweepRepeated, each held by value (a pointer to one is no alternative).
 //
 // A row of the operation sweep: its program calls one operation at its root on no arguments, or on 1 to 3 copies of
@@ -738,6 +768,9 @@ func (JlvmSweepCodec) Decode(v core.Value) (JlvmSweep, error) {
 	return DecodeJlvmSweep(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmSweepCodec) IsNil() bool { return c == nil }
+
 // JlvmSweepEmpty is `jlvm-sweep-empty` (shared/schemas/jlvm-vectors.cddl).
 type JlvmSweepEmpty struct{}
 
@@ -778,6 +811,9 @@ func (JlvmSweepEmptyCodec) Encode(x JlvmSweepEmpty, at core.Encoding) (core.Valu
 func (JlvmSweepEmptyCodec) Decode(v core.Value) (JlvmSweepEmpty, error) {
 	return DecodeJlvmSweepEmpty(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmSweepEmptyCodec) IsNil() bool { return c == nil }
 
 // JlvmSweepRepeated is `jlvm-sweep-repeated` (shared/schemas/jlvm-vectors.cddl).
 type JlvmSweepRepeated struct {
@@ -835,6 +871,9 @@ func (JlvmSweepRepeatedCodec) Decode(v core.Value) (JlvmSweepRepeated, error) {
 	return DecodeJlvmSweepRepeated(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmSweepRepeatedCodec) IsNil() bool { return c == nil }
+
 // JlvmValue is `jlvm-value` (shared/schemas/jlvm-vectors.cddl).
 type JlvmValue struct {
 	// Cbor is the `cbor` entry.
@@ -890,6 +929,9 @@ func (JlvmValueCodec) Encode(x JlvmValue, at core.Encoding) (core.Value, error) 
 func (JlvmValueCodec) Decode(v core.Value) (JlvmValue, error) {
 	return DecodeJlvmValue(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmValueCodec) IsNil() bool { return c == nil }
 
 // JlvmVectors is `jlvm-vectors` (shared/schemas/jlvm-vectors.cddl).
 type JlvmVectors struct {
@@ -1007,3 +1049,6 @@ func (JlvmVectorsCodec) Encode(x JlvmVectors, at core.Encoding) (core.Value, err
 func (JlvmVectorsCodec) Decode(v core.Value) (JlvmVectors, error) {
 	return DecodeJlvmVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmVectorsCodec) IsNil() bool { return c == nil }

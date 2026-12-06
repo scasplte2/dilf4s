@@ -35,6 +35,9 @@ func (BoundedBytesCodec) Decode(v core.Value) (BoundedBytes, error) {
 	return DecodeBoundedBytes(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BoundedBytesCodec) IsNil() bool { return c == nil }
+
 // Branch is `branch` (lang/go/internal/fixtures/schemas/fixture-b.cddl): a choice of Tree and Leaf, each held by value (a pointer to one is no alternative).
 type Branch interface {
 	isBranch()
@@ -90,6 +93,9 @@ func (BranchCodec) Encode(x Branch, at core.Encoding) (core.Value, error) {
 func (BranchCodec) Decode(v core.Value) (Branch, error) {
 	return DecodeBranch(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BranchCodec) IsNil() bool { return c == nil }
 
 // Choice is `choice` (lang/go/internal/fixtures/schemas/fixture-b.cddl): a choice of ChoiceItem, Local, ChoiceEmpty and ChoiceMode, each held by value (a pointer to one is no alternative).
 //
@@ -177,6 +183,9 @@ func (ChoiceCodec) Encode(x Choice, at core.Encoding) (core.Value, error) {
 func (ChoiceCodec) Decode(v core.Value) (Choice, error) {
 	return DecodeChoice(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ChoiceCodec) IsNil() bool { return c == nil }
 
 // Everything is `everything` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Everything struct {
@@ -534,6 +543,9 @@ func (EverythingCodec) Decode(v core.Value) (Everything, error) {
 	return DecodeEverything(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EverythingCodec) IsNil() bool { return c == nil }
+
 // ItemsAgain is `items-again` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type ItemsAgain = fixturea.Items
 
@@ -559,6 +571,9 @@ func (ItemsAgainCodec) Encode(x ItemsAgain, at core.Encoding) (core.Value, error
 func (ItemsAgainCodec) Decode(v core.Value) (ItemsAgain, error) {
 	return DecodeItemsAgain(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ItemsAgainCodec) IsNil() bool { return c == nil }
 
 // Leaf is `leaf` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Leaf struct {
@@ -605,6 +620,9 @@ func (LeafCodec) Decode(v core.Value) (Leaf, error) {
 	return DecodeLeaf(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *LeafCodec) IsNil() bool { return c == nil }
+
 // Local is `local` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Local struct {
 	// Y is the `y` entry.
@@ -649,6 +667,9 @@ func (LocalCodec) Encode(x Local, at core.Encoding) (core.Value, error) {
 func (LocalCodec) Decode(v core.Value) (Local, error) {
 	return DecodeLocal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *LocalCodec) IsNil() bool { return c == nil }
 
 // MaxSmall is `max-small` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 const MaxSmall = 1024
@@ -725,6 +746,9 @@ func (NodeCodec) Decode(v core.Value) (Node, error) {
 	return DecodeNode(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NodeCodec) IsNil() bool { return c == nil }
+
 // Op is `op` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Op string
 
@@ -770,6 +794,9 @@ func (OpCodec) Encode(x Op, at core.Encoding) (core.Value, error) {
 func (OpCodec) Decode(v core.Value) (Op, error) {
 	return DecodeOp(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *OpCodec) IsNil() bool { return c == nil }
 
 // OuterError is `outer-error` (lang/go/internal/fixtures/schemas/fixture-b.cddl): an error family, by kind (OuterErrorKind).
 type OuterError interface {
@@ -906,6 +933,9 @@ func (OuterErrorCodec) Decode(v core.Value) (OuterError, error) {
 	return DecodeOuterError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *OuterErrorCodec) IsNil() bool { return c == nil }
+
 // OuterErrorKind is `outer-error-kind` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type OuterErrorKind string
 
@@ -952,6 +982,9 @@ func (OuterErrorKindCodec) Decode(v core.Value) (OuterErrorKind, error) {
 	return DecodeOuterErrorKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *OuterErrorKindCodec) IsNil() bool { return c == nil }
+
 // Ping is `ping` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Ping struct {
 	// Pong is the `pong` entry.
@@ -997,6 +1030,9 @@ func (PingCodec) Decode(v core.Value) (Ping, error) {
 	return DecodePing(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PingCodec) IsNil() bool { return c == nil }
+
 // Pong is `pong` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Pong struct {
 	// Ping is the `ping` entry.
@@ -1041,6 +1077,9 @@ func (PongCodec) Encode(x Pong, at core.Encoding) (core.Value, error) {
 func (PongCodec) Decode(v core.Value) (Pong, error) {
 	return DecodePong(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PongCodec) IsNil() bool { return c == nil }
 
 // Tree is `tree` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 //
@@ -1099,6 +1138,9 @@ func (TreeCodec) Encode(x Tree, at core.Encoding) (core.Value, error) {
 func (TreeCodec) Decode(v core.Value) (Tree, error) {
 	return DecodeTree(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TreeCodec) IsNil() bool { return c == nil }
 
 // Wide is `wide` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Wide uint32
@@ -1161,6 +1203,9 @@ func (WideCodec) Encode(x Wide, at core.Encoding) (core.Value, error) {
 func (WideCodec) Decode(v core.Value) (Wide, error) {
 	return DecodeWide(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *WideCodec) IsNil() bool { return c == nil }
 
 // bytes4 is the codec of a byte string of 4 bytes, held as an array, which is copied by value and so never
 // aliased.

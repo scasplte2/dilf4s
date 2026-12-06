@@ -181,6 +181,9 @@ func (JlvmArgumentCountCodec) Decode(v core.Value) (JlvmArgumentCount, error) {
 	return DecodeJlvmArgumentCount(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmArgumentCountCodec) IsNil() bool { return c == nil }
+
 // JlvmArgumentCountKind is `jlvm-argument-count-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmArgumentCountKind string
 
@@ -229,6 +232,9 @@ func (JlvmArgumentCountKindCodec) Encode(x JlvmArgumentCountKind, at core.Encodi
 func (JlvmArgumentCountKindCodec) Decode(v core.Value) (JlvmArgumentCountKind, error) {
 	return DecodeJlvmArgumentCountKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmArgumentCountKindCodec) IsNil() bool { return c == nil }
 
 // JlvmArithmeticReason is `jlvm-arithmetic-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmArithmeticReasonKind).
 //
@@ -400,6 +406,9 @@ func (JlvmArithmeticReasonCodec) Decode(v core.Value) (JlvmArithmeticReason, err
 	return DecodeJlvmArithmeticReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmArithmeticReasonCodec) IsNil() bool { return c == nil }
+
 // JlvmArithmeticReasonKind is `jlvm-arithmetic-reason-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmArithmeticReasonKind string
 
@@ -448,6 +457,9 @@ func (JlvmArithmeticReasonKindCodec) Encode(x JlvmArithmeticReasonKind, at core.
 func (JlvmArithmeticReasonKindCodec) Decode(v core.Value) (JlvmArithmeticReasonKind, error) {
 	return DecodeJlvmArithmeticReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmArithmeticReasonKindCodec) IsNil() bool { return c == nil }
 
 // JlvmCallName is `jlvm-call-name` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCallNameKind).
 //
@@ -608,6 +620,9 @@ func (JlvmCallNameCodec) Decode(v core.Value) (JlvmCallName, error) {
 	return DecodeJlvmCallName(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmCallNameCodec) IsNil() bool { return c == nil }
+
 // JlvmCallNameKind is `jlvm-call-name-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmCallNameKind string
 
@@ -656,6 +671,9 @@ func (JlvmCallNameKindCodec) Encode(x JlvmCallNameKind, at core.Encoding) (core.
 func (JlvmCallNameKindCodec) Decode(v core.Value) (JlvmCallNameKind, error) {
 	return DecodeJlvmCallNameKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmCallNameKindCodec) IsNil() bool { return c == nil }
 
 // JlvmConstruct is `jlvm-construct` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmConstructKind).
 //
@@ -792,6 +810,9 @@ func (JlvmConstructCodec) Decode(v core.Value) (JlvmConstruct, error) {
 	return DecodeJlvmConstruct(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmConstructCodec) IsNil() bool { return c == nil }
+
 // JlvmConstructKind is `jlvm-construct-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmConstructKind string
 
@@ -840,6 +861,9 @@ func (JlvmConstructKindCodec) Encode(x JlvmConstructKind, at core.Encoding) (cor
 func (JlvmConstructKindCodec) Decode(v core.Value) (JlvmConstructKind, error) {
 	return DecodeJlvmConstructKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmConstructKindCodec) IsNil() bool { return c == nil }
 
 // JlvmCryptoCause is `jlvm-crypto-cause` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCryptoCauseKind).
 //
@@ -1318,6 +1342,9 @@ func (JlvmCryptoCauseCodec) Decode(v core.Value) (JlvmCryptoCause, error) {
 	return DecodeJlvmCryptoCause(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmCryptoCauseCodec) IsNil() bool { return c == nil }
+
 // JlvmCryptoCauseKind is `jlvm-crypto-cause-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmCryptoCauseKind string
 
@@ -1387,6 +1414,9 @@ func (JlvmCryptoCauseKindCodec) Encode(x JlvmCryptoCauseKind, at core.Encoding) 
 func (JlvmCryptoCauseKindCodec) Decode(v core.Value) (JlvmCryptoCauseKind, error) {
 	return DecodeJlvmCryptoCauseKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmCryptoCauseKindCodec) IsNil() bool { return c == nil }
 
 // JlvmCryptoReason is `jlvm-crypto-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmCryptoReasonKind).
 //
@@ -1757,6 +1787,9 @@ func (JlvmCryptoReasonCodec) Decode(v core.Value) (JlvmCryptoReason, error) {
 	return DecodeJlvmCryptoReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmCryptoReasonCodec) IsNil() bool { return c == nil }
+
 // JlvmCryptoReasonKind is `jlvm-crypto-reason-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmCryptoReasonKind string
 
@@ -1820,6 +1853,9 @@ func (JlvmCryptoReasonKindCodec) Encode(x JlvmCryptoReasonKind, at core.Encoding
 func (JlvmCryptoReasonKindCodec) Decode(v core.Value) (JlvmCryptoReasonKind, error) {
 	return DecodeJlvmCryptoReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmCryptoReasonKindCodec) IsNil() bool { return c == nil }
 
 // JlvmDomainReason is `jlvm-domain-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmDomainReasonKind).
 //
@@ -2175,6 +2211,9 @@ func (JlvmDomainReasonCodec) Decode(v core.Value) (JlvmDomainReason, error) {
 	return DecodeJlvmDomainReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmDomainReasonCodec) IsNil() bool { return c == nil }
+
 // JlvmDomainReasonKind is `jlvm-domain-reason-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmDomainReasonKind string
 
@@ -2244,6 +2283,9 @@ func (JlvmDomainReasonKindCodec) Encode(x JlvmDomainReasonKind, at core.Encoding
 func (JlvmDomainReasonKindCodec) Decode(v core.Value) (JlvmDomainReasonKind, error) {
 	return DecodeJlvmDomainReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmDomainReasonKindCodec) IsNil() bool { return c == nil }
 
 // JlvmError is `jlvm-error` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmErrorKind).
 //
@@ -2676,6 +2718,9 @@ func (JlvmErrorCodec) Decode(v core.Value) (JlvmError, error) {
 	return DecodeJlvmError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmErrorCodec) IsNil() bool { return c == nil }
+
 // JlvmErrorKind is `jlvm-error-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmErrorKind string
 
@@ -2739,6 +2784,9 @@ func (JlvmErrorKindCodec) Encode(x JlvmErrorKind, at core.Encoding) (core.Value,
 func (JlvmErrorKindCodec) Decode(v core.Value) (JlvmErrorKind, error) {
 	return DecodeJlvmErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmErrorKindCodec) IsNil() bool { return c == nil }
 
 // JlvmLimitReason is `jlvm-limit-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmLimitReasonKind).
 //
@@ -3344,6 +3392,9 @@ func (JlvmLimitReasonCodec) Decode(v core.Value) (JlvmLimitReason, error) {
 	return DecodeJlvmLimitReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmLimitReasonCodec) IsNil() bool { return c == nil }
+
 // JlvmLimitReasonKind is `jlvm-limit-reason-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmLimitReasonKind string
 
@@ -3422,6 +3473,9 @@ func (JlvmLimitReasonKindCodec) Encode(x JlvmLimitReasonKind, at core.Encoding) 
 func (JlvmLimitReasonKindCodec) Decode(v core.Value) (JlvmLimitReasonKind, error) {
 	return DecodeJlvmLimitReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmLimitReasonKindCodec) IsNil() bool { return c == nil }
 
 // JlvmMalformedReason is `jlvm-malformed-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmMalformedReasonKind).
 //
@@ -4518,6 +4572,9 @@ func (JlvmMalformedReasonCodec) Decode(v core.Value) (JlvmMalformedReason, error
 	return DecodeJlvmMalformedReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmMalformedReasonCodec) IsNil() bool { return c == nil }
+
 // JlvmMalformedReasonKind is `jlvm-malformed-reason-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmMalformedReasonKind string
 
@@ -4645,6 +4702,9 @@ func (JlvmMalformedReasonKindCodec) Decode(v core.Value) (JlvmMalformedReasonKin
 	return DecodeJlvmMalformedReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmMalformedReasonKindCodec) IsNil() bool { return c == nil }
+
 // JlvmOperationForm is `jlvm-operation-form` (shared/schemas/jlvm-errors.cddl).
 //
 // The dispatcher an operation has no handler in.
@@ -4692,6 +4752,9 @@ func (JlvmOperationFormCodec) Encode(x JlvmOperationForm, at core.Encoding) (cor
 func (JlvmOperationFormCodec) Decode(v core.Value) (JlvmOperationForm, error) {
 	return DecodeJlvmOperationForm(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmOperationFormCodec) IsNil() bool { return c == nil }
 
 // JlvmPathRefusal is `jlvm-path-refusal` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmPathRefusalKind).
 //
@@ -4814,6 +4877,9 @@ func (JlvmPathRefusalCodec) Decode(v core.Value) (JlvmPathRefusal, error) {
 	return DecodeJlvmPathRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmPathRefusalCodec) IsNil() bool { return c == nil }
+
 // JlvmPathRefusalKind is `jlvm-path-refusal-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmPathRefusalKind string
 
@@ -4859,6 +4925,9 @@ func (JlvmPathRefusalKindCodec) Encode(x JlvmPathRefusalKind, at core.Encoding) 
 func (JlvmPathRefusalKindCodec) Decode(v core.Value) (JlvmPathRefusalKind, error) {
 	return DecodeJlvmPathRefusalKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmPathRefusalKindCodec) IsNil() bool { return c == nil }
 
 // JlvmRemovedOp is `jlvm-removed-op` (shared/schemas/jlvm-errors.cddl).
 //
@@ -4919,6 +4988,9 @@ func (JlvmRemovedOpCodec) Encode(x JlvmRemovedOp, at core.Encoding) (core.Value,
 func (JlvmRemovedOpCodec) Decode(v core.Value) (JlvmRemovedOp, error) {
 	return DecodeJlvmRemovedOp(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmRemovedOpCodec) IsNil() bool { return c == nil }
 
 // JlvmRole is `jlvm-role` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmRoleKind).
 //
@@ -5921,6 +5993,9 @@ func (JlvmRoleCodec) Decode(v core.Value) (JlvmRole, error) {
 	return DecodeJlvmRole(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmRoleCodec) IsNil() bool { return c == nil }
+
 // JlvmRoleKind is `jlvm-role-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmRoleKind string
 
@@ -6062,6 +6137,9 @@ func (JlvmRoleKindCodec) Encode(x JlvmRoleKind, at core.Encoding) (core.Value, e
 func (JlvmRoleKindCodec) Decode(v core.Value) (JlvmRoleKind, error) {
 	return DecodeJlvmRoleKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmRoleKindCodec) IsNil() bool { return c == nil }
 
 // JlvmSite is `jlvm-site` (shared/schemas/jlvm-errors.cddl): a choice of JlvmSiteVar and JlvmSiteJlvmOp, each held by value (a pointer to one is no alternative).
 //
@@ -6309,6 +6387,9 @@ func (JlvmSiteCodec) Decode(v core.Value) (JlvmSite, error) {
 	return DecodeJlvmSite(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmSiteCodec) IsNil() bool { return c == nil }
+
 // JlvmTreeHead is `jlvm-tree-head` (shared/schemas/jlvm-errors.cddl).
 //
 // A trusted Merkle tree head's argument: merkle_verify's head, merkle_consistency_verify's old or new head.
@@ -6359,6 +6440,9 @@ func (JlvmTreeHeadCodec) Encode(x JlvmTreeHead, at core.Encoding) (core.Value, e
 func (JlvmTreeHeadCodec) Decode(v core.Value) (JlvmTreeHead, error) {
 	return DecodeJlvmTreeHead(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmTreeHeadCodec) IsNil() bool { return c == nil }
 
 // JlvmTypeReason is `jlvm-type-reason` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmTypeReasonKind).
 //
@@ -6703,6 +6787,9 @@ func (JlvmTypeReasonCodec) Decode(v core.Value) (JlvmTypeReason, error) {
 	return DecodeJlvmTypeReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmTypeReasonCodec) IsNil() bool { return c == nil }
+
 // JlvmTypeReasonKind is `jlvm-type-reason-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmTypeReasonKind string
 
@@ -6763,6 +6850,9 @@ func (JlvmTypeReasonKindCodec) Encode(x JlvmTypeReasonKind, at core.Encoding) (c
 func (JlvmTypeReasonKindCodec) Decode(v core.Value) (JlvmTypeReasonKind, error) {
 	return DecodeJlvmTypeReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmTypeReasonKindCodec) IsNil() bool { return c == nil }
 
 // JlvmWarning is `jlvm-warning` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmWarningKind).
 //
@@ -6846,6 +6936,9 @@ func (JlvmWarningCodec) Decode(v core.Value) (JlvmWarning, error) {
 	return DecodeJlvmWarning(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmWarningCodec) IsNil() bool { return c == nil }
+
 // JlvmWarningKind is `jlvm-warning-kind` (shared/schemas/jlvm-errors.cddl).
 type JlvmWarningKind string
 
@@ -6888,3 +6981,6 @@ func (JlvmWarningKindCodec) Encode(x JlvmWarningKind, at core.Encoding) (core.Va
 func (JlvmWarningKindCodec) Decode(v core.Value) (JlvmWarningKind, error) {
 	return DecodeJlvmWarningKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmWarningKindCodec) IsNil() bool { return c == nil }

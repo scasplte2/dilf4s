@@ -31,6 +31,9 @@ func (Bip340MessageCodec) Decode(v core.Value) (Bip340Message, error) {
 	return DecodeBip340Message(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Bip340MessageCodec) IsNil() bool { return c == nil }
+
 // Bip39Entropy is `bip39-entropy` (shared/schemas/crypto.cddl).
 //
 // BIP-39 entropy (16, 20, 24, 28 or 32 bytes; the step of 4 is checked by the domain)
@@ -59,6 +62,9 @@ func (Bip39EntropyCodec) Decode(v core.Value) (Bip39Entropy, error) {
 	return DecodeBip39Entropy(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Bip39EntropyCodec) IsNil() bool { return c == nil }
+
 // BlsSignature is `bls-signature` (shared/schemas/crypto.cddl).
 type BlsSignature = [96]byte
 
@@ -84,6 +90,9 @@ func (BlsSignatureCodec) Encode(x BlsSignature, at core.Encoding) (core.Value, e
 func (BlsSignatureCodec) Decode(v core.Value) (BlsSignature, error) {
 	return DecodeBlsSignature(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BlsSignatureCodec) IsNil() bool { return c == nil }
 
 // BlsSigningKey is `bls-signing-key` (shared/schemas/crypto.cddl).
 //
@@ -113,6 +122,9 @@ func (BlsSigningKeyCodec) Decode(v core.Value) (BlsSigningKey, error) {
 	return DecodeBlsSigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BlsSigningKeyCodec) IsNil() bool { return c == nil }
+
 // BlsVerifyingKey is `bls-verifying-key` (shared/schemas/crypto.cddl).
 type BlsVerifyingKey = [48]byte
 
@@ -138,6 +150,9 @@ func (BlsVerifyingKeyCodec) Encode(x BlsVerifyingKey, at core.Encoding) (core.Va
 func (BlsVerifyingKeyCodec) Decode(v core.Value) (BlsVerifyingKey, error) {
 	return DecodeBlsVerifyingKey(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BlsVerifyingKeyCodec) IsNil() bool { return c == nil }
 
 // ChainCode is `chain-code` (shared/schemas/crypto.cddl).
 type ChainCode = [32]byte
@@ -165,6 +180,9 @@ func (ChainCodeCodec) Decode(v core.Value) (ChainCode, error) {
 	return DecodeChainCode(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ChainCodeCodec) IsNil() bool { return c == nil }
+
 // EcdsaSignature is `ecdsa-signature` (shared/schemas/crypto.cddl).
 type EcdsaSignature = [64]byte
 
@@ -190,6 +208,9 @@ func (EcdsaSignatureCodec) Encode(x EcdsaSignature, at core.Encoding) (core.Valu
 func (EcdsaSignatureCodec) Decode(v core.Value) (EcdsaSignature, error) {
 	return DecodeEcdsaSignature(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcdsaSignatureCodec) IsNil() bool { return c == nil }
 
 // EcdsaSigningKey is `ecdsa-signing-key` (shared/schemas/crypto.cddl).
 //
@@ -219,6 +240,9 @@ func (EcdsaSigningKeyCodec) Decode(v core.Value) (EcdsaSigningKey, error) {
 	return DecodeEcdsaSigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcdsaSigningKeyCodec) IsNil() bool { return c == nil }
+
 // EcdsaVerifyingKey is `ecdsa-verifying-key` (shared/schemas/crypto.cddl).
 type EcdsaVerifyingKey = [33]byte
 
@@ -244,6 +268,9 @@ func (EcdsaVerifyingKeyCodec) Encode(x EcdsaVerifyingKey, at core.Encoding) (cor
 func (EcdsaVerifyingKeyCodec) Decode(v core.Value) (EcdsaVerifyingKey, error) {
 	return DecodeEcdsaVerifyingKey(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcdsaVerifyingKeyCodec) IsNil() bool { return c == nil }
 
 // Ed25519Bip32SigningKey is `ed25519-bip32-signing-key` (shared/schemas/crypto.cddl).
 //
@@ -273,6 +300,9 @@ func (Ed25519Bip32SigningKeyCodec) Decode(v core.Value) (Ed25519Bip32SigningKey,
 	return DecodeEd25519Bip32SigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Ed25519Bip32SigningKeyCodec) IsNil() bool { return c == nil }
+
 // Ed25519Signature is `ed25519-signature` (shared/schemas/crypto.cddl).
 type Ed25519Signature = [64]byte
 
@@ -298,6 +328,9 @@ func (Ed25519SignatureCodec) Encode(x Ed25519Signature, at core.Encoding) (core.
 func (Ed25519SignatureCodec) Decode(v core.Value) (Ed25519Signature, error) {
 	return DecodeEd25519Signature(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Ed25519SignatureCodec) IsNil() bool { return c == nil }
 
 // Ed25519SigningKey is `ed25519-signing-key` (shared/schemas/crypto.cddl).
 //
@@ -327,6 +360,9 @@ func (Ed25519SigningKeyCodec) Decode(v core.Value) (Ed25519SigningKey, error) {
 	return DecodeEd25519SigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Ed25519SigningKeyCodec) IsNil() bool { return c == nil }
+
 // Ed25519VerifyingKey is `ed25519-verifying-key` (shared/schemas/crypto.cddl).
 type Ed25519VerifyingKey = [32]byte
 
@@ -352,6 +388,9 @@ func (Ed25519VerifyingKeyCodec) Encode(x Ed25519VerifyingKey, at core.Encoding) 
 func (Ed25519VerifyingKeyCodec) Decode(v core.Value) (Ed25519VerifyingKey, error) {
 	return DecodeEd25519VerifyingKey(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Ed25519VerifyingKeyCodec) IsNil() bool { return c == nil }
 
 // Groth16Proof is `groth16-proof` (shared/schemas/crypto.cddl).
 //
@@ -381,6 +420,9 @@ func (Groth16ProofCodec) Decode(v core.Value) (Groth16Proof, error) {
 	return DecodeGroth16Proof(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16ProofCodec) IsNil() bool { return c == nil }
+
 // Ristretto255Signature is `ristretto255-signature` (shared/schemas/crypto.cddl).
 type Ristretto255Signature = [64]byte
 
@@ -406,6 +448,9 @@ func (Ristretto255SignatureCodec) Encode(x Ristretto255Signature, at core.Encodi
 func (Ristretto255SignatureCodec) Decode(v core.Value) (Ristretto255Signature, error) {
 	return DecodeRistretto255Signature(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Ristretto255SignatureCodec) IsNil() bool { return c == nil }
 
 // Ristretto255SigningKey is `ristretto255-signing-key` (shared/schemas/crypto.cddl).
 //
@@ -435,6 +480,9 @@ func (Ristretto255SigningKeyCodec) Decode(v core.Value) (Ristretto255SigningKey,
 	return DecodeRistretto255SigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Ristretto255SigningKeyCodec) IsNil() bool { return c == nil }
+
 // Ristretto255VerifyingKey is `ristretto255-verifying-key` (shared/schemas/crypto.cddl).
 type Ristretto255VerifyingKey = [32]byte
 
@@ -461,6 +509,9 @@ func (Ristretto255VerifyingKeyCodec) Decode(v core.Value) (Ristretto255Verifying
 	return DecodeRistretto255VerifyingKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Ristretto255VerifyingKeyCodec) IsNil() bool { return c == nil }
+
 // SchnorrSignature is `schnorr-signature` (shared/schemas/crypto.cddl).
 type SchnorrSignature = [64]byte
 
@@ -486,6 +537,9 @@ func (SchnorrSignatureCodec) Encode(x SchnorrSignature, at core.Encoding) (core.
 func (SchnorrSignatureCodec) Decode(v core.Value) (SchnorrSignature, error) {
 	return DecodeSchnorrSignature(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SchnorrSignatureCodec) IsNil() bool { return c == nil }
 
 // SchnorrSigningKey is `schnorr-signing-key` (shared/schemas/crypto.cddl).
 //
@@ -515,6 +569,9 @@ func (SchnorrSigningKeyCodec) Decode(v core.Value) (SchnorrSigningKey, error) {
 	return DecodeSchnorrSigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SchnorrSigningKeyCodec) IsNil() bool { return c == nil }
+
 // SchnorrVerifyingKey is `schnorr-verifying-key` (shared/schemas/crypto.cddl).
 type SchnorrVerifyingKey = [32]byte
 
@@ -540,6 +597,9 @@ func (SchnorrVerifyingKeyCodec) Encode(x SchnorrVerifyingKey, at core.Encoding) 
 func (SchnorrVerifyingKeyCodec) Decode(v core.Value) (SchnorrVerifyingKey, error) {
 	return DecodeSchnorrVerifyingKey(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SchnorrVerifyingKeyCodec) IsNil() bool { return c == nil }
 
 // Sp1ProgramVkey is `sp1-program-vkey` (shared/schemas/crypto.cddl).
 type Sp1ProgramVkey = [32]byte
@@ -567,6 +627,9 @@ func (Sp1ProgramVkeyCodec) Decode(v core.Value) (Sp1ProgramVkey, error) {
 	return DecodeSp1ProgramVkey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Sp1ProgramVkeyCodec) IsNil() bool { return c == nil }
+
 // Sp1Proof is `sp1-proof` (shared/schemas/crypto.cddl).
 type Sp1Proof = [356]byte
 
@@ -593,6 +656,9 @@ func (Sp1ProofCodec) Decode(v core.Value) (Sp1Proof, error) {
 	return DecodeSp1Proof(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Sp1ProofCodec) IsNil() bool { return c == nil }
+
 // Sum6KesSignature is `sum6-kes-signature` (shared/schemas/crypto.cddl).
 type Sum6KesSignature = [448]byte
 
@@ -618,6 +684,9 @@ func (Sum6KesSignatureCodec) Encode(x Sum6KesSignature, at core.Encoding) (core.
 func (Sum6KesSignatureCodec) Decode(v core.Value) (Sum6KesSignature, error) {
 	return DecodeSum6KesSignature(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Sum6KesSignatureCodec) IsNil() bool { return c == nil }
 
 // Sum6KesSigningKey is `sum6-kes-signing-key` (shared/schemas/crypto.cddl).
 //
@@ -647,6 +716,9 @@ func (Sum6KesSigningKeyCodec) Decode(v core.Value) (Sum6KesSigningKey, error) {
 	return DecodeSum6KesSigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Sum6KesSigningKeyCodec) IsNil() bool { return c == nil }
+
 // Sum6KesVerifyingKey is `sum6-kes-verifying-key` (shared/schemas/crypto.cddl).
 type Sum6KesVerifyingKey = [32]byte
 
@@ -672,6 +744,9 @@ func (Sum6KesVerifyingKeyCodec) Encode(x Sum6KesVerifyingKey, at core.Encoding) 
 func (Sum6KesVerifyingKeyCodec) Decode(v core.Value) (Sum6KesVerifyingKey, error) {
 	return DecodeSum6KesVerifyingKey(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Sum6KesVerifyingKeyCodec) IsNil() bool { return c == nil }
 
 // VrfDraft03SigningKey is `vrf-draft03-signing-key` (shared/schemas/crypto.cddl).
 type VrfDraft03SigningKey = [64]byte
@@ -699,6 +774,9 @@ func (VrfDraft03SigningKeyCodec) Decode(v core.Value) (VrfDraft03SigningKey, err
 	return DecodeVrfDraft03SigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfDraft03SigningKeyCodec) IsNil() bool { return c == nil }
+
 // VrfOutput is `vrf-output` (shared/schemas/crypto.cddl).
 type VrfOutput = [64]byte
 
@@ -725,6 +803,9 @@ func (VrfOutputCodec) Decode(v core.Value) (VrfOutput, error) {
 	return DecodeVrfOutput(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfOutputCodec) IsNil() bool { return c == nil }
+
 // VrfProof is `vrf-proof` (shared/schemas/crypto.cddl).
 type VrfProof = [80]byte
 
@@ -750,6 +831,9 @@ func (VrfProofCodec) Encode(x VrfProof, at core.Encoding) (core.Value, error) {
 func (VrfProofCodec) Decode(v core.Value) (VrfProof, error) {
 	return DecodeVrfProof(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfProofCodec) IsNil() bool { return c == nil }
 
 // VrfSigningKey is `vrf-signing-key` (shared/schemas/crypto.cddl).
 //
@@ -779,6 +863,9 @@ func (VrfSigningKeyCodec) Decode(v core.Value) (VrfSigningKey, error) {
 	return DecodeVrfSigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfSigningKeyCodec) IsNil() bool { return c == nil }
+
 // VrfVerifyingKey is `vrf-verifying-key` (shared/schemas/crypto.cddl).
 type VrfVerifyingKey = [32]byte
 
@@ -804,6 +891,9 @@ func (VrfVerifyingKeyCodec) Encode(x VrfVerifyingKey, at core.Encoding) (core.Va
 func (VrfVerifyingKeyCodec) Decode(v core.Value) (VrfVerifyingKey, error) {
 	return DecodeVrfVerifyingKey(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfVerifyingKeyCodec) IsNil() bool { return c == nil }
 
 // bytes32 is the codec of a byte string of 32 bytes, held as an array, which is copied by value and so never
 // aliased.

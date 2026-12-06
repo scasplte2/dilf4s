@@ -664,31 +664,36 @@ fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to
         ToCborError::TooLarge(dilf4s_core::cbor::TooLarge { limit: 2 }),
         "a caller's budget"
     );
-    // within a budget past the ceiling, an array longer than an encoding within the ceiling holds (each element is at
-    // least a byte), or than any array of values can be, is refused before any element is encoded
-    let array = ToCborError::Canonical(CanonicalError::TypeMismatch {
-        reason: SchemaReason::ValueType { expected: HostType::Array },
-    });
+    // a budget past the ceiling is applied as the ceiling: an array longer than the ceiling is past it by weight, and
+    // one the ceiling holds by weight but no encoding within it does (each element is at least a byte, after its
+    // head) is refused by the ceiling, both before any element is encoded
     let ceiling = dilf4s_core::cbor::MAX_ENCODED_BYTES;
+    let past_ceiling = ToCborError::TooLarge(dilf4s_core::cbor::TooLarge { limit: ceiling });
     assert_eq!(MAX_VALUES, isize::MAX.unsigned_abs() / size_of::<Value>(), "the layout's limit");
     assert!(MAX_VALUES > ceiling, "on a 64-bit platform, the ceiling is the lower");
     let all = u64::MAX;
     // an array of 2^16 or more elements has a 5-byte head, so ceiling - 5 elements of a byte each are the most an
-    // encoding within the ceiling holds
+    // encoding within the ceiling holds; ceiling - 1 are the most its weight (one more) holds
     assert_eq!(
         unbounded.encode_within(&vec![(); ceiling - 4], all).unwrap_err(),
-        array,
+        past_ceiling,
         "one more than the ceiling holds"
     );
-    assert_eq!(unbounded.encode_within(&vec![(); ceiling + 1], all).unwrap_err(), array, "one past the ceiling");
+    assert_eq!(
+        unbounded.encode_within(&vec![(); ceiling - 1], all).unwrap_err(),
+        past_ceiling,
+        "the most the ceiling holds by weight"
+    );
+    assert_eq!(unbounded.encode_within(&vec![(); ceiling], all).unwrap_err(), past_ceiling, "past it by weight");
+    assert_eq!(unbounded.encode_within(&vec![(); ceiling + 1], all).unwrap_err(), past_ceiling, "one past the ceiling");
     assert_eq!(
         unbounded.encode_within(&vec![(); MAX_VALUES + 1], all).unwrap_err(),
-        array,
+        past_ceiling,
         "one past the layout's limit"
     );
     assert_eq!(
         unbounded.encode_within(&vec![(); usize::try_from(i64::MAX).unwrap()], all).unwrap_err(),
-        array,
+        past_ceiling,
         "2^63 - 1"
     );
     assert_eq!(unbounded.encode(&vec![(); 2]).unwrap_err(), Unencodable::REFUSAL, "a length it holds encodes each");

@@ -31,6 +31,9 @@ func (DecimalCodec) Decode(v core.Value) (Decimal, error) {
 	return DecodeDecimal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecimalCodec) IsNil() bool { return c == nil }
+
 // DecimalLeaves is `decimal-leaves` (shared/schemas/poseidon-vectors.cddl).
 type DecimalLeaves = core.TextMap[Decimal]
 
@@ -56,6 +59,9 @@ func (DecimalLeavesCodec) Encode(x DecimalLeaves, at core.Encoding) (core.Value,
 func (DecimalLeavesCodec) Decode(v core.Value) (DecimalLeaves, error) {
 	return DecodeDecimalLeaves(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecimalLeavesCodec) IsNil() bool { return c == nil }
 
 // PoseidonBuildVector is `poseidon-build-vector` (shared/schemas/poseidon-vectors.cddl).
 //
@@ -127,6 +133,9 @@ func (PoseidonBuildVectorCodec) Decode(v core.Value) (PoseidonBuildVector, error
 	return DecodePoseidonBuildVector(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonBuildVectorCodec) IsNil() bool { return c == nil }
+
 // PoseidonEntry is `poseidon-entry` (shared/schemas/poseidon-vectors.cddl).
 type PoseidonEntry struct {
 	// Position is the `position` entry.
@@ -183,6 +192,9 @@ func (PoseidonEntryCodec) Decode(v core.Value) (PoseidonEntry, error) {
 	return DecodePoseidonEntry(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonEntryCodec) IsNil() bool { return c == nil }
+
 // PoseidonHashVector is `poseidon-hash-vector` (shared/schemas/poseidon-vectors.cddl).
 type PoseidonHashVector struct {
 	// Inputs is the `inputs` entry.
@@ -238,6 +250,9 @@ func (PoseidonHashVectorCodec) Encode(x PoseidonHashVector, at core.Encoding) (c
 func (PoseidonHashVectorCodec) Decode(v core.Value) (PoseidonHashVector, error) {
 	return DecodePoseidonHashVector(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonHashVectorCodec) IsNil() bool { return c == nil }
 
 // PoseidonMerkleVector is `poseidon-merkle-vector` (shared/schemas/poseidon-vectors.cddl).
 type PoseidonMerkleVector struct {
@@ -317,6 +332,9 @@ func (PoseidonMerkleVectorCodec) Decode(v core.Value) (PoseidonMerkleVector, err
 	return DecodePoseidonMerkleVector(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonMerkleVectorCodec) IsNil() bool { return c == nil }
+
 // PoseidonProofVector is `poseidon-proof-vector` (shared/schemas/poseidon-vectors.cddl).
 type PoseidonProofVector struct {
 	// Position is the `position` entry.
@@ -372,6 +390,9 @@ func (PoseidonProofVectorCodec) Encode(x PoseidonProofVector, at core.Encoding) 
 func (PoseidonProofVectorCodec) Decode(v core.Value) (PoseidonProofVector, error) {
 	return DecodePoseidonProofVector(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonProofVectorCodec) IsNil() bool { return c == nil }
 
 // PoseidonVectors is `poseidon-vectors` (shared/schemas/poseidon-vectors.cddl).
 type PoseidonVectors struct {
@@ -453,3 +474,6 @@ func (PoseidonVectorsCodec) Encode(x PoseidonVectors, at core.Encoding) (core.Va
 func (PoseidonVectorsCodec) Decode(v core.Value) (PoseidonVectors, error) {
 	return DecodePoseidonVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonVectorsCodec) IsNil() bool { return c == nil }

@@ -89,6 +89,9 @@ func (BloomCombinationCodec) Decode(v core.Value) (BloomCombination, error) {
 	return DecodeBloomCombination(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomCombinationCodec) IsNil() bool { return c == nil }
+
 // BloomCombinationOutcome is `bloom-combination-outcome` (shared/schemas/bloom-vectors.cddl): a choice of BloomCombined and BloomRefused, each held by value (a pointer to one is no alternative).
 type BloomCombinationOutcome interface {
 	isBloomCombinationOutcome()
@@ -145,6 +148,9 @@ func (BloomCombinationOutcomeCodec) Decode(v core.Value) (BloomCombinationOutcom
 	return DecodeBloomCombinationOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomCombinationOutcomeCodec) IsNil() bool { return c == nil }
+
 // BloomCombined is `bloom-combined` (shared/schemas/bloom-vectors.cddl).
 type BloomCombined struct {
 	// Union is the `union` entry.
@@ -200,6 +206,9 @@ func (BloomCombinedCodec) Encode(x BloomCombined, at core.Encoding) (core.Value,
 func (BloomCombinedCodec) Decode(v core.Value) (BloomCombined, error) {
 	return DecodeBloomCombined(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomCombinedCodec) IsNil() bool { return c == nil }
 
 // BloomDecoding is `bloom-decoding` (shared/schemas/bloom-vectors.cddl).
 //
@@ -271,6 +280,9 @@ func (BloomDecodingCodec) Encode(x BloomDecoding, at core.Encoding) (core.Value,
 func (BloomDecodingCodec) Decode(v core.Value) (BloomDecoding, error) {
 	return DecodeBloomDecoding(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomDecodingCodec) IsNil() bool { return c == nil }
 
 // BloomFilterCase is `bloom-filter-case` (shared/schemas/bloom-vectors.cddl).
 //
@@ -410,6 +422,9 @@ func (BloomFilterCaseCodec) Decode(v core.Value) (BloomFilterCase, error) {
 	return DecodeBloomFilterCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomFilterCaseCodec) IsNil() bool { return c == nil }
+
 // BloomIndices is `bloom-indices` (shared/schemas/bloom-vectors.cddl).
 //
 // An item's indices in a filter of "m" bits and "k" hashes (bloom.md, "Indices"): "digest" is the tagged hash of
@@ -502,6 +517,9 @@ func (BloomIndicesCodec) Decode(v core.Value) (BloomIndices, error) {
 	return DecodeBloomIndices(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomIndicesCodec) IsNil() bool { return c == nil }
+
 // BloomItemQuery is `bloom-item-query` (shared/schemas/bloom-vectors.cddl).
 type BloomItemQuery struct {
 	// Item is the `item` entry.
@@ -558,6 +576,9 @@ func (BloomItemQueryCodec) Decode(v core.Value) (BloomItemQuery, error) {
 	return DecodeBloomItemQuery(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomItemQueryCodec) IsNil() bool { return c == nil }
+
 // BloomOutcome is `bloom-outcome` (shared/schemas/bloom-vectors.cddl): a choice of BloomRefused and BloomOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type BloomOutcome interface {
 	isBloomOutcome()
@@ -612,6 +633,9 @@ func (BloomOutcomeCodec) Encode(x BloomOutcome, at core.Encoding) (core.Value, e
 func (BloomOutcomeCodec) Decode(v core.Value) (BloomOutcome, error) {
 	return DecodeBloomOutcome(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomOutcomeCodec) IsNil() bool { return c == nil }
 
 // BloomParamsCase is `bloom-params-case` (shared/schemas/bloom-vectors.cddl).
 //
@@ -682,6 +706,9 @@ func (BloomParamsCaseCodec) Decode(v core.Value) (BloomParamsCase, error) {
 	return DecodeBloomParamsCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomParamsCaseCodec) IsNil() bool { return c == nil }
+
 // BloomRefused is `bloom-refused` (shared/schemas/bloom-vectors.cddl).
 type BloomRefused struct {
 	// Error is the `error` entry.
@@ -726,6 +753,9 @@ func (BloomRefusedCodec) Encode(x BloomRefused, at core.Encoding) (core.Value, e
 func (BloomRefusedCodec) Decode(v core.Value) (BloomRefused, error) {
 	return DecodeBloomRefused(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomRefusedCodec) IsNil() bool { return c == nil }
 
 // BloomValueQuery is `bloom-value-query` (shared/schemas/bloom-vectors.cddl).
 type BloomValueQuery struct {
@@ -782,6 +812,9 @@ func (BloomValueQueryCodec) Encode(x BloomValueQuery, at core.Encoding) (core.Va
 func (BloomValueQueryCodec) Decode(v core.Value) (BloomValueQuery, error) {
 	return DecodeBloomValueQuery(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomValueQueryCodec) IsNil() bool { return c == nil }
 
 // BloomVectors is `bloom-vectors` (shared/schemas/bloom-vectors.cddl).
 type BloomVectors struct {
@@ -900,6 +933,9 @@ func (BloomVectorsCodec) Decode(v core.Value) (BloomVectors, error) {
 	return DecodeBloomVectors(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomVectorsCodec) IsNil() bool { return c == nil }
+
 // Hex is `hex` (shared/schemas/bloom-vectors.cddl).
 type Hex = string
 
@@ -925,3 +961,6 @@ func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
 func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }

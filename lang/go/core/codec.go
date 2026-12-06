@@ -41,23 +41,23 @@ type Encoding struct {
 // its maps have dropped.
 type tally struct{ kept, dropped uint64 }
 
-// EncodingWithin is the root of an encoding whose value may weigh at most maxWeight; 0 is DefaultEncodingWeight.
+// EncodingWithin is the root of an encoding whose value may weigh at most maxWeight; 0 is DefaultEncodingWeight, and a
+// budget past MaxEncodedBytes is applied as it: no value heavier than its encoding is long, so none heavier encodes.
 func EncodingWithin(maxWeight uint64) Encoding { return Encoding{limit: maxWeight} }
 
 // Level is the nesting level: 0 at the root.
 func (e Encoding) Level() int { return e.level }
 
+// budget is the budget as applied: DefaultEncodingWeight for 0, and at most MaxEncodedBytes.
 func (e Encoding) budget() uint64 {
 	if e.limit == 0 {
 		return DefaultEncodingWeight
 	}
-	return e.limit
+	return min(e.limit, uint64(MaxEncodedBytes))
 }
 
 // tooLarge is the refusal of a value past the budget, its limit the budget as applied.
-func (e Encoding) tooLarge() error {
-	return TooLarge{Limit: int(min(e.budget(), uint64(MaxEncodedBytes)))}
-}
+func (e Encoding) tooLarge() error { return TooLarge{Limit: int(e.budget())} }
 
 // charge counts w more of the value's weight, refusing past the budget.
 func (e Encoding) charge(w uint64) error {
@@ -87,7 +87,7 @@ func (e Encoding) drop(w uint64) error {
 		dropped = e.tally.dropped
 	}
 	if w > allowance || dropped > allowance-w {
-		return TooLarge{Limit: int(min(allowance, uint64(MaxEncodedBytes)))}
+		return TooLarge{Limit: int(allowance)}
 	}
 	if e.tally != nil {
 		e.tally.dropped += w
@@ -163,9 +163,20 @@ func (NoMisuse) Misuse() Optional[CodecMisuse] { return None[CodecMisuse]() }
 // enumeration's wire): its misuse, as Funcs's without a decoder.
 func noDecoder() error { return Failure(DecodeReasonMisuse{Misuse: CodecMisuseNoDecoder}) }
 
-// misuseOf is c's misuse: NotACodec for a nil codec.
+// NilCodec is a codec's pointer, which may be nil: a nil one is NotACodec, as a nil codec is, at every entry point and
+// in every composite, never dereferenced. Each codec type of this package, and each generated one, implements it on its
+// pointer; a codec type of the caller's own that is passed by pointer implements it the same way.
+type NilCodec interface {
+	// IsNil reports whether the pointer is nil.
+	IsNil() bool
+}
+
+// misuseOf is c's misuse: NotACodec for a nil codec, or a nil pointer to one (NilCodec).
 func misuseOf[T any](c Codec[T]) Optional[CodecMisuse] {
 	if c == nil {
+		return Some(CodecMisuseNotACodec)
+	}
+	if p, ok := c.(NilCodec); ok && p.IsNil() {
 		return Some(CodecMisuseNotACodec)
 	}
 	return c.Misuse()
@@ -879,6 +890,11 @@ func encodeVec[T any](xs []T, lo int, hi Optional[int], at Encoding, elem Codec[
 	if !inner.room(uint64(len(xs))) {
 		return Value{}, inner.tooLarge()
 	}
+	// an array whose head and elements (a byte each, at least) pass the encoding ceiling, which a budget of it can
+	// still hold by weight, is refused by the ceiling before an element is encoded
+	if !arrayFits(len(xs)) {
+		return Value{}, TooLarge{Limit: MaxEncodedBytes}
+	}
 	// grown as the elements are built, each charged first (a null, which a leaf leaves to its container, here): the
 	// slots never outrun the budget
 	items := make([]Value, 0, min(len(xs), 1024))
@@ -895,6 +911,21 @@ func encodeVec[T any](xs []T, lo int, hi Optional[int], at Encoding, elem Codec[
 		items = append(items, item)
 	}
 	return arrayOf(items)
+}
+
+// arrayFits reports whether an array of n elements can be encoded within MaxEncodedBytes: its shortest head (five
+// bytes from 2^16 elements, past which every array this checks is) and a byte for each element, at least.
+func arrayFits(n int) bool {
+	head := 5
+	switch {
+	case n < 24:
+		head = 1
+	case n < 1<<8:
+		head = 2
+	case n < 1<<16:
+		head = 3
+	}
+	return n <= MaxEncodedBytes-head
 }
 
 // decodeVec is the elements of the array v, each decoded by elem, if it has lo to hi elements (bounds sizeBounds
@@ -1434,9 +1465,12 @@ type VecOf[T any] struct {
 	Elem Codec[T]
 }
 
-// Misuse is the bounds', then the element's.
+// Misuse is the bounds', then the element's, which is not asked once the bounds are misused.
 func (c VecOf[T]) Misuse() Optional[CodecMisuse] {
-	return firstMisuse(sizeMisuse(c.Lo, c.Hi), misuseOf(c.Elem))
+	if m := sizeMisuse(c.Lo, c.Hi); m.IsSome() {
+		return m
+	}
+	return misuseOf(c.Elem)
 }
 
 // Encode is the array of xs, one level down from at.
@@ -1511,3 +1545,74 @@ func (c Pointer[T]) Decode(v Value) (*T, error) {
 	}
 	return &x, nil
 }
+
+// The codec types' pointers, each NotACodec when nil (NilCodec).
+
+// IsNil reports whether c is nil.
+func (c *Funcs[T]) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *VecOf[T]) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *TextMapCodec[T]) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *Pointer[T]) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *UintCodec) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *IntCodec) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *NintCodec) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *BytesCodec) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *TextCodec) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *BoolCodec) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *AnyCodec) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *PreviewCodec) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *LiteralText) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *LiteralInt) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *Uint64In) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *Uint32In) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *Int64In) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *Int32In) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *IntIn) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *SizedBytes) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *SizedText) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *Matching) IsNil() bool { return c == nil }
+
+// IsNil reports whether c is nil.
+func (c *SizedMatching) IsNil() bool { return c == nil }

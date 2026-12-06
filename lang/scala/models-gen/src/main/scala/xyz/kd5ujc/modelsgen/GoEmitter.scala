@@ -144,7 +144,7 @@ final class GoEmitter(
   private def go(rule: QName, t: FieldType, resolving: Set[QName], from: String): Either[GenError, Go] = {
     def c(n:       String) = rt(from, n)
     def codec(tpe: String, value: String) = Go(tpe, s"$value.Encode", s"$value.Decode", value)
-    def leaf(tpe: String, n: String) = Go(tpe, c(s"Encode$n"), c(s"Decode$n"), s"${c(s"${n}Codec")}{}")
+    def leaf(tpe:  String, n:     String) = Go(tpe, c(s"Encode$n"), c(s"Decode$n"), s"${c(s"${n}Codec")}{}")
     t match {
       case FieldType.Uint     => leaf("uint64", "Uint").asRight
       case FieldType.Int      => leaf(c("Int"), "Int").asRight
@@ -258,9 +258,10 @@ final class GoEmitter(
       s"type $name struct {\n${fs.map(f => s"${documented(f.doc, fallback(f), "\t")}\n\t${f.name} ${fieldType(f, from)}").mkString("\n\n")}\n}"
 
   private def literalValue(t: FieldType, from: String): (String, String) = t match {
-    case FieldType.LitInt(v)  => (s"${rt(from, "EncodeLiteralInt")}($v, inner)", s"${rt(from, "LiteralInt")}{Lit: $v}")
-    case FieldType.LitText(v) => (s"${rt(from, "EncodeLiteralText")}(${string(v)}, inner)", s"${rt(from, "LiteralText")}{Lit: ${string(v)}}")
-    case _                    => ("", "")
+    case FieldType.LitInt(v) => (s"${rt(from, "EncodeLiteralInt")}($v, inner)", s"${rt(from, "LiteralInt")}{Lit: $v}")
+    case FieldType.LitText(v) =>
+      (s"${rt(from, "EncodeLiteralText")}(${string(v)}, inner)", s"${rt(from, "LiteralText")}{Lit: ${string(v)}}")
+    case _ => ("", "")
   }
 
   /**
@@ -281,7 +282,10 @@ final class GoEmitter(
        |// Decode is Decode$n.
        |func (${n}Codec) Decode(v $value) ($n, error) {
        |\treturn Decode$n(v)
-       |}""".stripMargin
+       |}
+       |
+       |// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+       |func (c *${n}Codec) IsNil() bool { return c == nil }""".stripMargin
   }
 
   private def record(rule: QName, profiled: Vector[ProfileField]): Either[GenError, String] =
@@ -598,7 +602,8 @@ final class GoEmitter(
             val encodes = fs.zipWithIndex.map {
               case (f, i) =>
                 val call =
-                  if (f.optional) s"${rt(from, "EncodeOptional")}(e.${f.name}, inner, ${f.go.codec})" else s"${f.go.enc}(e.${f.name}, inner)"
+                  if (f.optional) s"${rt(from, "EncodeOptional")}(e.${f.name}, inner, ${f.go.codec})"
+                  else s"${f.go.enc}(e.${f.name}, inner)"
                 s"\t\tf${i + 1}, err := $call\n\t\tif err != nil {\n\t\t\t$fail\n\t\t}"
             }
             val entries = s"${rt(from, "Req")}(\"kind\", f0)" +: fs.zipWithIndex.map {

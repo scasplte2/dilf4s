@@ -34,6 +34,9 @@ func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
+
 // VrfKey is `vrf-key` (shared/schemas/vrf-vectors.cddl).
 type VrfKey struct {
 	// Seed is the `seed` entry.
@@ -111,6 +114,9 @@ func (VrfKeyCodec) Encode(x VrfKey, at core.Encoding) (core.Value, error) {
 func (VrfKeyCodec) Decode(v core.Value) (VrfKey, error) {
 	return DecodeVrfKey(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfKeyCodec) IsNil() bool { return c == nil }
 
 // VrfKeyCase is `vrf-key-case` (shared/schemas/vrf-vectors.cddl).
 //
@@ -194,6 +200,9 @@ func (VrfKeyCaseCodec) Decode(v core.Value) (VrfKeyCase, error) {
 	return DecodeVrfKeyCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfKeyCaseCodec) IsNil() bool { return c == nil }
+
 // VrfKeyResult is `vrf-key-result` (shared/schemas/vrf-vectors.cddl): a choice of VrfRefusal and VrfKeyResultAccepted, each held by value (a pointer to one is no alternative).
 type VrfKeyResult interface {
 	isVrfKeyResult()
@@ -248,6 +257,9 @@ func (VrfKeyResultCodec) Encode(x VrfKeyResult, at core.Encoding) (core.Value, e
 func (VrfKeyResultCodec) Decode(v core.Value) (VrfKeyResult, error) {
 	return DecodeVrfKeyResult(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfKeyResultCodec) IsNil() bool { return c == nil }
 
 // VrfProof is `vrf-proof` (shared/schemas/vrf-vectors.cddl).
 type VrfProof struct {
@@ -316,6 +328,9 @@ func (VrfProofCodec) Decode(v core.Value) (VrfProof, error) {
 	return DecodeVrfProof(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfProofCodec) IsNil() bool { return c == nil }
+
 // VrfRefusal is `vrf-refusal` (shared/schemas/vrf-vectors.cddl).
 //
 // A VRF refusal: its kind and every field of it, normative (conformance.md section 2).
@@ -362,6 +377,9 @@ func (VrfRefusalCodec) Encode(x VrfRefusal, at core.Encoding) (core.Value, error
 func (VrfRefusalCodec) Decode(v core.Value) (VrfRefusal, error) {
 	return DecodeVrfRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfRefusalCodec) IsNil() bool { return c == nil }
 
 // VrfRejection is `vrf-rejection` (shared/schemas/vrf-vectors.cddl).
 //
@@ -466,6 +484,9 @@ func (VrfRejectionCodec) Decode(v core.Value) (VrfRejection, error) {
 	return DecodeVrfRejection(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfRejectionCodec) IsNil() bool { return c == nil }
+
 // VrfResult is `vrf-result` (shared/schemas/vrf-vectors.cddl): a choice of VrfRefusal and VrfResultValid, each held by value (a pointer to one is no alternative).
 type VrfResult interface {
 	isVrfResult()
@@ -520,6 +541,9 @@ func (VrfResultCodec) Encode(x VrfResult, at core.Encoding) (core.Value, error) 
 func (VrfResultCodec) Decode(v core.Value) (VrfResult, error) {
 	return DecodeVrfResult(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfResultCodec) IsNil() bool { return c == nil }
 
 // VrfSuite is `vrf-suite` (shared/schemas/vrf-vectors.cddl).
 type VrfSuite struct {
@@ -576,6 +600,9 @@ func (VrfSuiteCodec) Encode(x VrfSuite, at core.Encoding) (core.Value, error) {
 func (VrfSuiteCodec) Decode(v core.Value) (VrfSuite, error) {
 	return DecodeVrfSuite(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfSuiteCodec) IsNil() bool { return c == nil }
 
 // VrfVectors is `vrf-vectors` (shared/schemas/vrf-vectors.cddl).
 type VrfVectors struct {
@@ -657,3 +684,6 @@ func (VrfVectorsCodec) Encode(x VrfVectors, at core.Encoding) (core.Value, error
 func (VrfVectorsCodec) Decode(v core.Value) (VrfVectors, error) {
 	return DecodeVrfVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfVectorsCodec) IsNil() bool { return c == nil }

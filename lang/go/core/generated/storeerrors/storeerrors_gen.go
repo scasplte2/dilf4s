@@ -83,6 +83,9 @@ func (StoreBackendOperationCodec) Decode(v core.Value) (StoreBackendOperation, e
 	return DecodeStoreBackendOperation(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreBackendOperationCodec) IsNil() bool { return c == nil }
+
 // StoreConfigReason is `store-config-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreConfigReasonKind).
 //
 // A backend setting outside the range it works in: the value given and the least one allowed.
@@ -226,6 +229,9 @@ func (StoreConfigReasonCodec) Decode(v core.Value) (StoreConfigReason, error) {
 	return DecodeStoreConfigReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreConfigReasonCodec) IsNil() bool { return c == nil }
+
 // StoreConfigReasonKind is `store-config-reason-kind` (shared/schemas/store-errors.cddl).
 type StoreConfigReasonKind string
 
@@ -271,6 +277,9 @@ func (StoreConfigReasonKindCodec) Encode(x StoreConfigReasonKind, at core.Encodi
 func (StoreConfigReasonKindCodec) Decode(v core.Value) (StoreConfigReasonKind, error) {
 	return DecodeStoreConfigReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreConfigReasonKindCodec) IsNil() bool { return c == nil }
 
 // StoreContext is `store-context` (shared/schemas/store-errors.cddl).
 //
@@ -335,6 +344,9 @@ func (StoreContextCodec) Encode(x StoreContext, at core.Encoding) (core.Value, e
 func (StoreContextCodec) Decode(v core.Value) (StoreContext, error) {
 	return DecodeStoreContext(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreContextCodec) IsNil() bool { return c == nil }
 
 // StoreCorruptionReason is `store-corruption-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreCorruptionReasonKind).
 //
@@ -951,6 +963,9 @@ func (StoreCorruptionReasonCodec) Decode(v core.Value) (StoreCorruptionReason, e
 	return DecodeStoreCorruptionReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreCorruptionReasonCodec) IsNil() bool { return c == nil }
+
 // StoreCorruptionReasonKind is `store-corruption-reason-kind` (shared/schemas/store-errors.cddl).
 type StoreCorruptionReasonKind string
 
@@ -1026,6 +1041,9 @@ func (StoreCorruptionReasonKindCodec) Encode(x StoreCorruptionReasonKind, at cor
 func (StoreCorruptionReasonKindCodec) Decode(v core.Value) (StoreCorruptionReasonKind, error) {
 	return DecodeStoreCorruptionReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreCorruptionReasonKindCodec) IsNil() bool { return c == nil }
 
 // StoreEncodingReason is `store-encoding-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreEncodingReasonKind).
 //
@@ -1470,6 +1488,9 @@ func (StoreEncodingReasonCodec) Decode(v core.Value) (StoreEncodingReason, error
 	return DecodeStoreEncodingReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreEncodingReasonCodec) IsNil() bool { return c == nil }
+
 // StoreEncodingReasonKind is `store-encoding-reason-kind` (shared/schemas/store-errors.cddl).
 type StoreEncodingReasonKind string
 
@@ -1539,6 +1560,9 @@ func (StoreEncodingReasonKindCodec) Encode(x StoreEncodingReasonKind, at core.En
 func (StoreEncodingReasonKindCodec) Decode(v core.Value) (StoreEncodingReasonKind, error) {
 	return DecodeStoreEncodingReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreEncodingReasonKindCodec) IsNil() bool { return c == nil }
 
 // StoreError is `store-error` (shared/schemas/store-errors.cddl): an error family, by kind (StoreErrorKind).
 //
@@ -1944,6 +1968,9 @@ func (StoreErrorCodec) Decode(v core.Value) (StoreError, error) {
 	return DecodeStoreError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreErrorCodec) IsNil() bool { return c == nil }
+
 // StoreErrorKind is `store-error-kind` (shared/schemas/store-errors.cddl).
 //
 // Every kind of StoreError, in the family's order.
@@ -2010,6 +2037,9 @@ func (StoreErrorKindCodec) Decode(v core.Value) (StoreErrorKind, error) {
 	return DecodeStoreErrorKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreErrorKindCodec) IsNil() bool { return c == nil }
+
 // StoreRecord is `store-record` (shared/schemas/store-errors.cddl).
 //
 // A record of the store's own layout.
@@ -2060,3 +2090,6 @@ func (StoreRecordCodec) Encode(x StoreRecord, at core.Encoding) (core.Value, err
 func (StoreRecordCodec) Decode(v core.Value) (StoreRecord, error) {
 	return DecodeStoreRecord(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreRecordCodec) IsNil() bool { return c == nil }

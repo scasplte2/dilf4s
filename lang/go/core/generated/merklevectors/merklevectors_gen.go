@@ -34,6 +34,9 @@ func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
+
 // MerkleBuiltWrap is `merkle-built-wrap` (shared/schemas/merkle-vectors.cddl).
 //
 // A step of a built value: replaces, "times" times over, every text "$" in the canonical value "template" by the value
@@ -92,6 +95,9 @@ func (MerkleBuiltWrapCodec) Encode(x MerkleBuiltWrap, at core.Encoding) (core.Va
 func (MerkleBuiltWrapCodec) Decode(v core.Value) (MerkleBuiltWrap, error) {
 	return DecodeMerkleBuiltWrap(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleBuiltWrapCodec) IsNil() bool { return c == nil }
 
 // MerkleCommitmentLimit is `merkle-commitment-limit` (shared/schemas/merkle-vectors.cddl).
 //
@@ -199,6 +205,9 @@ func (MerkleCommitmentLimitCodec) Decode(v core.Value) (MerkleCommitmentLimit, e
 	return DecodeMerkleCommitmentLimit(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleCommitmentLimitCodec) IsNil() bool { return c == nil }
+
 // MerkleCommitmentOutcome is `merkle-commitment-outcome` (shared/schemas/merkle-vectors.cddl): a choice of MerkleCommitmentRefusal and MerkleCommitmentOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
 // "accepted", or the whole refusal: the encoder's error.
@@ -256,6 +265,9 @@ func (MerkleCommitmentOutcomeCodec) Decode(v core.Value) (MerkleCommitmentOutcom
 	return DecodeMerkleCommitmentOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleCommitmentOutcomeCodec) IsNil() bool { return c == nil }
+
 // MerkleCommitmentRefusal is `merkle-commitment-refusal` (shared/schemas/merkle-vectors.cddl).
 type MerkleCommitmentRefusal struct {
 	// EncodeError is the `encodeError` entry.
@@ -300,6 +312,9 @@ func (MerkleCommitmentRefusalCodec) Encode(x MerkleCommitmentRefusal, at core.En
 func (MerkleCommitmentRefusalCodec) Decode(v core.Value) (MerkleCommitmentRefusal, error) {
 	return DecodeMerkleCommitmentRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleCommitmentRefusalCodec) IsNil() bool { return c == nil }
 
 // MerkleMalformed is `merkle-malformed` (shared/schemas/merkle-vectors.cddl).
 //
@@ -384,6 +399,9 @@ func (MerkleMalformedCodec) Decode(v core.Value) (MerkleMalformed, error) {
 	return DecodeMerkleMalformed(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleMalformedCodec) IsNil() bool { return c == nil }
+
 // MerkleProofKind is `merkle-proof-kind` (shared/schemas/merkle-vectors.cddl).
 type MerkleProofKind string
 
@@ -429,6 +447,9 @@ func (MerkleProofKindCodec) Encode(x MerkleProofKind, at core.Encoding) (core.Va
 func (MerkleProofKindCodec) Decode(v core.Value) (MerkleProofKind, error) {
 	return DecodeMerkleProofKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleProofKindCodec) IsNil() bool { return c == nil }
 
 // MerkleValueCommitment is `merkle-value-commitment` (shared/schemas/merkle-vectors.cddl).
 //
@@ -498,6 +519,9 @@ func (MerkleValueCommitmentCodec) Encode(x MerkleValueCommitment, at core.Encodi
 func (MerkleValueCommitmentCodec) Decode(v core.Value) (MerkleValueCommitment, error) {
 	return DecodeMerkleValueCommitment(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleValueCommitmentCodec) IsNil() bool { return c == nil }
 
 // MerkleVectorTree is `merkle-vector-tree` (shared/schemas/merkle-vectors.cddl).
 //
@@ -613,6 +637,9 @@ func (MerkleVectorTreeCodec) Encode(x MerkleVectorTree, at core.Encoding) (core.
 func (MerkleVectorTreeCodec) Decode(v core.Value) (MerkleVectorTree, error) {
 	return DecodeMerkleVectorTree(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleVectorTreeCodec) IsNil() bool { return c == nil }
 
 // MerkleVectors is `merkle-vectors` (shared/schemas/merkle-vectors.cddl).
 type MerkleVectors struct {
@@ -734,3 +761,6 @@ func (MerkleVectorsCodec) Encode(x MerkleVectors, at core.Encoding) (core.Value,
 func (MerkleVectorsCodec) Decode(v core.Value) (MerkleVectors, error) {
 	return DecodeMerkleVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleVectorsCodec) IsNil() bool { return c == nil }

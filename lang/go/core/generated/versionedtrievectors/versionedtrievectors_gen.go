@@ -34,6 +34,9 @@ func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieVectors is `versioned-trie-vectors` (shared/schemas/versioned-trie-vectors.cddl).
 type VersionedTrieVectors struct {
 	// Width is the `width` entry.
@@ -221,6 +224,9 @@ func (VersionedTrieVectorsCodec) Decode(v core.Value) (VersionedTrieVectors, err
 	return DecodeVersionedTrieVectors(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieVectorsCodec) IsNil() bool { return c == nil }
+
 // VtBudgetOutcome is `vt-budget-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtOverBudget and VtBudgetOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type VtBudgetOutcome interface {
 	isVtBudgetOutcome()
@@ -275,6 +281,9 @@ func (VtBudgetOutcomeCodec) Encode(x VtBudgetOutcome, at core.Encoding) (core.Va
 func (VtBudgetOutcomeCodec) Decode(v core.Value) (VtBudgetOutcome, error) {
 	return DecodeVtBudgetOutcome(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtBudgetOutcomeCodec) IsNil() bool { return c == nil }
 
 // VtClaim is `vt-claim` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -333,6 +342,9 @@ func (VtClaimCodec) Encode(x VtClaim, at core.Encoding) (core.Value, error) {
 func (VtClaimCodec) Decode(v core.Value) (VtClaim, error) {
 	return DecodeVtClaim(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtClaimCodec) IsNil() bool { return c == nil }
 
 // VtCommit is `vt-commit` (shared/schemas/versioned-trie-vectors.cddl).
 type VtCommit struct {
@@ -445,6 +457,9 @@ func (VtCommitCodec) Decode(v core.Value) (VtCommit, error) {
 	return DecodeVtCommit(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtCommitCodec) IsNil() bool { return c == nil }
+
 // VtEntry is `vt-entry` (shared/schemas/versioned-trie-vectors.cddl).
 type VtEntry struct {
 	// Key is the `key` entry.
@@ -500,6 +515,9 @@ func (VtEntryCodec) Encode(x VtEntry, at core.Encoding) (core.Value, error) {
 func (VtEntryCodec) Decode(v core.Value) (VtEntry, error) {
 	return DecodeVtEntry(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtEntryCodec) IsNil() bool { return c == nil }
 
 // VtHeadKat is `vt-head-kat` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -603,6 +621,9 @@ func (VtHeadKatCodec) Decode(v core.Value) (VtHeadKat, error) {
 	return DecodeVtHeadKat(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtHeadKatCodec) IsNil() bool { return c == nil }
+
 // VtInvalidVersion is `vt-invalid-version` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // A version asked that the version key refuses, and why.
@@ -656,6 +677,9 @@ func (VtInvalidVersionCodec) Encode(x VtInvalidVersion, at core.Encoding) (core.
 func (VtInvalidVersionCodec) Decode(v core.Value) (VtInvalidVersion, error) {
 	return DecodeVtInvalidVersion(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtInvalidVersionCodec) IsNil() bool { return c == nil }
 
 // VtKind is `vt-kind` (shared/schemas/versioned-trie-vectors.cddl).
 type VtKind string
@@ -715,6 +739,9 @@ func (VtKindCodec) Decode(v core.Value) (VtKind, error) {
 	return DecodeVtKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtKindCodec) IsNil() bool { return c == nil }
+
 // VtListing is `vt-listing` (shared/schemas/versioned-trie-vectors.cddl).
 type VtListing struct {
 	// Namespace is the `namespace` entry.
@@ -770,6 +797,9 @@ func (VtListingCodec) Encode(x VtListing, at core.Encoding) (core.Value, error) 
 func (VtListingCodec) Decode(v core.Value) (VtListing, error) {
 	return DecodeVtListing(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtListingCodec) IsNil() bool { return c == nil }
 
 // VtNamespace is `vt-namespace` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -828,6 +858,9 @@ func (VtNamespaceCodec) Encode(x VtNamespace, at core.Encoding) (core.Value, err
 func (VtNamespaceCodec) Decode(v core.Value) (VtNamespace, error) {
 	return DecodeVtNamespace(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtNamespaceCodec) IsNil() bool { return c == nil }
 
 // VtOverBudget is `vt-over-budget` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -899,6 +932,9 @@ func (VtOverBudgetCodec) Encode(x VtOverBudget, at core.Encoding) (core.Value, e
 func (VtOverBudgetCodec) Decode(v core.Value) (VtOverBudget, error) {
 	return DecodeVtOverBudget(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtOverBudgetCodec) IsNil() bool { return c == nil }
 
 // VtProof is `vt-proof` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1036,6 +1072,9 @@ func (VtProofCodec) Decode(v core.Value) (VtProof, error) {
 	return DecodeVtProof(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtProofCodec) IsNil() bool { return c == nil }
+
 // VtSchemaOutcome is `vt-schema-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtSchemaRefusal and VtSchemaOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type VtSchemaOutcome interface {
 	isVtSchemaOutcome()
@@ -1091,6 +1130,9 @@ func (VtSchemaOutcomeCodec) Decode(v core.Value) (VtSchemaOutcome, error) {
 	return DecodeVtSchemaOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSchemaOutcomeCodec) IsNil() bool { return c == nil }
+
 // VtSchemaRefusal is `vt-schema-refusal` (shared/schemas/versioned-trie-vectors.cddl).
 type VtSchemaRefusal struct {
 	// Error is the `error` entry.
@@ -1135,6 +1177,9 @@ func (VtSchemaRefusalCodec) Encode(x VtSchemaRefusal, at core.Encoding) (core.Va
 func (VtSchemaRefusalCodec) Decode(v core.Value) (VtSchemaRefusal, error) {
 	return DecodeVtSchemaRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSchemaRefusalCodec) IsNil() bool { return c == nil }
 
 // VtSnapshot is `vt-snapshot` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1206,6 +1251,9 @@ func (VtSnapshotCodec) Encode(x VtSnapshot, at core.Encoding) (core.Value, error
 func (VtSnapshotCodec) Decode(v core.Value) (VtSnapshot, error) {
 	return DecodeVtSnapshot(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSnapshotCodec) IsNil() bool { return c == nil }
 
 // VtSnapshotBudget is `vt-snapshot-budget` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1289,6 +1337,9 @@ func (VtSnapshotBudgetCodec) Decode(v core.Value) (VtSnapshotBudget, error) {
 	return DecodeVtSnapshotBudget(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSnapshotBudgetCodec) IsNil() bool { return c == nil }
+
 // VtStateKey is `vt-state-key` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
@@ -1360,6 +1411,9 @@ func (VtStateKeyCodec) Decode(v core.Value) (VtStateKey, error) {
 	return DecodeVtStateKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtStateKeyCodec) IsNil() bool { return c == nil }
+
 // VtStateKeyBytes is `vt-state-key-bytes` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // Trie-key bytes read as a state key: the length, then UTF-8, then the grammar of a text key.
@@ -1418,6 +1472,9 @@ func (VtStateKeyBytesCodec) Decode(v core.Value) (VtStateKeyBytes, error) {
 	return DecodeVtStateKeyBytes(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtStateKeyBytesCodec) IsNil() bool { return c == nil }
+
 // VtStateKeyOutcome is `vt-state-key-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtStateKeyRefusal and VtStateKeyOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
 // "accepted", or the whole refusal (codec-errors.cddl `state-key-error`; versioned-trie.md section 2).
@@ -1475,6 +1532,9 @@ func (VtStateKeyOutcomeCodec) Decode(v core.Value) (VtStateKeyOutcome, error) {
 	return DecodeVtStateKeyOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtStateKeyOutcomeCodec) IsNil() bool { return c == nil }
+
 // VtStateKeyRefusal is `vt-state-key-refusal` (shared/schemas/versioned-trie-vectors.cddl).
 type VtStateKeyRefusal struct {
 	// Error is the `error` entry.
@@ -1519,6 +1579,9 @@ func (VtStateKeyRefusalCodec) Encode(x VtStateKeyRefusal, at core.Encoding) (cor
 func (VtStateKeyRefusalCodec) Decode(v core.Value) (VtStateKeyRefusal, error) {
 	return DecodeVtStateKeyRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtStateKeyRefusalCodec) IsNil() bool { return c == nil }
 
 // VtUnknownVersion is `vt-unknown-version` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1573,6 +1636,9 @@ func (VtUnknownVersionCodec) Encode(x VtUnknownVersion, at core.Encoding) (core.
 func (VtUnknownVersionCodec) Decode(v core.Value) (VtUnknownVersion, error) {
 	return DecodeVtUnknownVersion(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtUnknownVersionCodec) IsNil() bool { return c == nil }
 
 // VtVersion is `vt-version` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1632,6 +1698,9 @@ func (VtVersionCodec) Decode(v core.Value) (VtVersion, error) {
 	return DecodeVtVersion(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionCodec) IsNil() bool { return c == nil }
+
 // VtVersionCheck is `vt-version-check` (shared/schemas/versioned-trie-vectors.cddl).
 type VtVersionCheck string
 
@@ -1677,6 +1746,9 @@ func (VtVersionCheckCodec) Encode(x VtVersionCheck, at core.Encoding) (core.Valu
 func (VtVersionCheckCodec) Decode(v core.Value) (VtVersionCheck, error) {
 	return DecodeVtVersionCheck(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionCheckCodec) IsNil() bool { return c == nil }
 
 // VtVersionError is `vt-version-error` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtVersionNotIncreasing, VtUnknownVersion and VtInvalidVersion, each held by value (a pointer to one is no alternative).
 type VtVersionError interface {
@@ -1743,6 +1815,9 @@ func (VtVersionErrorCodec) Encode(x VtVersionError, at core.Encoding) (core.Valu
 func (VtVersionErrorCodec) Decode(v core.Value) (VtVersionError, error) {
 	return DecodeVtVersionError(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionErrorCodec) IsNil() bool { return c == nil }
 
 // VtVersionErrorCase is `vt-version-error-case` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -1875,6 +1950,9 @@ func (VtVersionErrorCaseCodec) Decode(v core.Value) (VtVersionErrorCase, error) 
 	return DecodeVtVersionErrorCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionErrorCaseCodec) IsNil() bool { return c == nil }
+
 // VtVersionKey is `vt-version-key` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // The default version key (section 2) at its edges. "key" is "version" as 8 unsigned big-endian bytes, the JLVM's
@@ -1948,6 +2026,9 @@ func (VtVersionKeyCodec) Decode(v core.Value) (VtVersionKey, error) {
 	return DecodeVtVersionKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionKeyCodec) IsNil() bool { return c == nil }
+
 // VtVersionKeyOutcome is `vt-version-key-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtInvalidVersion and VtVersionKeyOutcomeAccepted, each held by value (a pointer to one is no alternative).
 type VtVersionKeyOutcome interface {
 	isVtVersionKeyOutcome()
@@ -2002,6 +2083,9 @@ func (VtVersionKeyOutcomeCodec) Encode(x VtVersionKeyOutcome, at core.Encoding) 
 func (VtVersionKeyOutcomeCodec) Decode(v core.Value) (VtVersionKeyOutcome, error) {
 	return DecodeVtVersionKeyOutcome(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionKeyOutcomeCodec) IsNil() bool { return c == nil }
 
 // VtVersionNotIncreasing is `vt-version-not-increasing` (shared/schemas/versioned-trie-vectors.cddl).
 //
@@ -2067,3 +2151,6 @@ func (VtVersionNotIncreasingCodec) Encode(x VtVersionNotIncreasing, at core.Enco
 func (VtVersionNotIncreasingCodec) Decode(v core.Value) (VtVersionNotIncreasing, error) {
 	return DecodeVtVersionNotIncreasing(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtVersionNotIncreasingCodec) IsNil() bool { return c == nil }

@@ -72,6 +72,9 @@ func (TrieBranchCodec) Decode(v core.Value) (TrieBranch, error) {
 	return DecodeTrieBranch(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieBranchCodec) IsNil() bool { return c == nil }
+
 // TrieChildren is `trie-children` (shared/schemas/trie.cddl).
 type TrieChildren uint32
 
@@ -134,6 +137,9 @@ func (TrieChildrenCodec) Decode(v core.Value) (TrieChildren, error) {
 	return DecodeTrieChildren(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieChildrenCodec) IsNil() bool { return c == nil }
+
 // TrieLeaf is `trie-leaf` (shared/schemas/trie.cddl).
 type TrieLeaf struct {
 	// S is the `s` entry.
@@ -189,6 +195,9 @@ func (TrieLeafCodec) Encode(x TrieLeaf, at core.Encoding) (core.Value, error) {
 func (TrieLeafCodec) Decode(v core.Value) (TrieLeaf, error) {
 	return DecodeTrieLeaf(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieLeafCodec) IsNil() bool { return c == nil }
 
 // TrieNode is `trie-node` (shared/schemas/trie.cddl).
 //
@@ -272,6 +281,9 @@ func (TrieNodeCodec) Decode(v core.Value) (TrieNode, error) {
 	return DecodeTrieNode(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieNodeCodec) IsNil() bool { return c == nil }
+
 // TrieProof is `trie-proof` (shared/schemas/trie.cddl).
 type TrieProof = []TrieRecord
 
@@ -297,6 +309,9 @@ func (TrieProofCodec) Encode(x TrieProof, at core.Encoding) (core.Value, error) 
 func (TrieProofCodec) Decode(v core.Value) (TrieProof, error) {
 	return DecodeTrieProof(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieProofCodec) IsNil() bool { return c == nil }
 
 // TrieRecord is `trie-record` (shared/schemas/trie.cddl): a choice of TrieStub, TrieLeaf and TrieBranch, each held by value (a pointer to one is no alternative).
 type TrieRecord interface {
@@ -364,6 +379,9 @@ func (TrieRecordCodec) Decode(v core.Value) (TrieRecord, error) {
 	return DecodeTrieRecord(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieRecordCodec) IsNil() bool { return c == nil }
+
 // TrieSegment is `trie-segment` (shared/schemas/trie.cddl).
 type TrieSegment struct {
 	// N is the `n` entry.
@@ -420,6 +438,9 @@ func (TrieSegmentCodec) Decode(v core.Value) (TrieSegment, error) {
 	return DecodeTrieSegment(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieSegmentCodec) IsNil() bool { return c == nil }
+
 // TrieStub is `trie-stub` (shared/schemas/trie.cddl).
 type TrieStub struct {
 	// H is the `h` entry.
@@ -464,3 +485,6 @@ func (TrieStubCodec) Encode(x TrieStub, at core.Encoding) (core.Value, error) {
 func (TrieStubCodec) Decode(v core.Value) (TrieStub, error) {
 	return DecodeTrieStub(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieStubCodec) IsNil() bool { return c == nil }

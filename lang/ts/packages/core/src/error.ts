@@ -207,7 +207,8 @@ export function snapshotRefusal(given: unknown): CanonicalError | undefined {
 
 /**
  * {@link snapshotRefusal} for what a typed encoder may refuse: a canonical refusal, or a value past the encode's weight
- * budget, `TooLarge`, its limit a safe size. The kind is read once, then that kind's fields.
+ * budget, `TooLarge`, its limit a size bound (0 to the encoding ceiling). The kind is read once, then that kind's
+ * fields.
  */
 export function snapshotEncodeRefusal(given: unknown): CanonicalError | TooLarge | undefined {
   const snapshot = readFamily(given, ENCODE_REFUSAL);
@@ -946,14 +947,17 @@ const CANONICAL_ERROR: Readonly<Record<CanonicalErrorKind, (x: object) => Canoni
   InvalidUtf8: withOffset("InvalidUtf8"),
 });
 
-/** A typed encoder's refusal: a canonical refusal's kinds, and `TooLarge` with a safe size as its limit. */
+/**
+ * A typed encoder's refusal: a canonical refusal's kinds, and `TooLarge` with a size bound as its limit (`0` to the
+ * encoding ceiling, which no budget as applied passes).
+ */
 const ENCODE_REFUSAL: Readonly<Record<CanonicalErrorKind | "TooLarge", (x: object) => CanonicalError | TooLarge | undefined>> = Object.freeze<
   Record<CanonicalErrorKind | "TooLarge", (x: object) => CanonicalError | TooLarge | undefined>
 >({
   ...CANONICAL_ERROR,
   TooLarge: (x: object) => {
     const limit = field(x, "limit");
-    return typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 0 ? { kind: "TooLarge", limit } : undefined;
+    return isSizeBound(limit) ? { kind: "TooLarge", limit } : undefined;
   },
 });
 

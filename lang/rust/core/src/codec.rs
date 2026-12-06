@@ -19,7 +19,7 @@ pub use crate::error::{
 use crate::error::{DecodeRefusal, HostType, ProfilePattern, bound, ceilinged, size};
 pub use crate::preview::Preview;
 pub use crate::value::Value;
-use crate::value::{MAX_DEPTH, Map, add_weight, magnitude_bits, sized_weight};
+use crate::value::{IntegerTooWide, MAX_DEPTH, Map, add_weight, magnitude_bits, sized_weight};
 use crate::{cbor, json};
 
 /// Encodes `Target` to a canonical value and decodes it back.
@@ -45,7 +45,7 @@ pub trait Codec {
         if let Some(m) = self.misuse() {
             return Err(misused(m));
         }
-        Encoding::root(max_weight, |at| self.encode_at(value, at))
+        Encoding::value_root(max_weight, |at| self.encode_at(value, at))
     }
 
     /// The typed value of `value`, or why it does not fit the schema, and where.
@@ -100,7 +100,7 @@ pub trait Model: Sized {
     /// charged as it is built, so a model sharing its parts is refused as [`ToCborError::TooLarge`] before more than the
     /// budget is built, its limit the budget as applied (at most [`cbor::MAX_ENCODED_BYTES`]).
     fn to_value_within(&self, max_weight: u64) -> Result<Value, ToCborError> {
-        Encoding::root(max_weight, |at| self.to_value_at(at))
+        Encoding::value_root(max_weight, |at| self.to_value_at(at))
     }
 
     /// The typed value of `value`. O([`Value::weight`]) for the parts it decodes: decoding copies shared parts out
@@ -212,10 +212,28 @@ pub struct Encoding<'t> {
 }
 
 impl Encoding<'_> {
-    /// `f` given the root of an encoding whose value may weigh at most `max_weight`.
+    /// `f` given the root of an encoding whose value may weigh at most `max_weight`: a budget past
+    /// [`cbor::MAX_ENCODED_BYTES`] is applied as it, as no value is heavier than its encoding is long, so none heavier
+    /// encodes.
     pub fn root<R>(max_weight: u64, f: impl FnOnce(Encoding<'_>) -> R) -> R {
         let tally = Cell::new(Tally::default());
-        f(Encoding { level: 0, budget: max_weight, tally: &tally })
+        let ceiling = u64::try_from(cbor::MAX_ENCODED_BYTES).unwrap_or(u64::MAX);
+        f(Encoding { level: 0, budget: max_weight.min(ceiling), tally: &tally })
+    }
+
+    /// The value `encode` builds from the root of an encoding within `max_weight` ([`Encoding::root`]), a null charged
+    /// here: a leaf leaves a null to its container, and the root has none.
+    pub fn value_root(
+        max_weight: u64,
+        encode: impl FnOnce(Encoding<'_>) -> Result<Value, ToCborError>,
+    ) -> Result<Value, ToCborError> {
+        Self::root(max_weight, |at| {
+            let value = encode(at)?;
+            if value == Value::Null {
+                at.charge(1)?;
+            }
+            Ok(value)
+        })
     }
 
     /// The nesting level: 0 at the root.
@@ -223,7 +241,7 @@ impl Encoding<'_> {
         self.level
     }
 
-    /// The weight budget.
+    /// The weight budget, as applied: at most [`cbor::MAX_ENCODED_BYTES`].
     pub const fn budget(self) -> u64 {
         self.budget
     }
@@ -510,16 +528,21 @@ impl BigIntIn {
 impl Codec for BigIntIn {
     type Target = BigInt;
     fn encode_at(&self, value: &BigInt, at: Encoding<'_>) -> Result<Value, ToCborError> {
-        if self.within(value) {
-            at.built(Value::integer(value.clone()))
-        } else {
-            Err(mismatch(SchemaReason::IntegerRange {
+        if !self.within(value) {
+            return Err(mismatch(SchemaReason::IntegerRange {
                 negative: value.sign() == Sign::Minus,
                 bits: magnitude_bits(value),
                 lower: self.lo.map(|b| bound(b.value())),
                 upper: self.hi.map(|b| bound(b.value())),
-            }))
+            }));
         }
+        // its width, then its weight, from its bit length, before it is copied
+        let bits = crate::value::bit_length(value);
+        if bits > crate::value::MAX_INTEGER_BITS {
+            return Err(ToCborError::Canonical(IntegerTooWide.into()));
+        }
+        at.charge(crate::value::int_weight(bits))?;
+        Value::integer(value.clone()).map_err(|e| ToCborError::Canonical(e.into()))
     }
     fn decode(&self, value: &Value) -> Result<BigInt, DecodeFailure> {
         match value {
@@ -1002,7 +1025,10 @@ impl<C: Codec> Codec for VecOf<C> {
         // a byte per element), or than any array of values can be, is refused before an element is encoded, never a
         // capacity overflow or a value no encoding could hold. The values grow as they are built, from at most
         // RESERVED_VALUES, so an element's refusal comes before any large allocation
-        if value.len() > MAX_VALUES || !cbor::shortest_fits(value.len()) {
+        if !cbor::shortest_fits(value.len()) {
+            return Err(ToCborError::TooLarge(cbor::TooLarge { limit: cbor::MAX_ENCODED_BYTES }));
+        }
+        if value.len() > MAX_VALUES {
             return Err(mismatch(SchemaReason::ValueType { expected: HostType::Array }));
         }
         let mut items = Vec::with_capacity(value.len().min(RESERVED_VALUES));

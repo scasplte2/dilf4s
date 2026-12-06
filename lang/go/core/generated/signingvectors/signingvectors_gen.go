@@ -110,6 +110,9 @@ func (Bip32PublicDerivationCodec) Decode(v core.Value) (Bip32PublicDerivation, e
 	return DecodeBip32PublicDerivation(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Bip32PublicDerivationCodec) IsNil() bool { return c == nil }
+
 // Bip32Vector is `bip32-vector` (shared/schemas/signing-vectors.cddl).
 type Bip32Vector struct {
 	// Seed is the `seed` entry.
@@ -210,6 +213,9 @@ func (Bip32VectorCodec) Decode(v core.Value) (Bip32Vector, error) {
 	return DecodeBip32Vector(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Bip32VectorCodec) IsNil() bool { return c == nil }
+
 // Bip39Vector is `bip39-vector` (shared/schemas/signing-vectors.cddl).
 type Bip39Vector struct {
 	// Entropy is the `entropy` entry.
@@ -288,6 +294,9 @@ func (Bip39VectorCodec) Decode(v core.Value) (Bip39Vector, error) {
 	return DecodeBip39Vector(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Bip39VectorCodec) IsNil() bool { return c == nil }
+
 // BlsPopVector is `bls-pop-vector` (shared/schemas/signing-vectors.cddl).
 //
 // PopProve of each seed's BLS key (DST BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_).
@@ -357,6 +366,9 @@ func (BlsPopVectorCodec) Decode(v core.Value) (BlsPopVector, error) {
 	return DecodeBlsPopVector(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BlsPopVectorCodec) IsNil() bool { return c == nil }
+
 // CryptoRefusal is `crypto-refusal` (shared/schemas/signing-vectors.cddl).
 //
 // A refusal, as the whole typed error: every field is normative (conformance.md section 2).
@@ -404,6 +416,9 @@ func (CryptoRefusalCodec) Decode(v core.Value) (CryptoRefusal, error) {
 	return DecodeCryptoRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoRefusalCodec) IsNil() bool { return c == nil }
+
 // EcrecoverAddress is `ecrecover-address` (shared/schemas/signing-vectors.cddl).
 //
 // An Ethereum address: the last 20 bytes of Keccak-256 over the uncompressed key's `x || y`.
@@ -450,6 +465,9 @@ func (EcrecoverAddressCodec) Encode(x EcrecoverAddress, at core.Encoding) (core.
 func (EcrecoverAddressCodec) Decode(v core.Value) (EcrecoverAddress, error) {
 	return DecodeEcrecoverAddress(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverAddressCodec) IsNil() bool { return c == nil }
 
 // EcrecoverKeyResult is `ecrecover-key-result` (shared/schemas/signing-vectors.cddl): a choice of EcrecoverAddress and CryptoRefusal, each held by value (a pointer to one is no alternative).
 type EcrecoverKeyResult interface {
@@ -506,6 +524,9 @@ func (EcrecoverKeyResultCodec) Encode(x EcrecoverKeyResult, at core.Encoding) (c
 func (EcrecoverKeyResultCodec) Decode(v core.Value) (EcrecoverKeyResult, error) {
 	return DecodeEcrecoverKeyResult(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverKeyResultCodec) IsNil() bool { return c == nil }
 
 // EcrecoverPublicKey is `ecrecover-public-key` (shared/schemas/signing-vectors.cddl).
 //
@@ -577,6 +598,9 @@ func (EcrecoverPublicKeyCodec) Decode(v core.Value) (EcrecoverPublicKey, error) 
 	return DecodeEcrecoverPublicKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverPublicKeyCodec) IsNil() bool { return c == nil }
+
 // EcrecoverRecovered is `ecrecover-recovered` (shared/schemas/signing-vectors.cddl): a choice of EcrecoverAddress, CryptoRefusal and EcrecoverRecoveredNoKey, each held by value (a pointer to one is no alternative).
 type EcrecoverRecovered interface {
 	isEcrecoverRecovered()
@@ -641,6 +665,9 @@ func (EcrecoverRecoveredCodec) Encode(x EcrecoverRecovered, at core.Encoding) (c
 func (EcrecoverRecoveredCodec) Decode(v core.Value) (EcrecoverRecovered, error) {
 	return DecodeEcrecoverRecovered(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverRecoveredCodec) IsNil() bool { return c == nil }
 
 // EcrecoverRecovery is `ecrecover-recovery` (shared/schemas/signing-vectors.cddl).
 //
@@ -725,6 +752,9 @@ func (EcrecoverRecoveryCodec) Decode(v core.Value) (EcrecoverRecovery, error) {
 	return DecodeEcrecoverRecovery(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverRecoveryCodec) IsNil() bool { return c == nil }
+
 // EcrecoverVectors is `ecrecover-vectors` (shared/schemas/signing-vectors.cddl).
 //
 // ecrecover (jlvm.md section 6): Ethereum's signer recovery over secp256k1, and the address of a public key. A refusal is
@@ -784,6 +814,9 @@ func (EcrecoverVectorsCodec) Encode(x EcrecoverVectors, at core.Encoding) (core.
 func (EcrecoverVectorsCodec) Decode(v core.Value) (EcrecoverVectors, error) {
 	return DecodeEcrecoverVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverVectorsCodec) IsNil() bool { return c == nil }
 
 // Eip2333Case is `eip2333-case` (shared/schemas/signing-vectors.cddl).
 //
@@ -865,6 +898,9 @@ func (Eip2333CaseCodec) Encode(x Eip2333Case, at core.Encoding) (core.Value, err
 func (Eip2333CaseCodec) Decode(v core.Value) (Eip2333Case, error) {
 	return DecodeEip2333Case(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Eip2333CaseCodec) IsNil() bool { return c == nil }
 
 // Eip2333ChildRefusal is `eip2333-child-refusal` (shared/schemas/signing-vectors.cddl).
 //
@@ -948,6 +984,9 @@ func (Eip2333ChildRefusalCodec) Decode(v core.Value) (Eip2333ChildRefusal, error
 	return DecodeEip2333ChildRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Eip2333ChildRefusalCodec) IsNil() bool { return c == nil }
+
 // Eip2333MasterRefusal is `eip2333-master-refusal` (shared/schemas/signing-vectors.cddl).
 //
 // derive_master_SK of a "seed" shorter than 32 bytes: InvalidKey Eip2333SeedLength, with its length.
@@ -1016,6 +1055,9 @@ func (Eip2333MasterRefusalCodec) Encode(x Eip2333MasterRefusal, at core.Encoding
 func (Eip2333MasterRefusalCodec) Decode(v core.Value) (Eip2333MasterRefusal, error) {
 	return DecodeEip2333MasterRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Eip2333MasterRefusalCodec) IsNil() bool { return c == nil }
 
 // Eip2333Vectors is `eip2333-vectors` (shared/schemas/signing-vectors.cddl).
 //
@@ -1087,6 +1129,9 @@ func (Eip2333VectorsCodec) Decode(v core.Value) (Eip2333Vectors, error) {
 	return DecodeEip2333Vectors(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Eip2333VectorsCodec) IsNil() bool { return c == nil }
+
 // ExtendedKey is `extended-key` (shared/schemas/signing-vectors.cddl).
 type ExtendedKey struct {
 	// Key is the `key` entry.
@@ -1143,6 +1188,9 @@ func (ExtendedKeyCodec) Decode(v core.Value) (ExtendedKey, error) {
 	return DecodeExtendedKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ExtendedKeyCodec) IsNil() bool { return c == nil }
+
 // Hex is `hex` (shared/schemas/signing-vectors.cddl).
 type Hex = string
 
@@ -1168,6 +1216,9 @@ func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
 func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
 
 // IcarusVector is `icarus-vector` (shared/schemas/signing-vectors.cddl).
 type IcarusVector struct {
@@ -1313,6 +1364,9 @@ func (IcarusVectorCodec) Decode(v core.Value) (IcarusVector, error) {
 	return DecodeIcarusVector(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *IcarusVectorCodec) IsNil() bool { return c == nil }
+
 // KeyCheck is `key-check` (shared/schemas/signing-vectors.cddl).
 type KeyCheck string
 
@@ -1376,6 +1430,9 @@ func (KeyCheckCodec) Encode(x KeyCheck, at core.Encoding) (core.Value, error) {
 func (KeyCheckCodec) Decode(v core.Value) (KeyCheck, error) {
 	return DecodeKeyCheck(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KeyCheckCodec) IsNil() bool { return c == nil }
 
 // KeyDecodingCase is `key-decoding-case` (shared/schemas/signing-vectors.cddl).
 //
@@ -1471,6 +1528,9 @@ func (KeyDecodingCaseCodec) Decode(v core.Value) (KeyDecodingCase, error) {
 	return DecodeKeyDecodingCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KeyDecodingCaseCodec) IsNil() bool { return c == nil }
+
 // KeyDecodingResult is `key-decoding-result` (shared/schemas/signing-vectors.cddl): a choice of CryptoRefusal and KeyDecodingResultAccepted, each held by value (a pointer to one is no alternative).
 type KeyDecodingResult interface {
 	isKeyDecodingResult()
@@ -1526,6 +1586,9 @@ func (KeyDecodingResultCodec) Decode(v core.Value) (KeyDecodingResult, error) {
 	return DecodeKeyDecodingResult(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KeyDecodingResultCodec) IsNil() bool { return c == nil }
+
 // KeyPart is `key-part` (shared/schemas/signing-vectors.cddl).
 type KeyPart string
 
@@ -1571,6 +1634,9 @@ func (KeyPartCodec) Encode(x KeyPart, at core.Encoding) (core.Value, error) {
 func (KeyPartCodec) Decode(v core.Value) (KeyPart, error) {
 	return DecodeKeyPart(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KeyPartCodec) IsNil() bool { return c == nil }
 
 // KeyRefusal is `key-refusal` (shared/schemas/signing-vectors.cddl).
 //
@@ -1734,6 +1800,9 @@ func (KeyRefusalCodec) Decode(v core.Value) (KeyRefusal, error) {
 	return DecodeKeyRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KeyRefusalCodec) IsNil() bool { return c == nil }
+
 // KeyRefusalError is `key-refusal-error` (shared/schemas/signing-vectors.cddl).
 //
 // A key-derivation refusal, as the whole typed error.
@@ -1780,6 +1849,9 @@ func (KeyRefusalErrorCodec) Encode(x KeyRefusalError, at core.Encoding) (core.Va
 func (KeyRefusalErrorCodec) Decode(v core.Value) (KeyRefusalError, error) {
 	return DecodeKeyRefusalError(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KeyRefusalErrorCodec) IsNil() bool { return c == nil }
 
 // PathCase is `path-case` (shared/schemas/signing-vectors.cddl).
 //
@@ -1839,6 +1911,9 @@ func (PathCaseCodec) Decode(v core.Value) (PathCase, error) {
 	return DecodePathCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PathCaseCodec) IsNil() bool { return c == nil }
+
 // PathIndices is `path-indices` (shared/schemas/signing-vectors.cddl).
 type PathIndices struct {
 	// Indices is the `indices` entry.
@@ -1883,6 +1958,9 @@ func (PathIndicesCodec) Encode(x PathIndices, at core.Encoding) (core.Value, err
 func (PathIndicesCodec) Decode(v core.Value) (PathIndices, error) {
 	return DecodePathIndices(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PathIndicesCodec) IsNil() bool { return c == nil }
 
 // PathResult is `path-result` (shared/schemas/signing-vectors.cddl): a choice of PathIndices and KeyRefusalError, each held by value (a pointer to one is no alternative).
 //
@@ -1943,6 +2021,9 @@ func (PathResultCodec) Decode(v core.Value) (PathResult, error) {
 	return DecodePathResult(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PathResultCodec) IsNil() bool { return c == nil }
+
 // SignedMessage is `signed-message` (shared/schemas/signing-vectors.cddl).
 type SignedMessage struct {
 	// Message is the `message` entry.
@@ -1998,6 +2079,9 @@ func (SignedMessageCodec) Encode(x SignedMessage, at core.Encoding) (core.Value,
 func (SignedMessageCodec) Decode(v core.Value) (SignedMessage, error) {
 	return DecodeSignedMessage(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SignedMessageCodec) IsNil() bool { return c == nil }
 
 // SigningKey is `signing-key` (shared/schemas/signing-vectors.cddl).
 type SigningKey struct {
@@ -2077,6 +2161,9 @@ func (SigningKeyCodec) Decode(v core.Value) (SigningKey, error) {
 	return DecodeSigningKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigningKeyCodec) IsNil() bool { return c == nil }
+
 // SigningScheme is `signing-scheme` (shared/schemas/signing-vectors.cddl).
 type SigningScheme struct {
 	// Scheme is the `scheme` entry.
@@ -2132,6 +2219,9 @@ func (SigningSchemeCodec) Encode(x SigningScheme, at core.Encoding) (core.Value,
 func (SigningSchemeCodec) Decode(v core.Value) (SigningScheme, error) {
 	return DecodeSigningScheme(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigningSchemeCodec) IsNil() bool { return c == nil }
 
 // SigningVectors is `signing-vectors` (shared/schemas/signing-vectors.cddl).
 type SigningVectors struct {
@@ -2324,6 +2414,9 @@ func (SigningVectorsCodec) Decode(v core.Value) (SigningVectors, error) {
 	return DecodeSigningVectors(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigningVectorsCodec) IsNil() bool { return c == nil }
+
 // Slip10Vector is `slip10-vector` (shared/schemas/signing-vectors.cddl).
 type Slip10Vector struct {
 	// Seed is the `seed` entry.
@@ -2401,6 +2494,9 @@ func (Slip10VectorCodec) Encode(x Slip10Vector, at core.Encoding) (core.Value, e
 func (Slip10VectorCodec) Decode(v core.Value) (Slip10Vector, error) {
 	return DecodeSlip10Vector(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Slip10VectorCodec) IsNil() bool { return c == nil }
 
 // VerificationCase is `verification-case` (shared/schemas/signing-vectors.cddl).
 //
@@ -2509,6 +2605,9 @@ func (VerificationCaseCodec) Decode(v core.Value) (VerificationCase, error) {
 	return DecodeVerificationCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VerificationCaseCodec) IsNil() bool { return c == nil }
+
 // VerificationPart is `verification-part` (shared/schemas/signing-vectors.cddl).
 //
 // The part a refusal names: an InvalidKey is the key's, an InvalidEncoding its subject's.
@@ -2559,6 +2658,9 @@ func (VerificationPartCodec) Encode(x VerificationPart, at core.Encoding) (core.
 func (VerificationPartCodec) Decode(v core.Value) (VerificationPart, error) {
 	return DecodeVerificationPart(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VerificationPartCodec) IsNil() bool { return c == nil }
 
 // VerificationRefusal is `verification-refusal` (shared/schemas/signing-vectors.cddl).
 type VerificationRefusal struct {
@@ -2615,6 +2717,9 @@ func (VerificationRefusalCodec) Encode(x VerificationRefusal, at core.Encoding) 
 func (VerificationRefusalCodec) Decode(v core.Value) (VerificationRefusal, error) {
 	return DecodeVerificationRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VerificationRefusalCodec) IsNil() bool { return c == nil }
 
 // VerificationResult is `verification-result` (shared/schemas/signing-vectors.cddl): a choice of VerificationRefusal, VerificationResultValid and VerificationResultInvalid, each held by value (a pointer to one is no alternative).
 type VerificationResult interface {
@@ -2679,3 +2784,6 @@ func (VerificationResultCodec) Encode(x VerificationResult, at core.Encoding) (c
 func (VerificationResultCodec) Decode(v core.Value) (VerificationResult, error) {
 	return DecodeVerificationResult(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VerificationResultCodec) IsNil() bool { return c == nil }

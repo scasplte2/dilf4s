@@ -34,6 +34,9 @@ func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
+
 // SigmaFailure is `sigma-failure` (shared/schemas/sigma-refusal-vectors.cddl).
 //
 // A sigma refusal: its kind and every field of it, normative (conformance.md section 2).
@@ -80,6 +83,9 @@ func (SigmaFailureCodec) Encode(x SigmaFailure, at core.Encoding) (core.Value, e
 func (SigmaFailureCodec) Decode(v core.Value) (SigmaFailure, error) {
 	return DecodeSigmaFailure(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaFailureCodec) IsNil() bool { return c == nil }
 
 // SigmaOutcome is `sigma-outcome` (shared/schemas/sigma-refusal-vectors.cddl): a choice of SigmaFailure, SigmaOutcomeAccepted and SigmaOutcomeRejected, each held by value (a pointer to one is no alternative).
 //
@@ -147,6 +153,9 @@ func (SigmaOutcomeCodec) Encode(x SigmaOutcome, at core.Encoding) (core.Value, e
 func (SigmaOutcomeCodec) Decode(v core.Value) (SigmaOutcome, error) {
 	return DecodeSigmaOutcome(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaOutcomeCodec) IsNil() bool { return c == nil }
 
 // SigmaRefusal is `sigma-refusal` (shared/schemas/sigma-refusal-vectors.cddl).
 type SigmaRefusal struct {
@@ -237,6 +246,9 @@ func (SigmaRefusalCodec) Decode(v core.Value) (SigmaRefusal, error) {
 	return DecodeSigmaRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaRefusalCodec) IsNil() bool { return c == nil }
+
 // SigmaRefusalVectors is `sigma-refusal-vectors` (shared/schemas/sigma-refusal-vectors.cddl).
 type SigmaRefusalVectors struct {
 	// Cases is the `cases` entry.
@@ -317,3 +329,6 @@ func (SigmaRefusalVectorsCodec) Encode(x SigmaRefusalVectors, at core.Encoding) 
 func (SigmaRefusalVectorsCodec) Decode(v core.Value) (SigmaRefusalVectors, error) {
 	return DecodeSigmaRefusalVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaRefusalVectorsCodec) IsNil() bool { return c == nil }

@@ -83,6 +83,9 @@ func (DiagnosticPreviewCodec) Decode(v core.Value) (DiagnosticPreview, error) {
 	return DecodeDiagnosticPreview(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DiagnosticPreviewCodec) IsNil() bool { return c == nil }
+
 // DiagnosticVectors is `diagnostic-vectors` (shared/schemas/diagnostic-vectors.cddl).
 type DiagnosticVectors struct {
 	// Previews is the `previews` entry.
@@ -141,3 +144,6 @@ func (DiagnosticVectorsCodec) Encode(x DiagnosticVectors, at core.Encoding) (cor
 func (DiagnosticVectorsCodec) Decode(v core.Value) (DiagnosticVectors, error) {
 	return DecodeDiagnosticVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DiagnosticVectorsCodec) IsNil() bool { return c == nil }

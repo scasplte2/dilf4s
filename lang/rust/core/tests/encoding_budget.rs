@@ -11,13 +11,14 @@ use alloc::collections::BTreeMap;
 
 use dilf4s_core::cbor::{self, MAX_ENCODED_BYTES, TooLarge};
 use dilf4s_core::codec::{
-    Any, Bytes, Codec, DEFAULT_ENCODING_WEIGHT, LiteralText, Matching, Model, SizedBytes, SizedMatching, SizedText,
-    Text, TextMapOf, TextPattern, ToCborError, VecOf,
+    Any, BigIntIn, Bytes, Codec, DEFAULT_ENCODING_WEIGHT, LiteralText, Matching, Model, SizedBytes, SizedMatching,
+    SizedText, Text, TextMapOf, TextPattern, ToCborError, VecOf,
 };
 use dilf4s_core::error::SchemaReason;
 use dilf4s_core::generated::limits::MAX_PROOF_WEIGHT;
 use dilf4s_core::generated::merkle::MerkleInclusion;
-use dilf4s_core::{CanonicalError, Value};
+use dilf4s_core::value::{MAX_INTEGER_BITS, MAX_WEIGHT};
+use dilf4s_core::{BigInt, CanonicalError, Value};
 
 fn too_large(limit: u64) -> ToCborError {
     ToCborError::TooLarge(TooLarge { limit: usize::try_from(limit).unwrap() })
@@ -66,6 +67,42 @@ fn a_budget_past_the_ceiling_is_applied_as_the_ceiling() {
     assert_eq!(unbounded.encode_within(&past, ceiling + 10), Err(too_large(ceiling)), "the ceiling");
     assert_eq!(unbounded.encode(&past), Err(too_large(DEFAULT_ENCODING_WEIGHT)), "the default");
     assert_eq!(cbor::MAX_ENCODED_BYTES, 2_147_483_639);
+}
+
+#[test]
+fn a_value_heavier_than_the_ceiling_is_refused_under_any_budget() {
+    // a value sharing its parts: 64 levels of pairs over one byte string weigh past 2^63 - 1, saturating there
+    let mut shared = Value::bytes(vec![0_u8]);
+    for _ in 0..64 {
+        shared = Value::array(vec![shared.clone(), shared]).unwrap();
+    }
+    assert_eq!(shared.weight(), MAX_WEIGHT, "saturated");
+    let ceiling = u64::try_from(MAX_ENCODED_BYTES).unwrap();
+    assert_eq!(Any.encode_within(&shared, u64::MAX), Err(too_large(ceiling)), "alone");
+    let one = VecOf { element: Any, min: 0, max: None };
+    assert_eq!(one.encode_within(&vec![shared], u64::MAX), Err(too_large(ceiling)), "in an array");
+}
+
+#[test]
+fn a_null_at_the_root_is_charged_there() {
+    // a leaf leaves a null to its container: at the root there is none, so the root charges it
+    assert_eq!(Any.encode_within(&Value::Null, 0), Err(too_large(0)), "within 0");
+    assert_eq!(Any.encode_within(&Value::Null, 1), Ok(Value::Null), "within its weight");
+}
+
+#[test]
+fn an_integer_is_checked_by_its_width_then_its_weight_before_it_is_copied() {
+    let unbounded = BigIntIn { lo: None, hi: None };
+    let wide = BigInt::from(1) << MAX_INTEGER_BITS;
+    assert_eq!(
+        unbounded.encode_within(&wide, 0),
+        Err(ToCborError::Canonical(CanonicalError::IntegerTooWide { limit: MAX_INTEGER_BITS })),
+        "its width before the budget"
+    );
+    // 65 bits weigh 2
+    let two = BigInt::from(1) << 64_u32;
+    assert_eq!(unbounded.encode_within(&two, 1), Err(too_large(1)), "past the budget");
+    assert_eq!(unbounded.encode_within(&two, 2).unwrap().weight(), 2, "within it");
 }
 
 #[test]

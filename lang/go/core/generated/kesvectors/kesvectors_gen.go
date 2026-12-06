@@ -34,6 +34,9 @@ func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
+
 // KesCardanoParameters is `kes-cardano-parameters` (shared/schemas/kes-vectors.cddl).
 type KesCardanoParameters struct {
 	// Depth is the `depth` entry.
@@ -78,6 +81,9 @@ func (KesCardanoParametersCodec) Encode(x KesCardanoParameters, at core.Encoding
 func (KesCardanoParametersCodec) Decode(v core.Value) (KesCardanoParameters, error) {
 	return DecodeKesCardanoParameters(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesCardanoParametersCodec) IsNil() bool { return c == nil }
 
 // KesCheck is `kes-check` (shared/schemas/kes-vectors.cddl).
 type KesCheck string
@@ -134,6 +140,9 @@ func (KesCheckCodec) Decode(v core.Value) (KesCheck, error) {
 	return DecodeKesCheck(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesCheckCodec) IsNil() bool { return c == nil }
+
 // KesConstruction is `kes-construction` (shared/schemas/kes-vectors.cddl).
 type KesConstruction string
 
@@ -183,6 +192,9 @@ func (KesConstructionCodec) Decode(v core.Value) (KesConstruction, error) {
 	return DecodeKesConstruction(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesConstructionCodec) IsNil() bool { return c == nil }
+
 // KesFailure is `kes-failure` (shared/schemas/kes-vectors.cddl).
 //
 // A KES refusal: its kind and every field of it, normative (conformance.md section 2).
@@ -229,6 +241,9 @@ func (KesFailureCodec) Encode(x KesFailure, at core.Encoding) (core.Value, error
 func (KesFailureCodec) Decode(v core.Value) (KesFailure, error) {
 	return DecodeKesFailure(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesFailureCodec) IsNil() bool { return c == nil }
 
 // KesOutcome is `kes-outcome` (shared/schemas/kes-vectors.cddl): a choice of KesFailure, KesOutcomeAccepted and KesOutcomeRejected, each held by value (a pointer to one is no alternative).
 type KesOutcome interface {
@@ -293,6 +308,9 @@ func (KesOutcomeCodec) Encode(x KesOutcome, at core.Encoding) (core.Value, error
 func (KesOutcomeCodec) Decode(v core.Value) (KesOutcome, error) {
 	return DecodeKesOutcome(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesOutcomeCodec) IsNil() bool { return c == nil }
 
 // KesParameters is `kes-parameters` (shared/schemas/kes-vectors.cddl): a choice of KesSumParameters, KesProductParameters and KesCardanoParameters, each held by value (a pointer to one is no alternative).
 type KesParameters interface {
@@ -359,6 +377,9 @@ func (KesParametersCodec) Encode(x KesParameters, at core.Encoding) (core.Value,
 func (KesParametersCodec) Decode(v core.Value) (KesParameters, error) {
 	return DecodeKesParameters(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesParametersCodec) IsNil() bool { return c == nil }
 
 // KesPeriod is `kes-period` (shared/schemas/kes-vectors.cddl).
 type KesPeriod struct {
@@ -427,6 +448,9 @@ func (KesPeriodCodec) Decode(v core.Value) (KesPeriod, error) {
 	return DecodeKesPeriod(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesPeriodCodec) IsNil() bool { return c == nil }
+
 // KesPeriodNumber is `kes-period-number` (shared/schemas/kes-vectors.cddl).
 //
 // A period as load, evolve and verify take it: the caller's signed 64-bit integer, refused by its value when it is
@@ -455,6 +479,9 @@ func (KesPeriodNumberCodec) Encode(x KesPeriodNumber, at core.Encoding) (core.Va
 func (KesPeriodNumberCodec) Decode(v core.Value) (KesPeriodNumber, error) {
 	return DecodeKesPeriodNumber(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesPeriodNumberCodec) IsNil() bool { return c == nil }
 
 // KesProductParameters is `kes-product-parameters` (shared/schemas/kes-vectors.cddl).
 type KesProductParameters struct {
@@ -522,6 +549,9 @@ func (KesProductParametersCodec) Encode(x KesProductParameters, at core.Encoding
 func (KesProductParametersCodec) Decode(v core.Value) (KesProductParameters, error) {
 	return DecodeKesProductParameters(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesProductParametersCodec) IsNil() bool { return c == nil }
 
 // KesRefusal is `kes-refusal` (shared/schemas/kes-vectors.cddl).
 //
@@ -684,6 +714,9 @@ func (KesRefusalCodec) Decode(v core.Value) (KesRefusal, error) {
 	return DecodeKesRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesRefusalCodec) IsNil() bool { return c == nil }
+
 // KesSumParameters is `kes-sum-parameters` (shared/schemas/kes-vectors.cddl).
 type KesSumParameters struct {
 	// Hash is the `hash` entry.
@@ -739,6 +772,9 @@ func (KesSumParametersCodec) Encode(x KesSumParameters, at core.Encoding) (core.
 func (KesSumParametersCodec) Decode(v core.Value) (KesSumParameters, error) {
 	return DecodeKesSumParameters(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesSumParametersCodec) IsNil() bool { return c == nil }
 
 // KesVector is `kes-vector` (shared/schemas/kes-vectors.cddl).
 type KesVector struct {
@@ -840,6 +876,9 @@ func (KesVectorCodec) Decode(v core.Value) (KesVector, error) {
 	return DecodeKesVector(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesVectorCodec) IsNil() bool { return c == nil }
+
 // KesVectors is `kes-vectors` (shared/schemas/kes-vectors.cddl).
 type KesVectors struct {
 	// Vectors is the `vectors` entry.
@@ -909,3 +948,6 @@ func (KesVectorsCodec) Encode(x KesVectors, at core.Encoding) (core.Value, error
 func (KesVectorsCodec) Decode(v core.Value) (KesVectors, error) {
 	return DecodeKesVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesVectorsCodec) IsNil() bool { return c == nil }

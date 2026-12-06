@@ -127,6 +127,9 @@ func (InnerErrorCodec) Decode(v core.Value) (InnerError, error) {
 	return DecodeInnerError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *InnerErrorCodec) IsNil() bool { return c == nil }
+
 // InnerErrorKind is `inner-error-kind` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
 type InnerErrorKind string
 
@@ -173,6 +176,9 @@ func (InnerErrorKindCodec) Decode(v core.Value) (InnerErrorKind, error) {
 	return DecodeInnerErrorKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *InnerErrorKindCodec) IsNil() bool { return c == nil }
+
 // Item is `item` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
 type Item struct {
 	// X is the `x` entry.
@@ -218,6 +224,9 @@ func (ItemCodec) Decode(v core.Value) (Item, error) {
 	return DecodeItem(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ItemCodec) IsNil() bool { return c == nil }
+
 // Items is `items` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
 type Items = []Item
 
@@ -243,6 +252,9 @@ func (ItemsCodec) Encode(x Items, at core.Encoding) (core.Value, error) {
 func (ItemsCodec) Decode(v core.Value) (Items, error) {
 	return DecodeItems(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ItemsCodec) IsNil() bool { return c == nil }
 
 // Mode is `mode` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
 type Mode string
@@ -289,6 +301,9 @@ func (ModeCodec) Encode(x Mode, at core.Encoding) (core.Value, error) {
 func (ModeCodec) Decode(v core.Value) (Mode, error) {
 	return DecodeMode(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ModeCodec) IsNil() bool { return c == nil }
 
 // Notice is `notice` (lang/go/internal/fixtures/schemas/fixture-a.cddl): an error family, by kind (NoticeKind).
 //
@@ -369,6 +384,9 @@ func (NoticeCodec) Decode(v core.Value) (Notice, error) {
 	return DecodeNotice(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NoticeCodec) IsNil() bool { return c == nil }
+
 // NoticeKind is `notice-kind` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
 type NoticeKind string
 
@@ -411,3 +429,6 @@ func (NoticeKindCodec) Encode(x NoticeKind, at core.Encoding) (core.Value, error
 func (NoticeKindCodec) Decode(v core.Value) (NoticeKind, error) {
 	return DecodeNoticeKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NoticeKindCodec) IsNil() bool { return c == nil }

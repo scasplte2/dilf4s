@@ -177,7 +177,8 @@ code stays the caller's own (a hand-made leaf's functions, a codec made otherwis
 each time it is called as every caller function is above: one revoked since is refused, never called. What such code
 gives is checked as a `Result` before anything of it is read, in O(1): an object (not a revoked Proxy) whose `ok`, read
 once, is `true` or `false`, then its `value` or `error`, read once (an encode refusal must be a canonical error, its
-`TypeMismatch` holding a schema reason, and a decode refusal a decode failure, its `reason` a decode reason and its
+`TypeMismatch` holding a schema reason, or `TooLarge` with a limit from 0 to the encoding ceiling, the budget's
+refusal passed on, and a decode refusal a decode failure, its `reason` a decode reason and its
 `path` an array of path segments, read by index). Anything else (`undefined`, a number, `{ ok: "yes" }`) is a `TypeMismatch` when encoding, and a decode failure
 when decoding, never a throw; `toCbor`, `fromCbor`, `fromJson` and `decodeWithin` check a hand-made codec they are
 given in the same way. A codec built from core's combinators alone, as every generated one is, does none of these
@@ -311,11 +312,16 @@ Further rules:
   (`jlvm.md` §2), so whether a model fits depends on its value alone. The default budget is 2^24
   (`limits.max-proof-weight`) in every SDK; a caller gives another to Go's `EncodingWithin` (where 0, the zero
   `Encoding`, is the default), Rust's `Codec::encode_within` and `Model::to_value_within`, and TypeScript's
-  `encodeWithin`; a budget past `limits.canonical-max-weight` is that, and TypeScript's negative budget is 0. A model's
+  `encodeWithin`; a budget past the encoding ceiling is applied as the ceiling, as no value is heavier than its
+  encoding is long, so none heavier encodes (a value whose weight saturates is refused under every budget), and
+  TypeScript's negative budget is 0. A model's
   CBOR within a byte limit (`ToCBORWithin`, `to_cbor_within`, `toCborWithin`) is encoded within a weight budget of the
   limit, as no encoding is shorter than its weight, a limit of 0 refused first. The charges, in order: an array's own
-  node, then its length against the budget left (each element weighs at least 1), before any element is built, then
-  each element as it is built, a null by its array; a text by its length before its content is checked (its UTF-8,
+  node, then its length against the budget left (each element weighs at least 1), and then, past the ceiling's reach
+  (its head and a byte for each element longer than the ceiling), `TooLarge` with the ceiling as its limit, before any
+  element is built; then
+  each element as it is built, a null by its array (a null at the root, which has no container, by the root); a text
+  by its length before its content is checked (its UTF-8,
   size and pattern), once; a byte string after its size bound, before it is copied; a map's own node as it opens, and
   each key once its value is built; a record's own node and the keys it keeps once its fields are built. The null
   members a map or record drops are charged with their keys

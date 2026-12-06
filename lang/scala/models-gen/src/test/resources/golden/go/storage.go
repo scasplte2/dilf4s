@@ -63,3 +63,6 @@ func (VersionedRecordCodec) Encode(x VersionedRecord, at core.Encoding) (core.Va
 func (VersionedRecordCodec) Decode(v core.Value) (VersionedRecord, error) {
 	return DecodeVersionedRecord(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedRecordCodec) IsNil() bool { return c == nil }

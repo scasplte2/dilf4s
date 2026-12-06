@@ -111,6 +111,9 @@ func (CryptoBackendOperationCodec) Decode(v core.Value) (CryptoBackendOperation,
 	return DecodeCryptoBackendOperation(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoBackendOperationCodec) IsNil() bool { return c == nil }
+
 // CryptoEncodingReason is `crypto-encoding-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoEncodingReasonKind).
 //
 // Why bytes are not their subject (signing.md section 1), checked in this order: the length, then the subject's rules
@@ -433,6 +436,9 @@ func (CryptoEncodingReasonCodec) Decode(v core.Value) (CryptoEncodingReason, err
 	return DecodeCryptoEncodingReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoEncodingReasonCodec) IsNil() bool { return c == nil }
+
 // CryptoEncodingReasonKind is `crypto-encoding-reason-kind` (shared/schemas/crypto-errors.cddl).
 type CryptoEncodingReasonKind string
 
@@ -499,6 +505,9 @@ func (CryptoEncodingReasonKindCodec) Encode(x CryptoEncodingReasonKind, at core.
 func (CryptoEncodingReasonKindCodec) Decode(v core.Value) (CryptoEncodingReasonKind, error) {
 	return DecodeCryptoEncodingReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoEncodingReasonKindCodec) IsNil() bool { return c == nil }
 
 // CryptoError is `crypto-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoErrorKind).
 //
@@ -674,6 +683,9 @@ func (CryptoErrorCodec) Decode(v core.Value) (CryptoError, error) {
 	return DecodeCryptoError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoErrorCodec) IsNil() bool { return c == nil }
+
 // CryptoErrorKind is `crypto-error-kind` (shared/schemas/crypto-errors.cddl).
 type CryptoErrorKind string
 
@@ -722,6 +734,9 @@ func (CryptoErrorKindCodec) Encode(x CryptoErrorKind, at core.Encoding) (core.Va
 func (CryptoErrorKindCodec) Decode(v core.Value) (CryptoErrorKind, error) {
 	return DecodeCryptoErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoErrorKindCodec) IsNil() bool { return c == nil }
 
 // CryptoKeyReason is `crypto-key-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoKeyReasonKind).
 //
@@ -1122,6 +1137,9 @@ func (CryptoKeyReasonCodec) Decode(v core.Value) (CryptoKeyReason, error) {
 	return DecodeCryptoKeyReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoKeyReasonCodec) IsNil() bool { return c == nil }
+
 // CryptoKeyReasonKind is `crypto-key-reason-kind` (shared/schemas/crypto-errors.cddl).
 type CryptoKeyReasonKind string
 
@@ -1191,6 +1209,9 @@ func (CryptoKeyReasonKindCodec) Encode(x CryptoKeyReasonKind, at core.Encoding) 
 func (CryptoKeyReasonKindCodec) Decode(v core.Value) (CryptoKeyReasonKind, error) {
 	return DecodeCryptoKeyReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoKeyReasonKindCodec) IsNil() bool { return c == nil }
 
 // CryptoSubject is `crypto-subject` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoSubjectKind).
 //
@@ -1559,6 +1580,9 @@ func (CryptoSubjectCodec) Decode(v core.Value) (CryptoSubject, error) {
 	return DecodeCryptoSubject(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoSubjectCodec) IsNil() bool { return c == nil }
+
 // CryptoSubjectKind is `crypto-subject-kind` (shared/schemas/crypto-errors.cddl).
 type CryptoSubjectKind string
 
@@ -1631,6 +1655,9 @@ func (CryptoSubjectKindCodec) Encode(x CryptoSubjectKind, at core.Encoding) (cor
 func (CryptoSubjectKindCodec) Decode(v core.Value) (CryptoSubjectKind, error) {
 	return DecodeCryptoSubjectKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CryptoSubjectKindCodec) IsNil() bool { return c == nil }
 
 // DerivationReason is `derivation-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (DerivationReasonKind).
 //
@@ -1994,6 +2021,9 @@ func (DerivationReasonCodec) Decode(v core.Value) (DerivationReason, error) {
 	return DecodeDerivationReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DerivationReasonCodec) IsNil() bool { return c == nil }
+
 // DerivationReasonKind is `derivation-reason-kind` (shared/schemas/crypto-errors.cddl).
 type DerivationReasonKind string
 
@@ -2063,6 +2093,9 @@ func (DerivationReasonKindCodec) Encode(x DerivationReasonKind, at core.Encoding
 func (DerivationReasonKindCodec) Decode(v core.Value) (DerivationReasonKind, error) {
 	return DecodeDerivationReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DerivationReasonKindCodec) IsNil() bool { return c == nil }
 
 // EcrecoverError is `ecrecover-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (EcrecoverErrorKind).
 //
@@ -2262,6 +2295,9 @@ func (EcrecoverErrorCodec) Decode(v core.Value) (EcrecoverError, error) {
 	return DecodeEcrecoverError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverErrorCodec) IsNil() bool { return c == nil }
+
 // EcrecoverErrorKind is `ecrecover-error-kind` (shared/schemas/crypto-errors.cddl).
 type EcrecoverErrorKind string
 
@@ -2313,6 +2349,9 @@ func (EcrecoverErrorKindCodec) Encode(x EcrecoverErrorKind, at core.Encoding) (c
 func (EcrecoverErrorKindCodec) Decode(v core.Value) (EcrecoverErrorKind, error) {
 	return DecodeEcrecoverErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverErrorKindCodec) IsNil() bool { return c == nil }
 
 // EcrecoverKeyFault is `ecrecover-key-fault` (shared/schemas/crypto-errors.cddl): an error family, by kind (EcrecoverKeyFaultKind).
 //
@@ -2473,6 +2512,9 @@ func (EcrecoverKeyFaultCodec) Decode(v core.Value) (EcrecoverKeyFault, error) {
 	return DecodeEcrecoverKeyFault(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverKeyFaultCodec) IsNil() bool { return c == nil }
+
 // EcrecoverKeyFaultKind is `ecrecover-key-fault-kind` (shared/schemas/crypto-errors.cddl).
 type EcrecoverKeyFaultKind string
 
@@ -2522,6 +2564,9 @@ func (EcrecoverKeyFaultKindCodec) Decode(v core.Value) (EcrecoverKeyFaultKind, e
 	return DecodeEcrecoverKeyFaultKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EcrecoverKeyFaultKindCodec) IsNil() bool { return c == nil }
+
 // Groth16Coordinate is `groth16-coordinate` (shared/schemas/crypto-errors.cddl).
 //
 // A coordinate of A, read to negate it.
@@ -2569,6 +2614,9 @@ func (Groth16CoordinateCodec) Encode(x Groth16Coordinate, at core.Encoding) (cor
 func (Groth16CoordinateCodec) Decode(v core.Value) (Groth16Coordinate, error) {
 	return DecodeGroth16Coordinate(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16CoordinateCodec) IsNil() bool { return c == nil }
 
 // Groth16Error is `groth16-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (Groth16ErrorKind).
 //
@@ -2756,6 +2804,9 @@ func (Groth16ErrorCodec) Decode(v core.Value) (Groth16Error, error) {
 	return DecodeGroth16Error(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16ErrorCodec) IsNil() bool { return c == nil }
+
 // Groth16ErrorKind is `groth16-error-kind` (shared/schemas/crypto-errors.cddl).
 type Groth16ErrorKind string
 
@@ -2808,6 +2859,9 @@ func (Groth16ErrorKindCodec) Decode(v core.Value) (Groth16ErrorKind, error) {
 	return DecodeGroth16ErrorKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16ErrorKindCodec) IsNil() bool { return c == nil }
+
 // Groth16Framing is `groth16-framing` (shared/schemas/crypto-errors.cddl).
 //
 // SP1's framing of a proof (zk.md section 2): its verifier selector, its exit code (zero), its VK root.
@@ -2858,6 +2912,9 @@ func (Groth16FramingCodec) Encode(x Groth16Framing, at core.Encoding) (core.Valu
 func (Groth16FramingCodec) Decode(v core.Value) (Groth16Framing, error) {
 	return DecodeGroth16Framing(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16FramingCodec) IsNil() bool { return c == nil }
 
 // Groth16InvalidReason is `groth16-invalid-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (Groth16InvalidReasonKind).
 //
@@ -3018,6 +3075,9 @@ func (Groth16InvalidReasonCodec) Decode(v core.Value) (Groth16InvalidReason, err
 	return DecodeGroth16InvalidReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16InvalidReasonCodec) IsNil() bool { return c == nil }
+
 // Groth16InvalidReasonKind is `groth16-invalid-reason-kind` (shared/schemas/crypto-errors.cddl).
 type Groth16InvalidReasonKind string
 
@@ -3066,6 +3126,9 @@ func (Groth16InvalidReasonKindCodec) Encode(x Groth16InvalidReasonKind, at core.
 func (Groth16InvalidReasonKindCodec) Decode(v core.Value) (Groth16InvalidReasonKind, error) {
 	return DecodeGroth16InvalidReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16InvalidReasonKindCodec) IsNil() bool { return c == nil }
 
 // Groth16KeyPoint is `groth16-key-point` (shared/schemas/crypto-errors.cddl).
 //
@@ -3123,6 +3186,9 @@ func (Groth16KeyPointCodec) Encode(x Groth16KeyPoint, at core.Encoding) (core.Va
 func (Groth16KeyPointCodec) Decode(v core.Value) (Groth16KeyPoint, error) {
 	return DecodeGroth16KeyPoint(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16KeyPointCodec) IsNil() bool { return c == nil }
 
 // Groth16MalformedReason is `groth16-malformed-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (Groth16MalformedReasonKind).
 //
@@ -3440,6 +3506,9 @@ func (Groth16MalformedReasonCodec) Decode(v core.Value) (Groth16MalformedReason,
 	return DecodeGroth16MalformedReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16MalformedReasonCodec) IsNil() bool { return c == nil }
+
 // Groth16MalformedReasonKind is `groth16-malformed-reason-kind` (shared/schemas/crypto-errors.cddl).
 type Groth16MalformedReasonKind string
 
@@ -3498,6 +3567,9 @@ func (Groth16MalformedReasonKindCodec) Decode(v core.Value) (Groth16MalformedRea
 	return DecodeGroth16MalformedReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16MalformedReasonKindCodec) IsNil() bool { return c == nil }
+
 // Groth16ProofPoint is `groth16-proof-point` (shared/schemas/crypto-errors.cddl).
 //
 // A proof's point: A (G1), B (G2) or C (G1).
@@ -3548,6 +3620,9 @@ func (Groth16ProofPointCodec) Encode(x Groth16ProofPoint, at core.Encoding) (cor
 func (Groth16ProofPointCodec) Decode(v core.Value) (Groth16ProofPoint, error) {
 	return DecodeGroth16ProofPoint(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16ProofPointCodec) IsNil() bool { return c == nil }
 
 // Groth16Subject is `groth16-subject` (shared/schemas/crypto-errors.cddl).
 //
@@ -3618,6 +3693,9 @@ func (Groth16SubjectCodec) Encode(x Groth16Subject, at core.Encoding) (core.Valu
 func (Groth16SubjectCodec) Decode(v core.Value) (Groth16Subject, error) {
 	return DecodeGroth16Subject(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Groth16SubjectCodec) IsNil() bool { return c == nil }
 
 // GroupDecodeReason is `group-decode-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (GroupDecodeReasonKind).
 //
@@ -3831,6 +3909,9 @@ func (GroupDecodeReasonCodec) Decode(v core.Value) (GroupDecodeReason, error) {
 	return DecodeGroupDecodeReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *GroupDecodeReasonCodec) IsNil() bool { return c == nil }
+
 // GroupDecodeReasonKind is `group-decode-reason-kind` (shared/schemas/crypto-errors.cddl).
 type GroupDecodeReasonKind string
 
@@ -3885,6 +3966,9 @@ func (GroupDecodeReasonKindCodec) Encode(x GroupDecodeReasonKind, at core.Encodi
 func (GroupDecodeReasonKindCodec) Decode(v core.Value) (GroupDecodeReasonKind, error) {
 	return DecodeGroupDecodeReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *GroupDecodeReasonKindCodec) IsNil() bool { return c == nil }
 
 // KesError is `kes-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (KesErrorKind).
 //
@@ -4106,6 +4190,9 @@ func (KesErrorCodec) Decode(v core.Value) (KesError, error) {
 	return DecodeKesError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesErrorCodec) IsNil() bool { return c == nil }
+
 // KesErrorKind is `kes-error-kind` (shared/schemas/crypto-errors.cddl).
 type KesErrorKind string
 
@@ -4157,6 +4244,9 @@ func (KesErrorKindCodec) Encode(x KesErrorKind, at core.Encoding) (core.Value, e
 func (KesErrorKindCodec) Decode(v core.Value) (KesErrorKind, error) {
 	return DecodeKesErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesErrorKindCodec) IsNil() bool { return c == nil }
 
 // KesInconsistency is `kes-inconsistency` (shared/schemas/crypto-errors.cddl): an error family, by kind (KesInconsistencyKind).
 //
@@ -4495,6 +4585,9 @@ func (KesInconsistencyCodec) Decode(v core.Value) (KesInconsistency, error) {
 	return DecodeKesInconsistency(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesInconsistencyCodec) IsNil() bool { return c == nil }
+
 // KesInconsistencyKind is `kes-inconsistency-kind` (shared/schemas/crypto-errors.cddl).
 type KesInconsistencyKind string
 
@@ -4559,6 +4652,9 @@ func (KesInconsistencyKindCodec) Decode(v core.Value) (KesInconsistencyKind, err
 	return DecodeKesInconsistencyKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesInconsistencyKindCodec) IsNil() bool { return c == nil }
+
 // KesKeyPart is `kes-key-part` (shared/schemas/crypto-errors.cddl).
 //
 // A part of a KES signing key's encoding: a sum tree's leaf or node (a Cardano key at a depth is a node), or a
@@ -4610,6 +4706,9 @@ func (KesKeyPartCodec) Encode(x KesKeyPart, at core.Encoding) (core.Value, error
 func (KesKeyPartCodec) Decode(v core.Value) (KesKeyPart, error) {
 	return DecodeKesKeyPart(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesKeyPartCodec) IsNil() bool { return c == nil }
 
 // KesMalformedReason is `kes-malformed-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (KesMalformedReasonKind).
 //
@@ -4923,6 +5022,9 @@ func (KesMalformedReasonCodec) Decode(v core.Value) (KesMalformedReason, error) 
 	return DecodeKesMalformedReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesMalformedReasonCodec) IsNil() bool { return c == nil }
+
 // KesMalformedReasonKind is `kes-malformed-reason-kind` (shared/schemas/crypto-errors.cddl).
 type KesMalformedReasonKind string
 
@@ -4978,6 +5080,9 @@ func (KesMalformedReasonKindCodec) Decode(v core.Value) (KesMalformedReasonKind,
 	return DecodeKesMalformedReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesMalformedReasonKindCodec) IsNil() bool { return c == nil }
+
 // KesSubject is `kes-subject` (shared/schemas/crypto-errors.cddl).
 //
 // An exact-width input of a KES operation: a key pair's seed, a signing key, a verifying key or a signature.
@@ -5032,6 +5137,9 @@ func (KesSubjectCodec) Decode(v core.Value) (KesSubject, error) {
 	return DecodeKesSubject(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesSubjectCodec) IsNil() bool { return c == nil }
+
 // KesTree is `kes-tree` (shared/schemas/crypto-errors.cddl).
 //
 // A sum tree whose active leaf is meant: a sum key's own ("sum"), or a product key's super or sub tree.
@@ -5082,6 +5190,9 @@ func (KesTreeCodec) Encode(x KesTree, at core.Encoding) (core.Value, error) {
 func (KesTreeCodec) Decode(v core.Value) (KesTree, error) {
 	return DecodeKesTree(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KesTreeCodec) IsNil() bool { return c == nil }
 
 // KeyError is `key-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (KeyErrorKind).
 //
@@ -5390,6 +5501,9 @@ func (KeyErrorCodec) Decode(v core.Value) (KeyError, error) {
 	return DecodeKeyError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KeyErrorCodec) IsNil() bool { return c == nil }
+
 // KeyErrorKind is `key-error-kind` (shared/schemas/crypto-errors.cddl).
 type KeyErrorKind string
 
@@ -5447,6 +5561,9 @@ func (KeyErrorKindCodec) Encode(x KeyErrorKind, at core.Encoding) (core.Value, e
 func (KeyErrorKindCodec) Decode(v core.Value) (KeyErrorKind, error) {
 	return DecodeKeyErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *KeyErrorKindCodec) IsNil() bool { return c == nil }
 
 // MnemonicReason is `mnemonic-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (MnemonicReasonKind).
 //
@@ -5649,6 +5766,9 @@ func (MnemonicReasonCodec) Decode(v core.Value) (MnemonicReason, error) {
 	return DecodeMnemonicReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MnemonicReasonCodec) IsNil() bool { return c == nil }
+
 // MnemonicReasonKind is `mnemonic-reason-kind` (shared/schemas/crypto-errors.cddl).
 type MnemonicReasonKind string
 
@@ -5704,6 +5824,9 @@ func (MnemonicReasonKindCodec) Decode(v core.Value) (MnemonicReasonKind, error) 
 	return DecodeMnemonicReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MnemonicReasonKindCodec) IsNil() bool { return c == nil }
+
 // PassphraseReason is `passphrase-reason` (shared/schemas/crypto-errors.cddl).
 //
 // Why a passphrase is refused: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, a noncharacter or
@@ -5757,6 +5880,9 @@ func (PassphraseReasonCodec) Encode(x PassphraseReason, at core.Encoding) (core.
 func (PassphraseReasonCodec) Decode(v core.Value) (PassphraseReason, error) {
 	return DecodePassphraseReason(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PassphraseReasonCodec) IsNil() bool { return c == nil }
 
 // PathRefusal is `path-refusal` (shared/schemas/crypto-errors.cddl).
 //
@@ -5819,6 +5945,9 @@ func (PathRefusalCodec) Encode(x PathRefusal, at core.Encoding) (core.Value, err
 func (PathRefusalCodec) Decode(v core.Value) (PathRefusal, error) {
 	return DecodePathRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PathRefusalCodec) IsNil() bool { return c == nil }
 
 // SigmaError is `sigma-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (SigmaErrorKind).
 //
@@ -6028,6 +6157,9 @@ func (SigmaErrorCodec) Decode(v core.Value) (SigmaError, error) {
 	return DecodeSigmaError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaErrorCodec) IsNil() bool { return c == nil }
+
 // SigmaErrorKind is `sigma-error-kind` (shared/schemas/crypto-errors.cddl).
 type SigmaErrorKind string
 
@@ -6079,6 +6211,9 @@ func (SigmaErrorKindCodec) Encode(x SigmaErrorKind, at core.Encoding) (core.Valu
 func (SigmaErrorKindCodec) Decode(v core.Value) (SigmaErrorKind, error) {
 	return DecodeSigmaErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaErrorKindCodec) IsNil() bool { return c == nil }
 
 // SigmaPointRole is `sigma-point-role` (shared/schemas/crypto-errors.cddl).
 //
@@ -6136,6 +6271,9 @@ func (SigmaPointRoleCodec) Encode(x SigmaPointRole, at core.Encoding) (core.Valu
 func (SigmaPointRoleCodec) Decode(v core.Value) (SigmaPointRole, error) {
 	return DecodeSigmaPointRole(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaPointRoleCodec) IsNil() bool { return c == nil }
 
 // SigmaPropositionReason is `sigma-proposition-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (SigmaPropositionReasonKind).
 //
@@ -6652,6 +6790,9 @@ func (SigmaPropositionReasonCodec) Decode(v core.Value) (SigmaPropositionReason,
 	return DecodeSigmaPropositionReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaPropositionReasonCodec) IsNil() bool { return c == nil }
+
 // SigmaPropositionReasonKind is `sigma-proposition-reason-kind` (shared/schemas/crypto-errors.cddl).
 type SigmaPropositionReasonKind string
 
@@ -6731,6 +6872,9 @@ func (SigmaPropositionReasonKindCodec) Decode(v core.Value) (SigmaPropositionRea
 	return DecodeSigmaPropositionReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaPropositionReasonKindCodec) IsNil() bool { return c == nil }
+
 // SigmaPropositionType is `sigma-proposition-type` (shared/schemas/crypto-errors.cddl).
 //
 // A proposition's type (sigma.md section 3).
@@ -6787,6 +6931,9 @@ func (SigmaPropositionTypeCodec) Encode(x SigmaPropositionType, at core.Encoding
 func (SigmaPropositionTypeCodec) Decode(v core.Value) (SigmaPropositionType, error) {
 	return DecodeSigmaPropositionType(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaPropositionTypeCodec) IsNil() bool { return c == nil }
 
 // SigmaProverError is `sigma-prover-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (SigmaProverErrorKind).
 //
@@ -7175,6 +7322,9 @@ func (SigmaProverErrorCodec) Decode(v core.Value) (SigmaProverError, error) {
 	return DecodeSigmaProverError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaProverErrorCodec) IsNil() bool { return c == nil }
+
 // SigmaProverErrorKind is `sigma-prover-error-kind` (shared/schemas/crypto-errors.cddl).
 type SigmaProverErrorKind string
 
@@ -7238,6 +7388,9 @@ func (SigmaProverErrorKindCodec) Encode(x SigmaProverErrorKind, at core.Encoding
 func (SigmaProverErrorKindCodec) Decode(v core.Value) (SigmaProverErrorKind, error) {
 	return DecodeSigmaProverErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaProverErrorKindCodec) IsNil() bool { return c == nil }
 
 // SigningScheme is `signing-scheme` (shared/schemas/crypto-errors.cddl).
 //
@@ -7304,6 +7457,9 @@ func (SigningSchemeCodec) Encode(x SigningScheme, at core.Encoding) (core.Value,
 func (SigningSchemeCodec) Decode(v core.Value) (SigningScheme, error) {
 	return DecodeSigningScheme(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigningSchemeCodec) IsNil() bool { return c == nil }
 
 // VrfError is `vrf-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (VrfErrorKind).
 //
@@ -7606,6 +7762,9 @@ func (VrfErrorCodec) Decode(v core.Value) (VrfError, error) {
 	return DecodeVrfError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfErrorCodec) IsNil() bool { return c == nil }
+
 // VrfErrorKind is `vrf-error-kind` (shared/schemas/crypto-errors.cddl).
 type VrfErrorKind string
 
@@ -7670,6 +7829,9 @@ func (VrfErrorKindCodec) Decode(v core.Value) (VrfErrorKind, error) {
 	return DecodeVrfErrorKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfErrorKindCodec) IsNil() bool { return c == nil }
+
 // VrfHashToCurveReason is `vrf-hash-to-curve-reason` (shared/schemas/crypto-errors.cddl).
 //
 // Why hashing to the curve found no point: TAI tried every counter in 0..255 ("countersExhausted"); Elligator 2 (ELL2
@@ -7722,6 +7884,9 @@ func (VrfHashToCurveReasonCodec) Encode(x VrfHashToCurveReason, at core.Encoding
 func (VrfHashToCurveReasonCodec) Decode(v core.Value) (VrfHashToCurveReason, error) {
 	return DecodeVrfHashToCurveReason(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfHashToCurveReasonCodec) IsNil() bool { return c == nil }
 
 // VrfSubject is `vrf-subject` (shared/schemas/crypto-errors.cddl).
 //
@@ -7777,6 +7942,9 @@ func (VrfSubjectCodec) Encode(x VrfSubject, at core.Encoding) (core.Value, error
 func (VrfSubjectCodec) Decode(v core.Value) (VrfSubject, error) {
 	return DecodeVrfSubject(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VrfSubjectCodec) IsNil() bool { return c == nil }
 
 // WordListReason is `word-list-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (WordListReasonKind).
 //
@@ -8019,6 +8187,9 @@ func (WordListReasonCodec) Decode(v core.Value) (WordListReason, error) {
 	return DecodeWordListReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *WordListReasonCodec) IsNil() bool { return c == nil }
+
 // WordListReasonKind is `word-list-reason-kind` (shared/schemas/crypto-errors.cddl).
 type WordListReasonKind string
 
@@ -8076,6 +8247,9 @@ func (WordListReasonKindCodec) Encode(x WordListReasonKind, at core.Encoding) (c
 func (WordListReasonKindCodec) Decode(v core.Value) (WordListReasonKind, error) {
 	return DecodeWordListReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *WordListReasonKindCodec) IsNil() bool { return c == nil }
 
 // ZkCoordinate is `zk-coordinate` (shared/schemas/crypto-errors.cddl).
 //
@@ -8144,6 +8318,9 @@ func (ZkCoordinateCodec) Decode(v core.Value) (ZkCoordinate, error) {
 	return DecodeZkCoordinate(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkCoordinateCodec) IsNil() bool { return c == nil }
+
 // ZkEncoding is `zk-encoding` (shared/schemas/crypto-errors.cddl).
 //
 // An exact-width encoding a BN254 operation reads: a G1 point (64 bytes), a G2 point (128) or a scalar (32).
@@ -8194,6 +8371,9 @@ func (ZkEncodingCodec) Encode(x ZkEncoding, at core.Encoding) (core.Value, error
 func (ZkEncodingCodec) Decode(v core.Value) (ZkEncoding, error) {
 	return DecodeZkEncoding(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkEncodingCodec) IsNil() bool { return c == nil }
 
 // ZkError is `zk-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (ZkErrorKind).
 //
@@ -8316,6 +8496,9 @@ func (ZkErrorCodec) Decode(v core.Value) (ZkError, error) {
 	return DecodeZkError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkErrorCodec) IsNil() bool { return c == nil }
+
 // ZkErrorKind is `zk-error-kind` (shared/schemas/crypto-errors.cddl).
 type ZkErrorKind string
 
@@ -8361,6 +8544,9 @@ func (ZkErrorKindCodec) Encode(x ZkErrorKind, at core.Encoding) (core.Value, err
 func (ZkErrorKindCodec) Decode(v core.Value) (ZkErrorKind, error) {
 	return DecodeZkErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkErrorKindCodec) IsNil() bool { return c == nil }
 
 // ZkGroup is `zk-group` (shared/schemas/crypto-errors.cddl).
 //
@@ -8409,6 +8595,9 @@ func (ZkGroupCodec) Encode(x ZkGroup, at core.Encoding) (core.Value, error) {
 func (ZkGroupCodec) Decode(v core.Value) (ZkGroup, error) {
 	return DecodeZkGroup(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkGroupCodec) IsNil() bool { return c == nil }
 
 // ZkMalformedReason is `zk-malformed-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (ZkMalformedReasonKind).
 //
@@ -8702,6 +8891,9 @@ func (ZkMalformedReasonCodec) Decode(v core.Value) (ZkMalformedReason, error) {
 	return DecodeZkMalformedReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkMalformedReasonCodec) IsNil() bool { return c == nil }
+
 // ZkMalformedReasonKind is `zk-malformed-reason-kind` (shared/schemas/crypto-errors.cddl).
 type ZkMalformedReasonKind string
 
@@ -8757,6 +8949,9 @@ func (ZkMalformedReasonKindCodec) Decode(v core.Value) (ZkMalformedReasonKind, e
 	return DecodeZkMalformedReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkMalformedReasonKindCodec) IsNil() bool { return c == nil }
+
 // ZkOperation is `zk-operation` (shared/schemas/crypto-errors.cddl).
 //
 // A BN254 operation: EIP-196's addition and multiplication, EIP-197's pairing.
@@ -8807,6 +9002,9 @@ func (ZkOperationCodec) Encode(x ZkOperation, at core.Encoding) (core.Value, err
 func (ZkOperationCodec) Decode(v core.Value) (ZkOperation, error) {
 	return DecodeZkOperation(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkOperationCodec) IsNil() bool { return c == nil }
 
 // ZkPointReason is `zk-point-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (ZkPointReasonKind).
 //
@@ -8979,6 +9177,9 @@ func (ZkPointReasonCodec) Decode(v core.Value) (ZkPointReason, error) {
 	return DecodeZkPointReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkPointReasonCodec) IsNil() bool { return c == nil }
+
 // ZkPointReasonKind is `zk-point-reason-kind` (shared/schemas/crypto-errors.cddl).
 type ZkPointReasonKind string
 
@@ -9027,3 +9228,6 @@ func (ZkPointReasonKindCodec) Encode(x ZkPointReasonKind, at core.Encoding) (cor
 func (ZkPointReasonKindCodec) Decode(v core.Value) (ZkPointReasonKind, error) {
 	return DecodeZkPointReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkPointReasonKindCodec) IsNil() bool { return c == nil }

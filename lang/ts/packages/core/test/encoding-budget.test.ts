@@ -3,7 +3,7 @@
 // before more than the budget is built. The default is the proof weight, 2^24; a caller gives its own. Every refusal is
 // compared whole.
 import { describe, expect, it } from "vitest";
-import { cbor, codec, MapValue, models, NullValue } from "../src/index.js";
+import { ArrayValue, BytesValue, cbor, codec, MapValue, MAX_WEIGHT, models, NullValue, type Value } from "../src/index.js";
 import { expectOk } from "./vectors.js";
 
 const tooLarge = (limit: number) => ({ ok: false, error: { kind: "TooLarge", limit } });
@@ -87,10 +87,73 @@ describe("the encoding budget", () => {
       (v) => codec.text.decode(v),
     );
     expect(codec.vector(passing, 0, null).encode(["a"])).toStrictEqual(tooLarge(7));
-    const odd = codec.leaf<string>(
-      () => ({ ok: false, error: { kind: "TooLarge", limit: -1 } }),
+    const notAResult = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "Misuse", misuse: "notAResult" } } };
+    for (const limit of [-1, cbor.MAX_ENCODED_BYTES + 1, 0.5]) {
+      const odd = codec.leaf<string>(
+        () => ({ ok: false, error: { kind: "TooLarge", limit } }),
+        (v) => codec.text.decode(v),
+      );
+      expect(odd.encode("a"), `a limit of ${String(limit)}`).toStrictEqual(notAResult);
+    }
+    const atCeiling = codec.leaf<string>(
+      () => ({ ok: false, error: { kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES } }),
       (v) => codec.text.decode(v),
     );
-    expect(odd.encode("a")).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "Misuse", misuse: "notAResult" } } });
+    expect(atCeiling.encode("a"), "a limit of the ceiling").toStrictEqual(tooLarge(cbor.MAX_ENCODED_BYTES));
+  });
+
+  it("charges a union's text before it is built, at the root and in a container", () => {
+    const types = models.codecErrors.HostType;
+    expect(codec.encodeWithin(types, "boolean", 7n), "at the root, past it").toStrictEqual(tooLarge(7));
+    expect(expectOk(codec.encodeWithin(types, "boolean", 8n), "at the root, within it").weight).toBe(8n);
+    const listed = codec.vector(types, 0, null);
+    expect(codec.encodeWithin(listed, ["text"], 5n), "in an array, past it").toStrictEqual(tooLarge(5));
+    expect(expectOk(codec.encodeWithin(listed, ["text"], 6n), "in an array, within it").weight).toBe(6n);
+  });
+
+  it("charges a literal text before it is given, built once with the codec", () => {
+    const abc = codec.literalText("abc");
+    expect(codec.encodeWithin(abc, "abc", 3n)).toStrictEqual(tooLarge(3));
+    expect(expectOk(codec.encodeWithin(abc, "abc", 4n), "within its weight").weight).toBe(4n);
+  });
+
+  it("charges a null at the root, which no container charges", () => {
+    expect(codec.encodeWithin(codec.any, NullValue.instance, 0n), "within 0").toStrictEqual(tooLarge(0));
+    expect(expectOk(codec.encodeWithin(codec.any, NullValue.instance, 1n), "within its weight").kind).toBe("null");
+  });
+
+  it("refuses a value heavier than the ceiling under any budget, alone or in an array", () => {
+    // 64 levels of pairs over one byte string weigh past 2^63 - 1, saturating there
+    let shared: Value = expectOk(BytesValue.of(new Uint8Array(1)), "a byte");
+    for (let i = 0; i < 64; i++) shared = expectOk(ArrayValue.of([shared, shared]), "a pair");
+    expect(shared.weight).toBe(MAX_WEIGHT);
+    const all = 2n ** 64n;
+    expect(codec.encodeWithin(codec.any, shared, all), "alone").toStrictEqual(tooLarge(cbor.MAX_ENCODED_BYTES));
+    expect(codec.encodeWithin(codec.vector(codec.any, 0, null), [shared], all), "in an array").toStrictEqual(tooLarge(cbor.MAX_ENCODED_BYTES));
+  });
+
+  it("refuses an array the ceiling holds by weight but no encoding within it does, before any element", () => {
+    const unbounded = codec.vector(codec.literalText("x"), 0, null);
+    const all = 2n ** 64n;
+    // an array of 2^16 or more elements has a 5-byte head: ceiling - 5 elements of a byte each are the most it holds
+    const oneMore = new Array<"x">(cbor.MAX_ENCODED_BYTES - 4);
+    expect(codec.encodeWithin(unbounded, oneMore, all), "one more than it holds").toStrictEqual(tooLarge(cbor.MAX_ENCODED_BYTES));
+    const most = new Array<"x">(cbor.MAX_ENCODED_BYTES - 5);
+    // a sparse array's first element is undefined, which the element refuses: the array was not refused first
+    expect(codec.encodeWithin(unbounded, most, all), "the most it holds").toStrictEqual({
+      ok: false,
+      error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "text" } },
+    });
+  });
+
+  it("refuses a text past the budget by its UTF-16 length or, failing that, its UTF-8 length", () => {
+    expect(codec.encodeWithin(codec.text, "x".repeat(10), 5n), "by its UTF-16 length").toStrictEqual(tooLarge(5));
+    // two units, four bytes: within the budget by the units, past it by the bytes
+    expect(codec.encodeWithin(codec.text, "éé", 4n), "by its UTF-8 length").toStrictEqual(tooLarge(4));
+    expect(expectOk(codec.encodeWithin(codec.text, "éé", 5n), "within it").weight).toBe(5n);
+    expect(codec.encodeWithin(codec.sizedText(0, 3), "éé", 5n), "then its size, by the length measured").toStrictEqual({
+      ok: false,
+      error: { kind: "TypeMismatch", reason: { kind: "TextLength", actual: 4, lower: 0, upper: 3 } },
+    });
   });
 });

@@ -245,7 +245,7 @@ interface Tally {
 
 const tallyOf = (budget: bigint): Tally => ({ budget, kept: 0n, dropped: 0n });
 
-/** A budget as a refusal names it: at most the encoding ceiling. */
+/** A budget or an allowance as a refusal names it: as applied, at most the encoding ceiling. */
 const appliedLimit = (budget: bigint): number => Number(budget < BigInt(MAX_ENCODED_BYTES) ? budget : BigInt(MAX_ENCODED_BYTES));
 
 /** Whether `n` more of weight fit the budget, charging nothing. */
@@ -274,14 +274,34 @@ function drop(t: Tally, w: bigint): Err<TooLarge> | undefined {
 /** A text's or byte string's weight: one node and its length in bytes. */
 const sizedWeight = (n: number): bigint => 1n + BigInt(n);
 
+/**
+ * Whether an array of `n` elements can be encoded within {@link MAX_ENCODED_BYTES}: its shortest head (five bytes from
+ * 2^16 elements, past which every array this checks is) and a byte for each element, at least.
+ */
+const arrayFits = (n: number): boolean => n <= MAX_ENCODED_BYTES - (n < 24 ? 1 : n < 0x100 ? 2 : n < 0x10000 ? 3 : 5);
+
+/**
+ * The UTF-8 length of `s`, if a text of it fits `room`, or the refusal: its UTF-16 length, which is no more, is asked
+ * first, so a text past the budget by that is refused in O(1), never measured.
+ */
+function measuredText(room: Room, s: string): number | TooLarge {
+  const short = room(sizedWeight(s.length));
+  if (short !== undefined) return short;
+  const n = utf8LengthOf(s);
+  return room(sizedWeight(n)) ?? n;
+}
+
 /** A leaf's outcome, its value charged (a null is charged by its container, which keeps it or drops it). */
 function charged(t: Tally, r: Result<Value, CanonicalError | TooLarge>): Result<Value, CanonicalError | TooLarge> {
   if (!r.ok || !isValue(r.value) || r.value.kind === "null") return r;
   return charge(t, r.value.weight) ?? r;
 }
 
-/** A caller's weight budget: below 0 is 0, past {@link MAX_WEIGHT} is that ceiling, as {@link decodeWithin}'s. */
-const encodeBudget = (maxWeight: bigint): bigint => (maxWeight < 0n ? 0n : maxWeight > MAX_WEIGHT ? MAX_WEIGHT : maxWeight);
+/**
+ * A caller's weight budget as applied: below 0 is 0, and past {@link MAX_ENCODED_BYTES} is that ceiling, as no value is
+ * heavier than its encoding is long, so none heavier encodes.
+ */
+const encodeBudget = (maxWeight: bigint): bigint => (maxWeight < 0n ? 0n : maxWeight > BigInt(MAX_ENCODED_BYTES) ? BigInt(MAX_ENCODED_BYTES) : maxWeight);
 
 /** A codec of `plan`, which the combinator built from copies and gives to no one: its `shape` is a frozen copy. */
 function codecOf<T>(plan: CodecShape): Codec<T> {
@@ -413,9 +433,9 @@ const encodeAny = <T>(codec: Codec<T>, value: T, budget: bigint): Result<Value, 
 /**
  * `codec.encode(value)`, within a weight budget of `maxWeight` instead of {@link DEFAULT_ENCODING_WEIGHT}: every node
  * the value keeps is charged as it is built, so a value heavier than the budget is `TooLarge`, its limit the budget as
- * applied (at most {@link MAX_ENCODED_BYTES}), before more than the budget is built. The budget is brought into
- * `0..MAX_WEIGHT` first, as {@link decodeWithin}'s is. The codec's misuse first, then a budget that is no bigint (the
- * codec's misuse `weightBudget`, as decoding's).
+ * applied, before more than the budget is built. The budget is brought into `0..MAX_ENCODED_BYTES` first: no value
+ * heavier than its encoding is long, so none heavier encodes. The codec's misuse first, then a budget that is no bigint
+ * (the codec's misuse `weightBudget`, as decoding's).
  */
 export function encodeWithin<T>(codec: Codec<T>, value: T, maxWeight: bigint): Result<Value, CanonicalError | TooLarge> {
   const m = misuseOf(codec);
@@ -639,28 +659,29 @@ export const bytes: Codec<Uint8Array> = sizedBytes(0, null);
  */
 export function sizedText(lo: number, hi: number | null): Codec<string> {
   if (!sizeBounds(lo, hi)) return refusing("schemaSizeBounds");
-  const fits = (s: string): boolean => utf8LengthOf(s) >= lo && (hi === null || utf8LengthOf(s) <= hi);
+  const fits = (n: number): boolean => n >= lo && (hi === null || n <= hi);
   return leafOf(
     (s, _depth, room) => {
       if (!isString(s)) return notA("text");
       // the budget, by its length, before the text is checked or copied
-      const over = room(sizedWeight(utf8LengthOf(s)));
-      return over === undefined ? sizedTextValue(s, lo, hi, fits) : err(over);
+      const n = measuredText(room, s);
+      return typeof n === "number" ? sizedTextValue(s, n, lo, hi) : err(n);
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
-      return fits(v.value) ? ok(v.value) : decodeFailure({ kind: "TextLength", actual: utf8LengthOf(v.value), lower: lo, ...upper(hi) });
+      const n = utf8LengthOf(v.value);
+      return fits(n) ? ok(v.value) : decodeFailure({ kind: "TextLength", actual: n, lower: lo, ...upper(hi) });
     },
   );
 }
 
 export const text: Codec<string> = sizedText(0, null);
 
-/** The text value of `s`, if its length `fits`: a text checked against the budget already. */
-function sizedTextValue(s: string, lo: number, hi: number | null, fits: (s: string) => boolean): Result<Value, CanonicalError> {
+/** The text value of `s`, `n` UTF-8 bytes long, if that is `lo` to `hi`: a text checked against the budget already. */
+function sizedTextValue(s: string, n: number, lo: number, hi: number | null): Result<Value, CanonicalError> {
   const t = TextValue.of(s);
   if (!t.ok) return t;
-  return fits(s) ? t : refuse({ kind: "TextLength", actual: utf8LengthOf(s), lower: lo, ...upper(hi) });
+  return n >= lo && (hi === null || n <= hi) ? t : refuse({ kind: "TextLength", actual: n, lower: lo, ...upper(hi) });
 }
 
 /** The text value of `s`, if it matches `pattern`: a text checked against the budget already. */
@@ -699,8 +720,8 @@ export function matching(pattern: TextPattern): Codec<string> {
     (s, _depth, room) => {
       if (!isString(s)) return notA("text");
       // the budget, by its length, before the pattern reads it
-      const over = room(sizedWeight(utf8LengthOf(s)));
-      return over === undefined ? matchedText(pattern, s) : err(over);
+      const n = measuredText(room, s);
+      return typeof n === "number" ? matchedText(pattern, s) : err(n);
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
@@ -719,14 +740,13 @@ export function sizedMatching(pattern: TextPattern, lo: number, hi: number | nul
   // a new leaf has no parts to walk: either part's misuse is its own
   const m = misuseOf(sized) ?? misuseOf(matched);
   if (m !== undefined) return refusing(m);
-  const fits = (s: string): boolean => utf8LengthOf(s) >= lo && (hi === null || utf8LengthOf(s) <= hi);
   return leafOf(
     (s, _depth, room) => {
       if (!isString(s)) return notA("text");
       // the budget once, by its length, then the size, then the pattern
-      const over = room(sizedWeight(utf8LengthOf(s)));
-      if (over !== undefined) return err(over);
-      const t = sizedTextValue(s, lo, hi, fits);
+      const n = measuredText(room, s);
+      if (typeof n !== "number") return err(n);
+      const t = sizedTextValue(s, n, lo, hi);
       return t.ok ? matchedText(pattern, s) : t;
     },
     (v) => {
@@ -739,9 +759,15 @@ export function sizedMatching(pattern: TextPattern, lo: number, hi: number | nul
 /** Exactly the text `literal`, as its literal type: any other value is refused, as decoding refuses it. */
 export function literalText<S extends string>(literal: S): Codec<S> {
   if (!isString(literal)) return refusing("schemaTextLiteral");
+  // built once, with the codec: each value it encodes is charged it before it is given, and nothing is built for one
+  const built = TextValue.of(literal);
   return leafOf(
-    (s) => {
-      if ((s as unknown) === literal) return TextValue.of(literal);
+    (s, _depth, room) => {
+      if ((s as unknown) === literal) {
+        if (!built.ok) return built;
+        const over = room(built.value.weight);
+        return over === undefined ? built : err(over);
+      }
       return isString(s) ? refuse({ kind: "TextLiteral", expected: Preview.of(literal), actual: Preview.of(s) }) : notA("text");
     },
     (v) => {
@@ -1427,7 +1453,8 @@ function encodeWith(root: Codec<unknown>, value: unknown, depth: number, tally: 
       // a hand-made codec is caller code, and may give what is not a value: refused here, where its place is known, so
       // every part a container is built from is a value, and the containers are built without checking them again
       if (!isValue(step.done.value)) return encodeMisuse("encodedNotAValue");
-      if (top === undefined) return step.done;
+      // a leaf leaves a null to its container: the root has none, so a null there is charged here
+      if (top === undefined) return step.done.value.kind === "null" ? (charge(tally, 1n) ?? step.done) : step.done;
       step = nextEncoding(top, step.done.value, stack, tally);
     }
   } finally {
@@ -1442,7 +1469,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
   const followed = follow(
     codec,
     value,
-    (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<Value, CanonicalError> } => {
+    (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<Value, CanonicalError | TooLarge> } => {
       if (s.kind === "defer") {
         // a reference's target is checked when it is followed: a misused one is refused before it reads the value
         const to = s.resolve();
@@ -1460,7 +1487,12 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
         chosen = fit[0];
         return { to: fit[1] };
       }
-      if (typeof v === "string" && s.texts.length > 0) return { done: oneOfText(v, s.texts) };
+      if (typeof v === "string" && s.texts.length > 0) {
+        // one of the union's own texts, which costs no more to measure than the codec does, charged before it is built
+        if (!s.texts.includes(v)) return { done: oneOfText(v, s.texts) };
+        const over = charge(tally, sizedWeight(utf8LengthOf(v)));
+        return { done: over ?? TextValue.of(v) };
+      }
       const fit = typeof v === "object" && v !== null ? s.alternatives.find((a) => hasFieldsOf(v, a.required, a.allowed, s.known)) : undefined;
       return fit === undefined ? { done: refuse({ kind: "NoAlternative", choiceName: Preview.of(s.name) }) } : { to: fit.codec };
     },
@@ -1486,6 +1518,9 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       const own = charge(tally, 1n);
       if (own !== undefined) return { done: own };
       if (!hasRoom(tally, BigInt(length))) return { done: err(tooLarge(appliedLimit(tally.budget))) };
+      // one the ceiling holds by weight but no encoding within it can (its head, then a byte for each element at
+      // least) is refused by the ceiling, before any element is encoded
+      if (!arrayFits(length)) return { done: err(tooLarge(MAX_ENCODED_BYTES)) };
       return opened({ kind: "vector", items: value as readonly unknown[], length, at: 0, element: s.element, depth: depth + 1, out: [] }, stack, tally);
     }
     case "textMap": {

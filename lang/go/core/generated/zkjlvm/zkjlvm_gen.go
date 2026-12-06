@@ -149,6 +149,9 @@ func (ZkJlvmCauseCodec) Decode(v core.Value) (ZkJlvmCause, error) {
 	return DecodeZkJlvmCause(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmCauseCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmError is `zk-jlvm-error` (shared/schemas/zk-jlvm.cddl).
 //
 // "op" is present exactly for the kinds Type, Arity, Arithmetic, Domain and Crypto: the wire name of the operation that
@@ -220,6 +223,9 @@ func (ZkJlvmErrorCodec) Decode(v core.Value) (ZkJlvmError, error) {
 	return DecodeZkJlvmError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmErrorCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmGroth16Cause is `zk-jlvm-groth16-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmGroth16Cause struct {
 	// Groth16 is the `groth16` entry.
@@ -264,6 +270,9 @@ func (ZkJlvmGroth16CauseCodec) Encode(x ZkJlvmGroth16Cause, at core.Encoding) (c
 func (ZkJlvmGroth16CauseCodec) Decode(v core.Value) (ZkJlvmGroth16Cause, error) {
 	return DecodeZkJlvmGroth16Cause(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmGroth16CauseCodec) IsNil() bool { return c == nil }
 
 // ZkJlvmHashCause is `zk-jlvm-hash-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmHashCause struct {
@@ -310,6 +319,9 @@ func (ZkJlvmHashCauseCodec) Decode(v core.Value) (ZkJlvmHashCause, error) {
 	return DecodeZkJlvmHashCause(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmHashCauseCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmMerkleCause is `zk-jlvm-merkle-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmMerkleCause struct {
 	// Merkle is the `merkle` entry.
@@ -354,6 +366,9 @@ func (ZkJlvmMerkleCauseCodec) Encode(x ZkJlvmMerkleCause, at core.Encoding) (cor
 func (ZkJlvmMerkleCauseCodec) Decode(v core.Value) (ZkJlvmMerkleCause, error) {
 	return DecodeZkJlvmMerkleCause(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmMerkleCauseCodec) IsNil() bool { return c == nil }
 
 // ZkJlvmOutcome is `zk-jlvm-outcome` (shared/schemas/zk-jlvm.cddl): a choice of ZkJlvmResult and ZkJlvmError, each held by value (a pointer to one is no alternative).
 //
@@ -415,6 +430,9 @@ func (ZkJlvmOutcomeCodec) Decode(v core.Value) (ZkJlvmOutcome, error) {
 	return DecodeZkJlvmOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmOutcomeCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmPoseidonCause is `zk-jlvm-poseidon-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmPoseidonCause struct {
 	// Poseidon is the `poseidon` entry.
@@ -460,6 +478,9 @@ func (ZkJlvmPoseidonCauseCodec) Decode(v core.Value) (ZkJlvmPoseidonCause, error
 	return DecodeZkJlvmPoseidonCause(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmPoseidonCauseCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmPoseidonMerkleCause is `zk-jlvm-poseidon-merkle-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmPoseidonMerkleCause struct {
 	// PoseidonMerkle is the `poseidonMerkle` entry.
@@ -504,6 +525,9 @@ func (ZkJlvmPoseidonMerkleCauseCodec) Encode(x ZkJlvmPoseidonMerkleCause, at cor
 func (ZkJlvmPoseidonMerkleCauseCodec) Decode(v core.Value) (ZkJlvmPoseidonMerkleCause, error) {
 	return DecodeZkJlvmPoseidonMerkleCause(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmPoseidonMerkleCauseCodec) IsNil() bool { return c == nil }
 
 // ZkJlvmResult is `zk-jlvm-result` (shared/schemas/zk-jlvm.cddl).
 //
@@ -552,6 +576,9 @@ func (ZkJlvmResultCodec) Decode(v core.Value) (ZkJlvmResult, error) {
 	return DecodeZkJlvmResult(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmResultCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmSigmaCause is `zk-jlvm-sigma-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmSigmaCause struct {
 	// Sigma is the `sigma` entry.
@@ -597,6 +624,9 @@ func (ZkJlvmSigmaCauseCodec) Decode(v core.Value) (ZkJlvmSigmaCause, error) {
 	return DecodeZkJlvmSigmaCause(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmSigmaCauseCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmSigningCause is `zk-jlvm-signing-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmSigningCause struct {
 	// Signing is the `signing` entry.
@@ -641,6 +671,9 @@ func (ZkJlvmSigningCauseCodec) Encode(x ZkJlvmSigningCause, at core.Encoding) (c
 func (ZkJlvmSigningCauseCodec) Decode(v core.Value) (ZkJlvmSigningCause, error) {
 	return DecodeZkJlvmSigningCause(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmSigningCauseCodec) IsNil() bool { return c == nil }
 
 // ZkJlvmStatement is `zk-jlvm-statement` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmStatement struct {
@@ -772,6 +805,9 @@ func (ZkJlvmStatementCodec) Decode(v core.Value) (ZkJlvmStatement, error) {
 	return DecodeZkJlvmStatement(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmStatementCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmTrieCause is `zk-jlvm-trie-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmTrieCause struct {
 	// Trie is the `trie` entry.
@@ -816,6 +852,9 @@ func (ZkJlvmTrieCauseCodec) Encode(x ZkJlvmTrieCause, at core.Encoding) (core.Va
 func (ZkJlvmTrieCauseCodec) Decode(v core.Value) (ZkJlvmTrieCause, error) {
 	return DecodeZkJlvmTrieCause(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmTrieCauseCodec) IsNil() bool { return c == nil }
 
 // ZkJlvmVrfCause is `zk-jlvm-vrf-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmVrfCause struct {
@@ -862,6 +901,9 @@ func (ZkJlvmVrfCauseCodec) Decode(v core.Value) (ZkJlvmVrfCause, error) {
 	return DecodeZkJlvmVrfCause(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmVrfCauseCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmZkCause is `zk-jlvm-zk-cause` (shared/schemas/zk-jlvm.cddl).
 type ZkJlvmZkCause struct {
 	// Zk is the `zk` entry.
@@ -906,6 +948,9 @@ func (ZkJlvmZkCauseCodec) Encode(x ZkJlvmZkCause, at core.Encoding) (core.Value,
 func (ZkJlvmZkCauseCodec) Decode(v core.Value) (ZkJlvmZkCause, error) {
 	return DecodeZkJlvmZkCause(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmZkCauseCodec) IsNil() bool { return c == nil }
 
 // bytes32 is the codec of a byte string of 32 bytes, held as an array, which is copied by value and so never
 // aliased.

@@ -63,6 +63,9 @@ func (CanonicalAlgorithmCodec) Decode(v core.Value) (CanonicalAlgorithm, error) 
 	return DecodeCanonicalAlgorithm(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalAlgorithmCodec) IsNil() bool { return c == nil }
+
 // CanonicalBuiltWrap is `canonical-built-wrap` (shared/schemas/canonical-vectors.cddl).
 //
 // A step of a built value (refusal-vectors.cddl's built-wrap): replaces, "times" times over, every text "$" in the
@@ -122,6 +125,9 @@ func (CanonicalBuiltWrapCodec) Decode(v core.Value) (CanonicalBuiltWrap, error) 
 	return DecodeCanonicalBuiltWrap(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalBuiltWrapCodec) IsNil() bool { return c == nil }
+
 // CanonicalCborRejection is `canonical-cbor-rejection` (shared/schemas/canonical-vectors.cddl).
 //
 // A refusal: the whole error (conformance.md section 2).
@@ -179,6 +185,9 @@ func (CanonicalCborRejectionCodec) Encode(x CanonicalCborRejection, at core.Enco
 func (CanonicalCborRejectionCodec) Decode(v core.Value) (CanonicalCborRejection, error) {
 	return DecodeCanonicalCborRejection(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalCborRejectionCodec) IsNil() bool { return c == nil }
 
 // CanonicalDigest is `canonical-digest` (shared/schemas/canonical-vectors.cddl).
 //
@@ -248,6 +257,9 @@ func (CanonicalDigestCodec) Encode(x CanonicalDigest, at core.Encoding) (core.Va
 func (CanonicalDigestCodec) Decode(v core.Value) (CanonicalDigest, error) {
 	return DecodeCanonicalDigest(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalDigestCodec) IsNil() bool { return c == nil }
 
 // CanonicalDigestHex is `canonical-digest-hex` (shared/schemas/canonical-vectors.cddl).
 //
@@ -330,6 +342,9 @@ func (CanonicalDigestHexCodec) Decode(v core.Value) (CanonicalDigestHex, error) 
 	return DecodeCanonicalDigestHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalDigestHexCodec) IsNil() bool { return c == nil }
+
 // CanonicalDomainTag is `canonical-domain-tag` (shared/schemas/canonical-vectors.cddl).
 //
 // Whether a candidate tag matches the DomainTag grammar of section 4.
@@ -387,6 +402,9 @@ func (CanonicalDomainTagCodec) Encode(x CanonicalDomainTag, at core.Encoding) (c
 func (CanonicalDomainTagCodec) Decode(v core.Value) (CanonicalDomainTag, error) {
 	return DecodeCanonicalDomainTag(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalDomainTagCodec) IsNil() bool { return c == nil }
 
 // CanonicalExpansion is `canonical-expansion` (shared/schemas/canonical-vectors.cddl).
 //
@@ -502,6 +520,9 @@ func (CanonicalExpansionCodec) Decode(v core.Value) (CanonicalExpansion, error) 
 	return DecodeCanonicalExpansion(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalExpansionCodec) IsNil() bool { return c == nil }
+
 // CanonicalJsonAccepted is `canonical-json-accepted` (shared/schemas/canonical-vectors.cddl).
 //
 // "render" is the display JSON of section 3 (compact, keys in code-point order).
@@ -582,6 +603,9 @@ func (CanonicalJsonAcceptedCodec) Decode(v core.Value) (CanonicalJsonAccepted, e
 	return DecodeCanonicalJsonAccepted(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalJsonAcceptedCodec) IsNil() bool { return c == nil }
+
 // CanonicalJsonCase is `canonical-json-case` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalJsonAccepted and CanonicalJsonRejected, each held by value (a pointer to one is no alternative).
 type CanonicalJsonCase interface {
 	isCanonicalJsonCase()
@@ -637,6 +661,9 @@ func (CanonicalJsonCaseCodec) Encode(x CanonicalJsonCase, at core.Encoding) (cor
 func (CanonicalJsonCaseCodec) Decode(v core.Value) (CanonicalJsonCase, error) {
 	return DecodeCanonicalJsonCase(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalJsonCaseCodec) IsNil() bool { return c == nil }
 
 // CanonicalJsonRejected is `canonical-json-rejected` (shared/schemas/canonical-vectors.cddl).
 //
@@ -696,6 +723,9 @@ func (CanonicalJsonRejectedCodec) Encode(x CanonicalJsonRejected, at core.Encodi
 func (CanonicalJsonRejectedCodec) Decode(v core.Value) (CanonicalJsonRejected, error) {
 	return DecodeCanonicalJsonRejected(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalJsonRejectedCodec) IsNil() bool { return c == nil }
 
 // CanonicalLimitCase is `canonical-limit-case` (shared/schemas/canonical-vectors.cddl).
 //
@@ -817,6 +847,9 @@ func (CanonicalLimitCaseCodec) Decode(v core.Value) (CanonicalLimitCase, error) 
 	return DecodeCanonicalLimitCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitCaseCodec) IsNil() bool { return c == nil }
+
 // CanonicalLimitEncodeRefusal is `canonical-limit-encode-refusal` (shared/schemas/canonical-vectors.cddl).
 type CanonicalLimitEncodeRefusal struct {
 	// EncodeError is the `encodeError` entry.
@@ -861,6 +894,9 @@ func (CanonicalLimitEncodeRefusalCodec) Encode(x CanonicalLimitEncodeRefusal, at
 func (CanonicalLimitEncodeRefusalCodec) Decode(v core.Value) (CanonicalLimitEncodeRefusal, error) {
 	return DecodeCanonicalLimitEncodeRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitEncodeRefusalCodec) IsNil() bool { return c == nil }
 
 // CanonicalLimitEncoding is `canonical-limit-encoding` (shared/schemas/canonical-vectors.cddl).
 type CanonicalLimitEncoding string
@@ -910,6 +946,9 @@ func (CanonicalLimitEncodingCodec) Encode(x CanonicalLimitEncoding, at core.Enco
 func (CanonicalLimitEncodingCodec) Decode(v core.Value) (CanonicalLimitEncoding, error) {
 	return DecodeCanonicalLimitEncoding(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitEncodingCodec) IsNil() bool { return c == nil }
 
 // CanonicalLimitOutcome is `canonical-limit-outcome` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalLimitEncodeRefusal, CanonicalLimitRenderRefusal and CanonicalLimitOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
@@ -978,6 +1017,9 @@ func (CanonicalLimitOutcomeCodec) Decode(v core.Value) (CanonicalLimitOutcome, e
 	return DecodeCanonicalLimitOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitOutcomeCodec) IsNil() bool { return c == nil }
+
 // CanonicalLimitRenderRefusal is `canonical-limit-render-refusal` (shared/schemas/canonical-vectors.cddl).
 type CanonicalLimitRenderRefusal struct {
 	// RenderError is the `renderError` entry.
@@ -1022,6 +1064,9 @@ func (CanonicalLimitRenderRefusalCodec) Encode(x CanonicalLimitRenderRefusal, at
 func (CanonicalLimitRenderRefusalCodec) Decode(v core.Value) (CanonicalLimitRenderRefusal, error) {
 	return DecodeCanonicalLimitRenderRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalLimitRenderRefusalCodec) IsNil() bool { return c == nil }
 
 // CanonicalModelCase is `canonical-model-case` (shared/schemas/canonical-vectors.cddl).
 type CanonicalModelCase struct {
@@ -1090,6 +1135,9 @@ func (CanonicalModelCaseCodec) Decode(v core.Value) (CanonicalModelCase, error) 
 	return DecodeCanonicalModelCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalModelCaseCodec) IsNil() bool { return c == nil }
+
 // CanonicalRenderRejection is `canonical-render-rejection` (shared/schemas/canonical-vectors.cddl).
 //
 // A value with a CBOR form whose JSON form would exceed the bounds of section 3, so rendering it fails: the whole error.
@@ -1147,6 +1195,9 @@ func (CanonicalRenderRejectionCodec) Encode(x CanonicalRenderRejection, at core.
 func (CanonicalRenderRejectionCodec) Decode(v core.Value) (CanonicalRenderRejection, error) {
 	return DecodeCanonicalRenderRejection(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalRenderRejectionCodec) IsNil() bool { return c == nil }
 
 // CanonicalTaggedHash is `canonical-tagged-hash` (shared/schemas/canonical-vectors.cddl).
 type CanonicalTaggedHash struct {
@@ -1225,6 +1276,9 @@ func (CanonicalTaggedHashCodec) Encode(x CanonicalTaggedHash, at core.Encoding) 
 func (CanonicalTaggedHashCodec) Decode(v core.Value) (CanonicalTaggedHash, error) {
 	return DecodeCanonicalTaggedHash(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalTaggedHashCodec) IsNil() bool { return c == nil }
 
 // CanonicalVectors is `canonical-vectors` (shared/schemas/canonical-vectors.cddl).
 type CanonicalVectors struct {
@@ -1417,6 +1471,9 @@ func (CanonicalVectorsCodec) Decode(v core.Value) (CanonicalVectors, error) {
 	return DecodeCanonicalVectors(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalVectorsCodec) IsNil() bool { return c == nil }
+
 // HashOutcome is `hash-outcome` (shared/schemas/canonical-vectors.cddl): a choice of HashOutcomeAccepted and HashOutcomeHashErrorKind, each held by value (a pointer to one is no alternative).
 //
 // The outcome of a hash call of section 4: "accepted", or refused by its kind (conformance.md section 6).
@@ -1484,6 +1541,9 @@ func (HashOutcomeCodec) Decode(v core.Value) (HashOutcome, error) {
 	return DecodeHashOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HashOutcomeCodec) IsNil() bool { return c == nil }
+
 // Hex is `hex` (shared/schemas/canonical-vectors.cddl).
 type Hex = string
 
@@ -1509,3 +1569,6 @@ func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
 func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }

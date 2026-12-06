@@ -31,6 +31,9 @@ func (Hex0xCodec) Decode(v core.Value) (Hex0x, error) {
 	return DecodeHex0x(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *Hex0xCodec) IsNil() bool { return c == nil }
+
 // SigmaCase is `sigma-case` (shared/schemas/sigma-vectors.cddl).
 //
 // A proof and one of its tamperings; "ergo" is Ergo's verdict. dilf4s agrees, except that a proof of the wrong length
@@ -145,6 +148,9 @@ func (SigmaCaseCodec) Decode(v core.Value) (SigmaCase, error) {
 	return DecodeSigmaCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaCaseCodec) IsNil() bool { return c == nil }
+
 // SigmaKind is `sigma-kind` (shared/schemas/sigma-vectors.cddl).
 type SigmaKind string
 
@@ -202,6 +208,9 @@ func (SigmaKindCodec) Encode(x SigmaKind, at core.Encoding) (core.Value, error) 
 func (SigmaKindCodec) Decode(v core.Value) (SigmaKind, error) {
 	return DecodeSigmaKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaKindCodec) IsNil() bool { return c == nil }
 
 // SigmaProposition is `sigma-proposition` (shared/schemas/sigma-vectors.cddl).
 //
@@ -328,6 +337,9 @@ func (SigmaPropositionCodec) Decode(v core.Value) (SigmaProposition, error) {
 	return DecodeSigmaProposition(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaPropositionCodec) IsNil() bool { return c == nil }
+
 // SigmaType is `sigma-type` (shared/schemas/sigma-vectors.cddl).
 type SigmaType string
 
@@ -382,6 +394,9 @@ func (SigmaTypeCodec) Encode(x SigmaType, at core.Encoding) (core.Value, error) 
 func (SigmaTypeCodec) Decode(v core.Value) (SigmaType, error) {
 	return DecodeSigmaType(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaTypeCodec) IsNil() bool { return c == nil }
 
 // SigmaVectors is `sigma-vectors` (shared/schemas/sigma-vectors.cddl).
 type SigmaVectors struct {
@@ -452,3 +467,6 @@ func (SigmaVectorsCodec) Encode(x SigmaVectors, at core.Encoding) (core.Value, e
 func (SigmaVectorsCodec) Decode(v core.Value) (SigmaVectors, error) {
 	return DecodeSigmaVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SigmaVectorsCodec) IsNil() bool { return c == nil }

@@ -34,6 +34,9 @@ func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmCall is `zk-jlvm-call` (shared/schemas/zk-jlvm-vectors.cddl).
 type ZkJlvmCall struct {
 	// Name is the `name` entry.
@@ -156,6 +159,9 @@ func (ZkJlvmCallCodec) Decode(v core.Value) (ZkJlvmCall, error) {
 	return DecodeZkJlvmCall(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmCallCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmOutcomeHex is `zk-jlvm-outcome-hex` (shared/schemas/zk-jlvm-vectors.cddl): a choice of ZkJlvmResultHex and ZkJlvmOutcomeHexZkJlvmError, each held by value (a pointer to one is no alternative).
 type ZkJlvmOutcomeHex interface {
 	isZkJlvmOutcomeHex()
@@ -218,6 +224,9 @@ func (ZkJlvmOutcomeHexCodec) Decode(v core.Value) (ZkJlvmOutcomeHex, error) {
 	return DecodeZkJlvmOutcomeHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmOutcomeHexCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmResultHex is `zk-jlvm-result-hex` (shared/schemas/zk-jlvm-vectors.cddl).
 type ZkJlvmResultHex struct {
 	// Result is the `result` entry.
@@ -262,6 +271,9 @@ func (ZkJlvmResultHexCodec) Encode(x ZkJlvmResultHex, at core.Encoding) (core.Va
 func (ZkJlvmResultHexCodec) Decode(v core.Value) (ZkJlvmResultHex, error) {
 	return DecodeZkJlvmResultHex(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmResultHexCodec) IsNil() bool { return c == nil }
 
 // ZkJlvmStatementHex is `zk-jlvm-statement-hex` (shared/schemas/zk-jlvm-vectors.cddl).
 type ZkJlvmStatementHex struct {
@@ -385,6 +397,9 @@ func (ZkJlvmStatementHexCodec) Decode(v core.Value) (ZkJlvmStatementHex, error) 
 	return DecodeZkJlvmStatementHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmStatementHexCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmVectors is `zk-jlvm-vectors` (shared/schemas/zk-jlvm-vectors.cddl).
 type ZkJlvmVectors struct {
 	// Sp1 is the `sp1` entry.
@@ -487,3 +502,6 @@ func (ZkJlvmVectorsCodec) Encode(x ZkJlvmVectors, at core.Encoding) (core.Value,
 func (ZkJlvmVectorsCodec) Decode(v core.Value) (ZkJlvmVectors, error) {
 	return DecodeZkJlvmVectors(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmVectorsCodec) IsNil() bool { return c == nil }

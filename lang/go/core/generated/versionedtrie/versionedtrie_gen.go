@@ -34,6 +34,9 @@ func (StateKeyCodec) Decode(v core.Value) (StateKey, error) {
 	return DecodeStateKey(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StateKeyCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieAt is `versioned-trie-at` (shared/schemas/versioned-trie.cddl).
 type VersionedTrieAt struct {
 	// V is the `v` entry.
@@ -89,6 +92,9 @@ func (VersionedTrieAtCodec) Encode(x VersionedTrieAt, at core.Encoding) (core.Va
 func (VersionedTrieAtCodec) Decode(v core.Value) (VersionedTrieAt, error) {
 	return DecodeVersionedTrieAt(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieAtCodec) IsNil() bool { return c == nil }
 
 // VersionedTrieDelta is `versioned-trie-delta` (shared/schemas/versioned-trie.cddl).
 type VersionedTrieDelta struct {
@@ -168,6 +174,9 @@ func (VersionedTrieDeltaCodec) Decode(v core.Value) (VersionedTrieDelta, error) 
 	return DecodeVersionedTrieDelta(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieDeltaCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieHead is `versioned-trie-head` (shared/schemas/versioned-trie.cddl).
 type VersionedTrieHead struct {
 	// V is the `v` entry.
@@ -234,6 +243,9 @@ func (VersionedTrieHeadCodec) Encode(x VersionedTrieHead, at core.Encoding) (cor
 func (VersionedTrieHeadCodec) Decode(v core.Value) (VersionedTrieHead, error) {
 	return DecodeVersionedTrieHead(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieHeadCodec) IsNil() bool { return c == nil }
 
 // VersionedTrieProof is `versioned-trie-proof` (shared/schemas/versioned-trie.cddl).
 type VersionedTrieProof struct {
@@ -324,6 +336,9 @@ func (VersionedTrieProofCodec) Decode(v core.Value) (VersionedTrieProof, error) 
 	return DecodeVersionedTrieProof(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieProofCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieSnapshotChunk is `versioned-trie-snapshot-chunk` (shared/schemas/versioned-trie.cddl): a choice of VersionedTrieSnapshotHead, VersionedTrieSnapshotState and VersionedTrieSnapshotHistory, each held by value (a pointer to one is no alternative).
 //
 // A snapshot is a stream of chunks, each one canonical CBOR record of at most 4194304 bytes: one head chunk, then state
@@ -396,6 +411,9 @@ func (VersionedTrieSnapshotChunkCodec) Decode(v core.Value) (VersionedTrieSnapsh
 	return DecodeVersionedTrieSnapshotChunk(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieSnapshotChunkCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieSnapshotHead is `versioned-trie-snapshot-head` (shared/schemas/versioned-trie.cddl).
 type VersionedTrieSnapshotHead struct {
 	// Head is the `head` entry.
@@ -440,6 +458,9 @@ func (VersionedTrieSnapshotHeadCodec) Encode(x VersionedTrieSnapshotHead, at cor
 func (VersionedTrieSnapshotHeadCodec) Decode(v core.Value) (VersionedTrieSnapshotHead, error) {
 	return DecodeVersionedTrieSnapshotHead(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieSnapshotHeadCodec) IsNil() bool { return c == nil }
 
 // VersionedTrieSnapshotHistory is `versioned-trie-snapshot-history` (shared/schemas/versioned-trie.cddl).
 type VersionedTrieSnapshotHistory struct {
@@ -486,6 +507,9 @@ func (VersionedTrieSnapshotHistoryCodec) Decode(v core.Value) (VersionedTrieSnap
 	return DecodeVersionedTrieSnapshotHistory(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieSnapshotHistoryCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieSnapshotState is `versioned-trie-snapshot-state` (shared/schemas/versioned-trie.cddl).
 type VersionedTrieSnapshotState struct {
 	// State is the `state` entry.
@@ -530,6 +554,9 @@ func (VersionedTrieSnapshotStateCodec) Encode(x VersionedTrieSnapshotState, at c
 func (VersionedTrieSnapshotStateCodec) Decode(v core.Value) (VersionedTrieSnapshotState, error) {
 	return DecodeVersionedTrieSnapshotState(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieSnapshotStateCodec) IsNil() bool { return c == nil }
 
 // VersionedTrieUpsert is `versioned-trie-upsert` (shared/schemas/versioned-trie.cddl).
 //
@@ -590,6 +617,9 @@ func (VersionedTrieUpsertCodec) Decode(v core.Value) (VersionedTrieUpsert, error
 	return DecodeVersionedTrieUpsert(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieUpsertCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieVersion is `versioned-trie-version` (shared/schemas/versioned-trie.cddl).
 //
 // A committed version (its version key) and its state root.
@@ -647,3 +677,6 @@ func (VersionedTrieVersionCodec) Encode(x VersionedTrieVersion, at core.Encoding
 func (VersionedTrieVersionCodec) Decode(v core.Value) (VersionedTrieVersion, error) {
 	return DecodeVersionedTrieVersion(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieVersionCodec) IsNil() bool { return c == nil }

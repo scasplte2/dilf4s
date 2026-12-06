@@ -137,6 +137,9 @@ func (BuildErrorCodec) Decode(v Value) (BuildError, error) {
 	return DecodeBuildError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuildErrorCodec) IsNil() bool { return c == nil }
+
 // BuildErrorKind is `build-error-kind` (shared/schemas/codec-errors.cddl).
 type BuildErrorKind string
 
@@ -182,6 +185,9 @@ func (BuildErrorKindCodec) Encode(x BuildErrorKind, at Encoding) (Value, error) 
 func (BuildErrorKindCodec) Decode(v Value) (BuildErrorKind, error) {
 	return DecodeBuildErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuildErrorKindCodec) IsNil() bool { return c == nil }
 
 // CanonicalError is `canonical-error` (shared/schemas/codec-errors.cddl): an error family, by kind (CanonicalErrorKind).
 //
@@ -807,6 +813,9 @@ func (CanonicalErrorCodec) Decode(v Value) (CanonicalError, error) {
 	return DecodeCanonicalError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalErrorCodec) IsNil() bool { return c == nil }
+
 // CanonicalErrorKind is `canonical-error-kind` (shared/schemas/codec-errors.cddl).
 //
 // Every kind of CanonicalError, in the family's order.
@@ -890,6 +899,9 @@ func (CanonicalErrorKindCodec) Encode(x CanonicalErrorKind, at Encoding) (Value,
 func (CanonicalErrorKindCodec) Decode(v Value) (CanonicalErrorKind, error) {
 	return DecodeCanonicalErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalErrorKindCodec) IsNil() bool { return c == nil }
 
 // CodecMisuse is `codec-misuse` (shared/schemas/codec-errors.cddl).
 //
@@ -998,6 +1010,9 @@ func (CodecMisuseCodec) Encode(x CodecMisuse, at Encoding) (Value, error) {
 func (CodecMisuseCodec) Decode(v Value) (CodecMisuse, error) {
 	return DecodeCodecMisuse(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CodecMisuseCodec) IsNil() bool { return c == nil }
 
 // DecodeReason is `decode-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (DecodeReasonKind).
 //
@@ -1879,6 +1894,9 @@ func (DecodeReasonCodec) Decode(v Value) (DecodeReason, error) {
 	return DecodeDecodeReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecodeReasonCodec) IsNil() bool { return c == nil }
+
 // DecodeReasonKind is `decode-reason-kind` (shared/schemas/codec-errors.cddl).
 type DecodeReasonKind string
 
@@ -1969,6 +1987,9 @@ func (DecodeReasonKindCodec) Encode(x DecodeReasonKind, at Encoding) (Value, err
 func (DecodeReasonKindCodec) Decode(v Value) (DecodeReasonKind, error) {
 	return DecodeDecodeReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecodeReasonKindCodec) IsNil() bool { return c == nil }
 
 // DecodeRefusal is `decode-refusal` (shared/schemas/codec-errors.cddl): an error family, by kind (DecodeRefusalKind).
 //
@@ -2114,6 +2135,9 @@ func (DecodeRefusalCodec) Decode(v Value) (DecodeRefusal, error) {
 	return DecodeDecodeRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecodeRefusalCodec) IsNil() bool { return c == nil }
+
 // DecodeRefusalKind is `decode-refusal-kind` (shared/schemas/codec-errors.cddl).
 type DecodeRefusalKind string
 
@@ -2159,6 +2183,9 @@ func (DecodeRefusalKindCodec) Encode(x DecodeRefusalKind, at Encoding) (Value, e
 func (DecodeRefusalKindCodec) Decode(v Value) (DecodeRefusalKind, error) {
 	return DecodeDecodeRefusalKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecodeRefusalKindCodec) IsNil() bool { return c == nil }
 
 // EncodeError is `encode-error` (shared/schemas/codec-errors.cddl): an error family, by kind (EncodeErrorKind).
 //
@@ -2282,6 +2309,9 @@ func (EncodeErrorCodec) Decode(v Value) (EncodeError, error) {
 	return DecodeEncodeError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EncodeErrorCodec) IsNil() bool { return c == nil }
+
 // EncodeErrorKind is `encode-error-kind` (shared/schemas/codec-errors.cddl).
 type EncodeErrorKind string
 
@@ -2327,6 +2357,9 @@ func (EncodeErrorKindCodec) Encode(x EncodeErrorKind, at Encoding) (Value, error
 func (EncodeErrorKindCodec) Decode(v Value) (EncodeErrorKind, error) {
 	return DecodeEncodeErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EncodeErrorKindCodec) IsNil() bool { return c == nil }
 
 // HostType is `host-type` (shared/schemas/codec-errors.cddl).
 //
@@ -2681,6 +2714,9 @@ func (HostTypeCodec) Decode(v Value) (HostType, error) {
 	return DecodeHostType(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HostTypeCodec) IsNil() bool { return c == nil }
+
 // IntegerBound is `integer-bound` (shared/schemas/codec-errors.cddl): an error family, by kind (IntegerBoundKind).
 //
 // An end of a schema's integer range as a refusal holds it: exactly from -2^128 to 2^128 - 1, which covers every CDDL
@@ -2814,6 +2850,9 @@ func (IntegerBoundCodec) Decode(v Value) (IntegerBound, error) {
 	return DecodeIntegerBound(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *IntegerBoundCodec) IsNil() bool { return c == nil }
+
 // IntegerBoundKind is `integer-bound-kind` (shared/schemas/codec-errors.cddl).
 type IntegerBoundKind string
 
@@ -2859,6 +2898,9 @@ func (IntegerBoundKindCodec) Encode(x IntegerBoundKind, at Encoding) (Value, err
 func (IntegerBoundKindCodec) Decode(v Value) (IntegerBoundKind, error) {
 	return DecodeIntegerBoundKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *IntegerBoundKindCodec) IsNil() bool { return c == nil }
 
 // JsonDecoderPath is `json-decoder-path` (shared/schemas/codec-errors.cddl): an error family, by kind (JsonDecoderPathKind).
 //
@@ -2980,6 +3022,9 @@ func (JsonDecoderPathCodec) Decode(v Value) (JsonDecoderPath, error) {
 	return DecodeJsonDecoderPath(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonDecoderPathCodec) IsNil() bool { return c == nil }
+
 // JsonDecoderPathKind is `json-decoder-path-kind` (shared/schemas/codec-errors.cddl).
 type JsonDecoderPathKind string
 
@@ -3025,6 +3070,9 @@ func (JsonDecoderPathKindCodec) Encode(x JsonDecoderPathKind, at Encoding) (Valu
 func (JsonDecoderPathKindCodec) Decode(v Value) (JsonDecoderPathKind, error) {
 	return DecodeJsonDecoderPathKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonDecoderPathKindCodec) IsNil() bool { return c == nil }
 
 // JsonDecoderReason is `json-decoder-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (JsonDecoderReasonKind).
 //
@@ -3185,6 +3233,9 @@ func (JsonDecoderReasonCodec) Decode(v Value) (JsonDecoderReason, error) {
 	return DecodeJsonDecoderReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonDecoderReasonCodec) IsNil() bool { return c == nil }
+
 // JsonDecoderReasonKind is `json-decoder-reason-kind` (shared/schemas/codec-errors.cddl).
 type JsonDecoderReasonKind string
 
@@ -3233,6 +3284,9 @@ func (JsonDecoderReasonKindCodec) Encode(x JsonDecoderReasonKind, at Encoding) (
 func (JsonDecoderReasonKindCodec) Decode(v Value) (JsonDecoderReasonKind, error) {
 	return DecodeJsonDecoderReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonDecoderReasonKindCodec) IsNil() bool { return c == nil }
 
 // JsonKind is `json-kind` (shared/schemas/codec-errors.cddl).
 //
@@ -3294,6 +3348,9 @@ func (JsonKindCodec) Encode(x JsonKind, at Encoding) (Value, error) {
 func (JsonKindCodec) Decode(v Value) (JsonKind, error) {
 	return DecodeJsonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonKindCodec) IsNil() bool { return c == nil }
 
 // JsonSyntaxReason is `json-syntax-reason` (shared/schemas/codec-errors.cddl).
 //
@@ -3364,6 +3421,9 @@ func (JsonSyntaxReasonCodec) Encode(x JsonSyntaxReason, at Encoding) (Value, err
 func (JsonSyntaxReasonCodec) Decode(v Value) (JsonSyntaxReason, error) {
 	return DecodeJsonSyntaxReason(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonSyntaxReasonCodec) IsNil() bool { return c == nil }
 
 // NonCanonicalReason is `non-canonical-reason` (shared/schemas/codec-errors.cddl).
 //
@@ -3441,6 +3501,9 @@ func (NonCanonicalReasonCodec) Decode(v Value) (NonCanonicalReason, error) {
 	return DecodeNonCanonicalReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NonCanonicalReasonCodec) IsNil() bool { return c == nil }
+
 // NotJson is `not-json` (shared/schemas/codec-errors.cddl).
 //
 // What JSON could not hold: a byte string; a rational whose decimal does not terminate; a number whose JSON form would
@@ -3493,6 +3556,9 @@ func (NotJsonCodec) Encode(x NotJson, at Encoding) (Value, error) {
 func (NotJsonCodec) Decode(v Value) (NotJson, error) {
 	return DecodeNotJson(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NotJsonCodec) IsNil() bool { return c == nil }
 
 // NumberBound is `number-bound` (shared/schemas/codec-errors.cddl): an error family, by kind (NumberBoundKind).
 //
@@ -3686,6 +3752,9 @@ func (NumberBoundCodec) Decode(v Value) (NumberBound, error) {
 	return DecodeNumberBound(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NumberBoundCodec) IsNil() bool { return c == nil }
+
 // NumberBoundKind is `number-bound-kind` (shared/schemas/codec-errors.cddl).
 type NumberBoundKind string
 
@@ -3734,6 +3803,9 @@ func (NumberBoundKindCodec) Encode(x NumberBoundKind, at Encoding) (Value, error
 func (NumberBoundKindCodec) Decode(v Value) (NumberBoundKind, error) {
 	return DecodeNumberBoundKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NumberBoundKindCodec) IsNil() bool { return c == nil }
 
 // NumberError is `number-error` (shared/schemas/codec-errors.cddl): an error family, by kind (NumberErrorKind).
 //
@@ -3921,6 +3993,9 @@ func (NumberErrorCodec) Decode(v Value) (NumberError, error) {
 	return DecodeNumberError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NumberErrorCodec) IsNil() bool { return c == nil }
+
 // NumberErrorKind is `number-error-kind` (shared/schemas/codec-errors.cddl).
 type NumberErrorKind string
 
@@ -3972,6 +4047,9 @@ func (NumberErrorKindCodec) Encode(x NumberErrorKind, at Encoding) (Value, error
 func (NumberErrorKindCodec) Decode(v Value) (NumberErrorKind, error) {
 	return DecodeNumberErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NumberErrorKindCodec) IsNil() bool { return c == nil }
 
 // PathSegment is `path-segment` (shared/schemas/codec-errors.cddl): an error family, by kind (PathSegmentKind).
 //
@@ -4094,6 +4172,9 @@ func (PathSegmentCodec) Decode(v Value) (PathSegment, error) {
 	return DecodePathSegment(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PathSegmentCodec) IsNil() bool { return c == nil }
+
 // PathSegmentKind is `path-segment-kind` (shared/schemas/codec-errors.cddl).
 type PathSegmentKind string
 
@@ -4139,6 +4220,9 @@ func (PathSegmentKindCodec) Encode(x PathSegmentKind, at Encoding) (Value, error
 func (PathSegmentKindCodec) Decode(v Value) (PathSegmentKind, error) {
 	return DecodePathSegmentKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PathSegmentKindCodec) IsNil() bool { return c == nil }
 
 // PreviewRefusal is `preview-refusal` (shared/schemas/codec-errors.cddl).
 //
@@ -4192,6 +4276,9 @@ func (PreviewRefusalCodec) Encode(x PreviewRefusal, at Encoding) (Value, error) 
 func (PreviewRefusalCodec) Decode(v Value) (PreviewRefusal, error) {
 	return DecodePreviewRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PreviewRefusalCodec) IsNil() bool { return c == nil }
 
 // ProfilePattern is `profile-pattern` (shared/schemas/codec-errors.cddl).
 //
@@ -4247,6 +4334,9 @@ func (ProfilePatternCodec) Encode(x ProfilePattern, at Encoding) (Value, error) 
 func (ProfilePatternCodec) Decode(v Value) (ProfilePattern, error) {
 	return DecodeProfilePattern(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ProfilePatternCodec) IsNil() bool { return c == nil }
 
 // RenderError is `render-error` (shared/schemas/codec-errors.cddl): an error family, by kind (RenderErrorKind).
 //
@@ -4371,6 +4461,9 @@ func (RenderErrorCodec) Decode(v Value) (RenderError, error) {
 	return DecodeRenderError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RenderErrorCodec) IsNil() bool { return c == nil }
+
 // RenderErrorKind is `render-error-kind` (shared/schemas/codec-errors.cddl).
 type RenderErrorKind string
 
@@ -4416,6 +4509,9 @@ func (RenderErrorKindCodec) Encode(x RenderErrorKind, at Encoding) (Value, error
 func (RenderErrorKindCodec) Decode(v Value) (RenderErrorKind, error) {
 	return DecodeRenderErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RenderErrorKindCodec) IsNil() bool { return c == nil }
 
 // SchemaReason is `schema-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (SchemaReasonKind).
 //
@@ -5302,6 +5398,9 @@ func (SchemaReasonCodec) Decode(v Value) (SchemaReason, error) {
 	return DecodeSchemaReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SchemaReasonCodec) IsNil() bool { return c == nil }
+
 // SchemaReasonKind is `schema-reason-kind` (shared/schemas/codec-errors.cddl).
 type SchemaReasonKind string
 
@@ -5392,6 +5491,9 @@ func (SchemaReasonKindCodec) Encode(x SchemaReasonKind, at Encoding) (Value, err
 func (SchemaReasonKindCodec) Decode(v Value) (SchemaReasonKind, error) {
 	return DecodeSchemaReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SchemaReasonKindCodec) IsNil() bool { return c == nil }
 
 // StateKeyError is `state-key-error` (shared/schemas/codec-errors.cddl): an error family, by kind (StateKeyErrorKind).
 //
@@ -5725,6 +5827,9 @@ func (StateKeyErrorCodec) Decode(v Value) (StateKeyError, error) {
 	return DecodeStateKeyError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StateKeyErrorCodec) IsNil() bool { return c == nil }
+
 // StateKeyErrorKind is `state-key-error-kind` (shared/schemas/codec-errors.cddl).
 //
 // Every kind of StateKeyError, in the family's order.
@@ -5787,6 +5892,9 @@ func (StateKeyErrorKindCodec) Encode(x StateKeyErrorKind, at Encoding) (Value, e
 func (StateKeyErrorKindCodec) Decode(v Value) (StateKeyErrorKind, error) {
 	return DecodeStateKeyErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StateKeyErrorKindCodec) IsNil() bool { return c == nil }
 
 // UnsupportedItem is `unsupported-item` (shared/schemas/codec-errors.cddl): an error family, by kind (UnsupportedItemKind).
 //
@@ -6037,6 +6145,9 @@ func (UnsupportedItemCodec) Decode(v Value) (UnsupportedItem, error) {
 	return DecodeUnsupportedItem(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *UnsupportedItemCodec) IsNil() bool { return c == nil }
+
 // UnsupportedItemKind is `unsupported-item-kind` (shared/schemas/codec-errors.cddl).
 type UnsupportedItemKind string
 
@@ -6094,6 +6205,9 @@ func (UnsupportedItemKindCodec) Encode(x UnsupportedItemKind, at Encoding) (Valu
 func (UnsupportedItemKindCodec) Decode(v Value) (UnsupportedItemKind, error) {
 	return DecodeUnsupportedItemKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *UnsupportedItemKindCodec) IsNil() bool { return c == nil }
 
 // ValueKind is `value-kind` (shared/schemas/codec-errors.cddl).
 //
@@ -6160,3 +6274,6 @@ func (ValueKindCodec) Encode(x ValueKind, at Encoding) (Value, error) {
 func (ValueKindCodec) Decode(v Value) (ValueKind, error) {
 	return DecodeValueKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ValueKindCodec) IsNil() bool { return c == nil }

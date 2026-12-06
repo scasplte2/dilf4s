@@ -72,6 +72,9 @@ func (MerkleConsistencyCodec) Decode(v core.Value) (MerkleConsistency, error) {
 	return DecodeMerkleConsistency(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleConsistencyCodec) IsNil() bool { return c == nil }
+
 // MerkleInclusion is `merkle-inclusion` (shared/schemas/merkle.cddl).
 type MerkleInclusion struct {
 	// Index is the `index` entry.
@@ -139,6 +142,9 @@ func (MerkleInclusionCodec) Decode(v core.Value) (MerkleInclusion, error) {
 	return DecodeMerkleInclusion(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleInclusionCodec) IsNil() bool { return c == nil }
+
 // MerkleLogState is `merkle-log-state` (shared/schemas/merkle.cddl).
 //
 // The persistent Merkle log's state record (section 5): tree size and a generation counter that every commit
@@ -198,6 +204,9 @@ func (MerkleLogStateCodec) Decode(v core.Value) (MerkleLogState, error) {
 	return DecodeMerkleLogState(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleLogStateCodec) IsNil() bool { return c == nil }
+
 // TreeIndex is `tree-index` (shared/schemas/merkle.cddl).
 type TreeIndex = uint64
 
@@ -223,3 +232,6 @@ func (TreeIndexCodec) Encode(x TreeIndex, at core.Encoding) (core.Value, error) 
 func (TreeIndexCodec) Decode(v core.Value) (TreeIndex, error) {
 	return DecodeTreeIndex(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TreeIndexCodec) IsNil() bool { return c == nil }

@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use core::marker::PhantomData;
 
 use dilf4s_core::cbor::TooLarge;
-use dilf4s_core::codec::{Model, ModelError, ToCborError};
+use dilf4s_core::codec::{DEFAULT_ENCODING_WEIGHT, Model, ModelError, ToCborError};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::limits::MERKLE_MAX_TREE_INDEX as MAX_TREE_INDEX;
 use dilf4s_core::generated::merkle::{MerkleConsistency, MerkleInclusion};
@@ -159,6 +159,15 @@ fn unencodable(e: ToCborError) -> MerkleError {
     }
 }
 
+/// `Ok` if `path` alone (an array, and each digest a byte string: one node and its bytes) is within the encoding
+/// budget, else the refusal encoding the proof would give (`TooLarge`, [`DEFAULT_ENCODING_WEIGHT`]), before any digest
+/// is copied for it.
+fn path_fits<H: Hasher>(path: &[Digest<H>]) -> Result<(), MerkleError> {
+    let digest = u64::try_from(H::OUTPUT_SIZE).unwrap_or(u64::MAX).saturating_add(1);
+    let weight = u64::try_from(path.len()).unwrap_or(u64::MAX).saturating_mul(digest).saturating_add(1);
+    if weight > DEFAULT_ENCODING_WEIGHT { Err(MerkleError::TooLarge { limit: DEFAULT_ENCODING_WEIGHT }) } else { Ok(()) }
+}
+
 /// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
 fn undecodable(e: ModelError) -> MerkleError {
     MerkleEncodingReason::from(DecodeRefusal::from(e)).into()
@@ -203,6 +212,7 @@ impl<H: Hasher> InclusionProof<H> {
 
     /// The canonical `merkle-inclusion` value.
     pub fn to_value(&self) -> Result<Value, MerkleError> {
+        path_fits(&self.path)?;
         MerkleInclusion {
             index: self.index,
             size: self.size,
@@ -258,6 +268,7 @@ impl<H: Hasher> ConsistencyProof<H> {
 
     /// The canonical `merkle-consistency` value.
     pub fn to_value(&self) -> Result<Value, MerkleError> {
+        path_fits(&self.path)?;
         MerkleConsistency {
             old: self.old_size,
             new: self.new_size,

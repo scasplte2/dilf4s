@@ -61,6 +61,9 @@ func (JlvmApplyCodec) Decode(v core.Value) (JlvmApply, error) {
 	return DecodeJlvmApply(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmApplyCodec) IsNil() bool { return c == nil }
+
 // JlvmArray is `jlvm-array` (shared/schemas/jlvm.cddl).
 type JlvmArray struct {
 	// Arr is the `arr` entry.
@@ -105,6 +108,9 @@ func (JlvmArrayCodec) Encode(x JlvmArray, at core.Encoding) (core.Value, error) 
 func (JlvmArrayCodec) Decode(v core.Value) (JlvmArray, error) {
 	return DecodeJlvmArray(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmArrayCodec) IsNil() bool { return c == nil }
 
 // JlvmExpr is `jlvm-expr` (shared/schemas/jlvm.cddl): a choice of JlvmNull, JlvmLit, JlvmVar, JlvmVarAt, JlvmApply, JlvmSpread, JlvmArray and JlvmMap, each held by value (a pointer to one is no alternative).
 type JlvmExpr interface {
@@ -222,6 +228,9 @@ func (JlvmExprCodec) Decode(v core.Value) (JlvmExpr, error) {
 	return DecodeJlvmExpr(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmExprCodec) IsNil() bool { return c == nil }
+
 // JlvmFields is `jlvm-fields` (shared/schemas/jlvm.cddl).
 type JlvmFields = core.TextMap[JlvmExpr]
 
@@ -247,6 +256,9 @@ func (JlvmFieldsCodec) Encode(x JlvmFields, at core.Encoding) (core.Value, error
 func (JlvmFieldsCodec) Decode(v core.Value) (JlvmFields, error) {
 	return DecodeJlvmFields(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmFieldsCodec) IsNil() bool { return c == nil }
 
 // JlvmLit is `jlvm-lit` (shared/schemas/jlvm.cddl).
 type JlvmLit struct {
@@ -293,6 +305,9 @@ func (JlvmLitCodec) Decode(v core.Value) (JlvmLit, error) {
 	return DecodeJlvmLit(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmLitCodec) IsNil() bool { return c == nil }
+
 // JlvmMap is `jlvm-map` (shared/schemas/jlvm.cddl).
 type JlvmMap struct {
 	// Map is the `map` entry.
@@ -338,6 +353,9 @@ func (JlvmMapCodec) Decode(v core.Value) (JlvmMap, error) {
 	return DecodeJlvmMap(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmMapCodec) IsNil() bool { return c == nil }
+
 // JlvmNull is `jlvm-null` (shared/schemas/jlvm.cddl).
 //
 // Canonical maps drop null values, so the null literal is the empty record.
@@ -372,6 +390,9 @@ func (JlvmNullCodec) Encode(x JlvmNull, at core.Encoding) (core.Value, error) {
 func (JlvmNullCodec) Decode(v core.Value) (JlvmNull, error) {
 	return DecodeJlvmNull(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmNullCodec) IsNil() bool { return c == nil }
 
 // JlvmOp is `jlvm-op` (shared/schemas/jlvm.cddl).
 //
@@ -699,6 +720,9 @@ func (JlvmOpCodec) Decode(v core.Value) (JlvmOp, error) {
 	return DecodeJlvmOp(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmOpCodec) IsNil() bool { return c == nil }
+
 // JlvmProgram is `jlvm-program` (shared/schemas/jlvm.cddl).
 type JlvmProgram struct {
 	// Expr is the `expr` entry.
@@ -750,6 +774,9 @@ func (JlvmProgramCodec) Encode(x JlvmProgram, at core.Encoding) (core.Value, err
 func (JlvmProgramCodec) Decode(v core.Value) (JlvmProgram, error) {
 	return DecodeJlvmProgram(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmProgramCodec) IsNil() bool { return c == nil }
 
 // JlvmSpread is `jlvm-spread` (shared/schemas/jlvm.cddl).
 //
@@ -811,6 +838,9 @@ func (JlvmSpreadCodec) Decode(v core.Value) (JlvmSpread, error) {
 	return DecodeJlvmSpread(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmSpreadCodec) IsNil() bool { return c == nil }
+
 // JlvmVar is `jlvm-var` (shared/schemas/jlvm.cddl).
 //
 // "$name.path" reads a binding (host, let or callback); any other path reads the input data.
@@ -869,6 +899,9 @@ func (JlvmVarCodec) Decode(v core.Value) (JlvmVar, error) {
 	return DecodeJlvmVar(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmVarCodec) IsNil() bool { return c == nil }
+
 // JlvmVarAt is `jlvm-var-at` (shared/schemas/jlvm.cddl).
 //
 // A path computed at run time: text is read as a var path, an array as the exact segments of a data path.
@@ -926,3 +959,6 @@ func (JlvmVarAtCodec) Encode(x JlvmVarAt, at core.Encoding) (core.Value, error) 
 func (JlvmVarAtCodec) Decode(v core.Value) (JlvmVarAt, error) {
 	return DecodeJlvmVarAt(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JlvmVarAtCodec) IsNil() bool { return c == nil }

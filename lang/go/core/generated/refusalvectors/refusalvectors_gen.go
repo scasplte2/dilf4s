@@ -53,6 +53,9 @@ func (BuiltCopiesCodec) Decode(v core.Value) (BuiltCopies, error) {
 	return DecodeBuiltCopies(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltCopiesCodec) IsNil() bool { return c == nil }
+
 // BuiltStep is `built-step` (shared/schemas/refusal-vectors.cddl): a choice of BuiltWrap and BuiltCopies, each held by value (a pointer to one is no alternative).
 type BuiltStep interface {
 	isBuiltStep()
@@ -108,6 +111,9 @@ func (BuiltStepCodec) Encode(x BuiltStep, at core.Encoding) (core.Value, error) 
 func (BuiltStepCodec) Decode(v core.Value) (BuiltStep, error) {
 	return DecodeBuiltStep(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltStepCodec) IsNil() bool { return c == nil }
 
 // BuiltValue is `built-value` (shared/schemas/refusal-vectors.cddl).
 //
@@ -171,6 +177,9 @@ func (BuiltValueCodec) Decode(v core.Value) (BuiltValue, error) {
 	return DecodeBuiltValue(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltValueCodec) IsNil() bool { return c == nil }
+
 // BuiltWrap is `built-wrap` (shared/schemas/refusal-vectors.cddl).
 type BuiltWrap struct {
 	// Template is the `template` entry.
@@ -227,6 +236,9 @@ func (BuiltWrapCodec) Decode(v core.Value) (BuiltWrap, error) {
 	return DecodeBuiltWrap(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuiltWrapCodec) IsNil() bool { return c == nil }
+
 // Hex is `hex` (shared/schemas/refusal-vectors.cddl).
 type Hex = string
 
@@ -252,6 +264,9 @@ func (HexCodec) Encode(x Hex, at core.Encoding) (core.Value, error) {
 func (HexCodec) Decode(v core.Value) (Hex, error) {
 	return DecodeHex(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HexCodec) IsNil() bool { return c == nil }
 
 // MerkleRefusal is `merkle-refusal` (shared/schemas/refusal-vectors.cddl).
 type MerkleRefusal struct {
@@ -298,6 +313,9 @@ func (MerkleRefusalCodec) Decode(v core.Value) (MerkleRefusal, error) {
 	return DecodeMerkleRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleRefusalCodec) IsNil() bool { return c == nil }
+
 // PoseidonRefusal is `poseidon-refusal` (shared/schemas/refusal-vectors.cddl).
 type PoseidonRefusal struct {
 	// PoseidonMerkle is the `poseidonMerkle` entry.
@@ -342,6 +360,9 @@ func (PoseidonRefusalCodec) Encode(x PoseidonRefusal, at core.Encoding) (core.Va
 func (PoseidonRefusalCodec) Decode(v core.Value) (PoseidonRefusal, error) {
 	return DecodePoseidonRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonRefusalCodec) IsNil() bool { return c == nil }
 
 // RefusalCase is `refusal-case` (shared/schemas/refusal-vectors.cddl).
 //
@@ -640,6 +661,9 @@ func (RefusalCaseCodec) Decode(v core.Value) (RefusalCase, error) {
 	return DecodeRefusalCase(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalCaseCodec) IsNil() bool { return c == nil }
+
 // RefusalCheck is `refusal-check` (shared/schemas/refusal-vectors.cddl).
 type RefusalCheck string
 
@@ -731,6 +755,9 @@ func (RefusalCheckCodec) Decode(v core.Value) (RefusalCheck, error) {
 	return DecodeRefusalCheck(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalCheckCodec) IsNil() bool { return c == nil }
+
 // RefusalEntry is `refusal-entry` (shared/schemas/refusal-vectors.cddl).
 type RefusalEntry struct {
 	// Key is the `key` entry.
@@ -787,6 +814,9 @@ func (RefusalEntryCodec) Decode(v core.Value) (RefusalEntry, error) {
 	return DecodeRefusalEntry(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalEntryCodec) IsNil() bool { return c == nil }
+
 // RefusalFixedMode is `refusal-fixed-mode` (shared/schemas/refusal-vectors.cddl).
 type RefusalFixedMode struct {
 	// Fixed is the `fixed` entry.
@@ -831,6 +861,9 @@ func (RefusalFixedModeCodec) Encode(x RefusalFixedMode, at core.Encoding) (core.
 func (RefusalFixedModeCodec) Decode(v core.Value) (RefusalFixedMode, error) {
 	return DecodeRefusalFixedMode(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalFixedModeCodec) IsNil() bool { return c == nil }
 
 // RefusalMode is `refusal-mode` (shared/schemas/refusal-vectors.cddl): a choice of RefusalFixedMode and RefusalVariableMode, each held by value (a pointer to one is no alternative).
 type RefusalMode interface {
@@ -887,6 +920,9 @@ func (RefusalModeCodec) Encode(x RefusalMode, at core.Encoding) (core.Value, err
 func (RefusalModeCodec) Decode(v core.Value) (RefusalMode, error) {
 	return DecodeRefusalMode(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalModeCodec) IsNil() bool { return c == nil }
 
 // RefusalOutcome is `refusal-outcome` (shared/schemas/refusal-vectors.cddl): a choice of VtRefusal, MerkleRefusal, TrieRefusal, PoseidonRefusal and RefusalOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
@@ -980,6 +1016,9 @@ func (RefusalOutcomeCodec) Decode(v core.Value) (RefusalOutcome, error) {
 	return DecodeRefusalOutcome(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalOutcomeCodec) IsNil() bool { return c == nil }
+
 // RefusalUpsert is `refusal-upsert` (shared/schemas/refusal-vectors.cddl).
 //
 // A write in a commit's batch: a state key and its value.
@@ -1038,6 +1077,9 @@ func (RefusalUpsertCodec) Decode(v core.Value) (RefusalUpsert, error) {
 	return DecodeRefusalUpsert(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalUpsertCodec) IsNil() bool { return c == nil }
+
 // RefusalVariableMode is `refusal-variable-mode` (shared/schemas/refusal-vectors.cddl).
 type RefusalVariableMode struct {
 	// Variable is the `variable` entry.
@@ -1082,6 +1124,9 @@ func (RefusalVariableModeCodec) Encode(x RefusalVariableMode, at core.Encoding) 
 func (RefusalVariableModeCodec) Decode(v core.Value) (RefusalVariableMode, error) {
 	return DecodeRefusalVariableMode(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalVariableModeCodec) IsNil() bool { return c == nil }
 
 // RefusalVectors is `refusal-vectors` (shared/schemas/refusal-vectors.cddl).
 type RefusalVectors struct {
@@ -1149,6 +1194,9 @@ func (RefusalVectorsCodec) Decode(v core.Value) (RefusalVectors, error) {
 	return DecodeRefusalVectors(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RefusalVectorsCodec) IsNil() bool { return c == nil }
+
 // TrieRefusal is `trie-refusal` (shared/schemas/refusal-vectors.cddl).
 type TrieRefusal struct {
 	// Trie is the `trie` entry.
@@ -1194,6 +1242,9 @@ func (TrieRefusalCodec) Decode(v core.Value) (TrieRefusal, error) {
 	return DecodeTrieRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieRefusalCodec) IsNil() bool { return c == nil }
+
 // VtRefusal is `vt-refusal` (shared/schemas/refusal-vectors.cddl).
 type VtRefusal struct {
 	// VersionedTrie is the `versionedTrie` entry.
@@ -1238,3 +1289,6 @@ func (VtRefusalCodec) Encode(x VtRefusal, at core.Encoding) (core.Value, error) 
 func (VtRefusalCodec) Decode(v core.Value) (VtRefusal, error) {
 	return DecodeVtRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtRefusalCodec) IsNil() bool { return c == nil }

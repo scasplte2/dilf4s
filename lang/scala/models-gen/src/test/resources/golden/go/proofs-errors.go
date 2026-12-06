@@ -236,6 +236,9 @@ func (MerkleDigestSubjectCodec) Decode(v core.Value) (MerkleDigestSubject, error
 	return DecodeMerkleDigestSubject(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleDigestSubjectCodec) IsNil() bool { return c == nil }
+
 // MerkleDigestSubjectKind is `merkle-digest-subject-kind` (shared/schemas/proofs-errors.cddl).
 type MerkleDigestSubjectKind string
 
@@ -293,6 +296,9 @@ func (MerkleDigestSubjectKindCodec) Encode(x MerkleDigestSubjectKind, at core.En
 func (MerkleDigestSubjectKindCodec) Decode(v core.Value) (MerkleDigestSubjectKind, error) {
 	return DecodeMerkleDigestSubjectKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleDigestSubjectKindCodec) IsNil() bool { return c == nil }
 
 // MerkleEncodingReason is `merkle-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleEncodingReasonKind).
 //
@@ -531,6 +537,9 @@ func (MerkleEncodingReasonCodec) Decode(v core.Value) (MerkleEncodingReason, err
 	return DecodeMerkleEncodingReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleEncodingReasonCodec) IsNil() bool { return c == nil }
+
 // MerkleEncodingReasonKind is `merkle-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
 type MerkleEncodingReasonKind string
 
@@ -582,6 +591,9 @@ func (MerkleEncodingReasonKindCodec) Encode(x MerkleEncodingReasonKind, at core.
 func (MerkleEncodingReasonKindCodec) Decode(v core.Value) (MerkleEncodingReasonKind, error) {
 	return DecodeMerkleEncodingReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleEncodingReasonKindCodec) IsNil() bool { return c == nil }
 
 // MerkleError is `merkle-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleErrorKind).
 //
@@ -890,6 +902,9 @@ func (MerkleErrorCodec) Decode(v core.Value) (MerkleError, error) {
 	return DecodeMerkleError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleErrorCodec) IsNil() bool { return c == nil }
+
 // MerkleErrorKind is `merkle-error-kind` (shared/schemas/proofs-errors.cddl).
 //
 // Every kind of MerkleError, in the family's order.
@@ -950,6 +965,9 @@ func (MerkleErrorKindCodec) Decode(v core.Value) (MerkleErrorKind, error) {
 	return DecodeMerkleErrorKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleErrorKindCodec) IsNil() bool { return c == nil }
+
 // MerkleHead is `merkle-head` (shared/schemas/proofs-errors.cddl).
 //
 // A tree head of `merkle_verify` (`head`) or `merkle_consistency_verify` (`oldHead`, `newHead`).
@@ -1001,6 +1019,9 @@ func (MerkleHeadCodec) Decode(v core.Value) (MerkleHead, error) {
 	return DecodeMerkleHead(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleHeadCodec) IsNil() bool { return c == nil }
+
 // MerklePosition is `merkle-position` (shared/schemas/proofs-errors.cddl).
 //
 // A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
@@ -1030,6 +1051,9 @@ func (MerklePositionCodec) Encode(x MerklePosition, at core.Encoding) (core.Valu
 func (MerklePositionCodec) Decode(v core.Value) (MerklePosition, error) {
 	return DecodeMerklePosition(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerklePositionCodec) IsNil() bool { return c == nil }
 
 // MerkleProofForm is `merkle-proof-form` (shared/schemas/proofs-errors.cddl).
 //
@@ -1078,6 +1102,9 @@ func (MerkleProofFormCodec) Encode(x MerkleProofForm, at core.Encoding) (core.Va
 func (MerkleProofFormCodec) Decode(v core.Value) (MerkleProofForm, error) {
 	return DecodeMerkleProofForm(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleProofFormCodec) IsNil() bool { return c == nil }
 
 // MerkleProofReason is `merkle-proof-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleProofReasonKind).
 //
@@ -1279,6 +1306,9 @@ func (MerkleProofReasonCodec) Decode(v core.Value) (MerkleProofReason, error) {
 	return DecodeMerkleProofReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleProofReasonCodec) IsNil() bool { return c == nil }
+
 // MerkleProofReasonKind is `merkle-proof-reason-kind` (shared/schemas/proofs-errors.cddl).
 type MerkleProofReasonKind string
 
@@ -1333,6 +1363,9 @@ func (MerkleProofReasonKindCodec) Encode(x MerkleProofReasonKind, at core.Encodi
 func (MerkleProofReasonKindCodec) Decode(v core.Value) (MerkleProofReasonKind, error) {
 	return DecodeMerkleProofReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *MerkleProofReasonKindCodec) IsNil() bool { return c == nil }
 
 // PoseidonElementSubject is `poseidon-element-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonElementSubjectKind).
 //
@@ -1508,6 +1541,9 @@ func (PoseidonElementSubjectCodec) Decode(v core.Value) (PoseidonElementSubject,
 	return DecodePoseidonElementSubject(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonElementSubjectCodec) IsNil() bool { return c == nil }
+
 // PoseidonElementSubjectKind is `poseidon-element-subject-kind` (shared/schemas/proofs-errors.cddl).
 type PoseidonElementSubjectKind string
 
@@ -1559,6 +1595,9 @@ func (PoseidonElementSubjectKindCodec) Encode(x PoseidonElementSubjectKind, at c
 func (PoseidonElementSubjectKindCodec) Decode(v core.Value) (PoseidonElementSubjectKind, error) {
 	return DecodePoseidonElementSubjectKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonElementSubjectKindCodec) IsNil() bool { return c == nil }
 
 // PoseidonEncodingReason is `poseidon-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonEncodingReasonKind).
 //
@@ -1697,6 +1736,9 @@ func (PoseidonEncodingReasonCodec) Decode(v core.Value) (PoseidonEncodingReason,
 	return DecodePoseidonEncodingReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonEncodingReasonCodec) IsNil() bool { return c == nil }
+
 // PoseidonEncodingReasonKind is `poseidon-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
 type PoseidonEncodingReasonKind string
 
@@ -1742,6 +1784,9 @@ func (PoseidonEncodingReasonKindCodec) Encode(x PoseidonEncodingReasonKind, at c
 func (PoseidonEncodingReasonKindCodec) Decode(v core.Value) (PoseidonEncodingReasonKind, error) {
 	return DecodePoseidonEncodingReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonEncodingReasonKindCodec) IsNil() bool { return c == nil }
 
 // PoseidonError is `poseidon-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonErrorKind).
 //
@@ -1887,6 +1932,9 @@ func (PoseidonErrorCodec) Decode(v core.Value) (PoseidonError, error) {
 	return DecodePoseidonError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonErrorCodec) IsNil() bool { return c == nil }
+
 // PoseidonErrorKind is `poseidon-error-kind` (shared/schemas/proofs-errors.cddl).
 //
 // Every kind of PoseidonError, in the family's order.
@@ -1934,6 +1982,9 @@ func (PoseidonErrorKindCodec) Encode(x PoseidonErrorKind, at core.Encoding) (cor
 func (PoseidonErrorKindCodec) Decode(v core.Value) (PoseidonErrorKind, error) {
 	return DecodePoseidonErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonErrorKindCodec) IsNil() bool { return c == nil }
 
 // PoseidonMerkleError is `poseidon-merkle-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonMerkleErrorKind).
 //
@@ -2218,6 +2269,9 @@ func (PoseidonMerkleErrorCodec) Decode(v core.Value) (PoseidonMerkleError, error
 	return DecodePoseidonMerkleError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonMerkleErrorCodec) IsNil() bool { return c == nil }
+
 // PoseidonMerkleErrorKind is `poseidon-merkle-error-kind` (shared/schemas/proofs-errors.cddl).
 //
 // Every kind of PoseidonMerkleError, in the family's order.
@@ -2274,6 +2328,9 @@ func (PoseidonMerkleErrorKindCodec) Encode(x PoseidonMerkleErrorKind, at core.En
 func (PoseidonMerkleErrorKindCodec) Decode(v core.Value) (PoseidonMerkleErrorKind, error) {
 	return DecodePoseidonMerkleErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonMerkleErrorKindCodec) IsNil() bool { return c == nil }
 
 // TrieDigestSubject is `trie-digest-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieDigestSubjectKind).
 //
@@ -2434,6 +2491,9 @@ func (TrieDigestSubjectCodec) Decode(v core.Value) (TrieDigestSubject, error) {
 	return DecodeTrieDigestSubject(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieDigestSubjectCodec) IsNil() bool { return c == nil }
+
 // TrieDigestSubjectKind is `trie-digest-subject-kind` (shared/schemas/proofs-errors.cddl).
 type TrieDigestSubjectKind string
 
@@ -2482,6 +2542,9 @@ func (TrieDigestSubjectKindCodec) Encode(x TrieDigestSubjectKind, at core.Encodi
 func (TrieDigestSubjectKindCodec) Decode(v core.Value) (TrieDigestSubjectKind, error) {
 	return DecodeTrieDigestSubjectKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieDigestSubjectKindCodec) IsNil() bool { return c == nil }
 
 // TrieEncodingReason is `trie-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieEncodingReasonKind).
 //
@@ -2827,6 +2890,9 @@ func (TrieEncodingReasonCodec) Decode(v core.Value) (TrieEncodingReason, error) 
 	return DecodeTrieEncodingReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieEncodingReasonCodec) IsNil() bool { return c == nil }
+
 // TrieEncodingReasonKind is `trie-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
 type TrieEncodingReasonKind string
 
@@ -2893,6 +2959,9 @@ func (TrieEncodingReasonKindCodec) Encode(x TrieEncodingReasonKind, at core.Enco
 func (TrieEncodingReasonKindCodec) Decode(v core.Value) (TrieEncodingReasonKind, error) {
 	return DecodeTrieEncodingReasonKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieEncodingReasonKindCodec) IsNil() bool { return c == nil }
 
 // TrieError is `trie-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieErrorKind).
 //
@@ -3256,6 +3325,9 @@ func (TrieErrorCodec) Decode(v core.Value) (TrieError, error) {
 	return DecodeTrieError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieErrorCodec) IsNil() bool { return c == nil }
+
 // TrieErrorKind is `trie-error-kind` (shared/schemas/proofs-errors.cddl).
 //
 // Every kind of TrieError, in the family's order.
@@ -3321,6 +3393,9 @@ func (TrieErrorKindCodec) Encode(x TrieErrorKind, at core.Encoding) (core.Value,
 func (TrieErrorKindCodec) Decode(v core.Value) (TrieErrorKind, error) {
 	return DecodeTrieErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieErrorKindCodec) IsNil() bool { return c == nil }
 
 // TrieKeyMode is `trie-key-mode` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieKeyModeKind).
 //
@@ -3443,6 +3518,9 @@ func (TrieKeyModeCodec) Decode(v core.Value) (TrieKeyMode, error) {
 	return DecodeTrieKeyMode(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieKeyModeCodec) IsNil() bool { return c == nil }
+
 // TrieKeyModeKind is `trie-key-mode-kind` (shared/schemas/proofs-errors.cddl).
 type TrieKeyModeKind string
 
@@ -3488,6 +3566,9 @@ func (TrieKeyModeKindCodec) Encode(x TrieKeyModeKind, at core.Encoding) (core.Va
 func (TrieKeyModeKindCodec) Decode(v core.Value) (TrieKeyModeKind, error) {
 	return DecodeTrieKeyModeKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieKeyModeKindCodec) IsNil() bool { return c == nil }
 
 // TrieKeyReason is `trie-key-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieKeyReasonKind).
 //
@@ -3783,6 +3864,9 @@ func (TrieKeyReasonCodec) Decode(v core.Value) (TrieKeyReason, error) {
 	return DecodeTrieKeyReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieKeyReasonCodec) IsNil() bool { return c == nil }
+
 // TrieKeyReasonKind is `trie-key-reason-kind` (shared/schemas/proofs-errors.cddl).
 type TrieKeyReasonKind string
 
@@ -3841,6 +3925,9 @@ func (TrieKeyReasonKindCodec) Decode(v core.Value) (TrieKeyReasonKind, error) {
 	return DecodeTrieKeyReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieKeyReasonKindCodec) IsNil() bool { return c == nil }
+
 // TrieNodeReason is `trie-node-reason` (shared/schemas/proofs-errors.cddl).
 //
 // Why a node, or an SDK's own trie state, is refused: a branch with fewer than two children and no value (no reference
@@ -3893,6 +3980,9 @@ func (TrieNodeReasonCodec) Encode(x TrieNodeReason, at core.Encoding) (core.Valu
 func (TrieNodeReasonCodec) Decode(v core.Value) (TrieNodeReason, error) {
 	return DecodeTrieNodeReason(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieNodeReasonCodec) IsNil() bool { return c == nil }
 
 // TrieProofReason is `trie-proof-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieProofReasonKind).
 //
@@ -4141,6 +4231,9 @@ func (TrieProofReasonCodec) Decode(v core.Value) (TrieProofReason, error) {
 	return DecodeTrieProofReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieProofReasonCodec) IsNil() bool { return c == nil }
+
 // TrieProofReasonKind is `trie-proof-reason-kind` (shared/schemas/proofs-errors.cddl).
 type TrieProofReasonKind string
 
@@ -4196,6 +4289,9 @@ func (TrieProofReasonKindCodec) Decode(v core.Value) (TrieProofReasonKind, error
 	return DecodeTrieProofReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieProofReasonKindCodec) IsNil() bool { return c == nil }
+
 // TrieQuery is `trie-query` (shared/schemas/proofs-errors.cddl).
 //
 // What a verified trie proof was asked that it does not reach: a key, a prefix's listing, or a range's.
@@ -4247,6 +4343,9 @@ func (TrieQueryCodec) Decode(v core.Value) (TrieQuery, error) {
 	return DecodeTrieQuery(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieQueryCodec) IsNil() bool { return c == nil }
+
 // TrieRecordField is `trie-record-field` (shared/schemas/proofs-errors.cddl).
 //
 // The digest field of a proof record.
@@ -4297,6 +4396,9 @@ func (TrieRecordFieldCodec) Encode(x TrieRecordField, at core.Encoding) (core.Va
 func (TrieRecordFieldCodec) Decode(v core.Value) (TrieRecordField, error) {
 	return DecodeTrieRecordField(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrieRecordFieldCodec) IsNil() bool { return c == nil }
 
 // TrustedRoot is `trusted-root` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrustedRootKind).
 //
@@ -4420,6 +4522,9 @@ func (TrustedRootCodec) Decode(v core.Value) (TrustedRoot, error) {
 	return DecodeTrustedRoot(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrustedRootCodec) IsNil() bool { return c == nil }
+
 // TrustedRootKind is `trusted-root-kind` (shared/schemas/proofs-errors.cddl).
 type TrustedRootKind string
 
@@ -4465,6 +4570,9 @@ func (TrustedRootKindCodec) Encode(x TrustedRootKind, at core.Encoding) (core.Va
 func (TrustedRootKindCodec) Decode(v core.Value) (TrustedRootKind, error) {
 	return DecodeTrustedRootKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TrustedRootKindCodec) IsNil() bool { return c == nil }
 
 // VersionKeyFormat is `version-key-format` (shared/schemas/proofs-errors.cddl).
 //
@@ -4518,6 +4626,9 @@ func (VersionKeyFormatCodec) Decode(v core.Value) (VersionKeyFormat, error) {
 	return DecodeVersionKeyFormat(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionKeyFormatCodec) IsNil() bool { return c == nil }
+
 // VersionKeyHex is `version-key-hex` (shared/schemas/proofs-errors.cddl).
 //
 // A version as a versioned-trie refusal names it: its version key's full lowercase hex, never truncated and with no
@@ -4548,6 +4659,9 @@ func (VersionKeyHexCodec) Encode(x VersionKeyHex, at core.Encoding) (core.Value,
 func (VersionKeyHexCodec) Decode(v core.Value) (VersionKeyHex, error) {
 	return DecodeVersionKeyHex(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionKeyHexCodec) IsNil() bool { return c == nil }
 
 // VersionRefusal is `version-refusal` (shared/schemas/proofs-errors.cddl): an error family, by kind (VersionRefusalKind).
 //
@@ -4829,6 +4943,9 @@ func (VersionRefusalCodec) Decode(v core.Value) (VersionRefusal, error) {
 	return DecodeVersionRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionRefusalCodec) IsNil() bool { return c == nil }
+
 // VersionRefusalKind is `version-refusal-kind` (shared/schemas/proofs-errors.cddl).
 type VersionRefusalKind string
 
@@ -4883,6 +5000,9 @@ func (VersionRefusalKindCodec) Encode(x VersionRefusalKind, at core.Encoding) (c
 func (VersionRefusalKindCodec) Decode(v core.Value) (VersionRefusalKind, error) {
 	return DecodeVersionRefusalKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionRefusalKindCodec) IsNil() bool { return c == nil }
 
 // VersionedTrieError is `versioned-trie-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (VersionedTrieErrorKind).
 //
@@ -5582,6 +5702,9 @@ func (VersionedTrieErrorCodec) Decode(v core.Value) (VersionedTrieError, error) 
 	return DecodeVersionedTrieError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieErrorCodec) IsNil() bool { return c == nil }
+
 // VersionedTrieErrorKind is `versioned-trie-error-kind` (shared/schemas/proofs-errors.cddl).
 //
 // Every kind of VersionedTrieError, in the family's order.
@@ -5669,6 +5792,9 @@ func (VersionedTrieErrorKindCodec) Decode(v core.Value) (VersionedTrieErrorKind,
 	return DecodeVersionedTrieErrorKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VersionedTrieErrorKindCodec) IsNil() bool { return c == nil }
+
 // VtDigestSubject is `vt-digest-subject` (shared/schemas/proofs-errors.cddl).
 //
 // Which of a versioned-trie call's digests is refused: one inside a decoded record, the trusted root, or a state root (a
@@ -5723,6 +5849,9 @@ func (VtDigestSubjectCodec) Encode(x VtDigestSubject, at core.Encoding) (core.Va
 func (VtDigestSubjectCodec) Decode(v core.Value) (VtDigestSubject, error) {
 	return DecodeVtDigestSubject(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtDigestSubjectCodec) IsNil() bool { return c == nil }
 
 // VtLimitSubject is `vt-limit-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtLimitSubjectKind).
 //
@@ -5951,6 +6080,9 @@ func (VtLimitSubjectCodec) Decode(v core.Value) (VtLimitSubject, error) {
 	return DecodeVtLimitSubject(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtLimitSubjectCodec) IsNil() bool { return c == nil }
+
 // VtLimitSubjectKind is `vt-limit-subject-kind` (shared/schemas/proofs-errors.cddl).
 type VtLimitSubjectKind string
 
@@ -6008,6 +6140,9 @@ func (VtLimitSubjectKindCodec) Encode(x VtLimitSubjectKind, at core.Encoding) (c
 func (VtLimitSubjectKindCodec) Decode(v core.Value) (VtLimitSubjectKind, error) {
 	return DecodeVtLimitSubjectKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtLimitSubjectKindCodec) IsNil() bool { return c == nil }
 
 // VtMalformedReason is `vt-malformed-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtMalformedReasonKind).
 //
@@ -6705,6 +6840,9 @@ func (VtMalformedReasonCodec) Decode(v core.Value) (VtMalformedReason, error) {
 	return DecodeVtMalformedReason(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtMalformedReasonCodec) IsNil() bool { return c == nil }
+
 // VtMalformedReasonKind is `vt-malformed-reason-kind` (shared/schemas/proofs-errors.cddl).
 type VtMalformedReasonKind string
 
@@ -6799,6 +6937,9 @@ func (VtMalformedReasonKindCodec) Decode(v core.Value) (VtMalformedReasonKind, e
 	return DecodeVtMalformedReasonKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtMalformedReasonKindCodec) IsNil() bool { return c == nil }
+
 // VtProofPart is `vt-proof-part` (shared/schemas/proofs-errors.cddl).
 //
 // Which part of a versioned-trie proof: the top trie, the state trie's or the history trie's.
@@ -6849,6 +6990,9 @@ func (VtProofPartCodec) Encode(x VtProofPart, at core.Encoding) (core.Value, err
 func (VtProofPartCodec) Decode(v core.Value) (VtProofPart, error) {
 	return DecodeVtProofPart(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtProofPartCodec) IsNil() bool { return c == nil }
 
 // VtProofQuery is `vt-proof-query` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtProofQueryKind).
 //
@@ -7211,6 +7355,9 @@ func (VtProofQueryCodec) Decode(v core.Value) (VtProofQuery, error) {
 	return DecodeVtProofQuery(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtProofQueryCodec) IsNil() bool { return c == nil }
+
 // VtProofQueryKind is `vt-proof-query-kind` (shared/schemas/proofs-errors.cddl).
 type VtProofQueryKind string
 
@@ -7275,6 +7422,9 @@ func (VtProofQueryKindCodec) Decode(v core.Value) (VtProofQueryKind, error) {
 	return DecodeVtProofQueryKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtProofQueryKindCodec) IsNil() bool { return c == nil }
+
 // VtRootComponent is `vt-root-component` (shared/schemas/proofs-errors.cddl).
 //
 // Which recomputed root differs from the claimed or trusted one: the commitment root, the state trie's, the history
@@ -7330,6 +7480,9 @@ func (VtRootComponentCodec) Decode(v core.Value) (VtRootComponent, error) {
 	return DecodeVtRootComponent(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtRootComponentCodec) IsNil() bool { return c == nil }
+
 // VtSnapshotPart is `vt-snapshot-part` (shared/schemas/proofs-errors.cddl).
 //
 // Which part of a snapshot a chunk holds.
@@ -7377,6 +7530,9 @@ func (VtSnapshotPartCodec) Encode(x VtSnapshotPart, at core.Encoding) (core.Valu
 func (VtSnapshotPartCodec) Decode(v core.Value) (VtSnapshotPart, error) {
 	return DecodeVtSnapshotPart(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSnapshotPartCodec) IsNil() bool { return c == nil }
 
 // VtSnapshotRefusal is `vt-snapshot-refusal` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtSnapshotRefusalKind).
 //
@@ -7839,6 +7995,9 @@ func (VtSnapshotRefusalCodec) Decode(v core.Value) (VtSnapshotRefusal, error) {
 	return DecodeVtSnapshotRefusal(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSnapshotRefusalCodec) IsNil() bool { return c == nil }
+
 // VtSnapshotRefusalKind is `vt-snapshot-refusal-kind` (shared/schemas/proofs-errors.cddl).
 type VtSnapshotRefusalKind string
 
@@ -7915,6 +8074,9 @@ func (VtSnapshotRefusalKindCodec) Decode(v core.Value) (VtSnapshotRefusalKind, e
 	return DecodeVtSnapshotRefusalKind(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSnapshotRefusalKindCodec) IsNil() bool { return c == nil }
+
 // VtSnapshotResource is `vt-snapshot-resource` (shared/schemas/proofs-errors.cddl).
 //
 // What a snapshot reader's budget limits (versioned-trie.md section 7): state entries plus history entries, or their
@@ -7963,6 +8125,9 @@ func (VtSnapshotResourceCodec) Encode(x VtSnapshotResource, at core.Encoding) (c
 func (VtSnapshotResourceCodec) Decode(v core.Value) (VtSnapshotResource, error) {
 	return DecodeVtSnapshotResource(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtSnapshotResourceCodec) IsNil() bool { return c == nil }
 
 // VtTopSlot is `vt-top-slot` (shared/schemas/proofs-errors.cddl).
 //
@@ -8015,3 +8180,6 @@ func (VtTopSlotCodec) Encode(x VtTopSlot, at core.Encoding) (core.Value, error) 
 func (VtTopSlotCodec) Decode(v core.Value) (VtTopSlot, error) {
 	return DecodeVtTopSlot(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *VtTopSlotCodec) IsNil() bool { return c == nil }

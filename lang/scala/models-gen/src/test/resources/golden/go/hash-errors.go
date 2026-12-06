@@ -34,6 +34,9 @@ func (DigestHexCodec) Decode(v Value) (DigestHex, error) {
 	return DecodeDigestHex(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DigestHexCodec) IsNil() bool { return c == nil }
+
 // ExpansionRefusal is `expansion-refusal` (shared/schemas/hash-errors.cddl).
 //
 // Why `expand_message_xmd` (RFC 9380 section 5.3.1) is refused, checked in this order: "emptyDst" (the domain
@@ -82,6 +85,9 @@ func (ExpansionRefusalCodec) Encode(x ExpansionRefusal, at Encoding) (Value, err
 func (ExpansionRefusalCodec) Decode(v Value) (ExpansionRefusal, error) {
 	return DecodeExpansionRefusal(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ExpansionRefusalCodec) IsNil() bool { return c == nil }
 
 // HashAlgorithm is `hash-algorithm` (shared/schemas/hash-errors.cddl).
 //
@@ -146,6 +152,9 @@ func (HashAlgorithmCodec) Encode(x HashAlgorithm, at Encoding) (Value, error) {
 func (HashAlgorithmCodec) Decode(v Value) (HashAlgorithm, error) {
 	return DecodeHashAlgorithm(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HashAlgorithmCodec) IsNil() bool { return c == nil }
 
 // HashError is `hash-error` (shared/schemas/hash-errors.cddl): an error family, by kind (HashErrorKind).
 //
@@ -429,6 +438,9 @@ func (HashErrorCodec) Decode(v Value) (HashError, error) {
 	return DecodeHashError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HashErrorCodec) IsNil() bool { return c == nil }
+
 // HashErrorKind is `hash-error-kind` (shared/schemas/hash-errors.cddl).
 type HashErrorKind string
 
@@ -483,6 +495,9 @@ func (HashErrorKindCodec) Encode(x HashErrorKind, at Encoding) (Value, error) {
 func (HashErrorKindCodec) Decode(v Value) (HashErrorKind, error) {
 	return DecodeHashErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HashErrorKindCodec) IsNil() bool { return c == nil }
 
 // MaxSafeInteger is `max-safe-integer` (shared/schemas/hash-errors.cddl).
 //

@@ -352,6 +352,48 @@ func TestAnArrayIsRefusedByItsLengthBeforeItsSlots(t *testing.T) {
 	}
 }
 
+// A budget past the encoding ceiling is applied as the ceiling, as no value is heavier than its encoding is long: a
+// value whose weight saturates is refused under every budget, and an array the ceiling holds by weight but no encoding
+// within it does (its five-byte head, then a byte for each element at least) is refused by the ceiling before any
+// element is encoded.
+func TestABudgetPastTheCeilingIsTheCeiling(t *testing.T) {
+	all := EncodingWithin(math.MaxUint64)
+	ceiling := TooLarge{Limit: MaxEncodedBytes}
+	if got := all.budget(); got != uint64(MaxEncodedBytes) {
+		t.Errorf("the budget as applied: %d", got)
+	}
+	// 64 levels of pairs over one byte string weigh past 2^63 - 1, saturating there
+	shared := Bytes([]byte{0})
+	for range 64 {
+		shared = must(t)(Array(shared, shared))
+	}
+	if shared.Weight() != MaxWeight {
+		t.Fatalf("saturated: %d", shared.Weight())
+	}
+	if _, err := EncodeAny(shared, all); err != error(ceiling) {
+		t.Errorf("a saturated value alone: %#v", err)
+	}
+	if _, err := (VecOf[Value]{Lo: 0, Hi: None[int](), Elem: AnyCodec{}}).Encode([]Value{shared}, all); err != error(ceiling) {
+		t.Errorf("a saturated value in an array: %#v", err)
+	}
+	refused := TooLarge{Limit: 7}
+	vec := VecOf[struct{}]{Lo: 0, Hi: None[int](), Elem: encodingBy(func(struct{}, Encoding) (Value, error) { return Value{}, refused })}
+	for _, c := range []struct {
+		name string
+		n    int
+		want error
+	}{
+		{"one more than an encoding within the ceiling holds", MaxEncodedBytes - 4, ceiling},
+		{"the most the ceiling holds by weight", MaxEncodedBytes - 1, ceiling},
+		{"past it by weight", MaxEncodedBytes, ceiling},
+		{"the most an encoding within the ceiling holds, its first element refused", MaxEncodedBytes - 5, refused},
+	} {
+		if _, err := vec.Encode(make([]struct{}, c.n), all); err != c.want {
+			t.Errorf("%s: %#v, want %#v", c.name, err, c.want)
+		}
+	}
+}
+
 // allocatedBy is the bytes f allocates.
 func allocatedBy(f func()) uint64 {
 	var before, after runtime.MemStats
@@ -697,6 +739,35 @@ func TestAMisusedCodecIsRefusedFirstEverywhere(t *testing.T) {
 			},
 			func() error {
 				_, err := (SizedMatching{Pattern: TextPattern(0), Lo: -1}).Decode(must(t)(Text("")))
+				return err
+			}},
+		// a nil pointer to a codec is no codec, never dereferenced: at an entry point, in an empty array, a generated
+		// codec's, and beside an array's misused bounds (which come first, the element not asked)
+		{"a nil pointer to a codec at an entry point", CodecMisuseNotACodec,
+			func() error { _, err := ToCBOR[[]byte](nil, (*SizedBytes)(nil)); return err },
+			func() error { _, err := FromCBOR[[]byte]([]byte{0xff}, (*SizedBytes)(nil)); return err }},
+		{"an empty array of a nil pointer to a codec", CodecMisuseNotACodec,
+			func() error {
+				_, err := (VecOf[[]byte]{Lo: 0, Hi: None[int](), Elem: (*SizedBytes)(nil)}).Encode(nil, Encoding{})
+				return err
+			},
+			func() error {
+				_, err := (VecOf[[]byte]{Lo: 0, Hi: None[int](), Elem: (*SizedBytes)(nil)}).Decode(empty)
+				return err
+			}},
+		{"a nil pointer to a generated codec", CodecMisuseNotACodec,
+			func() error {
+				_, err := ToCBORWithin[HashAlgorithm](HashAlgorithmSha256, (*HashAlgorithmCodec)(nil), 0)
+				return err
+			},
+			func() error { _, err := DecodeWithin[HashAlgorithm](empty, 0, (*HashAlgorithmCodec)(nil)); return err }},
+		{"an array's bounds beside a nil pointer to its element", CodecMisuseSchemaSizeBounds,
+			func() error {
+				_, err := (VecOf[[]byte]{Lo: 2, Hi: Some(1), Elem: (*SizedBytes)(nil)}).Encode(nil, Encoding{})
+				return err
+			},
+			func() error {
+				_, err := (VecOf[[]byte]{Lo: 2, Hi: Some(1), Elem: (*SizedBytes)(nil)}).Decode(empty)
 				return err
 			}},
 		// the entry points, each given an input or a limit it would refuse on its own

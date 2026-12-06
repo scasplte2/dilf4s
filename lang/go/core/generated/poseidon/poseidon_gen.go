@@ -31,6 +31,9 @@ func (FieldElementCodec) Decode(v core.Value) (FieldElement, error) {
 	return DecodeFieldElement(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *FieldElementCodec) IsNil() bool { return c == nil }
+
 // PoseidonMerkleProof is `poseidon-merkle-proof` (shared/schemas/poseidon.cddl).
 type PoseidonMerkleProof struct {
 	// Position is the `position` entry.
@@ -87,6 +90,9 @@ func (PoseidonMerkleProofCodec) Decode(v core.Value) (PoseidonMerkleProof, error
 	return DecodePoseidonMerkleProof(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PoseidonMerkleProofCodec) IsNil() bool { return c == nil }
+
 // TreePosition is `tree-position` (shared/schemas/poseidon.cddl).
 type TreePosition = core.Int
 
@@ -112,3 +118,6 @@ func (TreePositionCodec) Encode(x TreePosition, at core.Encoding) (core.Value, e
 func (TreePositionCodec) Decode(v core.Value) (TreePosition, error) {
 	return DecodeTreePosition(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *TreePositionCodec) IsNil() bool { return c == nil }

@@ -71,3 +71,6 @@ func (BloomFilterCodec) Encode(x BloomFilter, at core.Encoding) (core.Value, err
 func (BloomFilterCodec) Decode(v core.Value) (BloomFilter, error) {
 	return DecodeBloomFilter(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomFilterCodec) IsNil() bool { return c == nil }

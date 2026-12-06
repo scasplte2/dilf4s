@@ -335,6 +335,9 @@ func (BloomErrorCodec) Decode(v core.Value) (BloomError, error) {
 	return DecodeBloomError(v)
 }
 
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomErrorCodec) IsNil() bool { return c == nil }
+
 // BloomErrorKind is `bloom-error-kind` (shared/schemas/bloom-errors.cddl).
 //
 // Every kind of BloomError, in the family's order.
@@ -394,3 +397,6 @@ func (BloomErrorKindCodec) Encode(x BloomErrorKind, at core.Encoding) (core.Valu
 func (BloomErrorKindCodec) Decode(v core.Value) (BloomErrorKind, error) {
 	return DecodeBloomErrorKind(v)
 }
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BloomErrorKindCodec) IsNil() bool { return c == nil }
