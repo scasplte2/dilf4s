@@ -3,6 +3,7 @@ package xyz.kd5ujc.jlvm
 import cats.syntax.all._
 
 import scala.annotation.tailrec
+import scala.collection.immutable.TreeSet
 
 import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, MagnitudeBits, Preview}
@@ -179,7 +180,7 @@ object ProvedCall {
    * checked against it, in that order, before anything is hashed; names and values are streamed into their hashes,
    * never built whole.
    */
-  def bindingsDigest(env: Map[String, CanonicalValue]): Either[NoStatement, ByteVector] = {
+  private def bindingsDigest(env: Map[String, CanonicalValue]): Either[NoStatement, ByteVector] = {
     val ordered = env.toVector.sortBy(_._1)(using NameOrder)
     for {
       names <- ordered.traverse {
@@ -233,12 +234,14 @@ object ProvedCall {
 
   /**
    * The bindings' names, each once: the first found again in their iteration order, the same text as an earlier one,
-   * is [[NoStatement.DuplicateBinding]]. Only the names are read, never a value.
+   * is [[NoStatement.DuplicateBinding]]. Only the names are read, never a value, none past that one, and they are
+   * compared, never hashed.
    */
   def distinctNames(names: Iterable[String]): Either[NoStatement, Unit] =
-    names.toList
-      .foldM(Set.empty[String])((seen, name) => Either.cond(!seen(name), seen + name, NoStatement.DuplicateBinding(Preview.of(name))))
-      .void
+    names.iterator
+      .scanLeft((TreeSet.empty[String], Option.empty[String])) { case ((seen, _), name) => (seen + name, Option.when(seen(name))(name)) }
+      .collectFirst { case (_, Some(name)) => NoStatement.DuplicateBinding(Preview.of(name)) }
+      .toLeft(())
 
   /** Runs `call`: the gas it used, and its outcome as the statement commits it. */
   private def run(jlvm: Jlvm, call: ProvedCall, limit: xyz.kd5ujc.jlvm.GasLimit): Either[NoStatement, (BigInt, zk.ZkJlvmOutcome)] = {

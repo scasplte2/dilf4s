@@ -5,6 +5,7 @@ import java.util.function.{Function => JFunction}
 
 import cats.syntax.all._
 
+import scala.collection.immutable.TreeMap
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
@@ -41,14 +42,14 @@ object Proved {
   def distinctNames(names: java.util.Set[String]): java.util.Optional[J.NoStatement] =
     S.distinctNames(names.asScala).left.toOption.map(noStatement).toJava
 
-  /** The call, its bindings' names already checked distinct by [[distinctNames]]. */
+  /** The call, its bindings' names already checked distinct by [[distinctNames]], in a map that compares them. */
   private def call(
     p:        Program,
     data:     CanonicalValue,
     env:      java.util.List[java.util.Map.Entry[String, CanonicalValue]],
     gasLimit: BigInteger
   ): S =
-    S(p, data, env.asScala.iterator.map(e => e.getKey -> e.getValue).toMap, BigInt(gasLimit))
+    S(p, data, TreeMap.from(env.asScala.iterator.map(e => e.getKey -> e.getValue)), BigInt(gasLimit))
 
   def statement(
     j:        Jlvm,

@@ -12,11 +12,11 @@ use dilf4s_core::{Preview, Value};
 use dilf4s_jlvm::GasLimit;
 use dilf4s_jlvm::proved::{self, Call, CheckRefusal, Mismatch, NoStatement, Undecodable};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt};
+use pyo3::types::{PyDict, PyInt, PyString};
 
 use crate::boundary::{
     Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, entries, instance, is_int, py_bool, py_bytes, py_none,
-    py_u64, text,
+    py_u64, text, value,
 };
 use crate::errors::{Refusal, preview};
 use crate::jlvm::{jlvm, program_arg};
@@ -198,29 +198,35 @@ fn bindings_type<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result
     }
 }
 
-/// The bindings, in the dict's order: each entry's type first (a text name and a `Value`, each in O(1), nothing
-/// copied; else a `TypeMismatch`, `bindings`), then a name found again ([`Unread::DuplicateBinding`]), and only then
-/// are the names and values copied.
+/// The bindings, in the dict's order. Every entry's type first, each in O(1) and nothing converted: a `str` name and a
+/// `Value` (else a `TypeMismatch`, `bindings`). Then the names, in order, each read as text (a `str` no Rust text holds
+/// is no binding name: a `TypeMismatch`, `bindings`) up to the first found again ([`Unread::DuplicateBinding`]),
+/// compared and never hashed. Only then is a name or a value copied.
 fn env<'py>(
     bindings: Option<&Bound<'py, PyAny>>,
     place: At,
 ) -> Result<Result<BTreeMap<String, Value>, Unread>, Fail<'py>> {
     let Some(b) = bindings.filter(|b| !b.is_none()) else { return Ok(Ok(BTreeMap::new())) };
-    // a dict of another key (or a str no Rust text holds) or of another value is not the bindings the call takes
     let not_bindings = || place.refused(HostType::Bindings);
     let held = entries(b, HostType::Bindings, place)?;
-    let typed = held
-        .iter()
-        .map(|(k, v)| {
-            let name = text(k, HostType::Bindings, place)?.ok_or_else(not_bindings)?;
-            Ok((name, v.cast::<PyValue>().map_err(|_| not_bindings())?))
-        })
-        .collect::<Result<Vec<_>, Fail<'py>>>()?;
-    let mut seen = BTreeSet::new();
-    if let Some((name, _)) = typed.iter().find(|(name, _)| !seen.insert(*name)) {
-        return Ok(Err(Unread::DuplicateBinding(Preview::of(name))));
+    if held.iter().any(|(k, v)| k.cast::<PyString>().is_err() || v.cast::<PyValue>().is_err()) {
+        return Err(not_bindings());
     }
-    Ok(Ok(typed.into_iter().map(|(name, v)| (String::from(name), v.get().0.clone())).collect()))
+    let mut names = Vec::with_capacity(held.len());
+    let mut seen = BTreeSet::new();
+    for (k, _) in &held {
+        let name = text(k, HostType::Bindings, place)?.ok_or_else(not_bindings)?;
+        if !seen.insert(name) {
+            return Ok(Err(Unread::DuplicateBinding(Preview::of(name))));
+        }
+        names.push(name);
+    }
+    names
+        .into_iter()
+        .zip(&held)
+        .map(|(name, (_, v))| Ok((String::from(name), value(v, place)?)))
+        .collect::<Result<BTreeMap<_, _>, Fail<'py>>>()
+        .map(Ok)
 }
 
 #[pyfunction]

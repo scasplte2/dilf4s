@@ -327,6 +327,8 @@ object ZkJlvmVectorsSuite extends IOSuite {
           .same(2, twice.size)
           .and(expect.same(Left(duplicate), ProvedCall.statement(jlvm, c.copy(env = twice))))
           .and(expect.same(Left(Refusal.NoStatement(duplicate)), ProvedCall.checkStatement(jlvm, c.copy(env = twice), row.publicValues)))
+          // no name past the first found again is read: the names may go on without end
+          .and(expect.same(Left(duplicate), ProvedCall.distinctNames(LazyList("x", "x") #::: LazyList.from(0).map(_.toString))))
       }
   }
 

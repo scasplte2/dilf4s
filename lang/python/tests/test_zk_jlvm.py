@@ -7,7 +7,10 @@ from dataclasses import dataclass
 from typing import Final, assert_never
 
 from dilf4s import Err, Ok, Preview, Result, Value, jlvm
-from dilf4s._proved_types import (
+from dilf4s.core import TypeMismatch, cbor_decode, cbor_encode
+from dilf4s.errors import canonical, decode_reason, decode_refusal, encode
+from dilf4s.jlvm import (
+    MAX_PROVED_GAS_LIMIT,
     BindingsMismatch,
     BindingValueTooLarge,
     DuplicateBinding,
@@ -21,6 +24,8 @@ from dilf4s._proved_types import (
     InputTooLarge,
     LanguageMismatch,
     MerkleCause,
+    Mismatch,
+    NoStatement,
     NoStatementRefused,
     NotAnErrorRecord,
     NotCbor,
@@ -34,22 +39,15 @@ from dilf4s._proved_types import (
     ScheduleMismatch,
     SigmaCause,
     SigningCause,
+    Statement,
     StatementCause,
+    StatementField,
     StatementMismatch,
+    StatementOutcome,
+    StatementRefusal,
     TrieCause,
     VrfCause,
     ZkCause,
-)
-from dilf4s.core import TypeMismatch, cbor_decode, cbor_encode
-from dilf4s.errors import canonical, decode_reason, decode_refusal, encode
-from dilf4s.jlvm import (
-    MAX_PROVED_GAS_LIMIT,
-    Mismatch,
-    NoStatement,
-    Statement,
-    StatementField,
-    StatementOutcome,
-    StatementRefusal,
 )
 
 from .support import Json, argument, load, ok, untyped
@@ -360,6 +358,14 @@ def test_a_name_the_bindings_give_twice_is_refused() -> None:
     assert jlvm.statement(c.program, c.data, twice, c.gas_limit) == Err(duplicate)
     pv = bytes.fromhex(row["publicValues"])
     assert jlvm.check_statement(c.program, c.data, pv, twice, c.gas_limit) == Err(NoStatementRefused(duplicate))
+    # every entry's type before any name is read: a value not a `Value` after the name given twice
+    mistyped = untyped({Twin("x"): NULL, Twin("x"): NULL, "y": 1})
+    assert jlvm.statement(c.program, c.data, mistyped, c.gas_limit) == type_mismatch(argument("bindings", 2))
+    # the names in the dict's order, up to the first found again: a name no Rust text holds after it is not read
+    surrogate_after: dict[str, Value] = {Twin("x"): NULL, Twin("x"): NULL, "\ud800": NULL}
+    assert jlvm.statement(c.program, c.data, surrogate_after, c.gas_limit) == Err(duplicate)
+    surrogate_before: dict[str, Value] = {"\ud800": NULL, Twin("x"): NULL, Twin("x"): NULL}
+    assert jlvm.statement(c.program, c.data, surrogate_before, c.gas_limit) == type_mismatch(argument("bindings", 2))
 
 
 def text(t: str) -> Value:

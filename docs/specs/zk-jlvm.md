@@ -182,7 +182,8 @@ with SP1 v6.10.0. Its public inputs are `[programVKey, sha256(publicValues) & (2
   2. a gas limit that is not a 64-bit unsigned integer (`NoStatement`, naming it by its sign and the bit length of its
      magnitude, `conformance.md` §8), before the bindings are read; then a binding name the host map holds twice, as
      two keys that are the same text (`NoStatement`, `DuplicateBinding`: in Scala, Java and Python, whose maps can
-     hold one), checked from the names before any value is converted;
+     hold one), the names read in order up to the first given twice and compared, never hashed, before any value is
+     converted;
   3. public values that are not the canonical CBOR of exactly one `zk-jlvm-statement` (`PublicValues`, with the
      decode's cause), or whose outcome is an error record no error has (`PublicValues`, `ErrorRecord`): `op` present
      for a kind other than `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto`, absent for one of them, or `cause`

@@ -284,7 +284,7 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `calls` (8): statements and public values; `programVKey`; the pinned Groth16 proof | gated, `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:155` (statements), `:352` (proof) | gated, `rs/jlvm/tests/zk_jlvm.rs:85`, `:299`, `:315`. Guest: the guest commits each call's native statement (`rs/zk/host/tests/jlvm_call.rs:41`), and its key and statements must equal the file (`:186`) | gated, `ts/jlvm/test/zk-jlvm.test.ts:92` (statements), `:202` (proof) |
+| `calls` (8): statements and public values; `programVKey`; the pinned Groth16 proof | gated, `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:155` (statements), `:378` (proof) | gated, `rs/jlvm/tests/zk_jlvm.rs:85`, `:299`, `:315`. Guest: the guest commits each call's native statement (`rs/zk/host/tests/jlvm_call.rs:41`), and its key and statements must equal the file (`:186`) | gated, `ts/jlvm/test/zk-jlvm.test.ts:92` (statements), `:228` (proof) |
 
 ## 3. Capabilities by spec
 
@@ -553,9 +553,9 @@ Reconciled on 2026-12-03 (lane L3b):
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
 | §1 The guest, reading the call as canonical CBOR | n/a | `rs/zk/guest/src/bin/jlvm_call.rs`, `rs/zk/cases/src/call.rs` | n/a |
-| §2 Computing a call's statement | `ProvedCall.statement`, `lang/scala/jlvm/m/ProvedCall.scala:257` | `proved::statement`, `rs/jlvm/src/proved.rs:450`; the guest's `cases` crate and the SP1 host call it (`rs/zk/cases/src/call.rs:212`) | `statement`, `ts/jlvm/src/proved.ts:278` |
-| §3 Checking a proof's public values against a call | `ProvedCall.checkStatement`, `lang/scala/jlvm/m/ProvedCall.scala:308` | `proved::check_statement`, `rs/jlvm/src/proved.rs:513` | `checkStatement`, `ts/jlvm/src/proved.ts:378` |
-| Gate on `zk_jlvm_v2.json`: each statement the file's; each call's public values accepted; each of 8 fields changed in each of 8 calls refused with its exact mismatch (64); the check's order; the refusals | `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:155`, `:208`, `:251`, `:311`, `:333` | `rs/jlvm/tests/zk_jlvm.rs:85`, `:141`, `:228`, `:270` | `ts/jlvm/test/zk-jlvm.test.ts:92`, `:102`, `:129`, `:163` |
+| §2 Computing a call's statement | `ProvedCall.statement`, `lang/scala/jlvm/m/ProvedCall.scala:260` | `proved::statement`, `rs/jlvm/src/proved.rs:450`; the guest's `cases` crate and the SP1 host call it (`rs/zk/cases/src/call.rs:212`) | `statement`, `ts/jlvm/src/proved.ts:278` |
+| §3 Checking a proof's public values against a call | `ProvedCall.checkStatement`, `lang/scala/jlvm/m/ProvedCall.scala:311` | `proved::check_statement`, `rs/jlvm/src/proved.rs:513` | `checkStatement`, `ts/jlvm/src/proved.ts:378` |
+| Gate on `zk_jlvm_v2.json`: each statement the file's; each call's public values accepted; each of 8 fields changed in each of 8 calls refused with its exact mismatch (64); the check's order; the refusals | `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:155`, `:208`, `:251`, `:311`, `:335` | `rs/jlvm/tests/zk_jlvm.rs:85`, `:141`, `:228`, `:270` | `ts/jlvm/test/zk-jlvm.test.ts:92`, `:102`, `:129`, `:163` |
 
 Each SDK's library computes a proved call's statement and checks a proof's public values against a call
 (`zk-jlvm.md` §3): `statement` gives the statement or a typed `NoStatement`; `checkStatement` gives the statement or a
@@ -564,8 +564,8 @@ first field that differs, in the check's order, and carries the call's value and
 binds Scala's (`ProvedCall.statement`, `checkStatement` and `decodeStatement`,
 `lang/java/src/main/java/xyz/kd5ujc/dilf4s/ProvedCall.java:569`, `:617`, gated at
 `lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProvedCallVectorsTest.java:139`, `:202`, `:242`, `:299`), and the Python binding binds Rust's
-(`dilf4s.jlvm.statement`, `check_statement` and `decode_statement`, `lang/python/src/proved.rs:228`, `:263`, gated at
-`lang/python/tests/test_zk_jlvm.py:180`, `:246`, `:276`, `:326`); neither encodes a statement of its own, so their gates change public values
+(`dilf4s.jlvm.statement`, `check_statement` and `decode_statement`, `lang/python/src/proved.rs:234`, `:269`, gated at
+`lang/python/tests/test_zk_jlvm.py:178`, `:244`, `:274`, `:324`); neither encodes a statement of its own, so their gates change public values
 through the SDK's CBOR codec. Go has no JLVM. A gas limit outside a 64-bit unsigned integer is `NoStatement`
 `GasLimit` in Scala, TypeScript, Java and Python (named by its sign and bit length), and cannot be given to Rust's
 `u64`. A binding name that is not text (a lone surrogate) is `BindingName` in Scala, TypeScript and Java, the first in
