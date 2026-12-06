@@ -154,7 +154,7 @@ impl JlvmExpr {
             (Self::JlvmLit(a), Self::JlvmLit(b)) => a == b,
             (Self::JlvmVar(a), Self::JlvmVar(b)) => a == b,
             (Self::JlvmVarAt(a), Self::JlvmVarAt(b)) => {
-                let agree = a.default == b.default;
+                let agree = a.default.is_some() == b.default.is_some() && a.default == b.default;
                 if !agree {
                     return false;
                 }

@@ -26,6 +26,13 @@ final class RustEmitter(
   schemas: String = "shared/schemas"
 ) {
 
+  /** Where the schemas were read from, on one line of a doc comment. */
+  private val schemaDir: String = schemas.flatMap {
+    case '\n' => "\\n"
+    case '\r' => "\\r"
+    case c    => c.toString
+  }
+
   import RustEmitter._
 
   private def outside(rule: QName, what: ProfileRefusal): GenError =
@@ -141,7 +148,7 @@ final class RustEmitter(
 
   /** A rule's doc comment: where it is defined (and `more`), then its CDDL comment. */
   private def doc(rule: QName, more: String = ""): String =
-    (s"/// `${rule.name}` (`$schemas/${rule.module}.cddl`).$more" +: Vector(lines(CanonicalEmitter.paragraph(docs(rule)), ""))
+    (s"/// `${rule.name}` (`$schemaDir/${rule.module}.cddl`).$more" +: Vector(lines(CanonicalEmitter.paragraph(docs(rule)), ""))
       .filter(_.nonEmpty))
       .mkString("\n")
 
@@ -277,6 +284,33 @@ final class RustEmitter(
     case _ => false
   }
 
+  /** What comparing two values of a field's Rust type costs, which orders a walk's checks: the cheap ones first. */
+  private enum Cost {
+
+    /** A scalar compared in O(1): an integer, a flag, a choice of texts. */
+    case Scalar
+
+    /** A text, an array or a map: its length, compared first, then its contents. */
+    case Measured
+
+    /** Contents with no length to compare first: fixed bytes, a big integer, a value, a record. */
+    case Content
+  }
+
+  /** The [[Cost]] of comparing values of `t`. */
+  private def cost(t: FieldType, seen: Set[QName] = Set.empty): Cost = t match {
+    case FieldType.SizedBytes(lo, hi) if lo == hi => Cost.Content
+    case FieldType.Bytes | FieldType.SizedBytes(_, _) | FieldType.Text | FieldType.SizedText(_, _) | FieldType.Matching(_, _) |
+        FieldType.Vec(_, _, _) | FieldType.TextMap(_) =>
+      Cost.Measured
+    case FieldType.Ref(q) if !seen(q) =>
+      models.get(q) match {
+        case Some(ModelRule.Alias(target)) => cost(target, seen + q)
+        case _                             => if (copied(t)) Cost.Scalar else Cost.Content
+      }
+    case _ => if (copied(t)) Cost.Scalar else Cost.Content
+  }
+
   /**
    * A value of `t` that holds no rule of `avoid`, cheapest first (a text, then a choice of texts, then the record of
    * fewest fields, a family's kind of fewest fields), written in module `from`; none when every value of `t` holds one.
@@ -361,7 +395,7 @@ final class RustEmitter(
     }
 
   /** A data field of a record a walk takes apart: its Rust name, and where it holds the recursive rule, if it does. */
-  private final case class Part(name: String, optional: Boolean, boxed: Boolean, copy: Boolean, holds: Option[Holding]) {
+  private final case class Part(name: String, optional: Boolean, boxed: Boolean, copy: Boolean, cost: Cost, holds: Option[Holding]) {
 
     /** The field's name as a derived `Debug` shows it. */
     def shown: String = name.stripPrefix("r#")
@@ -372,7 +406,8 @@ final class RustEmitter(
     models.get(rule) match {
       case Some(ModelRule.Record(fs)) =>
         fields(rule, fs).map(_.zip(fs).collect {
-          case (f, p) if f.rs.storage == Storage.Data => Part(f.name, f.optional, f.boxed, copied(p.tpe), holding(p.tpe, pivot))
+          case (f, p) if f.rs.storage == Storage.Data =>
+            Part(f.name, f.optional, f.boxed, copied(p.tpe), cost(p.tpe), holding(p.tpe, pivot))
         })
       case _ => Vector.empty.asRight
     }
@@ -478,8 +513,8 @@ final class RustEmitter(
         s"if let (Some(${v(0)}), Some(${w(0)})) = ($x.$r(), $y.$r()) { ${pushOf(h, v(0), w(0), false, 1)} }"
       } else pushOf(h, x, y, true, 0)
     }
-    // what must agree besides the nodes held, at every level: what costs O(1) (a presence, a length, a copied value),
-    // then what may cost more (a text, keys, what is nested), so a cheap difference is found first
+    // what must agree besides the nodes held, at every level: what costs O(1) (a presence, a length, a scalar), then
+    // what may cost more (a text's or fixed bytes' contents, keys, what is nested), so a cheap difference is found first
     def shapeOf(h: Holding, x: String, y: String, place: Boolean, i: Int): (Vector[String], Vector[String]) = {
       val zipped = if (place) s"&$y" else y
       def nested(z: Holding, pairs: String): Vector[String] = {
@@ -495,15 +530,26 @@ final class RustEmitter(
     }
     def checkPart(p: Part, a: String, b: String): (Vector[String], Vector[String]) = {
       val (x, y) = (s"$a.${p.name}", s"$b.${p.name}")
+      val present = s"$x.is_some() == $y.is_some()"
       p.holds match {
-        case None if p.copy => (Vector(s"$x == $y"), Vector.empty)
-        case None           => (Vector.empty, Vector(s"$x == $y"))
+        case None =>
+          (p.cost, p.optional) match {
+            case (Cost.Scalar, _)       => (Vector(s"$x == $y"), Vector.empty)
+            case (Cost.Measured, false) => (Vector(s"$x.len() == $y.len()"), Vector(s"$x == $y"))
+            case (Cost.Measured, true) =>
+              (
+                Vector(present, s"$x.as_ref().zip($y.as_ref()).is_none_or(|(${v(0)}, ${w(0)})| ${v(0)}.len() == ${w(0)}.len())"),
+                Vector(s"$x == $y")
+              )
+            case (Cost.Content, false) => (Vector.empty, Vector(s"$x == $y"))
+            case (Cost.Content, true)  => (Vector(present), Vector(s"$x == $y"))
+          }
         case Some(h) if p.optional =>
           val r = if (p.boxed) "as_deref" else "as_ref"
           def within(cs: Vector[String]) =
             Option.when(cs.nonEmpty)(s"$x.$r().zip($y.$r()).is_none_or(|(${v(0)}, ${w(0)})| ${cs.mkString(" && ")})").toVector
           val (c, d) = shapeOf(h, v(0), w(0), false, 1)
-          (s"$x.is_some() == $y.is_some()" +: within(c), within(d))
+          (present +: within(c), within(d))
         case Some(h) => shapeOf(h, x, y, true, 0)
       }
     }
@@ -1190,7 +1236,7 @@ final class RustEmitter(
           "alloc::vec::Vec"              -> "Vec"
         ).collect { case (i, used) if s"(?<![A-Za-z0-9_:])$used\\b".r.findFirstIn(body).isDefined => s"use $i;" } ++
           Option.when(body.contains("c::"))("use crate::codec as c;")
-        s"""//! GENERATED by models-gen from `$schemas/$name.cddl`. Do not edit.
+        s"""//! GENERATED by models-gen from `$schemaDir/$name.cddl`. Do not edit.
            |
            |${imports.map(_ + "\n").mkString}${if (imports.isEmpty) "" else "\n"}$code""".stripMargin
       }
@@ -1199,7 +1245,7 @@ final class RustEmitter(
 
   /** `generated/mod.rs`, declaring every module. */
   def index(modules: Vector[String]): String =
-    s"""//! The wire models of `$schemas`, one module per schema file. GENERATED by models-gen. Do not edit.
+    s"""//! The wire models of `$schemaDir`, one module per schema file. GENERATED by models-gen. Do not edit.
        |
        |// the schemas' comments are prose, which names kinds and types without code spans; a large family's codec is one
        |// long function, and a family or choice of two decodes by a two-armed match on the selector's index

@@ -231,7 +231,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val out = rust("e = a / b\na = { \"x\": e, \"t\": text, \"y\": [* e], \"z\": uint }\nb = { \"z\": uint }\n")
     val matched =
       "(Self::A(a), Self::A(b)) => {\n" +
-      "                let agree = a.y.len() == b.y.len() && a.z == b.z && a.t == b.t;\n" +
+      "                let agree = a.t.len() == b.t.len() && a.y.len() == b.y.len() && a.z == b.z && a.t == b.t;\n" +
       "                if !agree {\n" +
       "                    return false;\n" +
       "                }\n" +
@@ -239,7 +239,16 @@ object SdkSourcesSuite extends SimpleIOSuite {
       "                out.extend(a.y.iter().zip(&b.y));\n" +
       "                true\n" +
       "            }"
+    // a record: an optional text's presence and length, a scalar and an optional child's presence, then the contents
+    // of the text and of fixed bytes, which have no length to compare first
+    val record = rust("n = { ? \"label\": text, \"body\": bytes .size 32, \"count\": uint, ? \"next\": n }\n")
+    val agree =
+      "        let agree = self.label.is_some() == other.label.is_some()" +
+      " && self.label.as_ref().zip(other.label.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len())" +
+      " && self.count == other.count && self.next.is_some() == other.next.is_some()" +
+      " && self.label == other.label && self.body == other.body;\n"
     expect(out.exists(_.contains(matched)), out.map(identity).fixtureAt("the generated sources"))
+      .and(expect(record.exists(_.contains(agree)), record.map(identity).fixtureAt("the record's")))
   }
 
   pureTest("Rust refuses a cycle its walks cannot keep a stack of, as typed refusals") {

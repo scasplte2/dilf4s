@@ -227,7 +227,7 @@ impl Node {
 
     /// Whether this node and `other` agree but for the `Node`s they hold, each pushed with its counterpart.
     fn matched<'a>(&'a self, other: &'a Self, out: &mut Vec<(&'a Self, &'a Self)>) -> bool {
-        let agree = self.weight == other.weight && self.next.is_some() == other.next.is_some() && self.rows.len() == other.rows.len() && self.named.len() == other.named.len() && self.label == other.label && self.rows.iter().zip(&other.rows).all(|(v0, w0)| v0.len() == w0.len()) && self.named.keys().eq(other.named.keys()) && self.named.values().zip(other.named.values()).all(|(v0, w0)| v0.len() == w0.len());
+        let agree = self.label.len() == other.label.len() && self.weight == other.weight && self.next.is_some() == other.next.is_some() && self.rows.len() == other.rows.len() && self.named.len() == other.named.len() && self.label == other.label && self.rows.iter().zip(&other.rows).all(|(v0, w0)| v0.len() == w0.len()) && self.named.keys().eq(other.named.keys()) && self.named.values().zip(other.named.values()).all(|(v0, w0)| v0.len() == w0.len());
         if !agree {
             return false;
         }

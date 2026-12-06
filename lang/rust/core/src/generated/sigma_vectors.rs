@@ -203,7 +203,7 @@ impl SigmaProposition {
 
     /// Whether this node and `other` agree but for the `SigmaProposition`s they hold, each pushed with its counterpart.
     fn matched<'a>(&'a self, other: &'a Self, out: &mut Vec<(&'a Self, &'a Self)>) -> bool {
-        let agree = self.r#type == other.r#type && self.k == other.k && self.children.is_some() == other.children.is_some() && self.children.as_ref().zip(other.children.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len()) && self.pk == other.pk && self.g == other.g && self.h == other.h && self.u == other.u && self.v == other.v;
+        let agree = self.r#type == other.r#type && self.pk.is_some() == other.pk.is_some() && self.pk.as_ref().zip(other.pk.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len()) && self.g.is_some() == other.g.is_some() && self.g.as_ref().zip(other.g.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len()) && self.h.is_some() == other.h.is_some() && self.h.as_ref().zip(other.h.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len()) && self.u.is_some() == other.u.is_some() && self.u.as_ref().zip(other.u.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len()) && self.v.is_some() == other.v.is_some() && self.v.as_ref().zip(other.v.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len()) && self.k == other.k && self.children.is_some() == other.children.is_some() && self.children.as_ref().zip(other.children.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len()) && self.pk == other.pk && self.g == other.g && self.h == other.h && self.u == other.u && self.v == other.v;
         if !agree {
             return false;
         }
