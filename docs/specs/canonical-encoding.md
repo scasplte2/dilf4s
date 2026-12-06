@@ -145,9 +145,13 @@ change), and otherwise one copy, so a write meanwhile changes what that one pass
 rendered as hexadecimal are read so. Data to hash, which has no bound, is read so into private pieces of at most 64 KiB,
 and only those pieces reach the hash function: a hash function may read its input more than once (BLAKE2b reads a
 block's words again in each round of its compression). The hash function's methods can be a caller's (noble's
-prototypes are reachable and writable), so caller code may run between two pieces: before each piece the data's length
-is read again from its internal slot, and data detached meanwhile is refused as a `TypeMismatch` of its argument,
-never read past its end or hashed short (a `Hashing` keeps what it had absorbed before it). A test scans the sources of every package, and fails on a planted violation: no
+prototypes are reachable and writable), so caller code may run before the first piece (while a prefix, such as a tagged
+hash's tag, is hashed) and between two pieces: the data's length is taken with the data, before anything is hashed,
+and read again from its internal slot before each piece, so data detached meanwhile is refused as a `TypeMismatch` of
+its argument, never read past its end or hashed short or as empty (a `Hashing` keeps what it had absorbed before it).
+A piece that code detaches is replaced, never written to again. An update that code makes on a `Hashing` while one of
+its updates runs has its data copied then, and is absorbed right after that update, whether that one is absorbed or
+refused: neither is lost, nor interleaved with the other's pieces. A test scans the sources of every package, and fails on a planted violation: no
 public-facing code reads caller bytes around the boundary, and each in-place reader is on an allowlist, by file, with
 what reads it once.
 

@@ -28,9 +28,10 @@ export function messageOf(x: unknown): Uint8Array | undefined {
 }
 
 /**
- * A caller's array, the argument at `position`, read by index: `isArrayGuarded` first (no trap runs on a Proxy for it,
- * and a revoked Proxy is refused), then its length once and each item once, each given to `item`, whose first refusal
- * is the result. What is not an array (or one revoked while it is read) is refused as `expected` at `position`.
+ * A caller's array, the argument at `position`, read by index: `isReadableArray` first (a revoked Proxy, or an array
+ * whose prototypes reach one, is refused; only a Proxy's `getPrototypeOf` trap may run), then its length once and each
+ * item once, each given to `item`, whose first refusal is the result. What is not an array (or one revoked while it is
+ * read) is refused as `expected` at `position`.
  */
 export function readArray<T, E>(x: unknown, expected: HostType, position: number, item: (v: unknown, i: number) => Result<T, E>): Result<T[], E | TypeMismatch> {
   if (!isReadableArray(x)) return err(argumentType(expected, position));

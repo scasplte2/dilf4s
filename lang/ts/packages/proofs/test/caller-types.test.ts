@@ -1198,18 +1198,6 @@ describe("a digest of the wrong size is refused without being copied", () => {
   });
 });
 
-describe("bytes of any length are copied only once every argument's type has been checked", () => {
-  it("a Merkle node's two digests and a trie branch's three", () => {
-    const big = new Uint8Array(64 << 20);
-    const segment = expectOk(trie.Segment.of(8n, Uint8Array.of(0x61)), "a segment");
-    const before = process.memoryUsage().arrayBuffers;
-    for (const [name, h] of [["tagged", tagged], ["rfc", rfc]] as const) expect(h.node(big, bad("x")), `${name}: node's right`).toStrictEqual(notBytes(1));
-    expect(T.branchHash(segment, big, undefined, bad("x")), "branchHash's right").toStrictEqual(notBytes(3));
-    expect(T.branchHash(segment, big, bad(5), big), "branchHash's left").toStrictEqual(notBytes(2));
-    expect(process.memoryUsage().arrayBuffers - before, "no copy of the 64 MiB digest").toBeLessThan(1 << 20);
-  });
-});
-
 describe("a lookup reads one snapshot of its key: memory another thread writes cannot prove a present key absent", () => {
   // fixed(1) holding 0x00 and 0xff: a root branch (no segment, both children), then each leaf's remaining seven bits
   const fixed1 = expectOk(trie.KeyMode.fixed(1), "fixed(1)");

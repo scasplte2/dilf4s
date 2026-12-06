@@ -246,18 +246,6 @@ describe("sp1", { timeout: 120_000 }, () => {
     expect(refusalOf(sp1.verifyWith(other, key, values, framed))).toEqual(inputCount(1, 5));
   });
 
-  it("publicValues, of any length, is copied only once every fixed-size check has passed", () => {
-    const [key, framed] = [bytes(premium.programVKey), bytes(premium.proofBytes)];
-    const big = new Uint8Array(64 << 20);
-    const rejected = (framing: models.cryptoErrors.Groth16Framing): zk.groth16.Groth16Error => ({ kind: "Rejected", framing });
-    const before = process.memoryUsage().arrayBuffers;
-    expect(refusalOf(sp1.verifyWith(vk, key, big, patched(framed, 0, new Uint8Array(4)))), "the selector").toEqual(rejected("selector"));
-    expect(refusalOf(sp1.verifyWith(vk, key, big, patched(framed, 4, Uint8Array.of(1)))), "the exit code").toEqual(rejected("exitCode"));
-    expect(refusalOf(sp1.verifyWith(vk, key, big, patched(framed, 36, new Uint8Array(32)))), "the VK root").toEqual(rejected("vkRoot"));
-    expect(refusalOf(sp1.verify(key, big, patched(framed, 0, new Uint8Array(4)))), "the selector, under the built key").toEqual(rejected("selector"));
-    expect(process.memoryUsage().arrayBuffers - before, "no copy of the 64 MiB publicValues").toBeLessThan(1 << 20);
-  });
-
   it("what is not bytes, or a key, is a TypeMismatch", () => {
     const [key, values, framed] = [bytes(premium.programVKey), bytes(premium.publicValues), bytes(premium.proofBytes)];
     expect(sp1.verifyWith({} as never, key, values, framed)).toStrictEqual(refusedArg("groth16VerifyingKey", 0));

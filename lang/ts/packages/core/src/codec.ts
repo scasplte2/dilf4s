@@ -40,7 +40,7 @@ import {
   type TooLarge,
   type ValueKind,
 } from "./error.js";
-import { isArrayGuarded, isReadableArray, isRevokedProxy, ownKeysGuarded, readGuarded, REVOKED } from "./guard.js";
+import { isReadableArray, isRevokedProxy, ownKeysGuarded, readGuarded, REVOKED } from "./guard.js";
 import { close as closeIterator, isArrayLength, isResult, open, readStep, type Reader } from "./iterator.js";
 import { parse as parseJson } from "./json.js";
 import { decodedPreview, isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
@@ -631,8 +631,8 @@ function enumCases(x: unknown): readonly (readonly [string, bigint])[] | undefin
   const out: (readonly [string, bigint])[] = [];
   for (let i = 0; i < length; i++) {
     const pair: unknown = readGuarded(x as readonly unknown[], i);
-    const label: unknown = isArrayGuarded(pair) ? readGuarded(pair, 0) : undefined;
-    const wire: unknown = isArrayGuarded(pair) ? readGuarded(pair, 1) : undefined;
+    const label: unknown = isReadableArray(pair) ? readGuarded(pair, 0) : undefined;
+    const wire: unknown = isReadableArray(pair) ? readGuarded(pair, 1) : undefined;
     if (!isString(label) || !isBigint(wire)) return undefined;
     out.push([label, wire]);
   }
@@ -861,8 +861,8 @@ function recordList(x: unknown): readonly (readonly [readonly string[], readonly
   const out: (readonly [readonly string[], readonly string[]])[] = [];
   for (let i = 0; i < length; i++) {
     const pair: unknown = readGuarded(x as readonly unknown[], i);
-    const required = isArrayGuarded(pair) ? stringList(readGuarded(pair, 0)) : undefined;
-    const allowed = isArrayGuarded(pair) ? stringList(readGuarded(pair, 1)) : undefined;
+    const required = isReadableArray(pair) ? stringList(readGuarded(pair, 0)) : undefined;
+    const allowed = isReadableArray(pair) ? stringList(readGuarded(pair, 1)) : undefined;
     if (required === undefined || allowed === undefined) return undefined;
     out.push([required, allowed]);
   }
@@ -896,7 +896,7 @@ export function alternative<A>(codec: Codec<A>, names: readonly [readonly string
 
 /** `x` as a `[required, allowed]` pair of copied string arrays, or `undefined`. */
 function stringPair(x: unknown): readonly [readonly string[], readonly string[]] | undefined {
-  if (!isArrayGuarded(x)) return undefined;
+  if (!isReadableArray(x)) return undefined;
   const required = stringList(readGuarded(x, 0));
   const allowed = stringList(readGuarded(x, 1));
   return required === undefined || allowed === undefined ? undefined : [required, allowed];
@@ -1310,7 +1310,7 @@ function nextPart(top: Encoding & { readonly kind: "vector" | "textMap" }, stack
   stack.push(top);
   // read by index, never destructured: an entry that is not an array, which destructuring throws a TypeError for, is
   // refused (and its iterator closed, as that TypeError would close it)
-  if (!isArrayGuarded(pair)) return { done: notA("mapEntry") };
+  if (!isReadableArray(pair)) return { done: notA("mapEntry") };
   // guarded: the key's read (a Proxy's trap) may have revoked the entry
   const key: unknown = readGuarded(pair, 0);
   const x: unknown = readGuarded(pair, 1);

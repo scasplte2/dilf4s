@@ -141,6 +141,22 @@ describe("an array whose prototype is a revoked Proxy", () => {
     expect(blsPop.aggregate([]).ok, "an ordinary empty array is no TypeMismatch").toBe(false);
     expect(blsPop.aggregate([]), "an ordinary empty array, refused for its own reason").not.toStrictEqual(notAnArray);
   });
+
+  it("is refused as a tuple of BLS's aggregate verifications: an array at the tuple's place, never a key", () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const b = expectOk(blsPop.fromSeed(new Uint8Array(32).fill(4)), "a key pair");
+    const sig = expectOk(blsPop.sign(b.signing, Uint8Array.of(1)), "sign");
+    const tuple: unknown[] = [];
+    Object.setPrototypeOf(tuple, revoked.proxy);
+    const notAnArrayAt = (element: number) => ({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "array", position: 0, element } } });
+    const pair = [b.verifying, Uint8Array.of(1)] as const;
+    expect(blsPop.aggregateVerify([pair, tuple as never], sig), "aggregateVerify: the second pair").toStrictEqual(notAnArrayAt(1));
+    expect(blsPop.aggregateVerify([pair, 5 as never], sig), "aggregateVerify: a pair that is no array").toStrictEqual(notAnArrayAt(1));
+    expect(blsPop.batchVerify([[b.verifying, Uint8Array.of(1), sig], tuple as never]), "batchVerify: the second triple").toStrictEqual(notAnArrayAt(1));
+    expect(blsPop.batchVerify([[b.verifying, Uint8Array.of(1), sig], 5 as never]), "batchVerify: a triple that is no array").toStrictEqual(notAnArrayAt(1));
+    expect(blsPop.aggregateVerify([pair], sig), "ordinary pairs, verified").toStrictEqual({ ok: true, value: true });
+  });
 });
 
 describe("a message that is not bytes is a TypeMismatch, never read as empty and never verified", { timeout: 60_000 }, () => {

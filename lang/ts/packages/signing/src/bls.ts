@@ -12,7 +12,7 @@ import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeyS
 import { signatureBytes, signingKeyBytes, verifyingKeyBytes } from "./keys.js";
 import { messageOf, readArray, verdict } from "./internal/check.js";
 import type { KeyPair, Signature, SigningKey, VerifyingKey } from "./keys.js";
-import { argumentType, attempt, bytesLength, isArrayGuarded, keepThrown, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, bytesLength, isReadableArray, keepThrown, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 /** A message copied (kept, or in use while caller code runs): a message has no length bound in the spec. */
 function messageCopy(x: unknown): Uint8Array | undefined {
@@ -148,11 +148,12 @@ const keysArg = (keys: unknown): Result<Uint8Array[], TypeMismatch> =>
 
 /**
  * A caller's array of tuples (argument 0), each read by index: its items checked by `items`, in order, a tuple refused
- * by its place in the array and the host type of its first item not of its type (`array` for one that is no array).
+ * by its place in the array and the host type of its first item not of its type (`array` for one that is no array, or
+ * whose prototypes reach a revoked Proxy, as every array reader refuses it).
  */
 function tuplesArg<T>(x: unknown, items: (tuple: readonly unknown[]) => Result<T, HostType>): Result<T[], TypeMismatch> {
   return readArray(x, "array", 0, (t, i) => {
-    const checked: Result<T, HostType> = isArrayGuarded(t) ? items(t) : err("array");
+    const checked: Result<T, HostType> = isReadableArray(t) ? items(t) : err("array");
     return checked.ok ? checked : { ok: false, error: argumentType(checked.error, 0, i) };
   });
 }

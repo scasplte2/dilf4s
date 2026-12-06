@@ -8,7 +8,7 @@ import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { keccak_256, sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
 import { describe, expect, it, vi } from "vitest";
 
-import { DomainTag, digest, expandMessageXmd, hashParts, startHash, TaggedHash, taggedHash, type HashAlgorithm } from "../src/index.js";
+import { DomainTag, digest, expandMessageXmd, hashParts, startHash, TaggedHash, taggedHash, type HashAlgorithm, type Hashing } from "../src/index.js";
 
 const { given, hooked, between } = vi.hoisted(() => {
   /** Every input each hash this module makes is given, in order: its memory, and its bytes when it was given. */
@@ -196,5 +196,122 @@ describe("data to hash reaches the hash function only as bounded private copies"
     expect(s.value.update(own), "a Hashing's update: refused").toStrictEqual(notBytes(0));
     expect(s.value.digest(), "what was absorbed before it, as it was").toEqual(before);
     expect(s.value.digest(), "and as noble gives it").toEqual(sha256(Uint8Array.of(1, 2, 3)));
+  });
+
+  it("data detached while a prefix is hashed, before its first piece, is refused exactly, never hashed as empty", () => {
+    const tag = DomainTag.of("dilf4s/test/v1");
+    if (!tag.ok) throw new Error("a tag", { cause: tag.error });
+    const tagged = TaggedHash.of("SHA-256", tag.value);
+    if (!tagged.ok) throw new Error("a tagged hash", { cause: tagged.error });
+    const notBytes = (position: number): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position } } });
+    const cases: readonly (readonly [string, (d: Uint8Array) => unknown, unknown])[] = [
+      // XMD's first update is its zero block, a tagged hash's the tag's hash (twice): both before the message
+      ["expandMessageXmd", (d) => expandMessageXmd("SHA-256", d, Uint8Array.of(1), 32), notBytes(1)],
+      ["a tagged hash", (d) => tagged.value.hash(d), notBytes(0)],
+      ["taggedHash", (d) => taggedHash("SHA-256", tag.value, d), notBytes(2)],
+    ];
+    for (const [name, run, refusal] of cases) {
+      for (const message of [Uint8Array.of(1, 2, 3), data]) {
+        const own = message.slice();
+        between.run = () => {
+          between.run = undefined;
+          structuredClone(own.buffer, { transfer: [own.buffer] });
+        };
+        const { result, inputs } = during(() => run(own));
+        expect(result, `${name}, ${String(message.length)} bytes: refused`).toStrictEqual(refusal);
+        expect(own.length, `${name}: the data was detached`).toBe(0);
+        expect(inputs.filter((x) => x.bytes.length === Math.min(message.length, 1 << 16)).length, `${name}: none of the message was hashed`).toBe(0);
+      }
+    }
+  });
+
+  it("a piece the hash's caller code detaches is never written to again: a fresh one takes its place, the data whole", () => {
+    for (const algorithm of algorithms) {
+      between.run = (x) => {
+        between.run = undefined;
+        structuredClone(x.buffer, { transfer: [x.buffer as ArrayBuffer] });
+      };
+      const { result, inputs } = during(() => digest(algorithm, data));
+      expect(result, `${algorithm}: the digest of the data, as noble gives it in one call`).toStrictEqual({ ok: true, value: oneShot(algorithm, data) });
+      expect(
+        inputs.map((x) => x.bytes.length),
+        `${algorithm}: the pieces`,
+      ).toEqual([1 << 16, 1 << 16, 1000]);
+      const whole = joined(inputs.map((x) => x.bytes));
+      expect(whole.length === data.length && whole.every((x, i) => x === data[i]), `${algorithm}: the data, whole and in order`).toBe(true);
+    }
+  });
+});
+
+describe("a Hashing stream updated by caller code while one of its updates runs", () => {
+  const prior = Uint8Array.of(9);
+  const inner = Uint8Array.of(7, 7);
+  const notBytes = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: 0 } } };
+  const stream = (): Hashing => {
+    const s = startHash("SHA-256");
+    if (!s.ok) throw new Error("a hash", { cause: s.error });
+    if (!s.value.update(prior).ok) throw new Error("absorbed");
+    return s.value;
+  };
+
+  it("absorbs the update made meanwhile right after the one it overlaps: both acknowledged, neither lost or interleaved", () => {
+    for (const outer of [Uint8Array.of(1, 2, 3), data]) {
+      const s = stream();
+      const made: unknown[] = [];
+      const own = inner.slice();
+      between.run = () => {
+        between.run = undefined;
+        made.push(s.update(own));
+        // its data was copied when it was made
+        own.fill(0);
+      };
+      expect(s.update(outer), `${String(outer.length)} bytes: absorbed`).toStrictEqual({ ok: true, value: s });
+      expect(made, `${String(outer.length)} bytes: the update made meanwhile, absorbed`).toStrictEqual([{ ok: true, value: s }]);
+      expect(s.digest(), `${String(outer.length)} bytes: both, the one made meanwhile after it`).toEqual(sha256(joined([prior, outer, inner])));
+    }
+  });
+
+  it("keeps the update made meanwhile when the one it overlaps is refused", () => {
+    const s = stream();
+    const own = data.slice();
+    const made: unknown[] = [];
+    between.run = (x) => {
+      if (x.length !== 1 << 16) return;
+      between.run = undefined;
+      made.push(s.update(inner));
+      structuredClone(own.buffer, { transfer: [own.buffer] });
+    };
+    expect(s.update(own), "the detached data: refused").toStrictEqual(notBytes);
+    expect(made, "the update made meanwhile, absorbed").toStrictEqual([{ ok: true, value: s }]);
+    expect(s.digest(), "what was absorbed before, then the update made meanwhile").toEqual(sha256(joined([prior, inner])));
+  });
+
+  it("keeps the update made meanwhile when caller code throws out of the one it overlaps, and takes later updates as before", () => {
+    const s = stream();
+    const thrown = new Error("the caller's");
+    between.run = (x) => {
+      if (x.length !== 1 << 16) return;
+      between.run = undefined;
+      s.update(inner);
+      throw thrown;
+    };
+    expect(() => s.update(data), "the caller's exception propagates").toThrow(thrown);
+    expect(s.digest(), "what was absorbed before, then the update made meanwhile").toEqual(sha256(joined([prior, inner])));
+    expect(s.update(Uint8Array.of(5)), "a later update").toStrictEqual({ ok: true, value: s });
+    expect(s.digest(), "absorbed at once").toEqual(sha256(joined([prior, inner, Uint8Array.of(5)])));
+  });
+
+  it("absorbs updates made while the updates made meanwhile are absorbed, in the order made", () => {
+    const s = stream();
+    const [second, third] = [Uint8Array.of(2), Uint8Array.of(3)];
+    let made = 0;
+    between.run = () => {
+      made += 1;
+      if (made === 1) s.update(second);
+      if (made === 2) s.update(third);
+      if (made === 2) between.run = undefined;
+    };
+    expect(s.update(Uint8Array.of(1)), "absorbed").toStrictEqual({ ok: true, value: s });
+    expect(s.digest(), "each in the order made").toEqual(sha256(joined([prior, Uint8Array.of(1), second, third])));
   });
 });

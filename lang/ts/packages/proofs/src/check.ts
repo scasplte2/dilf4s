@@ -6,7 +6,7 @@
  * Internal: not exported from the package.
  */
 import { err, isValue, ok, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, close, isAlgorithm, isArrayGuarded, isArrayLength, isReadableArray, isResult, isRevokedProxy, openWith, ownCopy, readGuarded, readStep, REVOKED, UNBOUNDED, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, close, isAlgorithm, isArrayLength, isReadableArray, isResult, isRevokedProxy, openWith, ownCopy, readGuarded, readStep, REVOKED, UNBOUNDED, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
 import type { HashAlgorithm } from "@kd5ujc/dilf4s-core";
 
 // Each check names the argument it refuses by its position in the public call the caller made (from 0, a method's
@@ -107,8 +107,9 @@ export const algorithmArg = (x: unknown, position: number): Result<HashAlgorithm
 export const isObject = (x: unknown): x is object => ((typeof x === "object" && x !== null) || typeof x === "function") && !isRevokedProxy(x);
 
 /**
- * A caller's array, read by index: `isArrayGuarded` first (no trap runs on a Proxy for it, and a revoked Proxy is refused), then its length once and
- * each item once, each given to `item`, whose first refusal is the result. An array that is none (or is revoked while
+ * A caller's array, read by index: `isReadableArray` first (a revoked Proxy, or an array whose prototypes reach one, is
+ * refused; only a Proxy's `getPrototypeOf` trap may run), then its length once and each item once, each given to
+ * `item`, whose first refusal is the result. An array that is none (or is revoked while
  * it is read) is refused as the argument at `position` that is not `expected`: the array itself, or the argument that
  * holds it. `bound`, when given, refuses the length (read once) before any item is read: an array with a size limit
  * is never walked past it.
@@ -141,7 +142,7 @@ export function readArrayItems<T, E>(x: readonly unknown[], expected: HostType, 
  * bytes is copied before the next is read, since reading it (a getter, a Proxy's trap) may run caller code.
  */
 export function readPair(x: unknown): readonly unknown[] | undefined {
-  return isArrayGuarded(x) ? x : undefined;
+  return isReadableArray(x) ? x : undefined;
 }
 
 /**

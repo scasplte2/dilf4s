@@ -195,15 +195,21 @@ function parse(proof: Measured): Result<Parsed, Groth16Error> {
 const countError = (points: Points, n: number): Groth16Error | undefined =>
   n === points.ic.length ? undefined : { kind: "Malformed", reason: { kind: "InputCount", expected: points.ic.length, actual: n } };
 
+/** The refusal of `inputs` under `points`, in the reference's order: their number, then the first not in `[0, r)`. */
+function inputsError(points: Points, inputs: readonly bigint[]): Groth16Error | undefined {
+  const count = countError(points, inputs.length);
+  if (count !== undefined) return count;
+  const outside = inputs.findIndex((x) => x < 0n || x >= R);
+  return outside === -1 ? undefined : { kind: "InvalidProof", reason: { kind: "InputNotInField", index: outside } };
+}
+
 /**
  * The rest of the check, in the reference's order: the inputs' number, then each in `[0, r)`; `L`; then `-A`, `B` and
  * `C` decoded, in that order; then the pairing equation.
  */
 function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result<undefined, Groth16Error> {
-  const count = countError(points, inputs.length);
-  if (count !== undefined) return err(count);
-  const outside = inputs.findIndex((x) => x < 0n || x >= R);
-  if (outside !== -1) return invalid({ kind: "InputNotInField", index: outside });
+  const refused = inputsError(points, inputs);
+  if (refused !== undefined) return err(refused);
   // every point is a valid G1 point and every scalar below r, as pippenger requires: it cannot throw
   const l = pippenger(G1, [...points.ic], [...inputs]).add(points.ic0);
   const negA = g1At(proof.ax, negate(proof.ay));
@@ -310,8 +316,9 @@ function hashPublicValues(publicValues: Uint8Array): Result<bigint, TypeMismatch
 /**
  * The SP1 checks, in the reference's order (Rust `zk/groth16.rs`, `sp1::verify_with`): `programVKey`'s and
  * `proofBytes`' widths (measured, so `publicValues` is not read when one is refused), the selector, the exit code,
- * the VK root and the proof's encoding (`publicValues` is copied only once they pass), then the proof for the public inputs `[programVKey, sha256(publicValues) mod 2^253, exitCode, vkRoot,
- * nonce]`.
+ * the VK root, the proof's encoding, and the inputs' number and range (`publicValues` is copied only once they pass:
+ * its digest is always in the field), then the proof for the public inputs `[programVKey, sha256(publicValues) mod
+ * 2^253, exitCode, vkRoot, nonce]`.
  */
 function sp1Check(points: Points, program: Measured, publicValues: unknown, framed: Measured, valuesAt: number): Result<undefined, Groth16Error | TypeMismatch> {
   if (typeof program === "number" || program.length !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, lengthOf(program));
@@ -324,7 +331,11 @@ function sp1Check(points: Points, program: Measured, publicValues: unknown, fram
   if (vkRoot !== VK_ROOT) return rejected("vkRoot");
   const proof = parse(framed.subarray(HEADER_BYTES));
   if (!proof.ok) return proof;
-  // publicValues, of any length (its type checked by the caller), copied last, once every fixed-size check has passed
+  // the inputs' number and range, as check refuses them: the digest's place held by 0, as the digest (below 2^253,
+  // its top three bits cleared) is always in the field, so its value decides neither
+  const known = inputsError(points, [word(program, 0), 0n, exitCode, vkRoot, nonce]);
+  if (known !== undefined) return err(known);
+  // publicValues, of any length (its type checked by the caller), copied last, once every check it cannot change has passed
   const values = bytesArg(publicValues, valuesAt);
   return values.ok ? check(points, proof.value, [word(program, 0), digestInput(values.value), exitCode, vkRoot, nonce]) : values;
 }

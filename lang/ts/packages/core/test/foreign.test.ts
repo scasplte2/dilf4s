@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 
 import { ArrayValue, codec, hashCommitment, hashParts, MapValue, NullValue, thrownCause, type Thrown } from "../src/index.js";
-import { attempt, isArrayGuarded, isReadableArray, isRevokedProxy, keepThrown, readGuarded, REVOKED } from "../src/internal.js";
+import { attempt, isArrayGuarded, isReadableArray, isRevokedProxy, keepThrown, MapShape, readGuarded, REVOKED } from "../src/internal.js";
+import { expectOk } from "./vectors.js";
 
 describe("attempt", () => {
   it("gives the call's value, with or without an argument", () => {
@@ -90,6 +91,32 @@ describe("the guard, for an object whose prototypes reach a revoked Proxy", () =
       ok: false,
       error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "mapEntry", position: 0, element: 0 } },
     });
+    // an internal map shape's keys and its values (the JLVM's own arrays), read by index: a hole asks the prototype
+    const holes: unknown[] = [];
+    holes.length = 2;
+    Object.setPrototypeOf(holes, revoked.proxy);
+    expect(MapShape.of(holes as never), "MapShape.of's keys").toStrictEqual(notAnArray(0));
+    const shape = expectOk(MapShape.of(["a", "b"]), "a shape");
+    expect(shape.map(holes as never), "a shape's values").toStrictEqual(notAnArray(0));
+    expect(shape.map([NullValue.instance]).ok, "ordinary values, one missing, taken").toBe(true);
+    const revokedBy = (at: string, target: unknown[]) => {
+      const r = Proxy.revocable(target, {
+        get: (t, k, rcv) => {
+          if (k === at) r.revoke();
+          return Reflect.get(t, k, rcv) as unknown;
+        },
+      });
+      return r.proxy;
+    };
+    expect(MapShape.of(revokedBy("0", ["a", "b"]) as never), "keys a key's read revokes").toStrictEqual(notAnArray(0));
+    expect(shape.map(revokedBy("0", [NullValue.instance, NullValue.instance]) as never), "values a value's read revokes").toStrictEqual(notAnArray(0));
+    // a map entry a text map's encoder reads from its iterable of entries
+    const textMap = codec.textMap(codec.uint);
+    expect(textMap.encode([entry] as never), "an entry whose prototype is one: no entry").toStrictEqual({
+      ok: false,
+      error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "mapEntry" } },
+    });
+    expect(textMap.encode(new Map([["k", 1n]])).ok, "an ordinary entry, encoded").toBe(true);
   });
 
   it("asks each link again once a prototype trap, which the walk runs, has revoked one already passed", () => {

@@ -12,7 +12,7 @@ import { argumentType, bytesLength, digestOf, hashPartsOf, mint, outputSizeOf, o
 
 import { bytesEqual, ConstantTag, copyBytes } from "./bytes.js";
 import { invalidLength } from "./causes.js";
-import { algorithmArg, bytesArg, int64Arg, isMeasuredBytes, isObject, isSized, measured, readArray, valueArg, type Measured } from "./check.js";
+import { algorithmArg, bytesArg, int64Arg, isObject, isSized, measured, readArray, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput, MAX_PROOF_WEIGHT } from "./input.js";
 
 /**
@@ -93,9 +93,9 @@ const nodeOf = (h: Profile, left: Uint8Array, right: Uint8Array): Uint8Array =>
 /** The empty tree's root under a profile, owned by the caller of this function. */
 const emptyOf = (h: Profile): Uint8Array => (h.profile === "tagged" ? taggedEmpty(h) : digestOf(h.algorithm, new Uint8Array(0)));
 
-/** A leaf as its profile takes it: a canonical value (tagged), or raw bytes (a snapshot), and its weight. */
+/** A leaf as its profile takes it: a canonical value (tagged), or raw bytes measured but not yet read, and its weight. */
 interface Leaf {
-  readonly input: Value | Measured;
+  readonly input: unknown;
   readonly weight: bigint;
 }
 
@@ -108,20 +108,19 @@ function leafArg(h: Profile, input: unknown, position: number): Result<Leaf, Typ
     const v = valueArg(input, position);
     return v.ok ? ok({ input: v.value, weight: v.value.weight }) : v;
   }
-  // within the weight bound: a longer leaf is kept as its length (never copied), whose weight the weight check refuses,
-  // after the head, as the specs order them
-  const b = ownCopy(input, MAX_RAW_LEAF);
-  if (b === undefined) return err(argumentType("bytes", position));
-  const m = measured(b);
-  return ok({ input: m, weight: BigInt(m.length) + 1n });
+  // measured only, from its internal length: it is copied once the head, its weight and the proof have passed
+  const n = bytesLength(input);
+  return n === undefined ? err(argumentType("bytes", position)) : ok({ input, weight: BigInt(n) + 1n });
 }
 
-/** A checked leaf's hash. */
-function leafOf(h: Profile, leaf: Leaf): Result<Uint8Array, Refusal> {
+/** A checked leaf's hash, a raw leaf (the argument at `position`) copied now, within the weight bound. */
+function leafOf(h: Profile, leaf: Leaf, position: number): Result<Uint8Array, Refusal> {
   if (h.profile === "tagged") return taggedLeaf(h, leaf.input as Value);
-  const raw = leaf.input as Measured;
-  // a raw leaf reaches here past the weight check, which one past its bound never passes: refused as that check does
-  return isMeasuredBytes(raw) ? ok(hashPartsOf(h.algorithm, [Uint8Array.of(0), raw])) : err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
+  const raw = ownCopy(leaf.input, MAX_RAW_LEAF);
+  if (raw === undefined) return err(argumentType("bytes", position));
+  // past the weight check, which a leaf past its bound never passes: one grown since it was measured (a growable shared
+  // buffer), its length alone, is refused as that check refuses it
+  return typeof raw === "number" ? err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) }) : ok(hashPartsOf(h.algorithm, [Uint8Array.of(0), raw]));
 }
 
 /** Two digests, a node method's arguments 0 and 1, checked as bytes, and hashed as a node. */
@@ -619,7 +618,8 @@ function checkHead(h: Profile, what: Head, head: HeadArg): Result<MerkleHead, Me
  * its canonical value. The leaf is a value for the tagged profile and raw bytes for RFC 6962. A proof whose size is not
  * the head's is `false`: a smaller tree's root can satisfy a proof that claims a larger size (merkle.md section 3).
  * Every argument's type is checked first (the head's fields read once each), then the head (its root's width, then its
- * size), then the leaf's weight, all before the proof is decoded (cheap checks first, conformance.md section 5).
+ * size), then the leaf's weight, all before the proof is decoded (cheap checks first, conformance.md section 5); a raw
+ * leaf is measured until then, and copied only once the proof's size is the head's.
  */
 export function merkleVerify<L>(hashing: MerkleHashing<L>, head: MerkleHead, leaf: L, proof: Value): Result<boolean, Refusal> {
   const h = profileArg(hashing, 0);
@@ -637,7 +637,7 @@ export function merkleVerify<L>(hashing: MerkleHashing<L>, head: MerkleHead, lea
   const p = decodeInclusion(h.value, v.value);
   if (!p.ok) return p;
   if (p.value.size !== hd.value.size) return ok(false);
-  const lh = leafOf(h.value, l.value);
+  const lh = leafOf(h.value, l.value, 2);
   return lh.ok ? outcome(inclusionCheck(h.value, c.value.root, lh.value, p.value)) : lh;
 }
 
