@@ -180,8 +180,7 @@ impl core::error::Error for VectorError {
         match self {
             Self::Read { cause, .. } => Some(cause),
             Self::Json { cause, .. } | Self::ValueCbor { cause, .. } => Some(cause),
-            Self::Encode(cause) => Some(cause),
-            Self::PublicValues { cause, .. } => Some(cause),
+            Self::Encode(cause) | Self::PublicValues { cause, .. } => Some(cause),
             Self::Schema { cause, .. } => Some(cause.as_ref()),
             Self::NotACall { cause, .. } => Some(cause.as_ref()),
             Self::Backend(e) => Some(e),

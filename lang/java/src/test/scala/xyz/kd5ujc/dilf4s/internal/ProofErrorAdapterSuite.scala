@@ -11,17 +11,17 @@ import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, DecodeReason, P
 import xyz.kd5ujc.core.hash.{Fr, HashAlgorithm, HashError, PoseidonError}
 import xyz.kd5ujc.dilf4s.Hashing.Algorithm
 import xyz.kd5ujc.dilf4s.error.{
-  HostType,
-  SchemaReason,
   CanonicalError => JCanonical,
   DecodeFailure => JDecodeFailure,
   DecodeReason => JDecodeReason,
   HashError => JHash,
+  HostType => JHostType,
   MerkleError => JMerkle,
   PathSegment => JPathSegment,
   PoseidonError => JPoseidon,
   PoseidonMerkleError => JPoseidonMerkle,
   Preview => JPreview,
+  SchemaReason => JSchemaReason,
   TrieError => JTrie
 }
 import xyz.kd5ujc.dilf4s.{Merkle, Poseidon, Result, Value}
@@ -327,7 +327,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     // a Merkle producer reads every leaf hash's host type before any width (conformance.md section 5): its first
     // element's refusal that stops the read is a null
     val notBytes: JMerkle =
-      new JMerkle.TypeMismatch(new SchemaReason.ArgumentType(HostType.BYTES, 2L, java.util.OptionalLong.of(0L)))
+      new JMerkle.TypeMismatch(new JSchemaReason.ArgumentType(JHostType.BYTES, 2L, java.util.OptionalLong.of(0L)))
     expect
       .same(Some(notBytes), err(Proofs.merkleRoot(true, Algorithm.SHA_256, 2, onlyFirst[Array[Byte]](null))))
       .and(

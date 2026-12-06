@@ -15,9 +15,9 @@ import xyz.kd5ujc.crypto.vrf.Vrf
 import xyz.kd5ujc.dilf4s.error.{
   CryptoError => JCryptoError,
   HostType,
-  SchemaReason,
   KesError => JKesError,
   KeyError => JKeyError,
+  SchemaReason,
   SigmaError => JSigmaError,
   VrfError => JVrfError
 }
@@ -295,7 +295,9 @@ object Signatures {
   private def captured[A, B](as: java.util.List[A], element: HostType, position: Int)(parts: A => Option[B]): Either[BlsRead, Vector[B]] =
     as.asScala
       .to(LazyList)
-      .foldLeftM(Vector.empty[B])((done, a) => Option(a).flatMap(parts).toRight(BlsRead.HostNull(element, position, done.size.toLong)).map(done :+ _))
+      .foldLeftM(Vector.empty[B])((done, a) =>
+        Option(a).flatMap(parts).toRight(BlsRead.HostNull(element, position, done.size.toLong)).map(done :+ _)
+      )
 
   /** Each signature, read once, then decoded in order: its width, then its point. */
   private def blsSignatures(b: Bls12381, ss: java.util.List[Array[Byte]]): Either[BlsRead, Vector[Signature[BlsPop]]] =

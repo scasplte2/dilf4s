@@ -216,8 +216,9 @@ object Proofs {
   private def leafDigests[H](leafHashes: java.util.List[Array[Byte]])(using h: Hasher[H]): Either[LeafRead, Vector[Digest[H]]] =
     for {
       arrays <- indexed(leafHashes)((d, i) => Option(d).toRight(LeafRead.HostNull(i.toLong)))
-      _ <- arrays.zipWithIndex.traverse_ { case (d, i) =>
-        Digest.fromBytes[H](ByteVector.view(d)).leftMap(e => LeafRead.Refused(leafHashError(i, e)))
+      _ <- arrays.zipWithIndex.traverse_ {
+        case (d, i) =>
+          Digest.fromBytes[H](ByteVector.view(d)).leftMap(e => LeafRead.Refused(leafHashError(i, e)))
       }
       ds <- arrays.zipWithIndex.traverse { case (d, i) => Digest.fromBytes[H](bv(d)).leftMap(e => LeafRead.Refused(leafHashError(i, e))) }
     } yield ds
@@ -274,9 +275,16 @@ object Proofs {
     position:   Int,
     leafHashes: java.util.List[Array[Byte]],
     oldSize:    Long
-  ): Result[xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof, JMerkleError] = consistencyProofOf(Hashes.hasher(a), tagged, position, leafHashes, oldSize)
+  ): Result[xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof, JMerkleError] =
+    consistencyProofOf(Hashes.hasher(a), tagged, position, leafHashes, oldSize)
 
-  private def consistencyProofOf[H](h: Hasher[H], tagged: Boolean, position: Int, leafHashes: java.util.List[Array[Byte]], oldSize: Long) = {
+  private def consistencyProofOf[H](
+    h:          Hasher[H],
+    tagged:     Boolean,
+    position:   Int,
+    leafHashes: java.util.List[Array[Byte]],
+    oldSize:    Long
+  ) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
     leafRead(
