@@ -11,19 +11,26 @@ import scodec.bits.ByteVector
  * Both directions between `A` and the canonical data model, with the same shape constraints: encoding refuses any value
  * the decoder would reject, so a schema-described type can never encode to bytes outside its schema. This is the
  * runtime of the code generated from the CDDL schemas in `shared/schemas`.
+ *
+ * `encoding` writes a value once the codec's misuse is refused: [[encode]], the only way to encode outside this package,
+ * refuses it first, however the codec was built.
  */
-final case class Codec[A](encode: A => Either[CanonicalError, CanonicalValue], decoder: CanonicalDecoder[A]) {
-  def canonical: Canonical[A] = Canonical.instance(encode)
+final case class Codec[A](private[canonical] val encoding: A => Either[CanonicalError, CanonicalValue], decoder: CanonicalDecoder[A]) {
 
   /** The codec's misuse, known from how it was built ([[CanonicalDecoder.misuse]]): both directions refuse it first. */
   def misuse: Option[CodecMisuse] = decoder.misuse
 
-  def imap[B](to: A => B)(from: B => A): Codec[B] = Codec.carrying(decoder.map(to))(b => encode(from(b)))
+  /** `a` in the canonical data model, the codec's misuse refused first. */
+  def encode(a: A): Either[CanonicalError, CanonicalValue] = misuse.fold(encoding(a))(m => Codec.mismatch(SchemaReason.Misuse(m)).asLeft)
+
+  def canonical: Canonical[A] = Canonical.instance(encode)
+
+  def imap[B](to: A => B)(from: B => A): Codec[B] = Codec(b => encoding(from(b)), decoder.map(to))
 }
 
 object Codec {
 
-  private def mismatch(reason: SchemaReason): CanonicalError = CanonicalError.TypeMismatch(reason)
+  private[canonical] def mismatch(reason: SchemaReason): CanonicalError = CanonicalError.TypeMismatch(reason)
 
   /**
    * A codec misused as `how`, from how it was built: it refuses every value, both ways, before reading it. A codec built
@@ -35,10 +42,6 @@ object Codec {
    */
   def misused[A](how: CodecMisuse): Codec[A] =
     Codec(_ => mismatch(SchemaReason.Misuse(how)).asLeft, CanonicalDecoder.misused(how))
-
-  /** A codec of `decoder` and `encode`, refusing the decoder's misuse (its parts', [[CanonicalDecoder.misuse]]) before encoding. */
-  private def carrying[A](decoder: CanonicalDecoder[A])(encode: A => Either[CanonicalError, CanonicalValue]): Codec[A] =
-    Codec(a => decoder.misuse.fold(encode(a))(m => mismatch(SchemaReason.Misuse(m)).asLeft), decoder)
 
   /** The codec of size bounds other than [[CanonicalDecoder.sizeBounds]]'s. */
   private def boundsMisuse[A]: Codec[A] = misused(CodecMisuse.SchemaSizeBounds)
@@ -52,7 +55,7 @@ object Codec {
    */
   def defer[A](codec: => Codec[A]): Codec[A] = {
     lazy val c = codec
-    carrying(CanonicalDecoder.carrying(List(c.decoder))((v: CanonicalValue) => c.decoder.decode(v)))(a => c.encode(a))
+    Codec(a => c.encoding(a), CanonicalDecoder.carrying(List(c.decoder))((v: CanonicalValue) => c.decoder.decodeUnchecked(v)))
   }
 
   val bool: Codec[Boolean] = Codec(b => CBool(b).asRight, CanonicalDecoder.bool)
@@ -187,20 +190,25 @@ object Codec {
    * ordered, never hashed: decoded, in the order of the map it is read from; to encode, in any order (the encoding sorts them).
    */
   def textMap[A](value: Codec[A]): Codec[CanonicalEntries[A]] =
-    carrying(CanonicalDecoder.carrying(List(value.decoder)) {
-      case CMap(entries) =>
-        entries.toList.traverse { case (k, v) => value.decoder.decode(v).leftMap(_.atKey(k)).map(k -> _) }
-          .map(CanonicalEntries.insertedLike(entries, _))
-      case other => DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.of(other))).asLeft
-    })(m => m.toList.traverse { case (k, v) => value.encode(v).map(k -> _) }.flatMap(CanonicalValue.map))
+    Codec(
+      m => m.toList.traverse { case (k, v) => value.encoding(v).map(k -> _) }.flatMap(CanonicalValue.map),
+      CanonicalDecoder.carrying(List(value.decoder)) {
+        case CMap(entries) =>
+          entries.toList.traverse { case (k, v) => value.decoder.decodeUnchecked(v).leftMap(_.atKey(k)).map(k -> _) }
+            .map(CanonicalEntries.insertedLike(entries, _))
+        case other => DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.of(other))).asLeft
+      }
+    )
 
   /** A homogeneous array of `min` to `max` elements: bounds other than [[CanonicalDecoder.sizeBounds]]'s, or a misused element, are its misuse. */
   def vector[A](element: Codec[A], min: Int, max: Option[Int]): Codec[Vector[A]] =
     if (!CanonicalDecoder.sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse
     else
-      carrying(CanonicalDecoder.vector(min, max)(using element.decoder))(xs =>
-        if (xs.size < min || max.exists(xs.size > _)) mismatch(SchemaReason.ArrayLength(xs.size.toLong, min, max)).asLeft
-        else xs.traverse(element.encode).flatMap(CanonicalValue.array)
+      Codec(
+        xs =>
+          if (xs.size < min || max.exists(xs.size > _)) mismatch(SchemaReason.ArrayLength(xs.size.toLong, min, max)).asLeft
+          else xs.traverse(element.encoding).flatMap(CanonicalValue.array),
+        CanonicalDecoder.vector(min, max)(using element.decoder)
       )
 
   /** One map entry of an encoded record; `None` (an absent optional field) is omitted, never written as null. */

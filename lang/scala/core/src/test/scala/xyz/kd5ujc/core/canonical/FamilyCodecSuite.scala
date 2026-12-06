@@ -348,7 +348,18 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(expect.same(decoded, early.decoder.decode(empty)))
       .and(expect.same(None, tree.misuse))
       .and(expect.same(Right(Tree(Vector(Tree(Vector.empty), Tree(Vector.empty)))), tree.decoder.decode(leaves)))
-    each.foldLeft(wide.and(bounds).and(composed).and(chosen).and(referenced))(_ and _)
+    // a codec built by hand from a misused decoder refuses on encode too, directly, as a typeclass and through a reference
+    val byHand = Codec(Codec.bytes.encode, CanonicalDecoder.sizedBytes(2L, Some(1L)))
+    val handBuilt = expect
+      .same(encoded, byHand.encode(ByteVector(1)))
+      .and(expect.same(encoded, byHand.canonical.canonical(ByteVector(1))))
+      .and(expect.same(encoded, Codec.defer(byHand).encode(ByteVector(1))))
+    // a long chain of mapped codecs, each link reading the next unchecked, decodes and encodes
+    val chain = (1 to 2000).foldLeft(Codec.vector(Codec.bytes, 0, None))((c, _) => c.imap(identity)(identity))
+    val chained = expect
+      .same(Right(Vector.empty[ByteVector]), chain.decoder.decode(empty))
+      .and(expect.same(Right(empty), chain.encode(Vector.empty)))
+    each.foldLeft(wide.and(bounds).and(composed).and(chosen).and(referenced).and(handBuilt).and(chained))(_ and _)
   }
 
   pureTest("a wide end is wider than 128 bits on the wire too") {

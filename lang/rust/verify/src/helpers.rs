@@ -74,7 +74,9 @@ pub fn preview(text: &str) -> Result<(), Broken> {
 /// by, and no encoded map holds it: no order is claimed of it.
 pub fn key_order(a: &str, b: &str) -> Result<(), Broken> {
     let (ea, eb) = (cbor::encode(&Value::text(a)), cbor::encode(&Value::text(b)));
-    let refused_exactly = |e: &Result<_, TooLarge>, key: &str| e.is_ok() == cbor::encodable_text(key).is_ok();
+    // the same refusal, its limit included, or none
+    let refused_exactly =
+        |e: &Result<_, TooLarge>, key: &str| e.as_ref().err() == cbor::encodable_text(key).err().as_ref();
     holds(refused_exactly(&ea, a) && refused_exactly(&eb, b), Broken::KeyOrder)?;
     match (ea, eb) {
         (Ok(ea), Ok(eb)) => {

@@ -132,7 +132,8 @@ object CanonicalWireSuite extends SimpleIOSuite {
       val contentHash = TaggedHash[Sha256](DomainTag(v.contentHashTag).fixture)
       val limits = v.limits.map { r =>
         val value = BuiltValues.limitValue(r.value, r.steps.getOrElse(Vector.empty).map(w => w.template -> w.times)).fixture
-        val max = r.maxBytes.toLong
+        // a limit past a Long is past the ceiling: saturated, never wrapped, so the SDK applies its own ceiling
+        val max = r.maxBytes.min(BigInt(Long.MaxValue)).toLong
         // the outcome and the whole output: the encoding's or the digest's hex, or the rendered text
         def encoded(within: Either[Cbor.TooLarge, ByteVector]): (CanonicalLimitOutcome, Option[String]) =
           within.fold(e => CanonicalLimitEncodeRefusal(project(e)) -> None, b => CanonicalLimitOutcome.Accepted -> Some(b.toHex))

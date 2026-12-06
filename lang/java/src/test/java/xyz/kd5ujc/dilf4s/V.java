@@ -192,6 +192,11 @@ final class V {
     return big(get(m, key)).longValueExact();
   }
 
+  /** A byte limit (a uint): one past a long is past the ceiling, so it is saturated, never wrapped or refused. */
+  static long limit(Value.Map m, String key) {
+    return big(get(m, key)).min(BigInteger.valueOf(Long.MAX_VALUE)).longValueExact();
+  }
+
   static boolean bool(Value.Map m, String key) {
     return get(m, key) instanceof Value.Bool b ? b.value() : fail("expected a boolean at " + key);
   }

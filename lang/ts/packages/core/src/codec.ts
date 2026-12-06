@@ -153,10 +153,12 @@ const misuses = new WeakMap<Codec<unknown>, CodecMisuse>();
 /**
  * A codec's misuse as it is used: its own, or that of any codec it reaches, a reference followed (resolved, as a use
  * resolves it, once construction is over), so a codec built before its reference was resolved still refuses what that
- * reference reaches. Found once per codec, in one pass over what it reaches (each codec once, so a cycle ends), and
- * kept: nothing a codec reaches changes once its references are resolved, and every codec a pass that finds nothing
- * visits reaches nothing either, so no codec is walked twice. A part that is not a codec of this module's (a hand-made
- * codec, or no codec at all, refused where it is used) carries none.
+ * reference reaches. Found once per codec and kept, in one pass over what it reaches, depth first in the order its
+ * parts were given (each codec once, so a cycle ends): the first misuse that order meets, whichever codecs were used
+ * before. Nothing a codec reaches changes once its references are resolved, and every codec a pass that finds nothing
+ * visits reaches nothing either, so later passes skip it and no codec that reaches nothing is walked twice. (A codec
+ * that does reach a misuse is not skipped: what it would refuse first depends on where a pass starts.) A part that is
+ * not a codec of this module's (a hand-made codec, or no codec at all, refused where it is used) carries none.
  */
 const reached = new WeakMap<Codec<unknown>, CodecMisuse | null>();
 
@@ -169,12 +171,16 @@ function misuseOf(codec: Codec<unknown>): CodecMisuse | undefined {
   let found: CodecMisuse | undefined;
   while (found === undefined && pending.length > 0) {
     const c = pending.pop() ?? codec;
-    const settled = reached.get(c);
-    if (seen.has(c) || settled === null) continue;
+    if (seen.has(c) || reached.get(c) === null) continue;
     seen.add(c);
-    found = settled ?? misuses.get(c);
+    found = misuses.get(c);
     const plan = plans.get(c);
-    if (found === undefined && plan !== undefined) pending.push(...(plan.kind === "defer" ? [plan.resolve()] : partsOf(plan)));
+    if (found === undefined && plan !== undefined) {
+      // pushed last first, one at a time (a record or family may have more parts than a call takes arguments), so the
+      // first part is walked first
+      const parts = plan.kind === "defer" ? [plan.resolve()] : partsOf(plan);
+      for (let i = parts.length - 1; i >= 0; i--) pending.push(parts[i] ?? codec);
+    }
   }
   if (found !== undefined) {
     reached.set(codec, found);

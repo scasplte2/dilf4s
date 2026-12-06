@@ -258,7 +258,8 @@ object MerkleVectorsSuite extends SimpleIOSuite {
         r.fold(e => MerkleCommitmentRefusal(CanonicalWire.tooLarge.wire(e)) -> None, c => MerkleCommitmentOutcome.Accepted -> Some(c.toHex))
       rows.foldLeft(expect.same(8, rows.size)) { (acc, r) =>
         val v = ProofFixture.get(BuiltValues.limitValue(r.value, r.steps.getOrElse(Vector.empty).map(w => w.template -> w.times)))
-        val max = r.maxBytes.toLong
+        // a limit past a Long is past the ceiling: saturated, never wrapped, so the SDK applies its own ceiling
+        val max = r.maxBytes.min(BigInt(Long.MaxValue)).toLong
         acc
           .and(expect.same(r.name -> (r.outcome, r.commitment), r.name -> outcome(ValueCommitment.bytesWithin(v, max))))
           .and(

@@ -61,9 +61,17 @@ trait CanonicalDecoder[A] {
    */
   final lazy val misuse: Option[CodecMisuse] = CanonicalDecoder.reached(this)
 
+  /**
+   * [[decode]] as a part of a decoder that has already refused the misuse this one reaches, which is part of its own:
+   * a decoder built from parts ([[CanonicalDecoder.carrying]]) refuses it once, before it reads a value, and reads its
+   * parts with this, so a first use checks each decoder once, never once more per decoder built around it.
+   */
+  protected[canonical] def decodeUnchecked(value: CanonicalValue): Either[DecodeFailure, A] = decode(value)
+
   final def emap[B](f: A => Either[DecodeReason, B]): CanonicalDecoder[B] =
-    CanonicalDecoder.carrying(List(this))((v: CanonicalValue) => decode(v).flatMap(a => f(a).leftMap(DecodeFailure(Nil, _))))
-  final def map[B](f: A => B): CanonicalDecoder[B] = CanonicalDecoder.carrying(List(this))((v: CanonicalValue) => decode(v).map(f))
+    CanonicalDecoder.carrying(List(this))((v: CanonicalValue) => decodeUnchecked(v).flatMap(a => f(a).leftMap(DecodeFailure(Nil, _))))
+  final def map[B](f: A => B): CanonicalDecoder[B] =
+    CanonicalDecoder.carrying(List(this))((v: CanonicalValue) => decodeUnchecked(v).map(f))
 }
 
 object CanonicalDecoder {
@@ -126,12 +134,13 @@ object CanonicalDecoder {
 
   /**
    * `decoding`, built from `from` (asked for only when its misuse is): it refuses the misuse they reach before it reads
-   * a value.
+   * a value, and `decoding` reads them unchecked ([[CanonicalDecoder.decodeUnchecked]]).
    */
   private[canonical] def carrying[A](from: => List[CanonicalDecoder[?]])(decoding: CanonicalDecoder[A]): CanonicalDecoder[A] =
     new CanonicalDecoder[A] {
       override protected[canonical] def parts: List[CanonicalDecoder[?]] = from
-      def decode(value: CanonicalValue): Either[DecodeFailure, A] = misuse.fold(decoding.decode(value))(m => fail(DecodeReason.Misuse(m)))
+      override protected[canonical] def decodeUnchecked(value: CanonicalValue): Either[DecodeFailure, A] = decoding.decode(value)
+      def decode(value: CanonicalValue): Either[DecodeFailure, A] = misuse.fold(decodeUnchecked(value))(m => fail(DecodeReason.Misuse(m)))
     }
 
   /** [[CanonicalDecoder.misuse]]: the first own misuse of a decoder `d` reaches, each visited once. */
@@ -181,7 +190,7 @@ object CanonicalDecoder {
     case CArray(values) =>
       if (values.size < min || max.exists(values.size > _))
         fail(DecodeReason.ArrayLength(values.size, min, max))
-      else values.zipWithIndex.traverse { case (v, i) => D.decode(v).leftMap(_.atIndex(i)) }
+      else values.zipWithIndex.traverse { case (v, i) => D.decodeUnchecked(v).leftMap(_.atIndex(i)) }
     case other => expected(ValueKind.Array, other)
   }
 
@@ -240,7 +249,7 @@ object CanonicalDecoder {
         case Some(CText(k)) =>
           kinds.collectFirst { case (`k`, d) => d }
             .toRight(DecodeFailure(List(PathSegment.Key(Preview.of("kind"))), DecodeReason.UnknownTextAlternative(Preview.of(k))))
-            .flatMap(_.decode(v))
+            .flatMap(_.decodeUnchecked(v))
         case Some(other) =>
           DecodeFailure(
             List(PathSegment.Key(Preview.of("kind"))),

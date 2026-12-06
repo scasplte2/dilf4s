@@ -106,7 +106,7 @@ public class CanonicalVectorsTest {
     check("limits", 28, r -> () -> {
       final String name = str(r, "name");
       final Value v = built(r, "value");
-      final long max = num(r, "maxBytes");
+      final long max = limit(r, "maxBytes");
       // a limit past the ceiling is the ceiling: the form without a limit gives the same outcome and output
       final boolean past = max >= Cbor.MAX_ENCODED_BYTES;
       final Value outcome = get(r, "outcome");

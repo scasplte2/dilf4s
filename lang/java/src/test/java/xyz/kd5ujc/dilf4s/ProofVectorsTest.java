@@ -70,7 +70,7 @@ public class ProofVectorsTest {
         // the tag byte and a byte string's raw bytes, or any other value's encoding, count against the limit
         final String name = str(c, "name");
         final Value v = built(c, "value");
-        final long max = num(c, "maxBytes");
+        final long max = limit(c, "maxBytes");
         final Result<byte[], EncodeError> within = ValueCommitment.bytesWithin(v, max);
         // the outcome decides; the commitment is present exactly when it is accepted
         if (accepted(c)) {

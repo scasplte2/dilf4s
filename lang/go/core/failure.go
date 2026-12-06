@@ -247,7 +247,7 @@ func atKey(err error, k Preview) error { return at(err, PathSegmentKey{Key: k}) 
 // atIndex is at for the array element i.
 func atIndex(err error, i int) error { return at(err, PathSegmentIndex{Index: uint64(i)}) }
 
-// TooLarge is a value whose canonical encoding, commitment or hex is longer than a limit, found without producing more
+// TooLarge is a value whose canonical encoding or commitment is longer than a limit, found without producing more
 // than the limit (docs/specs/conformance.md section 4). It carries the limit as applied (a negative limit is 0, a
 // limit past the ceiling is the ceiling), never a measured size. Go's types rule out encode-error's TypeMismatch, so
 // this is the narrow form of codec-errors.cddl's encode-error, which EncodeError gives.

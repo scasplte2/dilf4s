@@ -39,7 +39,8 @@ object SharedVectorsSuite extends SimpleIOSuite {
         val rows = vectors.limits.filter(_.encoding == CanonicalLimitEncoding.Cbor)
         rows.traverse { row =>
           IO(BuiltValues.limitValue(row.value, row.steps.getOrElse(Vector.empty).map(w => w.template -> w.times)).fixture).map { value =>
-            val measured = Cbor.encodedLengthWithin(value, row.maxBytes.bigInteger.longValueExact)
+            // a limit past a Long is past the ceiling: saturated, never wrapped, so the SDK applies its own ceiling
+            val measured = Cbor.encodedLengthWithin(value, row.maxBytes.min(BigInt(Long.MaxValue)).toLong)
             val outcome: CanonicalLimitOutcome = measured.fold(
               e => CanonicalLimitEncodeRefusal(WireProjection[Cbor.TooLarge, EncodeError].wire(e)),
               _ => CanonicalLimitOutcome.Accepted

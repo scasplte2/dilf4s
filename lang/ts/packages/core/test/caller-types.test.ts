@@ -30,6 +30,7 @@ import {
   type PathSegment,
   type SchemaReason,
 } from "../src/index.js";
+import type { Codec } from "../src/codec.js";
 import { bytesView, gcdSteps, NOT_A_VALUE } from "../src/value.js";
 import { expectOk, int } from "./vectors.js";
 
@@ -795,6 +796,27 @@ describe("forged previews and schema arguments of the wrong type", () => {
     expect(codec.vector(reference, 0, null).encode([]), "an empty array of a reference, built after it was followed").toStrictEqual(sizes);
     expect(early.encode([]), "an empty array of a reference, built before it was followed").toStrictEqual(sizes);
     expect(early.decode(expectOk(Value.array([]), "array")), "an empty array of a reference").toEqual(misused("schemaSizeBounds"));
+    // two records that reach each other and a misuse each: each refuses the first its own parts meet, in either order
+    interface RingA {
+      readonly next?: RingB;
+      readonly own?: Uint8Array;
+    }
+    interface RingB {
+      readonly next?: RingA;
+      readonly own?: never;
+    }
+    const ring = (): readonly [Codec<RingA>, Codec<RingB>] => {
+      const a: Codec<RingA> = codec.record<RingA>({ next: codec.optional("next", codec.defer(() => b)), own: codec.optional("own", codec.defer(() => codec.sizedBytes(2, 1))) });
+      const b: Codec<RingB> = codec.record<RingB>({ next: codec.optional("next", codec.defer(() => a)), own: codec.optional("own", codec.defer(() => codec.family<never>("F", {}))) });
+      return [a, b];
+    };
+    const cases = encodeMisused("schemaCases");
+    const [aFirst, bSecond] = ring();
+    expect(aFirst.encode({}), "a, used first, meets b's misuse through its first field").toStrictEqual(cases);
+    expect(bSecond.encode({}), "b, used second, meets a's").toStrictEqual(sizes);
+    const [aSecond, bFirst] = ring();
+    expect(bFirst.encode({}), "b, used first").toStrictEqual(sizes);
+    expect(aSecond.encode({}), "a, used second, as when used first").toStrictEqual(cases);
     // 0 and the ceiling are bounds, reported exactly
     expect(codec.sizedBytes(0, 0).decode(expectOk(Value.bytes(new Uint8Array()), "bytes"))).toEqual({ ok: true, value: new Uint8Array() });
     expect(codec.sizedBytes(ceiling, ceiling).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes"))).toEqual({
