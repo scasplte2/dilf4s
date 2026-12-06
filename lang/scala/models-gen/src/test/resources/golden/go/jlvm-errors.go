@@ -214,6 +214,11 @@ func AllJlvmArgumentCountKind() []JlvmArgumentCountKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmArgumentCountKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmArgumentCountKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmArgumentCountKind])(s, depth, x)
+}
+
 // EncodeJlvmArgumentCountKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmArgumentCountKind(x JlvmArgumentCountKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmArgumentCountKind", at)
@@ -443,6 +448,11 @@ func AllJlvmArithmeticReasonKind() []JlvmArithmeticReasonKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmArithmeticReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmArithmeticReasonKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmArithmeticReasonKind])(s, depth, x)
+}
+
 // EncodeJlvmArithmeticReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmArithmeticReasonKind(x JlvmArithmeticReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmArithmeticReasonKind", at)
@@ -661,6 +671,11 @@ func AllJlvmCallNameKind() []JlvmCallNameKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmCallNameKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmCallNameKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmCallNameKind])(s, depth, x)
+}
+
 // EncodeJlvmCallNameKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmCallNameKind(x JlvmCallNameKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmCallNameKind", at)
@@ -854,6 +869,11 @@ func AllJlvmConstructKind() []JlvmConstructKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmConstructKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmConstructKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmConstructKind])(s, depth, x)
+}
 
 // EncodeJlvmConstructKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmConstructKind(x JlvmConstructKind, at core.Encoding) (core.Value, error) {
@@ -1412,6 +1432,11 @@ func AllJlvmCryptoCauseKind() []JlvmCryptoCauseKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmCryptoCauseKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmCryptoCauseKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmCryptoCauseKind])(s, depth, x)
+}
+
 // EncodeJlvmCryptoCauseKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmCryptoCauseKind(x JlvmCryptoCauseKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmCryptoCauseKind", at)
@@ -1855,6 +1880,11 @@ func AllJlvmCryptoReasonKind() []JlvmCryptoReasonKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmCryptoReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmCryptoReasonKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmCryptoReasonKind])(s, depth, x)
+}
+
 // EncodeJlvmCryptoReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmCryptoReasonKind(x JlvmCryptoReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmCryptoReasonKind", at)
@@ -2288,6 +2318,11 @@ func AllJlvmDomainReasonKind() []JlvmDomainReasonKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmDomainReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmDomainReasonKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmDomainReasonKind])(s, depth, x)
+}
 
 // EncodeJlvmDomainReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmDomainReasonKind(x JlvmDomainReasonKind, at core.Encoding) (core.Value, error) {
@@ -2793,6 +2828,11 @@ func AllJlvmErrorKind() []JlvmErrorKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmErrorKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmErrorKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmErrorKind])(s, depth, x)
+}
 
 // EncodeJlvmErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmErrorKind(x JlvmErrorKind, at core.Encoding) (core.Value, error) {
@@ -3486,6 +3526,11 @@ func AllJlvmLimitReasonKind() []JlvmLimitReasonKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmLimitReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmLimitReasonKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmLimitReasonKind])(s, depth, x)
+}
 
 // EncodeJlvmLimitReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmLimitReasonKind(x JlvmLimitReasonKind, at core.Encoding) (core.Value, error) {
@@ -4719,6 +4764,11 @@ func AllJlvmMalformedReasonKind() []JlvmMalformedReasonKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmMalformedReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmMalformedReasonKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmMalformedReasonKind])(s, depth, x)
+}
+
 // EncodeJlvmMalformedReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmMalformedReasonKind(x JlvmMalformedReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmMalformedReasonKind", at)
@@ -4773,6 +4823,11 @@ func AllJlvmOperationForm() []JlvmOperationForm {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmOperationForm) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmOperationForm) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmOperationForm])(s, depth, x)
+}
 
 // EncodeJlvmOperationForm is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmOperationForm(x JlvmOperationForm, at core.Encoding) (core.Value, error) {
@@ -4951,6 +5006,11 @@ func AllJlvmPathRefusalKind() []JlvmPathRefusalKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmPathRefusalKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmPathRefusalKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmPathRefusalKind])(s, depth, x)
+}
+
 // EncodeJlvmPathRefusalKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmPathRefusalKind(x JlvmPathRefusalKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmPathRefusalKind", at)
@@ -5017,6 +5077,11 @@ func AllJlvmRemovedOp() []JlvmRemovedOp {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmRemovedOp) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmRemovedOp) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmRemovedOp])(s, depth, x)
+}
 
 // EncodeJlvmRemovedOp is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmRemovedOp(x JlvmRemovedOp, at core.Encoding) (core.Value, error) {
@@ -6171,6 +6236,11 @@ func AllJlvmRoleKind() []JlvmRoleKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmRoleKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmRoleKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmRoleKind])(s, depth, x)
+}
+
 // EncodeJlvmRoleKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmRoleKind(x JlvmRoleKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmRoleKind", at)
@@ -6219,6 +6289,11 @@ func (x JlvmSiteJlvmOp) ShowAt(s *core.Show, depth int) {
 	s.Text("{")
 	core.ShowValue(s, depth, x.Value)
 	s.Text("}")
+}
+
+// ShowPointer shows the wrapper x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmSiteJlvmOp) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmSiteJlvmOp])(s, depth, x)
 }
 
 func (JlvmSiteVar) isJlvmSite() {}
@@ -6484,6 +6559,11 @@ func AllJlvmTreeHead() []JlvmTreeHead {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmTreeHead) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmTreeHead) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmTreeHead])(s, depth, x)
+}
 
 // EncodeJlvmTreeHead is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmTreeHead(x JlvmTreeHead, at core.Encoding) (core.Value, error) {
@@ -6899,6 +6979,11 @@ func AllJlvmTypeReasonKind() []JlvmTypeReasonKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmTypeReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmTypeReasonKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmTypeReasonKind])(s, depth, x)
+}
+
 // EncodeJlvmTypeReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmTypeReasonKind(x JlvmTypeReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmTypeReasonKind", at)
@@ -7033,6 +7118,11 @@ func AllJlvmWarningKind() []JlvmWarningKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JlvmWarningKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *JlvmWarningKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[JlvmWarningKind])(s, depth, x)
+}
 
 // EncodeJlvmWarningKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmWarningKind(x JlvmWarningKind, at core.Encoding) (core.Value, error) {

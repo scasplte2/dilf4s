@@ -167,6 +167,11 @@ func AllBuildErrorKind() []BuildErrorKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x BuildErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *BuildErrorKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[BuildErrorKind])(s, depth, x)
+}
+
 // EncodeBuildErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeBuildErrorKind(x BuildErrorKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "BuildErrorKind", at)
@@ -885,6 +890,11 @@ func AllCanonicalErrorKind() []CanonicalErrorKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x CanonicalErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *CanonicalErrorKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[CanonicalErrorKind])(s, depth, x)
+}
+
 // EncodeCanonicalErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeCanonicalErrorKind(x CanonicalErrorKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "CanonicalErrorKind", at)
@@ -999,6 +1009,11 @@ func AllCodecMisuse() []CodecMisuse {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x CodecMisuse) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *CodecMisuse) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[CodecMisuse])(s, depth, x)
+}
 
 // EncodeCodecMisuse is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeCodecMisuse(x CodecMisuse, at Encoding) (Value, error) {
@@ -1981,6 +1996,11 @@ func AllDecodeReasonKind() []DecodeReasonKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x DecodeReasonKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *DecodeReasonKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[DecodeReasonKind])(s, depth, x)
+}
+
 // EncodeDecodeReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeDecodeReasonKind(x DecodeReasonKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "DecodeReasonKind", at)
@@ -2181,6 +2201,11 @@ func AllDecodeRefusalKind() []DecodeRefusalKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x DecodeRefusalKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *DecodeRefusalKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[DecodeRefusalKind])(s, depth, x)
+}
+
 // EncodeDecodeRefusalKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeDecodeRefusalKind(x DecodeRefusalKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "DecodeRefusalKind", at)
@@ -2358,6 +2383,11 @@ func AllEncodeErrorKind() []EncodeErrorKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x EncodeErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *EncodeErrorKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[EncodeErrorKind])(s, depth, x)
+}
 
 // EncodeEncodeErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeEncodeErrorKind(x EncodeErrorKind, at Encoding) (Value, error) {
@@ -2719,6 +2749,11 @@ func AllHostType() []HostType {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x HostType) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *HostType) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[HostType])(s, depth, x)
+}
+
 // EncodeHostType is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeHostType(x HostType, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "HostType", at)
@@ -2908,6 +2943,11 @@ func AllIntegerBoundKind() []IntegerBoundKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x IntegerBoundKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *IntegerBoundKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[IntegerBoundKind])(s, depth, x)
+}
+
 // EncodeIntegerBoundKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeIntegerBoundKind(x IntegerBoundKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "IntegerBoundKind", at)
@@ -3083,6 +3123,11 @@ func AllJsonDecoderPathKind() []JsonDecoderPathKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JsonDecoderPathKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *JsonDecoderPathKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[JsonDecoderPathKind])(s, depth, x)
+}
 
 // EncodeJsonDecoderPathKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJsonDecoderPathKind(x JsonDecoderPathKind, at Encoding) (Value, error) {
@@ -3302,6 +3347,11 @@ func AllJsonDecoderReasonKind() []JsonDecoderReasonKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JsonDecoderReasonKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *JsonDecoderReasonKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[JsonDecoderReasonKind])(s, depth, x)
+}
+
 // EncodeJsonDecoderReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJsonDecoderReasonKind(x JsonDecoderReasonKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "JsonDecoderReasonKind", at)
@@ -3369,6 +3419,11 @@ func AllJsonKind() []JsonKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JsonKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *JsonKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[JsonKind])(s, depth, x)
+}
 
 // EncodeJsonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJsonKind(x JsonKind, at Encoding) (Value, error) {
@@ -3446,6 +3501,11 @@ func AllJsonSyntaxReason() []JsonSyntaxReason {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x JsonSyntaxReason) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *JsonSyntaxReason) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[JsonSyntaxReason])(s, depth, x)
+}
 
 // EncodeJsonSyntaxReason is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJsonSyntaxReason(x JsonSyntaxReason, at Encoding) (Value, error) {
@@ -3530,6 +3590,11 @@ func AllNonCanonicalReason() []NonCanonicalReason {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x NonCanonicalReason) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *NonCanonicalReason) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[NonCanonicalReason])(s, depth, x)
+}
+
 // EncodeNonCanonicalReason is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNonCanonicalReason(x NonCanonicalReason, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "NonCanonicalReason", at)
@@ -3589,6 +3654,11 @@ func AllNotJson() []NotJson {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x NotJson) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *NotJson) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[NotJson])(s, depth, x)
+}
 
 // EncodeNotJson is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNotJson(x NotJson, at Encoding) (Value, error) {
@@ -3841,6 +3911,11 @@ func AllNumberBoundKind() []NumberBoundKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x NumberBoundKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *NumberBoundKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[NumberBoundKind])(s, depth, x)
+}
+
 // EncodeNumberBoundKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNumberBoundKind(x NumberBoundKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "NumberBoundKind", at)
@@ -4089,6 +4164,11 @@ func AllNumberErrorKind() []NumberErrorKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x NumberErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *NumberErrorKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[NumberErrorKind])(s, depth, x)
+}
+
 // EncodeNumberErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNumberErrorKind(x NumberErrorKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "NumberErrorKind", at)
@@ -4266,6 +4346,11 @@ func AllPathSegmentKind() []PathSegmentKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x PathSegmentKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *PathSegmentKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[PathSegmentKind])(s, depth, x)
+}
+
 // EncodePathSegmentKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodePathSegmentKind(x PathSegmentKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "PathSegmentKind", at)
@@ -4325,6 +4410,11 @@ func AllPreviewRefusal() []PreviewRefusal {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x PreviewRefusal) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *PreviewRefusal) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[PreviewRefusal])(s, depth, x)
+}
 
 // EncodePreviewRefusal is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodePreviewRefusal(x PreviewRefusal, at Encoding) (Value, error) {
@@ -4387,6 +4477,11 @@ func AllProfilePattern() []ProfilePattern {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x ProfilePattern) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *ProfilePattern) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[ProfilePattern])(s, depth, x)
+}
 
 // EncodeProfilePattern is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeProfilePattern(x ProfilePattern, at Encoding) (Value, error) {
@@ -4566,6 +4661,11 @@ func AllRenderErrorKind() []RenderErrorKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x RenderErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *RenderErrorKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[RenderErrorKind])(s, depth, x)
+}
 
 // EncodeRenderErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeRenderErrorKind(x RenderErrorKind, at Encoding) (Value, error) {
@@ -5553,6 +5653,11 @@ func AllSchemaReasonKind() []SchemaReasonKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x SchemaReasonKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *SchemaReasonKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[SchemaReasonKind])(s, depth, x)
+}
+
 // EncodeSchemaReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeSchemaReasonKind(x SchemaReasonKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "SchemaReasonKind", at)
@@ -5958,6 +6063,11 @@ func AllStateKeyErrorKind() []StateKeyErrorKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x StateKeyErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *StateKeyErrorKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[StateKeyErrorKind])(s, depth, x)
+}
+
 // EncodeStateKeyErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStateKeyErrorKind(x StateKeyErrorKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "StateKeyErrorKind", at)
@@ -6275,6 +6385,11 @@ func AllUnsupportedItemKind() []UnsupportedItemKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x UnsupportedItemKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *UnsupportedItemKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[UnsupportedItemKind])(s, depth, x)
+}
+
 // EncodeUnsupportedItemKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeUnsupportedItemKind(x UnsupportedItemKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "UnsupportedItemKind", at)
@@ -6347,6 +6462,11 @@ func AllValueKind() []ValueKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x ValueKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *ValueKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[ValueKind])(s, depth, x)
+}
 
 // EncodeValueKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeValueKind(x ValueKind, at Encoding) (Value, error) {

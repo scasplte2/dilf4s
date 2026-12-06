@@ -148,6 +148,16 @@ object GoEmitterSuite extends SimpleIOSuite {
           "a wrapper shows its value within a recursive model's bound, as fmt formats it"
         )
       )
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "func (x *ChoiceItem) ShowPointer(s *core.Show, depth int) {\n\tcore.ShowPointerOf(core.ShowValue[ChoiceItem])(s, depth, x)\n}"
+            )
+          ),
+          "a pointer to a wrapper, never followed when nil"
+        )
+      )
       .and(expect(out.exists(s => !s.contains("func (x ChoiceEmpty) ShowAt")), "a text's struct holds nothing to show"))
       .and(
         expect(
@@ -176,6 +186,14 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("func AllOp() []Op {\n\treturn []Op{OpNot, OpEq}\n}")), "every member"))
       .and(expect(out.exists(_.contains("func (x Kind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }")), "shown as text"))
       .and(expect(out.exists(_.contains("func (x Op) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }")), "named texts too"))
+      .and(
+        expect(
+          out.exists(
+            _.contains("func (x *Kind) ShowPointer(s *core.Show, depth int) {\n\tcore.ShowPointerOf(core.ShowValue[Kind])(s, depth, x)\n}")
+          ),
+          "a pointer to one, never followed when nil"
+        )
+      )
   }
 
   pureTest("an enumeration is numbered from 1, written as its integers, however wide") {

@@ -126,6 +126,20 @@ func TestAPointerAChoiceHoldsIsShownAndANilOneIsNotFollowed(t *testing.T) {
 	if got := fmt.Sprint(x); got != want {
 		t.Errorf("fmt: %s, want %s", got, want)
 	}
+	// a choice of texts, whose ShowAt a pointer's method set holds too
+	op := jlvm.JlvmOpAdd
+	for _, c := range []struct {
+		name string
+		x    core.Optional[*jlvm.JlvmOp]
+		want string
+	}{{"a nil text", core.Some((*jlvm.JlvmOp)(nil)), "nil"}, {"a text", core.Some(&op), "&+"}} {
+		if got := c.x.String(); got != c.want {
+			t.Errorf("%s: String: %s, want %s", c.name, got, c.want)
+		}
+		if got := fmt.Sprint(c.x); got != c.want {
+			t.Errorf("%s: fmt: %s, want %s", c.name, got, c.want)
+		}
+	}
 }
 
 // A leaf a record holds is read only as far as the budget shows it: text, and a choice of texts, which a caller may

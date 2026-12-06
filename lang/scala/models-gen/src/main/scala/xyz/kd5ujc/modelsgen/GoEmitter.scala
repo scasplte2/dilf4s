@@ -535,6 +535,18 @@ final class GoEmitter(
     closed(rule, n, "uint32", members, enc, dec, extra)
   }
 
+  /**
+   * The `ShowPointer` of `n`, whose `ShowAt` has a value receiver, so that a pointer to one (which a choice or an
+   * `Optional` may hold) is a `core.PointerShower`, never dereferenced when nil: a pointer's method set holds `ShowAt`
+   * too, which `core.ShowValue` would otherwise call on it.
+   */
+  private def pointerShow(from: String, n: String, what: String): String =
+    s"""
+       |// ShowPointer shows the $what x points to, depth levels in, or "nil": a nil one is never followed (${rt(from, "Show")}).
+       |func (x *$n) ShowPointer(s *${rt(from, "Show")}, depth int) {
+       |\t${rt(from, "ShowPointerOf")}(${rt(from, "ShowValue")}[$n])(s, depth, x)
+       |}""".stripMargin
+
   /** A choice of texts alone, or named texts: a string type with a constant per member. */
   private def texts(rule: QName, members: Vector[(String, String, Vector[String])]): String = {
     val n = typeName(rule)
@@ -545,7 +557,8 @@ final class GoEmitter(
          |
          |// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (${rt(rule.module, "Show")}): a caller
          |// may build one of any length, which a recursive model holding it would otherwise format whole.
-         |func (x $n) ShowAt(s *${rt(rule.module, "Show")}, _ int) { s.Text(string(x)) }""".stripMargin
+         |func (x $n) ShowAt(s *${rt(rule.module, "Show")}, _ int) { s.Text(string(x)) }
+         |${pointerShow(rule.module, n, "text")}""".stripMargin
     closed(rule, n, "string", members.map { case (m, t, d) => (m, string(t), d) }, enc, dec, show)
   }
 
@@ -619,7 +632,8 @@ final class GoEmitter(
              |\ts.Text("{")
              |\t${rt(from, "ShowValue")}(s, depth, x.Value)
              |\ts.Text("}")
-             |}""".stripMargin)
+             |}
+             |${pointerShow(from, a.tpe, "wrapper")}""".stripMargin)
           s"// ${a.tpe} is $what, an alternative of $n.\ntype ${a.tpe} $body$show"
         }
         val markers = all.map(a => s"func (${a.tpe}) $marker() {}")

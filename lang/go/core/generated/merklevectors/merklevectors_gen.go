@@ -429,6 +429,11 @@ func AllMerkleProofKind() []MerkleProofKind {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x MerkleProofKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *MerkleProofKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[MerkleProofKind])(s, depth, x)
+}
+
 // EncodeMerkleProofKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeMerkleProofKind(x MerkleProofKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "MerkleProofKind", at)

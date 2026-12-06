@@ -117,6 +117,11 @@ func (x ChoiceItem) ShowAt(s *core.Show, depth int) {
 	s.Text("}")
 }
 
+// ShowPointer shows the wrapper x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *ChoiceItem) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[ChoiceItem])(s, depth, x)
+}
+
 // ChoiceEmpty is the text "empty", an alternative of Choice.
 type ChoiceEmpty struct{}
 
@@ -131,6 +136,11 @@ func (x ChoiceMode) ShowAt(s *core.Show, depth int) {
 	s.Text("{")
 	core.ShowValue(s, depth, x.Value)
 	s.Text("}")
+}
+
+// ShowPointer shows the wrapper x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *ChoiceMode) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[ChoiceMode])(s, depth, x)
 }
 
 func (ChoiceItem) isChoice() {}
@@ -816,6 +826,11 @@ func AllOp() []Op {
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x Op) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *Op) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Op])(s, depth, x)
+}
+
 // EncodeOp is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeOp(x Op, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "Op", at)
@@ -1006,6 +1021,11 @@ func AllOuterErrorKind() []OuterErrorKind {
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
 // may build one of any length, which a recursive model holding it would otherwise format whole.
 func (x OuterErrorKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *OuterErrorKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[OuterErrorKind])(s, depth, x)
+}
 
 // EncodeOuterErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeOuterErrorKind(x OuterErrorKind, at core.Encoding) (core.Value, error) {

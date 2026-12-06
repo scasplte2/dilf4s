@@ -35,6 +35,11 @@ func (o Optional[T]) OrElse(d T) T {
 // the slice as fmt formats it, each record within its own bound, as fmt formats any slice of them.
 func (o Optional[T]) ShowAt(s *Show, depth int) { ShowOptionalOf(ShowValue[T])(s, depth, o) }
 
+// ShowPointer shows the Optional o points to, depth levels in, or "nil": a nil one is never followed (PointerShower).
+func (o *Optional[T]) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[Optional[T]])(s, depth, o)
+}
+
 // String is the value's own form when present, else "none", within DebugBudget bytes (ShowOf).
 func (o Optional[T]) String() string { return ShowOf(o) }
 

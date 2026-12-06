@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"runtime"
 	"strconv"
 	"strings"
@@ -98,6 +99,31 @@ func TestShowQuotesAKeyAsItsWholeQuotedFormWithinTheBudget(t *testing.T) {
 			if got, want := s.b.String(), whole.b.String(); got != want {
 				t.Errorf("%q within %d bytes: %q, want %q", k, budget, got, want)
 			}
+		}
+	}
+}
+
+// A pointer to an Optional or a TextMap, which an Optional may hold, shows what it points to, and a nil one "nil",
+// never followed: each one's ShowAt has a value receiver, which the pointer's method set holds too.
+func TestAPointerToAnOptionalOrATextMapIsShownAndANilOneIsNotFollowed(t *testing.T) {
+	inner := Some(3)
+	m := TextMapFrom(map[string]int{"a": 1})
+	cases := []struct {
+		name string
+		x    Shower
+		want string
+	}{
+		{"a nil Optional", Some((*Optional[int])(nil)), "nil"},
+		{"an Optional", Some(&inner), "&3"},
+		{"a nil TextMap", Some((*TextMap[int])(nil)), "nil"},
+		{"a TextMap", Some(&m), `&{"a": 1}`},
+	}
+	for _, c := range cases {
+		if got := ShowOf(c.x); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+		if got := fmt.Sprint(c.x); got != c.want {
+			t.Errorf("%s through fmt: %s, want %s", c.name, got, c.want)
 		}
 	}
 }

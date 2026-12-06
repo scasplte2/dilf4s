@@ -15,8 +15,9 @@ type Shower interface {
 	ShowAt(s *Show, depth int)
 }
 
-// PointerShower is a pointer to a record of a recursive model's cycle, which a choice may hold though it is no
-// alternative: it shows what it points to, or "nil", so that a nil one is never followed.
+// PointerShower is a pointer to a Shower, which a choice or an Optional may hold though it is no alternative: it shows
+// what it points to, or "nil", so that a nil one is never followed. Every Shower's ShowAt has a value receiver, which a
+// pointer's method set holds too, so each Shower's pointer is a PointerShower, which ShowValue meets first.
 type PointerShower interface {
 	// ShowPointer writes the record the pointer points to into s, depth levels in, or "nil".
 	ShowPointer(s *Show, depth int)

@@ -118,6 +118,11 @@ func (m TextMap[T]) Keys() []string { return slices.Clone(m.keys) }
 // record within its own bound, as fmt formats any slice of them.
 func (m TextMap[T]) ShowAt(s *Show, depth int) { ShowTextMapOf(ShowValue[T])(s, depth, m) }
 
+// ShowPointer shows the TextMap m points to, depth levels in, or "nil": a nil one is never followed (PointerShower).
+func (m *TextMap[T]) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[TextMap[T]])(s, depth, m)
+}
+
 // String is the map as `{"k": v}`, in canonical key order, within DebugBudget bytes (ShowOf).
 func (m TextMap[T]) String() string { return ShowOf(m) }
 

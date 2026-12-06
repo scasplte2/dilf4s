@@ -201,6 +201,22 @@ func TestARecursiveModelFormatsWithinABound(t *testing.T) {
 	if got, want := fmt.Sprint(fixtureb.ChoiceMode{Value: fixturea.ModeOn}), "{on}"; got != want {
 		t.Errorf("a wrapper as fmt formats it: %s, want %s", got, want)
 	}
+	// a pointer to a wrapper, which a choice may hold though no alternative, and a nil one, never followed
+	for _, w := range []struct {
+		held fixtureb.Choice
+		want string
+	}{
+		{(*fixtureb.ChoiceMode)(nil), "Chain{Items: [], Next: none, Choice: nil}"},
+		{&fixtureb.ChoiceMode{Value: fixturea.ModeOn}, "Chain{Items: [], Next: none, Choice: &{on}}"},
+	} {
+		held := fixturec.Chain{Choice: core.Some(w.held)}
+		if got := held.String(); got != w.want {
+			t.Errorf("a pointer to a wrapper: String: %s, want %s", got, w.want)
+		}
+		if got := fmt.Sprint(held); got != w.want {
+			t.Errorf("a pointer to a wrapper: fmt: %s, want %s", got, w.want)
+		}
+	}
 	const deep = 200_000
 	next, children, ping, chain := fixtureb.Node{}, fixtureb.Node{}, fixtureb.Ping{}, fixturec.Chain{}
 	var branch, pointed fixtureb.Branch = fixtureb.Leaf{Leaf: 1}, fixtureb.Leaf{Leaf: 1}
