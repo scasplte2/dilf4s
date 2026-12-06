@@ -22,6 +22,7 @@ from dilf4s._native import jlvm_evaluate as evaluate
 from dilf4s._native import jlvm_from_canonical as from_canonical
 from dilf4s._native import jlvm_parse as parse
 from dilf4s._native import jlvm_parse_value as parse_value
+from dilf4s._native import jlvm_render as render
 from dilf4s.errors.jlvm import JlvmError, JlvmErrorKind, JlvmSite
 from dilf4s.errors.jlvm_crypto_cause import JlvmCryptoCause
 from dilf4s.errors.jlvm_warning import AmbiguousPath, JlvmWarning, JlvmWarningKind
@@ -62,4 +63,5 @@ __all__ = [
     "from_canonical",
     "parse",
     "parse_value",
+    "render",
 ]

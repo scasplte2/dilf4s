@@ -6,12 +6,13 @@ the same value (canonical CBOR) or the same whole typed error (the row's error r
 same gas and the same ordered warning kinds and preview contents.
 """
 
+from functools import cache
 from typing import Final, get_args
 
 import pytest
 
 from dilf4s import Err, Ok, Preview, Value, jlvm
-from dilf4s.core import TypeMismatch, cbor_encode, hash_algorithm
+from dilf4s.core import Data, TypeMismatch, cbor_encode, hash_algorithm, json_render
 from dilf4s.errors import (
     canonical,
     crypto_encoding_reason,
@@ -30,6 +31,7 @@ from dilf4s.errors import (
 )
 from dilf4s.errors import crypto as crypto_errors
 from dilf4s.errors import jlvm as jlvm_errors
+from dilf4s.errors import render as render_errors
 from dilf4s.jlvm import (
     AmbiguousPath,
     JlvmError,
@@ -41,9 +43,10 @@ from dilf4s.jlvm import (
     from_canonical,
     parse,
     parse_value,
+    render,
 )
 from tests.support import VECTORS as VECTOR_DIR
-from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, wire
+from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, untyped, wire
 from tests.support import mismatch as type_mismatch
 
 VECTORS: Final = load("jlvm_v2.json")
@@ -201,7 +204,10 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
     assert written == 16, f"{written} decodings rows also read from their CBOR"
 
 
-def test_every_program_round_trips_through_its_canonical_form() -> None:
+@cache
+def vector_programs() -> tuple[Program, ...]:
+    """Every program of the vectors that parses, as the Rust SDK's `programs::read` reads them: the cases' programs, the
+    refused ones exactly `jlvm_parse_refusals_v2.tsv`'s (each its row's whole error), then each alias row's two texts."""
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v2.tsv").read_text().splitlines())
     assert len(expected) == 74, "expected program parse refusals"
     assert len(VECTORS["cases"]) == 3490
@@ -214,8 +220,13 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
             assert Err(r.error) == recorded(c["outcome"]), f"{c['name']}: the parse refusal is its row's whole error"
     accepted = [r.value for _, r in parsed_cases if isinstance(r, Ok)]
     accepted += [ok(parse(t), a["alias"]) for a in VECTORS["aliases"] for t in (a["program"], a["own"])]
+    assert len(accepted) == 3424, "programs including aliases"
+    return tuple(accepted)
+
+
+def test_every_program_round_trips_through_its_canonical_form() -> None:
     programs = 0
-    for p in accepted:
+    for p in vector_programs():
         text = repr(p)
         encoded = ok(p.encode(), text)
         back = ok(decode(encoded), text)
@@ -225,6 +236,88 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
     assert programs == 3424, f"{programs} programs round-trip"
+
+
+def test_every_vector_program_reads_back_from_its_rendering() -> None:
+    """Rendering is exact (jlvm.md section 1), as the Rust and TypeScript SDKs' render tests run it: every program of the
+    vectors that parses renders to text that parses back to the same program, with the same canonical encoding, and
+    rendering that program gives the same text."""
+    rendered = 0
+    for p in vector_programs():
+        surface = ok(render(p), repr(p))
+        back = ok(parse(surface), surface[:80])
+        assert back == p, f"{surface[:80]}: reads back as the same program"
+        assert ok(back.encode(), surface[:80]) == ok(p.encode(), repr(p)), f"{surface[:80]}: the same encoding"
+        assert render(back) == Ok(surface), f"{surface[:80]}: rendering is a fixed point"
+        rendered += 1
+    assert rendered == 3424, "programs rendered, aliases included"
+
+
+RENDERINGS: Final = (
+    ('{"object": {"if": 1}}', '{"object":{"if":1}}'),
+    ('{"_result": 1}', '{"_result":1}'),
+    ('[{"literal": "+"}, 1]', '[{"literal":"+"},1]'),
+    ('{"literal": [1, {"a": 2}]}', '{"literal":[1,{"a":2}]}'),
+    ('"0x00ff"', '"0x00ff"'),
+    ('{"var": ["a", {"literal": {"k": 1}}]}', '{"var":["a",{"literal":{"k":1}}]}'),
+    ('{"var": {"cat": ["a", "b"]}}', '{"var":{"cat":["a","b"]}}'),
+    ('{"var": [["a.b", 0]]}', '{"var":[["a.b",0]]}'),
+    ('{"+": {"var": "xs"}}', '{"+":{"var":"xs"}}'),
+    ('{"let": [{"b": 1, "a": 2}, {"var": "$a"}]}', '{"let":[{"a":2,"b":1},{"var":"$a"}]}'),
+    ('{"size": ["x"]}', '{"length":["x"]}'),
+    ('{"var": {"literal": null}}', '{"var":{"literal":null}}'),
+    ('{"var": [{"literal": null}, 1]}', '{"var":[{"literal":null},1]}'),
+    ('{"var": [{"literal": "a.b"}, 1]}', '{"var":[{"literal":"a.b"},1]}'),
+    ('{"let": [[["if", 1]], {"var": "$if"}]}', '{"let":[[["if",1]],{"var":"$if"}]}'),
+    ('{"var": [{"literal": [1, 2]}]}', '{"var":{"literal":[1,2]}}'),
+    ('{"merge": []}', '{"merge":[]}'),
+)
+"""Programs and their exact surfaces, the Rust SDK's `render.rs` cases: a single-key map is an object, data headed by a
+call is quoted, bytes are hex text, and an alias is written by its operation's own name."""
+
+
+def test_each_program_renders_to_its_exact_surface() -> None:
+    assert len(RENDERINGS) == 17
+    for text, surface in RENDERINGS:
+        program = ok(parse(text), text)
+        assert render(program) == Ok(surface), text
+        assert parse(surface) == Ok(program), f"{surface} reads back"
+
+
+def program_of(expr: Data) -> Program:
+    """The program of a canonical expression (jlvm.cddl), built from Python data."""
+    return ok(from_canonical(ok(Value.of({"jlvm": 1, "expr": expr}), "form")), "program")
+
+
+def test_a_literal_with_no_surface_form_is_refused_by_its_reason() -> None:
+    """`0x`-hex text as `HexTextSurface`, a non-terminating rational as `Render` with core's own refusal of its rendering,
+    and a value with both for its rendering, which comes first; of a path and its default, the path first."""
+    hex_text = ok(Value.text("0xab"), "0x text")
+    third = ok(Value.number(1, 3), "1/3")
+    unrendered = err(json_render(third, 1 << 20), "core cannot render 1/3")
+    assert unrendered == render_errors.Canonical(cause=canonical.NotJsonRepresentable(what="non-terminating rational"))
+
+    def refused(reason: jlvm_malformed_reason.JlvmMalformedReason) -> Err[JlvmError]:
+        return Err(jlvm_errors.Malformed(reason=reason))
+
+    hex_surface, rendering = (
+        refused(jlvm_malformed_reason.HexTextSurface()),
+        refused(jlvm_malformed_reason.Render(cause=unrendered)),
+    )
+    assert render(program_of({"lit": hex_text})) == hex_surface, "0x text"
+    assert render(program_of({"lit": third})) == rendering, "1/3"
+    assert render(program_of({"lit": [hex_text, third]})) == rendering, "both: the rendering first"
+    assert render(program_of({"lit": {"k": hex_text}})) == hex_surface, "a map value of 0x text"
+    assert render(program_of({"lit": {"0xab": 1}})) == Ok('{"literal":{"0xab":1}}'), "a 0x key is text"
+    assert render(program_of({"op": "+", "args": [{"lit": 1}, {"lit": third}]})) == rendering, "an argument"
+    # a computed path's literal is rendered before its default
+    assert render(program_of({"path": {"lit": hex_text}, "default": third})) == hex_surface, "the path first"
+    assert render(program_of({"path": {"lit": third}, "default": hex_text})) == rendering, "the path first"
+    # a program, and nothing else, compiled programs included
+    p = ok(parse('{"+": [1, 2]}'), "program")
+    assert render(untyped(ok(p.canonical(), "form"))) == type_mismatch(argument("program", 0)), "its canonical form"
+    assert render(untyped(ok(jlvm.compile(p), "compiled"))) == type_mismatch(argument("program", 0)), "a compiled one"
+    assert render(untyped('{"+": [1, 2]}')) == type_mismatch(argument("program", 0)), "its text"
 
 
 def test_compiled_programs_evaluate_alike() -> None:

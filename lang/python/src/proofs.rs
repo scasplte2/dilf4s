@@ -24,12 +24,13 @@ use dilf4s_core::{BigInt, Value};
 use dilf4s_proofs::Bits;
 use dilf4s_proofs::merkle::{
     self, ConsistencyProof, InclusionProof, MerkleDigestSubject, MerkleEncodingReason, MerkleError, MerkleHashing as _,
-    MerkleHead, Rfc6962, Tagged, TreeHead,
+    MerkleHead, MerkleTree, Rfc6962, Tagged, TreeHead,
 };
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof};
 use dilf4s_proofs::poseidon::{self, Fr, PoseidonError};
 use dilf4s_proofs::trie::{
-    self, KeyMode, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieProof, VerifiedProof,
+    self, KeyMode, Lookup, Trie, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieProof,
+    VerifiedProof,
 };
 use dilf4s_proofs::zk::groth16::{self, Groth16Error, Groth16KeyPoint, Groth16MalformedReason, Groth16Subject};
 use dilf4s_proofs::zk::{self, ZkError};
@@ -302,6 +303,98 @@ fn merkle_root(hashing: &Bound<'_, PyAny>, leaf_hashes: &Bound<'_, PyAny>) -> Py
             })
         });
         Ok(py_bytes(py, &root))
+    })
+}
+
+/// The leaf hashes of a tree to prove (the argument at 1), each `bytes` and of the hashing's width, read only once the
+/// caller's index or old size has passed against their count; then the tree built and `prove` run on it with the GIL
+/// released.
+fn produced<'py, P>(
+    py: Python<'py>,
+    m: &PyMerkleHashing,
+    leaf_hashes: &Bound<'py, PyAny>,
+    prove: impl Fn(&dyn Prover) -> Result<P, MerkleError> + Send + Sync,
+) -> Result<P, Fail<'py>>
+where
+    P: Send,
+{
+    let leaves = digest_list(leaf_hashes, at(1), with_hasher!(m.alg, H => H::OUTPUT_SIZE))?;
+    let profile = m.profile;
+    with_hasher!(m.alg, H => {
+        let ds = merkle_digests::<H>(&leaves, leaf_hash_at).map_err(merkle_err(py))?;
+        py.detach(|| match profile {
+            Profile::Tagged => prove(&MerkleTree::new(&Tagged::<H>::new(), ds)),
+            Profile::Rfc6962 => prove(&MerkleTree::new(&Rfc6962::<H>::new(), ds)),
+        })
+        .map_err(merkle_err(py))
+    })
+}
+
+/// A tree's proofs as the bindings hold them: the path's digests as bytes (the boundary erases the hash).
+trait Prover {
+    /// The inclusion proof of the leaf at `index`: `(index, size, path)`.
+    fn inclusion(&self, index: u64) -> Result<(u64, u64, Vec<Vec<u8>>), MerkleError>;
+    /// The consistency proof from the first `old_size` leaves: `(old_size, new_size, path)`.
+    fn consistency(&self, old_size: u64) -> Result<(u64, u64, Vec<Vec<u8>>), MerkleError>;
+}
+
+fn path_bytes<H: Hasher>(path: &[Digest<H>]) -> Vec<Vec<u8>> {
+    path.iter().map(|d| d.as_bytes().to_vec()).collect()
+}
+
+impl<H: Hasher> Prover for MerkleTree<H> {
+    fn inclusion(&self, index: u64) -> Result<(u64, u64, Vec<Vec<u8>>), MerkleError> {
+        self.inclusion_proof(index).map(|p| (p.index(), p.size(), path_bytes(p.path())))
+    }
+
+    fn consistency(&self, old_size: u64) -> Result<(u64, u64, Vec<Vec<u8>>), MerkleError> {
+        self.consistency_proof(old_size).map(|p| (p.old_size(), p.new_size(), path_bytes(p.path())))
+    }
+}
+
+/// The inclusion proof (RFC 9162 section 2.1.3.1) of the leaf at `index` in the tree over `leaf_hashes` (a list or
+/// tuple of digests). Cheap checks first: every argument's type (the leaf hashes counted, none read), then the index
+/// against the count (`IndexOutOfRange` for a negative one or one not below it, as the reference's `Long` index is
+/// refused), and only then each leaf hash, by its type and width (`Encoding` naming it), before anything is hashed.
+#[pyfunction]
+fn merkle_inclusion_proof(
+    hashing: &Bound<'_, PyAny>,
+    leaf_hashes: &Bound<'_, PyAny>,
+    index: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let py = hashing.py();
+    call(py, || {
+        let m = hashing_of(hashing, at(0))?;
+        let size = index64(count(leaf_hashes, at(1))?);
+        let i = i64_saturating_arg(index, at(2))?;
+        let index = u64::try_from(i)
+            .ok()
+            .filter(|i| *i < size)
+            .ok_or_else(|| MerkleError::IndexOutOfRange { index: i128::from(i), size: i128::from(size) }.refuse(py))?;
+        let (index, size, path) = produced(py, m, leaf_hashes, |t| t.inclusion(index))?;
+        Ok(Bound::new(py, PyInclusionProof { alg: m.alg, index, size, path })?.into_any())
+    })
+}
+
+/// The consistency proof (RFC 9162 section 2.1.4.1) from the tree's first `old_size` leaves to all of `leaf_hashes`:
+/// empty for 0 or the whole tree. Checked as `merkle_inclusion_proof` is, the old size against the count
+/// (`InvalidSizes` for a negative one or one past it) before any leaf hash is read.
+#[pyfunction]
+fn merkle_consistency_proof(
+    hashing: &Bound<'_, PyAny>,
+    leaf_hashes: &Bound<'_, PyAny>,
+    old_size: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let py = hashing.py();
+    call(py, || {
+        let m = hashing_of(hashing, at(0))?;
+        let size = index64(count(leaf_hashes, at(1))?);
+        let o = i64_saturating_arg(old_size, at(2))?;
+        let old_size = u64::try_from(o).ok().filter(|o| *o <= size).ok_or_else(|| {
+            MerkleError::InvalidSizes { old_size: i128::from(o), new_size: i128::from(size) }.refuse(py)
+        })?;
+        let (old_size, new_size, path) = produced(py, m, leaf_hashes, |t| t.consistency(old_size))?;
+        Ok(Bound::new(py, PyConsistencyProof { alg: m.alg, old_size, new_size, path })?.into_any())
     })
 }
 
@@ -732,6 +825,12 @@ fn value_hash<H: Hasher>(b: &[u8], index: usize) -> Result<Digest<H>, TrieError>
 /// A caller's trusted root, measured (`actual` bytes) before any buffer is copied: one of another width is `Encoding`
 /// naming the root, as [`trie::root_of`] refuses it.
 fn trie_root_fits<H: Hasher>(actual: usize) -> Result<(), TrieError> {
+    trie_digest_fits::<H>(actual, TrieDigestSubject::Root)
+}
+
+/// A caller's trie digest (`subject`), measured (`actual` bytes) before it is copied: one of another width is the
+/// `Encoding` refusal the digest itself would get ([`value_hash`], [`trie::root_of`]).
+fn trie_digest_fits<H: Hasher>(actual: usize, subject: TrieDigestSubject) -> Result<(), TrieError> {
     if actual == H::OUTPUT_SIZE {
         return Ok(());
     }
@@ -740,7 +839,7 @@ fn trie_root_fits<H: Hasher>(actual: usize) -> Result<(), TrieError> {
         expected: index64(H::OUTPUT_SIZE),
         actual: index64(actual),
     };
-    Err(TrieEncodingReason::InvalidDigest { subject: TrieDigestSubject::Root, error }.into())
+    Err(TrieEncodingReason::InvalidDigest { subject, error }.into())
 }
 
 fn trie_hashing_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<HashAlgorithm, Fail<'py>> {
@@ -920,10 +1019,13 @@ impl PyKeyMode {
     }
 }
 
+/// A `(key, valueHash)` entry as read: its parts (checked to be bytes, not yet copied) and their measured lengths.
+type HashEntry<'py> = ([Bound<'py, PyAny>; 2], [usize; 2]);
+
 /// `(key, valueHash)` entries (a list or tuple of pairs of bytes, the argument at `place`), each part checked to be
-/// bytes, in order, and none copied: they are read through [`Reads`]. An entry that is not such a pair is refused by
-/// its place among them (`keyValueHash`).
-fn hash_entries<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<[Bound<'py, PyAny>; 2]>, Fail<'py>> {
+/// bytes and measured, in order, and none copied: they are read through [`Reads`]. An entry that is not such a pair is
+/// refused by its place among them (`keyValueHash`).
+fn hash_entries<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<HashEntry<'py>>, Fail<'py>> {
     items(obj, place)?
         .iter()
         .enumerate()
@@ -931,9 +1033,8 @@ fn hash_entries<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<[Bound<'p
             let entry = place.element(i);
             let [k, v] = tuple_of::<2>(e, HostType::KeyValueHash, entry)?;
             let not_entry = |f| Fail::refused_as(f, entry, HostType::KeyValueHash);
-            bytes_len(&k, entry).map_err(not_entry)?;
-            bytes_len(&v, entry).map_err(not_entry)?;
-            Ok([k, v])
+            let lengths = [bytes_len(&k, entry).map_err(not_entry)?, bytes_len(&v, entry).map_err(not_entry)?];
+            Ok(([k, v], lengths))
         })
         .collect()
 }
@@ -972,6 +1073,18 @@ fn claim_keys<'a, 'py>(reads: &mut Reads, es: &'a [Claim<'py>], place: At) -> Re
     es.iter().enumerate().map(|(i, (k, _, _))| reads.read(k, place.element(i))).collect()
 }
 
+/// The keys and value hashes of `entries` (the argument at `place`), read through `reads`.
+fn read_entries<'a, 'py>(
+    reads: &mut Reads,
+    es: &'a [HashEntry<'py>],
+    place: At,
+) -> Result<Vec<(Held<'a>, Held<'a>)>, Fail<'py>> {
+    es.iter()
+        .enumerate()
+        .map(|(i, ([k, v], _))| Ok((reads.read(k, place.element(i))?, reads.read(v, place.element(i))?)))
+        .collect()
+}
+
 /// The root of the trie holding `(key, valueHash)` entries (later duplicates win), each key checked against the mode.
 #[pyfunction]
 fn trie_root(hashing: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>, entries: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -981,17 +1094,136 @@ fn trie_root(hashing: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>, entries: &Boun
         let m = mode_of(mode, at(1))?;
         let es = hash_entries(entries, at(2))?;
         let mut reads = Reads::default();
-        let held = es
-            .iter()
-            .enumerate()
-            .map(|(i, [k, v])| Ok((reads.read(k, at(2).element(i))?, reads.read(v, at(2).element(i))?)))
-            .collect::<Result<Vec<_>, Fail<'_>>>()?;
+        let held = read_entries(&mut reads, &es, at(2))?;
         let e = trie_err(py);
         let root = with_hasher!(alg, H => {
             let typed = held.iter().enumerate().map(|(i, (k, v))| Ok((reads.get(k), value_hash::<H>(reads.get(v), i)?))).collect::<Result<Vec<_>, TrieError>>().map_err(&e)?;
             py.detach(|| trie::root_from_entries(&TrieHashing::<H>::new(), m, typed)).map_err(e)?.as_bytes().to_vec()
         });
         Ok(py_bytes(py, &root))
+    })
+}
+
+/// A sequence argument with a default: absent, it holds nothing; given, it is read as given, so `None` is refused as
+/// any other argument that is not a list or tuple is.
+enum Given<'py> {
+    Absent,
+    Arg(Bound<'py, PyAny>),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Given<'py> {
+    type Error = core::convert::Infallible;
+
+    fn extract(obj: Borrowed<'a, 'py, PyAny>) -> Result<Self, Self::Error> {
+        Ok(Self::Arg(obj.to_owned()))
+    }
+}
+
+impl<'py> Given<'py> {
+    /// The items, none read: [`items`] of what was given, else none.
+    fn items(self, place: At) -> Result<Vec<Bound<'py, PyAny>>, Fail<'py>> {
+        match self {
+            Self::Absent => Ok(Vec::new()),
+            Self::Arg(obj) => items(&obj, place),
+        }
+    }
+}
+
+/// A list or tuple of byte strings (the argument at `place`), each checked to be bytes and measured, none copied.
+fn measured(items: Vec<Bound<'_, PyAny>>, place: At) -> Result<Vec<(Bound<'_, PyAny>, usize)>, Fail<'_>> {
+    items.into_iter().enumerate().map(|(i, b)| bytes_len(&b, place.element(i)).map(|n| (b, n))).collect()
+}
+
+/// The byte strings `bs` (the argument at `place`), read through `reads`.
+fn read_measured<'a, 'py>(
+    reads: &mut Reads,
+    bs: &'a [(Bound<'py, PyAny>, usize)],
+    place: At,
+) -> Result<Vec<Held<'a>>, Fail<'py>> {
+    bs.iter().enumerate().map(|(i, (b, _))| reads.read(b, place.element(i))).collect()
+}
+
+/// A range: its `from` and its `until` (`None` unbounded), as given.
+type Bounds<'py> = (Bound<'py, PyAny>, Option<Bound<'py, PyAny>>);
+
+/// A list or tuple of ranges (the argument at `place`): each a pair (`mapEntry`, at its place, otherwise, as the Java
+/// binding's `Map.Entry` is refused) of `from`, bytes, and `until`, bytes or `None` (`bytes`, at its place, otherwise),
+/// checked and none copied.
+fn ranges_of(items: Vec<Bound<'_, PyAny>>, place: At) -> Result<Vec<Bounds<'_>>, Fail<'_>> {
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let range = place.element(i);
+            let [from, until] = tuple_of::<2>(&r, HostType::MapEntry, range)?;
+            bytes_len(&from, range)?;
+            let until = if until.is_none() {
+                None
+            } else {
+                bytes_len(&until, range)?;
+                Some(until)
+            };
+            Ok((from, until))
+        })
+        .collect()
+}
+
+/// The proof (its canonical form) of the trie holding `(key, valueHash)` entries (later duplicates win), answering
+/// `keys`, `prefixes` and `ranges` (`(from, until)` pairs, `until` `None` unbounded), as Scala's `Trie.prove` makes it:
+/// every node a query's walk reaches expanded, every other a stub. Cheap checks first, before any buffer is copied or
+/// anything hashed: every argument's type, in order; then each entry's value hash width (`Encoding`), each entry's key
+/// against the mode (`InvalidKey`), and each query key against it (`InvalidKey`), in order, by measured lengths, as the
+/// reference refuses them (building the trie, then proving). A proof over `MAX_PROOF_WEIGHT` is `TooLarge`. The trie is
+/// built and proved with the GIL released.
+#[pyfunction]
+#[pyo3(
+    signature = (hashing, mode, entries, keys = Given::Absent, prefixes = Given::Absent, ranges = Given::Absent),
+    text_signature = "(hashing, mode, entries, keys=(), prefixes=(), ranges=())"
+)]
+fn trie_prove<'py>(
+    hashing: &Bound<'py, PyAny>,
+    mode: &Bound<'py, PyAny>,
+    entries: &Bound<'py, PyAny>,
+    keys: Given<'py>,
+    prefixes: Given<'py>,
+    ranges: Given<'py>,
+) -> PyResult<Py<PyAny>> {
+    let py = hashing.py();
+    call(py, || {
+        let alg = trie_hashing_of(hashing, at(0))?;
+        let m = mode_of(mode, at(1))?;
+        let es = hash_entries(entries, at(2))?;
+        let ks = measured(keys.items(at(3))?, at(3))?;
+        let xs = measured(prefixes.items(at(4))?, at(4))?;
+        let rs = ranges_of(ranges.items(at(5))?, at(5))?;
+        let e = trie_err(py);
+        // the value hashes' widths, then the entries' keys, then the query keys, each in order, by measured lengths
+        with_hasher!(alg, H => es.iter().enumerate().try_for_each(|(i, (_, [_, width]))| {
+            trie_digest_fits::<H>(*width, TrieDigestSubject::ValueHash { index: index64(i) })
+        }))
+        .map_err(&e)?;
+        let mut key_lengths = es.iter().map(|(_, [n, _])| *n).chain(ks.iter().map(|(_, n)| *n));
+        key_lengths.try_for_each(|n| m.check_len(n)).map_err(&e)?;
+        // one snapshot of each buffer, however often the call names it
+        let mut reads = Reads::default();
+        let held = read_entries(&mut reads, &es, at(2))?;
+        let (hk, hx) = (read_measured(&mut reads, &ks, at(3))?, read_measured(&mut reads, &xs, at(4))?);
+        let hr = rs
+            .iter()
+            .enumerate()
+            .map(|(i, (f, u))| Ok((reads.read(f, at(5).element(i))?, reads.optional(u.as_ref(), at(5).element(i))?)))
+            .collect::<Result<Vec<_>, Fail<'_>>>()?;
+        let ks: Vec<&[u8]> = hk.iter().map(|h| reads.get(h)).collect();
+        let xs: Vec<&[u8]> = hx.iter().map(|h| reads.get(h)).collect();
+        let rs: Vec<(&[u8], Option<&[u8]>)> =
+            hr.iter().map(|(f, u)| (reads.get(f), u.as_ref().map(|u| reads.get(u)))).collect();
+        let proof = with_hasher!(alg, H => {
+            let typed = held.iter().enumerate().map(|(i, (k, v))| Ok((reads.get(k), value_hash::<H>(reads.get(v), i)?))).collect::<Result<Vec<_>, TrieError>>().map_err(&e)?;
+            py.detach(|| {
+                Trie::from_entries(&TrieHashing::<H>::new(), m, typed).and_then(|t| t.prove(&ks, &xs, &rs)).and_then(|p| p.to_value())
+            })
+        });
+        Ok(py_value(py, proof.map_err(e)?)?)
     })
 }
 
@@ -1598,6 +1830,55 @@ fn poseidon_zero_hashes(depth: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     })
 }
 
+/// The root of the sparse tree of `depth` holding `entries` (zk.md section 4, "Building"): `(position, leaf)` pairs, a
+/// list or tuple of them, applied in order, a later entry for a position replacing an earlier one and a later 0
+/// emptying it. The depth first, as the verifiers read theirs (`Depth` outside `1..=MAX_DEPTH`); then every entry's
+/// type (a pair of ints, else a `TypeMismatch`, `positionedLeaf`, at its place); then each leaf as a field element
+/// (`NonCanonical`), and each position against `2**depth` (`Position`, by its sign and bit length, a wide one never
+/// converted), in order, as the reference's binding reads its entries' leaves and then inserts them. The tree is built
+/// with the GIL released.
+#[pyfunction]
+fn poseidon_tree_root(depth: &Bound<'_, PyAny>, entries: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let py = depth.py();
+    call(py, || {
+        let d = pmt_depth(depth, at(0))?;
+        let es = items(entries, at(1))?
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let entry = at(1).element(i);
+                let [p, l] = tuple_of::<2>(e, HostType::PositionedLeaf, entry)?;
+                if is_int(&p) && is_int(&l) { Ok([p, l]) } else { Err(entry.refused(HostType::PositionedLeaf)) }
+            })
+            .collect::<Result<Vec<_>, Fail<'_>>>()?;
+        let leaves = es.iter().enumerate().map(|(i, [_, l])| fr(l, at(1).element(i))).collect::<Result<Vec<_>, _>>()?;
+        let bound = u64::try_from(d).unwrap_or(u64::MAX);
+        let outside = |negative, position_bits| {
+            PoseidonMerkleError::Position { negative, position_bits, depth: bound }.refuse(py)
+        };
+        let positions = es
+            .iter()
+            .enumerate()
+            .map(|(i, [p, _])| {
+                // by the sign and bit length first: a position wider than the depth is never converted
+                let place = at(1).element(i);
+                let (negative, bits) = match u64_or_extent(p, place)? {
+                    Ok(n) => (false, u64::from(u64::BITS.saturating_sub(n.leading_zeros()))),
+                    Err(extent) => extent,
+                };
+                if negative || bits > bound {
+                    return Err(outside(negative, bits));
+                }
+                // non-negative and at most `depth` bits wide: its magnitude is the position
+                Ok(bigint(p, place, bits)?.ok_or_else(|| outside(negative, bits))?.into_parts().1)
+            })
+            .collect::<Result<Vec<_>, Fail<'_>>>()?;
+        let placed: Vec<_> = positions.into_iter().zip(leaves).collect();
+        let root = py.detach(|| dilf4s_proofs::poseidon::merkle::tree_root(d, placed)).map_err(pmt_err(py))?;
+        Ok(py_fr(py, root)?)
+    })
+}
+
 // ------------------------------------------------------------------------------------------------ BN254, Groth16, SP1
 
 fn zk_err<'py>(py: Python<'py>) -> impl Fn(ZkError) -> Fail<'py> {
@@ -1840,6 +2121,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPoseidonProof>()?;
     m.add_class::<PyGroth16Key>()?;
     m.add_function(wrap_pyfunction!(merkle_root, m)?)?;
+    m.add_function(wrap_pyfunction!(merkle_inclusion_proof, m)?)?;
+    m.add_function(wrap_pyfunction!(merkle_consistency_proof, m)?)?;
     m.add_function(wrap_pyfunction!(merkle_check_inclusion, m)?)?;
     m.add_function(wrap_pyfunction!(merkle_verify_inclusion, m)?)?;
     m.add_function(wrap_pyfunction!(merkle_check_consistency, m)?)?;
@@ -1848,6 +2131,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(merkle_consistency_verify, m)?)?;
     m.add_function(wrap_pyfunction!(merkle_head, m)?)?;
     m.add_function(wrap_pyfunction!(trie_root, m)?)?;
+    m.add_function(wrap_pyfunction!(trie_prove, m)?)?;
     m.add_function(wrap_pyfunction!(trie_verify, m)?)?;
     m.add_function(wrap_pyfunction!(trie_prefix_verify, m)?)?;
     m.add_function(wrap_pyfunction!(trie_range_verify, m)?)?;
@@ -1861,6 +2145,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(poseidon_verify_inclusion, m)?)?;
     m.add_function(wrap_pyfunction!(poseidon_verify_absence, m)?)?;
     m.add_function(wrap_pyfunction!(poseidon_zero_hashes, m)?)?;
+    m.add_function(wrap_pyfunction!(poseidon_tree_root, m)?)?;
     m.add_function(wrap_pyfunction!(bn254_add, m)?)?;
     m.add_function(wrap_pyfunction!(bn254_mul, m)?)?;
     m.add_function(wrap_pyfunction!(bn254_pairing, m)?)?;
