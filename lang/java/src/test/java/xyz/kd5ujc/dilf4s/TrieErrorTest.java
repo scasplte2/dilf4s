@@ -9,11 +9,14 @@ import java.util.AbstractMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
 import xyz.kd5ujc.dilf4s.error.HashError;
+import xyz.kd5ujc.dilf4s.error.HostType;
+import xyz.kd5ujc.dilf4s.error.SchemaReason;
 import xyz.kd5ujc.dilf4s.error.TrieError;
 
 final class TrieErrorTest {
@@ -145,7 +148,10 @@ final class TrieErrorTest {
     assertEquals(List.of(4, 4), counts(reads), "and reads each key once for each: its check and its copy share the second read");
   }
 
-  /** A claimed entry that writes its key into one array the caller reuses for every entry, and returns that array. */
+  /**
+   * A claimed entry whose caller reuses one array: {@code getKey} writes the entry's key into it and returns it, and
+   * {@code getValue} scribbles over it.
+   */
   private static final class Reused implements Map.Entry<byte[], Value> {
     private final byte[] shared;
     private final byte[] key;
@@ -165,6 +171,7 @@ final class TrieErrorTest {
 
     @Override
     public Value getValue() {
+      java.util.Arrays.fill(shared, (byte) 0xff);
       return value;
     }
 
@@ -175,17 +182,96 @@ final class TrieErrorTest {
   }
 
   @Test
-  void aRangeHoldsEachKeyAsItsEntryReturnedIt() throws IOException {
+  void aListingHoldsEachKeyAsItsEntryReturnedIt() throws IOException {
     final Value.Map c = named(rows(file("refusals_v2.json"), "cases"), "trie range verify: [0x01, unbounded) lists both keys");
     final Trie.KeyMode mode = ok(Trie.fixed(1), "fixed");
     final Value proof = built(get(c, "input"));
+    final byte[] root = hexAt(c, "root");
     final List<Map.Entry<byte[], Value>> copied = rows(c, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), built(get(e, "value")))).toList();
-    assertEquals(true, ok(Trie.verifyRange(SHA256, mode, hexAt(c, "root"), hexAt(c, "from"), Optional.empty(), copied, proof), "keys of their own"));
+    assertEquals(true, ok(Trie.verifyRange(SHA256, mode, root, hexAt(c, "from"), Optional.empty(), copied, proof), "a range, keys of their own"));
+    assertEquals(true, ok(Trie.verifyPrefix(SHA256, mode, root, new byte[] {1}, copied.subList(0, 1), proof), "a prefix, keys of their own"));
     final byte[] shared = new byte[1];
     final List<Map.Entry<byte[], Value>> reused = rows(c, "entries").stream()
       .<Map.Entry<byte[], Value>>map(e -> new Reused(shared, hexAt(e, "key"), built(get(e, "value"))))
       .toList();
-    assertEquals(true, ok(Trie.verifyRange(SHA256, mode, hexAt(c, "root"), hexAt(c, "from"), Optional.empty(), reused, proof), "one array for every key"));
+    assertEquals(true, ok(Trie.verifyRange(SHA256, mode, root, hexAt(c, "from"), Optional.empty(), reused, proof), "a range, one array for every key"));
+    assertEquals(true, ok(Trie.verifyPrefix(SHA256, mode, root, new byte[] {1}, reused.subList(0, 1), proof), "a prefix, one array for every key"));
+  }
+
+  /** A claimed entry whose key or value the caller returns once, for the boundary's null check, and then as null. */
+  private static final class Vanishing implements Map.Entry<byte[], Value> {
+    private final byte[] key;
+    private final Value value;
+    private final boolean keyVanishes;
+    private final AtomicInteger reads = new AtomicInteger();
+
+    Vanishing(byte[] key, Value value, boolean keyVanishes) {
+      this.key = key;
+      this.value = value;
+      this.keyVanishes = keyVanishes;
+    }
+
+    @Override
+    public byte[] getKey() {
+      return keyVanishes && reads.getAndIncrement() > 0 ? null : key;
+    }
+
+    @Override
+    public Value getValue() {
+      return !keyVanishes && reads.getAndIncrement() > 0 ? null : value;
+    }
+
+    @Override
+    public Value setValue(Value v) {
+      throw new UnsupportedOperationException("a claim is read, never written");
+    }
+  }
+
+  /** The caller's claims as a list whose element at {@code vanishing} is there for the boundary's check, then null. */
+  private static final class VanishingList extends AbstractList<Map.Entry<byte[], Value>> {
+    private final List<Map.Entry<byte[], Value>> entries;
+    private final int vanishing;
+    private final AtomicInteger fetches = new AtomicInteger();
+
+    VanishingList(List<Map.Entry<byte[], Value>> entries, int vanishing) {
+      this.entries = entries;
+      this.vanishing = vanishing;
+    }
+
+    @Override
+    public Map.Entry<byte[], Value> get(int index) {
+      return index == vanishing && fetches.getAndIncrement() > 0 ? null : entries.get(index);
+    }
+
+    @Override
+    public int size() {
+      return entries.size();
+    }
+  }
+
+  @Test
+  void aClaimNulledAfterTheBoundarysCheckIsATypeMismatch() {
+    final Trie.KeyMode mode = ok(Trie.fixed(1), "fixed");
+    final byte[] root = new byte[32];
+    final Value one = Value.integer(1);
+    final Map.Entry<byte[], Value> first = Map.entry(new byte[] {1}, one);
+    final TrieError atRange = new TrieError.TypeMismatch(new SchemaReason.ArgumentType(HostType.KEY_VALUE, 5, OptionalLong.of(1)));
+    final TrieError atPrefix = new TrieError.TypeMismatch(new SchemaReason.ArgumentType(HostType.KEY_VALUE, 4, OptionalLong.of(1)));
+    assertEquals(atRange,
+      err(Trie.verifyRange(SHA256, mode, root, new byte[0], Optional.empty(), List.of(first, new Vanishing(new byte[] {2}, one, false)), one), "a range: a value"));
+    assertEquals(atRange,
+      err(Trie.verifyRange(SHA256, mode, root, new byte[0], Optional.empty(), List.of(first, new Vanishing(new byte[] {2}, one, true)), one), "a range: a key"));
+    assertEquals(atRange,
+      err(Trie.verifyRange(SHA256, mode, root, new byte[0], Optional.empty(), new VanishingList(List.of(first, Map.entry(new byte[] {2}, one)), 1), one), "a range: an entry"));
+    assertEquals(atPrefix,
+      err(Trie.verifyPrefix(SHA256, mode, root, new byte[0], List.of(first, new Vanishing(new byte[] {2}, one, false)), one), "a prefix: a value"));
+    assertEquals(atPrefix,
+      err(Trie.verifyPrefix(SHA256, mode, root, new byte[0], List.of(first, new Vanishing(new byte[] {2}, one, true)), one), "a prefix: a key"));
+    assertEquals(atPrefix,
+      err(Trie.verifyPrefix(SHA256, mode, root, new byte[0], new VanishingList(List.of(first, Map.entry(new byte[] {2}, one)), 1), one), "a prefix: an entry"));
+    assertEquals(new TrieError.InvalidKey(new TrieError.KeyReason.FixedLength(1, 2)),
+      err(Trie.verifyRange(SHA256, mode, root, new byte[0], Optional.empty(), List.of(Map.entry(new byte[] {1, 2}, one), new Vanishing(new byte[] {2}, one, false)), one),
+        "a refused claim before it stops the read"));
   }
 
   @Test

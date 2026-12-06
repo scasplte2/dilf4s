@@ -3,6 +3,7 @@ package bloom_test
 import (
 	"errors"
 	"os"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -381,5 +382,37 @@ func TestAddingGivesANewFilter(t *testing.T) {
 	clear(b)
 	if set, err := one.SetBits(); err != nil || set != 4 {
 		t.Errorf("a caller's copy of the bytes changed the filter: %d bits set (%v)", set, err)
+	}
+}
+
+// A value past core.MaxEncodedBytes is refused, by its cached weight, before the filter's bits are copied: adding a
+// structurally shared array of 2 GiB to a 2^24-bit (2 MiB) filter allocates neither.
+func TestAddValuesRefusesAValueBeforeCopyingTheFilter(t *testing.T) {
+	widest, err := bloom.NewParams(1<<24, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := bloom.Empty(widest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := core.Bytes(make([]byte, 1<<20))
+	shared := make([]core.Value, 2048)
+	for i := range shared {
+		shared[i] = chunk
+	}
+	heavy, err := core.Array(shared...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, addErr := f.AddValues(core.Null(), heavy)
+	runtime.ReadMemStats(&after)
+	if want := (core.TooLarge{Limit: core.MaxEncodedBytes}); addErr != want {
+		t.Errorf("AddValues: %v, want %v", addErr, want)
+	}
+	if grown := after.TotalAlloc - before.TotalAlloc; grown >= 1<<20 {
+		t.Errorf("AddValues allocated %d bytes before refusing", grown)
 	}
 }

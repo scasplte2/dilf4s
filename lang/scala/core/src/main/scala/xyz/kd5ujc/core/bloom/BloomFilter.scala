@@ -105,7 +105,10 @@ final case class BloomFilter[H] private (params: BloomParams, bits: BitVector) {
   def union(that: BloomFilter[H]): Either[BloomError, BloomFilter[H]] =
     Either.cond(params == that.params, copy(bits = bits | that.bits), BloomError.Mismatch(params, that.params))
 
-  /** A filter at least as precise as the filter of the intersection (bitwise AND). */
+  /**
+   * The bitwise AND: it accepts every item both filters hold and only what both accept, but may accept more than the
+   * filter built from the items both hold.
+   */
   def intersect(that: BloomFilter[H]): Either[BloomError, BloomFilter[H]] =
     Either.cond(params == that.params, copy(bits = bits & that.bits), BloomError.Mismatch(params, that.params))
 

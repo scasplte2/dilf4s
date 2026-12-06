@@ -489,37 +489,71 @@ object Proofs {
   type ClaimValue = java.util.function.Function[xyz.kd5ujc.dilf4s.Value, CanonicalValue]
 
   /**
-   * The claims as the reference checks them (`TrieProofs.claimedEntries`), each fetched from the caller's list in order,
-   * its key read once, checked on a view of that read (`TrieProofs.claimedPath`: its value, then its key) and only then
-   * copied: the first refused entry is the refusal, no entry after it is fetched, and each key is the one its entry
-   * returned, whatever the caller does with that array later; then their values' weight together.
+   * Why the bridge's own read of a listing's claims stopped: a claim the reference refuses, or an entry, value or key the
+   * caller returns as null on this read though the boundary's check found none (refused as that check refuses one, by
+   * the entry's index).
    */
-  private def claimed(m: KeyMode, entries: Claims, value: ClaimValue): Either[TrieError, List[(ByteVector, CanonicalValue)]] =
-    fetched(m, entries.iterator, value, Nil).flatTap(TrieProofs.claimedEntries(m, _))
+  private enum ClaimRead {
+    case Refused(error: TrieError)
+    case HostNull(index: Long)
+  }
+
+  private def refused[A](e: Either[TrieError, A]): Either[ClaimRead, A] = e.leftMap(ClaimRead.Refused(_))
+
+  /**
+   * A listing's outcome: a refused claim, root or proof as the family's refusal; a claim the caller nulls on the
+   * bridge's read as `TypeMismatch`, the entries at `entriesAt` among the method's parameters.
+   */
+  private def listing[A](entriesAt: Int, e: Either[ClaimRead, A]): Result[A, JTrieError] =
+    Values.result(e.left.map {
+      case ClaimRead.Refused(error) => Errors.trieError(error)
+      case ClaimRead.HostNull(index) =>
+        new JTrieError.TypeMismatch(new SchemaReason.ArgumentType(HostType.KEY_VALUE, entriesAt.toLong, java.util.OptionalLong.of(index)))
+    })
+
+  /**
+   * The claims as the reference checks them (`TrieProofs.claimedEntries`), each fetched from the caller's list in order
+   * and checked as it is read ([[fetchedOf]]): the first refused entry is the refusal and no entry after it is fetched;
+   * then their values' weight together.
+   */
+  private def claimed(m: KeyMode, entries: Claims, value: ClaimValue): Either[ClaimRead, List[(ByteVector, CanonicalValue)]] =
+    fetched(m, entries.iterator, value, 0L, Nil).flatTap(cs => refused(TrieProofs.claimedEntries(m, cs)))
 
   @tailrec
   private def fetched(
     m:     KeyMode,
     rest:  java.util.Iterator[? <: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value]],
     value: ClaimValue,
+    index: Long,
     done:  List[(ByteVector, CanonicalValue)]
-  ): Either[TrieError, List[(ByteVector, CanonicalValue)]] =
+  ): Either[ClaimRead, List[(ByteVector, CanonicalValue)]] =
     if (!rest.hasNext) done.reverse.asRight
     else
-      fetchedOf(m, rest.next(), value) match {
-        case Right(c) => fetched(m, rest, value, c :: done)
+      fetchedOf(m, rest.next(), index, value) match {
+        case Right(c) => fetched(m, rest, value, index + 1, c :: done)
         case Left(e)  => e.asLeft
       }
 
-  /** One entry: its key read once, its value converted, and the claim checked on a view of the key before it is copied. */
+  /**
+   * One entry: its value read and converted, then its key read, checked on a view (`TrieProofs.claimedPath`: the value,
+   * then the key) and copied, with none of the caller's code run between the key's read and its copy, so the key is the
+   * one the entry returned whatever the caller does with that array later. An entry, value or key the caller now returns
+   * as null is `HostNull` at its index.
+   */
   private def fetchedOf(
     m:     KeyMode,
     entry: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value],
+    index: Long,
     value: ClaimValue
-  ): Either[TrieError, (ByteVector, CanonicalValue)] = {
-    val (key, v) = (entry.getKey, value(entry.getValue))
-    TrieProofs.claimedPath(m, ByteVector.view(key), v).map(_ => bv(key) -> v)
-  }
+  ): Either[ClaimRead, (ByteVector, CanonicalValue)] =
+    (for {
+      e   <- Option(entry)
+      raw <- Option(e.getValue)
+      v = value(raw)
+      key <- Option(e.getKey)
+    } yield key -> v)
+      .toRight(ClaimRead.HostNull(index))
+      .flatMap { case (key, v) => refused(TrieProofs.claimedPath(m, ByteVector.view(key), v)).map(_ => bv(key) -> v) }
 
   /**
    * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`
@@ -527,31 +561,33 @@ object Proofs {
    * the claims have passed, and the prefix copied only to list a verified proof.
    */
   def triePrefixVerify(
-    a:       Algorithm,
-    m:       KeyMode,
-    root:    Array[Byte],
-    prefix:  Array[Byte],
-    entries: Claims,
-    value:   ClaimValue,
-    proof:   CanonicalValue
-  ): Result[java.lang.Boolean, JTrieError] = triePrefixOf(Hashes.hasher(a), m, root, prefix, entries, value, proof)
+    a:         Algorithm,
+    m:         KeyMode,
+    root:      Array[Byte],
+    prefix:    Array[Byte],
+    entriesAt: Int,
+    entries:   Claims,
+    value:     ClaimValue,
+    proof:     CanonicalValue
+  ): Result[java.lang.Boolean, JTrieError] = triePrefixOf(Hashes.hasher(a), m, root, prefix, entriesAt, entries, value, proof)
 
   private def triePrefixOf[H](
-    h:       Hasher[H],
-    m:       KeyMode,
-    root:    Array[Byte],
-    prefix:  Array[Byte],
-    entries: Claims,
-    value:   ClaimValue,
-    proof:   CanonicalValue
+    h:         Hasher[H],
+    m:         KeyMode,
+    root:      Array[Byte],
+    prefix:    Array[Byte],
+    entriesAt: Int,
+    entries:   Claims,
+    value:     ClaimValue,
+    proof:     CanonicalValue
   ) =
-    trie(
-      TrieProofs
-        .trustedRoot[H](ByteVector.view(root))(using h)
+    listing(
+      entriesAt,
+      refused(TrieProofs.trustedRoot[H](ByteVector.view(root))(using h))
         .flatMap(_ => claimed(m, entries, value))
-        .flatTap(_ => TrieProofs.boundedProof(proof))
+        .flatTap(_ => refused(TrieProofs.boundedProof(proof)))
         .flatMap(claims =>
-          TrieProofs.verifyPrefixClaims[H](m, bv(root), bv(prefix), claims, proof)(using h, TrieHashing.tagged[H](using h))
+          refused(TrieProofs.verifyPrefixClaims[H](m, bv(root), bv(prefix), claims, proof)(using h, TrieHashing.tagged[H](using h)))
         )
         .map(java.lang.Boolean.valueOf)
     )
@@ -563,40 +599,44 @@ object Proofs {
    * only to list a verified proof.
    */
   def trieRangeVerify(
-    a:       Algorithm,
-    m:       KeyMode,
-    root:    Array[Byte],
-    from:    Array[Byte],
-    until:   java.util.Optional[Array[Byte]],
-    entries: Claims,
-    value:   ClaimValue,
-    proof:   CanonicalValue
-  ): Result[java.lang.Boolean, JTrieError] = trieRangeOf(Hashes.hasher(a), m, root, from, until, entries, value, proof)
+    a:         Algorithm,
+    m:         KeyMode,
+    root:      Array[Byte],
+    from:      Array[Byte],
+    until:     java.util.Optional[Array[Byte]],
+    entriesAt: Int,
+    entries:   Claims,
+    value:     ClaimValue,
+    proof:     CanonicalValue
+  ): Result[java.lang.Boolean, JTrieError] = trieRangeOf(Hashes.hasher(a), m, root, from, until, entriesAt, entries, value, proof)
 
   private def trieRangeOf[H](
-    h:       Hasher[H],
-    m:       KeyMode,
-    root:    Array[Byte],
-    from:    Array[Byte],
-    until:   java.util.Optional[Array[Byte]],
-    entries: Claims,
-    value:   ClaimValue,
-    proof:   CanonicalValue
+    h:         Hasher[H],
+    m:         KeyMode,
+    root:      Array[Byte],
+    from:      Array[Byte],
+    until:     java.util.Optional[Array[Byte]],
+    entriesAt: Int,
+    entries:   Claims,
+    value:     ClaimValue,
+    proof:     CanonicalValue
   ) =
-    trie(
-      TrieProofs
-        .trustedRoot[H](ByteVector.view(root))(using h)
+    listing(
+      entriesAt,
+      refused(TrieProofs.trustedRoot[H](ByteVector.view(root))(using h))
         .flatMap(_ => claimed(m, entries, value))
-        .flatTap(_ => TrieProofs.boundedProof(proof))
+        .flatTap(_ => refused(TrieProofs.boundedProof(proof)))
         .flatMap(claims =>
-          TrieProofs.verifyRangeClaims[H](
-            m,
-            bv(root),
-            bv(from),
-            Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv),
-            claims,
-            proof
-          )(using h, TrieHashing.tagged[H](using h))
+          refused(
+            TrieProofs.verifyRangeClaims[H](
+              m,
+              bv(root),
+              bv(from),
+              Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv),
+              claims,
+              proof
+            )(using h, TrieHashing.tagged[H](using h))
+          )
         )
         .map(java.lang.Boolean.valueOf)
     )

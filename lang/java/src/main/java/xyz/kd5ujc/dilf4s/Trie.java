@@ -293,7 +293,7 @@ public final class Trie {
       .and(5, VALUE, proof)
       .then(TrieError.TypeMismatch::new, () -> Proofs.trieRootFits(algorithm, root))
       .flatMap(fits -> Args.present().entries(4, KEY_VALUE, entries)
-        .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixVerify(algorithm, mode.scala, root, prefix, entries, Wrap::scala, Wrap.scala(proof))));
+        .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixVerify(algorithm, mode.scala, root, prefix, 4, entries, Wrap::scala, Wrap.scala(proof))));
   }
 
   /**
@@ -327,6 +327,6 @@ public final class Trie {
       .and(6, VALUE, proof)
       .then(TrieError.TypeMismatch::new, () -> Proofs.trieRootFits(algorithm, root))
       .flatMap(fits -> Args.present().entries(5, KEY_VALUE, entries)
-        .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeVerify(algorithm, mode.scala, root, from, until, entries, Wrap::scala, Wrap.scala(proof))));
+        .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeVerify(algorithm, mode.scala, root, from, until, 5, entries, Wrap::scala, Wrap.scala(proof))));
   }
 }

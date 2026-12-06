@@ -315,8 +315,9 @@ export class BloomFilter {
   }
 
   /**
-   * A filter at least as precise as the filter of the items both hold (bitwise AND), or `Mismatch` for filters of
-   * different parameters. What is not a filter `BloomFilter` made is a `TypeMismatch`.
+   * The bitwise AND, or `Mismatch` for filters of different parameters: it accepts every item both filters hold and only
+   * what both accept, but may accept more than the filter built from the items both hold. What is not a filter
+   * `BloomFilter` made is a `TypeMismatch`.
    */
   intersect(other: BloomFilter): Result<BloomFilter, BloomError | TypeMismatch> {
     return combined(this, other, (a, b) => a & b);

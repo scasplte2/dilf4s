@@ -234,8 +234,8 @@ impl BloomFilter {
         self.combine(other, |a, b| a | b)
     }
 
-    /// A filter at least as precise as the filter of the items both hold (bitwise AND), or `Mismatch` for filters of
-    /// different parameters.
+    /// The bitwise AND, or `Mismatch` for filters of different parameters: it accepts every item both filters hold and
+    /// only what both accept, but may accept more than the filter built from the items both hold.
     pub fn intersect(&self, other: &Self) -> Result<Self, BloomError> {
         self.combine(other, |a, b| a & b)
     }

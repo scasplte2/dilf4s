@@ -104,9 +104,11 @@ A refusal costs no more than the spec says, whatever the input:
   and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the root's width in `Trie.verifyPrefix` and `verifyRange`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
   `Trie.verify` checks the key and its claim's weight, then the proof's weight, before copying the key.
-  `verifyPrefix` and `verifyRange` check each claim as they fetch it (its value, then its key against the mode) and
-  copy its key from that one read, so each key is the one its entry returned; then the claims' weight together and the
-  proof's weight. All three copy the prefix or bounds only to list a verified proof.
+  `verifyPrefix` and `verifyRange` check each claim as they fetch it (its value, then its key against the mode), read
+  its value before its key and copy the key from that one read with none of the caller's code run between, so each key
+  is the one its entry returned; then the claims' weight together and the proof's weight. An entry, key or value the
+  caller returns as null on that read is `TypeMismatch`, as the null check refuses it. All three copy the prefix or
+  bounds only to list a verified proof.
 - The Python binding's `trie_verify`, `trie_prefix_verify` and `trie_range_verify` check every argument's type, then
   the root's width and, by measured lengths, the key and its claim's weight, or each claim in order (its value, then
   its key's length) and the claims' weight together, then the proof's weight, before copying a `bytearray` or

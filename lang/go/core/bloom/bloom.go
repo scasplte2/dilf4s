@@ -159,17 +159,22 @@ func (f Filter) has(d []byte) bool {
 	return true
 }
 
-// with is a copy of f with the digest of each of items set, by digest.
+// with is a copy of f with the digest of each of items set, by digest. Every digest is taken, and so every item's own
+// refusal given, before the filter's bits are copied.
 func (f Filter) with(n int, digest func(i int) ([]byte, error)) (Filter, error) {
 	if err := f.params.check(); err != nil {
 		return Filter{}, err
 	}
-	out := Filter{params: f.params, bits: slices.Clone(f.bits)}
+	digests := make([][]byte, 0, n)
 	for i := range n {
 		d, err := digest(i)
 		if err != nil {
 			return Filter{}, err
 		}
+		digests = append(digests, d)
+	}
+	out := Filter{params: f.params, bits: slices.Clone(f.bits)}
+	for _, d := range digests {
 		out.set(d)
 	}
 	return out, nil
@@ -228,8 +233,8 @@ func (f Filter) Union(o Filter) (Filter, error) {
 	return f.combine(o, func(a, b byte) byte { return a | b })
 }
 
-// Intersect is a filter at least as precise as the filter of the items both hold (bitwise AND), or Mismatch for
-// filters of different parameters.
+// Intersect is the bitwise AND, or Mismatch for filters of different parameters: it accepts every item both filters
+// hold and only what both accept, but may accept more than the filter built from the items both hold.
 func (f Filter) Intersect(o Filter) (Filter, error) {
 	return f.combine(o, func(a, b byte) byte { return a & b })
 }

@@ -1004,17 +1004,19 @@ def bounds_read_to_list() -> None:
 
 
 def test_a_tracing_caller_keeps_its_tracer_and_peak() -> None:
-    """A caller already tracing keeps its tracer and its peak: the measurements run in an interpreter of their own."""
-    started = not tracemalloc.is_tracing()
-    if started:
-        tracemalloc.start()
+    in_fresh_interpreter(a_tracing_caller_keeps_its_tracer_and_peak)
+
+
+def a_tracing_caller_keeps_its_tracer_and_peak() -> None:
+    """A caller already tracing keeps its tracer and its peak: the measurements run in an interpreter of their own. It
+    runs where it owns the tracer it starts, so the caller of the suite keeps its own."""
+    tracemalloc.start()
     held = bytearray(1 << 21)
     del held
     before = tracemalloc.get_traced_memory()[1]
     in_own_tracer(no_buffer_copied_before_a_refusal)
     tracing, after = tracemalloc.is_tracing(), tracemalloc.get_traced_memory()[1]
-    if started:
-        tracemalloc.stop()
+    tracemalloc.stop()
     assert tracing, "the caller's tracer still runs"
     assert after >= before >= 1 << 21, f"the caller's peak kept: {before} bytes, then {after}"
 
@@ -1025,10 +1027,16 @@ SMALL: Final = 1 << 12
 
 def in_own_tracer(check: Callable[[], None]) -> None:
     """Runs `check`, which measures with `Traced`: here when nothing traces; when the caller already traces, in a fresh
-    interpreter that does not (`PYTHONTRACEMALLOC` unset), so the caller's tracer and its peak stay as they were."""
-    if not tracemalloc.is_tracing():
+    interpreter, so the caller's tracer and its peak stay as they were."""
+    if tracemalloc.is_tracing():
+        in_fresh_interpreter(check)
+    else:
         check()
-        return
+
+
+def in_fresh_interpreter(check: Callable[[], None]) -> None:
+    """Runs `check`, a function of this module, in a fresh interpreter that does not trace (`PYTHONTRACEMALLOC` unset):
+    it must pass there, and this process's tracer, if any, and its peak stay as they were."""
     env = {k: v for k, v in os.environ.items() if k != "PYTHONTRACEMALLOC"}
     code = f"from tests.test_proofs_vectors import {check.__name__}; {check.__name__}()"
     run = subprocess.run([sys.executable, "-c", code], cwd=PACKAGE, env=env, capture_output=True, check=False)  # noqa: S603

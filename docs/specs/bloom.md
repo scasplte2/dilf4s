@@ -40,7 +40,8 @@ two in `64..2^24` as `InvalidBits` (the size given and the bounds), checked befo
 `1..32` as `InvalidHashes` (the count given and its maximum).
 
 **Combining.** Two filters of the same `m` and `k` combine bitwise: the union ORs their bits (the filter of the union of
-their items) and the intersection ANDs them (at least as precise as the filter of the intersection of their items).
+their items) and the intersection ANDs them: it accepts every item both filters hold and only what both accept, but
+colliding bits can make it accept more than the filter built from the items both hold.
 Filters of different parameters are refused as `Mismatch`, the left filter's bits and hashes first.
 
 **Decoding.** A canonical value decodes as a filter only if each check passes, in this order:

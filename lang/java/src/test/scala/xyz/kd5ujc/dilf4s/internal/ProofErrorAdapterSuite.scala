@@ -353,6 +353,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
               fixed1,
               new Array[Byte](33),
               Array.emptyByteArray,
+              4,
               java.util.List.of[java.util.Map.Entry[Array[Byte], Value]](),
               (_: Value) => xyz.kd5ujc.core.canonical.CanonicalValue.CNull,
               proof
