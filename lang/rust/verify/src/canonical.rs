@@ -12,6 +12,19 @@ fn wide(n: usize) -> u32 {
     u32::try_from(n.min(json::MAX_RENDER_BYTES)).unwrap_or(u32::MAX)
 }
 
+/// No value's JSON is longer than this many bytes per byte of its canonical encoding: per node, a byte string has no
+/// JSON, a text renders at most 6 bytes per byte (an escape) and its quotes, a number's decimal at most about 8 per byte
+/// of its encoding (a denominator of `b` bits writes up to `b` places), and a node's punctuation (brackets, a comma, a
+/// key's quotes and colon, `false`) at most 6 more for its head's byte. The evidence, independent of the renderer, that
+/// a rendering refused at the rendering ceiling can pass it: an encoding of at most `MAX_RENDER_BYTES / 16` bytes
+/// renders within it.
+const RENDER_PER_ENCODED: usize = 16;
+
+/// Whether `value`'s rendering may pass the rendering ceiling, by its encoding's length ([`RENDER_PER_ENCODED`]).
+fn may_pass_render_ceiling(value: &Value) -> bool {
+    cbor::encoded_len_within(value, json::MAX_RENDER_BYTES / RENDER_PER_ENCODED).is_err()
+}
+
 // Values are compared by their canonical encodings, which are their identity (canonical-encoding.md section 2), and
 // cost a model checker far less than `Value`'s own equality (`tests/` checks the two agree).
 
@@ -66,12 +79,15 @@ pub fn cbor_depth_limit(bytes: &[u8], max_depth: usize) -> Result<(), Broken> {
 ///   and within a byte less it is refused with that limit.
 ///
 /// A value whose rendering is past the rendering ceiling is refused there, never rendered (conformance.md section 4):
-/// that is the property for such a value.
+/// that is the property for such a value, which only a value whose encoding is long enough can have
+/// ([`RENDER_PER_ENCODED`]).
 pub fn json_parse(text: &str, max_scale: u32) -> Result<(), Broken> {
     let Ok(value) = json::parse_with_max_scale(text, max_scale) else { return Ok(()) };
     let rendered = match json::render_within(&value, usize::MAX) {
         Ok(r) => r,
-        Err(RenderError::TooLarge { limit }) => return holds(limit == wide(usize::MAX), Broken::JsonRoundTrip),
+        Err(RenderError::TooLarge { limit }) => {
+            return holds(limit == wide(usize::MAX) && may_pass_render_ceiling(&value), Broken::JsonRoundTrip);
+        }
         Err(RenderError::Canonical { .. }) => return Err(Broken::JsonRoundTrip),
     };
     let reparsed = json::parse_with_max_scale(&rendered, max_scale).map_err(|_| Broken::JsonRoundTrip)?;
@@ -103,7 +119,7 @@ pub fn json_render(bytes: &[u8], max: usize) -> Result<(), Broken> {
         (Err(RenderError::TooLarge { limit }), Ok(f)) => *limit == wide(max) && f.len() > max,
         (Err(RenderError::TooLarge { limit }), Err(RenderError::Canonical { .. })) => *limit == wide(max),
         (Err(RenderError::TooLarge { limit }), Err(RenderError::TooLarge { limit: ceiling })) => {
-            *limit == wide(max) && *ceiling == wide(usize::MAX)
+            *limit == wide(max) && *ceiling == wide(usize::MAX) && may_pass_render_ceiling(&value)
         }
         (Err(RenderError::Canonical { cause: w }), Err(RenderError::Canonical { cause: f })) => w == f,
         _ => false,

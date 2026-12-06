@@ -146,9 +146,43 @@ const plans = new WeakMap<Codec<unknown>, CodecShape>();
  * The misuse a codec of this module's carries from when it was built: its own (size bounds outside conformance.md
  * section 6, functions that are not functions) or a part's, so a codec built from a misused part is misused as it is
  * and no empty array, absent field or unchosen alternative hides it. Every entry point refuses it before it reads any
- * value or input; a deferred part's is known once the reference is followed, and refused there.
+ * value or input, with what the codec reaches through its references ({@link misuseOf}).
  */
 const misuses = new WeakMap<Codec<unknown>, CodecMisuse>();
+
+/**
+ * A codec's misuse as it is used: its own, or that of any codec it reaches, a reference followed (resolved, as a use
+ * resolves it, once construction is over), so a codec built before its reference was resolved still refuses what that
+ * reference reaches. Found once per codec, in one pass over what it reaches (each codec once, so a cycle ends), and
+ * kept: nothing a codec reaches changes once its references are resolved, and every codec a pass that finds nothing
+ * visits reaches nothing either, so no codec is walked twice. A part that is not a codec of this module's (a hand-made
+ * codec, or no codec at all, refused where it is used) carries none.
+ */
+const reached = new WeakMap<Codec<unknown>, CodecMisuse | null>();
+
+function misuseOf(codec: Codec<unknown>): CodecMisuse | undefined {
+  const known = reached.get(codec);
+  if (known !== undefined) return known ?? undefined;
+  if (!plans.has(codec)) return misuses.get(codec);
+  const seen = new Set<Codec<unknown>>();
+  const pending: Codec<unknown>[] = [codec];
+  let found: CodecMisuse | undefined;
+  while (found === undefined && pending.length > 0) {
+    const c = pending.pop() ?? codec;
+    const settled = reached.get(c);
+    if (seen.has(c) || settled === null) continue;
+    seen.add(c);
+    found = settled ?? misuses.get(c);
+    const plan = plans.get(c);
+    if (found === undefined && plan !== undefined) pending.push(...(plan.kind === "defer" ? [plan.resolve()] : partsOf(plan)));
+  }
+  if (found !== undefined) {
+    reached.set(codec, found);
+    return found;
+  }
+  for (const c of seen) if (plans.has(c)) reached.set(c, null);
+  return undefined;
+}
 
 /** The codecs a plan holds as parts, whose misuse is its own. */
 function partsOf(plan: CodecShape): readonly Codec<unknown>[] {
@@ -174,13 +208,13 @@ function codecOf<T>(plan: CodecShape): Codec<T> {
   const codec: Codec<T> = Object.freeze({
     shape: snapshot(plan),
     encode: (value: T, depth = 0) => {
-      const m = misuses.get(codec);
+      const m = misuseOf(codec);
       if (m !== undefined) return encodeMisuse(m);
       return Number.isSafeInteger(depth) && depth >= 0 ? encodeWith(codec, value, depth) : err(argumentType("safeSize", 1));
     },
     // the combinators that built `plan` keep its parts' types, so what it decodes is a `T`
     decode: (value: Value) => {
-      const m = misuses.get(codec);
+      const m = misuseOf(codec);
       if (m !== undefined) return misuse(m);
       return isValue(value) ? (decodeWith(codec, value) as Result<T, DecodeFailure>) : notAValue();
     },
@@ -266,7 +300,7 @@ const weightBudget = (maxWeight: bigint): bigint => (maxWeight < 0n ? 0n : maxWe
  * outcome changes), so a refusal names a 64-bit budget, never a caller's integer of any size.
  */
 export function decodeWithin<T>(codec: Codec<T>, value: Value, maxWeight: bigint): Result<T, DecodeFailure> {
-  const m = misuses.get(codec);
+  const m = misuseOf(codec);
   if (m !== undefined) return misuse(m);
   if (!isValue(value)) return notAValue();
   if (!isBigint(maxWeight)) return misuse("weightBudget");
@@ -288,18 +322,18 @@ export const overWeight = (maxWeight: bigint): DecodeFailure =>
 // called as a part of one is, its result checked ({@link encodedBy}), so it cannot make them throw.
 // A codec's misuse is refused first, before any value or input is read.
 const encodeAny = <T>(codec: Codec<T>, value: T): Result<Value, CanonicalError> => {
-  const m = misuses.get(codec);
+  const m = misuseOf(codec);
   return m === undefined ? encodeWith(codec, value, 0) : encodeMisuse(m);
 };
 // the combinators that built `codec` keep its parts' types, so what it decodes is a `T`, as its own `decode` says
 const decodeAny = <T>(codec: Codec<T>, value: Value): Result<T, DecodeFailure> => {
-  const m = misuses.get(codec);
+  const m = misuseOf(codec);
   return m === undefined ? (decodeWith(codec, value) as Result<T, DecodeFailure>) : misuse(m);
 };
 
 /** A codec's misuse as a model's refusal, before any input is read. */
 const modelMisuse = (codec: Codec<unknown>): Err<ModelError> | undefined => {
-  const m = misuses.get(codec);
+  const m = misuseOf(codec);
   return m === undefined ? undefined : err({ kind: "Decode", failure: misuse(m).error });
 };
 
@@ -1272,7 +1306,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       if (s.kind === "defer") {
         // a reference's target is checked when it is followed: a misused one is refused before it reads the value
         const to = s.resolve();
-        const m = misuses.get(to);
+        const m = misuseOf(to);
         return m === undefined ? { to } : { done: encodeMisuse(m) };
       }
       if (s.kind === "family") {
@@ -1437,7 +1471,7 @@ function openDecoding(codec: Codec<unknown>, value: Value, stack: Decoding[]): D
     (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<unknown, DecodeFailure> } => {
       if (s.kind === "defer") {
         const to = s.resolve();
-        const m = misuses.get(to);
+        const m = misuseOf(to);
         return m === undefined ? { to } : { done: misuse(m) };
       }
       if (s.kind === "family") return familyCase(s, v);

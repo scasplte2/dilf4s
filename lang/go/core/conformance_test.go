@@ -222,15 +222,20 @@ func TestCanonicalLimitCases(t *testing.T) {
 			if n, lerr := core.EncodedLengthWithin(value, limit); !reflect.DeepEqual(lerr, err) || (err == nil && n != len(b)) {
 				t.Errorf("%s within %d: measured %d, %v; want %d, %v", c.Name, limit, n, lerr, len(b), err)
 			}
-			if whole, werr := core.Encode(value); past && (!reflect.DeepEqual(werr, err) || !bytes.Equal(whole, b)) {
-				t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, b, err)
+			// the form without a limit only where the limit is past the ceiling: elsewhere it could expand a shared value
+			if past {
+				if whole, werr := core.Encode(value); !reflect.DeepEqual(werr, err) || !bytes.Equal(whole, b) {
+					t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, b, err)
+				}
 			}
 			got, accepted = encodeOutcome(t, c.Name, err)
 			output = hexOf(b)
 		case canonicalvectors.CanonicalLimitEncodingContentHash:
 			h, err := contentHash.ContentWithin(value, limit)
-			if whole, werr := contentHash.Content(value); past && (!reflect.DeepEqual(werr, err) || !bytes.Equal(whole, h)) {
-				t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, h, err)
+			if past {
+				if whole, werr := contentHash.Content(value); !reflect.DeepEqual(werr, err) || !bytes.Equal(whole, h) {
+					t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, h, err)
+				}
 			}
 			got, accepted = encodeOutcome(t, c.Name, err)
 			output = hexOf(h)
@@ -277,8 +282,11 @@ func TestCommitmentLimits(t *testing.T) {
 		value := limitValue(t, c.Name, c.Value, steps)
 		limit := int(min(c.MaxBytes, math.MaxInt))
 		b, err := core.ValueCommitmentWithin(value, limit)
-		if whole, werr := core.ValueCommitment(value); c.MaxBytes >= core.MaxEncodedBytes && (!reflect.DeepEqual(werr, err) || !bytes.Equal(whole, b)) {
-			t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, b, err)
+		// the form without a limit only where the limit is past the ceiling: elsewhere it could expand a shared value
+		if c.MaxBytes >= core.MaxEncodedBytes {
+			if whole, werr := core.ValueCommitment(value); !reflect.DeepEqual(werr, err) || !bytes.Equal(whole, b) {
+				t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, b, err)
+			}
 		}
 		var got merklevectors.MerkleCommitmentOutcome = merklevectors.MerkleCommitmentOutcomeAccepted{}
 		var tooLarge core.TooLarge

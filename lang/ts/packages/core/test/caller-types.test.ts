@@ -787,6 +787,14 @@ describe("forged previews and schema arguments of the wrong type", () => {
     const deferred = codec.defer(() => misusedBytes);
     expect(deferred.encode(Uint8Array.of(1)), "a reference to it").toStrictEqual(sizes);
     expect(deferred.decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes")), "a reference to it").toEqual(misused("schemaSizeBounds"));
+    // and by every entry point and enclosing codec once it is used, built before the reference was followed or after
+    const early = codec.vector(codec.defer(() => misusedBytes), 0, null);
+    const reference = codec.defer(() => codec.sizedBytes(2, 1));
+    expect(codec.fromCbor(reference, new Uint8Array()), "a reference's empty input").toEqual({ ok: false, error: { kind: "Decode", failure: refused } });
+    expect(codec.decodeWithin(reference, Value.null, 0n), "a reference's zero weight budget").toEqual(misused("schemaSizeBounds"));
+    expect(codec.vector(reference, 0, null).encode([]), "an empty array of a reference, built after it was followed").toStrictEqual(sizes);
+    expect(early.encode([]), "an empty array of a reference, built before it was followed").toStrictEqual(sizes);
+    expect(early.decode(expectOk(Value.array([]), "array")), "an empty array of a reference").toEqual(misused("schemaSizeBounds"));
     // 0 and the ceiling are bounds, reported exactly
     expect(codec.sizedBytes(0, 0).decode(expectOk(Value.bytes(new Uint8Array()), "bytes"))).toEqual({ ok: true, value: new Uint8Array() });
     expect(codec.sizedBytes(ceiling, ceiling).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes"))).toEqual({

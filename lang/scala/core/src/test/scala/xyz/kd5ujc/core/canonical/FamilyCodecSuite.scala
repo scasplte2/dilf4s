@@ -12,6 +12,8 @@ import weaver.SimpleIOSuite
  */
 object FamilyCodecSuite extends SimpleIOSuite {
 
+  private final case class Tree(children: Vector[Tree])
+
   private def txt(s:       String): CanonicalValue = CanonicalValue.text(s).fixture
   private def map(entries: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(entries.toList).fixture
   private def int(n:       BigInt): CanonicalValue = CanonicalValue.int(n).fixture
@@ -333,7 +335,20 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Codec.selectAlternative(emptyMap, List((List.empty[String], List.empty[String], misusedBytes.decoder)))
         )
       )
-    each.foldLeft(wide.and(bounds).and(composed).and(chosen))(_ and _)
+    // nor a reference: found when the codec is first used, built before the reference was followed or after, and a
+    // recursive codec's search ends
+    val reference = Codec.defer(Codec.sizedBytes(2L, Some(1L)))
+    val early = Codec.vector(Codec.defer(misusedBytes), 0, None)
+    lazy val tree: Codec[Tree] = Codec.vector(Codec.defer(tree), 0, None).imap(Tree(_))(_.children)
+    val leaves = CanonicalValue.array(Vector(empty, empty)).fixture
+    val referenced = expect
+      .same(Some(wire.CodecMisuse.SchemaSizeBounds), reference.misuse)
+      .and(expect.same(encoded, Codec.vector(reference, 0, None).encode(Vector.empty)))
+      .and(expect.same(encoded, early.encode(Vector.empty)))
+      .and(expect.same(decoded, early.decoder.decode(empty)))
+      .and(expect.same(None, tree.misuse))
+      .and(expect.same(Right(Tree(Vector(Tree(Vector.empty), Tree(Vector.empty)))), tree.decoder.decode(leaves)))
+    each.foldLeft(wide.and(bounds).and(composed).and(chosen).and(referenced))(_ and _)
   }
 
   pureTest("a wide end is wider than 128 bits on the wire too") {

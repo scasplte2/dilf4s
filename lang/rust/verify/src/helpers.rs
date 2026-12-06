@@ -69,10 +69,14 @@ pub fn preview(text: &str) -> Result<(), Broken> {
 }
 
 /// `canonical_key_order(a, b)` is the order of the keys' canonical encodings, bytewise (RFC 8949 section 4.2.1), which
-/// is the order a map's keys are encoded in and the decoder checks. A key whose encoding is past the encoding ceiling
-/// has none to order by, and no encoded map holds it: no claim is made of it.
+/// is the order a map's keys are encoded in and the decoder checks. A key is refused exactly when its encoding (its
+/// head and its UTF-8 bytes, known from its length) is past the encoding ceiling; such a key has no encoding to order
+/// by, and no encoded map holds it: no order is claimed of it.
 pub fn key_order(a: &str, b: &str) -> Result<(), Broken> {
-    match (cbor::encode(&Value::text(a)), cbor::encode(&Value::text(b))) {
+    let (ea, eb) = (cbor::encode(&Value::text(a)), cbor::encode(&Value::text(b)));
+    let refused_exactly = |e: &Result<_, TooLarge>, key: &str| e.is_ok() == cbor::encodable_text(key).is_ok();
+    holds(refused_exactly(&ea, a) && refused_exactly(&eb, b), Broken::KeyOrder)?;
+    match (ea, eb) {
         (Ok(ea), Ok(eb)) => {
             let encoded: Ordering = ea.cmp(&eb);
             holds(canonical_key_order(a, b) == encoded, Broken::KeyOrder)

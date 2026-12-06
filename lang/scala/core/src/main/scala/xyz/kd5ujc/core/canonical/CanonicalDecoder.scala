@@ -46,19 +46,24 @@ object DecodeFailure {
 trait CanonicalDecoder[A] {
   def decode(value: CanonicalValue): Either[DecodeFailure, A]
 
+  /** The misuse it was built with itself (size bounds outside [[CanonicalDecoder.sizeBounds]], no kinds), never a part's. */
+  protected[canonical] def ownMisuse: Option[CodecMisuse] = None
+
+  /** The decoders it is built from, a reference's target among them, followed only when they are asked for. */
+  protected[canonical] def parts: List[CanonicalDecoder[?]] = Nil
+
   /**
-   * The decoder's misuse, known from how it was built, never from a value: size bounds outside [[CanonicalDecoder.sizeBounds]],
-   * its own or a part's. A decoder built from a misused one ([[map]], [[emap]], [[CanonicalDecoder.vector]]) is misused
-   * as it is, so no empty array hides it; each refuses it before reading any value.
+   * The decoder's misuse, known from how it was built, never from a value: its own or that of any decoder it reaches
+   * through its parts, a reference followed. A decoder built from a misused one ([[map]], [[emap]],
+   * [[CanonicalDecoder.vector]], [[CanonicalDecoder.family]], a [[Codec.defer]]red one) is misused as it is, so no empty
+   * array hides it; each refuses it before reading any value. Found when first asked, never when built, so a reference
+   * is resolved only once construction is over, in one pass that visits each decoder once, so a cycle ends.
    */
-  def misuse: Option[CodecMisuse] = None
+  final lazy val misuse: Option[CodecMisuse] = CanonicalDecoder.reached(this)
 
   final def emap[B](f: A => Either[DecodeReason, B]): CanonicalDecoder[B] =
-    misuse.fold[CanonicalDecoder[B]]((v: CanonicalValue) => decode(v).flatMap(a => f(a).leftMap(DecodeFailure(Nil, _))))(
-      CanonicalDecoder.misused
-    )
-  final def map[B](f: A => B): CanonicalDecoder[B] =
-    misuse.fold[CanonicalDecoder[B]]((v: CanonicalValue) => decode(v).map(f))(CanonicalDecoder.misused)
+    CanonicalDecoder.carrying(List(this))((v: CanonicalValue) => decode(v).flatMap(a => f(a).leftMap(DecodeFailure(Nil, _))))
+  final def map[B](f: A => B): CanonicalDecoder[B] = CanonicalDecoder.carrying(List(this))((v: CanonicalValue) => decode(v).map(f))
 }
 
 object CanonicalDecoder {
@@ -116,7 +121,32 @@ object CanonicalDecoder {
   /** A decoder misused as `how` ([[CanonicalDecoder.misuse]]): it refuses every value as that, before reading it. */
   def misused[A](how: CodecMisuse): CanonicalDecoder[A] = new CanonicalDecoder[A] {
     def decode(value: CanonicalValue): Either[DecodeFailure, A] = fail(DecodeReason.Misuse(how))
-    override val misuse: Option[CodecMisuse] = Some(how)
+    override protected[canonical] def ownMisuse: Option[CodecMisuse] = Some(how)
+  }
+
+  /**
+   * `decoding`, built from `from` (asked for only when its misuse is): it refuses the misuse they reach before it reads
+   * a value.
+   */
+  private[canonical] def carrying[A](from: => List[CanonicalDecoder[?]])(decoding: CanonicalDecoder[A]): CanonicalDecoder[A] =
+    new CanonicalDecoder[A] {
+      override protected[canonical] def parts: List[CanonicalDecoder[?]] = from
+      def decode(value: CanonicalValue): Either[DecodeFailure, A] = misuse.fold(decoding.decode(value))(m => fail(DecodeReason.Misuse(m)))
+    }
+
+  /** [[CanonicalDecoder.misuse]]: the first own misuse of a decoder `d` reaches, each visited once. */
+  private def reached(d: CanonicalDecoder[?]): Option[CodecMisuse] = {
+    @scala.annotation.tailrec
+    def go(pending: List[CanonicalDecoder[?]], seen: Set[CanonicalDecoder[?]]): Option[CodecMisuse] = pending match {
+      case Nil                           => None
+      case p :: rest if seen.contains(p) => go(rest, seen)
+      case p :: rest =>
+        p.ownMisuse match {
+          case None  => go(p.parts ++ rest, seen + p)
+          case found => found
+        }
+    }
+    go(List(d), Set.empty)
   }
 
   /** The refusal of a codec's own size bounds ([[sizeBounds]]), whatever value it is given. */
@@ -144,7 +174,7 @@ object CanonicalDecoder {
    * [[sizeBounds]]'s, or a misused element decoder, are its misuse.
    */
   def vector[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] =
-    if (!sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse else D.misuse.fold(elements(min, max))(misused)
+    if (!sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse else carrying(List(D))(elements(min, max))
 
   /** [[vector]] once its bounds are sizes. */
   private def elements[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] = {
@@ -200,10 +230,9 @@ object CanonicalDecoder {
    * does not name hides it.
    */
   def family[A](kinds: (String, CanonicalDecoder[A])*): CanonicalDecoder[A] =
-    if (kinds.isEmpty) misused(CodecMisuse.SchemaCases)
-    else kinds.iterator.flatMap(_._2.misuse).nextOption().fold(cases(kinds))(misused)
+    if (kinds.isEmpty) misused(CodecMisuse.SchemaCases) else carrying(kinds.map(_._2).toList)(cases(kinds))
 
-  /** [[family]] of kinds none misused. */
+  /** [[family]] once its kinds' misuse is refused. */
   private def cases[A](kinds: Seq[(String, CanonicalDecoder[A])]): CanonicalDecoder[A] = {
     case v @ CMap(entries) =>
       entries.get("kind") match {

@@ -350,8 +350,8 @@ is not a safe integer names no one whole number, so its encoder refuses it as `V
 when unbounded) must satisfy `0 <= lo <= hi <= 2^31 - 9`, the encoding ceiling: no size past it is held. Any other,
 `lo > hi` and a negative bound included, is the codec's own misuse (`SchemaReason.Misuse(schemaSizeBounds)` encoding,
 `DecodeReason.Misuse(schemaSizeBounds)` decoding), refused when the codec is built, before any value is read, in every
-SDK alike. A codec built from a misused one (an array of it, a map of its values, one mapped from it) is misused as it
-is, so an empty array or map never hides the misuse, and every entry point refuses it before it reads its input (the
+SDK alike. A codec built from a misused one (an array of it, a map of its values, one mapped from it, a reference to
+it, known once the reference resolves) is misused as it is, so an empty array or map never hides the misuse, and every entry point refuses it before it reads its input (the
 bytes, the text or a weight budget). An array occurrence in a schema (`[lo*hi x]`) is a size bound too: the generator
 refuses any other, never narrowing it first.
 

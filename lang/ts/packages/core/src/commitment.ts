@@ -74,14 +74,20 @@ function prefixParts(prefix: unknown): Result<readonly Uint8Array[], TypeMismatc
  * function creates, never built (memory as `STAGED_BYTES` states), with {@link valueCommitment}'s ceiling and refusal.
  * A tagged hash passes `[H(tag), H(tag)]` as the prefix. An algorithm that is not one of `HASH_ALGORITHMS`, a prefix
  * that is not an array of `Uint8Array`s, or a value that is not a canonical value, is a `TypeMismatch`, all checked
- * before anything is hashed.
+ * before anything is hashed, cheapest first: the algorithm, that the prefix is an array, the value, a commitment past
+ * the ceiling from the value's weight alone (O(1)), and only then the prefix's parts, read and copied, and the
+ * commitment's length, measured when the weight does not settle it.
  */
 export function hashCommitment(algorithm: HashAlgorithm, prefix: readonly Uint8Array[], value: Value): Result<Uint8Array, EncodeError> {
   if (!isAlgorithm(algorithm)) return err(argumentType("hashAlgorithm", 0));
-  const parts = prefixParts(prefix);
-  if (!parts.ok) return parts;
+  if (!isArrayGuarded(prefix)) return err(argumentType("array", 1));
   const checked = checkedLimit(value, MAX_ENCODED_BYTES, 2);
   if (!checked.ok) return checked;
+  // no commitment is shorter than its tag and its value's weight (a byte string's length)
+  const floor = value.kind === "bytes" ? BigInt(value.length) : value.weight;
+  if (floor >= BigInt(MAX_ENCODED_BYTES)) return err(tooLarge(MAX_ENCODED_BYTES));
+  const parts = prefixParts(prefix);
+  if (!parts.ok) return parts;
   // the commitment's length settled before the prefix or the commitment is hashed
   const fits = commitmentFits(value, MAX_ENCODED_BYTES);
   if (!fits.ok) return fits;

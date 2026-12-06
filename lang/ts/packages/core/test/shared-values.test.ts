@@ -2,7 +2,7 @@ import { inspect as nodeInspect } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import { cbor, DEBUG_BUDGET, DEBUG_DEPTH, DomainTag, equals, fromHex, inspect, json, MAX_DEPTH, MAX_INTEGER_BITS, MAX_WEIGHT, models, TaggedHash, Value, valueCommitment, valueCommitmentWithin } from "../src/index.js";
+import { cbor, DEBUG_BUDGET, DEBUG_DEPTH, DomainTag, equals, fromHex, hashCommitment, inspect, json, MAX_DEPTH, MAX_INTEGER_BITS, MAX_WEIGHT, models, TaggedHash, Value, valueCommitment, valueCommitmentWithin } from "../src/index.js";
 import { boolValue, bytesValue, expectOk, int, loadVectors, readVectors, hexOf } from "./vectors.js";
 
 const bytes = (hex: string): Uint8Array => expectOk(fromHex(hex), "hex");
@@ -305,6 +305,9 @@ describe("rendering and commitments", { timeout: 60_000 }, () => {
       expect(!r.ok && r.error.kind, "the default limit holds too").toBe("TooLarge");
       expect(valueCommitmentWithin(dag, 1 << 20)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 1 << 20 } });
       expect(expectOk(TaggedHash.of("SHA-256", tag), "a tagged hash").contentWithin(dag, 1 << 20).ok).toBe(false);
+      // a commitment over the ceiling by its weight alone is refused before any part of the prefix is read
+      const unread = new Proxy([Uint8Array.of(1)], { get: (t, name) => (name === "0" ? expect.unreachable("a prefix part read") : (Reflect.get(t, name) as unknown)) });
+      expect(hashCommitment("SHA-256", unread, dag)).toEqual({ ok: false, error: { kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES } });
       // a doubling under the weight bound but over in JSON (each 2^64 - 1 weighs 2 and takes 20 digits)
       const ints = doubled(int(2n ** 64n - 1n), 16);
       expect(ints.weight < 1n << 20n, "passes the weight check").toBe(true);
