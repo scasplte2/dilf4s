@@ -273,11 +273,11 @@ func EncodeBloomFilterCase(x BloomFilterCase, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Items, inner)
+	f3, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Items, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Values, inner)
+	f4, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Values, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -289,11 +289,11 @@ func EncodeBloomFilterCase(x BloomFilterCase, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[BloomItemQuery]{Lo: 0, Hi: -1, Enc: EncodeBloomItemQuery, Dec: DecodeBloomItemQuery}.Encode(x.ItemQueries, inner)
+	f7, err := core.VecOf[BloomItemQuery]{Lo: 0, Hi: core.None[int](), Enc: EncodeBloomItemQuery, Dec: DecodeBloomItemQuery}.Encode(x.ItemQueries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[BloomValueQuery]{Lo: 0, Hi: -1, Enc: EncodeBloomValueQuery, Dec: DecodeBloomValueQuery}.Encode(x.ValueQueries, inner)
+	f8, err := core.VecOf[BloomValueQuery]{Lo: 0, Hi: core.None[int](), Enc: EncodeBloomValueQuery, Dec: DecodeBloomValueQuery}.Encode(x.ValueQueries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -318,11 +318,11 @@ func DecodeBloomFilterCase(v core.Value) (BloomFilterCase, error) {
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f3, err := core.Required(f, "items", core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f3, err := core.Required(f, "items", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f4, err := core.Required(f, "values", core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f4, err := core.Required(f, "values", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
@@ -334,11 +334,11 @@ func DecodeBloomFilterCase(v core.Value) (BloomFilterCase, error) {
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f7, err := core.Required(f, "itemQueries", core.VecOf[BloomItemQuery]{Lo: 0, Hi: -1, Enc: EncodeBloomItemQuery, Dec: DecodeBloomItemQuery}.Decode)
+	f7, err := core.Required(f, "itemQueries", core.VecOf[BloomItemQuery]{Lo: 0, Hi: core.None[int](), Enc: EncodeBloomItemQuery, Dec: DecodeBloomItemQuery}.Decode)
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
-	f8, err := core.Required(f, "valueQueries", core.VecOf[BloomValueQuery]{Lo: 0, Hi: -1, Enc: EncodeBloomValueQuery, Dec: DecodeBloomValueQuery}.Decode)
+	f8, err := core.Required(f, "valueQueries", core.VecOf[BloomValueQuery]{Lo: 0, Hi: core.None[int](), Enc: EncodeBloomValueQuery, Dec: DecodeBloomValueQuery}.Decode)
 	if err != nil {
 		return BloomFilterCase{}, err
 	}
@@ -388,7 +388,7 @@ func EncodeBloomIndices(x BloomIndices, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[uint64]{Lo: 1, Hi: -1, Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode(x.Indices, inner)
+	f4, err := core.VecOf[uint64]{Lo: 1, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode(x.Indices, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -417,7 +417,7 @@ func DecodeBloomIndices(v core.Value) (BloomIndices, error) {
 	if err != nil {
 		return BloomIndices{}, err
 	}
-	f4, err := core.Required(f, "indices", core.VecOf[uint64]{Lo: 1, Hi: -1, Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode)
+	f4, err := core.Required(f, "indices", core.VecOf[uint64]{Lo: 1, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode)
 	if err != nil {
 		return BloomIndices{}, err
 	}
@@ -680,23 +680,23 @@ func EncodeBloomVectors(x BloomVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[BloomIndices]{Lo: 1, Hi: -1, Enc: EncodeBloomIndices, Dec: DecodeBloomIndices}.Encode(x.Indices, inner)
+	f4, err := core.VecOf[BloomIndices]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomIndices, Dec: DecodeBloomIndices}.Encode(x.Indices, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[BloomFilterCase]{Lo: 1, Hi: -1, Enc: EncodeBloomFilterCase, Dec: DecodeBloomFilterCase}.Encode(x.Filters, inner)
+	f5, err := core.VecOf[BloomFilterCase]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomFilterCase, Dec: DecodeBloomFilterCase}.Encode(x.Filters, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[BloomCombination]{Lo: 1, Hi: -1, Enc: EncodeBloomCombination, Dec: DecodeBloomCombination}.Encode(x.Combinations, inner)
+	f6, err := core.VecOf[BloomCombination]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomCombination, Dec: DecodeBloomCombination}.Encode(x.Combinations, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[BloomParamsCase]{Lo: 1, Hi: -1, Enc: EncodeBloomParamsCase, Dec: DecodeBloomParamsCase}.Encode(x.Params, inner)
+	f7, err := core.VecOf[BloomParamsCase]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomParamsCase, Dec: DecodeBloomParamsCase}.Encode(x.Params, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[BloomDecoding]{Lo: 1, Hi: -1, Enc: EncodeBloomDecoding, Dec: DecodeBloomDecoding}.Encode(x.Decodings, inner)
+	f8, err := core.VecOf[BloomDecoding]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomDecoding, Dec: DecodeBloomDecoding}.Encode(x.Decodings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -721,23 +721,23 @@ func DecodeBloomVectors(v core.Value) (BloomVectors, error) {
 	if _, err := core.Required(f, "tag", core.LiteralText("dilf4s/bloom/v1")); err != nil {
 		return BloomVectors{}, err
 	}
-	f4, err := core.Required(f, "indices", core.VecOf[BloomIndices]{Lo: 1, Hi: -1, Enc: EncodeBloomIndices, Dec: DecodeBloomIndices}.Decode)
+	f4, err := core.Required(f, "indices", core.VecOf[BloomIndices]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomIndices, Dec: DecodeBloomIndices}.Decode)
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	f5, err := core.Required(f, "filters", core.VecOf[BloomFilterCase]{Lo: 1, Hi: -1, Enc: EncodeBloomFilterCase, Dec: DecodeBloomFilterCase}.Decode)
+	f5, err := core.Required(f, "filters", core.VecOf[BloomFilterCase]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomFilterCase, Dec: DecodeBloomFilterCase}.Decode)
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	f6, err := core.Required(f, "combinations", core.VecOf[BloomCombination]{Lo: 1, Hi: -1, Enc: EncodeBloomCombination, Dec: DecodeBloomCombination}.Decode)
+	f6, err := core.Required(f, "combinations", core.VecOf[BloomCombination]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomCombination, Dec: DecodeBloomCombination}.Decode)
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	f7, err := core.Required(f, "params", core.VecOf[BloomParamsCase]{Lo: 1, Hi: -1, Enc: EncodeBloomParamsCase, Dec: DecodeBloomParamsCase}.Decode)
+	f7, err := core.Required(f, "params", core.VecOf[BloomParamsCase]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomParamsCase, Dec: DecodeBloomParamsCase}.Decode)
 	if err != nil {
 		return BloomVectors{}, err
 	}
-	f8, err := core.Required(f, "decodings", core.VecOf[BloomDecoding]{Lo: 1, Hi: -1, Enc: EncodeBloomDecoding, Dec: DecodeBloomDecoding}.Decode)
+	f8, err := core.Required(f, "decodings", core.VecOf[BloomDecoding]{Lo: 1, Hi: core.None[int](), Enc: EncodeBloomDecoding, Dec: DecodeBloomDecoding}.Decode)
 	if err != nil {
 		return BloomVectors{}, err
 	}

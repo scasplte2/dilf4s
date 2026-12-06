@@ -182,7 +182,8 @@ impl Program {
 
     /// The canonical CBOR encoding.
     pub fn encode(&self) -> Result<alloc::vec::Vec<u8>, JlvmError> {
-        self.canonical().map(|v| cbor::encode(&v))
+        self.canonical()
+            .and_then(|v| cbor::encode(&v).map_err(|cause| JlvmError::limit(LimitReason::ProgramEncoding { cause })))
     }
 
     /// The program's identity: the tagged hash of its canonical form.

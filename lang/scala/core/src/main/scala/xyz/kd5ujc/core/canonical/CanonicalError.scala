@@ -96,9 +96,9 @@ enum SchemaReason {
 
   /** An integer outside the range, by its sign and [[MagnitudeBits]]. */
   case IntegerRange(negative: Boolean, bits: Int, lower: Option[IntegerBound], upper: Option[IntegerBound])
-  case ByteLength(actual: Long, lower: Long, upper: Option[Long])
-  case TextLength(actual: Long, lower: Long, upper: Option[Long])
-  case ArrayLength(actual: Long, lower: Long, upper: Option[Long])
+  case ByteLength(actual: Long, lower: Int, upper: Option[Int])
+  case TextLength(actual: Long, lower: Int, upper: Option[Int])
+  case ArrayLength(actual: Long, lower: Int, upper: Option[Int])
   case PatternMismatch(pattern: TextPattern, actual: Preview)
 
   /** The codec itself misused, never the value's fault: a size bound below 0, refused before the value is read. */

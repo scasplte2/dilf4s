@@ -92,7 +92,7 @@ fn vectors_under_both_profiles() {
     let rfc = Rfc6962::<H>::new();
     let leaves: Vec<Vec<u8>> = v.leaves.iter().map(|l| bytes(l)).collect();
     let leaf_hashes: Vec<Digest<H>> = v.leaf_hashes.iter().map(|h| d(h)).collect();
-    let rfc_hashes: Vec<Digest<H>> = leaves.iter().map(|l| rfc.leaf_hash(l)).collect();
+    let rfc_hashes: Vec<Digest<H>> = leaves.iter().map(|l| rfc.leaf_hash(l).unwrap()).collect();
     for (l, h) in leaves.iter().zip(&leaf_hashes) {
         assert_eq!(&raw_tagged_leaf(l), h, "leaf hash of {}", dilf4s_core::hex::encode(l));
     }
@@ -109,7 +109,11 @@ fn vectors_under_both_profiles() {
         for (i, leaf) in leaf_hashes[..n].iter().enumerate() {
             for (tree, expected) in [(&tagged_tree, &t.inclusion[i]), (&rfc_tree, &t.rfc6962_inclusion[i])] {
                 let p = tree.inclusion_proof(i as u64).unwrap();
-                assert_eq!(hex::encode(&cbor::encode(&p.to_value().unwrap())), *expected, "inclusion {i} of {n}");
+                assert_eq!(
+                    hex::encode(&cbor::encode(&p.to_value().unwrap()).unwrap()),
+                    *expected,
+                    "inclusion {i} of {n}"
+                );
                 produced += 1;
             }
             let p = tagged_tree.inclusion_proof(i as u64).unwrap();
@@ -118,7 +122,11 @@ fn vectors_under_both_profiles() {
         for m in 0..=n {
             for (tree, expected) in [(&tagged_tree, &t.consistency[m]), (&rfc_tree, &t.rfc6962_consistency[m])] {
                 let p = tree.consistency_proof(m as u64).unwrap();
-                assert_eq!(hex::encode(&cbor::encode(&p.to_value().unwrap())), *expected, "consistency {m} of {n}");
+                assert_eq!(
+                    hex::encode(&cbor::encode(&p.to_value().unwrap()).unwrap()),
+                    *expected,
+                    "consistency {m} of {n}"
+                );
                 produced += 1;
             }
         }
@@ -167,8 +175,8 @@ fn value_commitments() {
     let tagged = Tagged::<H>::new();
     for c in &v.value_commitments {
         let x = value(&c.cbor);
-        assert_eq!(dilf4s_core::hex::encode(&value_commitment(&x)), c.commitment);
-        assert_eq!(tagged.leaf_hash(&x), d(&c.leaf_hash));
+        assert_eq!(dilf4s_core::hex::encode(&value_commitment(&x).unwrap()), c.commitment);
+        assert_eq!(tagged.leaf_hash(&x).unwrap(), d(&c.leaf_hash));
     }
     eprintln!("merkle: {} value commitments", v.value_commitments.len());
 }
@@ -178,7 +186,7 @@ fn value_leaves_through_the_jlvm_helper() {
     let tagged = Tagged::<H>::new();
     let values: Vec<Value> =
         vec![Value::bytes(vec![0x61, 0x61]), Value::text("a"), Value::int(7), Value::Null, Value::bytes(vec![])];
-    let tree = MerkleTree::new(&tagged, values.iter().map(|x| tagged.leaf_hash(x)).collect());
+    let tree = MerkleTree::new(&tagged, values.iter().map(|x| tagged.leaf_hash(x).unwrap()).collect());
     let head = TreeHead { root: tree.root(), size: tree.size() };
     for (i, x) in values.iter().enumerate() {
         let p = tree.inclusion_proof(i as u64).unwrap().to_value().unwrap();

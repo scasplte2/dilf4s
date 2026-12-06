@@ -31,7 +31,7 @@ func EncodeMerkleConsistency(x MerkleConsistency, at core.Encoding) (core.Value,
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[[]byte]{Lo: 0, Hi: -1, Enc: core.EncodeBytes, Dec: core.DecodeBytes}.Encode(x.Path, inner)
+	f2, err := core.VecOf[[]byte]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeBytes, Dec: core.DecodeBytes}.Encode(x.Path, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -52,7 +52,7 @@ func DecodeMerkleConsistency(v core.Value) (MerkleConsistency, error) {
 	if err != nil {
 		return MerkleConsistency{}, err
 	}
-	f2, err := core.Required(f, "path", core.VecOf[[]byte]{Lo: 0, Hi: -1, Enc: core.EncodeBytes, Dec: core.DecodeBytes}.Decode)
+	f2, err := core.Required(f, "path", core.VecOf[[]byte]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeBytes, Dec: core.DecodeBytes}.Decode)
 	if err != nil {
 		return MerkleConsistency{}, err
 	}
@@ -85,7 +85,7 @@ func EncodeMerkleInclusion(x MerkleInclusion, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[[]byte]{Lo: 0, Hi: -1, Enc: core.EncodeBytes, Dec: core.DecodeBytes}.Encode(x.Path, inner)
+	f2, err := core.VecOf[[]byte]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeBytes, Dec: core.DecodeBytes}.Encode(x.Path, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -106,7 +106,7 @@ func DecodeMerkleInclusion(v core.Value) (MerkleInclusion, error) {
 	if err != nil {
 		return MerkleInclusion{}, err
 	}
-	f2, err := core.Required(f, "path", core.VecOf[[]byte]{Lo: 0, Hi: -1, Enc: core.EncodeBytes, Dec: core.DecodeBytes}.Decode)
+	f2, err := core.Required(f, "path", core.VecOf[[]byte]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeBytes, Dec: core.DecodeBytes}.Decode)
 	if err != nil {
 		return MerkleInclusion{}, err
 	}

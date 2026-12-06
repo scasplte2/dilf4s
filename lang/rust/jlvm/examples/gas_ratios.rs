@@ -62,9 +62,9 @@ const PROTOCOL: &str = "gross 3";
 const CLEAN_BATCHES: usize = 15;
 /// Untimed probes before a case's clean rows, so their probes run at the speed the rounds' do (`GasRatios.ProbeWarmup`).
 const PROBE_WARMUP: usize = 1024;
-/// The reference's encoding ceiling, `2^31 - 9` bytes (`Cbor.MaxEncodedBytes`), within which a result is measured and
-/// encoded as the result charge measures it.
-const MAX_ENCODED_BYTES: usize = (1 << 31) - 9;
+/// The encoding ceiling, `2^31 - 9` bytes, within which a result is measured and encoded as the result charge measures
+/// it.
+const MAX_ENCODED_BYTES: usize = dilf4s_core::cbor::MAX_ENCODED_BYTES;
 
 /// What a case times (`GasCases.Work`), from its seventh field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

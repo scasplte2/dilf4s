@@ -124,18 +124,18 @@ object Errors {
       case xyz.kd5ujc.core.canonical.SchemaReason.IntegerRange(negative, bits, lower, upper) =>
         new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerRange(negative, bits.toLong, integerBound(lower), integerBound(upper))
       case xyz.kd5ujc.core.canonical.SchemaReason.ByteLength(actual, lower, upper) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.ByteLength(actual, lower, optionalLong(upper))
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.ByteLength(actual, lower, optionalInt(upper))
       case xyz.kd5ujc.core.canonical.SchemaReason.TextLength(actual, lower, upper) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.TextLength(actual, lower, optionalLong(upper))
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.TextLength(actual, lower, optionalInt(upper))
       case xyz.kd5ujc.core.canonical.SchemaReason.ArrayLength(actual, lower, upper) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.ArrayLength(actual, lower, optionalLong(upper))
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.ArrayLength(actual, lower, optionalInt(upper))
       case xyz.kd5ujc.core.canonical.SchemaReason.PatternMismatch(pattern, actual) =>
         new xyz.kd5ujc.dilf4s.error.SchemaReason.PatternMismatch(profilePattern(pattern), preview(actual))
       case xyz.kd5ujc.core.canonical.SchemaReason.Misuse(misuse) =>
         new xyz.kd5ujc.dilf4s.error.SchemaReason.Misuse(codecMisuse(misuse))
     }
 
-  private def optionalLong(o: Option[Long]): java.util.OptionalLong = o.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)
+  private def optionalInt(o: Option[Int]): java.util.OptionalInt = o.fold(java.util.OptionalInt.empty())(java.util.OptionalInt.of)
 
   def profilePattern(p: xyz.kd5ujc.core.canonical.TextPattern): xyz.kd5ujc.dilf4s.error.ProfilePattern =
     p match {
@@ -737,11 +737,7 @@ object Errors {
       case xyz.kd5ujc.core.canonical.DecodeReason.IntegerRange(negative, bits, lower, upper) =>
         new xyz.kd5ujc.dilf4s.error.DecodeReason.IntegerRange(negative, bits, integerBound(lower), integerBound(upper))
       case xyz.kd5ujc.core.canonical.DecodeReason.ByteLength(actual, lower, upper) =>
-        new xyz.kd5ujc.dilf4s.error.DecodeReason.ByteLength(
-          actual,
-          lower,
-          upper.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)
-        )
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.ByteLength(actual, lower, optionalInt(upper))
       case xyz.kd5ujc.core.canonical.DecodeReason.TextLength(actual, lower, upper) =>
         new xyz.kd5ujc.dilf4s.error.DecodeReason.TextLength(
           actual,

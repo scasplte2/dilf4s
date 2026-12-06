@@ -2,7 +2,8 @@
 //!
 //! An item is hashed once, `d = taggedHash_SHA-256("dilf4s/bloom/v1", item)`; its indices are `(h1 + i * h2) mod m`
 //! for `i` in `0..k`, `h1` the first 8 bytes of `d` and `h2` the next 8 with the lowest bit set, both big-endian. A
-//! typed value is hashed as its canonical encoding, streamed. Bits are numbered MSB-first. A filter's canonical value is
+//! typed value is hashed as its canonical encoding, streamed; one whose encoding is past [`cbor::MAX_ENCODED_BYTES`] is
+//! [`TooLarge`], settled before the hash absorbs a byte, as every SDK refuses it. Bits are numbered MSB-first. A filter's canonical value is
 //! `{"m": bits, "k": hashes, "b": bits as m / 8 bytes}` (`shared/schemas/bloom.cddl`).
 
 use alloc::string::String;
@@ -10,6 +11,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::cbor::{self, TooLarge};
 use crate::error::CanonicalError;
 use crate::hash::{Digest, Hasher, Hashing, Sha256};
 use crate::value::Value;
@@ -149,11 +151,13 @@ pub fn item_digest(item: &[u8]) -> Digest<Sha256> {
     h.finish()
 }
 
-/// The digest of a typed value: [`item_digest`] of its canonical encoding, streamed into the hash, never built.
-pub fn value_digest(value: &Value) -> Digest<Sha256> {
+/// The digest of a typed value: [`item_digest`] of its canonical encoding, streamed into the hash, never built; past the
+/// encoding ceiling, [`TooLarge`] with it, before the tag or any of the value is hashed.
+pub fn value_digest(value: &Value) -> Result<Digest<Sha256>, TooLarge> {
+    cbor::fits(value, cbor::MAX_ENCODED_BYTES)?;
     let mut h = tagged();
-    h.update_value(value);
-    h.finish()
+    cbor::stream_value(&mut h, value);
+    Ok(h.finish())
 }
 
 /// The byte holding bit `index` (MSB-first) and the bit's mask within it.
@@ -214,9 +218,11 @@ impl BloomFilter {
         self.set(&item_digest(item));
     }
 
-    /// Inserts a typed value, by its canonical encoding.
-    pub fn insert_value(&mut self, value: &Value) {
-        self.set(&value_digest(value));
+    /// Inserts a typed value, by its canonical encoding ([`value_digest`]: past the ceiling, [`TooLarge`], the filter
+    /// unchanged).
+    pub fn insert_value(&mut self, value: &Value) -> Result<(), TooLarge> {
+        self.set(&value_digest(value)?);
+        Ok(())
     }
 
     /// Whether the filter may hold the byte string `item`: `false` is definitely absent.
@@ -224,9 +230,10 @@ impl BloomFilter {
         self.has(&item_digest(item))
     }
 
-    /// Whether the filter may hold a typed value: `false` is definitely absent.
-    pub fn contains_value(&self, value: &Value) -> bool {
-        self.has(&value_digest(value))
+    /// Whether the filter may hold a typed value: `false` is definitely absent ([`value_digest`]: past the ceiling,
+    /// [`TooLarge`]).
+    pub fn contains_value(&self, value: &Value) -> Result<bool, TooLarge> {
+        Ok(self.has(&value_digest(value)?))
     }
 
     /// The filter of both filters' items (bitwise OR), or `Mismatch` for filters of different parameters.

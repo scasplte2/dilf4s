@@ -70,7 +70,7 @@ fn a_form_no_surface_writes_or_outside_the_schema_is_malformed() {
         ("an expression that is text", form_of(text("x"))),
     ] {
         assert_eq!(kind(from_canonical(&f)), Err(JlvmErrorKind::Malformed), "{what}");
-        assert_eq!(kind(decode(&cbor::encode(&f))), Err(JlvmErrorKind::Malformed), "{what}, from its CBOR");
+        assert_eq!(kind(decode(&cbor::encode(&f).unwrap())), Err(JlvmErrorKind::Malformed), "{what}, from its CBOR");
     }
 }
 
@@ -108,7 +108,7 @@ fn bytes_that_are_not_canonical_cbor_are_refused_first() {
 #[test]
 fn an_overweight_form_is_refused_from_its_weight_without_being_expanded() {
     let pair = hex::decode("8261246124").unwrap();
-    let envelope = cbor::encode(&form_of(map(&[("arr", text("$"))])));
+    let envelope = cbor::encode(&form_of(map(&[("arr", text("$"))]))).unwrap();
     let f = build(&[0xf6], &[Step::Wrap { template: &pair, times: 60 }, Step::Wrap { template: &envelope, times: 1 }])
         .unwrap();
     assert!(f.weight() > MAX_CANONICAL_WEIGHT, "the form is overweight");

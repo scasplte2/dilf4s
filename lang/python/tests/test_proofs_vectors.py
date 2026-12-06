@@ -10,10 +10,21 @@ from pathlib import Path
 from typing import Final, Literal, Self, assert_never, get_args
 
 from dilf4s import Err, Ok, Result, Value
-from dilf4s.core import Data, Preview, TypeMismatch, cbor_decode, cbor_encode, tagged_hash, value_commitment
+from dilf4s.core import (
+    Data,
+    Preview,
+    TypeMismatch,
+    build_value,
+    cbor_decode,
+    cbor_encode,
+    tagged_hash,
+    value_commitment,
+    value_commitment_within,
+)
 from dilf4s.errors import (
     decode_reason,
     decode_refusal,
+    encode,
     groth16_malformed_reason,
     integer_bound,
     path_segment,
@@ -357,6 +368,33 @@ def test_value_commitments_hash_as_the_leaf_of_a_value() -> None:
         v = value_of(c["cbor"])
         assert ok(value_commitment(v), "commit").hex() == c["commitment"], "commit(v)"
         assert ok(TAGGED.leaf_hash(v), "leaf").hex() == c["leafHash"], "leaf hash"
+
+
+def test_commitment_limits() -> None:
+    """The commitment within each row's limit (its tag and a byte string's raw bytes, or any other value's encoding,
+    counted), and the commitment without a limit where the limit is past the ceiling (2^31 - 9)."""
+
+    def check(c: Json) -> Mismatch | None:
+        wraps: tuple[tuple[Literal["wrap"], bytes, int], ...] = tuple(
+            ("wrap", bytes.fromhex(w["template"]), w["times"]) for w in c.get("steps", [])
+        )
+        v = ok(build_value(bytes.fromhex(c["value"]), wraps), c["name"])
+        match c["outcome"]:
+            case "accepted":
+                expected: Result[bytes, object] = Ok(bytes.fromhex(c["commitment"]))
+            case {"encodeError": e}:
+                assert "commitment" not in c, f"{c['name']}: a refusal has no commitment"
+                expected = Err(wire(encode.EncodeError, e))
+            case other:
+                msg = f"{c['name']}: no outcome {other!r}"
+                raise AssertionError(msg)
+        if c["maxBytes"] >= 2**31 - 9 and (
+            whole := differs(c["name"], "without a limit", expected, value_commitment(v))
+        ):
+            return whole
+        return differs(c["name"], "outcome", expected, value_commitment_within(v, c["maxBytes"]))
+
+    assert failures(MERKLE["commitmentLimits"], check) == 8
 
 
 def test_merkle_verify_through_a_value_leaf() -> None:

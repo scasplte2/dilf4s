@@ -432,7 +432,7 @@ export class Program {
   encode(): Result<Uint8Array, JlvmError | TypeMismatch> {
     if (!this.#made) return { ok: false, error: receiverType("program") };
     const e = cbor.encode(this.#canonical);
-    return e.ok ? e : { ok: false, error: limit({ kind: "ProgramEncoding", max: e.error.kind === "TooLarge" ? Number(e.error.limit) : cbor.MAX_ENCODED_BYTES, cause: e.error }) };
+    return e.ok ? e : { ok: false, error: limit({ kind: "ProgramEncoding", max: e.error.kind === "TooLarge" ? e.error.limit : cbor.MAX_ENCODED_BYTES, cause: e.error }) };
   }
 
   /**

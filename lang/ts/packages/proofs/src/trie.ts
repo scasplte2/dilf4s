@@ -10,7 +10,7 @@
  * item): an argument of the wrong type is core's `TypeMismatch` (check.ts). A caller's key or bound is read through
  * one plain view of its own memory, used for the check and the walk alike, so its own `length` is never believed.
  */
-import { BYTES_TAG, codec, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { BYTES_TAG, cbor, codec, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { argumentType, bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownBytes, ownCopy, ownCopyPrefix, magnitudeBitsOf, readGuarded, receiverType, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
 
 import * as B from "./bits.js";
@@ -304,7 +304,7 @@ export class TrieHashing {
       const c = h.#value.commitment(value);
       if (c.ok) return c;
       // the value is checked first, so the commitment can only be too large, its limit this SDK's ceiling (a number)
-      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: Number(c.error.limit) } : valueRefusal({ kind: "Canonical", cause: c.error }));
+      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : valueRefusal({ kind: "Canonical", cause: c.error }));
     };
     internals.bytesHash = (h, b) => h.#value.hashParts([Uint8Array.of(BYTES_TAG), b]);
     internals.leafBits = (h, segment, valueHash) =>
@@ -337,8 +337,8 @@ export class TrieHashing {
 
   /**
    * The hash a trie commits for a value: `valueHash(commit(v))`, as a JLVM program claims it. O(min(weight, the
-   * ceiling)), as `valueCommitment`: a value whose commitment is over `cbor.MAX_ENCODED_BYTES` (2^31 - 9, this SDK's
-   * ceiling; Scala and Rust hash without one) is `TooLarge`, and what is not a canonical value is a `TypeMismatch`. The
+   * ceiling)), as `valueCommitment`: a value whose commitment is over `cbor.MAX_ENCODED_BYTES` (2^31 - 9, the ceiling
+   * in every SDK) is `TooLarge`, and what is not a canonical value is a `TypeMismatch`. The
    * commitment is streamed into the hash, never built.
    */
   valueHash(value: Value): Result<Uint8Array, Refusal> {
@@ -349,13 +349,14 @@ export class TrieHashing {
 
   /**
    * The hash a trie commits for a byte string, `valueHash(commit(b))`: linear in `b`, which the caller holds. What is
-   * not a `Uint8Array` is a `TypeMismatch`.
+   * not a `Uint8Array` is a `TypeMismatch`; a byte string whose commitment (the tag byte, then its bytes) is over
+   * `cbor.MAX_ENCODED_BYTES` is `TooLarge`, as {@link valueHash} refuses it, from its length, never read.
    */
-  bytesHash(b: Uint8Array): Result<Uint8Array, TypeMismatch> {
+  bytesHash(b: Uint8Array): Result<Uint8Array, Refusal> {
     if (!HASHING.has(this)) return err(notAHashing());
-    // a byte string of any length is committed
-    const bytes = bytesArg(b, 0);
-    return bytes.ok ? ok(internals.bytesHash(this, bytes.value)) : bytes;
+    const view = ownBytes(b, cbor.MAX_ENCODED_BYTES - 1);
+    if (view === undefined) return err(argumentType("bytes", 0));
+    return typeof view === "number" ? err({ kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES }) : ok(internals.bytesHash(this, view));
   }
 
   /** A leaf's hash; a segment not made by `Segment.of`, or a digest that is not a `Uint8Array`, is a `TypeMismatch`. */

@@ -81,9 +81,9 @@ impl IoCharges {
     }
 }
 
-/// The reference's encoding ceiling, `2^31 - 9` bytes (`Cbor.MaxEncodedBytes`): a result's weight bound keeps its
-/// encoding far below it.
-const MAX_ENCODED_BYTES: u64 = (1 << 31) - 9;
+/// The encoding ceiling every SDK applies, `2^31 - 9` bytes (`cbor::MAX_ENCODED_BYTES`): a result's weight bound keeps
+/// its encoding far below it.
+const MAX_ENCODED_BYTES: u64 = dilf4s_core::generated::limits::CANONICAL_MAX_ENCODED_BYTES;
 
 /// An evaluation's gas used and result once a schedule with [`IoCharges`] has charged the value it returns, last
 /// (jlvm.md section 7). Over the limit, the whole limit is used.
@@ -138,7 +138,7 @@ mod tests {
     fn a_result_within_the_gas_left_pays_per_byte_of_its_encoding() {
         let data = doubled(2);
         let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V1), run(r#"{"var":""}"#, &data, WITH_IO));
-        let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).len()).unwrap_or(u64::MAX);
+        let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).unwrap().len()).unwrap_or(u64::MAX);
         assert_eq!(v1.result, Ok(data.clone()));
         assert_eq!(v2.result, Ok(data));
         assert_eq!(v2.gas_used.value(), v1.gas_used.value() + 44 * bytes);
@@ -163,7 +163,7 @@ mod tests {
     fn a_result_the_gas_left_pays_for_exactly_passes_and_one_gas_less_is_out_of_gas() {
         let data = doubled(2);
         let used = run(r#"{"var":""}"#, &data, GasSchedule::V1).gas_used.value();
-        let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).len()).unwrap_or(u64::MAX);
+        let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).unwrap().len()).unwrap_or(u64::MAX);
         assert!(data.weight() < bytes, "the weight fits under the budget, so the length is measured");
         let exact = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 44 * bytes);
         let short = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 44 * bytes - 1);

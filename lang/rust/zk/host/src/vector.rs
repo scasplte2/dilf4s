@@ -7,7 +7,7 @@ use core::fmt;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ToCborError};
 use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmOutcome, ZkJlvmStatement};
 use dilf4s_core::generated::zk_jlvm_vectors::{
@@ -110,7 +110,7 @@ pub enum VectorError {
         /// The row.
         row: String,
         /// Why.
-        cause: CanonicalError,
+        cause: ToCborError,
     },
     /// A committed proof that is not hex.
     ProofHex {
@@ -179,10 +179,8 @@ impl core::error::Error for VectorError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Read { cause, .. } => Some(cause),
-            Self::Json { cause, .. }
-            | Self::ValueCbor { cause, .. }
-            | Self::PublicValues { cause, .. }
-            | Self::Encode(cause) => Some(cause),
+            Self::Json { cause, .. } | Self::ValueCbor { cause, .. } | Self::Encode(cause) => Some(cause),
+            Self::PublicValues { cause, .. } => Some(cause),
             Self::Schema { cause, .. } => Some(cause.as_ref()),
             Self::NotACall { cause, .. } => Some(cause.as_ref()),
             Self::Backend(e) => Some(e),

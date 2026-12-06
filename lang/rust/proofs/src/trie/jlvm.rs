@@ -72,9 +72,14 @@ fn check_claims(mode: KeyMode, entries: &[(&[u8], &Value)]) -> Result<(), TrieEr
 }
 
 /// Checked entries as a listing, each value committed by `commit(v)`: after the proof's weight and structure have passed
-/// (cheap checks first).
-fn listing_of<H: Hasher>(hashing: &TrieHashing<H>, entries: &[(&[u8], &Value)]) -> Listing<H> {
-    entries.iter().map(|(k, v)| (k.to_vec(), hashing.value_of(v))).collect()
+/// (cheap checks first). The values are within [`crate::MAX_PROOF_WEIGHT`] together ([`check_claims`]), so each
+/// commitment is far within the encoding ceiling; its refusal is that bound's.
+fn listing_of<H: Hasher>(hashing: &TrieHashing<H>, entries: &[(&[u8], &Value)]) -> Result<Listing<H>, TrieError> {
+    entries
+        .iter()
+        .map(|(k, v)| hashing.value_of(v).map(|h| (k.to_vec(), h)))
+        .collect::<Result<_, _>>()
+        .map_err(|_| TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT })
 }
 
 /// A listing's verdict, or `NotCovered` naming the query it was asked.
@@ -99,7 +104,8 @@ pub fn trie_verify<H: Hasher>(
     let path = Bits::from_bytes(key);
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
     match v.lookup_bits(&path) {
-        Lookup::Present(h) => Ok(*value != Value::Null && hashing.value_of(value) == h),
+        Lookup::Present(h) => Ok(*value != Value::Null
+            && hashing.value_of(value).map_err(|_| TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT })? == h),
         Lookup::Absent => Ok(*value == Value::Null),
         Lookup::NotCovered => Err(TrieError::NotCovered { query: TrieQuery::Key }),
     }
@@ -137,7 +143,7 @@ impl<'e, H: Hasher> ListingClaims<'e, H> {
         if self.proof.verify(hashing, self.mode, &self.root)?.is_none() {
             return Ok(None);
         }
-        let claimed = listing_of(hashing, self.entries);
+        let claimed = listing_of(hashing, self.entries)?;
         Ok(Some(VerifiedListing { proof: self.proof, claimed }))
     }
 }

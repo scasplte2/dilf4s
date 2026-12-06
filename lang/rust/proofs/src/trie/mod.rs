@@ -303,14 +303,16 @@ impl<H: Hasher> TrieHashing<H> {
         self.empty.clone()
     }
 
-    /// `valueHash(b)` over value bytes. Crate-private: the public API commits values by `commit(v)` (`value_of`).
-    pub(crate) fn value(&self, bytes: &[u8]) -> Digest<H> {
-        self.value.hash(&[bytes])
+    /// `valueHash(0x00 || b)`, the commitment of a byte string `b`, streamed: the caller has checked its length.
+    /// Crate-private: the public API commits values by `commit(v)` (`value_of`).
+    pub(crate) fn committed_bytes(&self, bytes: &[u8]) -> Digest<H> {
+        self.value.hash(&[&[dilf4s_core::commitment::BYTES_TAG], bytes])
     }
 
     /// `valueHash(commit(v))`: the hash a trie commits for a canonical value, as a JLVM program claims it.
     /// O([`Value::weight`]), which the JLVM prices before calling (jlvm.md section 7).
-    pub fn value_of(&self, value: &Value) -> Digest<H> {
+    /// A commitment past the encoding ceiling is [`TooLarge`](dilf4s_core::cbor::TooLarge), never a digest.
+    pub fn value_of(&self, value: &Value) -> Result<Digest<H>, dilf4s_core::cbor::TooLarge> {
         self.value.commitment(value)
     }
 

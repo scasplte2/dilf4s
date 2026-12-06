@@ -168,6 +168,9 @@ enum ProfileRefusal {
   case UnsupportedPattern(pattern: String)
   case FieldTypeInPosition(value: RT)
   case MapEntry(occurrence: Ast.Occ, key: Option[RKey])
+
+  /** An array occurrence that is no size: not `0 <= min <= max <= ` the codec ceiling ([[Schema.MaxSizeBound]]). */
+  case ArrayOccurrence(occurrence: Ast.Occ)
   case InvalidKeyIdentifier(name: String)
   case InvalidMemberIdentifier(name: String)
   case InheritedMember(name: String)
@@ -208,8 +211,10 @@ enum ProfileRefusal {
     case UnboundedErrorArray => "an unbounded array in an error (an error's array has a finite maximum, [m*n T])"
     case UnsupportedPattern(pattern) =>
       s".regexp ${CanonicalEmitter.literal(pattern)} (supported: ${Profile.Patterns.map(CanonicalEmitter.literal).mkString(", ")})"
-    case FieldTypeInPosition(t)           => s"${SyntaxSummary(t)} in field position (name it as its own rule)"
-    case MapEntry(_, key)                 => s"map entry with key ${key.fold("<none>")(_.toString)} (text-literal keys, once or optional)"
+    case FieldTypeInPosition(t) => s"${SyntaxSummary(t)} in field position (name it as its own rule)"
+    case MapEntry(_, key)       => s"map entry with key ${key.fold("<none>")(_.toString)} (text-literal keys, once or optional)"
+    case ArrayOccurrence(Ast.Occ(min, max)) =>
+      s"array occurrence $min*${max.fold("")(_.toString)} (a size: 0 <= min <= max <= ${Schema.MaxSizeBound}, the codec ceiling)"
     case InvalidKeyIdentifier(name)       => s"key ${CanonicalEmitter.literal(name)} has no identifier form"
     case InvalidMemberIdentifier(name)    => s"member $name has no identifier form"
     case InheritedMember(name)            => s"key ${CanonicalEmitter.literal(name)} names a member every object inherits"

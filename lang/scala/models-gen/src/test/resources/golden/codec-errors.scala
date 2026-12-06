@@ -424,9 +424,10 @@ object CanonicalErrorKind {
 
 /**
  * A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
- * ("schemaNames") and a family or an enumeration of no cases ("schemaCases") are one in every SDK that can be given
- * them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do not
- * rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+ * ("schemaNames"), a family or an enumeration of no cases ("schemaCases"), and size bounds other than 0 <= lo <= hi <=
+ * limits.canonical-max-encoded-bytes ("schemaSizeBounds", conformance.md section 6) are one in every SDK that can be
+ * given them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do
+ * not rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
  * or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
  * decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
  * is not a result; a codec that is not one; a codec referring to itself without reading or writing a container; a codec
@@ -509,11 +510,11 @@ object DecodeReason {
   /**
    * A byte string outside the schema's size.
    *
-   * @param actual Its length in bytes.
+   * @param actual Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a caller's bytes, which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading them.
    * @param lower The least length.
    * @param upper The greatest length, if bounded.
    */
-  final case class ByteLength(actual: Long, lower: Long, upper: Option[Long]) extends DecodeReason {
+  final case class ByteLength(actual: Long, lower: Int, upper: Option[Int]) extends DecodeReason {
     def kind: DecodeReasonKind = DecodeReasonKind.ByteLength
   }
 
@@ -524,7 +525,7 @@ object DecodeReason {
    * @param lower The least length.
    * @param upper The greatest length, if bounded.
    */
-  final case class TextLength(actual: Long, lower: Long, upper: Option[Long]) extends DecodeReason {
+  final case class TextLength(actual: Long, lower: Int, upper: Option[Int]) extends DecodeReason {
     def kind: DecodeReasonKind = DecodeReasonKind.TextLength
   }
 
@@ -535,7 +536,7 @@ object DecodeReason {
    * @param lower The least number.
    * @param upper The greatest number, if bounded.
    */
-  final case class ArrayLength(actual: Long, lower: Long, upper: Option[Long]) extends DecodeReason {
+  final case class ArrayLength(actual: Long, lower: Int, upper: Option[Int]) extends DecodeReason {
     def kind: DecodeReasonKind = DecodeReasonKind.ArrayLength
   }
 
@@ -674,22 +675,22 @@ object DecodeReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "ByteLength"),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
-          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+          Codec.field("lower", Codec.intIn(0, 2147483639), a.lower),
+          Codec.optionalField("upper", Codec.intIn(0, 2147483639), a.upper)
         ))
       case a: DecodeReason.TextLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "TextLength"),
           Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
-          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
-          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+          Codec.field("lower", Codec.intIn(0, 2147483639), a.lower),
+          Codec.optionalField("upper", Codec.intIn(0, 2147483639), a.upper)
         ))
       case a: DecodeReason.ArrayLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "ArrayLength"),
           Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
-          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
-          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+          Codec.field("lower", Codec.intIn(0, 2147483639), a.lower),
+          Codec.optionalField("upper", Codec.intIn(0, 2147483639), a.upper)
         ))
       case a: DecodeReason.MissingKey =>
         Codec.record(List(
@@ -777,22 +778,22 @@ object DecodeReason {
       "ByteLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.intIn(0, 2147483639).decoder)
+            upper <- fields$.optional("upper")(using Codec.intIn(0, 2147483639).decoder)
           } yield DecodeReason.ByteLength(actual, lower, upper)
         },
       "TextLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
-            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.intIn(0, 2147483639).decoder)
+            upper <- fields$.optional("upper")(using Codec.intIn(0, 2147483639).decoder)
           } yield DecodeReason.TextLength(actual, lower, upper)
         },
       "ArrayLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
-            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.intIn(0, 2147483639).decoder)
+            upper <- fields$.optional("upper")(using Codec.intIn(0, 2147483639).decoder)
           } yield DecodeReason.ArrayLength(actual, lower, upper)
         },
       "MissingKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DecodeReason](Set("kind", "key")) { fields$ =>
@@ -1008,9 +1009,9 @@ object EncodeError {
   /**
    * The encoding is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
    *
-   * @param limit The limit, in bytes.
+   * @param limit The limit, in bytes: never past the encoding ceiling, which a caller's larger limit is applied as.
    */
-  final case class TooLarge(limit: Long) extends EncodeError {
+  final case class TooLarge(limit: Int) extends EncodeError {
     def kind: EncodeErrorKind = EncodeErrorKind.TooLarge
   }
 
@@ -1028,7 +1029,7 @@ object EncodeError {
       case a: EncodeError.TooLarge =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "TooLarge"),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("limit", Codec.intIn(0, 2147483639), a.limit)
         ))
       case a: EncodeError.TypeMismatch =>
         Codec.record(List(
@@ -1039,7 +1040,7 @@ object EncodeError {
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[EncodeError](
       "TooLarge" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EncodeError](Set("kind", "limit")) { fields$ =>
           for {
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.intIn(0, 2147483639).decoder)
           } yield EncodeError.TooLarge(limit)
         },
       "TypeMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EncodeError](Set("kind", "reason")) { fields$ =>
@@ -1979,9 +1980,9 @@ object RenderError {
   /**
    * The JSON is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
    *
-   * @param limit The limit, in UTF-8 bytes.
+   * @param limit The limit, in UTF-8 bytes: never past the rendering ceiling, which a caller's larger limit is applied as.
    */
-  final case class TooLarge(limit: Long) extends RenderError {
+  final case class TooLarge(limit: Int) extends RenderError {
     def kind: RenderErrorKind = RenderErrorKind.TooLarge
   }
 
@@ -1995,7 +1996,7 @@ object RenderError {
       case a: RenderError.TooLarge =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "TooLarge"),
-          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+          Codec.field("limit", Codec.intIn(0, 536870888), a.limit)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[RenderError](
@@ -2006,7 +2007,7 @@ object RenderError {
         },
       "TooLarge" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[RenderError](Set("kind", "limit")) { fields$ =>
           for {
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.intIn(0, 536870888).decoder)
           } yield RenderError.TooLarge(limit)
         }
     )
@@ -2087,11 +2088,11 @@ object SchemaReason {
   /**
    * A byte string outside the schema's size.
    *
-   * @param actual Its length in bytes.
+   * @param actual Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a caller's bytes, which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading them.
    * @param lower The least length.
    * @param upper The greatest length, if bounded.
    */
-  final case class ByteLength(actual: Long, lower: Long, upper: Option[Long]) extends SchemaReason {
+  final case class ByteLength(actual: Long, lower: Int, upper: Option[Int]) extends SchemaReason {
     def kind: SchemaReasonKind = SchemaReasonKind.ByteLength
   }
 
@@ -2102,18 +2103,18 @@ object SchemaReason {
    * @param lower The least length.
    * @param upper The greatest length, if bounded.
    */
-  final case class TextLength(actual: Long, lower: Long, upper: Option[Long]) extends SchemaReason {
+  final case class TextLength(actual: Long, lower: Int, upper: Option[Int]) extends SchemaReason {
     def kind: SchemaReasonKind = SchemaReasonKind.TextLength
   }
 
   /**
    * An array outside the schema's size.
    *
-   * @param actual Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have any length in no memory.
+   * @param actual Its number of elements: 64-bit, past the ceiling the bounds are held to, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have any length in no memory, and its length is checked against the bounds before any element is encoded.
    * @param lower The least number.
    * @param upper The greatest number, if bounded.
    */
-  final case class ArrayLength(actual: Long, lower: Long, upper: Option[Long]) extends SchemaReason {
+  final case class ArrayLength(actual: Long, lower: Int, upper: Option[Int]) extends SchemaReason {
     def kind: SchemaReasonKind = SchemaReasonKind.ArrayLength
   }
 
@@ -2248,22 +2249,22 @@ object SchemaReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "ByteLength"),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
-          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+          Codec.field("lower", Codec.intIn(0, 2147483639), a.lower),
+          Codec.optionalField("upper", Codec.intIn(0, 2147483639), a.upper)
         ))
       case a: SchemaReason.TextLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "TextLength"),
           Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
-          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
-          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+          Codec.field("lower", Codec.intIn(0, 2147483639), a.lower),
+          Codec.optionalField("upper", Codec.intIn(0, 2147483639), a.upper)
         ))
       case a: SchemaReason.ArrayLength =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "ArrayLength"),
           Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
-          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+          Codec.field("lower", Codec.intIn(0, 2147483639), a.lower),
+          Codec.optionalField("upper", Codec.intIn(0, 2147483639), a.upper)
         ))
       case a: SchemaReason.PatternMismatch =>
         Codec.record(List(
@@ -2351,22 +2352,22 @@ object SchemaReason {
       "ByteLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.intIn(0, 2147483639).decoder)
+            upper <- fields$.optional("upper")(using Codec.intIn(0, 2147483639).decoder)
           } yield SchemaReason.ByteLength(actual, lower, upper)
         },
       "TextLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9007199254740991L).decoder)
-            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.intIn(0, 2147483639).decoder)
+            upper <- fields$.optional("upper")(using Codec.intIn(0, 2147483639).decoder)
           } yield SchemaReason.TextLength(actual, lower, upper)
         },
       "ArrayLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.intIn(0, 2147483639).decoder)
+            upper <- fields$.optional("upper")(using Codec.intIn(0, 2147483639).decoder)
           } yield SchemaReason.ArrayLength(actual, lower, upper)
         },
       "PatternMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "pattern", "actual")) { fields$ =>

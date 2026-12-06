@@ -37,7 +37,7 @@ func EncodePoseidonMerkleProof(x PoseidonMerkleProof, at core.Encoding) (core.Va
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[FieldElement]{Lo: 0, Hi: 256, Enc: EncodeFieldElement, Dec: DecodeFieldElement}.Encode(x.Siblings, inner)
+	f1, err := core.VecOf[FieldElement]{Lo: 0, Hi: core.Some(256), Enc: EncodeFieldElement, Dec: DecodeFieldElement}.Encode(x.Siblings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -54,7 +54,7 @@ func DecodePoseidonMerkleProof(v core.Value) (PoseidonMerkleProof, error) {
 	if err != nil {
 		return PoseidonMerkleProof{}, err
 	}
-	f1, err := core.Required(f, "siblings", core.VecOf[FieldElement]{Lo: 0, Hi: 256, Enc: EncodeFieldElement, Dec: DecodeFieldElement}.Decode)
+	f1, err := core.Required(f, "siblings", core.VecOf[FieldElement]{Lo: 0, Hi: core.Some(256), Enc: EncodeFieldElement, Dec: DecodeFieldElement}.Decode)
 	if err != nil {
 		return PoseidonMerkleProof{}, err
 	}

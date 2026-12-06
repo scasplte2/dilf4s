@@ -211,15 +211,15 @@ func EncodeSigmaRefusalVectors(x SigmaRefusalVectors, at core.Encoding) (core.Va
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[SigmaRefusal]{Lo: 0, Hi: -1, Enc: EncodeSigmaRefusal, Dec: DecodeSigmaRefusal}.Encode(x.Cases, inner)
+	f2, err := core.VecOf[SigmaRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaRefusal, Dec: DecodeSigmaRefusal}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[SigmaOutcome]{Lo: 0, Hi: -1, Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Encode(x.ErgoCases, inner)
+	f3, err := core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Encode(x.ErgoCases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[SigmaOutcome]{Lo: 0, Hi: -1, Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Encode(x.Dilf4sCases, inner)
+	f4, err := core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Encode(x.Dilf4sCases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -238,15 +238,15 @@ func DecodeSigmaRefusalVectors(v core.Value) (SigmaRefusalVectors, error) {
 	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	f2, err := core.Required(f, "cases", core.VecOf[SigmaRefusal]{Lo: 0, Hi: -1, Enc: EncodeSigmaRefusal, Dec: DecodeSigmaRefusal}.Decode)
+	f2, err := core.Required(f, "cases", core.VecOf[SigmaRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaRefusal, Dec: DecodeSigmaRefusal}.Decode)
 	if err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	f3, err := core.Required(f, "ergoCases", core.VecOf[SigmaOutcome]{Lo: 0, Hi: -1, Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Decode)
+	f3, err := core.Required(f, "ergoCases", core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Decode)
 	if err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	f4, err := core.Required(f, "dilf4sCases", core.VecOf[SigmaOutcome]{Lo: 0, Hi: -1, Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Decode)
+	f4, err := core.Required(f, "dilf4sCases", core.VecOf[SigmaOutcome]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaOutcome, Dec: DecodeSigmaOutcome}.Decode)
 	if err != nil {
 		return SigmaRefusalVectors{}, err
 	}

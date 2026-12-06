@@ -3749,7 +3749,7 @@ func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.VecOf[core.PathSegment]{Lo: 0, Hi: 16, Enc: core.EncodePathSegment, Dec: core.DecodePathSegment}.Encode(e.Path, inner)
+		f2, err := core.VecOf[core.PathSegment]{Lo: 0, Hi: core.Some(16), Enc: core.EncodePathSegment, Dec: core.DecodePathSegment}.Encode(e.Path, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -4034,7 +4034,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "path", core.VecOf[core.PathSegment]{Lo: 0, Hi: 16, Enc: core.EncodePathSegment, Dec: core.DecodePathSegment}.Decode)
+		f1, err := core.Required(f, "path", core.VecOf[core.PathSegment]{Lo: 0, Hi: core.Some(16), Enc: core.EncodePathSegment, Dec: core.DecodePathSegment}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -6154,7 +6154,7 @@ func EncodeJlvmTypeReason(x JlvmTypeReason, at core.Encoding) (core.Value, error
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.VecOf[core.ValueKind]{Lo: 1, Hi: 8, Enc: core.EncodeValueKind, Dec: core.DecodeValueKind}.Encode(e.Expected, inner)
+		f1, err := core.VecOf[core.ValueKind]{Lo: 1, Hi: core.Some(8), Enc: core.EncodeValueKind, Dec: core.DecodeValueKind}.Encode(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6247,7 +6247,7 @@ func DecodeJlvmTypeReason(v core.Value) (JlvmTypeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.VecOf[core.ValueKind]{Lo: 1, Hi: 8, Enc: core.EncodeValueKind, Dec: core.DecodeValueKind}.Decode)
+		f0, err := core.Required(f, "expected", core.VecOf[core.ValueKind]{Lo: 1, Hi: core.Some(8), Enc: core.EncodeValueKind, Dec: core.DecodeValueKind}.Decode)
 		if err != nil {
 			return nil, err
 		}

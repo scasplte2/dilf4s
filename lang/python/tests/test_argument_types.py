@@ -8,7 +8,7 @@ from typing import Final
 
 import pytest
 
-from dilf4s import Err, Value, core, jlvm, proofs, signing
+from dilf4s import Err, Ok, Value, core, jlvm, proofs, signing
 from dilf4s.errors import build, canonical, decode_refusal, encode, number, render, schema_reason
 from tests.support import argument, load, mismatch, ok, untyped
 
@@ -73,7 +73,11 @@ def arg(expected: schema_reason.HostType, position: int, element: int | None = N
 
 CASES: Final[list[tuple[str, Call, object]]] = [
     # core: each helper, by the host type and place it refuses
-    ("cbor_encode value", lambda: core.cbor_encode(untyped(1)), arg("value", 0)),
+    (
+        "cbor_encode value",
+        lambda: core.cbor_encode(untyped(1)),
+        Err(encode.TypeMismatch(reason=argument("value", 0))),
+    ),
     ("cbor_decode bytes", lambda: core.cbor_decode(untyped("x")), arg("bytes", 0)),
     ("cbor_decode released view", lambda: core.cbor_decode(RELEASED), arg("bytes", 0)),
     ("cbor_decode_with_limit depth", lambda: core.cbor_decode_with_limit(b"", -1), arg("uint64", 1)),
@@ -84,7 +88,11 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         lambda: core.json_parse_with_max_scale("1", 10**6),
         mismatch(schema_reason.ScaleBound(actual=10**6, maximum=10_000)),
     ),
-    ("value_commitment value", lambda: core.value_commitment(untyped(b"")), arg("value", 0)),
+    (
+        "value_commitment value",
+        lambda: core.value_commitment(untyped(b"")),
+        Err(encode.TypeMismatch(reason=argument("value", 0))),
+    ),
     ("hash_algorithm text", lambda: core.hash_algorithm(untyped(1)), arg("text", 0)),
     ("hash_sizes algorithm", lambda: core.hash_sizes(untyped(1)), arg("hashAlgorithm", 0)),
     ("domain_tag text", lambda: core.domain_tag(untyped(1)), arg("text", 0)),
@@ -94,7 +102,16 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("hash_parts part", lambda: core.hash_parts("SHA-256", untyped([b"", 1])), arg("bytes", 1, 1)),
     ("tagged_hash tag", lambda: core.tagged_hash("SHA-256", untyped(1), b""), arg("domainTag", 1)),
     ("tagged_hash message", lambda: core.tagged_hash("SHA-256", "a/v1", untyped(1)), arg("bytes", 2)),
-    ("content_hash value", lambda: core.content_hash("SHA-256", "a/v1", untyped(1)), arg("value", 2)),
+    (
+        "content_hash value",
+        lambda: core.content_hash("SHA-256", "a/v1", untyped(1)),
+        Err(encode.TypeMismatch(reason=argument("value", 2))),
+    ),
+    (
+        "content_hash_within limit before the tag",
+        lambda: core.content_hash_within("SHA-256", untyped(1), NULL, untyped("1")),
+        Err(encode.TypeMismatch(reason=argument("integer", 3))),
+    ),
     ("expand_message_xmd part", lambda: core.expand_message_xmd("SHA-256", untyped([1]), b"", 1), arg("bytes", 1, 0)),
     ("expand_message_xmd dst", lambda: core.expand_message_xmd("SHA-256", [], untyped(1), 1), arg("bytes", 2)),
     ("expand_message_xmd length", lambda: core.expand_message_xmd("SHA-256", [], b"", -1), arg("uint64", 3)),
@@ -108,13 +125,20 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ),
     (
         "cbor_encode_within limit",
-        lambda: core.cbor_encode_within(NULL, -1),
-        Err(encode.TypeMismatch(reason=argument("uint64", 1))),
+        lambda: core.cbor_encode_within(NULL, untyped(1.0)),
+        Err(encode.TypeMismatch(reason=argument("integer", 1))),
     ),
     (
         "cbor_encoded_length_within limit",
         lambda: core.cbor_encoded_length_within(NULL, untyped("1")),
-        Err(encode.TypeMismatch(reason=argument("uint64", 1))),
+        Err(encode.TypeMismatch(reason=argument("integer", 1))),
+    ),
+    # any int is a limit: a negative one is 0, one past every encoding is the ceiling
+    ("cbor_encode_within negative", lambda: core.cbor_encode_within(NULL, -1), Err(encode.TooLarge(limit=0))),
+    (
+        "value_commitment_within negative",
+        lambda: core.value_commitment_within(NULL, -(2**70)),
+        Err(encode.TooLarge(limit=0)),
     ),
     ("cbor_encode_within over", lambda: core.cbor_encode_within(NULL, 0), Err(encode.TooLarge(limit=0))),
     (
@@ -130,9 +154,10 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ),
     (
         "json_render limit",
-        lambda: core.json_render(NULL, -1),
-        Err(render.Canonical(cause=canonical.TypeMismatch(reason=argument("uint64", 1)))),
+        lambda: core.json_render(NULL, untyped("1")),
+        Err(render.Canonical(cause=canonical.TypeMismatch(reason=argument("integer", 1)))),
     ),
+    ("json_render negative", lambda: core.json_render(NULL, -1), Err(render.TooLarge(limit=0))),
     ("json_render over", lambda: core.json_render(NULL, 3), Err(render.TooLarge(limit=3))),
     (
         "json_render bytes",
@@ -606,7 +631,15 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 284
+    assert len(CASES) == 288
+
+
+def test_any_int_is_a_byte_limit() -> None:
+    """A byte limit is any int, applied as every SDK applies one: past 2**64 it is the ceiling, so a value within it
+    encodes and renders (a negative one is 0: the cases above)."""
+    assert core.cbor_encode_within(NULL, 2**64) == Ok(b"\xf6")
+    assert core.value_commitment_within(NULL, 2**70) == Ok(b"\x01\xf6")
+    assert core.json_render(NULL, 2**64) == Ok("null")
 
 
 def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:

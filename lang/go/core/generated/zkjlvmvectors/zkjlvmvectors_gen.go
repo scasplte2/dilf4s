@@ -368,7 +368,7 @@ func EncodeZkJlvmVectors(x ZkJlvmVectors, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[ZkJlvmCall]{Lo: 0, Hi: -1, Enc: EncodeZkJlvmCall, Dec: DecodeZkJlvmCall}.Encode(x.Calls, inner)
+	f6, err := core.VecOf[ZkJlvmCall]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkJlvmCall, Dec: DecodeZkJlvmCall}.Encode(x.Calls, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -403,7 +403,7 @@ func DecodeZkJlvmVectors(v core.Value) (ZkJlvmVectors, error) {
 	if err != nil {
 		return ZkJlvmVectors{}, err
 	}
-	f6, err := core.Required(f, "calls", core.VecOf[ZkJlvmCall]{Lo: 0, Hi: -1, Enc: EncodeZkJlvmCall, Dec: DecodeZkJlvmCall}.Decode)
+	f6, err := core.Required(f, "calls", core.VecOf[ZkJlvmCall]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkJlvmCall, Dec: DecodeZkJlvmCall}.Decode)
 	if err != nil {
 		return ZkJlvmVectors{}, err
 	}

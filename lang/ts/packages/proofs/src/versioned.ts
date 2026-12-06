@@ -14,7 +14,7 @@ import { argumentType, isArrayGuarded, isArrayLength, isRevokedProxy, keepGiven,
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
 import { invalidLength } from "./causes.js";
-import { algorithmArg, bytesArg, foldIterable, isMeasuredBytes, isObject, isSized, measured, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
+import { algorithmArg, foldIterable, isMeasuredBytes, isObject, isSized, measured, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput } from "./input.js";
 import * as trie from "./trie.js";
 import { TRIE } from "./trie-internal.js";
@@ -897,12 +897,16 @@ export class VersionedTrie<V> {
     return v.ok ? viaTrieHash(TRIE.valueHash(this.hashing, v.value)) : v;
   }
 
-  /** The hash a trie commits for a byte string: the top trie's slots and the history trie's state roots. */
-  bytesHash(b: Uint8Array): Result<Uint8Array, TypeMismatch> {
+  /**
+   * The hash a trie commits for a byte string: the top trie's slots and the history trie's state roots. One whose
+   * commitment (the tag byte, then its bytes) is over `cbor.MAX_ENCODED_BYTES` is `Trie.TooLarge`, as {@link valueHash}
+   * refuses it, from its length, never read.
+   */
+  bytesHash(b: Uint8Array): C<Uint8Array> {
     if (!PROFILE.has(this)) return err(notAProfile());
-    // a byte string of any length is committed
-    const bytes = bytesArg(b, 0);
-    return bytes.ok ? ok(TRIE.bytesHash(this.hashing, bytes.value)) : bytes;
+    const view = ownBytes(b, cbor.MAX_ENCODED_BYTES - 1);
+    if (view === undefined) return err(argumentType("bytes", 0));
+    return typeof view === "number" ? viaTrieHash(err({ kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES })) : ok(TRIE.bytesHash(this.hashing, view));
   }
 
   #bytesHash(b: Uint8Array): Uint8Array {

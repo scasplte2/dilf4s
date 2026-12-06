@@ -614,11 +614,11 @@ func EncodeEcrecoverVectors(x EcrecoverVectors, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: -1, Enc: EncodeEcrecoverRecovery, Dec: DecodeEcrecoverRecovery}.Encode(x.Recoveries, inner)
+	f0, err := core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: core.None[int](), Enc: EncodeEcrecoverRecovery, Dec: DecodeEcrecoverRecovery}.Encode(x.Recoveries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: -1, Enc: EncodeEcrecoverPublicKey, Dec: DecodeEcrecoverPublicKey}.Encode(x.PublicKeys, inner)
+	f1, err := core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeEcrecoverPublicKey, Dec: DecodeEcrecoverPublicKey}.Encode(x.PublicKeys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -631,11 +631,11 @@ func DecodeEcrecoverVectors(v core.Value) (EcrecoverVectors, error) {
 	if err != nil {
 		return EcrecoverVectors{}, err
 	}
-	f0, err := core.Required(f, "recoveries", core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: -1, Enc: EncodeEcrecoverRecovery, Dec: DecodeEcrecoverRecovery}.Decode)
+	f0, err := core.Required(f, "recoveries", core.VecOf[EcrecoverRecovery]{Lo: 0, Hi: core.None[int](), Enc: EncodeEcrecoverRecovery, Dec: DecodeEcrecoverRecovery}.Decode)
 	if err != nil {
 		return EcrecoverVectors{}, err
 	}
-	f1, err := core.Required(f, "publicKeys", core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: -1, Enc: EncodeEcrecoverPublicKey, Dec: DecodeEcrecoverPublicKey}.Decode)
+	f1, err := core.Required(f, "publicKeys", core.VecOf[EcrecoverPublicKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeEcrecoverPublicKey, Dec: DecodeEcrecoverPublicKey}.Decode)
 	if err != nil {
 		return EcrecoverVectors{}, err
 	}
@@ -856,15 +856,15 @@ func EncodeEip2333Vectors(x Eip2333Vectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[Eip2333Case]{Lo: 0, Hi: -1, Enc: EncodeEip2333Case, Dec: DecodeEip2333Case}.Encode(x.Cases, inner)
+	f0, err := core.VecOf[Eip2333Case]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333Case, Dec: DecodeEip2333Case}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: -1, Enc: EncodeEip2333MasterRefusal, Dec: DecodeEip2333MasterRefusal}.Encode(x.MasterRefusals, inner)
+	f1, err := core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333MasterRefusal, Dec: DecodeEip2333MasterRefusal}.Encode(x.MasterRefusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: -1, Enc: EncodeEip2333ChildRefusal, Dec: DecodeEip2333ChildRefusal}.Encode(x.ChildRefusals, inner)
+	f2, err := core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333ChildRefusal, Dec: DecodeEip2333ChildRefusal}.Encode(x.ChildRefusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -877,15 +877,15 @@ func DecodeEip2333Vectors(v core.Value) (Eip2333Vectors, error) {
 	if err != nil {
 		return Eip2333Vectors{}, err
 	}
-	f0, err := core.Required(f, "cases", core.VecOf[Eip2333Case]{Lo: 0, Hi: -1, Enc: EncodeEip2333Case, Dec: DecodeEip2333Case}.Decode)
+	f0, err := core.Required(f, "cases", core.VecOf[Eip2333Case]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333Case, Dec: DecodeEip2333Case}.Decode)
 	if err != nil {
 		return Eip2333Vectors{}, err
 	}
-	f1, err := core.Required(f, "masterRefusals", core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: -1, Enc: EncodeEip2333MasterRefusal, Dec: DecodeEip2333MasterRefusal}.Decode)
+	f1, err := core.Required(f, "masterRefusals", core.VecOf[Eip2333MasterRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333MasterRefusal, Dec: DecodeEip2333MasterRefusal}.Decode)
 	if err != nil {
 		return Eip2333Vectors{}, err
 	}
-	f2, err := core.Required(f, "childRefusals", core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: -1, Enc: EncodeEip2333ChildRefusal, Dec: DecodeEip2333ChildRefusal}.Decode)
+	f2, err := core.Required(f, "childRefusals", core.VecOf[Eip2333ChildRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeEip2333ChildRefusal, Dec: DecodeEip2333ChildRefusal}.Decode)
 	if err != nil {
 		return Eip2333Vectors{}, err
 	}
@@ -1023,7 +1023,7 @@ func EncodeIcarusVector(x IcarusVector, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[SignedMessage]{Lo: 0, Hi: -1, Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Encode(x.Signatures, inner)
+	f9, err := core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Encode(x.Signatures, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1072,7 +1072,7 @@ func DecodeIcarusVector(v core.Value) (IcarusVector, error) {
 	if err != nil {
 		return IcarusVector{}, err
 	}
-	f9, err := core.Required(f, "signatures", core.VecOf[SignedMessage]{Lo: 0, Hi: -1, Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Decode)
+	f9, err := core.Required(f, "signatures", core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Decode)
 	if err != nil {
 		return IcarusVector{}, err
 	}
@@ -1355,7 +1355,7 @@ func EncodeKeyRefusal(x KeyRefusal, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Words, inner, core.VecOf[string]{Lo: 0, Hi: -1, Enc: core.EncodeText, Dec: core.DecodeText}.Encode)
+	f5, err := core.EncodeOptional(x.Words, inner, core.VecOf[string]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeText, Dec: core.DecodeText}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1408,7 +1408,7 @@ func DecodeKeyRefusal(v core.Value) (KeyRefusal, error) {
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f5, err := core.OptionalField(f, "words", core.VecOf[string]{Lo: 0, Hi: -1, Enc: core.EncodeText, Dec: core.DecodeText}.Decode)
+	f5, err := core.OptionalField(f, "words", core.VecOf[string]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeText, Dec: core.DecodeText}.Decode)
 	if err != nil {
 		return KeyRefusal{}, err
 	}
@@ -1526,7 +1526,7 @@ func EncodePathIndices(x PathIndices, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[uint64]{Lo: 0, Hi: -1, Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode(x.Indices, inner)
+	f0, err := core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode(x.Indices, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1539,7 +1539,7 @@ func DecodePathIndices(v core.Value) (PathIndices, error) {
 	if err != nil {
 		return PathIndices{}, err
 	}
-	f0, err := core.Required(f, "indices", core.VecOf[uint64]{Lo: 0, Hi: -1, Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode)
+	f0, err := core.Required(f, "indices", core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode)
 	if err != nil {
 		return PathIndices{}, err
 	}
@@ -1668,7 +1668,7 @@ func EncodeSigningKey(x SigningKey, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[SignedMessage]{Lo: 0, Hi: -1, Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Encode(x.Signatures, inner)
+	f3, err := core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Encode(x.Signatures, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1693,7 +1693,7 @@ func DecodeSigningKey(v core.Value) (SigningKey, error) {
 	if err != nil {
 		return SigningKey{}, err
 	}
-	f3, err := core.Required(f, "signatures", core.VecOf[SignedMessage]{Lo: 0, Hi: -1, Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Decode)
+	f3, err := core.Required(f, "signatures", core.VecOf[SignedMessage]{Lo: 0, Hi: core.None[int](), Enc: EncodeSignedMessage, Dec: DecodeSignedMessage}.Decode)
 	if err != nil {
 		return SigningKey{}, err
 	}
@@ -1719,7 +1719,7 @@ func EncodeSigningScheme(x SigningScheme, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[SigningKey]{Lo: 0, Hi: -1, Enc: EncodeSigningKey, Dec: DecodeSigningKey}.Encode(x.Keys, inner)
+	f1, err := core.VecOf[SigningKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigningKey, Dec: DecodeSigningKey}.Encode(x.Keys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1736,7 +1736,7 @@ func DecodeSigningScheme(v core.Value) (SigningScheme, error) {
 	if err != nil {
 		return SigningScheme{}, err
 	}
-	f1, err := core.Required(f, "keys", core.VecOf[SigningKey]{Lo: 0, Hi: -1, Enc: EncodeSigningKey, Dec: DecodeSigningKey}.Decode)
+	f1, err := core.Required(f, "keys", core.VecOf[SigningKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigningKey, Dec: DecodeSigningKey}.Decode)
 	if err != nil {
 		return SigningScheme{}, err
 	}
@@ -1803,11 +1803,11 @@ func EncodeSigningVectors(x SigningVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[SigningScheme]{Lo: 0, Hi: -1, Enc: EncodeSigningScheme, Dec: DecodeSigningScheme}.Encode(x.Signing, inner)
+	f3, err := core.VecOf[SigningScheme]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigningScheme, Dec: DecodeSigningScheme}.Encode(x.Signing, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[Bip39Vector]{Lo: 0, Hi: -1, Enc: EncodeBip39Vector, Dec: DecodeBip39Vector}.Encode(x.Bip39, inner)
+	f4, err := core.VecOf[Bip39Vector]{Lo: 0, Hi: core.None[int](), Enc: EncodeBip39Vector, Dec: DecodeBip39Vector}.Encode(x.Bip39, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1823,23 +1823,23 @@ func EncodeSigningVectors(x SigningVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[BlsPopVector]{Lo: 0, Hi: -1, Enc: EncodeBlsPopVector, Dec: DecodeBlsPopVector}.Encode(x.BlsPop, inner)
+	f8, err := core.VecOf[BlsPopVector]{Lo: 0, Hi: core.None[int](), Enc: EncodeBlsPopVector, Dec: DecodeBlsPopVector}.Encode(x.BlsPop, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[VerificationCase]{Lo: 0, Hi: -1, Enc: EncodeVerificationCase, Dec: DecodeVerificationCase}.Encode(x.Verification, inner)
+	f9, err := core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVerificationCase, Dec: DecodeVerificationCase}.Encode(x.Verification, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.VecOf[KeyDecodingCase]{Lo: 0, Hi: -1, Enc: EncodeKeyDecodingCase, Dec: DecodeKeyDecodingCase}.Encode(x.KeyDecoding, inner)
+	f10, err := core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeKeyDecodingCase, Dec: DecodeKeyDecodingCase}.Encode(x.KeyDecoding, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[PathCase]{Lo: 0, Hi: -1, Enc: EncodePathCase, Dec: DecodePathCase}.Encode(x.Paths, inner)
+	f11, err := core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Enc: EncodePathCase, Dec: DecodePathCase}.Encode(x.Paths, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.VecOf[KeyRefusal]{Lo: 0, Hi: -1, Enc: EncodeKeyRefusal, Dec: DecodeKeyRefusal}.Encode(x.KeyRefusals, inner)
+	f12, err := core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeKeyRefusal, Dec: DecodeKeyRefusal}.Encode(x.KeyRefusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1870,11 +1870,11 @@ func DecodeSigningVectors(v core.Value) (SigningVectors, error) {
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f3, err := core.Required(f, "signing", core.VecOf[SigningScheme]{Lo: 0, Hi: -1, Enc: EncodeSigningScheme, Dec: DecodeSigningScheme}.Decode)
+	f3, err := core.Required(f, "signing", core.VecOf[SigningScheme]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigningScheme, Dec: DecodeSigningScheme}.Decode)
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f4, err := core.Required(f, "bip39", core.VecOf[Bip39Vector]{Lo: 0, Hi: -1, Enc: EncodeBip39Vector, Dec: DecodeBip39Vector}.Decode)
+	f4, err := core.Required(f, "bip39", core.VecOf[Bip39Vector]{Lo: 0, Hi: core.None[int](), Enc: EncodeBip39Vector, Dec: DecodeBip39Vector}.Decode)
 	if err != nil {
 		return SigningVectors{}, err
 	}
@@ -1890,23 +1890,23 @@ func DecodeSigningVectors(v core.Value) (SigningVectors, error) {
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f8, err := core.Required(f, "blsPop", core.VecOf[BlsPopVector]{Lo: 0, Hi: -1, Enc: EncodeBlsPopVector, Dec: DecodeBlsPopVector}.Decode)
+	f8, err := core.Required(f, "blsPop", core.VecOf[BlsPopVector]{Lo: 0, Hi: core.None[int](), Enc: EncodeBlsPopVector, Dec: DecodeBlsPopVector}.Decode)
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f9, err := core.Required(f, "verification", core.VecOf[VerificationCase]{Lo: 0, Hi: -1, Enc: EncodeVerificationCase, Dec: DecodeVerificationCase}.Decode)
+	f9, err := core.Required(f, "verification", core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVerificationCase, Dec: DecodeVerificationCase}.Decode)
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f10, err := core.Required(f, "keyDecoding", core.VecOf[KeyDecodingCase]{Lo: 0, Hi: -1, Enc: EncodeKeyDecodingCase, Dec: DecodeKeyDecodingCase}.Decode)
+	f10, err := core.Required(f, "keyDecoding", core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeKeyDecodingCase, Dec: DecodeKeyDecodingCase}.Decode)
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f11, err := core.Required(f, "paths", core.VecOf[PathCase]{Lo: 0, Hi: -1, Enc: EncodePathCase, Dec: DecodePathCase}.Decode)
+	f11, err := core.Required(f, "paths", core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Enc: EncodePathCase, Dec: DecodePathCase}.Decode)
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f12, err := core.Required(f, "keyRefusals", core.VecOf[KeyRefusal]{Lo: 0, Hi: -1, Enc: EncodeKeyRefusal, Dec: DecodeKeyRefusal}.Decode)
+	f12, err := core.Required(f, "keyRefusals", core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeKeyRefusal, Dec: DecodeKeyRefusal}.Decode)
 	if err != nil {
 		return SigningVectors{}, err
 	}

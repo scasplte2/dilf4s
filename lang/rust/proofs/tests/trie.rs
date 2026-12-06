@@ -105,7 +105,7 @@ fn tags_match_core() {
     }
     assert_eq!(t.empty(), TaggedHash::<H>::new(DomainTag::new(trie::EMPTY_TAG).unwrap()).hash(&[]));
     let value_tag = TaggedHash::<H>::new(DomainTag::new(trie::VALUE_TAG).unwrap());
-    assert_eq!(t.value_of(&Value::bytes(b"xy".to_vec())), value_tag.hash(b"\x00xy"));
+    assert_eq!(t.value_of(&Value::bytes(b"xy".to_vec())).unwrap(), value_tag.hash(b"\x00xy"));
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn produced(t: &TrieHashing<H>, mode: KeyMode, f: &dilf4s_core::generated::trie_
             &bounds.iter().map(|(f, u)| (f.as_slice(), u.as_deref())).collect::<Vec<_>>(),
         )
         .unwrap();
-    dilf4s_core::hex::encode(&cbor::encode(&proof.to_value().unwrap()))
+    dilf4s_core::hex::encode(&cbor::encode(&proof.to_value().unwrap()).unwrap())
 }
 
 // ---- a test-side prover: the whole trie as a proof, then stubs where asked
@@ -322,9 +322,10 @@ struct Committed {
 fn committed(mode: KeyMode, kv: &[(&[u8], Value)]) -> Committed {
     let t = TrieHashing::<H>::new();
     let values: BTreeMap<Vec<u8>, Value> = kv.iter().map(|(k, v)| (k.to_vec(), v.clone())).collect();
-    let entries: Vec<(Bits, Digest<H>)> = values.iter().map(|(k, v)| (Bits::from_bytes(k), t.value_of(v))).collect();
+    let entries: Vec<(Bits, Digest<H>)> =
+        values.iter().map(|(k, v)| (Bits::from_bytes(k), t.value_of(v).unwrap())).collect();
     let tree = split(&entries, 0);
-    let root = root_from_entries(&t, mode, values.iter().map(|(k, v)| (k.as_slice(), t.value_of(v)))).unwrap();
+    let root = root_from_entries(&t, mode, values.iter().map(|(k, v)| (k.as_slice(), t.value_of(v).unwrap()))).unwrap();
     assert_eq!(root, node_hash(&t, &tree), "builder and test prover agree");
     Committed { mode, root: root.as_bytes().to_vec(), tree, values }
 }
@@ -1126,7 +1127,8 @@ fn a_sibling_identical_to_an_expanded_node_stays_a_stub() {
 fn the_whole_trie_is_the_proof_of_the_empty_prefix() {
     let c = sample();
     let t = TrieHashing::<H>::new();
-    let trie = Trie::from_entries(&t, c.mode, c.values.iter().map(|(k, v)| (k.as_slice(), t.value_of(v)))).unwrap();
+    let trie =
+        Trie::from_entries(&t, c.mode, c.values.iter().map(|(k, v)| (k.as_slice(), t.value_of(v).unwrap()))).unwrap();
     assert_eq!(trie.root().as_bytes(), c.root.as_slice());
     assert_eq!(trie.prove(&[], &[b""], &[]).unwrap().to_value().unwrap(), c.proof(&[]));
     assert_eq!(trie.prove(&[], &[], &[(b"", None)]).unwrap().to_value().unwrap(), c.proof(&[]));

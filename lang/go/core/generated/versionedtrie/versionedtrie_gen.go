@@ -93,11 +93,11 @@ func EncodeVersionedTrieDelta(x VersionedTrieDelta, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[VersionedTrieUpsert]{Lo: 0, Hi: -1, Enc: EncodeVersionedTrieUpsert, Dec: DecodeVersionedTrieUpsert}.Encode(x.Upserts, inner)
+	f2, err := core.VecOf[VersionedTrieUpsert]{Lo: 0, Hi: core.None[int](), Enc: EncodeVersionedTrieUpsert, Dec: DecodeVersionedTrieUpsert}.Encode(x.Upserts, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[StateKey]{Lo: 0, Hi: -1, Enc: EncodeStateKey, Dec: DecodeStateKey}.Encode(x.Removes, inner)
+	f3, err := core.VecOf[StateKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeStateKey, Dec: DecodeStateKey}.Encode(x.Removes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -118,11 +118,11 @@ func DecodeVersionedTrieDelta(v core.Value) (VersionedTrieDelta, error) {
 	if err != nil {
 		return VersionedTrieDelta{}, err
 	}
-	f2, err := core.Required(f, "upserts", core.VecOf[VersionedTrieUpsert]{Lo: 0, Hi: -1, Enc: EncodeVersionedTrieUpsert, Dec: DecodeVersionedTrieUpsert}.Decode)
+	f2, err := core.Required(f, "upserts", core.VecOf[VersionedTrieUpsert]{Lo: 0, Hi: core.None[int](), Enc: EncodeVersionedTrieUpsert, Dec: DecodeVersionedTrieUpsert}.Decode)
 	if err != nil {
 		return VersionedTrieDelta{}, err
 	}
-	f3, err := core.Required(f, "removes", core.VecOf[StateKey]{Lo: 0, Hi: -1, Enc: EncodeStateKey, Dec: DecodeStateKey}.Decode)
+	f3, err := core.Required(f, "removes", core.VecOf[StateKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeStateKey, Dec: DecodeStateKey}.Decode)
 	if err != nil {
 		return VersionedTrieDelta{}, err
 	}
@@ -362,7 +362,7 @@ func EncodeVersionedTrieSnapshotHistory(x VersionedTrieSnapshotHistory, at core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[VersionedTrieVersion]{Lo: 1, Hi: 1024, Enc: EncodeVersionedTrieVersion, Dec: DecodeVersionedTrieVersion}.Encode(x.History, inner)
+	f0, err := core.VecOf[VersionedTrieVersion]{Lo: 1, Hi: core.Some(1024), Enc: EncodeVersionedTrieVersion, Dec: DecodeVersionedTrieVersion}.Encode(x.History, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -375,7 +375,7 @@ func DecodeVersionedTrieSnapshotHistory(v core.Value) (VersionedTrieSnapshotHist
 	if err != nil {
 		return VersionedTrieSnapshotHistory{}, err
 	}
-	f0, err := core.Required(f, "history", core.VecOf[VersionedTrieVersion]{Lo: 1, Hi: 1024, Enc: EncodeVersionedTrieVersion, Dec: DecodeVersionedTrieVersion}.Decode)
+	f0, err := core.Required(f, "history", core.VecOf[VersionedTrieVersion]{Lo: 1, Hi: core.Some(1024), Enc: EncodeVersionedTrieVersion, Dec: DecodeVersionedTrieVersion}.Decode)
 	if err != nil {
 		return VersionedTrieSnapshotHistory{}, err
 	}
@@ -394,7 +394,7 @@ func EncodeVersionedTrieSnapshotState(x VersionedTrieSnapshotState, at core.Enco
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[VersionedTrieUpsert]{Lo: 1, Hi: 1024, Enc: EncodeVersionedTrieUpsert, Dec: DecodeVersionedTrieUpsert}.Encode(x.State, inner)
+	f0, err := core.VecOf[VersionedTrieUpsert]{Lo: 1, Hi: core.Some(1024), Enc: EncodeVersionedTrieUpsert, Dec: DecodeVersionedTrieUpsert}.Encode(x.State, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -407,7 +407,7 @@ func DecodeVersionedTrieSnapshotState(v core.Value) (VersionedTrieSnapshotState,
 	if err != nil {
 		return VersionedTrieSnapshotState{}, err
 	}
-	f0, err := core.Required(f, "state", core.VecOf[VersionedTrieUpsert]{Lo: 1, Hi: 1024, Enc: EncodeVersionedTrieUpsert, Dec: DecodeVersionedTrieUpsert}.Decode)
+	f0, err := core.Required(f, "state", core.VecOf[VersionedTrieUpsert]{Lo: 1, Hi: core.Some(1024), Enc: EncodeVersionedTrieUpsert, Dec: DecodeVersionedTrieUpsert}.Decode)
 	if err != nil {
 		return VersionedTrieSnapshotState{}, err
 	}

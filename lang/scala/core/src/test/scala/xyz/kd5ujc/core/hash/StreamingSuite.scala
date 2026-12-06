@@ -417,11 +417,11 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
       expect
         .same((ceiling, 0L), absorbed(t.value(heavy)))
         .and(expect.same((ceiling, 0L), absorbed(t.value(lazyBytes))))
-        .and(expect.same((Left(Cbor.TooLarge(1000L)), 0L), absorbed(t.valueWithin(long, 1000L))))
-        .and(expect.same((Left(Cbor.TooLarge(1002L)), 0L), absorbed(t.valueWithin(long, 1002L))))
+        .and(expect.same((Left(Cbor.TooLarge(1000)), 0L), absorbed(t.valueWithin(long, 1000L))))
+        .and(expect.same((Left(Cbor.TooLarge(1002)), 0L), absorbed(t.valueWithin(long, 1002L))))
         .and(expect.same(1003L + prefix, absorbed(t.valueWithin(long, 1003L))._2))
         .and(expect.same(Right(oracleTagged(() => new SHA256Digest(), BufferedCbor.encode(long))), t.valueWithin(long, 1003L).map(_.bytes)))
-        .and(expect.same(Left(Cbor.TooLarge(0L)), Cbor.sourceWithin(CNull, -1L).map(_ => ())))
+        .and(expect.same(Left(Cbor.TooLarge(0)), Cbor.sourceWithin(CNull, -1L).map(_ => ())))
         .and(expect.same(ceiling, Cbor.source(heavy).map(_ => ())))
     }
   }

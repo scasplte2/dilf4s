@@ -407,7 +407,7 @@ func EncodeZkPairing(x ZkPairing, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[ZkPair]{Lo: 0, Hi: -1, Enc: EncodeZkPair, Dec: DecodeZkPair}.Encode(x.Pairs, inner)
+	f1, err := core.VecOf[ZkPair]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkPair, Dec: DecodeZkPair}.Encode(x.Pairs, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -428,7 +428,7 @@ func DecodeZkPairing(v core.Value) (ZkPairing, error) {
 	if err != nil {
 		return ZkPairing{}, err
 	}
-	f1, err := core.Required(f, "pairs", core.VecOf[ZkPair]{Lo: 0, Hi: -1, Enc: EncodeZkPair, Dec: DecodeZkPair}.Decode)
+	f1, err := core.Required(f, "pairs", core.VecOf[ZkPair]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkPair, Dec: DecodeZkPair}.Decode)
 	if err != nil {
 		return ZkPairing{}, err
 	}
@@ -626,19 +626,19 @@ func EncodeZkVectors(x ZkVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[ZkAdd]{Lo: 0, Hi: -1, Enc: EncodeZkAdd, Dec: DecodeZkAdd}.Encode(x.Add, inner)
+	f3, err := core.VecOf[ZkAdd]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkAdd, Dec: DecodeZkAdd}.Encode(x.Add, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[ZkMul]{Lo: 0, Hi: -1, Enc: EncodeZkMul, Dec: DecodeZkMul}.Encode(x.Mul, inner)
+	f4, err := core.VecOf[ZkMul]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkMul, Dec: DecodeZkMul}.Encode(x.Mul, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[ZkPairing]{Lo: 0, Hi: -1, Enc: EncodeZkPairing, Dec: DecodeZkPairing}.Encode(x.Pairing, inner)
+	f5, err := core.VecOf[ZkPairing]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkPairing, Dec: DecodeZkPairing}.Encode(x.Pairing, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[ZkSp1Groth16]{Lo: 0, Hi: -1, Enc: EncodeZkSp1Groth16, Dec: DecodeZkSp1Groth16}.Encode(x.Sp1Groth16, inner)
+	f6, err := core.VecOf[ZkSp1Groth16]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkSp1Groth16, Dec: DecodeZkSp1Groth16}.Encode(x.Sp1Groth16, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -661,19 +661,19 @@ func DecodeZkVectors(v core.Value) (ZkVectors, error) {
 	if err != nil {
 		return ZkVectors{}, err
 	}
-	f3, err := core.Required(f, "add", core.VecOf[ZkAdd]{Lo: 0, Hi: -1, Enc: EncodeZkAdd, Dec: DecodeZkAdd}.Decode)
+	f3, err := core.Required(f, "add", core.VecOf[ZkAdd]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkAdd, Dec: DecodeZkAdd}.Decode)
 	if err != nil {
 		return ZkVectors{}, err
 	}
-	f4, err := core.Required(f, "mul", core.VecOf[ZkMul]{Lo: 0, Hi: -1, Enc: EncodeZkMul, Dec: DecodeZkMul}.Decode)
+	f4, err := core.Required(f, "mul", core.VecOf[ZkMul]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkMul, Dec: DecodeZkMul}.Decode)
 	if err != nil {
 		return ZkVectors{}, err
 	}
-	f5, err := core.Required(f, "pairing", core.VecOf[ZkPairing]{Lo: 0, Hi: -1, Enc: EncodeZkPairing, Dec: DecodeZkPairing}.Decode)
+	f5, err := core.Required(f, "pairing", core.VecOf[ZkPairing]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkPairing, Dec: DecodeZkPairing}.Decode)
 	if err != nil {
 		return ZkVectors{}, err
 	}
-	f6, err := core.Required(f, "sp1Groth16", core.VecOf[ZkSp1Groth16]{Lo: 0, Hi: -1, Enc: EncodeZkSp1Groth16, Dec: DecodeZkSp1Groth16}.Decode)
+	f6, err := core.Required(f, "sp1Groth16", core.VecOf[ZkSp1Groth16]{Lo: 0, Hi: core.None[int](), Enc: EncodeZkSp1Groth16, Dec: DecodeZkSp1Groth16}.Decode)
 	if err != nil {
 		return ZkVectors{}, err
 	}

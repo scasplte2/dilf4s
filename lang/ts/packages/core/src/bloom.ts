@@ -11,7 +11,7 @@
  */
 import { tooLarge } from "./budget.js";
 import { copyBytes, isBytes, ownAny, ownCopyAny } from "./bytes.js";
-import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
+import { Feeding, feedFitting, fitsWithin, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type CanonicalError, type TooLarge, type TypeMismatch } from "./error.js";
 import type { BloomError } from "./generated/bloom_errors.js";
 import { BLOOM_MAX_BITS, BLOOM_MAX_HASHES, BLOOM_MIN_BITS } from "./generated/limits.js";
@@ -47,11 +47,25 @@ function itemDigest(item: Uint8Array): Uint8Array {
   return h.digest();
 }
 
-/** The tagged hash of a value's canonical encoding, streamed into the hash, never built; `TooLarge` past the ceiling. */
-function valueDigest(value: Value): Result<Uint8Array, TooLarge> {
+/** `TooLarge` if `value`'s encoding is past the ceiling: from its weight when that is over, else measured. */
+function fits(value: Value): Result<undefined, TooLarge> {
+  return fitsWithin(value, 0, MAX_ENCODED_BYTES);
+}
+
+/**
+ * The tagged hash of a value's canonical encoding, streamed into the hash, never built. Its length is settled by
+ * {@link fits} before the hash is started, so nothing is hashed for a value it refuses.
+ */
+function fittingDigest(value: Value): Uint8Array {
   const h = tagged();
-  const e = encodeIntoWithin(new Feeding(h), value, MAX_ENCODED_BYTES);
-  return e.ok ? ok(h.digest()) : e;
+  feedFitting(new Feeding(h), value, MAX_ENCODED_BYTES);
+  return h.digest();
+}
+
+/** {@link fittingDigest} of a value {@link fits} accepts, or its `TooLarge`. */
+function valueDigest(value: Value): Result<Uint8Array, TooLarge> {
+  const f = fits(value);
+  return f.ok ? ok(fittingDigest(value)) : f;
 }
 
 /**
@@ -127,9 +141,10 @@ function itemDigests(items: readonly unknown[]): Result<readonly Uint8Array[], T
 
 /**
  * The digest of each of `values`, the argument at position 0: an array of canonical values, every element's type
- * checked, then every value's cached weight, before any is encoded. What is not an array, or an element that is not a
- * value, is a `TypeMismatch`; a value whose encoding is past `cbor.MAX_ENCODED_BYTES` is `TooLarge` (from its weight
- * when that is over: no encoding is shorter than its value's weight).
+ * checked, then every value's cached weight, then every value's encoded length, before any is hashed. What is not an
+ * array, or an element that is not a value, is a `TypeMismatch`; a value whose encoding is past
+ * `cbor.MAX_ENCODED_BYTES` is `TooLarge` (from its weight when that is over: no encoding is shorter than its value's
+ * weight).
  */
 function valueDigests(values: readonly unknown[]): Result<readonly Uint8Array[], TooLarge | TypeMismatch> {
   const count: unknown = isArrayGuarded(values) ? values.length : undefined;
@@ -141,13 +156,11 @@ function valueDigests(values: readonly unknown[]): Result<readonly Uint8Array[],
     own.push(v);
   }
   if (own.some((v) => v.weight > BigInt(MAX_ENCODED_BYTES))) return err(tooLarge(MAX_ENCODED_BYTES));
-  const out: Uint8Array[] = [];
   for (const v of own) {
-    const d = valueDigest(v);
-    if (!d.ok) return d;
-    out.push(d.value);
+    const f = fits(v);
+    if (!f.ok) return f;
   }
-  return ok(out);
+  return ok(own.map(fittingDigest));
 }
 
 /** `self` and `other` combined byte by byte by `op`, or `Mismatch` for filters of different parameters. */

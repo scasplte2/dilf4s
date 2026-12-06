@@ -454,3 +454,37 @@ func TestAddValuesRefusesALongBatchBeforeHashingIt(t *testing.T) {
 		}
 	}
 }
+
+// A value past core.MaxEncodedBytes is refused before the tagged hash is built, so the tag is not hashed either: a
+// membership query allocates no more than measuring the value does, and a batch, refused from the value's weight,
+// allocates nothing, where building the tagged hash would allocate the tag's digest.
+func TestAValuePastTheCeilingIsRefusedBeforeTheTagIsHashed(t *testing.T) {
+	f, err := bloom.Empty(bloom.Ledger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := core.Bytes(make([]byte, 1<<20))
+	shared := make([]core.Value, 2048)
+	for i := range shared {
+		shared[i] = chunk
+	}
+	heavy, err := core.Array(shared...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := []core.Value{core.Null(), heavy}
+	want := core.TooLarge{Limit: core.MaxEncodedBytes}
+	if _, err := f.ContainsValue(heavy); err != want {
+		t.Errorf("ContainsValue: %v, want %v", err, want)
+	}
+	if _, err := f.AddValues(batch...); err != want {
+		t.Errorf("AddValues: %v, want %v", err, want)
+	}
+	measured := testing.AllocsPerRun(10, func() { _, _ = core.EncodedLengthWithin(heavy, core.MaxEncodedBytes) })
+	if queried := testing.AllocsPerRun(10, func() { _, _ = f.ContainsValue(heavy) }); queried != measured {
+		t.Errorf("ContainsValue made %v allocations before refusing, measuring makes %v", queried, measured)
+	}
+	if added := testing.AllocsPerRun(10, func() { _, _ = f.AddValues(batch...) }); added != 0 {
+		t.Errorf("AddValues made %v allocations before refusing", added)
+	}
+}

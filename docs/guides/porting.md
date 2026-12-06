@@ -71,10 +71,10 @@ compiles everywhere but there. Generate the mapping from the wrapped library's g
 **Build.** `canonical-encoding.md` whole: the value model with its width caps and cached weight and depth; CBOR
 encode and decode in the refusal order of §2; `encodeWithin` and `encodedLengthWithin`; the JSON parser in §3's
 order; `renderWithin`; tagged hashing over all seven algorithms; domain tags; digests from hex; `expand_message_xmd`;
-the value commitment; content hashes and commitments within a caller's byte limit (`conformance.md` §4; Rust
-lacks them, `parity.md` GAP-21); `Preview`. Implement the encoding ceiling (`MaxEncodedBytes`) as the reference does until
-`parity.md` GAP-1 is decided: `conformance.md` §4 allows an SDK without one, as Rust is, but then a content hash
-past the ceiling is a digest where the reference refuses. The Bloom filter of `bloom.md`, on core's tagged hash.
+the value commitment; content hashes and commitments within a caller's byte limit; `Preview`. Implement both ceilings
+of `conformance.md` §4 with its limit rule: encodings at `MaxEncodedBytes` (2^31 - 9 bytes) and renderings at
+`MaxRenderBytes` (2^29 - 24), a caller's limit past a ceiling applied as the ceiling, and a streamed form refused
+before its hash absorbs a byte. The Bloom filter of `bloom.md`, on core's tagged hash.
 
 **Vectors that must pass.**
 - `canonical_encoding_v2.json`: all 11 sections. Run `encodedLengthWithin` on every CBOR `limits` row as well as
@@ -327,7 +327,7 @@ Pin exact versions in `go.mod`, and check the rows named here before you trust a
 - **Vectors.** Every vector file runs through the **Python** API, loaded with the binding's own canonical JSON parser
   and the generated Python vector types. That tests the binding layer itself, not only Rust.
 - **Inheritance.** Python inherits Rust's gaps (`parity.md`): no sigma prover, no Merkle or trie proof producers, no
-  Poseidon builder, no JLVM render, no encoding ceiling. Close them in Rust, not in Python.
+  Poseidon builder, no JLVM render. Close them in Rust, not in Python.
 - **CI.** A `python` job filtered on `lang/python/**`, `lang/rust/**`, `shared/**` and `ci.yml`. It runs:
   - the pinned Rust toolchain;
   - `cargo fmt` and `clippy` on the binding crate;

@@ -9,7 +9,7 @@
 import { twosAndFives } from "./bigint.js";
 import { byteLimit, Meter } from "./budget.js";
 import { argumentType, typeMismatch, type CanonicalError, type JsonSyntaxReason, type NotJson, type RenderError, type TypeMismatch } from "./error.js";
-import { CANONICAL_MAX_DIGITS, CANONICAL_MAX_JSON_EXPONENTS, CANONICAL_MAX_SCALE } from "./generated/limits.js";
+import { CANONICAL_MAX_DIGITS, CANONICAL_MAX_JSON_EXPONENTS, CANONICAL_MAX_RENDER_BYTES, CANONICAL_MAX_SCALE } from "./generated/limits.js";
 import { KeySet } from "./keyset.js";
 import { Preview } from "./preview.js";
 import { err, ok, type Result } from "./result.js";
@@ -374,7 +374,7 @@ function quotedLength(s: string): number {
  * at least one UTF-8 byte, so the text stays within every engine's string limit (V8's is `2^29 - 24` code units):
  * rendering never throws. There is no render without a limit: a caller names one, and a larger one is this.
  */
-export const MAX_RENDER_BYTES = 2 ** 29 - 24;
+export const MAX_RENDER_BYTES: number = CANONICAL_MAX_RENDER_BYTES;
 
 /** An array, or an object's members in code-point order of their names, being rendered: the parts and the next one. */
 type Rendering = { readonly object: false; readonly items: readonly Value[]; at: number } | { readonly object: true; readonly members: readonly Entry[]; at: number };

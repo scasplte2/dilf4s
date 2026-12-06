@@ -59,7 +59,7 @@ object JsonSurfaceSuite extends SimpleIOSuite {
   pureTest("a byte string past the rendering limit is refused before its hex is built") {
     val big = CBytes(scodec.bits.ByteVector.fill(10)(1))
     expect
-      .same(Left(CanonicalJson.RenderError.TooLarge(23L)), CanonicalJson.renderSurfaceWithin(big, 23L))
+      .same(Left(CanonicalJson.RenderError.TooLarge(23)), CanonicalJson.renderSurfaceWithin(big, 23L))
       .and(expect.same(Right("\"0x" + "01" * 10 + "\""), CanonicalJson.renderSurfaceWithin(big, 24L)))
   }
 }

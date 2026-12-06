@@ -14,12 +14,12 @@ type BoundedBytes = []byte
 
 // EncodeBoundedBytes is the canonical value of x, encoded at at.
 func EncodeBoundedBytes(x BoundedBytes, at core.Encoding) (core.Value, error) {
-	return core.SizedBytes{Lo: 0, Hi: 1024}.Encode(x, at)
+	return core.SizedBytes{Lo: 0, Hi: core.Some(1024)}.Encode(x, at)
 }
 
 // DecodeBoundedBytes is the BoundedBytes of v.
 func DecodeBoundedBytes(v core.Value) (BoundedBytes, error) {
-	return core.SizedBytes{Lo: 0, Hi: 1024}.Decode(v)
+	return core.SizedBytes{Lo: 0, Hi: core.Some(1024)}.Decode(v)
 }
 
 // Branch is `branch` (lang/go/internal/fixtures/schemas/fixture-b.cddl): a choice of Tree and Leaf, each held by value (a pointer to one is no alternative).
@@ -280,7 +280,7 @@ func EncodeEverything(x Everything, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.SizedBytes{Lo: 1, Hi: 3}.Encode(x.Sized, inner)
+	f12, err := core.SizedBytes{Lo: 1, Hi: core.Some(3)}.Encode(x.Sized, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -292,7 +292,7 @@ func EncodeEverything(x Everything, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f15, err := core.SizedText{Lo: 0, Hi: 8}.Encode(x.SizedText, inner)
+	f15, err := core.SizedText{Lo: 0, Hi: core.Some(8)}.Encode(x.SizedText, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -320,11 +320,11 @@ func EncodeEverything(x Everything, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f22, err := core.VecOf[[]uint64]{Lo: 0, Hi: -1, Enc: core.VecOf[uint64]{Lo: 0, Hi: -1, Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode, Dec: core.VecOf[uint64]{Lo: 0, Hi: -1, Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode}.Encode(x.List, inner)
+	f22, err := core.VecOf[[]uint64]{Lo: 0, Hi: core.None[int](), Enc: core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode, Dec: core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode}.Encode(x.List, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f23, err := core.VecOf[string]{Lo: 1, Hi: 3, Enc: core.EncodeText, Dec: core.DecodeText}.Encode(x.Bounded, inner)
+	f23, err := core.VecOf[string]{Lo: 1, Hi: core.Some(3), Enc: core.EncodeText, Dec: core.DecodeText}.Encode(x.Bounded, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -407,7 +407,7 @@ func DecodeEverything(v core.Value) (Everything, error) {
 	if err != nil {
 		return Everything{}, err
 	}
-	f12, err := core.Required(f, "sized", core.SizedBytes{Lo: 1, Hi: 3}.Decode)
+	f12, err := core.Required(f, "sized", core.SizedBytes{Lo: 1, Hi: core.Some(3)}.Decode)
 	if err != nil {
 		return Everything{}, err
 	}
@@ -419,7 +419,7 @@ func DecodeEverything(v core.Value) (Everything, error) {
 	if err != nil {
 		return Everything{}, err
 	}
-	f15, err := core.Required(f, "sized-text", core.SizedText{Lo: 0, Hi: 8}.Decode)
+	f15, err := core.Required(f, "sized-text", core.SizedText{Lo: 0, Hi: core.Some(8)}.Decode)
 	if err != nil {
 		return Everything{}, err
 	}
@@ -447,11 +447,11 @@ func DecodeEverything(v core.Value) (Everything, error) {
 	if err != nil {
 		return Everything{}, err
 	}
-	f22, err := core.Required(f, "list", core.VecOf[[]uint64]{Lo: 0, Hi: -1, Enc: core.VecOf[uint64]{Lo: 0, Hi: -1, Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode, Dec: core.VecOf[uint64]{Lo: 0, Hi: -1, Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode}.Decode)
+	f22, err := core.Required(f, "list", core.VecOf[[]uint64]{Lo: 0, Hi: core.None[int](), Enc: core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode, Dec: core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode}.Decode)
 	if err != nil {
 		return Everything{}, err
 	}
-	f23, err := core.Required(f, "bounded", core.VecOf[string]{Lo: 1, Hi: 3, Enc: core.EncodeText, Dec: core.DecodeText}.Decode)
+	f23, err := core.Required(f, "bounded", core.VecOf[string]{Lo: 1, Hi: core.Some(3), Enc: core.EncodeText, Dec: core.DecodeText}.Decode)
 	if err != nil {
 		return Everything{}, err
 	}
@@ -593,7 +593,7 @@ func EncodeNode(x Node, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[Node]{Lo: 0, Hi: -1, Enc: EncodeNode, Dec: DecodeNode}.Encode(x.Children, inner)
+	f2, err := core.VecOf[Node]{Lo: 0, Hi: core.None[int](), Enc: EncodeNode, Dec: DecodeNode}.Encode(x.Children, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -614,7 +614,7 @@ func DecodeNode(v core.Value) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
-	f2, err := core.Required(f, "children", core.VecOf[Node]{Lo: 0, Hi: -1, Enc: EncodeNode, Dec: DecodeNode}.Decode)
+	f2, err := core.Required(f, "children", core.VecOf[Node]{Lo: 0, Hi: core.None[int](), Enc: EncodeNode, Dec: DecodeNode}.Decode)
 	if err != nil {
 		return Node{}, err
 	}

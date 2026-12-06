@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"bytes"
 	"errors"
 	"math"
 	"os"
@@ -155,54 +156,154 @@ func TestCanonicalModelCases(t *testing.T) {
 	}
 }
 
-func TestCanonicalLimitCases(t *testing.T) {
-	rows := canonical(t).Limits
-	if len(rows) != 19 {
-		t.Fatalf("limits cases: got %d, want 19", len(rows))
+// limitValue is a limit row's value: its leaf, then each wrap, built with shared parts (a value past the ceiling is a
+// few nodes in memory).
+func limitValue(t *testing.T, name string, leaf string, steps []core.BuildStep) core.Value {
+	t.Helper()
+	value, err := core.Build(fromHex(t, leaf), steps)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
 	}
-	measuredRows := 0
+	return value
+}
+
+// encodeOutcome is an encoder's outcome as a limit row holds it: accepted, or its whole TooLarge.
+func encodeOutcome(t *testing.T, name string, err error) (canonicalvectors.CanonicalLimitOutcome, bool) {
+	t.Helper()
+	var tooLarge core.TooLarge
+	switch {
+	case err == nil:
+		return canonicalvectors.CanonicalLimitOutcomeAccepted{}, true
+	case errors.As(err, &tooLarge):
+		return canonicalvectors.CanonicalLimitEncodeRefusal{EncodeError: tooLarge.EncodeError()}, false
+	default:
+		t.Fatalf("%s: %#v", name, err)
+		return nil, false
+	}
+}
+
+// Each limit row (canonical-encoding.md sections 2, 3 and 4): EncodeWithin, RenderJSONWithin or the content hash
+// within the row's limit gives its outcome and output; where the limit is past the ceiling, so does the form without
+// one. CBOR length measurement gives the same refusal or the output's length.
+func TestCanonicalLimitCases(t *testing.T) {
+	vectors := canonical(t)
+	rows := vectors.Limits
+	if len(rows) != 28 {
+		t.Fatalf("limits cases: got %d, want 28", len(rows))
+	}
+	tag, err := core.NewDomainTag(vectors.ContentHashTag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	algorithm, err := core.ParseHashAlgorithm(vectors.ContentHashAlgorithm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contentHash, err := core.NewTaggedHash(algorithm, tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[canonicalvectors.CanonicalLimitEncoding]int{}
 	for _, c := range rows {
-		value, err := core.Decode(fromHex(t, c.Value))
-		if err != nil {
-			t.Fatalf("%s: %v", c.Name, err)
+		counts[c.Encoding]++
+		var steps []core.BuildStep
+		for _, w := range c.Steps.OrElse(nil) {
+			steps = append(steps, core.BuildStep{Template: fromHex(t, w.Template), Times: w.Times})
 		}
+		value := limitValue(t, c.Name, c.Value, steps)
 		limit := int(min(c.MaxBytes, math.MaxInt)) // a limit past int is past the ceiling, which it is then
+		past := c.MaxBytes >= core.MaxEncodedBytes
 		var output string
-		var got canonicalvectors.CanonicalLimitOutcome = canonicalvectors.CanonicalLimitOutcomeAccepted{}
-		if c.Encoding == canonicalvectors.CanonicalLimitEncodingCbor {
-			measuredRows++
-			var b []byte
-			if b, err = core.EncodeWithin(value, limit); err == nil {
-				output = hexOf(b)
-			}
+		var got canonicalvectors.CanonicalLimitOutcome
+		var accepted bool
+		switch c.Encoding {
+		case canonicalvectors.CanonicalLimitEncodingCbor:
+			b, err := core.EncodeWithin(value, limit)
 			if n, lerr := core.EncodedLengthWithin(value, limit); !reflect.DeepEqual(lerr, err) || (err == nil && n != len(b)) {
 				t.Errorf("%s within %d: measured %d, %v; want %d, %v", c.Name, limit, n, lerr, len(b), err)
 			}
-			var tooLarge core.TooLarge
-			switch {
-			case err == nil:
-			case errors.As(err, &tooLarge):
-				got = canonicalvectors.CanonicalLimitEncodeRefusal{EncodeError: tooLarge.EncodeError()}
-			default:
-				t.Fatalf("%s: %#v", c.Name, err)
+			// the form without a limit only where the limit is past the ceiling: elsewhere it could expand a shared value
+			if past {
+				if whole, werr := core.Encode(value); !reflect.DeepEqual(werr, err) || !bytes.Equal(whole, b) {
+					t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, b, err)
+				}
 			}
-		} else {
-			var rerr core.RenderError
-			if output, rerr = core.RenderJSONWithin(value, limit); rerr != nil {
+			got, accepted = encodeOutcome(t, c.Name, err)
+			output = hexOf(b)
+		case canonicalvectors.CanonicalLimitEncodingContentHash:
+			h, err := contentHash.ContentWithin(value, limit)
+			if past {
+				if whole, werr := contentHash.Content(value); !reflect.DeepEqual(werr, err) || !bytes.Equal(whole, h) {
+					t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, h, err)
+				}
+			}
+			got, accepted = encodeOutcome(t, c.Name, err)
+			output = hexOf(h)
+		case canonicalvectors.CanonicalLimitEncodingJson:
+			text, rerr := core.RenderJSONWithin(value, limit)
+			got, accepted, output = canonicalvectors.CanonicalLimitOutcomeAccepted{}, rerr == nil, text
+			if rerr != nil {
 				got = canonicalvectors.CanonicalLimitRenderRefusal{RenderError: rerr}
 			}
-			err = rerr
+		default:
+			t.Fatalf("%s: encoding %q", c.Name, c.Encoding)
 		}
 		if !same(got, c.Outcome, canonicalvectors.EncodeCanonicalLimitOutcome) {
 			t.Errorf("%s within %d: %#v, want %#v", c.Name, limit, got, c.Outcome)
 		}
-		want, accepted := c.Output.Get()
-		if accepted != (err == nil) || (accepted && output != want) {
+		want, wanted := c.Output.Get()
+		if wanted != accepted || (accepted && output != want) {
 			t.Errorf("%s within %d: output %q, want %q", c.Name, limit, output, want)
 		}
 	}
-	if measuredRows != 9 {
-		t.Errorf("CBOR measurement rows: got %d, want 9", measuredRows)
+	want := map[canonicalvectors.CanonicalLimitEncoding]int{
+		canonicalvectors.CanonicalLimitEncodingCbor:        11,
+		canonicalvectors.CanonicalLimitEncodingJson:        12,
+		canonicalvectors.CanonicalLimitEncodingContentHash: 5,
+	}
+	if !reflect.DeepEqual(counts, want) {
+		t.Errorf("rows by encoding: got %v, want %v", counts, want)
+	}
+}
+
+// Each commitment limit row (merkle.md section 2): ValueCommitmentWithin gives its outcome and commitment, its tag and
+// a byte string's raw bytes or any other value's encoding counted; where the limit is past the ceiling, so does
+// ValueCommitment.
+func TestCommitmentLimits(t *testing.T) {
+	rows := load(t, "merkle_v2.json", merklevectors.DecodeMerkleVectors).CommitmentLimits
+	if len(rows) != 8 {
+		t.Fatalf("commitmentLimits cases: got %d, want 8", len(rows))
+	}
+	for _, c := range rows {
+		var steps []core.BuildStep
+		for _, w := range c.Steps.OrElse(nil) {
+			steps = append(steps, core.BuildStep{Template: fromHex(t, w.Template), Times: w.Times})
+		}
+		value := limitValue(t, c.Name, c.Value, steps)
+		limit := int(min(c.MaxBytes, math.MaxInt))
+		b, err := core.ValueCommitmentWithin(value, limit)
+		// the form without a limit only where the limit is past the ceiling: elsewhere it could expand a shared value
+		if c.MaxBytes >= core.MaxEncodedBytes {
+			if whole, werr := core.ValueCommitment(value); !reflect.DeepEqual(werr, err) || !bytes.Equal(whole, b) {
+				t.Errorf("%s: without a limit %x, %v; want %x, %v", c.Name, whole, werr, b, err)
+			}
+		}
+		var got merklevectors.MerkleCommitmentOutcome = merklevectors.MerkleCommitmentOutcomeAccepted{}
+		var tooLarge core.TooLarge
+		switch {
+		case err == nil:
+		case errors.As(err, &tooLarge):
+			got = merklevectors.MerkleCommitmentRefusal{EncodeError: tooLarge.EncodeError()}
+		default:
+			t.Fatalf("%s: %#v", c.Name, err)
+		}
+		if !same(got, c.Outcome, merklevectors.EncodeMerkleCommitmentOutcome) {
+			t.Errorf("%s within %d: %#v, want %#v", c.Name, limit, got, c.Outcome)
+		}
+		want, wanted := c.Commitment.Get()
+		if wanted != (err == nil) || (wanted && hexOf(b) != string(want)) {
+			t.Errorf("%s within %d: commitment %x, want %q", c.Name, limit, b, want)
+		}
 	}
 }
 

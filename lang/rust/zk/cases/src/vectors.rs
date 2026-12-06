@@ -102,6 +102,8 @@ pub enum VectorError {
     },
     /// A Poseidon Merkle proof of the file that is no proof.
     PoseidonProof(PoseidonMerkleError),
+    /// A vector's value whose encoding passes the encoding ceiling.
+    Encode(cbor::TooLarge),
     /// A committed secp256k1 key that has no address.
     Address(CryptoError),
     /// No `jlvm_v2.json` row has this error kind (the coverage gate, conformance.md section 6).
@@ -144,6 +146,7 @@ impl fmt::Display for VectorError {
                 write!(f, "{}: {cases} cases, {outcomes} outcomes", file.name())
             }
             Self::PoseidonProof(e) => write!(f, "a Poseidon Merkle proof of poseidon_v1.json: {e}"),
+            Self::Encode(e) => write!(f, "a vector's value: {e}"),
             Self::Address(e) => write!(f, "a committed secp256k1 key has no address: {e}"),
             Self::UncoveredKind(k) => write!(f, "jlvm_v2.json: no row has error {k}"),
             Self::UncoveredVar => f.write_str("jlvm_v2.json: no row has op var"),
@@ -164,6 +167,7 @@ impl core::error::Error for VectorError {
             Self::Hex(e) | Self::Hash(e) => Some(e),
             Self::Field(e) => Some(e),
             Self::PoseidonProof(e) => Some(e),
+            Self::Encode(e) => Some(e),
             Self::Address(e) => Some(e),
             Self::Unencodable(e) => Some(e),
             Self::Program(e) => Some(e.as_ref()),
@@ -463,7 +467,7 @@ pub fn sigma(file: SigmaFile) -> Result<Vec<Named>, VectorError> {
         .map(|(c, outcome)| {
             let expect = sigma_expect(outcome)?;
             let case = Case::Sigma {
-                proposition: cbor::encode(&proposition_value(&c.proposition)?),
+                proposition: cbor::encode(&proposition_value(&c.proposition)?).map_err(VectorError::Encode)?,
                 proof: bytes(&c.proof)?,
                 message: bytes(&c.message)?,
             };
@@ -640,7 +644,10 @@ pub fn poseidon() -> Result<Vec<Named>, VectorError> {
         let leaf = v.merkle.leaves.get(&p.position).map_or("0", String::as_str);
         out.push(named(
             format!("poseidon merkle position {}", p.position),
-            Case::PoseidonRoot { leaf: decimal_bytes(leaf)?, proof: cbor::encode(&value) },
+            Case::PoseidonRoot {
+                leaf: decimal_bytes(leaf)?,
+                proof: cbor::encode(&value).map_err(VectorError::Encode)?,
+            },
             Expect::Output(Output::Bytes(root.clone())),
         ));
     }
@@ -826,7 +833,9 @@ impl PartialOrd for Shows {
 
 /// Whether a value's canonical CBOR is a negative verdict ([`Shows::False`]).
 fn negative_verdict(value: &[u8]) -> bool {
-    ["false", r#"{"valid": false}"#].iter().any(|text| json::parse(text).is_ok_and(|v| cbor::encode(&v) == value))
+    ["false", r#"{"valid": false}"#]
+        .iter()
+        .any(|text| json::parse(text).is_ok_and(|v| cbor::encode(&v).is_ok_and(|e| e == value)))
 }
 
 /// The operation a row shows something of, and what ([`Shows`]). `None` for an error at no operation's site (out of

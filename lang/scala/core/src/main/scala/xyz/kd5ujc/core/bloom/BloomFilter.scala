@@ -72,10 +72,11 @@ final case class BloomFilter[H] private (params: BloomParams, bits: BitVector) {
 
   /**
    * A value's indices: the tagged hash of its canonical encoding, streamed into the hash, as `add(Cbor.encode(v))`, so an
-   * encoding past `Cbor.MaxEncodedBytes` is `TooLarge`, as `Cbor.encode` refuses it.
+   * encoding past `Cbor.MaxEncodedBytes` is `TooLarge`, as `Cbor.encode` refuses it: before the tagged hash is built,
+   * so nothing is hashed, not even the tag.
    */
   private def valueIndices(v: CanonicalValue)(implicit H: Hasher[H]): Either[Cbor.TooLarge, List[Long]] =
-    BloomFilter.tagged[H].value(v).map(indicesOf)
+    Cbor.source(v).map(s => indicesOf(BloomFilter.tagged[H].of(s)))
 
   private def indicesOf(digest: Digest[H]): List[Long] = {
     val d = digest.bytes

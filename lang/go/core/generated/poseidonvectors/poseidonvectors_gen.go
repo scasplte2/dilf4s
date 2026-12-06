@@ -56,7 +56,7 @@ func EncodePoseidonBuildVector(x PoseidonBuildVector, at core.Encoding) (core.Va
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[PoseidonEntry]{Lo: 0, Hi: -1, Enc: EncodePoseidonEntry, Dec: DecodePoseidonEntry}.Encode(x.Entries, inner)
+	f1, err := core.VecOf[PoseidonEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodePoseidonEntry, Dec: DecodePoseidonEntry}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -77,7 +77,7 @@ func DecodePoseidonBuildVector(v core.Value) (PoseidonBuildVector, error) {
 	if err != nil {
 		return PoseidonBuildVector{}, err
 	}
-	f1, err := core.Required(f, "entries", core.VecOf[PoseidonEntry]{Lo: 0, Hi: -1, Enc: EncodePoseidonEntry, Dec: DecodePoseidonEntry}.Decode)
+	f1, err := core.Required(f, "entries", core.VecOf[PoseidonEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodePoseidonEntry, Dec: DecodePoseidonEntry}.Decode)
 	if err != nil {
 		return PoseidonBuildVector{}, err
 	}
@@ -146,7 +146,7 @@ func EncodePoseidonHashVector(x PoseidonHashVector, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[Decimal]{Lo: 1, Hi: 4, Enc: EncodeDecimal, Dec: DecodeDecimal}.Encode(x.Inputs, inner)
+	f0, err := core.VecOf[Decimal]{Lo: 1, Hi: core.Some(4), Enc: EncodeDecimal, Dec: DecodeDecimal}.Encode(x.Inputs, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -163,7 +163,7 @@ func DecodePoseidonHashVector(v core.Value) (PoseidonHashVector, error) {
 	if err != nil {
 		return PoseidonHashVector{}, err
 	}
-	f0, err := core.Required(f, "inputs", core.VecOf[Decimal]{Lo: 1, Hi: 4, Enc: EncodeDecimal, Dec: DecodeDecimal}.Decode)
+	f0, err := core.Required(f, "inputs", core.VecOf[Decimal]{Lo: 1, Hi: core.Some(4), Enc: EncodeDecimal, Dec: DecodeDecimal}.Decode)
 	if err != nil {
 		return PoseidonHashVector{}, err
 	}
@@ -207,7 +207,7 @@ func EncodePoseidonMerkleVector(x PoseidonMerkleVector, at core.Encoding) (core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[PoseidonProofVector]{Lo: 0, Hi: -1, Enc: EncodePoseidonProofVector, Dec: DecodePoseidonProofVector}.Encode(x.Proofs, inner)
+	f3, err := core.VecOf[PoseidonProofVector]{Lo: 0, Hi: core.None[int](), Enc: EncodePoseidonProofVector, Dec: DecodePoseidonProofVector}.Encode(x.Proofs, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -232,7 +232,7 @@ func DecodePoseidonMerkleVector(v core.Value) (PoseidonMerkleVector, error) {
 	if err != nil {
 		return PoseidonMerkleVector{}, err
 	}
-	f3, err := core.Required(f, "proofs", core.VecOf[PoseidonProofVector]{Lo: 0, Hi: -1, Enc: EncodePoseidonProofVector, Dec: DecodePoseidonProofVector}.Decode)
+	f3, err := core.Required(f, "proofs", core.VecOf[PoseidonProofVector]{Lo: 0, Hi: core.None[int](), Enc: EncodePoseidonProofVector, Dec: DecodePoseidonProofVector}.Decode)
 	if err != nil {
 		return PoseidonMerkleVector{}, err
 	}
@@ -258,7 +258,7 @@ func EncodePoseidonProofVector(x PoseidonProofVector, at core.Encoding) (core.Va
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[Decimal]{Lo: 0, Hi: -1, Enc: EncodeDecimal, Dec: DecodeDecimal}.Encode(x.Siblings, inner)
+	f1, err := core.VecOf[Decimal]{Lo: 0, Hi: core.None[int](), Enc: EncodeDecimal, Dec: DecodeDecimal}.Encode(x.Siblings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -275,7 +275,7 @@ func DecodePoseidonProofVector(v core.Value) (PoseidonProofVector, error) {
 	if err != nil {
 		return PoseidonProofVector{}, err
 	}
-	f1, err := core.Required(f, "siblings", core.VecOf[Decimal]{Lo: 0, Hi: -1, Enc: EncodeDecimal, Dec: DecodeDecimal}.Decode)
+	f1, err := core.Required(f, "siblings", core.VecOf[Decimal]{Lo: 0, Hi: core.None[int](), Enc: EncodeDecimal, Dec: DecodeDecimal}.Decode)
 	if err != nil {
 		return PoseidonProofVector{}, err
 	}
@@ -308,7 +308,7 @@ func EncodePoseidonVectors(x PoseidonVectors, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[PoseidonHashVector]{Lo: 0, Hi: -1, Enc: EncodePoseidonHashVector, Dec: DecodePoseidonHashVector}.Encode(x.Poseidon, inner)
+	f2, err := core.VecOf[PoseidonHashVector]{Lo: 0, Hi: core.None[int](), Enc: EncodePoseidonHashVector, Dec: DecodePoseidonHashVector}.Encode(x.Poseidon, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -316,7 +316,7 @@ func EncodePoseidonVectors(x PoseidonVectors, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[PoseidonBuildVector]{Lo: 0, Hi: -1, Enc: EncodePoseidonBuildVector, Dec: DecodePoseidonBuildVector}.Encode(x.Builds, inner)
+	f4, err := core.VecOf[PoseidonBuildVector]{Lo: 0, Hi: core.None[int](), Enc: EncodePoseidonBuildVector, Dec: DecodePoseidonBuildVector}.Encode(x.Builds, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -335,7 +335,7 @@ func DecodePoseidonVectors(v core.Value) (PoseidonVectors, error) {
 	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
 		return PoseidonVectors{}, err
 	}
-	f2, err := core.Required(f, "poseidon", core.VecOf[PoseidonHashVector]{Lo: 0, Hi: -1, Enc: EncodePoseidonHashVector, Dec: DecodePoseidonHashVector}.Decode)
+	f2, err := core.Required(f, "poseidon", core.VecOf[PoseidonHashVector]{Lo: 0, Hi: core.None[int](), Enc: EncodePoseidonHashVector, Dec: DecodePoseidonHashVector}.Decode)
 	if err != nil {
 		return PoseidonVectors{}, err
 	}
@@ -343,7 +343,7 @@ func DecodePoseidonVectors(v core.Value) (PoseidonVectors, error) {
 	if err != nil {
 		return PoseidonVectors{}, err
 	}
-	f4, err := core.Required(f, "builds", core.VecOf[PoseidonBuildVector]{Lo: 0, Hi: -1, Enc: EncodePoseidonBuildVector, Dec: DecodePoseidonBuildVector}.Decode)
+	f4, err := core.Required(f, "builds", core.VecOf[PoseidonBuildVector]{Lo: 0, Hi: core.None[int](), Enc: EncodePoseidonBuildVector, Dec: DecodePoseidonBuildVector}.Decode)
 	if err != nil {
 		return PoseidonVectors{}, err
 	}

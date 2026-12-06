@@ -15,7 +15,7 @@ use num_bigint::Sign;
 pub use crate::error::{
     CanonicalError, CodecMisuse, DecodeFailure, DecodeReason, PathSegment, SchemaReason, ValueKind,
 };
-use crate::error::{DecodeRefusal, HostType, ProfilePattern, bound, size};
+use crate::error::{DecodeRefusal, HostType, ProfilePattern, bound, ceilinged, size};
 pub use crate::preview::Preview;
 pub use crate::value::Value;
 use crate::value::{MAX_DEPTH, Map, magnitude_bits};
@@ -41,10 +41,22 @@ pub trait Codec {
     fn decode(&self, value: &Value) -> Result<Self::Target, DecodeFailure>;
 
     /// [`Codec::decode`], if `value` weighs at most `max_weight`: a heavier value is refused in O(1), from its cached
-    /// weight, before any of it is read or copied.
+    /// weight, before any of it is read or copied. The codec's own [`Codec::misuse`] is refused first.
     fn decode_within(&self, value: &Value, max_weight: u64) -> Result<Self::Target, DecodeFailure> {
+        if let Some(m) = self.misuse() {
+            return Err(misuse_refusal(m));
+        }
         within_weight(value, max_weight)?;
         self.decode(value)
+    }
+
+    /// The codec's misuse, known from how it was built, never from a value: size bounds outside
+    /// `0 <= lo <= hi <= `[`cbor::MAX_ENCODED_BYTES`] ([`size_bounds`], conformance.md section 6), its own or a part's.
+    /// A codec built from a misused part is misused as it is, so no empty array or map hides it, and each of
+    /// [`Codec::encode`], [`Codec::decode`] and [`Codec::decode_within`] refuses it before reading any value. `None`
+    /// for a codec with neither bounds nor parts.
+    fn misuse(&self) -> Option<CodecMisuse> {
+        None
     }
 }
 
@@ -83,9 +95,11 @@ pub trait Model: Sized {
         Self::from_value(value)
     }
 
-    /// The canonical CBOR of `self`: O(the weight of [`Model::to_value`]), as [`cbor::encode`].
-    fn to_cbor(&self) -> Result<Vec<u8>, CanonicalError> {
-        self.to_value().map(|v| cbor::encode(&v))
+    /// The canonical CBOR of `self`: O(the weight of [`Model::to_value`]), as [`cbor::encode`], whose ceiling it keeps
+    /// (a model holding caller values, `any`, may share parts).
+    fn to_cbor(&self) -> Result<Vec<u8>, ToCborError> {
+        let value = self.to_value().map_err(ToCborError::Canonical)?;
+        cbor::encode(&value).map_err(ToCborError::TooLarge)
     }
 
     /// The typed value of canonical CBOR.
@@ -98,6 +112,34 @@ pub trait Model: Sized {
     fn from_json(text: &str) -> Result<Self, ModelError> {
         let value = json::parse(text).map_err(ModelError::Canonical)?;
         Self::from_value(&value).map_err(ModelError::Decode)
+    }
+}
+
+/// Why a model has no canonical CBOR ([`Model::to_cbor`]): its value is outside its schema, or its encoding is past the
+/// codec ceiling.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToCborError {
+    /// [`Model::to_value`]'s refusal.
+    Canonical(CanonicalError),
+    /// [`cbor::encode`]'s refusal: the encoding is longer than [`cbor::MAX_ENCODED_BYTES`].
+    TooLarge(cbor::TooLarge),
+}
+
+impl fmt::Display for ToCborError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Canonical(e) => e.fmt(f),
+            Self::TooLarge(e) => e.fmt(f),
+        }
+    }
+}
+
+impl core::error::Error for ToCborError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Canonical(e) => Some(e),
+            Self::TooLarge(e) => Some(e),
+        }
     }
 }
 
@@ -156,20 +198,26 @@ fn wire_size(n: usize) -> bool {
     u64::try_from(n).is_ok_and(|n| n <= i64::MAX.unsigned_abs())
 }
 
-/// Whether `lo` and `hi` are sizes a refusal holds: a bound past 2^63 - 1 is the codec's own misuse, refused before any
-/// value is read, since no refusal of a length could say it.
-fn wire_bounds(lo: usize, hi: Option<usize>) -> bool {
-    wire_size(lo) && hi.is_none_or(wire_size)
+/// Whether `lo` and `hi` are a schema's size bounds: `0 <= lo <= hi <= `[`cbor::MAX_ENCODED_BYTES`] (`hi` unbounded when
+/// `None`, `lo` then at most the ceiling), conformance.md section 6. Any other is the codec's own misuse, refused before
+/// any value is read, as in every SDK.
+fn size_bounds(lo: usize, hi: Option<usize>) -> bool {
+    hi.is_none_or(|hi| hi <= cbor::MAX_ENCODED_BYTES) && lo <= hi.unwrap_or(cbor::MAX_ENCODED_BYTES)
 }
 
-/// An encoder's refusal of its own size bounds ([`wire_bounds`]).
-const fn bounds_misuse() -> CanonicalError {
-    mismatch(SchemaReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds })
+/// `SchemaSizeBounds`, unless `lo` and `hi` are a schema's size bounds ([`size_bounds`]).
+fn bounds_misuse(lo: usize, hi: Option<usize>) -> Option<CodecMisuse> {
+    (!size_bounds(lo, hi)).then_some(CodecMisuse::SchemaSizeBounds)
 }
 
-/// A decoder's refusal of its own size bounds ([`wire_bounds`]).
-const fn bounds_refusal() -> DecodeFailure {
-    DecodeFailure::new(DecodeReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds })
+/// An encoder's refusal of its codec's misuse ([`Codec::misuse`]).
+const fn misused(misuse: CodecMisuse) -> CanonicalError {
+    mismatch(SchemaReason::Misuse { misuse })
+}
+
+/// A decoder's refusal of its codec's misuse ([`Codec::misuse`]).
+const fn misuse_refusal(misuse: CodecMisuse) -> DecodeFailure {
+    DecodeFailure::new(DecodeReason::Misuse { misuse })
 }
 
 /// A value's kind, as a refusal names it.
@@ -201,9 +249,9 @@ fn outside(n: &BigInt, lo: Option<BigInt>, hi: Option<BigInt>) -> DecodeFailure 
     })
 }
 
-/// The refusal of a length outside `lo..=hi`, as `reason` builds it.
-fn length(n: usize, lo: usize, hi: Option<usize>, reason: fn(u64, u64, Option<u64>) -> DecodeReason) -> DecodeFailure {
-    DecodeFailure::new(reason(size(n), size(lo), hi.map(size)))
+/// The refusal of a length outside `lo..=hi` (size bounds, [`size_bounds`]), as `reason` builds it.
+fn length(n: usize, lo: usize, hi: Option<usize>, reason: fn(u64, u32, Option<u32>) -> DecodeReason) -> DecodeFailure {
+    DecodeFailure::new(reason(size(n), ceilinged(lo), hi.map(ceilinged)))
 }
 
 /// Any canonical value, unchanged (CDDL `any`).
@@ -378,8 +426,8 @@ impl Codec for Bytes {
 }
 
 /// A byte string of `lo` to `hi` bytes (CDDL `bytes .size (lo..hi)`).
-/// A bound past 2^63 - 1, which no refusal of a length holds, makes a codec that refuses every value as its misuse
-/// (`SchemaSizeBounds`), before reading it.
+/// Bounds other than `0 <= lo <= hi <= `[`cbor::MAX_ENCODED_BYTES`] ([`size_bounds`]) make a codec that refuses every
+/// value as its misuse (`SchemaSizeBounds`), before reading it.
 #[derive(Clone, Copy, Debug)]
 pub struct SizedBytes {
     /// The least length.
@@ -396,23 +444,26 @@ impl SizedBytes {
 
 impl Codec for SizedBytes {
     type Target = Vec<u8>;
+    fn misuse(&self) -> Option<CodecMisuse> {
+        bounds_misuse(self.lo, self.hi)
+    }
     fn encode(&self, value: &Vec<u8>) -> Result<Value, CanonicalError> {
-        if !wire_bounds(self.lo, self.hi) {
-            return Err(bounds_misuse());
+        if let Some(m) = self.misuse() {
+            return Err(misused(m));
         }
         if self.fits(value.len()) {
             Ok(Value::bytes(value.as_slice()))
         } else {
             Err(mismatch(SchemaReason::ByteLength {
                 actual: size(value.len()),
-                lower: size(self.lo),
-                upper: self.hi.map(size),
+                lower: ceilinged(self.lo),
+                upper: self.hi.map(ceilinged),
             }))
         }
     }
     fn decode(&self, value: &Value) -> Result<Vec<u8>, DecodeFailure> {
-        if !wire_bounds(self.lo, self.hi) {
-            return Err(bounds_refusal());
+        if let Some(m) = self.misuse() {
+            return Err(misuse_refusal(m));
         }
         match value {
             Value::Bytes(b) if self.fits(b.len()) => Ok(b.to_vec()),
@@ -424,16 +475,27 @@ impl Codec for SizedBytes {
     }
 }
 
-/// A byte string of exactly `N` bytes (CDDL `bytes .size N`), held as an array.
+/// A byte string of exactly `N` bytes (CDDL `bytes .size N`), held as an array. Its size bounds are `N` and `N`, so an
+/// `N` past [`cbor::MAX_ENCODED_BYTES`] is its misuse (`SchemaSizeBounds`, [`size_bounds`]), refused before any value
+/// is read, as every other codec's bounds are (and the generator refuses such a schema).
 #[derive(Clone, Copy, Debug)]
 pub struct FixedBytes<const N: usize>;
 
 impl<const N: usize> Codec for FixedBytes<N> {
     type Target = [u8; N];
+    fn misuse(&self) -> Option<CodecMisuse> {
+        bounds_misuse(N, Some(N))
+    }
     fn encode(&self, value: &[u8; N]) -> Result<Value, CanonicalError> {
+        if let Some(m) = self.misuse() {
+            return Err(misused(m));
+        }
         Ok(Value::bytes(value.as_slice()))
     }
     fn decode(&self, value: &Value) -> Result<[u8; N], DecodeFailure> {
+        if let Some(m) = self.misuse() {
+            return Err(misuse_refusal(m));
+        }
         match value {
             Value::Bytes(b) => <[u8; N]>::try_from(&**b).map_err(|_| {
                 length(b.len(), N, Some(N), |actual, lower, upper| DecodeReason::ByteLength { actual, lower, upper })
@@ -461,8 +523,8 @@ impl Codec for Text {
 }
 
 /// Text whose UTF-8 encoding is `lo` to `hi` bytes long (RFC 8610 `.size` on a text string counts bytes).
-/// A bound past 2^63 - 1, which no refusal of a length holds, makes a codec that refuses every value as its misuse
-/// (`SchemaSizeBounds`), before reading it.
+/// Bounds other than `0 <= lo <= hi <= `[`cbor::MAX_ENCODED_BYTES`] ([`size_bounds`]) make a codec that refuses every
+/// value as its misuse (`SchemaSizeBounds`), before reading it.
 #[derive(Clone, Copy, Debug)]
 pub struct SizedText {
     /// The least length in bytes.
@@ -473,20 +535,27 @@ pub struct SizedText {
 
 impl Codec for SizedText {
     type Target = String;
+    fn misuse(&self) -> Option<CodecMisuse> {
+        bounds_misuse(self.lo, self.hi)
+    }
     fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
-        if !wire_bounds(self.lo, self.hi) {
-            return Err(bounds_misuse());
+        if let Some(m) = self.misuse() {
+            return Err(misused(m));
         }
         let n = value.len();
         if n >= self.lo && self.hi.is_none_or(|hi| n <= hi) {
             Ok(Value::text(value.as_str()))
         } else {
-            Err(mismatch(SchemaReason::TextLength { actual: size(n), lower: size(self.lo), upper: self.hi.map(size) }))
+            Err(mismatch(SchemaReason::TextLength {
+                actual: size(n),
+                lower: ceilinged(self.lo),
+                upper: self.hi.map(ceilinged),
+            }))
         }
     }
     fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
-        if !wire_bounds(self.lo, self.hi) {
-            return Err(bounds_refusal());
+        if let Some(m) = self.misuse() {
+            return Err(misuse_refusal(m));
         }
         match value {
             Value::Text(t) if t.len() >= self.lo && self.hi.is_none_or(|hi| t.len() <= hi) => {
@@ -598,6 +667,9 @@ pub struct SizedMatching {
 
 impl Codec for SizedMatching {
     type Target = String;
+    fn misuse(&self) -> Option<CodecMisuse> {
+        bounds_misuse(self.lo, self.hi)
+    }
     fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
         SizedText { lo: self.lo, hi: self.hi }.encode(value)?;
         Matching(self.pattern).encode(value)
@@ -658,10 +730,11 @@ pub const MAX_VALUES: usize = isize::MAX.unsigned_abs() / core::mem::size_of::<V
 const RESERVED_VALUES: usize = 1 << 10;
 
 /// A homogeneous array of `min` to `max` elements.
-/// A bound past 2^63 - 1, which no refusal of a length holds, makes a codec that refuses every value as its misuse
-/// (`SchemaSizeBounds`), before reading it. An array of a zero-sized type may be any length in no memory: encoding
-/// refuses one past 2^63 - 1 as `ValueType` (`Int64`), and one past [`MAX_VALUES`] as `ValueType` (`Array`), each
-/// before any element is encoded.
+/// Bounds other than `0 <= min <= max <= `[`cbor::MAX_ENCODED_BYTES`] ([`size_bounds`]), or a misused element
+/// ([`Codec::misuse`]), make a codec that refuses every value as its misuse (`SchemaSizeBounds`), before reading it. An array of a zero-sized type may be any length in
+/// no memory: encoding refuses one past 2^63 - 1 as `ValueType` (`Int64`), checked before its length against the bounds,
+/// and then, unbounded, one longer than any array of values whose encoding is within the ceiling (each element is at
+/// least a byte) as `ValueType` (`Array`), each before any element is encoded.
 #[derive(Clone, Copy, Debug)]
 pub struct VecOf<C> {
     /// The element codec.
@@ -683,11 +756,14 @@ impl<C: Codec> Codec for VecOf<C> {
     fn encode(&self, value: &Vec<C::Target>) -> Result<Value, CanonicalError> {
         self.encode_at(value, 0)
     }
+    fn misuse(&self) -> Option<CodecMisuse> {
+        bounds_misuse(self.min, self.max).or_else(|| self.element.misuse())
+    }
     fn encode_at(&self, value: &Vec<C::Target>, depth: usize) -> Result<Value, CanonicalError> {
-        let inner = nested(depth)?;
-        if !wire_bounds(self.min, self.max) {
-            return Err(bounds_misuse());
+        if let Some(m) = self.misuse() {
+            return Err(misused(m));
         }
+        let inner = nested(depth)?;
         // an array of a zero-sized type may have any length in no memory: one past 2^63 - 1 is no 64-bit size, refused
         // before a refusal could report it or its elements are built
         if !wire_size(value.len()) {
@@ -696,16 +772,15 @@ impl<C: Codec> Codec for VecOf<C> {
         if !self.fits(value.len()) {
             return Err(mismatch(SchemaReason::ArrayLength {
                 actual: size(value.len()),
-                lower: size(self.min),
-                upper: self.max.map(size),
+                lower: ceilinged(self.min),
+                upper: self.max.map(ceilinged),
             }));
         }
-        // a zero-sized type's array may be any length in no memory: one longer than any array of values can be is
-        // refused before an element is encoded, never a capacity overflow. The values grow as they are built, from
-        // at most RESERVED_VALUES, so an element's refusal comes before any large allocation; memory the allocator
-        // cannot give is Rust's out-of-memory handling, as for every allocation, and the bound that would keep a
-        // caller's array from it is an encoding ceiling, which Rust lacks (parity GAP-1)
-        if value.len() > MAX_VALUES {
+        // a zero-sized type's array may be any length in no memory: one longer than an encoding within the ceiling
+        // holds (its head, then at least a byte per element), or than any array of values can be, is refused before an
+        // element is encoded, never a capacity overflow or a value no encoding could hold. The values grow as they are
+        // built, from at most RESERVED_VALUES, so an element's refusal comes before any large allocation
+        if value.len() > MAX_VALUES || !cbor::shortest_fits(value.len()) {
             return Err(mismatch(SchemaReason::ValueType { expected: HostType::Array }));
         }
         let mut items = Vec::with_capacity(value.len().min(RESERVED_VALUES));
@@ -721,8 +796,8 @@ impl<C: Codec> Codec for VecOf<C> {
         Value::array(items)
     }
     fn decode(&self, value: &Value) -> Result<Vec<C::Target>, DecodeFailure> {
-        if !wire_bounds(self.min, self.max) {
-            return Err(bounds_refusal());
+        if let Some(m) = self.misuse() {
+            return Err(misuse_refusal(m));
         }
         match value {
             Value::Array(a) if self.fits(a.items().len()) => {
@@ -736,7 +811,8 @@ impl<C: Codec> Codec for VecOf<C> {
     }
 }
 
-/// A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`).
+/// A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`). A misused value codec
+/// ([`Codec::misuse`]) is its misuse, refused before any value is read.
 #[derive(Clone, Copy, Debug)]
 pub struct TextMapOf<C>(pub C);
 
@@ -745,7 +821,13 @@ impl<C: Codec> Codec for TextMapOf<C> {
     fn encode(&self, value: &BTreeMap<String, C::Target>) -> Result<Value, CanonicalError> {
         self.encode_at(value, 0)
     }
+    fn misuse(&self) -> Option<CodecMisuse> {
+        self.0.misuse()
+    }
     fn encode_at(&self, value: &BTreeMap<String, C::Target>, depth: usize) -> Result<Value, CanonicalError> {
+        if let Some(m) = self.misuse() {
+            return Err(misused(m));
+        }
         let inner = nested(depth)?;
         let entries = value
             .iter()
@@ -754,6 +836,9 @@ impl<C: Codec> Codec for TextMapOf<C> {
         Value::map(entries)
     }
     fn decode(&self, value: &Value) -> Result<BTreeMap<String, C::Target>, DecodeFailure> {
+        if let Some(m) = self.misuse() {
+            return Err(misuse_refusal(m));
+        }
         match value {
             Value::Map(m) => m
                 .entries()
@@ -805,6 +890,9 @@ pub struct Boxed<C>(pub C);
 
 impl<C: Codec> Codec for Boxed<C> {
     type Target = Box<C::Target>;
+    fn misuse(&self) -> Option<CodecMisuse> {
+        self.0.misuse()
+    }
     fn encode(&self, value: &Box<C::Target>) -> Result<Value, CanonicalError> {
         self.0.encode(value)
     }
@@ -837,13 +925,17 @@ pub fn field<C: Codec>(
     codec.encode_at(value, depth).map(|v| Some((String::from(key), v)))
 }
 
-/// One optional entry: `None` (an absent field) is left out, never written as null.
+/// One optional entry: `None` (an absent field) is left out, never written as null. A misused codec
+/// ([`Codec::misuse`]) is refused first, so an absent field never hides it.
 pub fn optional_field<C: Codec>(
     key: &str,
     codec: &C,
     value: Option<&C::Target>,
     depth: usize,
 ) -> Result<Option<(String, Value)>, CanonicalError> {
+    if let Some(m) = codec.misuse() {
+        return Err(misused(m));
+    }
     value.map_or(Ok(None), |v| field(key, codec, v, depth))
 }
 
@@ -874,8 +966,10 @@ impl<'a> Fields<'a> {
         }
     }
 
-    /// The value at `key`, which must be present.
+    /// The value at `key`, which must be present. A misused codec ([`Codec::misuse`]) is refused at `key` before the
+    /// key is looked up, so an absent field never hides it.
     pub fn required<C: Codec>(&self, key: &str, codec: &C) -> Result<C::Target, DecodeFailure> {
+        misused_at(key, codec)?;
         codec.decode(self.value(key)?).map_err(|e| e.at_key(key))
     }
 
@@ -884,10 +978,16 @@ impl<'a> Fields<'a> {
         self.0.get(key).ok_or_else(|| missing(key))
     }
 
-    /// The value at `key`, if present.
+    /// The value at `key`, if present. A misused codec is refused at `key` first, as [`Fields::required`] refuses it.
     pub fn optional<C: Codec>(&self, key: &str, codec: &C) -> Result<Option<C::Target>, DecodeFailure> {
+        misused_at(key, codec)?;
         self.0.get(key).map(|v| codec.decode(v).map_err(|e| e.at_key(key))).transpose()
     }
+}
+
+/// A field codec's misuse, refused at its key, as a value it is given would be.
+fn misused_at<C: Codec>(key: &str, codec: &C) -> Result<(), DecodeFailure> {
+    codec.misuse().map_or(Ok(()), |m| Err(misuse_refusal(m).at_key(key)))
 }
 
 /// The refusal of a map without the key `key`, as a generated decoder refuses it.

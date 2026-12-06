@@ -57,8 +57,8 @@ fn open(out: &mut String, name: &str) -> Result<(), JlvmError> {
 /// is bounded by [`MAX_RENDER_BYTES`], refused from the weight when the weight is over it; a non-terminating rational
 /// has none; and neither has text in `0x`-hex form, looked for once the rendering is written.
 fn literal(out: &mut String, v: &Value) -> Result<(), JlvmError> {
-    let limit = u64::try_from(MAX_RENDER_BYTES).unwrap_or(u64::MAX);
-    if v.weight() > limit {
+    let limit = dilf4s_core::generated::limits::as_u32::CANONICAL_MAX_RENDER_BYTES;
+    if v.weight() > u64::from(limit) {
         return Err(refused(RenderError::TooLarge { limit }));
     }
     let surface = map_leaves(v.clone(), &|x| match x {

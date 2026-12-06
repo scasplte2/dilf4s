@@ -87,6 +87,8 @@ enum Fault {
     Record(CanonicalError),
     /// The record could not be rendered.
     Render(RenderError),
+    /// The result's encoding passes the encoding ceiling.
+    Encode(cbor::TooLarge),
     /// The input could not be read.
     Read(std::io::Error),
 }
@@ -111,6 +113,7 @@ impl core::fmt::Display for Fault {
             Self::Recipe { binding, cause } => write!(f, "built {binding}: recipe: {cause}"),
             Self::Record(e) => write!(f, "the record: {e}"),
             Self::Render(e) => write!(f, "rendering the record: {e}"),
+            Self::Encode(e) => write!(f, "encoding the result: {e}"),
             Self::Read(e) => write!(f, "reading: {e}"),
         }
     }
@@ -126,6 +129,7 @@ impl core::error::Error for Fault {
             Self::BuiltShape { cause, .. } => Some(cause.as_ref()),
             Self::Recipe { cause, .. } => Some(cause),
             Self::Render(e) => Some(e),
+            Self::Encode(e) => Some(e),
             Self::Read(e) => Some(e),
             Self::NotAMap
             | Self::Missing(_)
@@ -276,7 +280,10 @@ fn run(jlvm: &Jlvm<Native>, case: &Case) -> Result<(Option<String>, Outcome), Fa
 
 fn record(name: &str, form: Option<String>, o: &Outcome) -> Result<String, Fault> {
     let outcome = match &o.result {
-        Ok(v) => JlvmOutcome::JlvmValue(JlvmValue { cbor: hex::encode(&cbor::encode(v)), json: None }),
+        Ok(v) => JlvmOutcome::JlvmValue(JlvmValue {
+            cbor: hex::encode(&cbor::encode(v).map_err(Fault::Encode)?),
+            json: None,
+        }),
         Err(e) => JlvmOutcome::JlvmError(VectorError { error: e.view() }),
     };
     let warnings = o

@@ -44,15 +44,15 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
     val bytes = CanonicalGens.encoded(sample)
     expect
       .same(Right(bytes), Cbor.encodeWithin(sample, bytes.size))
-      .and(expect.same(Left(Cbor.TooLarge(bytes.size - 1)), Cbor.encodeWithin(sample, bytes.size - 1)))
+      .and(expect.same(Left(Cbor.TooLarge((bytes.size - 1).toInt)), Cbor.encodeWithin(sample, bytes.size - 1)))
       .and(expect.same(Right(bytes.size), Cbor.encodedLengthWithin(sample, bytes.size)))
-      .and(expect.same(Left(Cbor.TooLarge(bytes.size - 1)), Cbor.encodedLengthWithin(sample, bytes.size - 1)))
+      .and(expect.same(Left(Cbor.TooLarge((bytes.size - 1).toInt)), Cbor.encodedLengthWithin(sample, bytes.size - 1)))
   }
 
   pureTest("a limit is applied from 0 to the ceiling: a negative one is 0, and none is above MaxEncodedBytes") {
     expect
-      .same(Left(Cbor.TooLarge(0L)), Cbor.encodeWithin(CNull, -1L))
-      .and(expect.same(Left(Cbor.TooLarge(0L)), Cbor.encodeWithin(CNull, 0L)))
+      .same(Left(Cbor.TooLarge(0)), Cbor.encodeWithin(CNull, -1L))
+      .and(expect.same(Left(Cbor.TooLarge(0)), Cbor.encodeWithin(CNull, 0L)))
       .and(expect.same(Right(ByteVector(0xf6)), Cbor.encodeWithin(CNull, Long.MaxValue)))
       .and(expect.same(Left(Cbor.TooLarge(Cbor.MaxEncodedBytes)), Cbor.encodeWithin(doubled(CNull, 62), Long.MaxValue)))
   }
@@ -75,12 +75,12 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
     val wide = CInt((1L << 32) - 1)
     val long = txt("a" * 1000)
     expect
-      .same(Left(Cbor.TooLarge(4L)), counted(wide, 4L))
+      .same(Left(Cbor.TooLarge(4)), counted(wide, 4L))
       .and(expect.same(Right(Count(5L, 5L)), counted(wide, 5L)))
-      .and(expect.same(Left(Cbor.TooLarge(1002L)), counted(long, 1002L)))
-      .and(expect.same(Left(Cbor.TooLarge(1000L)), counted(long, 1000L)))
+      .and(expect.same(Left(Cbor.TooLarge(1002)), counted(long, 1002L)))
+      .and(expect.same(Left(Cbor.TooLarge(1000)), counted(long, 1000L)))
       .and(expect.same(Right(1003L), counted(long, 1003L).map(_.bytes)))
-      .and(expect.same(Left(Cbor.TooLarge(10L)), counted(sample, 10L)))
+      .and(expect.same(Left(Cbor.TooLarge(10)), counted(sample, 10L)))
   }
 
   pureTest("a host's lazy byte string of Long.MaxValue bytes weighs Long.MaxValue, and is refused before anything is written") {
@@ -88,17 +88,17 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
     val lazyBytes = CBytes(ByteVector.low(Long.MaxValue))
     expect
       .same(Long.MaxValue, lazyBytes.weight)
-      .and(expect.same(Left(Cbor.TooLarge(0L)), Cbor.encodeWithin(lazyBytes, 0L)))
-      .and(expect.same(Left(Cbor.TooLarge(0L)), counted(lazyBytes, 0L)))
+      .and(expect.same(Left(Cbor.TooLarge(0)), Cbor.encodeWithin(lazyBytes, 0L)))
+      .and(expect.same(Left(Cbor.TooLarge(0)), counted(lazyBytes, 0L)))
       .and(expect.same(Left(Cbor.TooLarge(Cbor.MaxEncodedBytes)), Cbor.encode(lazyBytes)))
       .and(expect.same(Left(Cbor.TooLarge(Cbor.MaxEncodedBytes)), Cbor.encode(arr(CNull, lazyBytes))))
-      .and(expect.same(Left(CanonicalJson.RenderError.TooLarge(100L)), CanonicalJson.renderSurfaceWithin(lazyBytes, 100L)))
+      .and(expect.same(Left(CanonicalJson.RenderError.TooLarge(100)), CanonicalJson.renderSurfaceWithin(lazyBytes, 100L)))
   }
 
   pureTest("a byte string past the limit is never appended, however short the rest") {
     val trailing = arr(CNull, CBytes(ByteVector.fill(1 << 20)(1)))
     expect
-      .same(Left(Cbor.TooLarge(1000L)), counted(trailing, 1000L))
+      .same(Left(Cbor.TooLarge(1000)), counted(trailing, 1000L))
       .and(expect.same(Right(Count(7L + (1 << 20), 8L)), counted(trailing, 7L + (1 << 20))))
   }
 

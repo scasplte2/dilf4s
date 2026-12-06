@@ -167,8 +167,8 @@ describe("what the walks read and refuse", () => {
     expect(Inner.encode({ x: -1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", negative: true, bits: 1, ...uintEnds }));
     expect(Inner.encode({ x: 1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", negative: true, bits: 2, ...uintEnds }));
     // the vector's size, before its third element is read
-    expect(Outer.encode({ list: [{ x: 1n }, { x: 2n }, { x: -1n }], byName: new Map() })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 3n, lower: 0n, upper: 2n }));
-    expect(record<{ readonly l: readonly bigint[] }>({ l: required("l", vector(uint, 2, null)) }).encode({ l: [1n] })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 1n, lower: 2n }));
+    expect(Outer.encode({ list: [{ x: 1n }, { x: 2n }, { x: -1n }], byName: new Map() })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 3n, lower: 0, upper: 2 }));
+    expect(record<{ readonly l: readonly bigint[] }>({ l: required("l", vector(uint, 2, null)) }).encode({ l: [1n] })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 1n, lower: 2 }));
   });
 
   it("a union tells its alternatives apart, and refuses what fits none without throwing", () => {
@@ -368,8 +368,8 @@ describe("what the walks read and refuse", () => {
     expect(codec.safeInteger(0n, 10n).encode(bad(1.5))).toStrictEqual(notA("wholeNumber"));
     expect(codec.safeInteger(0n, 10n).encode(11)).toStrictEqual(mismatched({ kind: "IntegerRange", negative: false, bits: 4, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 10n } }));
     expect(codec.preview.encode(bad("a"))).toStrictEqual(notA("preview"));
-    expect(codec.sizedBytes(2, 3).encode(Uint8Array.of(1))).toStrictEqual(mismatched({ kind: "ByteLength", actual: 1n, lower: 2n, upper: 3n }));
-    expect(codec.sizedText(0, 1).encode("é")).toStrictEqual(mismatched({ kind: "TextLength", actual: 2, lower: 0n, upper: 1n }));
+    expect(codec.sizedBytes(2, 3).encode(Uint8Array.of(1))).toStrictEqual(mismatched({ kind: "ByteLength", actual: 1n, lower: 2, upper: 3 }));
+    expect(codec.sizedText(0, 1).encode("é")).toStrictEqual(mismatched({ kind: "TextLength", actual: 2, lower: 0, upper: 1 }));
     expect(codec.matching("0|[1-9][0-9]*").encode("01")).toStrictEqual(mismatched({ kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") }));
     // the encoder's payload is the decoder's for the same text, the text previewed
     const decodedPattern = codec.matching("0|[1-9][0-9]*").decode(expectOk(Value.text("01"), "text"));

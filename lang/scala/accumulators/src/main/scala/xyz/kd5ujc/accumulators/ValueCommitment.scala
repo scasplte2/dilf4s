@@ -36,12 +36,12 @@ object ValueCommitment {
    * [[bytesWithin]]: checked before the source exists, from the weight first.
    */
   def sourceWithin(v: CanonicalValue, maxBytes: Long): Either[Cbor.TooLarge, ByteSource] = {
-    val limit = maxBytes.max(0L).min(Cbor.MaxEncodedBytes)
+    val limit = Cbor.budget(maxBytes)
     val refused = Cbor.TooLarge(limit)
     v match {
       case CanonicalValue.CBytes(b) => Either.cond(b.size < limit, ofBytes(b), refused)
       case other =>
-        if (limit == 0L) Left(refused)
+        if (limit == 0) Left(refused)
         else Cbor.sourceWithin(other, limit - 1).bimap(_ => refused, ByteSource.byte(CborTag.toInt) ++ _)
     }
   }
@@ -59,12 +59,12 @@ object ValueCommitment {
    * a byte short, for the tag.
    */
   def bytesWithin(v: CanonicalValue, maxBytes: Long): Either[Cbor.TooLarge, ByteVector] = {
-    val limit = maxBytes.max(0L).min(Cbor.MaxEncodedBytes)
+    val limit = Cbor.budget(maxBytes)
     val refused = Cbor.TooLarge(limit)
     v match {
       case CanonicalValue.CBytes(b) => Either.cond(b.size < limit, FlatBytes(ByteVector(BytesTag) ++ b), refused)
       case other =>
-        if (limit == 0L) Left(refused)
+        if (limit == 0) Left(refused)
         else Cbor.encodeInto(other, limit - 1, ByteSink.emptyBuffer :+ CborTag).bimap(_ => refused, FlatBytes(_))
     }
   }

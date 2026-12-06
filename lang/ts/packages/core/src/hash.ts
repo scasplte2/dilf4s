@@ -19,7 +19,7 @@ const dataOf = (x: unknown): Uint8Array | undefined => {
   return typeof b === "number" ? undefined : b;
 };
 import { checkedLimit } from "./budget.js";
-import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
+import { Feeding, feedFitting, fitsWithin, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type EncodeError, type TypeMismatch } from "./error.js";
 import type { ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind } from "./generated/hash_errors.js";
 import { firstNonDigit, fromHex } from "./hex.js";
@@ -75,6 +75,11 @@ export function isAlgorithm(x: unknown): x is HashAlgorithm {
 function refuseAlgorithm(x: unknown, position = 0): Err<AlgorithmError> | undefined {
   if (isAlgorithm(x)) return undefined;
   return typeof x === "string" ? err({ kind: "UnknownAlgorithm", name: Preview.of(x) }) : err(argumentType("hashAlgorithm", position));
+}
+
+/** Why `TaggedHash.of(algorithm, tag)` refuses, if it does: the algorithm, then the tag, nothing hashed. */
+function taggedRefusal(algorithm: unknown, tag: unknown): Err<AlgorithmError> | undefined {
+  return refuseAlgorithm(algorithm) ?? (isTag(tag) ? undefined : err(argumentType("domainTag", 1)));
 }
 
 /** An incremental hash of this package's own (noble's): it throws on input that is not bytes and on a second digest. */
@@ -362,7 +367,9 @@ const TAGGED_HASH = mint();
 /** {@link TaggedHash.hash} of a tagged hash `TaggedHash.of` made, the message being argument `position` of the call. */
 let hashAt!: (t: TaggedHash, message: unknown, position: number) => Result<Uint8Array, TypeMismatch>;
 /** {@link TaggedHash.contentWithin} of one `TaggedHash.of` made, the value and limit arguments `at` of the call. */
-let contentAt!: (t: TaggedHash, value: unknown, maxBytes: unknown, at: readonly [number, number]) => Result<Uint8Array, EncodeError>;
+let contentAt!: (tagged: () => TaggedHash, value: unknown, maxBytes: unknown, at: readonly [number, number]) => Result<Uint8Array, EncodeError>;
+/** A `TaggedHash` of an algorithm and a tag already checked ({@link taggedRefusal}): building it hashes the tag. */
+let taggedOf!: (algorithm: HashAlgorithm, tag: DomainTag) => TaggedHash;
 /** The tag a `TaggedHash` built from outside reports: an unbranded tag, holding nothing of the caller's. */
 let NO_TAG!: DomainTag;
 
@@ -430,9 +437,7 @@ export class TaggedHash {
    * `DomainTag` made by `DomainTag.of` (see {@link isDomainTag}) is a `TypeMismatch`.
    */
   static of(algorithm: HashAlgorithm, tag: DomainTag): Result<TaggedHash, AlgorithmError> {
-    const refused = refuseAlgorithm(algorithm);
-    if (refused !== undefined) return refused;
-    return isTag(tag) ? ok(new TaggedHash(TAG_KEY, algorithm, tag)) : err(argumentType("domainTag", 1));
+    return taggedRefusal(algorithm, tag) ?? ok(new TaggedHash(TAG_KEY, algorithm, tag));
   }
 
   /**
@@ -465,6 +470,7 @@ export class TaggedHash {
   }
 
   static {
+    taggedOf = (algorithm, tag) => new TaggedHash(TAG_KEY, algorithm, tag);
     hashAt = (t, message, position) => {
       const view = dataOf(message);
       if (view === undefined) return err(argumentType("bytes", position));
@@ -472,12 +478,16 @@ export class TaggedHash {
       h.update(view);
       return ok(h.digest());
     };
-    contentAt = (t, value, maxBytes, [valueAt, limitAt]) => {
+    contentAt = (tagged, value, maxBytes, [valueAt, limitAt]) => {
       const limit = checkedLimit(value, maxBytes, valueAt, limitAt);
       if (!limit.ok) return limit;
+      const applied = Math.min(limit.value, MAX_ENCODED_BYTES);
+      // settled before anything is hashed: the tag (a tagged hash not yet built), its prefix or a byte of the value
+      const fits = fitsWithin(value as Value, 0, applied);
+      if (!fits.ok) return fits;
       // the private factory, never the public `start`: a value's own bytes reach only a hash this package created
-      const h = t.#start();
-      const e = encodeIntoWithin(new Feeding(h), value as Value, limit.value);
+      const h = tagged().#start();
+      const e = feedFitting(new Feeding(h), value as Value, applied);
       return e.ok ? ok(h.digest()) : e;
     };
   }
@@ -489,7 +499,7 @@ export class TaggedHash {
   content(value: Value): Result<Uint8Array, EncodeError> {
     // the receiver checked before anything of it is read: a forged one, null or a revoked Proxy is a TypeMismatch
     if (!TAGGED_HASH.has(this)) return err(receiverType("taggedHash"));
-    return contentAt(this, value, MAX_ENCODED_BYTES, [0, 1]);
+    return contentAt(() => this, value, MAX_ENCODED_BYTES, [0, 1]);
   }
 
   /**
@@ -499,7 +509,7 @@ export class TaggedHash {
    */
   contentWithin(value: Value, maxBytes: number): Result<Uint8Array, EncodeError> {
     if (!TAGGED_HASH.has(this)) return err(receiverType("taggedHash"));
-    return contentAt(this, value, maxBytes, [0, 1]);
+    return contentAt(() => this, value, maxBytes, [0, 1]);
   }
 }
 Object.freeze(TaggedHash);
@@ -511,8 +521,10 @@ export function taggedHash(algorithm: HashAlgorithm, tag: DomainTag, message: Ui
   return t.ok ? hashAt(t.value, message, 2) : t;
 }
 
-/** The content hash of a canonical value with `algorithm`, as {@link TaggedHash.of} and {@link TaggedHash.content}. */
+/**
+ * The content hash of a canonical value with `algorithm`, as {@link TaggedHash.of} and {@link TaggedHash.content}: the
+ * algorithm and the tag checked first, then the value settled, before the tag is hashed.
+ */
 export function contentHash(algorithm: HashAlgorithm, tag: DomainTag, value: Value): Result<Uint8Array, AlgorithmError | EncodeError> {
-  const t = TaggedHash.of(algorithm, tag);
-  return t.ok ? contentAt(t.value, value, MAX_ENCODED_BYTES, [2, 3]) : t;
+  return taggedRefusal(algorithm, tag) ?? contentAt(() => taggedOf(algorithm, tag), value, MAX_ENCODED_BYTES, [2, 3]);
 }

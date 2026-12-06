@@ -1,9 +1,13 @@
 package xyz.kd5ujc.core.bloom
 
+import java.util.concurrent.atomic.AtomicLong
+
+import cats.effect.IO
+
 import scala.util.Random
 
-import xyz.kd5ujc.core.canonical.CanonicalValue
-import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.core.canonical.{ByteSource, CanonicalError, CanonicalValue, Cbor}
+import xyz.kd5ujc.core.hash.{Digest, HashAlgorithm, Hasher, Sha256}
 import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
@@ -32,6 +36,39 @@ object BloomFilterSuite extends SimpleIOSuite with Checkers {
       val bytes = xyz.kd5ujc.core.canonical.BufferedCbor.encode(v)
       val f = BloomFilter.empty[Sha256](p)
       expect.same(Right(f.add(bytes)), f.addValue(v)).and(expect.same(Right(true), f.add(bytes).containsValue(v)))
+    }
+  }
+
+  /** SHA-256, counting the digests it is asked for: the tag's, then each message's. */
+  final private class Counting extends Hasher[Sha256] {
+    val digests = new AtomicLong(0L)
+    def algorithm: HashAlgorithm = Hasher.sha256.algorithm
+    def outputSize: Long = Hasher.sha256.outputSize
+    def blockSize: Long = Hasher.sha256.blockSize
+    def digestOf(source: ByteSource): Digest[Sha256] = {
+      digests.incrementAndGet()
+      Hasher.sha256.digestOf(source)
+    }
+  }
+
+  test("a value past the encoding ceiling is refused before anything is hashed, the tag included") {
+    // 2048 references to one MiB: a value of 2 GiB, past the ceiling, built in a few KiB
+    val chunk = CanonicalValue.bytes(ByteVector.low(1L << 20))
+    val heavy: CanonicalValue = CanonicalValue.array(Vector.fill(2048)(chunk)).fixture
+    val tooLarge: Either[CanonicalError | Cbor.TooLarge, Unit] = Left(Cbor.TooLarge(Cbor.MaxEncodedBytes))
+    IO(new Counting).map { counting =>
+      implicit val H: Hasher[Sha256] = counting
+      def hashed[A](f: => A): (A, Long) = {
+        val before = counting.digests.get
+        val a = f
+        (a, counting.digests.get - before)
+      }
+      val f = BloomFilter.empty[Sha256](p)
+      expect
+        .same((tooLarge, 0L), hashed(f.containsValue(heavy).map(_ => ())))
+        .and(expect.same((tooLarge, 0L), hashed(f.addValue(heavy).map(_ => ()))))
+        // the tag's digest, then the value's: what the counter would have seen
+        .and(expect.same((Right(()), 2L), hashed(f.containsValue(CanonicalValue.bytes(ByteVector.empty)).map(_ => ()))))
     }
   }
 
