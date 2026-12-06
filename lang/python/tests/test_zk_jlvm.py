@@ -406,20 +406,19 @@ def test_a_name_that_is_not_text_is_binding_name_where_the_bindings_digest_is_co
     )
     # before any value's commitment: the names are all read first
     assert jlvm.statement(c.program, c.data, {"a": heavy, "\ud800": NULL}, c.gas_limit) == Err(lone)
-    # checked: after the public values are decoded and the fields before the bindings compared
+    # checked: after the public values are decoded and each field before the bindings compared, in the check's order;
+    # a field after them changed is never reached
     lone_name = {"\ud800": NULL}
     assert jlvm.check_statement(c.program, c.data, pv + b"\x00", lone_name, c.gas_limit) == Err(
         PublicValuesRefused(NotCbor(canonical.TrailingBytes(len(pv))))
     )
-    assert jlvm.check_statement(c.program, c.data, pv, lone_name, c.gas_limit + 1) == Err(
-        StatementMismatch(GasLimitMismatch(c.gas_limit + 1, c.gas_limit))
-    )
-    other = ok(Value.int(1), "other data")
-    other_input = ok(jlvm.statement(c.program, other, c.bindings, c.gas_limit), "other data's statement").input
-    committed_input = ok(statement_of(c), "the statement").input
-    assert jlvm.check_statement(c.program, other, pv, lone_name, c.gas_limit) == Err(
-        StatementMismatch(InputMismatch(other_input, committed_input))
-    )
+    s = ok(statement_of(c), "the statement")
+    for f in FIELDS:
+        changed = encoded(mutated(fields_of(pv), f))
+        committed = ok(jlvm.decode_statement(changed), f)
+        before = f in ("language", "schedule", "gasLimit", "program", "input")
+        want = StatementMismatch(mismatch(s, committed, f)) if before else NoStatementRefused(lone)
+        assert jlvm.check_statement(c.program, c.data, changed, lone_name, c.gas_limit) == Err(want), f
     # the gas limit's range before it
     assert jlvm.statement(c.program, c.data, lone_name, MAX_PROVED_GAS_LIMIT + 1) == Err(GasLimitOutOfRange(False, 65))
 

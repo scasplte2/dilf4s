@@ -11,7 +11,7 @@ use dilf4s_core::error::{DecodeRefusal, EncodeError, HostType};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError, ZkJlvmOutcome, ZkJlvmStatement};
 use dilf4s_core::{CanonicalError, Preview, Value};
 use dilf4s_jlvm::proved::{self, Call, CheckRefusal, Mismatch, NoStatement, Undecodable};
-use dilf4s_jlvm::{GasLimit, Program};
+use dilf4s_jlvm::{GasLimit, GasSchedule, Program, VERSION};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyString};
 
@@ -251,6 +251,37 @@ fn before_not_text(program: &Program, data: &Value, before: &[String]) -> Result
     })
 }
 
+/// What `proved::check_statement` checks before it reads a binding, in its order: the public values decoded, then
+/// `language`, `schedule`, `gasLimit`, `program` and `input` compared, the call's value first. Bindings holding a name
+/// the Rust SDK's call cannot hold are refused after these, where the bindings' digest is computed.
+fn check_before_bindings(
+    program: &Program,
+    data: &Value,
+    gas_limit: u64,
+    public_values: &[u8],
+) -> Result<(), CheckRefusal> {
+    fn same<T: PartialEq>(
+        expected: T,
+        committed: T,
+        mismatch: impl FnOnce(T, T) -> Mismatch,
+    ) -> Result<(), CheckRefusal> {
+        if expected == committed {
+            Ok(())
+        } else {
+            Err(CheckRefusal::Mismatch(Box::new(mismatch(expected, committed))))
+        }
+    }
+    let committed = proved::decode_statement(public_values).map_err(CheckRefusal::PublicValues)?;
+    same(u64::from(VERSION), committed.language, |expected, committed| Mismatch::Language { expected, committed })?;
+    let schedule = u64::from(GasSchedule::LATEST.version);
+    same(schedule, committed.schedule, |expected, committed| Mismatch::Schedule { expected, committed })?;
+    same(gas_limit, committed.gas_limit, |expected, committed| Mismatch::GasLimit { expected, committed })?;
+    let p = proved::program_digest(program).map_err(CheckRefusal::NoStatement)?;
+    same(p, committed.program, |expected, committed| Mismatch::Program { expected, committed })?;
+    let input = proved::input_digest(data).map_err(CheckRefusal::NoStatement)?;
+    same(input, committed.input, |expected, committed| Mismatch::Input { expected, committed })
+}
+
 /// The refusal of a name that is not text: `BindingName`, with the canonical refusal of its unpaired surrogate.
 fn not_text<'py>(py: Python<'py>, first: &Preview) -> Result<Bound<'py, PyAny>, Fault> {
     proved(
@@ -330,7 +361,7 @@ fn jlvm_check_statement(
             Env::NotText { first, before } => {
                 let data = d.get().0.clone();
                 py.detach(|| {
-                    proved::check_before_bindings(p, &data, limit, &b)?;
+                    check_before_bindings(p, &data, limit, &b)?;
                     before_not_text(p, &data, &before).map_err(CheckRefusal::NoStatement)
                 })
                 .map_err(|e| refused(check_refusal(py, &e)))?;

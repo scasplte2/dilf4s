@@ -503,26 +503,6 @@ fn same<T: PartialEq>(expected: T, committed: T, mismatch: impl FnOnce(T, T) -> 
     if expected == committed { Ok(()) } else { Err(CheckRefusal::Mismatch(Box::new(mismatch(expected, committed)))) }
 }
 
-/// What [`check_statement`] checks before it reads a binding, in its order: the public values decoded, then `language`,
-/// `schedule`, `gasLimit`, `program` and `input` compared. The committed statement. A host whose bindings hold a name
-/// no Rust text holds (a surrogate code point) refuses that name after these, where the bindings' digest is computed.
-pub fn check_before_bindings(
-    program: &Program,
-    data: &Value,
-    gas_limit: u64,
-    public_values: &[u8],
-) -> Result<ZkJlvmStatement, CheckRefusal> {
-    let committed = decode_statement(public_values).map_err(CheckRefusal::PublicValues)?;
-    same(language(), committed.language, |expected, committed| Mismatch::Language { expected, committed })?;
-    same(schedule(), committed.schedule, |expected, committed| Mismatch::Schedule { expected, committed })?;
-    same(gas_limit, committed.gas_limit, |expected, committed| Mismatch::GasLimit { expected, committed })?;
-    let program = program_digest(program).map_err(CheckRefusal::NoStatement)?;
-    same(program, committed.program, |expected, committed| Mismatch::Program { expected, committed })?;
-    let input = input_digest(data).map_err(CheckRefusal::NoStatement)?;
-    same(input, committed.input, |expected, committed| Mismatch::Input { expected, committed })?;
-    Ok(committed)
-}
-
 /// Checks that `public_values` are the statement of `call` (`zk-jlvm.md` section 3), after `groth16_verify` has
 /// accepted a proof of them under the guest's key: the statement it decodes to, or the first refusal, in this order.
 /// The public values are decoded first ([`CheckRefusal::PublicValues`]). The fields the call alone gives are compared
@@ -535,7 +515,14 @@ pub fn check_statement<B: CryptoBackend>(
     call: &Call,
     public_values: &[u8],
 ) -> Result<ZkJlvmStatement, CheckRefusal> {
-    let committed = check_before_bindings(&call.program, &call.data, call.gas_limit, public_values)?;
+    let committed = decode_statement(public_values).map_err(CheckRefusal::PublicValues)?;
+    same(language(), committed.language, |expected, committed| Mismatch::Language { expected, committed })?;
+    same(schedule(), committed.schedule, |expected, committed| Mismatch::Schedule { expected, committed })?;
+    same(call.gas_limit, committed.gas_limit, |expected, committed| Mismatch::GasLimit { expected, committed })?;
+    let program = program_digest(&call.program).map_err(CheckRefusal::NoStatement)?;
+    same(program, committed.program, |expected, committed| Mismatch::Program { expected, committed })?;
+    let input = input_digest(&call.data).map_err(CheckRefusal::NoStatement)?;
+    same(input, committed.input, |expected, committed| Mismatch::Input { expected, committed })?;
     let bindings = bindings_digest(&call.env).map_err(CheckRefusal::NoStatement)?;
     same(bindings, committed.bindings, |expected, committed| Mismatch::Bindings { expected, committed })?;
     let (gas_used, outcome) = run(jlvm, call).map_err(CheckRefusal::NoStatement)?;
