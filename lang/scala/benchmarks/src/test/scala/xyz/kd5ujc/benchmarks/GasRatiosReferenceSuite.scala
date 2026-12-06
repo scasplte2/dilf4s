@@ -7,9 +7,9 @@ import cats.effect.{IO, Ref}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, JsonSyntaxReason, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, JsonSyntaxReason, Preview}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason, MalformedReason}
-import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, JsonSurface, Op, Parser, Program}
+import xyz.kd5ujc.jlvm.{IoCharges, Jlvm, JlvmError, JsonSurface, Op, Parser, Program}
 import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
 
 import scodec.bits.ByteVector
@@ -33,6 +33,60 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       collectors = Reference.Collectors,
       allowedCpus = Some(1)
     )
+
+  test("the export holds exactly 421 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
+    // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads. A result
+    // case is charged its bytes past its baseline's, `null`'s one
+    val chains = (ByteVector(0x99, 0x04, 0x00) +: Vector.fill(1024)(ByteVector.fill(250)(0x81) :+ 0.toByte)).reduce(_ ++ _)
+    val nested = List(
+      "encode result: 1024 chains of 250 nested arrays",
+      "encode result: 1024 chains of 250 nested arrays, built a level at a time"
+    )
+    GasRatios.load.map {
+      case (jlvm, cases) =>
+        val encoded = nested.map { n =>
+          n -> cases.find(_.name == n).map { c =>
+            // the value the case encodes, as the measurement prepares it
+            val encoding = GasRatios.prepare(jlvm)(c).map(p => Option(p.program).collect { case Task.Result(v) => Cbor.encode(v) })
+            (c.adjust, c.work, encoding)
+          }
+        }
+        expect
+          .same(421, cases.size)
+          .and(expect.same(257027L, chains.size))
+          .and(
+            expect.same(
+              nested.map(_ -> Some((IoCharges.V2.result(chains.size - 1L).value, Work.EncodeResult, Right(Some(Right(chains)))))),
+              encoded
+            )
+          )
+    }
+  }
+
+  test("the BN254, Poseidon and Merkle path cases take their fixtures from the committed jlvm_v2.json: exactly these") {
+    // the export reads the committed vectors' outcomes, so a change in their format fails here, not in a campaign's bundle
+    GasCases.zk.map { cases =>
+      expect.same(
+        List(
+          "groth16_verify: SP1 proof",
+          "bn254_add: two points",
+          "bn254_mul: a point and a scalar",
+          "bn254_mul: G1 times a 250-bit scalar",
+          "bn254_pairing: 1 pairs",
+          "bn254_pairing: 2 pairs",
+          "bn254_pairing: 8 pairs",
+          "bn254_pairing: 64 pairs",
+          "poseidon: 1 inputs",
+          "poseidon: 2 inputs",
+          "poseidon: 4 inputs",
+          "pmt_verify: 8 siblings",
+          "pmt_verify: 64 siblings",
+          "pmt_verify: 256 siblings"
+        ),
+        cases.map(_.name)
+      )
+    }
+  }
 
   pureTest("the reference configuration passes, and is named") {
     expect
