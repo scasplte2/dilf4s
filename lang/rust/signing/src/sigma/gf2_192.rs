@@ -100,6 +100,97 @@ pub(crate) fn evaluate(coefficients: &[Gf2_192], x: u8) -> Gf2_192 {
     coefficients.iter().rev().fold(Gf2_192::ZERO, |acc, c| acc.mul_byte(x).add(*c))
 }
 
+// ---- the prover's arithmetic (`sign`): general multiplication, inversion and interpolation
+
+#[cfg(feature = "sign")]
+impl Gf2_192 {
+    /// One.
+    pub(crate) const ONE: Self = Self([1, 0, 0]);
+
+    /// Shift-and-add over the 192 bits of `that`, from the highest: each step multiplies the accumulator by `x` and
+    /// adds `self` where the bit is set, selected by mask, not by branch, as the prover multiplies values derived from
+    /// its secrets.
+    pub(crate) fn times(self, that: Self) -> Self {
+        that.0.iter().rev().fold(Self::ZERO, |acc, word| {
+            (0..64u32).rev().fold(acc, |acc, i| {
+                let mask = 0u64.wrapping_sub(word.wrapping_shr(i) & 1);
+                acc.times_x().add(self.masked(mask))
+            })
+        })
+    }
+
+    /// The multiplicative inverse, `self^(2^192 − 2)`; zero has none and maps to zero. `2^192 − 2` is
+    /// `2 + 4 + ... + 2^191`, so the power is the product of the squares `self^(2^i)` for `i` from 1 to 191.
+    pub(crate) fn inverse(self) -> Self {
+        let (_, power) = (1..192).fold((self, Self::ONE), |(square, power), _| {
+            let square = square.times(square);
+            (square, power.times(square))
+        });
+        power
+    }
+}
+
+/// The coefficients, lowest first, of the polynomial of degree at most `points.len()` through `(0, at_zero)` and each
+/// `(x, y)` of `points`: `points.len() + 1` of them, leading zeros kept, as a proof writes them (`docs/specs/sigma.md`
+/// section 5). The `x` must be distinct and nonzero (a threshold's evaluation points, `1..=n`), so no denominator below
+/// is zero.
+///
+/// Lagrange's form `Σ_j y_j / d_j · M(X) / (X + x_j)`, with `M(X) = Π_l (X + x_l)` over every point and
+/// `d_j = Π_(l ≠ j) (x_j + x_l)`: in characteristic 2, minus is plus. Each quotient `M(X) / (X + x_j)` is a synthetic
+/// division, and each factor `X + x_l` and difference `x_j + x_l` is a byte, so only the weights and their sum take
+/// full multiplies (quadratically many). The denominators are inverted together, with one inversion.
+#[cfg(feature = "sign")]
+pub(crate) fn interpolate(at_zero: Gf2_192, points: &[(u8, Gf2_192)]) -> alloc::vec::Vec<Gf2_192> {
+    let all: alloc::vec::Vec<(u8, Gf2_192)> = core::iter::once((0, at_zero)).chain(points.iter().copied()).collect();
+    let master = all.iter().fold(alloc::vec![Gf2_192::ONE], |m, (x, _)| times_monomial(&m, *x));
+    let denominators: alloc::vec::Vec<Gf2_192> = all
+        .iter()
+        .map(|(xj, _)| all.iter().filter(|(xl, _)| xl != xj).fold(Gf2_192::ONE, |d, (xl, _)| d.mul_byte(xj ^ xl)))
+        .collect();
+    let mut out = alloc::vec![Gf2_192::ZERO; all.len()];
+    for ((xj, yj), inverse) in all.iter().zip(invert_all(&denominators)) {
+        let weight = yj.times(inverse);
+        // the quotient's coefficients from the top: q_(t−1) = M_t + x_j·q_t
+        let mut q = Gf2_192::ZERO;
+        for (o, m) in out.iter_mut().zip(master.iter().skip(1)).rev() {
+            q = m.add(q.mul_byte(*xj));
+            *o = o.add(weight.times(q));
+        }
+    }
+    out
+}
+
+/// `p(X)·(X + r)`, lowest coefficient first.
+#[cfg(feature = "sign")]
+fn times_monomial(p: &[Gf2_192], r: u8) -> alloc::vec::Vec<Gf2_192> {
+    let shifted = core::iter::once(Gf2_192::ZERO).chain(p.iter().copied());
+    let scaled = p.iter().map(|c| c.mul_byte(r)).chain(core::iter::once(Gf2_192::ZERO));
+    shifted.zip(scaled).map(|(a, b)| a.add(b)).collect()
+}
+
+/// Every inverse with one inversion (Montgomery's trick): the running products, then back down from the inverse of
+/// their total. A zero among the values zeroes every inverse.
+#[cfg(feature = "sign")]
+fn invert_all(values: &[Gf2_192]) -> alloc::vec::Vec<Gf2_192> {
+    // the product of the values before each
+    let before: alloc::vec::Vec<Gf2_192> = values
+        .iter()
+        .scan(Gf2_192::ONE, |product, v| {
+            let previous = *product;
+            *product = product.times(*v);
+            Some(previous)
+        })
+        .collect();
+    // walking down, `inverse` is that of the values up to and including the current one
+    let mut inverse = values.iter().fold(Gf2_192::ONE, |product, v| product.times(*v)).inverse();
+    let mut out = alloc::vec![Gf2_192::ZERO; values.len()];
+    for ((o, v), b) in out.iter_mut().zip(values).zip(&before).rev() {
+        *o = inverse.times(*b);
+        inverse = inverse.times(*v);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests fail by panicking")]
@@ -198,5 +289,44 @@ mod tests {
         assert_eq!(evaluate(&[c0, c1], 0), c0);
         assert_eq!(evaluate(&[c0, c1], 1), c0.add(c1));
         assert_eq!(evaluate(&[c0, c1], 3), c0.add(c1.mul(Gf2_192::from_byte(3))));
+    }
+
+    /// The prover's multiply, masked, is the branching reference's at every pair, and inverts every nonzero element.
+    #[cfg(feature = "sign")]
+    #[test]
+    fn the_masked_multiply_is_the_reference_and_inverts() {
+        let one = Gf2_192::from_byte(1);
+        let elements: Vec<Gf2_192> =
+            fixed_elements().into_iter().chain(pseudo_random(0x6a09_e667_f3bc_c908, 24)).collect();
+        for a in &elements {
+            for b in &elements {
+                assert_eq!(a.times(*b), a.mul(*b), "{a:?} * {b:?}");
+            }
+            let expected = if *a == Gf2_192::ZERO { Gf2_192::ZERO } else { one };
+            assert_eq!(a.times(a.inverse()), expected, "{a:?} inverted");
+        }
+        assert_eq!(Gf2_192::ZERO.inverse(), Gf2_192::ZERO);
+    }
+
+    /// The polynomial passes through every point, has one coefficient more than there are points besides zero, and
+    /// keeps a leading zero (through `(0, c)` and `(x, c)`, it is the constant `c`).
+    #[cfg(feature = "sign")]
+    #[test]
+    fn interpolation_passes_through_every_point_with_its_coefficients_counted() {
+        use super::interpolate;
+        for (n, seed) in [(0usize, 1u64), (1, 2), (2, 3), (5, 4), (8, 5), (254, 6)] {
+            let values = pseudo_random(seed, n + 1);
+            // the last n of the points 1..=255, as a threshold's simulated children can be
+            let points: Vec<(u8, Gf2_192)> = (0..n).map(|i| (u8::try_from(255 - i).unwrap(), values[i + 1])).collect();
+            let q = interpolate(values[0], &points);
+            assert_eq!(q.len(), n + 1, "{n} points: coefficients");
+            assert_eq!(evaluate(&q, 0), values[0], "{n} points: at zero");
+            for (x, y) in &points {
+                assert_eq!(evaluate(&q, *x), *y, "{n} points: at {x}");
+            }
+        }
+        let c = Gf2_192::from_bytes(&[0x5a; 24]);
+        assert_eq!(interpolate(c, &[(3, c)]), [c, Gf2_192::ZERO]);
+        assert_eq!(interpolate(c, &[]), [c]);
     }
 }

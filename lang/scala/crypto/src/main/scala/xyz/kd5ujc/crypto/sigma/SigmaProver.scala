@@ -23,9 +23,11 @@ import scodec.bits.ByteVector
  *      XOR with the simulated siblings, through a threshold by the polynomial interpolating them;
  *   4. answer at each real leaf `z = r + e·w mod q`.
  *
- * Simulated and real transcripts are identically distributed, so the proof does not reveal which branches were real.
- * All randomness is derived from a fresh seed together with the secrets, the proposition and the message: a nonce
- * never repeats across messages even if a seed did, and nothing is predictable from public data.
+ * Simulated and real transcripts are distributed alike (sigma.md section 7 bounds the difference), so the proof does
+ * not reveal which branches were real. All randomness is derived from a fresh seed together with the secrets, the
+ * proposition and the message: with the same usable secrets in the same order and the same proposition, a nonce never
+ * repeats across messages even if a seed did (the hash's input is not framed, so other secrets lose that; parity
+ * GAP-40), and nothing is predictable from public data.
  */
 object SigmaProver {
 

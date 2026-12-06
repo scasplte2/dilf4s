@@ -1136,8 +1136,8 @@ export const SigmaPropositionType: c.Codec<SigmaPropositionType> = c.union<Sigma
 /**
  * `sigma-prover-error` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`SigmaProverErrorKind`).
  *
- * Why the reference's sigma prover refused to prove (sigma.md section 7; Scala's SigmaProver). Only the reference has
- * a prover. A node path is the child indices from the root, at most 63 below it.
+ * Why a sigma prover refused to prove (sigma.md section 7): the reference's (Scala's SigmaProver) or the Rust SDK's,
+ * which Python binds. A node path is the child indices from the root, at most 63 below it.
  */
 export type SigmaProverError =
   /** The proposition breaks section 3: the prover checks it again. */

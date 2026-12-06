@@ -10,6 +10,10 @@ Randomised signers take their randomness explicitly.
 and the message (docs/specs/signing.md section 1.5). The same randomness used by one key for two different messages
 no longer forces a repeated nonce and does not reveal the key. Still pass new bytes from `secrets.token_bytes(32)` on
 every call: fresh randomness can mitigate some fault and side-channel attacks.
+
+`sigma_prove` draws every random value from its `seed`, the secrets, the proposition and the message (sigma.md section
+7): the same arguments give the same proof, which the shared vectors rely on. Pass 32 new bytes from
+`secrets.token_bytes(32)` as the seed of every proof.
 """
 
 from typing import Final
@@ -36,6 +40,7 @@ from dilf4s._native import (
     mnemonic_to_entropy,
     mnemonic_to_seed,
     parse_path,
+    sigma_prove,
     sigma_verify,
     sigma_verify_dlog,
     vrf_verify,
@@ -47,6 +52,7 @@ from dilf4s.errors.crypto import CryptoError, CryptoErrorKind
 from dilf4s.errors.kes import KesError, KesErrorKind
 from dilf4s.errors.key import KeyError, KeyErrorKind, PathRefusal  # noqa: A004 - the schema's name, as in Rust
 from dilf4s.errors.sigma import SigmaError, SigmaErrorKind
+from dilf4s.errors.sigma_prover import SigmaProverError, SigmaProverErrorKind
 from dilf4s.errors.vrf import VrfError, VrfErrorKind
 
 SCHEMES: Final[tuple[Scheme, ...]] = _native.SIGNING_SCHEMES
@@ -78,6 +84,8 @@ __all__ = [
     "SigmaError",
     "SigmaErrorKind",
     "SigmaProposition",
+    "SigmaProverError",
+    "SigmaProverErrorKind",
     "Signer",
     "SigningKey",
     "VrfError",
@@ -99,6 +107,7 @@ __all__ = [
     "mnemonic_to_entropy",
     "mnemonic_to_seed",
     "parse_path",
+    "sigma_prove",
     "sigma_verify",
     "sigma_verify_dlog",
     "verify",

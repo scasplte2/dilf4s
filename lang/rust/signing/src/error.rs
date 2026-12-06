@@ -7,8 +7,8 @@ use core::fmt;
 pub use dilf4s_core::generated::crypto_errors::{
     CryptoBackendOperation, CryptoEncodingReason, CryptoError, CryptoErrorKind, CryptoKeyReason, CryptoSubject,
     DerivationReason, EcrecoverError, EcrecoverKeyFault, KesError, KesErrorKind, KeyError, KeyErrorKind,
-    MnemonicReason, PassphraseReason, PathRefusal, SigmaError, SigmaErrorKind, SigningScheme, VrfError, VrfErrorKind,
-    WordListReason,
+    MnemonicReason, PassphraseReason, PathRefusal, SigmaError, SigmaErrorKind, SigmaProverError, SigmaProverErrorKind,
+    SigningScheme, VrfError, VrfErrorKind, WordListReason,
 };
 pub use dilf4s_core::generated::crypto_errors::{
     GroupDecodeReason, KesInconsistency, KesKeyPart, KesMalformedReason, KesSubject, KesTree, SigmaPointRole,

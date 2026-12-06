@@ -18,8 +18,8 @@ use dilf4s_core::generated::codec_errors::{CanonicalError, NumberBound, StateKey
 use dilf4s_core::generated::crypto_errors::{
     CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, DerivationReason, EcrecoverError,
     EcrecoverKeyFault, Groth16Error, Groth16InvalidReason, Groth16MalformedReason, GroupDecodeReason, KesError,
-    KesInconsistency, KesMalformedReason, KeyError, MnemonicReason, SigmaError, SigmaPropositionReason, VrfError,
-    WordListReason, ZkError, ZkMalformedReason, ZkPointReason,
+    KesInconsistency, KesMalformedReason, KeyError, MnemonicReason, SigmaError, SigmaPropositionReason,
+    SigmaProverError, VrfError, WordListReason, ZkError, ZkMalformedReason, ZkPointReason,
 };
 use dilf4s_core::generated::hash_errors::HashError;
 use dilf4s_core::generated::jlvm_errors::{
@@ -660,6 +660,22 @@ impl Refusal for SigmaError {
             Self::InvalidPoint { role, reason } => kind!(py, m, k, role, reason),
             Self::ProofLength { expected, actual } => kind!(py, m, k, expected, actual),
             Self::ResponseOutOfRange => kind!(py, m, k),
+        }
+    }
+}
+
+impl Refusal for SigmaProverError {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().index();
+        let m = Module::SigmaProver;
+        match self {
+            Self::InvalidProposition { error } => kind!(py, m, k, error),
+            Self::InvalidChildren { actual, limit } => kind!(py, m, k, actual, limit),
+            Self::UnsatisfiedProposition => kind!(py, m, k),
+            Self::InvalidChallengeLength { expected, actual } => kind!(py, m, k, expected, actual),
+            Self::MissingWitness { path } | Self::ExpectedRealNode { path } => kind!(py, m, k, path),
+            Self::UnexpectedRealChild { index } => kind!(py, m, k, index),
+            Self::InvalidRealChildCount { path, expected, actual } => kind!(py, m, k, path, expected, actual),
         }
     }
 }
