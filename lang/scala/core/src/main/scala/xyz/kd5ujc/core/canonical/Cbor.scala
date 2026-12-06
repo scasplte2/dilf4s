@@ -3,7 +3,6 @@ package xyz.kd5ujc.core.canonical
 import java.nio.charset.StandardCharsets.UTF_8
 
 import cats.syntax.either._
-import cats.syntax.functor._
 
 import scala.annotation.tailrec
 
@@ -83,10 +82,19 @@ object Cbor {
    * O(min(weight, `maxBytes`)): a value's encoding is never shorter than its weight, so a weight over the limit is
    * refused in O(1); a weight within `1 / `[[EncodingPerWeight]] of it cannot encode past it, so the value is written
    * at once; between the two, its length is measured first ([[encodedLength]], O(weight)) and nothing is written
-   * unless it fits. So the buffer never holds more than the limit, and a refusal allocates nothing.
+   * unless it fits. So the buffer never holds more than the limit, and a refusal allocates nothing. The bytes are
+   * written in place ([[Filling]]) into one array of the length when it is known (measured, or a scalar's), or else of
+   * the weight and a little more, which only an encoding with many wide numbers outgrows.
    */
   def encodeWithin(value: CanonicalValue, maxBytes: Long): Either[TooLarge, FlatBytes] =
-    encodeInto(value, maxBytes, ByteSink.emptyBuffer).map(FlatBytes(_))
+    fits(value, maxBytes).map(measured => write(value, Filling(measured.getOrElse(firstArray(value)))).written)
+
+  /** The first array [[encodeWithin]] writes into, unmeasured: a scalar's length, or a container's weight and some. */
+  private def firstArray(value: CanonicalValue): Long =
+    value match {
+      case scalar: CanonicalValue.Scalar => scalarLength(scalar)
+      case _                             => value.weight + Filling.Slack
+    }
 
   /**
    * The length of `value`'s canonical encoding, if it is at most `maxBytes`, measured without encoding it, with the
@@ -107,11 +115,12 @@ object Cbor {
 
   /**
    * Whether `value`'s encoding is at most `maxBytes` long (as applied): from the weight alone when it is over the limit
-   * (O(1)) or within `1 / `[[EncodingPerWeight]] of it, and otherwise measured ([[encodedLength]], O(weight)).
+   * (O(1)) or within `1 / `[[EncodingPerWeight]] of it, and otherwise measured ([[encodedLength]], O(weight)), when the
+   * length it returns is known.
    */
-  private def fits(value: CanonicalValue, maxBytes: Long): Either[TooLarge, Unit] = {
+  private def fits(value: CanonicalValue, maxBytes: Long): Either[TooLarge, Option[Long]] = {
     val max = budget(maxBytes)
-    if (value.weight <= max / EncodingPerWeight) ().asRight else encodedLengthWithin(value, max).void
+    if (value.weight <= max / EncodingPerWeight) None.asRight else encodedLengthWithin(value, max).map(Some(_))
   }
 
   /** A caller's limit as it is applied: from 0 to [[MaxEncodedBytes]], which an `Int` holds. */
@@ -142,35 +151,80 @@ object Cbor {
     })
 
   /**
-   * The one encoder: an explicit stack of the containers still open (one per level of nesting) instead of the JVM's,
-   * writing each node's head before its children. What it writes itself is at most a head (9 bytes) at a time; a byte
-   * string goes to the sink as it is, a text or map key in UTF-8 windows of at most [[TextWindow]] characters, and a
-   * bignum's magnitude whole (a copy of that one integer, which the value holds whole). A map's entries are sorted into
+   * The one encoder: an explicit stack of the containers still open on the current path instead of the JVM's, writing
+   * each node's head before its children. What it writes itself is at most a head (9 bytes) at a time; a byte string
+   * goes to the sink as it is, a text or map key in UTF-8 windows of at most [[TextWindow]] characters, and a bignum's
+   * magnitude whole (a copy of that one integer, which the value holds whole). A map's entries are sorted into
    * encoded-key order when it is opened, from each key's UTF-8 length and its code points ([[keyBefore]]), without
    * encoding any key: the walk holds a reference and a length per entry of each map open on the current path.
    */
-  private def write[S](value: CanonicalValue, s: S)(implicit out: ByteSink[S]): S = walk(List(Node(value)), s)
+  private def write[S](value: CanonicalValue, s: S)(implicit out: ByteSink[S]): S = walk(Root(value), 0, Nil, s)
 
-  sealed private trait Open
-  final private case class Node(value: CanonicalValue) extends Open
-  final private case class Items(items: Vector[CanonicalValue], next: Int) extends Open
-  final private case class Entries(entries: Vector[(String, Long, CanonicalValue)], next: Int) extends Open
+  /**
+   * A container whose children the walks visit in order: an array, a map's entries (in encoded-key order to be written,
+   * in any order to be measured), or the value a walk starts from, as the only child of a container that writes nothing.
+   */
+  private type Container = Root | CArray | Sorted | Values
+  final private case class Root(value: CanonicalValue)
+  final private case class Sorted(entries: Vector[(String, Long, CanonicalValue)])
+  final private case class Values(values: Vector[CanonicalValue])
 
+  /**
+   * A container open on the path above the one being walked, and its next child. A container is kept only while it has
+   * a child left: the walk enters its last child in its place, so a chain of one-element arrays holds no frame, and a
+   * scalar or an empty array or map, which has no children, is written where it is met.
+   */
+  final private case class Open(container: Container, next: Int)
+
+  private def size(c: Container): Int =
+    c match {
+      case a: CArray       => a.values.size
+      case Sorted(entries) => entries.size
+      case Values(values)  => values.size
+      case Root(_)         => 1
+    }
+
+  private def child(c: Container, i: Int): CanonicalValue =
+    c match {
+      case a: CArray       => a.values(i)
+      case Sorted(entries) => entries(i)._3
+      case Values(values)  => values(i)
+      case Root(value)     => value
+    }
+
+  /** The containers above `c`'s child `i` once that child is entered: `c` only if a child follows it. */
+  private def above(c: Container, i: Int, outer: List[Open]): List[Open] =
+    if (i + 1 < size(c)) Open(c, i + 1) :: outer else outer
+
+  /** A map's entries in encoded-key order, each with its key's UTF-8 length ([[keyBefore]]). */
+  private def sorted(m: CMap): Sorted =
+    Sorted(m.entries.toVector.map { case (k, v) => (k, Utf16.utf8Length(k), v) }.sortWith(keyBefore))
+
+  /**
+   * Writes child `next` of `c` (its key first, in a map) and everything after it, depth first, then what `outer` still
+   * holds. The child's head is written as it is met; an array or map with children is entered in place of `c` when it
+   * is `c`'s last child, and otherwise above `c`'s next child.
+   */
   @tailrec
-  private def walk[S](stack: List[Open], s: S)(implicit out: ByteSink[S]): S =
-    stack match {
-      case Nil                      => s
-      case Node(CArray(vs)) :: rest => walk(Items(vs, 0) :: rest, head(s, 4, vs.size.toLong))
-      case Node(m: CMap) :: rest =>
-        val sorted = m.entries.toVector.map { case (k, v) => (k, Utf16.utf8Length(k), v) }.sortWith(keyBefore)
-        walk(Entries(sorted, 0) :: rest, head(s, 5, sorted.size.toLong))
-      case Node(scalar: CanonicalValue.Scalar) :: rest     => walk(rest, writeScalar(s, scalar))
-      case Items(items, next) :: rest if next < items.size => walk(Node(items(next)) :: Items(items, next + 1) :: rest, s)
-      case Entries(entries, next) :: rest if next < entries.size =>
-        val (key, length, v) = entries(next)
-        walk(Node(v) :: Entries(entries, next + 1) :: rest, utf8(head(s, 3, length), key, 0))
-      case Items(_, _) :: rest   => walk(rest, s) // the array is done
-      case Entries(_, _) :: rest => walk(rest, s) // the map is done
+  private def walk[S](c: Container, next: Int, outer: List[Open], s: S)(implicit out: ByteSink[S]): S =
+    if (next >= size(c)) outer match {
+      case Nil                 => s
+      case Open(up, i) :: rest => walk(up, i, rest, s)
+    }
+    else {
+      val keyed = c match {
+        case Sorted(entries) => entries(next) match { case (key, length, _) => utf8(head(s, 3, length), key, 0) }
+        case _               => s
+      }
+      child(c, next) match {
+        case a: CArray if a.values.isEmpty => walk(c, next + 1, outer, out.byte(keyed, 0x80)) // []
+        case m: CMap if m.entries.isEmpty  => walk(c, next + 1, outer, out.byte(keyed, 0xa0)) // {}
+        case a: CArray                     => walk(a, 0, above(c, next, outer), head(keyed, 4, a.values.size.toLong))
+        case m: CMap =>
+          val entries = sorted(m)
+          walk(entries, 0, above(c, next, outer), head(keyed, 5, entries.entries.size.toLong))
+        case scalar: CanonicalValue.Scalar => walk(c, next + 1, outer, writeScalar(keyed, scalar))
+      }
     }
 
   private def writeScalar[S](s: S, v: CanonicalValue.Scalar)(implicit out: ByteSink[S]): S =
@@ -207,28 +261,103 @@ object Cbor {
    * bound the weight first. The length is at least the weight: every node has a head, text and byte strings add their
    * length, and an integer of `b` bits takes at least `1 + b/64` bytes.
    */
-  def encodedLength(value: CanonicalValue): Long = {
-    @tailrec
-    def go(todo: List[CanonicalValue], acc: Long): Long =
-      todo match {
-        case Nil                => acc
-        case CArray(vs) :: rest => go(vs.toList ::: rest, Weight.add(acc, headLength(vs.size.toLong)))
-        case (m: CMap) :: rest =>
-          val keys = m.entries.keysIterator.foldLeft(headLength(m.entries.size.toLong))((n, k) => Weight.add(n, textLength(k)))
-          go(m.entries.values.toList ::: rest, Weight.add(acc, keys))
-        case v :: rest => go(rest, Weight.add(acc, scalarLength(v)))
-      }
-    go(List(value), 0L)
-  }
+  def encodedLength(value: CanonicalValue): Long = measured(Root(value), 0, Nil, Nil, 0, Nil, 0L)
 
-  private def scalarLength(v: CanonicalValue): Long =
+  /**
+   * How many containers of one depth [[measured]] takes together: enough that their children are read side by side,
+   * few enough that a group's paths stay within what a core tracks at once.
+   */
+  private val Lockstep: Int = 16
+
+  /**
+   * An array or a map with children that [[measured]] has met and not yet read. A map is kept as it is, and its values
+   * are listed only when it is read ([[opened]]), so the maps waiting hold no copies, however often one map repeats.
+   */
+  private type Met = CArray | CMap
+
+  /**
+   * Where [[measured]] left a group to read the full group gathered from it: container `c`'s child `i` next, then the
+   * rest of its group. At most one is kept per depth, so what waits is bounded by the depth, not by any width.
+   */
+  final private case class Paused(c: Container, i: Int, group: List[Met])
+
+  /** A met container as [[measured]] reads it: an array's items, or a map's values in the map's own order. */
+  private def opened(m: Met): Container =
+    m match {
+      case a: CArray => a
+      case m: CMap   => Values(m.entries.values)
+    }
+
+  /**
+   * The measure, in groups of up to [[Lockstep]] containers of one depth, each group's children read in turn: a scalar
+   * or an empty container is measured where it is met, and a container with children joins the next group, its head
+   * (and a map's keys) measured as it does. A next group read in full is read at once, and the group it was gathered
+   * from resumes after it; one gathered in part is read once its group is done. The length does not depend on the
+   * order, so the walk need not follow the encoding's: it reads the nodes of a group's subtrees side by side, which a
+   * depth-first walk reads one path at a time. A value built (or copied by a collection) a level at a time lies with
+   * each level's nodes together, where a depth-first walk takes a cache miss at every node of a deep path and a group
+   * takes one per line.
+   *
+   * @param c
+   *   the container being read, whose child `i` is next
+   * @param group
+   *   the rest of `c`'s group
+   * @param next
+   *   the containers gathered for the next group, `gathered` of them (fewer than [[Lockstep]])
+   * @param paused
+   *   the groups left to read a full group, the deepest first
+   */
+  @tailrec
+  private def measured(
+    c:        Container,
+    i:        Int,
+    group:    List[Met],
+    next:     List[Met],
+    gathered: Int,
+    paused:   List[Paused],
+    acc:      Long
+  ): Long =
+    if (i < size(c))
+      child(c, i) match {
+        case a: CArray if a.values.isEmpty => measured(c, i + 1, group, next, gathered, paused, Weight.add(acc, 1L)) // []
+        case m: CMap if m.entries.isEmpty  => measured(c, i + 1, group, next, gathered, paused, Weight.add(acc, 1L)) // {}
+        case m: Met =>
+          val length = Weight.add(acc, metLength(m))
+          if (gathered + 1 < Lockstep) measured(c, i + 1, group, m :: next, gathered + 1, paused, length)
+          else measured(opened(m), 0, next, Nil, 0, Paused(c, i + 1, group) :: paused, length)
+        case s: CanonicalValue.Scalar => measured(c, i + 1, group, next, gathered, paused, Weight.add(acc, scalarLength(s)))
+      }
+    else
+      group match {
+        case g :: rest => measured(opened(g), 0, rest, next, gathered, paused, acc)
+        case Nil       =>
+          // the group is read: the next one gathered from it, if any, and otherwise the group left last
+          next match {
+            case g :: rest => measured(opened(g), 0, rest, Nil, 0, paused, acc)
+            case Nil =>
+              paused match {
+                case Paused(up, j, rest) :: more => measured(up, j, rest, Nil, 0, more, acc)
+                case Nil                         => acc
+              }
+          }
+      }
+
+  /** A container's own bytes, without its children's: its head, and a map's keys with theirs. */
+  private def metLength(m: Met): Long =
+    m match {
+      case a: CArray => headLength(a.values.size.toLong)
+      case m: CMap   => m.entries.keysIterator.foldLeft(headLength(m.entries.size.toLong))((n, k) => Weight.add(n, textLength(k)))
+    }
+
+  private def scalarLength(v: CanonicalValue.Scalar): Long =
     v match {
       case CInt(n) => integerLength(n)
       case r: CRational =>
         headLength(TagRational.toLong) + headLength(2L) + integerLength(r.value.numerator) + integerLength(r.value.denominator)
-      case CText(s)  => textLength(s)
+      case t: CText  => headLength(t.weight - 1) + t.weight - 1 // a text weighs 1 plus its UTF-8 length
       case CBytes(b) => Weight.add(headLength(b.size), b.size)
-      case _         => 1L
+      case CNull     => 1L
+      case CBool(_)  => 1L
     }
 
   private def textLength(s: String): Long = {

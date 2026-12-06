@@ -40,6 +40,13 @@ object IoCases {
   private def chains(n: Int, depth: Int): CanonicalValue =
     a(Vector.fill(n)((1 to depth).foldLeft[CanonicalValue](CInt(0))((v, _) => a(Vector(v)))))
 
+  /**
+   * A program building [[chains]]`(n, depth)` from data `{"a0": n zeros, "r": depth zeros}` a level at a time: each of
+   * `depth` passes wraps every chain in one more array, so the chains' nodes are allocated level by level (breadth
+   * first) rather than chain by chain, as the data's parser builds them. Its encoding is [[chains]]'s.
+   */
+  private val levelByLevel: String = """{"reduce":[{"var":"r"},{"map":[{"var":"accumulator"},[{"var":""}]]},{"var":"a0"}]}"""
+
   /** Ordinary values a node decodes, parses or encodes, about 2^18 bytes or more each: no rational, no exponent. */
   private lazy val ordinary: List[(String, CanonicalValue)] = List(
     "a map of 46,656 3-character keys"                   -> get(CanonicalValue.map(shortKeys.map(_ -> CInt(0)))),
@@ -231,7 +238,11 @@ object IoCases {
       result("an integer doubled 18 times", doubled(18), get(CanonicalValue.map(Vector("a0" -> CInt(0)))))
     ) ++ ordinary.map {
       case (name, v) => result(name, """{"var":"a0"}""", get(CanonicalValue.map(Vector("a0" -> v))))
-    }
+    } :+ result(
+      "1024 chains of 250 nested arrays, built a level at a time",
+      levelByLevel,
+      get(CanonicalValue.map(Vector("a0" -> a(Vector.fill(1024)(CInt(0))), "r" -> a(Vector.fill(250)(CInt(0))))))
+    )
   }
 
   def all(jlvm: Jlvm): List[GasCase] =
