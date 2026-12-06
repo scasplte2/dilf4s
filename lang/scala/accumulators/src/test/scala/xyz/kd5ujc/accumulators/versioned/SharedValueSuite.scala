@@ -181,6 +181,20 @@ object SharedValueSuite extends SimpleIOSuite {
       // only the delta's map is: built last, after the second upsert's weight is refused, as the sum refuses it
       .and(expect.same(refused, first(CanonicalValue.MaxDepth - 2)))
       .and(expect.same(refused, first(CanonicalValue.MaxDepth - 3)))
+      // a first upsert too deep and too heavy: its value is charged before its record's depth is checked
+      .and(
+        expect.same(
+          refused,
+          VersionedTrieWire.encodeDelta(
+            Delta[Long, H](
+              None,
+              head,
+              List(k -> (1 to CanonicalValue.MaxDepth).foldLeft(heavy)((v, _) => get(CanonicalValue.array(Vector(v))))),
+              removes
+            )
+          )
+        )
+      )
   }
 
   pureTest("a proof no verifier would decode is TooLarge, whether one embedded trie proof or the whole record is over") {

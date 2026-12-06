@@ -134,15 +134,18 @@ object VersionedTrieWire {
    * A delta's writes against the proof weight, in field order, before any is converted: each upsert weighs at least its
    * key's UTF-16 length (no more than its UTF-8 length) and its value's weight, each remove its key's, so a running sum
    * past the limit, found at the first write that passes it with nothing after it read, is the `TooLarge` the encoder
-   * would refuse the delta with. The sum stops, deciding nothing, at the first upsert whose value the delta would nest
-   * past the depth bound (its record, the upserts' array and the delta's own map), which the encoder may refuse for
-   * that before any weight: the encoder then decides, in its own order.
+   * would refuse the delta with. The sum stops, deciding nothing past it, after the first upsert whose value the delta
+   * would nest past the depth bound (its record, the upserts' array and the delta's own map): the encoder charges that
+   * upsert's key and value before it checks a depth, but may refuse it for its depth before any later weight, so the
+   * encoder then decides, in its own order.
    */
   private def deltaFits[V, H](d: Delta[V, H]): Either[VersionedTrieError, Unit] = {
     val upserts = d.upserts.iterator.map {
-      case (k, v) => Option.when(v.depth + DeltaNesting <= CanonicalValue.MaxDepth)(List(k.value.length.toLong, v.weight))
+      case (k, v) => (List(k.value.length.toLong, v.weight), v.depth + DeltaNesting > CanonicalValue.MaxDepth)
     }
-    val least = (upserts ++ d.removes.iterator.map(k => Some(List(k.value.length.toLong)))).takeWhile(_.isDefined).flatMap(_.toList.flatten)
+    val removes = d.removes.iterator.map(k => (List(k.value.length.toLong), false))
+    val (shallow, rest) = (upserts ++ removes).span { case (_, deep) => !deep }
+    val least = (shallow ++ rest.take(1)).flatMap { case (weights, _) => weights }
     Either.cond(
       least.scanLeft(ProofInput.MaxProofWeight)((left, w) => if (w > left) -1L else left - w).forall(_ >= 0L),
       (),
