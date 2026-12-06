@@ -133,18 +133,25 @@ object VersionedTrieWire {
   /**
    * A delta's writes against the proof weight, in field order, before any is converted: each upsert weighs at least its
    * key's UTF-16 length (no more than its UTF-8 length) and its value's weight, each remove its key's, so a running sum
-   * past the limit is the `TooLarge` the encoder would refuse it with (no write of a delta can be refused for anything
-   * else), found at the first write that passes it, and nothing after it is read.
+   * past the limit, found at the first write that passes it with nothing after it read, is the `TooLarge` the encoder
+   * would refuse the delta with. The sum stops, deciding nothing, at the first upsert whose value the delta would nest
+   * past the depth bound (its record, the upserts' array and the delta's own map), which the encoder may refuse for
+   * that before any weight: the encoder then decides, in its own order.
    */
   private def deltaFits[V, H](d: Delta[V, H]): Either[VersionedTrieError, Unit] = {
-    val least = d.upserts.iterator.flatMap { case (k, v) => Iterator(k.value.length.toLong, v.weight) } ++
-      d.removes.iterator.map(_.value.length.toLong)
+    val upserts = d.upserts.iterator.map {
+      case (k, v) => Option.when(v.depth + DeltaNesting <= CanonicalValue.MaxDepth)(List(k.value.length.toLong, v.weight))
+    }
+    val least = (upserts ++ d.removes.iterator.map(k => Some(List(k.value.length.toLong)))).takeWhile(_.isDefined).flatMap(_.toList.flatten)
     Either.cond(
       least.scanLeft(ProofInput.MaxProofWeight)((left, w) => if (w > left) -1L else left - w).forall(_ >= 0L),
       (),
       VersionedTrieError.TooLarge(LimitSubject.Delta, ProofInput.MaxProofWeight)
     )
   }
+
+  /** The containers a delta holds an upsert's value in: its record, the upserts' array and the delta's map. */
+  private val DeltaNesting = 3
 
   def decodeDelta[V: VersionKey, H: Hasher](v: CanonicalValue): Either[VersionedTrieError, Delta[V, H]] =
     bounded(v).flatMap(W.VersionedTrieDelta.codec.decoder.decode(_).leftMap(decoded)).flatMap { w =>

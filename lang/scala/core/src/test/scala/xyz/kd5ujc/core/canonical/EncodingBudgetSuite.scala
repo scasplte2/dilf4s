@@ -1,7 +1,5 @@
 package xyz.kd5ujc.core.canonical
 
-import cats.data.StateT
-
 import scala.compiletime.testing.typeChecks
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
@@ -65,57 +63,57 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       .and(expect.same(2147483639L, Ceiling))
   }
 
-  pureTest("the budget is the run's: a codec that hands its children another level, or builds a value whole, is held to it") {
-    // a caller's codec that encodes its child from a root of its own, and one that builds its value without a charge
+  pureTest("the budget is the run's: a codec that hands its children another level is held to it") {
+    // a caller's codec that encodes its child from a root of its own
     val rerooted = Codec.leveled[Boolean]((b, _) => Codec.bool.encodeAt(b, Codec.Level.Root), CanonicalDecoder.bool)
-    val built = Codec.leveled[Boolean](
-      (_, _) => StateT.pure[Codec.Step, Codec.Tally, CanonicalValue](CBytes(ByteVector.low(10))),
-      CanonicalDecoder.bool
-    )
     expect
       .same(tooLarge(0), rerooted.encodeWithin(true, 0))
       .and(expect.same(Right(CBool(true)), rerooted.encodeWithin(true, 1)))
       .and(expect.same(tooLarge(5), Codec.vector(rerooted, 0, None).encodeWithin(Vector.fill(5)(true), 5)))
-      .and(expect.same(tooLarge(10), built.encodeWithin(true, 10)))
-      .and(expect.same(Right(11L), built.encodeWithin(true, 11).map(_.weight)))
   }
 
-  pureTest("a caller's codec is held to the run: its value charged before its sibling, whatever tally it hands back") {
-    // a value built whole, uncharged, then a field whose codec refuses it: the first settles the record at the budget
-    val built = Codec.leveled[Boolean](
-      (_, _) => StateT.pure[Codec.Step, Codec.Tally, CanonicalValue](CBytes(ByteVector.low(10))),
-      CanonicalDecoder.bool
-    )
+  pureTest("a caller's codec reaches the run only through the codecs' own steps, each charging what it builds") {
+    // a record whose first field is a value built whole, then a field whose codec refuses it: the first's charge
+    // settles the record at the budget
     val pair = Codec.leveled[Boolean](
-      (b, level) => Codec.record(level)(inner => List(Codec.field("a", built, b, inner), Codec.field("b", Codec.intIn(0, 0), 1, inner))),
+      (_, level) =>
+        Codec.record(level)(inner =>
+          List(Codec.field("a", Codec.any, CBytes(ByteVector.low(10)), inner), Codec.field("b", Codec.intIn(0, 0), 1, inner))
+        ),
       CanonicalDecoder.bool
     )
-    // a codec that charges its child, then hands back the tally it was given, before it was charged
-    val undone = Codec.leveled[ByteVector](
-      (b, level) =>
-        StateT
-          .get[Codec.Step, Codec.Tally]
-          .flatMap(t => Codec.sizedBytes(0, Some(4)).encodeAt(b, level).flatMap(v => StateT.set[Codec.Step, Codec.Tally](t).map(_ => v))),
-      CanonicalDecoder.bytes
-    )
-    val three = Vector.fill(3)(ByteVector.low(3))
     val zero = Some(IntegerBound.of(0))
     expect
       .same(tooLarge(5), pair.encodeWithin(true, 5))
       .and(expect.same(mismatch(SchemaReason.IntegerRange(false, 1, zero, zero)), pair.encodeWithin(true, Default)))
-      // each element of 4 (a byte string of 3), after the array's node: the third passes 10, before the fourth's size
-      .and(expect.same(tooLarge(10), Codec.vector(undone, 0, None).encodeWithin(three :+ ByteVector.low(5), 10)))
+      // an encoding is opaque: built from the codecs' steps, never from a state a caller writes, reads or replaces
       .and(
-        expect.same(
-          mismatch(SchemaReason.ByteLength(5, 0, Some(4))),
-          Codec.vector(undone, 0, None).encodeWithin(three :+ ByteVector.low(5), Default)
+        expect(typeChecks("Codec.leveled[Boolean]((b, level) => Codec.bool.encodeAt(b, level), CanonicalDecoder.bool)"), "a codec's step")
+      )
+      .and(
+        expect(
+          !typeChecks(
+            "Codec.leveled[Boolean]((_, _) => cats.data.StateT.pure[Codec.Step, Codec.Tally, CanonicalValue](CanonicalValue.CBool(true)), CanonicalDecoder.bool)"
+          ),
+          "a value no step charged"
         )
       )
-      .and(expect.same(tooLarge(12), Codec.vector(undone, 0, None).encodeWithin(three, 12)))
-      .and(expect.same(Right(13L), Codec.vector(undone, 0, None).encodeWithin(three, 13).map(_.weight)))
-      // and no caller builds a tally, or one of another budget
-      .and(expect(!typeChecks("new Codec.Tally(0L, 0L, 99L)"), "a tally's constructor is the codec's"))
-      .and(expect(!typeChecks("Codec.Tally.fromProduct((0L, 0L, 99L))"), "a tally is no product a caller can rebuild"))
+      .and(
+        expect(
+          !typeChecks("(Codec.bool.encodeAt(true, Codec.Level.Root): cats.data.StateT[Codec.Step, Codec.Tally, CanonicalValue])"),
+          "a step's state read"
+        )
+      )
+      .and(
+        expect(
+          !typeChecks(
+            "(Codec.field(\"a\", Codec.bool, true, Codec.Level.Root): cats.data.StateT[Codec.Step, Codec.Tally, Option[(String, CanonicalValue)]])"
+          ),
+          "an entry's state read"
+        )
+      )
+      .and(expect(!typeChecks("new Codec.Tally(0L, 0L, 99L)"), "a tally built"))
+      .and(expect(!typeChecks("Codec.Tally.fromProduct((0L, 0L, 99L))"), "a tally rebuilt as a product"))
   }
 
   pureTest("a record's key is charged as a text is: an unpaired surrogate three bytes, kept or dropped") {
