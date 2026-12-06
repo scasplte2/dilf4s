@@ -110,6 +110,25 @@ const VALID = [
 
 const TAMPERINGS: readonly SigmaKind[] = ["other-message", "flipped-response", "flipped-challenge", "trailing-byte", "truncated"];
 
+/** A valid proof as a tampering of `kind` makes it (`tools/sigma-vectors`): the proof itself for another message. */
+function tamperedAs(kind: SigmaKind, proof: Uint8Array): Uint8Array {
+  const flipped = (at: number): Uint8Array => proof.map((b, i) => (i === at ? b ^ 1 : b));
+  switch (kind) {
+    case "other-message":
+      return proof;
+    case "flipped-response":
+      return flipped(proof.length - 1);
+    case "flipped-challenge":
+      return flipped(0);
+    case "trailing-byte":
+      return concat(proof, Uint8Array.of(0));
+    case "truncated":
+      return proof.subarray(0, proof.length - 1);
+    case "valid":
+      return proof;
+  }
+}
+
 describe("sigma_dilf4s_v1.json: every valid proof reproduced from its seed", { timeout: 120_000 }, () => {
   const vectors = loadVectors("sigma_dilf4s_v1.json", models.sigmaVectors.SigmaVectors);
 
@@ -132,6 +151,7 @@ describe("sigma_dilf4s_v1.json: every valid proof reproduced from its seed", { t
       if (of === undefined) continue;
       expect([c.proposition, c.secrets], `${what}: the valid case's proposition and secrets`).toEqual([of.proposition, of.secrets]);
       expect(c.message === of.message, `${what}: its message is the valid case's but for other-message`).toBe(c.kind !== "other-message");
+      expect(c.proof, `${what}: the valid proof, tampered as its kind says`).toBe(`0x${hexOf(tamperedAs(c.kind, h(of.proof)))}`);
       if (c.kind === "other-message") {
         const ours = proved(decoded(toValue(c.proposition)), c.secrets.map(h), h(c.message), vectorSeed(c.name), what);
         expect(hexOf(ours), `${what}: another message, another proof`).not.toBe(c.proof.slice(2));
@@ -545,6 +565,59 @@ describe("the prover's arguments of the wrong type are a TypeMismatch, in argume
     const { proxy, traps } = trapped([secret(42n)]);
     expect(call(null, proxy, m, last)).toStrictEqual(mismatch(propositionType, 0));
     expect(traps, "no trap of the secrets ran").toEqual([]);
+  });
+
+  it.each(entries)("%s: the message's and last argument's types are checked before anything is copied, in argument order", (_, call, proposition, last, _p, lastType) => {
+    /** Secrets whose items are getters, each counting its reads. */
+    const counting = (items: readonly unknown[]): { readonly secrets: unknown[]; readonly reads: number[] } => {
+      const reads = items.map(() => 0);
+      const out: unknown[] = [];
+      items.forEach((x, i) => {
+        Object.defineProperty(out, i, {
+          enumerable: true,
+          get: () => {
+            reads[i] = (reads[i] ?? 0) + 1;
+            return x;
+          },
+        });
+      });
+      return { secrets: out, reads };
+    };
+    const notLast = lastType === "bytes" ? null : {};
+    const wrongLast = counting([secret(42n), secret(7n)]);
+    expect(call(proposition, wrongLast.secrets, m, notLast), "the last argument, once every secret is bytes").toStrictEqual(mismatch(lastType, 3));
+    expect(wrongLast.reads, "each secret read once, by type").toEqual([1, 1]);
+    const wrongMessage = counting([secret(42n), secret(7n)]);
+    expect(call(proposition, wrongMessage.secrets, null, last), "the message, once every secret is bytes").toStrictEqual(mismatch("bytes", 2));
+    expect(wrongMessage.reads, "each secret read once, by type").toEqual([1, 1]);
+    expect(call(proposition, [secret(42n), 5], m, notLast), "a secret before the last argument").toStrictEqual(mismatch("bytes", 1, 1));
+    expect(call(proposition, [secret(42n), 5], null, notLast), "a secret before the message").toStrictEqual(mismatch("bytes", 1, 1));
+    const fine = counting([secret(42n), secret(7n)]);
+    expect((call(proposition, fine.secrets, m, last) as { ok: boolean }).ok, "a well-typed call proves").toBe(true);
+    expect(fine.reads, "each secret read once, as it is copied").toEqual([1, 1]);
+  });
+
+  test("a source that a secret's getter revokes is no source: refused, never called", () => {
+    for (const [name, call] of [
+      ["prove", (secrets: unknown, random: unknown) => sigma.prove(p, bad(secrets), m, bad(random))],
+      ["proveValue", (secrets: unknown, random: unknown) => sigma.proveValue(form, bad(secrets), m, bad(random))],
+    ] as const) {
+      let called = 0;
+      const { proxy, revoke } = Proxy.revocable((n: number): Uint8Array => {
+        called += 1;
+        return new Uint8Array(n);
+      }, {});
+      const secrets: unknown[] = [];
+      Object.defineProperty(secrets, 0, {
+        enumerable: true,
+        get: () => {
+          revoke();
+          return secret(42n);
+        },
+      });
+      expect(call(secrets, proxy), name).toStrictEqual(mismatch("randomness", 3));
+      expect(called, `${name}: the source never called`).toBe(0);
+    }
   });
 
   test("the types first: a form that does not decode, with secrets that are not an array, is the secrets' refusal", () => {

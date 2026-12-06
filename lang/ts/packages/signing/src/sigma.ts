@@ -23,7 +23,7 @@
  * decoded.
  */
 import { err, isValue, models, ok, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, hashPartsOf, isRevokedProxy, mint, ownBytes, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, hashPartsOf, isArrayGuarded, isBytes, isRevokedProxy, mint, ownBytes, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 import type { SigmaError, SigmaProverError } from "./errors.js";
@@ -734,6 +734,8 @@ export const SEED_LENGTH = 32;
 /** Why the prover refused (section 7), or an argument of the wrong type. */
 export type SigmaProverRefusal = SigmaProverError | TypeMismatch;
 
+/** Secrets (argument 1) that are no array. */
+const SECRETS_NOT_ARRAY = argumentType("array", 1);
 /** `proveWithSeed`'s seed (argument 3) that is not bytes. */
 const SEED_NOT_BYTES = argumentType("bytes", 3);
 /** `prove`'s source of randomness (argument 3) that is no function, or what it gives that is not 32 bytes. */
@@ -772,8 +774,10 @@ function holding<T>(f: (owned: Owned) => T): T {
 
 /**
  * A copy of caller bytes the prover owns, or `undefined` if they are not bytes: a secret (an integer of any length,
- * leading zeros allowed), the seed (any length, hashed as given) and `prove`'s message (read again after the caller's
- * source of randomness runs), none of which has a bound.
+ * leading zeros allowed), the seed (any length, hashed as given) and the message, none of which has a bound. The
+ * message is copied, never read in place: the prover hashes it twice (into the key and into the root challenge), and
+ * even this realm's own unshared `ArrayBuffer` can be written between the two reads (Node's asynchronous
+ * `crypto.randomFill` or `fs.read` writes into it from another thread), which would give one nonce two challenges.
  */
 function ownedCopy(x: unknown): Uint8Array | undefined {
   const b = ownCopy(x, UNBOUNDED);
@@ -794,6 +798,22 @@ function usableOf(b: Uint8Array): Usable | undefined {
 }
 
 /**
+ * The cheap checks, in argument order, before anything is copied: the secrets an array (O(1)), the message bytes, and
+ * `last`, the last argument's own refusal (the seed not bytes, or no source of randomness), if any. When the message
+ * or the last argument is refused, the secrets' items are first checked by type (each read once, by index, nothing
+ * copied), so a secret that is not bytes, an earlier argument, still comes first.
+ */
+function shapeChecked(secrets: unknown, message: unknown, last: TypeMismatch | undefined): Result<undefined, TypeMismatch> {
+  if (!isArrayGuarded(secrets)) return err(SECRETS_NOT_ARRAY);
+  const later = isBytes(message) ? last : MESSAGE_NOT_BYTES;
+  if (later === undefined) return SHAPED;
+  const items = readArray(secrets, "array", 1, (s, i): Result<undefined, TypeMismatch> => (isBytes(s) ? SHAPED : err(argumentType("bytes", 1, i))));
+  return items.ok ? err(later) : items;
+}
+
+const SHAPED: Result<undefined, never> = Object.freeze({ ok: true, value: undefined });
+
+/**
  * The secrets (argument 1): an array read by index, each element bytes, copied as it is read (a later element's getter
  * cannot change an earlier one), reduced to its usable value and the copy zeroed. The usable ones, in order; the
  * others are left out. Each kept copy is in `owned`.
@@ -812,6 +832,23 @@ function secretsArg(x: unknown, owned: Owned): Result<readonly Usable[], TypeMis
     return ok(undefined);
   });
   return read.ok ? ok(usable) : err(read.error);
+}
+
+/** What the prover reads of the caller's: the usable secrets and the message, its own copies. */
+interface Given {
+  readonly secrets: readonly Usable[];
+  readonly message: Uint8Array;
+}
+
+/**
+ * The secrets (their getters, caller code, run as each is read) and then the message, copied in argument order once
+ * {@link shapeChecked} has passed. A message is still refused if it is no longer bytes.
+ */
+function copied(secrets: unknown, message: unknown, owned: Owned): Result<Given, TypeMismatch> {
+  const ws = secretsArg(secrets, owned);
+  if (!ws.ok) return ws;
+  const m = ownedCopy(message);
+  return m === undefined ? err(MESSAGE_NOT_BYTES) : ok({ secrets: ws.value, message: m });
 }
 
 /** Whether `x` can be called as a source of randomness: a function, not a revoked Proxy. */
@@ -1229,24 +1266,24 @@ function decodeToProve(value: Value): Result<Proposition, SigmaProverError> {
  *
  * A secret is a big-endian unsigned integer of any length (leading zeros allowed); one outside `[1, q)` witnesses no
  * leaf and is left out of the randomness. The secrets must satisfy the proposition, or it is
- * `UnsatisfiedProposition`. Each argument's type is checked first, in order: a proposition this package decoded, an
- * array (each secret bytes, copied as it is read), the message and the seed bytes (a seed of any length is hashed as
- * given); what is not is a `TypeMismatch`. The prover's copies of the secrets, the seed and the key are zeroed when it
+ * `UnsatisfiedProposition`. Each argument's type is checked first, in argument order and before anything is copied:
+ * a proposition this package decoded, an array of bytes, the message and the seed bytes (a seed of any length is hashed
+ * as given); what is not is a `TypeMismatch`. Then the secrets (each as it is read), the message and the seed are
+ * copied: the prover reads only its own copies. Those of the secrets and the seed, and the key, are zeroed when it
  * returns. Not side-channel hardened (see the package's notes): nonces multiply by noble's constant-time `multiply`,
  * but scalar arithmetic is `bigint`.
  */
 export function proveWithSeed(proposition: Proposition, secrets: readonly Uint8Array[], message: Uint8Array, seed: Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
   if (!PROPOSITION.has(proposition)) return err(NOT_A_PROPOSITION);
+  const shaped = shapeChecked(secrets, message, isBytes(seed) ? undefined : SEED_NOT_BYTES);
+  if (!shaped.ok) return shaped;
   return holding((owned) => {
-    const ws = secretsArg(secrets, owned);
-    if (!ws.ok) return ws;
-    // no caller code runs past the secrets: the message is read in place when its memory is stable
-    const m = viewOf(message);
-    if (m === undefined) return err(MESSAGE_NOT_BYTES);
+    const given = copied(secrets, message, owned);
+    if (!given.ok) return given;
     const s = ownedCopy(seed);
     if (s === undefined) return err(SEED_NOT_BYTES);
     owned.push(s);
-    return proveOwned(proposition, ws.value, m, s, owned);
+    return proveOwned(proposition, given.value.secrets, given.value.message, s, owned);
   });
 }
 
@@ -1257,16 +1294,16 @@ export function proveWithSeed(proposition: Proposition, secrets: readonly Uint8A
  */
 export function proveValueWithSeed(proposition: Value, secrets: readonly Uint8Array[], message: Uint8Array, seed: Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
   if (!isValue(proposition)) return err(NOT_A_VALUE);
+  const shaped = shapeChecked(secrets, message, isBytes(seed) ? undefined : SEED_NOT_BYTES);
+  if (!shaped.ok) return shaped;
   return holding((owned) => {
-    const ws = secretsArg(secrets, owned);
-    if (!ws.ok) return ws;
-    const m = viewOf(message);
-    if (m === undefined) return err(MESSAGE_NOT_BYTES);
+    const given = copied(secrets, message, owned);
+    if (!given.ok) return given;
     const s = ownedCopy(seed);
     if (s === undefined) return err(SEED_NOT_BYTES);
     owned.push(s);
     const p = decodeToProve(proposition);
-    return p.ok ? proveOwned(p.value, ws.value, m, s, owned) : p;
+    return p.ok ? proveOwned(p.value, given.value.secrets, given.value.message, s, owned) : p;
   });
 }
 
@@ -1276,22 +1313,23 @@ export function proveValueWithSeed(proposition: Value, secrets: readonly Uint8Ar
  * into a fresh array): the SDK has no source of its own. `random` is called once, with 32, after every argument is
  * checked and the message and secrets are copied into the prover's own memory, so nothing it does changes them.
  *
- * Refusals as {@link proveWithSeed}'s. A `random` that is not a function, or that gives anything but a `Uint8Array` of
- * exactly 32 bytes, is a `TypeMismatch` of host type `randomness` at argument 3: the source is not one. What `random`
+ * Refusals as {@link proveWithSeed}'s. A `random` that is not a function (checked with the other arguments' types,
+ * before anything is copied, and again after the secrets' getters have run), or that gives anything but a `Uint8Array`
+ * of exactly 32 bytes, is a `TypeMismatch` of host type `randomness` at argument 3: the source is not one. What `random`
  * throws is the caller's own and propagates (canonical-encoding.md section 1, "Caller code"), the prover's copies
  * zeroed first.
  */
 export function prove(proposition: Proposition, secrets: readonly Uint8Array[], message: Uint8Array, random: (n: number) => Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
   if (!PROPOSITION.has(proposition)) return err(NOT_A_PROPOSITION);
+  const shaped = shapeChecked(secrets, message, isSource(random) ? undefined : NOT_RANDOMNESS);
+  if (!shaped.ok) return shaped;
   return holding((owned) => {
-    const ws = secretsArg(secrets, owned);
-    if (!ws.ok) return ws;
-    const m = ownedCopy(message);
-    if (m === undefined) return err(MESSAGE_NOT_BYTES);
+    const given = copied(secrets, message, owned);
+    if (!given.ok) return given;
+    // checked again: a secret's getter (caller code) may have revoked a Proxy source; none runs between here and the call
     if (!isSource(random)) return err(NOT_RANDOMNESS);
-    // no caller code ran since the check: the source is called as checked
     const s = drawSeed(random, owned);
-    return s === undefined ? err(NOT_RANDOMNESS) : proveOwned(proposition, ws.value, m, s, owned);
+    return s === undefined ? err(NOT_RANDOMNESS) : proveOwned(proposition, given.value.secrets, given.value.message, s, owned);
   });
 }
 
@@ -1301,15 +1339,15 @@ export function prove(proposition: Proposition, secrets: readonly Uint8Array[], 
  */
 export function proveValue(proposition: Value, secrets: readonly Uint8Array[], message: Uint8Array, random: (n: number) => Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
   if (!isValue(proposition)) return err(NOT_A_VALUE);
+  const shaped = shapeChecked(secrets, message, isSource(random) ? undefined : NOT_RANDOMNESS);
+  if (!shaped.ok) return shaped;
   return holding((owned) => {
-    const ws = secretsArg(secrets, owned);
-    if (!ws.ok) return ws;
-    const m = ownedCopy(message);
-    if (m === undefined) return err(MESSAGE_NOT_BYTES);
+    const given = copied(secrets, message, owned);
+    if (!given.ok) return given;
     if (!isSource(random)) return err(NOT_RANDOMNESS);
     const p = decodeToProve(proposition);
     if (!p.ok) return p;
     const s = drawSeed(random, owned);
-    return s === undefined ? err(NOT_RANDOMNESS) : proveOwned(p.value, ws.value, m, s, owned);
+    return s === undefined ? err(NOT_RANDOMNESS) : proveOwned(p.value, given.value.secrets, given.value.message, s, owned);
   });
 }

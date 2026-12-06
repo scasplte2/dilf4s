@@ -24,9 +24,10 @@ import scodec.bits.ByteVector
  *   4. answer at each real leaf `z = r + e·w mod q`.
  *
  * Simulated and real transcripts are distributed alike (sigma.md section 7 bounds the difference), so the proof does
- * not reveal which branches were real. All randomness is derived from a fresh seed together with the secrets, the
- * proposition and the message, each framed by its length or count: a nonce repeats only in a proof that repeats whole,
- * never across messages, propositions or secrets even if a seed did, and nothing is predictable from public data.
+ * not reveal which branches were real. All randomness is derived from a fresh seed together with the ordered usable
+ * secrets, the proposition and the message, each framed by its length or count: even under a repeated seed, another
+ * message, proposition or list of usable secrets draws independent nonces but for a negligible chance (sigma.md section
+ * 7), only a proof that repeats whole repeats one, and nothing is predictable from public data.
  */
 object SigmaProver {
 
@@ -344,9 +345,13 @@ object SigmaProver {
       case DhTuple(g, h, u, v) => usable.find(w => g * w == u && h * w == v)
     }
     val planned = prune(plan(prop, Vector.empty, witness))
-    val coins = Coins(hasher.digest(keyInput(seed, usable, Sigma.statementBytes(prop), message)).bytes)
     for {
-      _      <- Either.cond(planned.real, (), Error.UnsatisfiedProposition)
+      // the key only once the secrets satisfy the proposition: a refusal hashes nothing
+      coins <- Either.cond(
+        planned.real,
+        Coins(hasher.digest(keyInput(seed, usable, Sigma.statementBytes(prop), message)).bytes),
+        Error.UnsatisfiedProposition
+      )
       draft  <- real(planned, coins)
       e0     <- Challenge.fromBytes(Sigma.challenge(Sigma.fiatShamir(prop, commitments(draft)), message))
       proved <- settle(draft, e0)

@@ -227,8 +227,9 @@ simulated `z` is never 0, a real one never `e·w`): a statistical distance below
   - `statement` is the §4 transcript with every commitment empty, so each leaf ends `00 00`.
 
   Each part after `D` is preceded by its length or count, and each secret has a fixed width, so the input reads back
-  in one way only: two calls hash the same input exactly when they have the same seed, the same usable secrets in the
-  same order, the same proposition and the same message.
+  in one way only: two calls hash the same input exactly when they have the same seed, the same ordered usable
+  secrets, the same proposition and the same message. A secret that is not usable changes neither the input nor the
+  proof.
 - A value is drawn for a node and a purpose: nonce `00`, response `01`, child challenge `02`, coefficient `03`. The
   node is given by its path, its child indices from the root, each 4 bytes big-endian (the root's path is empty). A
   path numbers a node's children from 0, in array order; a threshold's evaluation points (§5) number them from 1. Block
@@ -238,11 +239,12 @@ simulated `z` is never 0, a real one never `e·w`): a statistical distance below
   - A challenge is the first 24 bytes of block 0. A simulated child of a real node draws its challenge at its own
     path, as does every child of a simulated `or` but the last. A simulated `threshold` draws the coefficient of `x^d`
     in `Q` (`d = 1 … n − k`, read as in §1) at its own path followed by `d` as one more step (4 bytes big-endian).
-- So a real leaf's nonce repeats only in a proof that repeats whole (same seed, secrets, proposition and message),
-  which reveals nothing new. Under a repeated seed, a different message, a different proposition or different
-  secrets give every nonce anew, and the key cannot leak that way. (Version 1 of `K` hashed the same parts unframed:
-  a call given more secrets, each equal to 32 bytes of the other call's statement and message, could hash the same
-  bytes for another message and repeat a nonce. Version 2 replaces it; nothing derives `K` the old way.)
+- So under a repeated seed, two calls that differ in their ordered usable secrets, their proposition or their message
+  hash different inputs, and their nonces are independent but for a negligible chance (a Blake2b-256 collision, or
+  two draws equal after reduction): the key cannot leak that way. Otherwise a nonce repeats only in a proof that
+  repeats whole, which reveals nothing new. (Version 1 of `K` hashed the same parts unframed: a call given more
+  secrets, each equal to 32 bytes of the other call's statement and message, could hash the same bytes for another
+  message and repeat a nonce. Version 2 replaces it; nothing derives `K` the old way.)
 - Simulated challenges cannot be predicted from public data: they depend on the secrets and the seed.
 - The same seed, secrets, proposition and message give the same proof, which is how `sigma_dilf4s_v1.json` pins every
   prover. An entry point that draws the seed itself takes it from a cryptographic generator: Scala's
