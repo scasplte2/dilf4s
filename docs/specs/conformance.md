@@ -128,7 +128,8 @@ A refusal costs no more than the spec says, whatever the input:
   Every other entry point that takes a caller's list or map (a word list, a key path, Poseidon's inputs, BN254's
   pairs, claimed versions, `Value.array`, `Value.map`, the JLVM's bindings) reads it once as well, through one
   iterator of it alone, each element as it is taken, a null one `TypeMismatch` at its index (a map's as the map,
-  `map`), and checks what it read after.
+  `map`), and checks what it read after. One with a count check above asks the list's size once, before the read,
+  for that check alone; the reference then checks the count of what it read.
 - The Python binding's `trie_verify`, `trie_prefix_verify` and `trie_range_verify` check every argument's type, then
   the root's width and, by measured lengths, the key and its claim's weight, or each claim in order (its value, then
   its key's length) and the claims' weight together, then the proof's weight, before copying a `bytearray` or

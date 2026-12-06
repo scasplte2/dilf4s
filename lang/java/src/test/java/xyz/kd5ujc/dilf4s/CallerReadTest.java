@@ -459,6 +459,40 @@ final class CallerReadTest {
     );
   }
 
+  /**
+   * An entry point with a count refusal asks the list's size once, first, for that refusal alone (O(1) for the JDK's
+   * lists; this list's size walks it), then reads it through one iterator, so the size's refusal takes no element.
+   */
+  @Test
+  void aCountRefusalAsksTheSizeOnceAndReadsThroughOneIterator() {
+    final Walked<BigInteger> inputs = new Walked<>(holed(INPUTS, 0));
+    final Walked<BigInteger> five = new Walked<>(Collections.nCopies(Poseidon.MAX_INPUTS + 1, BigInteger.ONE));
+    final Walked<String> words = new Walked<>(holed(words(), 0));
+    final Walked<String> two = new Walked<>(List.of("a", "b"));
+    final Walked<byte[]> inclusion = new Walked<>(holed(hashes(3), 0));
+    final Walked<byte[]> consistency = new Walked<>(holed(hashes(3), 0));
+    final Walked<byte[]> past = new Walked<>(hashes(3));
+    final MerkleError nullLeaf = new MerkleError.TypeMismatch(nullAt(HostType.BYTES, 2, 0));
+    assertAll(
+      () -> assertEquals(new PoseidonError.TypeMismatch(nullAt(HostType.INTEGER, 0, 0)), V.err(Poseidon.hash(inputs), "hash")),
+      () -> assertEquals(List.of(2, 4), inputs.reads(), "the size's walk, then one iterator, to the null"),
+      () -> assertEquals(new PoseidonError.InputCount(Poseidon.MAX_INPUTS + 1, Poseidon.MAX_INPUTS), V.err(Poseidon.hash(five), "too many")),
+      () -> assertEquals(List.of(1, Poseidon.MAX_INPUTS + 1), five.reads(), "the size's walk alone"),
+      () -> assertEquals(new KeyError.TypeMismatch(nullAt(HostType.TEXT, 1, 0)), V.err(Bip39.wordList(Bip39.Language.ENGLISH, words), "words")),
+      () -> assertEquals(List.of(2, 2049), words.reads(), "the size's walk, then one iterator, to the null"),
+      () -> assertEquals(new KeyError.InvalidWordList(new KeyError.WordListReason.Count(2), java.util.Optional.empty()),
+        V.err(Bip39.wordList(Bip39.Language.ENGLISH, two), "two words")),
+      () -> assertEquals(List.of(1, 2), two.reads(), "the size's walk alone"),
+      () -> assertEquals(nullLeaf, V.err(Merkle.inclusionProof(Merkle.Profile.DILF4S, SHA256, inclusion, 1), "inclusion")),
+      () -> assertEquals(List.of(2, 4), inclusion.reads(), "the size's walk, then one iterator, to the null"),
+      () -> assertEquals(nullLeaf, V.err(Merkle.consistencyProof(Merkle.Profile.DILF4S, SHA256, consistency, 1), "consistency")),
+      () -> assertEquals(List.of(2, 4), consistency.reads(), "the size's walk, then one iterator, to the null"),
+      () -> assertEquals(new MerkleError.IndexOutOfRange(BigInteger.valueOf(3), BigInteger.valueOf(3)),
+        V.err(Merkle.inclusionProof(Merkle.Profile.DILF4S, SHA256, past, 3), "index 3 of 3")),
+      () -> assertEquals(List.of(1, 3), past.reads(), "the size's walk alone")
+    );
+  }
+
   @Test
   void anEvaluationReadsEachBindingOnce() {
     final Backends b = V.backends();

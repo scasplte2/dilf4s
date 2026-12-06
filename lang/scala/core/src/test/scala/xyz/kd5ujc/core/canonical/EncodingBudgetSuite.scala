@@ -2,6 +2,8 @@ package xyz.kd5ujc.core.canonical
 
 import cats.data.StateT
 
+import scala.compiletime.testing.typeChecks
+
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.jlvm.{JlvmArray, JlvmExpr, JlvmLit}
@@ -76,6 +78,61 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       .and(expect.same(tooLarge(5), Codec.vector(rerooted, 0, None).encodeWithin(Vector.fill(5)(true), 5)))
       .and(expect.same(tooLarge(10), built.encodeWithin(true, 10)))
       .and(expect.same(Right(11L), built.encodeWithin(true, 11).map(_.weight)))
+  }
+
+  pureTest("a caller's codec is held to the run: its value charged before its sibling, whatever tally it hands back") {
+    // a value built whole, uncharged, then a field whose codec refuses it: the first settles the record at the budget
+    val built = Codec.leveled[Boolean](
+      (_, _) => StateT.pure[Codec.Step, Codec.Tally, CanonicalValue](CBytes(ByteVector.low(10))),
+      CanonicalDecoder.bool
+    )
+    val pair = Codec.leveled[Boolean](
+      (b, level) => Codec.record(level)(inner => List(Codec.field("a", built, b, inner), Codec.field("b", Codec.intIn(0, 0), 1, inner))),
+      CanonicalDecoder.bool
+    )
+    // a codec that charges its child, then hands back the tally it was given, before it was charged
+    val undone = Codec.leveled[ByteVector](
+      (b, level) =>
+        StateT
+          .get[Codec.Step, Codec.Tally]
+          .flatMap(t => Codec.sizedBytes(0, Some(4)).encodeAt(b, level).flatMap(v => StateT.set[Codec.Step, Codec.Tally](t).map(_ => v))),
+      CanonicalDecoder.bytes
+    )
+    val three = Vector.fill(3)(ByteVector.low(3))
+    val zero = Some(IntegerBound.of(0))
+    expect
+      .same(tooLarge(5), pair.encodeWithin(true, 5))
+      .and(expect.same(mismatch(SchemaReason.IntegerRange(false, 1, zero, zero)), pair.encodeWithin(true, Default)))
+      // each element of 4 (a byte string of 3), after the array's node: the third passes 10, before the fourth's size
+      .and(expect.same(tooLarge(10), Codec.vector(undone, 0, None).encodeWithin(three :+ ByteVector.low(5), 10)))
+      .and(
+        expect.same(
+          mismatch(SchemaReason.ByteLength(5, 0, Some(4))),
+          Codec.vector(undone, 0, None).encodeWithin(three :+ ByteVector.low(5), Default)
+        )
+      )
+      .and(expect.same(tooLarge(12), Codec.vector(undone, 0, None).encodeWithin(three, 12)))
+      .and(expect.same(Right(13L), Codec.vector(undone, 0, None).encodeWithin(three, 13).map(_.weight)))
+      // and no caller builds a tally, or one of another budget
+      .and(expect(!typeChecks("new Codec.Tally(0L, 0L, 99L)"), "a tally's constructor is the codec's"))
+      .and(expect(!typeChecks("Codec.Tally.fromProduct((0L, 0L, 99L))"), "a tally is no product a caller can rebuild"))
+  }
+
+  pureTest("a record's key is charged as a text is: an unpaired surrogate three bytes, kept or dropped") {
+    def keyed(k: String): Codec[CanonicalValue] =
+      Codec
+        .leveled[CanonicalValue]((v, level) => Codec.record(level)(inner => List(Codec.field(k, Codec.any, v, inner))), Codec.any.decoder)
+    // a key of 5,592,405 low surrogates is charged 16,777,215 bytes: with its head and its null, one past the allowance
+    val lows = "\udc00" * 5592405
+    expect
+      // {k: true}: its node (1), its key (1 + 3) and its value (1)
+      .same(tooLarge(5), keyed("\udc00").encodeWithin(CBool(true), 5))
+      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), keyed("\udc00").encodeWithin(CBool(true), 6)))
+      .and(expect.same(tooLarge(5), keyed("\ud800").encodeWithin(CBool(true), 5)))
+      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), keyed("\ud800").encodeWithin(CBool(true), 6)))
+      // {k: null} drops its field: its key and its null, against the allowance
+      .and(expect.same(tooLarge(Default), keyed(lows).encodeWithin(CNull, 1)))
+      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), keyed(lows.drop(1)).encodeWithin(CNull, 1)))
   }
 
   pureTest("an array's reach is its head and a byte for each element: 2^31 - 14 elements fit the ceiling, one more does not") {

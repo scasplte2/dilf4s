@@ -133,14 +133,13 @@ object CanonicalDecoder {
    * the encoded map meets them in, as Rust's and Go's decoders take them), stopping at the first refusal, as [[each]]:
    * the entries are taken one at a time, so a refusal decodes none after it. A map keeps its keys in UTF-16 order
    * ([[KeyOrder]]), and which key the encoding writes first is known only once every key is measured, so the keys are
-   * put in that order first ([[CanonicalEntries.encodedOrdered]]: each measured once, as the CBOR encoder orders them),
-   * a sort within a constant of what building the map took, which compared and measured them as well.
+   * measured once and heaped ([[EncodedOrder]]: a linear build), and each is taken from the heap as its value is
+   * reached: the first `k` values of `n` cost `O(n + k log n)` key comparisons.
    */
   private[canonical] def entries[X, B](m: CanonicalEntries[X])(f: (String, X) => Decoded[B]): Decoded[CanonicalEntries[B]] = {
-    val ordered = m.encodedOrdered
-    def from(i: Int, done: Vector[(String, B)]): Decoded[Vector[(String, B)]] =
-      if (i == ordered.size) decoded(done) else f(ordered(i)._1, ordered(i)._2).flatMap(b => from(i + 1, done :+ (ordered(i)._1 -> b)))
-    deferred(from(0, Vector.empty)).map(CanonicalEntries.insertedLike(m, _))
+    def from(rest: LazyList[(String, X)], done: Vector[(String, B)]): Decoded[Vector[(String, B)]] =
+      rest.headOption.fold(decoded(done)) { case (k, x) => f(k, x).flatMap(b => from(rest.drop(1), done :+ (k -> b))) }
+    deferred(from(EncodedOrder.of(m.iterator), Vector.empty)).map(CanonicalEntries.insertedLike(m, _))
   }
 
   private def expected[A](what: ValueKind, v: CanonicalValue): Either[DecodeFailure, A] =

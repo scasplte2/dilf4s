@@ -118,7 +118,7 @@ object VersionedTrieWire {
     }
 
   def encodeDelta[V: VersionKey, H](d: Delta[V, H]): Either[VersionedTrieError, CanonicalValue] =
-    (d.parent.traverse(head(_)), head(d.head)).tupled.flatMap {
+    (d.parent.traverse(head(_)), head(d.head)).tupled.flatTap(_ => deltaFits(d)).flatMap {
       case (parent, h) =>
         producible(LimitSubject.Delta)(W.VersionedTrieDelta.codec)(
           W.VersionedTrieDelta(
@@ -129,6 +129,22 @@ object VersionedTrieWire {
           )
         )
     }
+
+  /**
+   * A delta's writes against the proof weight, in field order, before any is converted: each upsert weighs at least its
+   * key's UTF-16 length (no more than its UTF-8 length) and its value's weight, each remove its key's, so a running sum
+   * past the limit is the `TooLarge` the encoder would refuse it with (no write of a delta can be refused for anything
+   * else), found at the first write that passes it, and nothing after it is read.
+   */
+  private def deltaFits[V, H](d: Delta[V, H]): Either[VersionedTrieError, Unit] = {
+    val least = d.upserts.iterator.flatMap { case (k, v) => Iterator(k.value.length.toLong, v.weight) } ++
+      d.removes.iterator.map(_.value.length.toLong)
+    Either.cond(
+      least.scanLeft(ProofInput.MaxProofWeight)((left, w) => if (w > left) -1L else left - w).forall(_ >= 0L),
+      (),
+      VersionedTrieError.TooLarge(LimitSubject.Delta, ProofInput.MaxProofWeight)
+    )
+  }
 
   def decodeDelta[V: VersionKey, H: Hasher](v: CanonicalValue): Either[VersionedTrieError, Delta[V, H]] =
     bounded(v).flatMap(W.VersionedTrieDelta.codec.decoder.decode(_).leftMap(decoded)).flatMap { w =>

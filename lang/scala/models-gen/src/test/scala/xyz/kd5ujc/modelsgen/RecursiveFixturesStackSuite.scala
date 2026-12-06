@@ -141,15 +141,16 @@ object RecursiveFixturesStackSuite extends SimpleIOSuite {
       .and(expect.same(Right(Right(grove)), Grove.codec.encode(grove).map(Grove.codec.decoder.decode)))
   }
 
-  pureTest("a record whose field is named as its package's first segment compares, hashes and renders as derived") {
-    // its field `xyz` is in scope in its methods, which name the walks from the root
-    val node = Shadowed(true, Some(Shadowed(false, None)))
+  pureTest("a record whose fields are named as its package's first segment and `scala` compares, hashes and renders as derived") {
+    // its fields `xyz` and `scala` are in scope in its methods, which name the walks and `Any` from the root
+    val node = Shadowed(true, false, Some(Shadowed(false, true, None)))
     expect
-      .same("Node(true,Some(Node(false,None)))", node.toString)
+      .same("Node(true,false,Some(Node(false,true,None)))", node.toString)
       .and(expect.same(ScalaRunTime._toString(node), node.toString))
       .and(expect.same(MurmurHash3.caseClassHash(node), node.hashCode))
-      .and(expect(node == Shadowed(true, Some(Shadowed(false, None))), "built alike"))
-      .and(expect(node != Shadowed(true, Some(Shadowed(true, None))), "another flag held"))
+      .and(expect(node == Shadowed(true, false, Some(Shadowed(false, true, None))), "built alike"))
+      .and(expect(node != Shadowed(true, false, Some(Shadowed(true, true, None))), "another flag held"))
+      .and(expect(node != Shadowed(true, false, Some(Shadowed(false, false, None))), "another `scala` held"))
       .and(expect.same(Right(Right(node)), Shadowed.codec.encode(node).map(Shadowed.codec.decoder.decode)))
   }
 }

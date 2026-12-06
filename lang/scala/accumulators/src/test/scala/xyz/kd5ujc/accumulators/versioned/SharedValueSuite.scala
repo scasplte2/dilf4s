@@ -156,6 +156,20 @@ object SharedValueSuite extends SimpleIOSuite {
     }
   }
 
+  pureTest("a delta whose first write outweighs the proof weight is refused for it, whatever writes follow") {
+    // a million removes after it: refused at the first upsert's weight, before any write is converted
+    val head = Head(1L, root, root)
+    val removes = List.fill(1000000)(k)
+    val refused = Left(VersionedTrieError.TooLarge(LimitSubject.Delta, ProofInput.MaxProofWeight))
+    val heavy = CanonicalValue.bytes(ByteVector.fill(ProofInput.MaxProofWeight)(1))
+    expect
+      .same(refused, VersionedTrieWire.encodeDelta(Delta[Long, H](None, head, List(k -> doubled), removes)))
+      .and(expect.same(refused, VersionedTrieWire.encodeDelta(Delta[Long, H](None, head, List(k -> heavy), Nil))))
+      .and(
+        expect(VersionedTrieWire.encodeDelta(Delta[Long, H](None, head, List(k -> int(1)), removes.take(1000))).isRight, "a light delta")
+      )
+  }
+
   pureTest("a proof no verifier would decode is TooLarge, whether one embedded trie proof or the whole record is over") {
     def leafOf(bytes: Long) =
       xyz.kd5ujc.accumulators.trie

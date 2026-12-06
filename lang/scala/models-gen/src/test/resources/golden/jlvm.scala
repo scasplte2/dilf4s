@@ -6,7 +6,7 @@ import xyz.kd5ujc.core.canonical.{Canonical, CanonicalDecoder, CanonicalEntries,
 final case class JlvmApply(op: JlvmOp, args: Vector[JlvmExpr]) {
 
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
-  override def equals(that: scala.Any): Boolean =
+  override def equals(that: _root_.scala.Any): Boolean =
     that match {
       case b: JlvmApply => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
@@ -40,7 +40,7 @@ object JlvmApply {
 final case class JlvmArray(arr: Vector[JlvmExpr]) {
 
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
-  override def equals(that: scala.Any): Boolean =
+  override def equals(that: _root_.scala.Any): Boolean =
     that match {
       case b: JlvmArray => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
@@ -230,7 +230,7 @@ object JlvmLit {
 final case class JlvmMap(map: JlvmFields) {
 
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
-  override def equals(that: scala.Any): Boolean =
+  override def equals(that: _root_.scala.Any): Boolean =
     that match {
       case b: JlvmMap => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
@@ -516,7 +516,7 @@ object JlvmProgram {
 final case class JlvmSpread(spread: JlvmOp, arg: JlvmExpr) {
 
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
-  override def equals(that: scala.Any): Boolean =
+  override def equals(that: _root_.scala.Any): Boolean =
     that match {
       case b: JlvmSpread => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
@@ -572,7 +572,7 @@ object JlvmVar {
 final case class JlvmVarAt(path: JlvmExpr, default: Option[CanonicalValue]) {
 
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
-  override def equals(that: scala.Any): Boolean =
+  override def equals(that: _root_.scala.Any): Boolean =
     that match {
       case b: JlvmVarAt => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false

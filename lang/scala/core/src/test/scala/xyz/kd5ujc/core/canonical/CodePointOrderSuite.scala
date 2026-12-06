@@ -137,6 +137,18 @@ object CodePointOrderSuite extends SimpleIOSuite with Checkers {
     }
   }
 
+  test("any keys are taken in the encoded keys' order, the shorter UTF-8 first, each with its value, as far as taken") {
+    val encodedKeys: Ordering[String] = Ordering.by[String, Int](_.getBytes(UTF_8).length).orElse(Utf8Order)
+    forall(Gen.zip(keys, Gen.choose(0, 40))) {
+      case (ks, k) =>
+        val entries = mapOf(ks.distinct)
+        val expected = entries.toVector.sortBy(_._1)(using encodedKeys)
+        expect
+          .same(expected, EncodedOrder.of(entries.iterator).toVector)
+          .and(expect.same(expected.take(k), EncodedOrder.of(entries.iterator).take(k).toVector))
+    }
+  }
+
   test("code-point comparison is the order of the UTF-8 bytes") {
     forall(Gen.zip(keys, keys)) {
       case (a, b) =>

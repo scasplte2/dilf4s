@@ -69,7 +69,7 @@ final class Codec[A] private (
   def canonical: Canonical[A] = Canonical.instance(encode)
 
   /** This codec through `to` and `from`: its misuse, refused by the mapped codec's [[encodeAt]], and a deferred step. */
-  def imap[B](to: A => B)(from: B => A): Codec[B] = Codec.leveled((b, level) => deferred(from(b), level), decoder.map(to))
+  def imap[B](to: A => B)(from: B => A): Codec[B] = Codec.charging((b, level) => deferred(from(b), level), decoder.map(to))
 }
 
 object Codec {
@@ -83,8 +83,16 @@ object Codec {
   def apply[A](encoding: A => Either[CanonicalError, CanonicalValue], decoder: CanonicalDecoder[A]): Codec[A] =
     new Codec((a, _) => lifted(encoding(a)).flatMap(leaf), decoder)
 
-  /** [[apply]], with an `encoding` given the value's level, which it passes on, through [[nested]], to its children. */
+  /**
+   * [[apply]], with an `encoding` given the value's level, which it passes on, through [[nested]], to its children.
+   * The encoding is the caller's, so it is held to its run ([[accounted]]): its value is charged its weight before a
+   * sibling is encoded, whatever the encoding charged or handed back.
+   */
   def leveled[A](encoding: (A, Level) => Encoded, decoder: CanonicalDecoder[A]): Codec[A] =
+    new Codec((a, level) => accounted(encoding(a, level)), decoder)
+
+  /** [[leveled]] for an encoding this file writes, which charges each node as it builds it. */
+  private def charging[A](encoding: (A, Level) => Encoded, decoder: CanonicalDecoder[A]): Codec[A] =
     new Codec(encoding, decoder)
 
   /**
@@ -120,9 +128,13 @@ object Codec {
    * keeps, charged as each node is built against the budget, and the weight of the null members (and their keys) its
    * maps and records drop, charged apart against an allowance of the budget or [[DefaultEncodingWeight]], whichever is
    * larger. Built only here, empty at the root, so a codec that hands its children another level ([[leveled]]) charges
-   * them against the run's budget all the same.
+   * them against the run's budget all the same; no caller builds one, or changes its budget.
    */
-  final case class Tally private[Codec] (kept: Long, dropped: Long, budget: Long)
+  final class Tally private[Codec] (val kept: Long, val dropped: Long, val budget: Long) {
+
+    /** This tally with `kept` and `dropped`, its budget unchanged. */
+    private[Codec] def copy(kept: Long = kept, dropped: Long = dropped): Tally = new Tally(kept, dropped, budget)
+  }
 
   /**
    * Where a value is encoded: its nesting level (0 at the root, one more inside each container that fits, [[nested]])
@@ -158,14 +170,18 @@ object Codec {
    * `encoding` run from `root`, its tally empty and its budget `root`'s as applied (a level Java builds whole is
    * applied as [[Level.root]] applies one), a null value charged there (a leaf leaves a null to its container, and the
    * root has none): the value, or the first refusal. A value heavier than the budget is refused here as well, by its
-   * weight, whatever a codec charged on the way ([[leveled]] takes a caller's encoding).
+   * weight against the budget the run applied, which no tally a codec hands back changes ([[leveled]] takes a caller's
+   * encoding).
    */
-  def run(root: Level)(encoding: Level => Encoded): Either[Refusal, CanonicalValue] =
+  def run(root: Level)(encoding: Level => Encoded): Either[Refusal, CanonicalValue] = {
+    val budget = Level.applied(root.budget)
     encoding(root)
-      .flatMap(v => kept(v) >> within(v).as(v))
-      .runA(Tally(0L, 0L, Level.applied(root.budget)))
+      .flatMap(v => kept(v).as(v))
+      .runA(new Tally(0L, 0L, budget))
       .value
       .value
+      .flatMap(v => Either.cond(v.weight <= budget, v, Cbor.TooLarge(budget.toInt)))
+  }
 
   /** [[run]] from the root of an encode within `maxWeight` ([[Level.root]]). */
   private def rooted(maxWeight: Long)(encoding: Level => Encoded): Either[Refusal, CanonicalValue] =
@@ -204,9 +220,28 @@ object Codec {
   private def charge(w: Long): StateT[Step, Tally, Unit] =
     StateT(t => EitherT.fromEither[Eval](Either.cond(room(t, w), (t.copy(kept = t.kept + w), ()), tooLarge(t))))
 
-  /** The value a run built, if its weight fits the budget: what the charges hold for every codec this file builds. */
-  private def within(v: CanonicalValue): StateT[Step, Tally, Unit] =
-    StateT.inspectF(t => EitherT.fromEither[Eval](Either.cond(v.weight <= t.budget, (), tooLarge(t))))
+  /**
+   * A caller's encoding held to its run: the tally it hands back keeps the budget it was given and no less than it had
+   * kept and dropped, and its value is charged its weight past what was charged for it (none for a null, which its
+   * container charges), so a value built whole, or a tally handed back from before a charge, is settled before a
+   * sibling is encoded. A codec this file builds charges each node exactly as it builds it, so this charges it nothing.
+   */
+  private def accounted(encoding: Encoded): Encoded =
+    StateT.get[Step, Tally].flatMap { before =>
+      encoding.flatTap { v =>
+        StateT.modify[Step, Tally](after =>
+          new Tally(math.max(after.kept, before.kept), math.max(after.dropped, before.dropped), before.budget)
+        ) >> owed(before, v)
+      }
+    }
+
+  /** What `v`'s weight owes past what was kept since `before`: charged, or nothing for a null or a value charged in full. */
+  private def owed(before: Tally, v: CanonicalValue): StateT[Step, Tally, Unit] =
+    v match {
+      case CNull => done
+      case _ =>
+        StateT.inspect[Step, Tally, Long](t => Weight.add(before.kept, v.weight) - t.kept).flatMap(w => if (w > 0L) charge(w) else done)
+    }
 
   /**
    * `w` more of the weight the maps and records drop (their null members and keys) counted, or the refusal past the
@@ -300,7 +335,7 @@ object Codec {
    */
   def defer[A](codec: => Codec[A]): Codec[A] = {
     lazy val c = codec
-    leveled(
+    charging(
       (a, level) => c.deferred(a, level),
       CanonicalDecoder.carrying(List(c.decoder))(v => c.decoder.decodeUnchecked(v))
     )
@@ -310,7 +345,7 @@ object Codec {
   val bytes: Codec[ByteVector] = Codec(b => CBytes(b).asRight, CanonicalDecoder.bytes)
 
   /** Text of any length, charged by its length before its UTF-16 is checked. */
-  val text: Codec[String] = leveled((s, _) => chargeText(s) >> lifted(CanonicalValue.text(s)), CanonicalDecoder.text)
+  val text: Codec[String] = charging((s, _) => chargeText(s) >> lifted(CanonicalValue.text(s)), CanonicalDecoder.text)
 
   def intRange(lo: Option[BigInt], hi: Option[BigInt]): Codec[BigInt] =
     Codec(
@@ -376,7 +411,7 @@ object Codec {
    */
   def sizedText(lo: Int, hi: Option[Int]): Codec[String] =
     if (!CanonicalDecoder.sizeBounds(lo.toLong, hi.map(_.toLong))) boundsMisuse
-    else leveled((s, _) => chargeText(s) >> lifted(sizedChecked(s, lo, hi)), CanonicalDecoder.sizedText(lo, hi))
+    else charging((s, _) => chargeText(s) >> lifted(sizedChecked(s, lo, hi)), CanonicalDecoder.sizedText(lo, hi))
 
   /** `s` as a text, its UTF-16 checked, then its UTF-8 length against `lo` and `hi`. */
   private def sizedChecked(s: String, lo: Int, hi: Option[Int]): Either[CanonicalError, CanonicalValue] =
@@ -398,14 +433,14 @@ object Codec {
 
   /** Exactly the text `a`, as its singleton type, charged by its length before it is built. */
   def literalText[A <: String & Singleton](a: A): Codec[A] =
-    leveled(
+    charging(
       (_, _) => chargeText(a) >> lifted(CanonicalValue.text(a)),
       CanonicalDecoder.text.emap(t => Either.cond(t == a, a, DecodeReason.TextLiteral(Preview.of(a), Preview.of(t))))
     )
 
   /** Text matching the whole of `pattern` (CDDL `.regexp`), one of the profile's patterns: charged by its length first. */
   def matching(pattern: TextPattern): Codec[String] =
-    leveled(
+    charging(
       (s, _) => chargeText(s) >> lifted(matched(s, pattern)),
       CanonicalDecoder.text.emap(t => Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(pattern, Preview.of(t))))
     )
@@ -419,7 +454,7 @@ object Codec {
     val sized = sizedText(lo, hi)
     val patterned = matching(pattern)
     sized.misuse.fold(
-      leveled[String](
+      charging[String](
         (s, _) => chargeText(s) >> lifted(sizedChecked(s, lo, hi).flatMap(_ => matched(s, pattern))),
         (v: CanonicalValue) => sized.decoder.decode(v).flatMap(_ => patterned.decoder.decode(v))
       )
@@ -431,7 +466,7 @@ object Codec {
    * [[Preview.of]] could have built it ([[Preview.decoded]]), its length at most [[Preview.MaxDecodedLength]].
    */
   val preview: Codec[Preview] =
-    leveled(
+    charging(
       (p, level) =>
         record(level)(inner =>
           List(field("head", text, p.head, inner), field("length", longIn(0L, Preview.MaxDecodedLength), p.length, inner))
@@ -453,7 +488,7 @@ object Codec {
    * writes them in, as Rust and Go read them, so the first refusal is the first in that order.
    */
   def textMap[A](value: Codec[A]): Codec[CanonicalEntries[A]] =
-    leveled(
+    charging(
       // its own node as it opens, then each value, then its key: kept with it (charged by its length), or dropped with
       // a null, charged apart
       (m, level) =>
@@ -486,7 +521,7 @@ object Codec {
   def vector[A](element: Codec[A], min: Int, max: Option[Int]): Codec[Vector[A]] =
     if (!CanonicalDecoder.sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse
     else
-      leveled(
+      charging(
         (xs, level) =>
           inside(level) { inner =>
             if (xs.size < min || max.exists(xs.size > _)) refused(mismatch(SchemaReason.ArrayLength(xs.size.toLong, min, max)))
@@ -532,15 +567,15 @@ object Codec {
   /**
    * The map of a record at `level`: [[nested]] first, so a record past the depth limit is refused before `fields`
    * encodes any entry, each at the level inside it; then its own node and the keys it keeps are charged, and the null
-   * fields it drops with their keys, apart.
+   * fields it drops with their keys, apart, each key as a text is charged ([[Utf16.chargedLength]]).
    */
   def record(level: Level)(fields: Level => List[Entry]): Encoded =
     inside(level) { inner =>
       each(fields(inner).toVector)(identity).flatMap { fs =>
         val entries = fs.flatten
         val (own, dropped) = entries.foldLeft((1L, 0L)) {
-          case ((own, dropped), (k, CNull)) => (own, Weight.add(dropped, Weight.add(sized(Utf16.utf8Length(k)), 1L)))
-          case ((own, dropped), (k, _))     => (Weight.add(own, sized(Utf16.utf8Length(k))), dropped)
+          case ((own, dropped), (k, CNull)) => (own, Weight.add(dropped, Weight.add(sized(Utf16.chargedLength(k)), 1L)))
+          case ((own, dropped), (k, _))     => (Weight.add(own, sized(Utf16.chargedLength(k))), dropped)
         }
         charge(own) >> (if (dropped > 0L) drop(dropped) else done) >> lifted(CanonicalValue.map(entries))
       }

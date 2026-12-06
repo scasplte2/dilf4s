@@ -202,7 +202,8 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
 
   /**
    * A rule's type named from the root (`_root_`), so no name in scope where it is written shadows its package: a
-   * record's own field named as the package's first segment (`xyz`) is in scope in the record's methods.
+   * record's own field named as the package's first segment (`xyz`) is in scope in the record's methods, as one named
+   * `scala` is, so they name `Any` from the root too.
    */
   private def fullName(q: QName): String = s"_root_.$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
 
@@ -214,7 +215,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
     s""" {
        |
        |  /** The derived equality, compared from a worklist: a `$pivot` holds itself as deep as a caller builds it. */
-       |  override def equals(that: scala.Any): Boolean =
+       |  override def equals(that: _root_.scala.Any): Boolean =
        |    that match {
        |      case b: $n => $full.same(this, b)
        |      case _ => false
