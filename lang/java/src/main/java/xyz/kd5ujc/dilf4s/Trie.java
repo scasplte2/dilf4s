@@ -102,8 +102,9 @@ public final class Trie {
    * @return the root, or the refusal
    */
   public static Result<byte[], TrieError> root(Hashing.Algorithm algorithm, KeyMode mode, List<Map.Entry<byte[], byte[]>> entries) {
-    return Args.of(0, HASH_ALGORITHM, algorithm).and(1, KEY_MODE, mode).and(2, ARRAY, entries).entries(2, KEY_VALUE_HASH, entries)
-      .then(TrieError.TypeMismatch::new, () -> Proofs.trieRoot(algorithm, mode.scala, entries.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList()));
+    // the bridge reads each entry once, refusing a null one (or one holding a null) as KEY_VALUE_HASH by its index
+    return Args.of(0, HASH_ALGORITHM, algorithm).and(1, KEY_MODE, mode).and(2, ARRAY, entries)
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieRoot(algorithm, mode.scala, entries));
   }
 
   /**
@@ -112,12 +113,13 @@ public final class Trie {
    * {@link Verified} answers each key's lookup and each prefix's and range's listing. A range is a lower bound
    * (inclusive) and an upper bound (exclusive), or empty for none, as {@link Verified#range} takes them. Keys are
    * checked against the mode; prefixes and bounds are bit strings of any length, never checked. The empty trie's proof
-   * is empty, whatever it is asked. The refusals, first found first: a null argument, then a null element (or a null in
-   * one) of {@code entries}, {@code keys}, {@code prefixes}, {@code ranges}, in that order ({@code TypeMismatch}); a
-   * value hash of another width than the digest's ({@code Encoding}, naming {@code ValueHash} of its entry's index); an
-   * entry's key the mode does not accept ({@code InvalidKey}); a key in {@code keys} it does not accept
-   * ({@code InvalidKey}); and a proof heavier than the proof bound, which no verifier would decode ({@code TooLarge}).
-   * Each list is refused at its first fault.
+   * is empty, whatever it is asked. Each list, and each entry's parts, are read once, in parameter order, and
+   * everything read is checked before any of it is copied or hashed. The refusals, first found first: a null argument,
+   * then a null element (or a null in one) of {@code entries}, {@code keys}, {@code prefixes}, {@code ranges}, in that
+   * order ({@code TypeMismatch}); a value hash of another width than the digest's ({@code Encoding}, naming
+   * {@code ValueHash} of its entry's index); an entry's key the mode does not accept ({@code InvalidKey}); a key in
+   * {@code keys} it does not accept ({@code InvalidKey}); and a proof heavier than the proof bound, which no verifier
+   * would decode ({@code TooLarge}). Each list is refused at its first fault.
    *
    * @param algorithm the hash
    * @param mode the key mode
@@ -135,24 +137,14 @@ public final class Trie {
     List<byte[]> prefixes,
     List<Map.Entry<byte[], Optional<byte[]>>> ranges
   ) {
+    // the bridge reads each list once, in this order, refusing a null element (or one holding a null) by its index
     return Args.of(0, HASH_ALGORITHM, algorithm)
       .and(1, KEY_MODE, mode)
       .and(2, ARRAY, entries)
       .and(3, ARRAY, keys)
       .and(4, ARRAY, prefixes)
       .and(5, ARRAY, ranges)
-      .entries(2, KEY_VALUE_HASH, entries)
-      .each(3, BYTES, keys)
-      .each(4, BYTES, prefixes)
-      .entries(5, MAP_ENTRY, ranges)
-      .then(TrieError.TypeMismatch::new, () -> Proofs.trieProve(
-        algorithm,
-        mode.scala,
-        entries.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList(),
-        keys.stream().map(byte[]::clone).toList(),
-        prefixes.stream().map(byte[]::clone).toList(),
-        ranges.stream().map(r -> Map.entry(r.getKey().clone(), r.getValue().map(byte[]::clone))).toList()
-      ).map(Wrap::of));
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieProve(algorithm, mode.scala, entries, keys, prefixes, ranges).map(Wrap::of));
   }
 
   /** What a verified proof says of one key. */

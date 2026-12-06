@@ -15,11 +15,13 @@ import xyz.kd5ujc.dilf4s.error.{
   DecodeFailure => JDecodeFailure,
   DecodeReason => JDecodeReason,
   HashError => JHash,
+  HostType => JHostType,
   MerkleError => JMerkle,
   PathSegment => JPathSegment,
   PoseidonError => JPoseidon,
   PoseidonMerkleError => JPoseidonMerkle,
   Preview => JPreview,
+  SchemaReason => JSchemaReason,
   TrieError => JTrie
 }
 import xyz.kd5ujc.dilf4s.{Merkle, Poseidon, Result, Value}
@@ -323,27 +325,47 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
   private def trieDigest(subject: JTrie.DigestSubject, actual: Long): Option[JTrie] =
     Some(new JTrie.Encoding(new JTrie.EncodingReason.InvalidDigest(subject, jshort(actual))))
 
+  /** A null element, or one holding a null, of the list at `position`, by its host type and index. */
+  private def trieNull(element: JHostType, position: Long, index: Long): Option[JTrie] =
+    Some(new JTrie.TypeMismatch(new JSchemaReason.ArgumentType(element, position, java.util.OptionalLong.of(index))))
+
   private def element(subject: JPoseidonMerkle.ElementSubject, negative: Boolean, bits: Long): Option[JPoseidonMerkle] =
     Some(new JPoseidonMerkle.Encoding(new JPoseidonMerkle.EncodingReason.Element(subject, new JPoseidon.NonCanonical(negative, bits))))
 
   pureTest("a refusal of the first element of a caller's list reads nothing past it") {
-    val entry: java.util.Map.Entry[Array[Byte], Array[Byte]] = new java.util.AbstractMap.SimpleEntry(Array[Byte](0), new Array[Byte](31))
     expect
       .same(
         merkleDigest(new JMerkle.DigestSubject.LeafHashes(0), 31L),
         err(Proofs.merkleRoot(true, Algorithm.SHA_256, onlyFirst(new Array[Byte](31))))
       )
+  }
+
+  pureTest("the trie builders read each list once, in parameter order: a null element stops the read there") {
+    val fixed1 = KeyMode.fixed(1).toOption.get
+    val sha = Algorithm.SHA_256
+    val noEntry: java.util.Map.Entry[Array[Byte], Array[Byte]] = null
+    val noBytes: Array[Byte] = null
+    val noRange: java.util.Map.Entry[Array[Byte], java.util.Optional[Array[Byte]]] = null
+    // a value hash of another width and a key the mode refuses: refused only once every list has been read
+    val refused =
+      java.util.List.of[java.util.Map.Entry[Array[Byte], Array[Byte]]](java.util.Map.entry(Array[Byte](0, 1), new Array[Byte](31)))
+    val badKey = java.util.List.of[Array[Byte]](Array[Byte](0, 1))
+    expect
+      .same(trieNull(JHostType.KEY_VALUE_HASH, 2, 0), err(Proofs.trieRoot(sha, fixed1, onlyFirst(noEntry))))
+      .and(expect.same(trieDigest(new JTrie.DigestSubject.ValueHash(0), 31L), err(Proofs.trieRoot(sha, fixed1, refused))))
       .and(
-        expect.same(
-          trieDigest(new JTrie.DigestSubject.ValueHash(0), 31L),
-          err(Proofs.trieRoot(Algorithm.SHA_256, KeyMode.fixed(1).toOption.get, onlyFirst(entry)))
-        )
+        expect
+          .same(trieNull(JHostType.KEY_VALUE_HASH, 2, 0), err(Proofs.trieProve(sha, fixed1, onlyFirst(noEntry), unread, unread, unread)))
+      )
+      .and(expect.same(trieNull(JHostType.BYTES, 3, 0), err(Proofs.trieProve(sha, fixed1, refused, onlyFirst(noBytes), unread, unread))))
+      .and(expect.same(trieNull(JHostType.BYTES, 4, 0), err(Proofs.trieProve(sha, fixed1, refused, badKey, onlyFirst(noBytes), unread))))
+      .and(
+        expect.same(trieNull(JHostType.MAP_ENTRY, 5, 0), err(Proofs.trieProve(sha, fixed1, refused, badKey, badKey, onlyFirst(noRange))))
       )
       .and(
-        // the prover reads its queries only once the trie is built: none of them after a refused entry
         expect.same(
           trieDigest(new JTrie.DigestSubject.ValueHash(0), 31L),
-          err(Proofs.trieProve(Algorithm.SHA_256, KeyMode.fixed(1).toOption.get, onlyFirst(entry), unread, unread, unread))
+          err(Proofs.trieProve(sha, fixed1, refused, badKey, badKey, java.util.List.of()))
         )
       )
   }

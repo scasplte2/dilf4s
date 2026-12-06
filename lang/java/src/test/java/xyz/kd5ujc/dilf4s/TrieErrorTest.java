@@ -397,6 +397,8 @@ final class TrieErrorTest {
       () -> assertEquals(fixedLength(2, 3), err(Trie.prove(SHA256, fixed2, badKeys, badQueries, List.of(), noRanges), "an entry key before a queried key")),
       () -> assertEquals(valueHashWidth(1, 31), err(Trie.prove(SHA256, fixed2, badKeyThenBadHashes, badQueries, List.of(), noRanges), "every value hash's width before any key")),
       () -> assertEquals(valueHashWidth(0, 0), err(Trie.prove(SHA256, fixed2, List.of(Map.entry(new byte[] {0, 1}, new byte[0])), List.of(), List.of(), noRanges), "an empty value hash")),
+      () -> assertEquals(valueHashWidth(1, 31), err(Trie.root(SHA256, fixed2, badKeyThenBadHashes), "the root: every value hash's width before any key")),
+      () -> assertEquals(fixedLength(2, 3), err(Trie.root(SHA256, fixed2, badKeys), "the root: the first entry key the mode refuses")),
       () -> assertEquals(new TrieError.InvalidKey(new TrieError.KeyReason.VariableLength(3, 4)),
         err(Trie.prove(SHA256, variable3, List.of(Map.entry(new byte[0], h), Map.entry(new byte[3], h)), List.of(new byte[0], new byte[4], new byte[5]), List.of(), noRanges),
           "a variable mode's first queried key past its longest")),
@@ -487,5 +489,106 @@ final class TrieErrorTest {
       () -> assertEquals(mismatch(HostType.MAP_ENTRY, 5, OptionalLong.of(0)),
         err(Trie.prove(SHA256, mode, refused, badKey, List.of(), List.of(pair(new byte[0], (Optional<byte[]>) null))), "a range's null upper bound"))
     );
+  }
+
+  /** A caller's list that counts each element's fetches, by index, and gives null for an element fetched before. */
+  private static final class FetchedOnce<T> extends AbstractList<T> {
+    private final List<T> items;
+    private final List<AtomicInteger> fetches;
+
+    FetchedOnce(List<T> items) {
+      this.items = items;
+      this.fetches = items.stream().map(i -> new AtomicInteger()).toList();
+    }
+
+    @Override
+    public T get(int index) {
+      return fetches.get(index).getAndIncrement() == 0 ? items.get(index) : null;
+    }
+
+    @Override
+    public int size() {
+      return items.size();
+    }
+  }
+
+  /** A caller's entry that counts the reads of its key and of its value, and gives null for one read before. */
+  private static final class ReadOnce<K, V> implements Map.Entry<K, V> {
+    private final K key;
+    private final V value;
+    private final AtomicInteger keyReads = new AtomicInteger();
+    private final AtomicInteger valueReads = new AtomicInteger();
+
+    ReadOnce(K key, V value) {
+      this.key = key;
+      this.value = value;
+    }
+
+    @Override
+    public K getKey() {
+      return keyReads.getAndIncrement() == 0 ? key : null;
+    }
+
+    @Override
+    public V getValue() {
+      return valueReads.getAndIncrement() == 0 ? value : null;
+    }
+
+    @Override
+    public V setValue(V v) {
+      throw new UnsupportedOperationException("an entry is read, never written");
+    }
+  }
+
+  /** The reads of each entry's key and value, in order: [key, value] per entry. */
+  private static <K, V> List<List<Integer>> partReads(List<ReadOnce<K, V>> entries) {
+    return entries.stream().map(e -> List.of(e.keyReads.get(), e.valueReads.get())).toList();
+  }
+
+  /**
+   * The prover and the root read each list's elements, and each entry's key and value, exactly once: lists and entries
+   * that give null on a second read are proved and rooted as plain ones are, whether the call succeeds or is refused.
+   */
+  @Test
+  void proveAndRootReadEachElementAndEachPartOnce() {
+    final Trie.KeyMode mode = ok(Trie.fixed(2), "fixed");
+    final byte[] h = ok(Trie.valueHash(SHA256, Value.integer(1)), "value hash");
+    final byte[] a = {0, 1};
+    final byte[] b = {(byte) 0x80, 1};
+    final byte[] from = {0};
+    final byte[] until = {(byte) 0x90};
+    final List<Map.Entry<byte[], byte[]>> plainEntries = List.of(Map.entry(a, h), Map.entry(b, h));
+    final List<byte[]> keys = List.of(a, new byte[] {1, 1});
+    final List<byte[]> prefixes = List.of(new byte[] {(byte) 0x80});
+    final List<Map.Entry<byte[], Optional<byte[]>>> plainRanges = List.of(Map.entry(from, Optional.of(until)));
+    final Value expected = ok(Trie.prove(SHA256, mode, plainEntries, keys, prefixes, plainRanges), "the proof of plain lists");
+    final byte[] root = ok(Trie.root(SHA256, mode, plainEntries), "the root of plain entries");
+
+    final List<ReadOnce<byte[], byte[]>> entryParts = List.of(new ReadOnce<>(a, h), new ReadOnce<>(b, h));
+    final List<ReadOnce<byte[], Optional<byte[]>>> rangeParts = List.of(new ReadOnce<>(from, Optional.of(until)));
+    final FetchedOnce<Map.Entry<byte[], byte[]>> entries = new FetchedOnce<>(List.<Map.Entry<byte[], byte[]>>copyOf(entryParts));
+    final FetchedOnce<byte[]> fetchedKeys = new FetchedOnce<>(keys);
+    final FetchedOnce<byte[]> fetchedPrefixes = new FetchedOnce<>(prefixes);
+    final FetchedOnce<Map.Entry<byte[], Optional<byte[]>>> ranges = new FetchedOnce<>(List.<Map.Entry<byte[], Optional<byte[]>>>copyOf(rangeParts));
+    assertEquals(expected, ok(Trie.prove(SHA256, mode, entries, fetchedKeys, fetchedPrefixes, ranges), "the proof of lists read once"), "the proof");
+    assertEquals(List.of(List.of(1, 1), List.of(1, 1)), partReads(entryParts), "each entry's key and value read once");
+    assertEquals(List.of(List.of(1, 1)), partReads(rangeParts), "each range's bounds read once");
+    assertEquals(List.of(List.of(1, 1), List.of(1, 1), List.of(1), List.of(1)),
+      List.of(counts(entries.fetches), counts(fetchedKeys.fetches), counts(fetchedPrefixes.fetches), counts(ranges.fetches)),
+      "each element of entries, keys, prefixes and ranges fetched once");
+
+    final List<ReadOnce<byte[], byte[]>> rootParts = List.of(new ReadOnce<>(a, h), new ReadOnce<>(b, h));
+    final FetchedOnce<Map.Entry<byte[], byte[]>> rootEntries = new FetchedOnce<>(List.<Map.Entry<byte[], byte[]>>copyOf(rootParts));
+    same(root, ok(Trie.root(SHA256, mode, rootEntries), "the root of entries read once"), "the root");
+    assertEquals(List.of(List.of(1, 1), List.of(1, 1)), partReads(rootParts), "each entry's key and value read once for the root");
+    assertEquals(List.of(1, 1), counts(rootEntries.fetches), "each entry fetched once for the root");
+
+    // refused at the last check before the trie is built, a queried key: everything was read, once
+    final List<ReadOnce<byte[], byte[]>> refusedParts = List.of(new ReadOnce<>(a, h), new ReadOnce<>(b, h));
+    final FetchedOnce<Map.Entry<byte[], byte[]>> refusedEntries = new FetchedOnce<>(List.<Map.Entry<byte[], byte[]>>copyOf(refusedParts));
+    final FetchedOnce<byte[]> badKeys = new FetchedOnce<>(List.of(a, new byte[] {1}));
+    assertEquals(fixedLength(2, 1), err(Trie.prove(SHA256, mode, refusedEntries, badKeys, List.of(), List.of()), "a queried key the mode refuses"));
+    assertEquals(List.of(List.of(1, 1), List.of(1, 1)), partReads(refusedParts), "each entry's key and value read once before the refusal");
+    assertEquals(List.of(List.of(1, 1), List.of(1, 1)), List.of(counts(refusedEntries.fetches), counts(badKeys.fetches)), "each element fetched once before the refusal");
   }
 }
