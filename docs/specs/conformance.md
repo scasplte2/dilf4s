@@ -283,8 +283,8 @@ refusal in `refusals_v2.json` (`Key.SegmentTooLong`, `Trie.Encoding`) holds the 
 exactly as that family's own rows record it.
 
 What a verifier refuses, no producer emits. A trie proof heavier than `MaxProofWeight` is `TooLarge` where it would be
-emitted: `Trie.prove` and `TrieProofs.encode` in Scala, `TrieProof::to_value` in Rust and `TrieProof.encode` in
-TypeScript. The versioned trie's store does the same for its proofs and deltas (above).
+emitted: `Trie.prove` and `TrieProofs.encode` in Scala, `Trie::prove` and `TrieProof::to_value` in Rust and
+`TrieProof.encode` in TypeScript. The versioned trie's store does the same for its proofs and deltas (above).
 
 ## 6. Vectors
 
