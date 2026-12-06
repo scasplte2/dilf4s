@@ -293,8 +293,8 @@ Within the families whose rows record the whole error, some reasons have no row 
 `BackendFailure` (the reference's gnark engine only; the vectors are the pure engines'), the KES inconsistency
 `Truncated` (the Rust SDK's decoder reports it rather than assume the key's layout; no input reaches it, the key's
 width being checked first), the VRF hash-to-curve reason `pointDecode` (the reference's prover only), every
-`sigma-prover-error` (no vector records a refusal to prove: the proofs the reference and the Rust SDK make are pinned
-byte for byte instead), and the JLVM reasons no program's text or canonical form
+`sigma-prover-error` (no vector records a refusal to prove: the proofs the reference, the Rust SDK and the TypeScript
+SDK make are pinned byte for byte instead), and the JLVM reasons no program's text or canonical form
 reaches (`jlvm.md` §3: the evaluator's own faults, rendering, programs built through an API, a malformed text result
 and a negative gas limit).
 
