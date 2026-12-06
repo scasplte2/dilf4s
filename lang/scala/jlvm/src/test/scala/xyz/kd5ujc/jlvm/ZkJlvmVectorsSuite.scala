@@ -318,11 +318,15 @@ object ZkJlvmVectorsSuite extends IOSuite {
           zk.ZkJlvmError(JlvmErrorKind.Arity, Some(JlvmSite.Var), hash),
           zk.ZkJlvmError(JlvmErrorKind.OutOfGas, None, hash)
         )
-        val possible = Vector(zk.ZkJlvmError(JlvmErrorKind.Crypto, Some(JlvmSite.Var), hash), zk.ZkJlvmError(JlvmErrorKind.Limit, None, None))
+        val possible =
+          Vector(zk.ZkJlvmError(JlvmErrorKind.Crypto, Some(JlvmSite.Var), hash), zk.ZkJlvmError(JlvmErrorKind.Limit, None, None))
         val refused = impossible.map { record =>
           val bytes = right(ProvedCall.publicValues(s.copy(outcome = record)))
-          expect.same(Left(Undecodable.ErrorRecord(record)), ProvedCall.decodeStatement(bytes))
-            .and(expect.same(Left(Refusal.PublicValues(Undecodable.ErrorRecord(record))), ProvedCall.checkStatement(jlvm, call(row), bytes)))
+          expect
+            .same(Left(Undecodable.ErrorRecord(record)), ProvedCall.decodeStatement(bytes))
+            .and(
+              expect.same(Left(Refusal.PublicValues(Undecodable.ErrorRecord(record))), ProvedCall.checkStatement(jlvm, call(row), bytes))
+            )
         }
         val decoded = possible.map { record =>
           val changed = s.copy(outcome = record)

@@ -1,8 +1,8 @@
 package xyz.kd5ujc.jlvm
 
-import scala.annotation.tailrec
-
 import cats.syntax.all._
+
+import scala.annotation.tailrec
 
 import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, MagnitudeBits, Preview}
@@ -271,9 +271,9 @@ object ProvedCall {
       again <- publicValues(s).leftMap(Undecodable.Encode(_))
       _     <- Either.cond(again == bytes, (), Undecodable.NotCanonical)
       _ <- s.outcome match {
-             case e: zk.ZkJlvmError if !isErrorRecord(e) => Left(Undecodable.ErrorRecord(e))
-             case _: zk.ZkJlvmError | _: zk.ZkJlvmResult => Right(())
-           }
+        case e: zk.ZkJlvmError if !isErrorRecord(e) => Left(Undecodable.ErrorRecord(e))
+        case _: zk.ZkJlvmError | _: zk.ZkJlvmResult => Right(())
+      }
     } yield s
 
   private def same[A](expected: A, committed: A)(mismatch: (A, A) => Mismatch): Either[Refusal, Unit] =

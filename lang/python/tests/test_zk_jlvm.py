@@ -52,7 +52,8 @@ from dilf4s.jlvm import (
     StatementRefusal,
 )
 
-from .support import Json, argument, load, mismatch, ok, untyped
+from .support import Json, argument, load, ok, untyped
+from .support import mismatch as type_mismatch
 
 FILE: Final = load("zk_jlvm_v2.json")
 
@@ -327,13 +328,13 @@ def test_each_argument_type_then_the_gas_limit_then_the_bindings_are_checked_in_
     c = call(row)
     over = MAX_PROVED_GAS_LIMIT + 1
     # the public values' type, in O(1), before the gas limit's range
-    assert check(c, untyped("x"), gas_limit=over) == mismatch(argument("bytes", 2))
+    assert check(c, untyped("x"), gas_limit=over) == type_mismatch(argument("bytes", 2))
     # the gas limit's range before the bindings are read
     assert jlvm.statement(c.program, c.data, untyped({"x": 1}), over) == Err(GasLimitOutOfRange(False, 65))
-    assert jlvm.statement(c.program, c.data, untyped({"x": 1}), c.gas_limit) == mismatch(argument("bindings", 2))
+    assert jlvm.statement(c.program, c.data, untyped({"x": 1}), c.gas_limit) == type_mismatch(argument("bindings", 2))
     # a name no Rust text holds (a lone surrogate) is not the bindings the call takes
-    assert jlvm.statement(c.program, c.data, {"\ud800": NULL}, c.gas_limit) == mismatch(argument("bindings", 2))
-    assert jlvm.check_statement(c.program, c.data, b"", {"\ud800": NULL}, c.gas_limit) == mismatch(
+    assert jlvm.statement(c.program, c.data, {"\ud800": NULL}, c.gas_limit) == type_mismatch(argument("bindings", 2))
+    assert jlvm.check_statement(c.program, c.data, b"", {"\ud800": NULL}, c.gas_limit) == type_mismatch(
         argument("bindings", 3)
     )
 
@@ -361,11 +362,14 @@ def test_a_name_the_bindings_give_twice_is_refused() -> None:
     assert jlvm.check_statement(c.program, c.data, pv, twice, c.gas_limit) == Err(NoStatementRefused(duplicate))
 
 
+def text(t: str) -> Value:
+    return ok(Value.text(t), t)
+
+
 def test_public_values_whose_outcome_is_no_errors_record_are_refused() -> None:
     row = FILE["calls"][0]
     c = call(row)
     fields = fields_of(bytes.fromhex(row["publicValues"]))
-    text = lambda t: ok(Value.text(t), t)  # noqa: E731
     impossible = [
         ({"error": text("Type")}, Failed("Type", None, None)),
         ({"error": text("Limit"), "op": text("var")}, Failed("Limit", "var", None)),

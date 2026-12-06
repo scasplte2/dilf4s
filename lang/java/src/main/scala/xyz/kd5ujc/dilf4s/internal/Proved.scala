@@ -46,7 +46,11 @@ object Proved {
   ): Either[J.NoStatement, S] =
     env.asScala.toList
       .foldM(Map.empty[String, CanonicalValue]) { (m, e) =>
-        Either.cond(!m.contains(e.getKey), m.updated(e.getKey, e.getValue), new J.NoStatement.DuplicateBinding(Errors.preview(Preview.of(e.getKey))))
+        Either.cond(
+          !m.contains(e.getKey),
+          m.updated(e.getKey, e.getValue),
+          new J.NoStatement.DuplicateBinding(Errors.preview(Preview.of(e.getKey)))
+        )
       }
       .map(S(p, data, _, BigInt(gasLimit)))
 

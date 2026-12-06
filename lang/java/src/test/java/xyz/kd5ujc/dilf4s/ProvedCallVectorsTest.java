@@ -278,7 +278,7 @@ public class ProvedCallVectorsTest {
       err(c.withEnv(twoSurrogates).statement(), "two names that are not text")
     );
     // a value whose commitment passes the ceiling, refused where its digest is computed
-    final Value heavy = IntStream.range(0, 40).boxed().reduce(Value.nul(), (v, i) -> ok(Value.array(List.of(v, v)), "doubled"), (a, b) -> a);
+    final Value heavy = IntStream.range(0, 40).boxed().<Value>reduce(Value.nul(), (v, i) -> ok(Value.array(List.of(v, v)), "doubled"), (a, b) -> a);
     final EncodeError.TooLarge ceiling = new EncodeError.TooLarge((int) Cbor.MAX_ENCODED_BYTES);
     final Call heavyData = new Call(c.name(), c.program(), heavy, c.env(), c.gasLimit());
     assertEquals(new NoStatement.Input(ceiling), err(heavyData.statement(), "heavy data"));
