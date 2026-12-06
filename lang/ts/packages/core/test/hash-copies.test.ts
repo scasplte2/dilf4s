@@ -301,47 +301,132 @@ describe("a Hashing stream updated by caller code while one of its updates runs"
     expect(s.digest(), "absorbed at once").toEqual(sha256(joined([prior, inner, Uint8Array.of(5)])));
   });
 
-  it("absorbs every update made meanwhile when caller code throws out of absorbing one of them: the last exception thrown surfaces", () => {
-    /** The exception `f` throws, itself. */
-    const thrownBy = (f: () => unknown): unknown => {
-      try {
-        f();
-      } catch (e) {
-        return e;
-      }
-      return undefined;
-    };
-    const [a, b] = [Uint8Array.of(0xa1, 0xa1), Uint8Array.of(0xb2)];
-    const isA = (x: Uint8Array): boolean => x.length === 2 && x[0] === 0xa1;
-    for (const outerThrows of [false, true]) {
+  /** The exception `f` throws, itself, or `undefined` when it returns. */
+  const thrownBy = (f: () => unknown): unknown => {
+    try {
+      f();
+    } catch (e) {
+      return e;
+    }
+    return undefined;
+  };
+
+  it("keeps an update made meanwhile that caller code throws out of absorbing, whole and once, for the stream's next update or digest", () => {
+    const b = Uint8Array.of(0xb2);
+    // a: one piece; big: three (64 KiB, 64 KiB, 1000 bytes), its caller code throwing after the hash took its last
+    const cases = [
+      { name: "one piece", a: Uint8Array.of(0xa1, 0xa1), last: 2 },
+      { name: "three pieces", a: data, last: 1000 },
+    ] as const;
+    for (const { name, a, last } of cases) {
       const s = stream();
-      const [fromOuter, fromA] = [new Error("the outer update's"), new Error("a's absorption")];
+      const outer = Uint8Array.of(1, 2, 3);
+      const fromA = new Error("a's absorption");
       const made: unknown[] = [];
-      let outerSeen = false;
+      let thrown = false;
       between.run = (x) => {
-        if (!outerSeen && x.length === 1 << 16) {
-          outerSeen = true;
-          made.push(s.update(a), s.update(b));
-          if (outerThrows) throw fromOuter;
-          return;
+        if (x.length === 3 && x[0] === 1) made.push(s.update(a), s.update(b));
+        if (!thrown && x.length === last && x[0] === a[a.length - last]) {
+          thrown = true;
+          throw fromA;
         }
-        if (isA(x)) throw fromA;
       };
-      const escaped = thrownBy(() => s.update(data));
-      between.run = undefined;
-      const name = outerThrows ? "the outer update and a's absorption both throw" : "a's absorption throws";
-      expect(escaped, `${name}: the last exception thrown surfaces, itself`).toBe(fromA);
+      expect(thrownBy(() => s.update(outer)), `${name}: the exception thrown out of a's absorption propagates, itself`).toBe(fromA);
       expect(made, `${name}: both updates made meanwhile acknowledged`).toStrictEqual([
         { ok: true, value: s },
         { ok: true, value: s },
       ]);
-      // a's one piece reached the hash before its caller code threw; the outer's three-piece copy was dropped when its
-      // caller code threw, and kept when it did not
-      const expected = outerThrows ? [prior, a, b] : [prior, data, a, b];
-      expect(s.digest(), `${name}: b absorbed after a, nothing lost`).toEqual(sha256(joined(expected)));
+      // the outer's one piece was absorbed before; a, kept queued, whole and once, then b
+      expect(s.digest(), `${name}: a absorbed whole and once, then b`).toEqual(sha256(joined([prior, outer, a, b])));
+      between.run = undefined;
       expect(s.update(Uint8Array.of(5)), `${name}: a later update`).toStrictEqual({ ok: true, value: s });
-      expect(s.digest(), `${name}: absorbed at once`).toEqual(sha256(joined([...expected, Uint8Array.of(5)])));
+      expect(s.digest(), `${name}: absorbed at once`).toEqual(sha256(joined([prior, outer, a, b, Uint8Array.of(5)])));
     }
+  });
+
+  it("keeps the updates made meanwhile queued when caller code throws out of the update they overlap and then out of absorbing them", () => {
+    const [a, b] = [Uint8Array.of(0xa1, 0xa1), Uint8Array.of(0xb2)];
+    const s = stream();
+    const [fromOuter, fromA] = [new Error("the outer update's"), new Error("a's absorption")];
+    let [outerSeen, aSeen] = [false, false];
+    between.run = (x) => {
+      if (!outerSeen && x.length === 1 << 16) {
+        outerSeen = true;
+        s.update(a);
+        s.update(b);
+        throw fromOuter;
+      }
+      if (!aSeen && x.length === 2 && x[0] === 0xa1) {
+        aSeen = true;
+        throw fromA;
+      }
+    };
+    expect(thrownBy(() => s.update(data)), "the outer update's exception propagates, itself").toBe(fromOuter);
+    expect(thrownBy(() => s.digest()), "the exception thrown out of a's absorption, from the next digest, itself").toBe(fromA);
+    between.run = undefined;
+    // the outer's three-piece copy was dropped when its caller code threw
+    expect(s.digest(), "a, then b, each once").toEqual(sha256(joined([prior, a, b])));
+  });
+
+  it("stops at the snapshot a throw interrupts, so its stack never grows with the throws: 20,000 updates made meanwhile, each thrown out of once", () => {
+    const count = 20_000;
+    const s = stream();
+    const outer = Uint8Array.of(1);
+    const entries = Array.from({ length: count }, (_, i) => Uint8Array.of(i >>> 24, (i >>> 16) & 0xff, (i >>> 8) & 0xff, i & 0xff));
+    const thrown: Error[] = [];
+    between.run = (x) => {
+      if (x.length === 1 && x[0] === 1) for (const e of entries) s.update(e);
+      if (x.length !== 4) return;
+      const i = ((x[0] ?? 0) << 24) | ((x[1] ?? 0) << 16) | ((x[2] ?? 0) << 8) | (x[3] ?? 0);
+      if (i < thrown.length) return;
+      const e = new Error(`entry ${String(i)}`);
+      thrown.push(e);
+      throw e;
+    };
+    const escaped = [thrownBy(() => s.update(outer))];
+    let result: Uint8Array | undefined;
+    while (result === undefined && escaped.length <= count) {
+      const e = thrownBy(() => (result = s.digest()));
+      if (e !== undefined) escaped.push(e);
+    }
+    between.run = undefined;
+    expect(thrown.length, "each update made meanwhile thrown out of once").toBe(count);
+    expect(escaped.length, "one call a throw").toBe(count);
+    expect(escaped.every((e, i) => e === thrown[i]), "each exception propagated, itself, in order").toBe(true);
+    expect(result, "every update made meanwhile, whole, once and in order").toEqual(sha256(joined([prior, outer, ...entries])));
+  });
+
+  it("reads a digest asked for while an update runs as what was absorbed before it, and leaves the updates made meanwhile to it", () => {
+    const s = stream();
+    const read: Uint8Array[] = [];
+    between.run = (x) => {
+      if (x.length !== 1 << 16) return;
+      between.run = undefined;
+      s.update(inner);
+      read.push(s.digest());
+    };
+    expect(s.update(data), "absorbed").toStrictEqual({ ok: true, value: s });
+    expect(read, "the digest read meanwhile: what was absorbed before the update").toEqual([sha256(prior)]);
+    expect(s.digest(), "the update's data, then the one made meanwhile").toEqual(sha256(joined([prior, data, inner])));
+  });
+
+  it("absorbs what a throw left queued before an update's own data, and the updates made meanwhile after it", () => {
+    const s = stream();
+    const [left, x, later] = [Uint8Array.of(0xc3, 0xc3, 0xc3), Uint8Array.of(5), Uint8Array.of(0xd4)];
+    const thrown = new Error("the caller's");
+    between.run = (piece) => {
+      if (piece.length !== 1 << 16) return;
+      s.update(left);
+      throw thrown;
+    };
+    expect(thrownBy(() => s.update(data)), "the caller's exception propagates, itself").toBe(thrown);
+    between.run = (piece) => {
+      if (piece.length !== 3 || piece[0] !== 0xc3) return;
+      between.run = undefined;
+      s.update(later);
+    };
+    expect(s.update(x), "the next update").toStrictEqual({ ok: true, value: s });
+    expect(s.digest(), "what was left queued, the update's data, then the update made meanwhile").toEqual(sha256(joined([prior, left, x, later])));
   });
 
   it("absorbs updates made while the updates made meanwhile are absorbed, in the order made", () => {

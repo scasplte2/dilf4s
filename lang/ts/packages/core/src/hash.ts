@@ -195,13 +195,17 @@ export interface Hashing {
    * Absorbs `data` (read through a plain view of its memory); what is not a `Uint8Array` is a `TypeMismatch`, unread, and
    * so is data detached while it is absorbed (by caller code a replaced method of the hash runs), which leaves what was
    * absorbed before it as it was. An update that such caller code makes on this stream while one of its updates runs
-   * takes one snapshot of its data at once and is absorbed, in the order made, right after the update it overlaps
-   * (whether that one is absorbed or refused, and even when caller code throws out of it or out of another such
-   * update; the exception that surfaces is then the last one thrown): none is lost, nor interleaved with another's
-   * pieces.
+   * takes one snapshot of its data at once and is queued; each queued snapshot is absorbed whole, once, in the order
+   * made, right after the update it overlaps (whether that one is absorbed or refused). When caller code throws out of
+   * the hash, the exception propagates as thrown, and what is still queued stays queued, absorbed first by the
+   * stream's next update or digest: none is lost, absorbed twice, or interleaved with another's pieces.
    */
   update(data: Uint8Array): Result<Hashing, TypeMismatch>;
-  /** The digest of everything absorbed so far: it may be read again, and absorbing may go on after it. */
+  /**
+   * The digest of everything absorbed so far, a queued snapshot (see {@link Hashing.update}) absorbed first unless one
+   * of this stream's updates is running (it absorbs them itself, after its own data): it may be read again, and
+   * absorbing may go on after it.
+   */
   digest(): Uint8Array;
 }
 
@@ -217,8 +221,12 @@ const HASHING = mint();
  */
 class CheckedHashing implements Hashing {
   #hash: RawHash;
-  /** While an update runs, the copies of the data of updates made meanwhile, to absorb once it ends; otherwise none. */
-  #overlapping: Uint8Array[] | undefined;
+  /** Whether one of this stream's updates (or a digest's absorbing of what is queued) is running. */
+  #running = false;
+  /** The snapshots of updates made while another ran, in the order made, from {@link #head}: each still to absorb. */
+  readonly #queued: Uint8Array[] = [];
+  /** The first of {@link #queued} not yet absorbed. */
+  #head = 0;
   constructor(key: typeof HASHING_KEY, hash: RawHash) {
     const own = key === HASHING_KEY;
     this.#hash = own ? hash : startHashOf("SHA-256");
@@ -229,43 +237,45 @@ class CheckedHashing implements Hashing {
   /** {@link Hashing.update}: the data checked and read through a plain view; a stream not made here is a `TypeMismatch`. */
   update(data: Uint8Array): Result<Hashing, TypeMismatch> {
     if (!HASHING.has(this)) return err(receiverType("hashing"));
-    const running = this.#overlapping;
-    if (running !== undefined) {
+    if (this.#running) {
       // made while an update of this stream runs (by caller code a replaced method of the hash runs): one snapshot of
-      // its data, taken now, absorbed when that update ends, which would otherwise keep its own state over this one's
+      // its data, taken now, absorbed after that update's data, which would otherwise keep its own state over this one's
       const own = ownCopy(data, UNBOUNDED);
       if (own === undefined || typeof own === "number") return err(argumentType("bytes", 0));
-      running.push(own);
+      this.#queued.push(own);
       return ok(this);
     }
     const view = dataOf(data);
     if (view === undefined) return err(argumentType("bytes", 0));
-    const overlapping: Uint8Array[] = [];
-    this.#overlapping = overlapping;
+    this.#running = true;
     try {
-      return this.#absorb(view, view.length) ? ok(this) : err(argumentType("bytes", 0));
+      // what a throw left queued, then this data, then the updates made meanwhile; a throw stops here and propagates
+      this.#drain(this.#queued.length);
+      const absorbed = this.#absorb(view, view.length);
+      this.#drain(Number.POSITIVE_INFINITY);
+      return absorbed ? ok(this) : err(argumentType("bytes", 0));
     } finally {
-      // the updates made meanwhile, in order, even when caller code threw out of this one
-      try {
-        this.#drain(overlapping);
-      } finally {
-        this.#overlapping = undefined;
-      }
+      this.#running = false;
     }
   }
 
   /**
-   * Absorbs the snapshots in `queue`, in order, each even when caller code throws out of one before it: the loop goes
-   * on past a throw in a `finally`, so each throw adds a frame. The exception that surfaces is the last one thrown, as
-   * when open iterators are closed (keeping the first would need a catch clause, which this SDK does not use).
+   * Absorbs the queued snapshots, in order, while {@link #head} is below `end` (counted from the queue's start): each
+   * into a copy of the state, kept, and the snapshot dequeued, only once it is whole, so caller code that throws out of
+   * the hash leaves it queued (and none absorbed twice). The loop reads the queue as it grows, so updates made while
+   * it runs come after. A snapshot is the stream's own: only a replaced built-in (`subarray`) is handed it, and one
+   * that detaches it leaves nothing of it to absorb.
    */
-  #drain(queue: Uint8Array[]): void {
-    let whole = false;
-    try {
-      for (let next = queue.shift(); next !== undefined; next = queue.shift()) this.#absorb(next, next.length);
-      whole = true;
-    } finally {
-      if (!whole) this.#drain(queue);
+  #drain(end: number): void {
+    const queued = this.#queued;
+    for (let next = queued[this.#head]; next !== undefined && this.#head < end; next = queued[this.#head]) {
+      const h = this.#hash.clone();
+      if (absorb(h, next, next.length)) this.#hash = h;
+      this.#head += 1;
+    }
+    if (this.#head === queued.length) {
+      queued.length = 0;
+      this.#head = 0;
     }
   }
 
@@ -282,8 +292,17 @@ class CheckedHashing implements Hashing {
 
   /** {@link Hashing.digest}: a stream not made here has absorbed nothing, and its digest is empty. */
   digest(): Uint8Array {
+    if (!HASHING.has(this)) return new Uint8Array(0);
+    if (!this.#running) {
+      this.#running = true;
+      try {
+        this.#drain(Number.POSITIVE_INFINITY);
+      } finally {
+        this.#running = false;
+      }
+    }
     // a copy is finished, never the hash itself, so this may be called again and absorbing may go on
-    return HASHING.has(this) ? this.#hash.clone().digest() : new Uint8Array(0);
+    return this.#hash.clone().digest();
   }
 }
 Object.freeze(CheckedHashing);
