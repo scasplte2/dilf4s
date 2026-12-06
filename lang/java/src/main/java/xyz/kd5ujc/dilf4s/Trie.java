@@ -265,10 +265,6 @@ public final class Trie {
       .then(TrieError.TypeMismatch::new, () -> Proofs.trieVerify(algorithm, mode.scala, root, key, claim.map(Wrap::scala), Wrap.scala(proof)));
   }
 
-  private static List<Map.Entry<byte[], xyz.kd5ujc.core.canonical.CanonicalValue>> claims(List<Map.Entry<byte[], Value>> entries) {
-    return entries.stream().map(e -> Map.entry(e.getKey().clone(), Wrap.scala(e.getValue()))).toList();
-  }
-
   /**
    * {@code trie_prefix_verify}: whether {@code entries}, in key order, are exactly the trie's entries under {@code
    * prefix}.
@@ -295,8 +291,9 @@ public final class Trie {
       .and(3, BYTES, prefix)
       .and(4, ARRAY, entries)
       .and(5, VALUE, proof)
-      .entries(4, KEY_VALUE, entries)
-      .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixVerify(algorithm, mode.scala, root, prefix, claims(entries), Wrap.scala(proof)));
+      .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixQuery(algorithm, mode.scala, root, prefix))
+      .flatMap(query -> Args.present().entries(4, KEY_VALUE, entries)
+        .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixVerify(algorithm, mode.scala, query, 4, entries, Wrap::scala, Wrap.scala(proof))));
   }
 
   /**
@@ -328,7 +325,8 @@ public final class Trie {
       .and(4, OPTIONAL, until)
       .and(5, ARRAY, entries)
       .and(6, VALUE, proof)
-      .entries(5, KEY_VALUE, entries)
-      .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeVerify(algorithm, mode.scala, root, from, until.map(byte[]::clone), claims(entries), Wrap.scala(proof)));
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeQuery(algorithm, mode.scala, root, from, until))
+      .flatMap(query -> Args.present().entries(5, KEY_VALUE, entries)
+        .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeVerify(algorithm, mode.scala, query, 5, entries, Wrap::scala, Wrap.scala(proof))));
   }
 }

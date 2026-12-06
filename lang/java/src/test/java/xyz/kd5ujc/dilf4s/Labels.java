@@ -115,7 +115,9 @@ final class Labels {
     POSEIDON_PROOF("poseidon-proof"),
     MERKLE_VERIFY("merkle-verify"),
     TRIE_VERIFY("trie-verify"),
-    TRIE_PREFIX_VERIFY("trie-prefix-verify");
+    TRIE_PREFIX_VERIFY("trie-prefix-verify"),
+    MERKLE_CONSISTENCY_VERIFY("merkle-consistency-verify"),
+    TRIE_RANGE_VERIFY("trie-range-verify");
 
     private final String wire;
 
@@ -158,6 +160,22 @@ final class Labels {
     private final String wire;
 
     VtProof(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** A well-formed signature that recovers no key, in {@code signing_v2.json} {@code ecrecover}. */
+  enum Recovered implements V.Wire {
+    NO_KEY("noKey");
+
+    private final String wire;
+
+    Recovered(String wire) {
       this.wire = wire;
     }
 

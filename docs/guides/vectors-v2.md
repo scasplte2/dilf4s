@@ -39,7 +39,7 @@ Counts are rows, version 1 → version 2.
 | `merkle_v2.json` | renamed | `malformed` 12 → 13. Each `merkle-error` is recorded whole, its integers by sign and bit length (`negative`, `bits`). |
 | `refusals_v2.json` | renamed | Each proof family's refusal is recorded whole: Merkle, trie, Poseidon Merkle and versioned trie, with `negative`, `bits` and `positionBits` where they report a caller's integer. `cases` 80 → 81: a Poseidon proof's position 1 at depth 0. |
 | `sigma_refusals_v2.json` | renamed | `cases` 20 → 21. Each `sigma-error` is recorded whole. |
-| `signing_v2.json` | renamed | `keyDecoding` 103 → 105 and `verification` 676 → 708. Each `crypto-error` and `key-error` is recorded whole. |
+| `signing_v2.json` | renamed | `keyDecoding` 103 → 105 and `verification` 676 → 708. Each `crypto-error` and `key-error` is recorded whole. Two sections were added later without a new version, as no existing row changed: `ecrecover` (0 → 38 `recoveries` and 0 → 34 `publicKeys`) and `eip2333` (0 → 4 `cases`, 0 → 2 `masterRefusals` and 0 → 3 `childRefusals`). |
 | `trie_v2.json` | renamed | `malformed` 15 → 18. Each `trie-error` is recorded whole, with `actualBits`, `enumName` and `negative` for an unknown child encoding. |
 | `versioned_trie_v2.json` | renamed | `versionErrors` 6 → 8. Each `versioned-trie-error` and `state-key-error` is recorded whole. |
 | `vrf_v2.json` | renamed | Each `vrf-error` is recorded whole. Same row counts. |
@@ -60,6 +60,7 @@ value. Some rows already existed in version 1 or came with the typed reasons. Th
 | Poseidon Merkle `Depth` (`negative`, `depthBits`) | `jlvm_v2.json`: `pmt_verify` at a depth of -2^100 (101 bits, negative) |
 | Poseidon `NonCanonical` (`negative`, `bits`) | `jlvm_v2.json`: `pmt_verify` with a sibling of 2^254 (255 bits) |
 | Poseidon Merkle `Position` (`negative`, `positionBits`) | `jlvm_v2.json`: `pmt_verify` at index -4 (3 bits, negative); `refusals_v2.json`: position 1 of a proof with no siblings (depth 0, 1 bit) |
+| Merkle `HeadSize` (`negative`, `bits`) | `refusals_v2.json`: `merkle-verify` at a head size of -1 (1 bit, negative), 2^63 (64 bits) or -2^63 (64 bits, negative); `merkle-consistency-verify` at an old size of 2^63 or -2^63, or a new size of -2^64 (65 bits, negative) or -1 |
 | JLVM `NonTerminatingDecimal` (`negative`, `numeratorBits`) | `jlvm_v2.json`: `cat` of 4/3 (a numerator of 2^2, 3 bits) |
 
 Some values have no row because no input can produce them:
@@ -78,8 +79,6 @@ Some fields have no row at all:
 - `schema-reason`'s `IntegerRange`: an encoder refuses it for an integer field outside its schema's range. The only
   rows that run a typed encoder, `versioned_trie_v2.json`'s `stateKeys`, encode a key's text, so they reach
   `PatternMismatch` and never an integer field.
-- Merkle `HeadSize`: `merkle-verify`'s `size` is unsigned, and the reference reads it as a `Long`, so no vector input
-  reaches it.
 - Versioned-trie `ValueRange`: each SDK's own tests pin it, as its schema says.
 - Poseidon Merkle `OccupiedPosition`: only the reference's tree builder produces it.
 - `integer-bound`'s `Wide`: it is a schema constant, not the caller's integer.

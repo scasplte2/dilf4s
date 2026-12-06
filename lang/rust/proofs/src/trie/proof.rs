@@ -75,6 +75,16 @@ fn segment(w: &TrieSegment) -> Result<Bits, TrieError> {
     Bits::from_padded(w.n, w.b.clone()).ok_or_else(|| TrieEncodingReason::SegmentPadding.into())
 }
 
+/// A proof value's weight within [`crate::MAX_PROOF_WEIGHT`], read in O(1) from its cached weight: the first step of
+/// [`TrieProof::from_value`], whose refusal (`Encoding`, the decoder's `OverWeight`) it gives. A binding runs it once the
+/// caller's own arguments have passed, before it copies a key.
+pub fn check_proof_weight(value: &Value) -> Result<(), TrieError> {
+    if value.weight() > crate::MAX_PROOF_WEIGHT {
+        return Err(undecodable(ModelError::Decode(over_weight(crate::MAX_PROOF_WEIGHT))));
+    }
+    Ok(())
+}
+
 /// The weight of the value `records` encode (`trie-proof`, as [`Value::weight`] counts it), if at most `limit`; the
 /// count stops past it, so it reads at most the records within the limit, and builds nothing. A map weighs 1 and each
 /// entry its one-letter key's 2 and its value's; bytes weigh 1 and their length; a children code and a segment count
@@ -126,10 +136,10 @@ impl<H: Hasher> TrieProof<H> {
     }
 
     /// Decodes a canonical `trie-proof` value (`shared/schemas/trie.cddl`). A value heavier than
-    /// [`crate::MAX_PROOF_WEIGHT`] is `Encoding`, refused before it is decoded.
+    /// [`crate::MAX_PROOF_WEIGHT`] is `Encoding` ([`check_proof_weight`]), refused before it is decoded.
     pub fn from_value(value: &Value) -> Result<Self, TrieError> {
-        let records =
-            TRIE_PROOF.decode_within(value, crate::MAX_PROOF_WEIGHT).map_err(|f| undecodable(ModelError::Decode(f)))?;
+        check_proof_weight(value)?;
+        let records = TRIE_PROOF.decode(value).map_err(|f| undecodable(ModelError::Decode(f)))?;
         Self::rebuilt(&records)
     }
 
@@ -366,6 +376,12 @@ fn into_listing<H: Hasher>(entries: Vec<(Bits, Digest<H>)>) -> Listing<H> {
 }
 
 impl<'a, H: Hasher> VerifiedProof<'a, H> {
+    /// A proof [`TrieProof::check`] has already verified against a trusted root: a listing that passed keeps the proof
+    /// itself, and views it again to list a query.
+    pub(super) const fn checked(proof: &'a TrieProof<H>) -> Self {
+        Self { proof }
+    }
+
     fn node(&self, i: usize) -> Option<&'a Node<H>> {
         self.proof.nodes.get(i)
     }

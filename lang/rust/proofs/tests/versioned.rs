@@ -31,8 +31,9 @@ use dilf4s_core::codec::{DecodeReason, Model, TextPattern, ValueKind};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::trie::TrieRecord;
 use dilf4s_core::generated::versioned_trie_vectors::{
-    VersionedTrieVectors, VtInvalidVersion, VtKind, VtProof, VtSchemaOutcome, VtStateKeyOutcome, VtStateKeyRefusal,
-    VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase, VtVersionKeyOutcome, VtVersionNotIncreasing,
+    VersionedTrieVectors, VtBudgetOutcome, VtInvalidVersion, VtKind, VtOverBudget, VtProof, VtSchemaOutcome,
+    VtStateKeyOutcome, VtStateKeyRefusal, VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase,
+    VtVersionKeyOutcome, VtVersionNotIncreasing,
 };
 use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
 use dilf4s_core::value::Value;
@@ -536,6 +537,51 @@ fn snapshot_budget() {
         Err(SnapshotBudgetOutOfRange { resource: SnapshotResource::Bytes, requested: u64::MAX })
     );
     eprintln!("versioned trie: snapshot budget of {items} items and {bytes} bytes");
+}
+
+/// The `snapshot.budgets` rows, by exact name, in order.
+const BUDGET_ROWS: [&str; 11] = [
+    "items and bytes at the snapshot's totals",
+    "items one under the snapshot's total",
+    "items one over the snapshot's total",
+    "bytes one under the snapshot's total",
+    "bytes one over the snapshot's total",
+    "items and bytes each one under: the items first",
+    "a zero budget: the first state chunk's items first",
+    "bytes up to the first state chunk: the second is refused",
+    "items up to the state: the first history chunk is refused",
+    "items up to the first state chunk, and bytes one under: the second state chunk's items",
+    "the largest budget, 2^53 - 1 of each",
+];
+
+/// Every `snapshot.budgets` row: the reader's outcome on the committed chunks within the row's budget, whole: accepted,
+/// or the first refused chunk's index, its refusal in the wire family and the total it would reach.
+#[test]
+fn snapshot_budget_rows() {
+    let (v, vt) = setup();
+    let trusted = kat_head(&v);
+    let chunks: Vec<SnapshotChunk<u64, H>> =
+        v.snapshot.chunks.iter().map(|c| vt.decode_chunk(&bytes(c)).unwrap()).collect();
+    assert_eq!(v.snapshot.budgets.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), BUDGET_ROWS, "the rows");
+    for row in &v.snapshot.budgets {
+        let mut reader = vt.snapshot_reader(trusted.clone(), SnapshotBudget::new(row.items, row.bytes).unwrap());
+        let refused = chunks.iter().enumerate().find_map(|(i, c)| reader.feed(c.clone()).err().map(|e| (i, e)));
+        let outcome = match refused {
+            None => match reader.finish() {
+                Ok(_) => VtBudgetOutcome::Accepted,
+                Err(e) => panic!("{}: the read chunks refused: {e:?}", row.name),
+            },
+            Some((i, SnapshotError::OverBudget { resource, limit, reached })) => {
+                VtBudgetOutcome::VtOverBudget(VtOverBudget {
+                    chunk: i as u64,
+                    error: SnapshotError::OverBudget { resource, limit, reached }.into_wire(),
+                    reached,
+                })
+            }
+            Some((i, other)) => panic!("{}: chunk {i} refused other than by the budget: {other:?}", row.name),
+        };
+        assert_eq!(outcome, row.outcome, "{}", row.name);
+    }
 }
 
 /// Every `stateKeys`, `stateKeyBytes` and `namespaces` row: the SDK's outcome is the row's whole, a refusal exactly the

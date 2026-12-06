@@ -101,8 +101,19 @@ A refusal costs no more than the spec says, whatever the input:
   size (`InvalidSizes`) in `Merkle.inclusionProof` and `consistencyProof`; the roots' and leaf hash's widths, then the
   proof's index within its size or old size within its new size, in `Merkle.verifyInclusion` and `verifyConsistency`; the input count in `Poseidon.hash` (`InputCount`); the depth and
   sibling count in `Poseidon.verifyInclusion` and `verifyAbsence` (`Depth`, `DepthMismatch`) the depth in `treeRoot`,
-  and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the word count in
+  and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the root's width in `Trie.verifyPrefix` and `verifyRange`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
+  `Trie.verify` checks the key and its claim's weight, then the proof's weight, before copying the key.
+  `verifyPrefix` and `verifyRange` check each claim as they fetch it (its value, then its key against the mode), read
+  its value before its key and copy the key from that one read with none of the caller's code run between, so each key
+  is the one its entry returned; then the claims' weight together and the proof's weight. An entry, key or value the
+  caller returns as null on that read is `TypeMismatch`, as the null check refuses it. Both copy the root once its
+  width passes, and the prefix or bounds to the mode's longest key plus one byte (no later byte decides a comparison),
+  before the null check runs any of the caller's code.
+- The Python binding's `trie_verify`, `trie_prefix_verify` and `trie_range_verify` check every argument's type, then
+  the root's width and, by measured lengths, the key and its claim's weight, or each claim in order (its value, then
+  its key's length) and the claims' weight together, then the proof's weight, before copying a `bytearray` or
+  `memoryview`. Each buffer is read once per call, and the prefix or bounds only to list a verified proof.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.
@@ -116,6 +127,19 @@ A refusal costs no more than the spec says, whatever the input:
   before anything in it is kept. Its native refusal also names the resource and the total the chunk would reach,
   which are exact; they do not cross the wire.
 - **Depth.** A value deeper than a limit is refused from its cached depth, in O(1).
+- **No recursion past a checked limit.** No walk of caller data recurses on the host's stack deeper than a limit it
+  has already checked, so no input, however deep, exhausts a stack or throws. A parser of CBOR or JSON counts depth as
+  each container opens and refuses at the limit before it descends (`canonical-encoding.md` §2 and §3). A value and a
+  JLVM program (256 levels, `jlvm.md` §1) and a proposition (64, `sigma.md` §3) have their depth bounded when they are
+  built or read, so a later walk keeps an explicit stack or recurses at most that bound. A proposition's decoder, and
+  the check the verifier and the prover run first on a proposition a caller may have built around its smart
+  constructors, walk it with a worklist (`sigma.md` §3). A trie proof, whose depth only its keys' length bounds, is
+  rebuilt, hashed and walked with explicit stacks or heap continuations, never the host's stack (`trie.md` §5). Three
+  reference paths do not meet this yet (`parity.md` GAP-29): its generated model encoders, which encode a recursive
+  model's children before any depth check; `Sigma.proofLength` and the proposition constructors, given a child built
+  around them; and `Trie.fromEntriesPar`, which builds its top `parallelDepth` levels by recursion, at a depth the
+  caller chooses. Nor do Rust's generated recursive models (the same gap), which drop, clone, compare and format
+  through derived code that recurses once per level, however deep a caller built them.
 - **Ceilings.** Every SDK has the same two ceilings (`limits.cddl`), and refuses past them as `TooLarge`, never with
   an exception, a digest or an allocation failure:
   - **Encodings: 2^31 - 9 bytes** (`MaxEncodedBytes`), the largest array the JVM builds (`Int.MaxValue - 8`). Every
@@ -213,7 +237,10 @@ a fixed order, the same in every implementation, in three stages:
    before the proof is bound to the root (`versioned_trie_v2.json`'s `versionErrors` pin a version one byte short
    against a root the proof does not bind to). A signature verification over raw encodings measures the key's, the
    message's (BIP-340's 32 bytes) and the signature's widths in argument order before it decodes the key's point,
-   then the signature's rules (`signing.md` §1; `signing_v2.json`'s `verification` rows with two faults). BN254's operations check every argument's width (addition's two
+   then the signature's rules (`signing.md` §1; `signing_v2.json`'s `verification` rows with two faults). ecrecover
+   measures the digest, then the signature, then reads `v` (`signing_v2.json`'s `ecrecover` rows with two faults), and
+   EIP-2333's child derivation from a parent given as bytes checks the parent's width, then the index, then the
+   parent's scalar (`signing.md` §1.6). BN254's operations check every argument's width (addition's two
    points, multiplication's point then scalar, each pair's G1 then G2 point) before any point is decoded, and Groth16
    makes the proof's own checks (its width, an identity among `A`, `B` and `C`, `A`'s coordinates) before the inputs'
    number, each input's width and its field membership (`zk.md` §1 and §2 Order).
@@ -261,8 +288,8 @@ key (`{"merkle": merkle-error}`). Every refusal kind a spec defines must have a 
 
 | Family | Error type | Rows |
 |---|---|---|
-| Merkle tree, trie, Poseidon tree, versioned trie | `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` (`proofs-errors.cddl`) | `refusals_v2.json`; the `malformed` sections of `merkle_v2.json` and `trie_v2.json`; the `outcome` of `versioned_trie_v2.json`'s `versionKeys` (`InvalidVersion`, decoding a key past the cap) and its `versionErrors` (`VersionNotIncreasing` and `UnknownVersion`, with their keys' hex, and `InvalidVersion`); each refusal whole |
-| signatures and their keys | `CryptoError` | `signing_v2.json`: `keyDecoding` (each key decoding's whole error) and `verification` (the part refused, `verifyingKey`, `message` (a BIP-340 message of the wrong width) or `signature`, and its whole error) |
+| Merkle tree, trie, Poseidon tree, versioned trie | `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` (`proofs-errors.cddl`) | `refusals_v2.json`; the `malformed` sections of `merkle_v2.json` and `trie_v2.json`; the `outcome` of `versioned_trie_v2.json`'s `versionKeys` (`InvalidVersion`, decoding a key past the cap), its `versionErrors` (`VersionNotIncreasing` and `UnknownVersion`, with their keys' hex, and `InvalidVersion`) and its `snapshot` `budgets` (`TooLarge` of a snapshot total, with the refused chunk's index and the total it would reach); each refusal whole |
+| signatures and their keys | `CryptoError` | `signing_v2.json`: `keyDecoding` (each key decoding's whole error), `verification` (the part refused, `verifyingKey`, `message` (a BIP-340 message of the wrong width) or `signature`, and its whole error); `ecrecover` (each recovery's and each public key's whole error, its `ecrecover-error` nested as `Recovery`); and `eip2333` (a seed's or a child index's whole error) |
 | key derivation | `KeyError`, `PathRefusal` | `signing_v2.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation, each whole error) and `paths` (the whole `InvalidPath`: its refusal, and the segment and its digits where the refusal names them) |
 | VRF | `VrfError` | `vrf_v2.json`: `rejections` (verification) and `keyDecoding` (signing keys), each refusal whole (§2) |
 | KES | `KesError` | `kes_v2.json`: `refusals` (parameters, generation, loading, evolution, verification), each refusal whole |
@@ -272,6 +299,7 @@ key (`{"merkle": merkle-error}`). Every refusal kind a spec defines must have a 
 | state keys | `StateKeyError` | `versioned_trie_v2.json`: `stateKeys`, `stateKeyBytes` and `namespaces`; the `error` of `refusals_v2.json`'s `Key` rows; each refusal whole |
 | JLVM | `JlvmError` (`jlvm-errors.cddl`) | `jlvm_v2.json`: each failing case's `outcome` and each refused `decodings` row, the error whole under `error`; the cases whose program does not parse, by `jlvm_parse_refusals_v2.tsv` (the parse refusal is the case's outcome) |
 | hashing | `HashError` | `canonical_encoding_v2.json`: `domainTags`, `algorithms` (names), `digestHex` (digest lengths and hex, `InvalidHex` with its normative `offset`) and `expansions` (`expand_message_xmd`, `InvalidExpansion` with its normative `refusal`) |
+| Bloom filter | `BloomError` (`bloom-errors.cddl`) | `bloom_v1.json`: `params` (the bits before the hashes), `combinations` (`Mismatch`, the left filter first) and `decodings` (shape, fields, bits, hashes, then length), each refusal whole |
 
 Each kind of these families has a row, except the kinds below, which no input reaches through an SDK's verifier.
 
@@ -521,9 +549,11 @@ its keys, each `2w` hex characters.
 **The Bloom family.** `shared/schemas/bloom-errors.cddl` defines `bloom-error` (`BloomError`): filter parameters out of
 range (`InvalidBits`, `InvalidHashes`, each with the value given and its bounds), filters of different parameters
 combined (`Mismatch`, by each side's bits and hash count), and an encoding whose bytes are not `m / 8` (`ByteLength`),
-whose fields are not of their types (`InvalidFields`) or that is not the map `bloom.cddl` gives (`InvalidShape`). Only
-the reference has a filter (`bloom.md`): its native `BloomError` projects onto the generated view, and the other SDKs
-get the type and its codec. No vector holds it: `bloom.cddl` has no vector file.
+whose fields are not of their types (`InvalidFields`) or that is not the map `bloom.cddl` gives (`InvalidShape`).
+Scala, Rust, TypeScript and Go each have a filter (`bloom.md`) and refuse with the generated view (Scala's native
+`BloomError` projects onto it). `shared/vectors/bloom_v1.json` records every refusal whole: parameters (the bits before
+the hashes), combinations (`Mismatch`, the left filter first) and decodings (shape, fields, bits, hashes, then length),
+and each of the four implementations checks every row.
 
 **The JLVM's gate.** `shared/schemas/jlvm-errors.cddl` defines `jlvm-error` (`JlvmError`): eight kinds, each but
 `OutOfGas` with its typed reason (`jlvm.md` §3), and its `op`, `jlvm-site`: an operation of the closed list `jlvm-op` of
@@ -562,7 +592,9 @@ Every occurrence is the one value, so a file of a few kilobytes describes values
 sharing, so it cannot. A loader builds them with sharing and never encodes, renders or copies one whole.
 
 **Checks.** Each case names a check, the entry point and the order its steps run in; the first refusal is the
-outcome, and `"accepted"` means every step succeeded.
+outcome, and `"accepted"` means every step succeeded. An accepted case of a Boolean check (`merkle-verify`,
+`merkle-consistency-verify`, `trie-verify`, `trie-prefix-verify`, `trie-range-verify`) also records the call's
+verdict, `holds`, which a harness compares with its answer; no other case has one.
 
 | Check | Arguments | Steps |
 |---|---|---|
@@ -577,10 +609,12 @@ outcome, and `"accepted"` means every step succeeded.
 | `merkle-consistency` | `oldRoot`, `root`, `input` | the old root's length, the root's length, decode the proof, check it |
 | `trie-lookup` | `mode`, `root`, `key`, `input` | the root's length, decode the proof, check it against `root` under `mode`, the key's path, look the key up |
 | `poseidon-proof` | `input` | decode the proof |
-| `merkle-verify` | `root`, `size`, `claim`, `input` | `merkle_verify`: the head (the root's length, then a negative size, `Encoding` `HeadSize`), the leaf claim's weight, decode the proof, the proof's size against the head's (another is `false`), check it (tagged profile) |
+| `merkle-verify` | `root`, `size`, `claim`, `input` | `merkle_verify`: the head (the root's length, then its size in the tree-index range 0 to 2^63 - 1, outside it `Encoding` `HeadSize` by its sign and bit length), the leaf claim's weight, decode the proof, the proof's size against the head's (another is `false`), check it (tagged profile) |
 | `trie-verify` | `mode`, `root`, `key`, `claim` (absent: absence), `input` | `trie_verify`: the root's length, the key's path, the claim's weight, decode the proof, check it against `root`, look the key up |
 | `vt-commit` | `batch` | commit the batch at version 1 to an empty store: what each value's depth and weight alone refuse, the weight of the delta it would serve (no parent; the head's version key and both roots at their widths) against `MaxProofWeight`, then each value's `checkValue`. An SDK without a store checks the same, building that delta |
 | `trie-prefix-verify` | `mode`, `root`, `prefix`, `entries`, `input` | `trie_prefix_verify`: the root's length, each entry (its null value, then its key), the values' weight together, decode the proof, check it, list the prefix |
+| `merkle-consistency-verify` | `oldRoot`, `oldSize`, `root`, `size`, `input` | `merkle_consistency_verify`: the old head whole (its root's length, then its size's range, as `merkle-verify` checks a head, naming `oldHead`), then the new head (`root` and `size`, naming `newHead`), decode the proof, the proof's sizes against the heads' (others are `false`), check it (tagged profile) |
+| `trie-range-verify` | `mode`, `root`, `from`, `until` (absent: unbounded), `entries`, `input` | `trie_range_verify`: the root's length, each entry (its null value, then its key), the values' weight together, decode the proof, check it, list the keys in `[from, until)` (`trie.md`) |
 
 Versioned-trie checks use the default version key (8 bytes) and SHA-256.
 

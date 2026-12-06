@@ -77,6 +77,8 @@ public enum HostType {
   CALLER_RESULT("callerResult"),
   /** {@code backends}: the native backends the SDK loaded ({@code Backends}). */
   BACKENDS("backends"),
+  /** {@code bloomFilter}: a Bloom filter. */
+  BLOOM_FILTER("bloomFilter"),
   /** {@code signatureScheme}: a signature scheme. */
   SIGNATURE_SCHEME("signatureScheme"),
   /** {@code signingScheme}: a signing scheme. */

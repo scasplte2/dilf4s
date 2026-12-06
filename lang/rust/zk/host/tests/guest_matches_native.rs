@@ -191,7 +191,11 @@ async fn bls() {
 
 #[tokio::test]
 async fn ecrecover() {
-    check("ecrecover", vectors::ecrecover().unwrap(), &[SyscallCode::SECP256K1_ADD, SyscallCode::KECCAK_PERMUTE]).await;
+    let cases = vectors::ecrecover().unwrap();
+    let parities = cases.iter().filter(|n| matches!(n.expect, Expect::SignerParity { .. })).count();
+    assert_eq!(parities, 18, "ecrecover: both parities of each of the 9 committed secp256k1 signatures");
+    assert_eq!(cases.len() - parities, 38, "ecrecover: every recovery row of signing_v2.json");
+    check("ecrecover", cases, &[SyscallCode::SECP256K1_ADD, SyscallCode::KECCAK_PERMUTE]).await;
 }
 
 #[tokio::test]

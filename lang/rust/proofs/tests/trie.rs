@@ -393,6 +393,51 @@ fn jlvm_trie_verify() {
     );
 }
 
+/// The proof's weight is its decoding's first step, after the caller's key or claims and their weight, which still
+/// refuse first: `check_proof_weight` gives the refusal `TrieProof::from_value` and every verifier give, and a proof of
+/// the limit's weight goes on to be decoded.
+#[test]
+fn an_overweight_proof_is_refused_after_the_claims_before_it_is_decoded() {
+    let c = sample();
+    let t = TrieHashing::<H>::new();
+    let limit = dilf4s_proofs::MAX_PROOF_WEIGHT;
+    let pad = usize::try_from(limit).unwrap();
+    // bytes weigh one more than their length
+    let (heavy, at_limit) = (Value::bytes(vec![0; pad]), Value::bytes(vec![0; pad - 1]));
+    let over = Err(undecodable(DecodeReason::OverWeight { limit }, vec![]));
+    let not_records = Err(undecodable(
+        DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Bytes },
+        vec![],
+    ));
+    assert_eq!(trie::check_proof_weight(&heavy), over, "over the limit");
+    assert_eq!(TrieProof::<H>::from_value(&heavy).map(|_| ()), over, "as decoding refuses it");
+    assert_eq!(trie::check_proof_weight(&at_limit), Ok(()), "at the limit");
+    assert_eq!(TrieProof::<H>::from_value(&at_limit).map(|_| ()), not_records, "then decoded");
+    let one = Value::int(1);
+    assert_eq!(trie_verify(&t, c.mode, &c.root, b"a", &one, &heavy), over.clone().map(|()| false), "a lookup");
+    assert_eq!(
+        trie_verify(&t, c.mode, &c.root, b"abcde", &one, &heavy),
+        Err(invalid_key(TrieKeyReason::VariableLength { max_bytes: 4, actual: 5 })),
+        "the key before the proof"
+    );
+    assert_eq!(
+        trie_verify(&t, c.mode, &c.root, b"a", &heavy, &heavy),
+        Err(TrieError::TooLarge { limit }),
+        "the claim's weight before the proof's"
+    );
+    let checked: [(&[u8], &Value); 1] = [(b"a", &one)];
+    let null_first: [(&[u8], &Value); 2] = [(b"a", &Value::Null), (b"abcde", &one)];
+    let claims_over: [(&[u8], &Value); 1] = [(b"a", &heavy)];
+    for (name, entries, refusal) in [
+        ("listed", &checked[..], over.clone().map(|()| false)),
+        ("a null claim before the proof", &null_first[..], Err(encoding(TrieEncodingReason::NullEntryValue))),
+        ("the claims' weight before the proof's", &claims_over[..], Err(TrieError::TooLarge { limit })),
+    ] {
+        assert_eq!(trie_prefix_verify(&t, c.mode, &c.root, b"a", entries, &heavy), refusal, "prefix: {name}");
+        assert_eq!(trie_range_verify(&t, c.mode, &c.root, b"a", None, entries, &heavy), refusal, "range: {name}");
+    }
+}
+
 #[test]
 fn jlvm_listings() {
     let c = sample();

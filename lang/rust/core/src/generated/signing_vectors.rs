@@ -180,6 +180,331 @@ impl c::Model for CryptoRefusal {
     }
 }
 
+/// `ecrecover-address` (`shared/schemas/signing-vectors.cddl`).
+///
+/// An Ethereum address: the last 20 bytes of Keccak-256 over the uncompressed key's `x || y`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EcrecoverAddress {
+    /// The `address` entry.
+    pub address: Hex,
+}
+
+impl c::Model for EcrecoverAddress {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("address", &HEX, &self.address, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["address"])?;
+        let f0 = fields.required("address", &HEX)?;
+        Ok(Self { address: f0 })
+    }
+}
+
+/// `ecrecover-key-result` (`shared/schemas/signing-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EcrecoverKeyResult {
+    /// A [`EcrecoverAddress`].
+    EcrecoverAddress(EcrecoverAddress),
+    /// A [`CryptoRefusal`].
+    CryptoRefusal(CryptoRefusal),
+}
+
+impl c::Model for EcrecoverKeyResult {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::EcrecoverAddress(a) => c::Model::to_value_at(a, depth),
+            Self::CryptoRefusal(a) => c::Model::to_value_at(a, depth),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[(&["address"], &["address"]), (&["error"], &["error"])], &[])? {
+            0 => <EcrecoverAddress as c::Model>::from_value(value).map(Self::EcrecoverAddress),
+            _ => <CryptoRefusal as c::Model>::from_value(value).map(Self::CryptoRefusal),
+        }
+    }
+}
+
+/// `ecrecover-public-key` (`shared/schemas/signing-vectors.cddl`).
+///
+/// The address of "publicKey", SEC1's compressed (33 bytes, `02` or `03`) or uncompressed (65 bytes, `04`) form of a
+/// point of the curve, or its refusal: InvalidKey whose ecrecover-error is InvalidPublicKey with the key's fault.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EcrecoverPublicKey {
+    /// The `name` entry.
+    pub name: String,
+    /// The `publicKey` entry.
+    pub public_key: Hex,
+    /// The `result` entry.
+    pub result: EcrecoverKeyResult,
+}
+
+impl c::Model for EcrecoverPublicKey {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("name", &c::Text, &self.name, inner)?,
+            c::field("publicKey", &HEX, &self.public_key, inner)?,
+            c::field("result", &c::ModelOf::<EcrecoverKeyResult>::NEW, &self.result, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["name", "publicKey", "result"])?;
+        let f0 = fields.required("name", &c::Text)?;
+        let f1 = fields.required("publicKey", &HEX)?;
+        let f2 = fields.required("result", &c::ModelOf::<EcrecoverKeyResult>::NEW)?;
+        Ok(Self { name: f0, public_key: f1, result: f2 })
+    }
+}
+
+/// `ecrecover-recovered` (`shared/schemas/signing-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EcrecoverRecovered {
+    /// A [`EcrecoverAddress`].
+    EcrecoverAddress(EcrecoverAddress),
+    /// A [`CryptoRefusal`].
+    CryptoRefusal(CryptoRefusal),
+    /// The text `noKey`.
+    NoKey,
+}
+
+impl c::Model for EcrecoverRecovered {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::EcrecoverAddress(a) => c::Model::to_value_at(a, depth),
+            Self::CryptoRefusal(a) => c::Model::to_value_at(a, depth),
+            Self::NoKey => Ok(c::Value::text("noKey")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[(&["address"], &["address"]), (&["error"], &["error"])], &["noKey"])? {
+            0 => <EcrecoverAddress as c::Model>::from_value(value).map(Self::EcrecoverAddress),
+            1 => <CryptoRefusal as c::Model>::from_value(value).map(Self::CryptoRefusal),
+            _ => Ok(Self::NoKey),
+        }
+    }
+}
+
+impl EcrecoverRecovered {
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 1] = [Self::NoKey];
+}
+
+/// `ecrecover-recovery` (`shared/schemas/signing-vectors.cddl`).
+///
+/// The address of the key that made "signature" (`r || s || v`, `v` in {27, 28} or {0, 1}) over the 32-byte "digest".
+/// A well-formed signature that recovers no key is "noKey": `r` or `s` zero or not below n, an `s` above n/2, an `r` that
+/// is no point's x-coordinate, or a recovered identity. A call with several faults is refused for the first of the
+/// digest's length, the signature's length, then `v`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EcrecoverRecovery {
+    /// The `name` entry.
+    pub name: String,
+    /// The `digest` entry.
+    pub digest: Hex,
+    /// The `signature` entry.
+    pub signature: Hex,
+    /// The `result` entry.
+    pub result: EcrecoverRecovered,
+}
+
+impl c::Model for EcrecoverRecovery {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("name", &c::Text, &self.name, inner)?,
+            c::field("digest", &HEX, &self.digest, inner)?,
+            c::field("signature", &HEX, &self.signature, inner)?,
+            c::field("result", &c::ModelOf::<EcrecoverRecovered>::NEW, &self.result, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["name", "digest", "signature", "result"])?;
+        let f0 = fields.required("name", &c::Text)?;
+        let f1 = fields.required("digest", &HEX)?;
+        let f2 = fields.required("signature", &HEX)?;
+        let f3 = fields.required("result", &c::ModelOf::<EcrecoverRecovered>::NEW)?;
+        Ok(Self { name: f0, digest: f1, signature: f2, result: f3 })
+    }
+}
+
+/// `ecrecover-vectors` (`shared/schemas/signing-vectors.cddl`).
+///
+/// ecrecover (jlvm.md section 6): Ethereum's signer recovery over secp256k1, and the address of a public key. A refusal is
+/// the whole CryptoError, its reason an ecrecover-error (crypto-errors.cddl): a digest's length is InvalidEncoding of
+/// EcrecoverDigest, a signature's length or recovery ID InvalidEncoding of EcrecoverSignature, a public key InvalidKey.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EcrecoverVectors {
+    /// The `recoveries` entry.
+    pub recoveries: Vec<EcrecoverRecovery>,
+    /// The `publicKeys` entry.
+    pub public_keys: Vec<EcrecoverPublicKey>,
+}
+
+impl c::Model for EcrecoverVectors {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("recoveries", &c::VecOf { element: c::ModelOf::<EcrecoverRecovery>::NEW, min: 0, max: None }, &self.recoveries, inner)?,
+            c::field("publicKeys", &c::VecOf { element: c::ModelOf::<EcrecoverPublicKey>::NEW, min: 0, max: None }, &self.public_keys, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["recoveries", "publicKeys"])?;
+        let f0 = fields.required("recoveries", &c::VecOf { element: c::ModelOf::<EcrecoverRecovery>::NEW, min: 0, max: None })?;
+        let f1 = fields.required("publicKeys", &c::VecOf { element: c::ModelOf::<EcrecoverPublicKey>::NEW, min: 0, max: None })?;
+        Ok(Self { recoveries: f0, public_keys: f1 })
+    }
+}
+
+/// `eip2333-case` (`shared/schemas/signing-vectors.cddl`).
+///
+/// derive_master_SK of "seed" is "masterKey", and derive_child_SK of that key at "childIndex" is "childKey". Keys are
+/// I2OSP(SK, 32), 32 bytes big-endian; the EIP writes them as decimal integers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Eip2333Case {
+    /// The `seed` entry.
+    pub seed: Hex,
+    /// The `masterKey` entry.
+    pub master_key: Hex,
+    /// The `childIndex` entry.
+    pub child_index: u32,
+    /// The `childKey` entry.
+    pub child_key: Hex,
+}
+
+impl c::Model for Eip2333Case {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("seed", &HEX, &self.seed, inner)?,
+            c::field("masterKey", &HEX, &self.master_key, inner)?,
+            c::field("childIndex", &c::U32In { lo: 0, hi: 4_294_967_295 }, &self.child_index, inner)?,
+            c::field("childKey", &HEX, &self.child_key, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["seed", "masterKey", "childIndex", "childKey"])?;
+        let f0 = fields.required("seed", &HEX)?;
+        let f1 = fields.required("masterKey", &HEX)?;
+        let f2 = fields.required("childIndex", &c::U32In { lo: 0, hi: 4_294_967_295 })?;
+        let f3 = fields.required("childKey", &HEX)?;
+        Ok(Self { seed: f0, master_key: f1, child_index: f2, child_key: f3 })
+    }
+}
+
+/// `eip2333-child-refusal` (`shared/schemas/signing-vectors.cddl`).
+///
+/// derive_child_SK of "parentKey" at a "childIndex" outside \[0, 2^32), negative or not below 2^32: InvalidKey
+/// Eip2333Index. An SDK whose index type holds only 32-bit unsigned integers (Rust's u32) cannot make the call, and
+/// accounts for each such row by its index and its refusal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Eip2333ChildRefusal {
+    /// The `name` entry.
+    pub name: String,
+    /// The `parentKey` entry.
+    pub parent_key: Hex,
+    /// The `childIndex` entry.
+    pub child_index: i64,
+    /// The `error` entry.
+    pub error: super::crypto_errors::CryptoError,
+}
+
+impl c::Model for Eip2333ChildRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("name", &c::Text, &self.name, inner)?,
+            c::field("parentKey", &HEX, &self.parent_key, inner)?,
+            c::field("childIndex", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, &self.child_index, inner)?,
+            c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["name", "parentKey", "childIndex", "error"])?;
+        let f0 = fields.required("name", &c::Text)?;
+        let f1 = fields.required("parentKey", &HEX)?;
+        let f2 = fields.required("childIndex", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+        let f3 = fields.required("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW)?;
+        Ok(Self { name: f0, parent_key: f1, child_index: f2, error: f3 })
+    }
+}
+
+/// `eip2333-master-refusal` (`shared/schemas/signing-vectors.cddl`).
+///
+/// derive_master_SK of a "seed" shorter than 32 bytes: InvalidKey Eip2333SeedLength, with its length.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Eip2333MasterRefusal {
+    /// The `name` entry.
+    pub name: String,
+    /// The `seed` entry.
+    pub seed: Hex,
+    /// The `error` entry.
+    pub error: super::crypto_errors::CryptoError,
+}
+
+impl c::Model for Eip2333MasterRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("name", &c::Text, &self.name, inner)?,
+            c::field("seed", &HEX, &self.seed, inner)?,
+            c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["name", "seed", "error"])?;
+        let f0 = fields.required("name", &c::Text)?;
+        let f1 = fields.required("seed", &HEX)?;
+        let f2 = fields.required("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW)?;
+        Ok(Self { name: f0, seed: f1, error: f2 })
+    }
+}
+
+/// `eip2333-vectors` (`shared/schemas/signing-vectors.cddl`).
+///
+/// EIP-2333 (signing.md section 1.6). "cases" are the EIP's published test cases, in its order; "masterRefusals" and
+/// "childRefusals" are derivations the spec refuses, each with its whole CryptoError.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Eip2333Vectors {
+    /// The `cases` entry.
+    pub cases: Vec<Eip2333Case>,
+    /// The `masterRefusals` entry.
+    pub master_refusals: Vec<Eip2333MasterRefusal>,
+    /// The `childRefusals` entry.
+    pub child_refusals: Vec<Eip2333ChildRefusal>,
+}
+
+impl c::Model for Eip2333Vectors {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("cases", &c::VecOf { element: c::ModelOf::<Eip2333Case>::NEW, min: 0, max: None }, &self.cases, inner)?,
+            c::field("masterRefusals", &c::VecOf { element: c::ModelOf::<Eip2333MasterRefusal>::NEW, min: 0, max: None }, &self.master_refusals, inner)?,
+            c::field("childRefusals", &c::VecOf { element: c::ModelOf::<Eip2333ChildRefusal>::NEW, min: 0, max: None }, &self.child_refusals, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["cases", "masterRefusals", "childRefusals"])?;
+        let f0 = fields.required("cases", &c::VecOf { element: c::ModelOf::<Eip2333Case>::NEW, min: 0, max: None })?;
+        let f1 = fields.required("masterRefusals", &c::VecOf { element: c::ModelOf::<Eip2333MasterRefusal>::NEW, min: 0, max: None })?;
+        let f2 = fields.required("childRefusals", &c::VecOf { element: c::ModelOf::<Eip2333ChildRefusal>::NEW, min: 0, max: None })?;
+        Ok(Self { cases: f0, master_refusals: f1, child_refusals: f2 })
+    }
+}
+
 /// `extended-key` (`shared/schemas/signing-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtendedKey {
@@ -755,6 +1080,10 @@ pub struct SigningVectors {
     pub paths: Vec<PathCase>,
     /// The `keyRefusals` entry.
     pub key_refusals: Vec<KeyRefusal>,
+    /// The `ecrecover` entry.
+    pub ecrecover: EcrecoverVectors,
+    /// The `eip2333` entry.
+    pub eip2333: Eip2333Vectors,
 }
 
 impl c::Model for SigningVectors {
@@ -774,11 +1103,13 @@ impl c::Model for SigningVectors {
             c::field("keyDecoding", &c::VecOf { element: c::ModelOf::<KeyDecodingCase>::NEW, min: 0, max: None }, &self.key_decoding, inner)?,
             c::field("paths", &c::VecOf { element: c::ModelOf::<PathCase>::NEW, min: 0, max: None }, &self.paths, inner)?,
             c::field("keyRefusals", &c::VecOf { element: c::ModelOf::<KeyRefusal>::NEW, min: 0, max: None }, &self.key_refusals, inner)?,
+            c::field("ecrecover", &c::ModelOf::<EcrecoverVectors>::NEW, &self.ecrecover, inner)?,
+            c::field("eip2333", &c::ModelOf::<Eip2333Vectors>::NEW, &self.eip2333, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "verification", "keyDecoding", "paths", "keyRefusals"])?;
+        let fields = c::Fields::of(value, &["spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "verification", "keyDecoding", "paths", "keyRefusals", "ecrecover", "eip2333"])?;
         fields.required("spec", &c::LiteralText("docs/specs/signing.md"))?;
         fields.required("version", &c::LiteralInt(2))?;
         let f2 = fields.required("randomness", &HEX)?;
@@ -792,7 +1123,9 @@ impl c::Model for SigningVectors {
         let f10 = fields.required("keyDecoding", &c::VecOf { element: c::ModelOf::<KeyDecodingCase>::NEW, min: 0, max: None })?;
         let f11 = fields.required("paths", &c::VecOf { element: c::ModelOf::<PathCase>::NEW, min: 0, max: None })?;
         let f12 = fields.required("keyRefusals", &c::VecOf { element: c::ModelOf::<KeyRefusal>::NEW, min: 0, max: None })?;
-        Ok(Self { randomness: f2, signing: f3, bip39: f4, slip10_ed25519: f5, bip32_secp256k1: f6, ed25519_bip32: f7, bls_pop: f8, verification: f9, key_decoding: f10, paths: f11, key_refusals: f12 })
+        let f13 = fields.required("ecrecover", &c::ModelOf::<EcrecoverVectors>::NEW)?;
+        let f14 = fields.required("eip2333", &c::ModelOf::<Eip2333Vectors>::NEW)?;
+        Ok(Self { randomness: f2, signing: f3, bip39: f4, slip10_ed25519: f5, bip32_secp256k1: f6, ed25519_bip32: f7, bls_pop: f8, verification: f9, key_decoding: f10, paths: f11, key_refusals: f12, ecrecover: f13, eip2333: f14 })
     }
 }
 

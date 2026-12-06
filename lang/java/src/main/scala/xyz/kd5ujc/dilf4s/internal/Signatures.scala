@@ -319,8 +319,13 @@ object Signatures {
     b.eip2333Master(bv(seed)).map(_.bytes.toArray)
   )
 
+  /** The caller's arguments by their shape first (conformance.md section 5): the parent's width, the index, then the key. */
   def blsEip2333Child(b: Bls12381, parent: Array[Byte], i: Long): Result[Array[Byte], JCryptoError] =
-    crypto(b.codec.signingKey(bv(parent)).flatMap(b.eip2333Child(_, i)).map(_.bytes.toArray))
+    crypto(for {
+      _     <- b.signingKeyWidth(size(parent)) >> b.eip2333Index(i)
+      key   <- b.codec.signingKey(bv(parent))
+      child <- b.eip2333Child(key, i)
+    } yield child.bytes.toArray)
 
   // ---- ecrecover (Ethereum)
 

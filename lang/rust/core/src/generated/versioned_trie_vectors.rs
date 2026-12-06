@@ -82,6 +82,36 @@ impl c::Model for VersionedTrieVectors {
     }
 }
 
+/// `vt-budget-outcome` (`shared/schemas/versioned-trie-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VtBudgetOutcome {
+    /// A [`VtOverBudget`].
+    VtOverBudget(VtOverBudget),
+    /// The text `accepted`.
+    Accepted,
+}
+
+impl c::Model for VtBudgetOutcome {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::VtOverBudget(a) => c::Model::to_value_at(a, depth),
+            Self::Accepted => Ok(c::Value::text("accepted")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[(&["chunk", "error", "reached"], &["chunk", "error", "reached"])], &["accepted"])? {
+            0 => <VtOverBudget as c::Model>::from_value(value).map(Self::VtOverBudget),
+            _ => Ok(Self::Accepted),
+        }
+    }
+}
+
+impl VtBudgetOutcome {
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 1] = [Self::Accepted];
+}
+
 /// `vt-claim` (`shared/schemas/versioned-trie-vectors.cddl`).
 ///
 /// A key's value (canonical CBOR) or, with no "value", its absence.
@@ -377,6 +407,40 @@ impl c::Model for VtNamespace {
     }
 }
 
+/// `vt-over-budget` (`shared/schemas/versioned-trie-vectors.cddl`).
+///
+/// The chunk that would take a total over its limit, by its index in "chunks" (from 0); the whole refusal ("error":
+/// TooLarge, its subject the SnapshotTotal of the resource, its limit the budget's); and the total that chunk would
+/// reach ("reached"), which every native refusal holds beside the wire's. Nothing in the chunk is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VtOverBudget {
+    /// The `chunk` entry.
+    pub chunk: u64,
+    /// The `error` entry.
+    pub error: super::proofs_errors::VersionedTrieError,
+    /// The `reached` entry.
+    pub reached: u64,
+}
+
+impl c::Model for VtOverBudget {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("chunk", &c::UINT, &self.chunk, inner)?,
+            c::field("error", &c::ModelOf::<super::proofs_errors::VersionedTrieError>::NEW, &self.error, inner)?,
+            c::field("reached", &c::UINT, &self.reached, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["chunk", "error", "reached"])?;
+        let f0 = fields.required("chunk", &c::UINT)?;
+        let f1 = fields.required("error", &c::ModelOf::<super::proofs_errors::VersionedTrieError>::NEW)?;
+        let f2 = fields.required("reached", &c::UINT)?;
+        Ok(Self { chunk: f0, error: f1, reached: f2 })
+    }
+}
+
 /// `vt-proof` (`shared/schemas/versioned-trie-vectors.cddl`).
 ///
 /// "at" is the version a historical, version or as-of query names, or the start of a "versions" query: the committed
@@ -489,13 +553,16 @@ impl c::Model for VtSchemaRefusal {
 /// `vt-snapshot` (`shared/schemas/versioned-trie-vectors.cddl`).
 ///
 /// The final commit's snapshot, in chunks of at most "chunkEntries" items: each is the hex of a canonical
-/// versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root".
+/// versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root". "budgets" read it within a
+/// receiver's budget (section 7).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VtSnapshot {
     /// The `chunkEntries` entry.
     pub chunk_entries: u64,
     /// The `chunks` entry.
     pub chunks: Vec<Hex>,
+    /// The `budgets` entry.
+    pub budgets: Vec<VtSnapshotBudget>,
 }
 
 impl c::Model for VtSnapshot {
@@ -504,14 +571,54 @@ impl c::Model for VtSnapshot {
         c::record([
             c::field("chunkEntries", &c::UINT, &self.chunk_entries, inner)?,
             c::field("chunks", &c::VecOf { element: HEX, min: 1, max: None }, &self.chunks, inner)?,
+            c::field("budgets", &c::VecOf { element: c::ModelOf::<VtSnapshotBudget>::NEW, min: 1, max: None }, &self.budgets, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["chunkEntries", "chunks"])?;
+        let fields = c::Fields::of(value, &["chunkEntries", "chunks", "budgets"])?;
         let f0 = fields.required("chunkEntries", &c::UINT)?;
         let f1 = fields.required("chunks", &c::VecOf { element: HEX, min: 1, max: None })?;
-        Ok(Self { chunk_entries: f0, chunks: f1 })
+        let f2 = fields.required("budgets", &c::VecOf { element: c::ModelOf::<VtSnapshotBudget>::NEW, min: 1, max: None })?;
+        Ok(Self { chunk_entries: f0, chunks: f1, budgets: f2 })
+    }
+}
+
+/// `vt-snapshot-budget` (`shared/schemas/versioned-trie-vectors.cddl`).
+///
+/// The snapshot's chunks, in order, read against the final head ("head") within a budget of at most "items" items and
+/// "bytes" bytes, each a total over the state and the history together (section 7). "outcome" is "accepted" (every
+/// chunk is read and the restored root is "root"), or the first chunk's refusal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VtSnapshotBudget {
+    /// The `name` entry.
+    pub name: String,
+    /// The `items` entry.
+    pub items: u64,
+    /// The `bytes` entry.
+    pub bytes: u64,
+    /// The `outcome` entry.
+    pub outcome: VtBudgetOutcome,
+}
+
+impl c::Model for VtSnapshotBudget {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("name", &c::Text, &self.name, inner)?,
+            c::field("items", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, &self.items, inner)?,
+            c::field("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, &self.bytes, inner)?,
+            c::field("outcome", &c::ModelOf::<VtBudgetOutcome>::NEW, &self.outcome, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["name", "items", "bytes", "outcome"])?;
+        let f0 = fields.required("name", &c::Text)?;
+        let f1 = fields.required("items", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+        let f2 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
+        let f3 = fields.required("outcome", &c::ModelOf::<VtBudgetOutcome>::NEW)?;
+        Ok(Self { name: f0, items: f1, bytes: f2, outcome: f3 })
     }
 }
 

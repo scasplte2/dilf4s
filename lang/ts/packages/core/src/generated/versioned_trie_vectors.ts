@@ -45,6 +45,13 @@ export const VersionedTrieVectors: c.Codec<VersionedTrieVectors> = c.record<Vers
   versionErrors: c.required("versionErrors", c.vector(c.defer(() => VtVersionErrorCase), 0, null)),
 });
 
+/** `vt-budget-outcome` (`shared/schemas/versioned-trie-vectors.cddl`). */
+export type VtBudgetOutcome = VtOverBudget | "accepted";
+
+export const VtBudgetOutcome: c.Codec<VtBudgetOutcome> = c.union<VtBudgetOutcome>("VtBudgetOutcome", [
+  c.alternative(c.defer(() => VtOverBudget), [["chunk", "error", "reached"], ["chunk", "error", "reached"]], [["chunk", "error", "reached"], ["chunk", "error", "reached"]]),
+], ["accepted"]);
+
 /**
  * `vt-claim` (`shared/schemas/versioned-trie-vectors.cddl`).
  *
@@ -162,6 +169,25 @@ export const VtNamespace: c.Codec<VtNamespace> = c.record<VtNamespace>({
 });
 
 /**
+ * `vt-over-budget` (`shared/schemas/versioned-trie-vectors.cddl`).
+ *
+ * The chunk that would take a total over its limit, by its index in "chunks" (from 0); the whole refusal ("error":
+ * TooLarge, its subject the SnapshotTotal of the resource, its limit the budget's); and the total that chunk would
+ * reach ("reached"), which every native refusal holds beside the wire's. Nothing in the chunk is kept.
+ */
+export interface VtOverBudget {
+  readonly chunk: bigint;
+  readonly error: proofsErrors.VersionedTrieError;
+  readonly reached: bigint;
+}
+
+export const VtOverBudget: c.Codec<VtOverBudget> = c.record<VtOverBudget>({
+  chunk: c.required("chunk", c.uint),
+  error: c.required("error", c.defer(() => proofsErrors.VersionedTrieError)),
+  reached: c.required("reached", c.uint),
+});
+
+/**
  * `vt-proof` (`shared/schemas/versioned-trie-vectors.cddl`).
  *
  * "at" is the version a historical, version or as-of query names, or the start of a "versions" query: the committed
@@ -211,16 +237,40 @@ export const VtSchemaRefusal: c.Codec<VtSchemaRefusal> = c.record<VtSchemaRefusa
  * `vt-snapshot` (`shared/schemas/versioned-trie-vectors.cddl`).
  *
  * The final commit's snapshot, in chunks of at most "chunkEntries" items: each is the hex of a canonical
- * versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root".
+ * versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root". "budgets" read it within a
+ * receiver's budget (section 7).
  */
 export interface VtSnapshot {
   readonly chunkEntries: bigint;
   readonly chunks: readonly Hex[];
+  readonly budgets: readonly VtSnapshotBudget[];
 }
 
 export const VtSnapshot: c.Codec<VtSnapshot> = c.record<VtSnapshot>({
   chunkEntries: c.required("chunkEntries", c.uint),
   chunks: c.required("chunks", c.vector(c.defer(() => Hex), 1, null)),
+  budgets: c.required("budgets", c.vector(c.defer(() => VtSnapshotBudget), 1, null)),
+});
+
+/**
+ * `vt-snapshot-budget` (`shared/schemas/versioned-trie-vectors.cddl`).
+ *
+ * The snapshot's chunks, in order, read against the final head ("head") within a budget of at most "items" items and
+ * "bytes" bytes, each a total over the state and the history together (section 7). "outcome" is "accepted" (every
+ * chunk is read and the restored root is "root"), or the first chunk's refusal.
+ */
+export interface VtSnapshotBudget {
+  readonly name: string;
+  readonly items: bigint;
+  readonly bytes: bigint;
+  readonly outcome: VtBudgetOutcome;
+}
+
+export const VtSnapshotBudget: c.Codec<VtSnapshotBudget> = c.record<VtSnapshotBudget>({
+  name: c.required("name", c.text),
+  items: c.required("items", c.intRange(0n, 9007199254740991n)),
+  bytes: c.required("bytes", c.intRange(0n, 9007199254740991n)),
+  outcome: c.required("outcome", c.defer(() => VtBudgetOutcome)),
 });
 
 /**

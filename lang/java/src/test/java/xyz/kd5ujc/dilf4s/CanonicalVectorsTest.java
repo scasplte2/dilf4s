@@ -18,6 +18,7 @@ import org.junit.jupiter.api.function.Executable;
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.HashError;
+import xyz.kd5ujc.dilf4s.error.Preview;
 import xyz.kd5ujc.dilf4s.error.RenderError;
 
 /** {@code shared/vectors/canonical_encoding_v2.json}, every section, through the Java API. */
@@ -42,6 +43,39 @@ public class CanonicalVectorsTest {
 
   private static String contentHash(Value v) {
     return ok(Hashing.contentHash(contentAlgorithm, contentTag, v), "content hash").hex();
+  }
+
+  /**
+   * A Java string is UTF-16, so it can hold a lone surrogate (canonical-encoding.md section 1): a text value or map key
+   * holding one is {@code UnpairedSurrogate}, and JSON text holding one unescaped is refused as its escape is, in the
+   * parser's order (a repeated name first, a member name's surrogate when its object closes).
+   */
+  @Test
+  void aHostStringsLoneSurrogate() {
+    final Value a = ok(Value.text("a"), "a");
+    final List<String> raw = List.of("\"\ud800\"", "{\"\udc00\":1}", "{\"\ud800\":1,\"\ud800\":2}", "{\"a\":{\"\udc00\":1},\"a\":2}");
+    final List<String> escaped = raw.stream().map(t -> t.replace("\ud800", "\\ud800").replace("\udc00", "\\udc00")).toList();
+    assertAll(
+      () -> assertEquals(new CanonicalError.UnpairedSurrogate(), err(Value.text("\udc00"), "a text value")),
+      () -> assertEquals(new CanonicalError.UnpairedSurrogate(), err(Value.map(java.util.Map.of("\ud800", a)), "a map key")),
+      () -> {
+        final Value.Map m = ok(Value.map(java.util.Map.of("a", a)), "a map");
+        assertEquals(new CanonicalError.UnpairedSurrogate(), err(m.with("\udfff", a), "a key added"));
+        assertEquals(new CanonicalError.UnpairedSurrogate(), err(m.without("\udfff"), "a key removed"));
+      },
+      () -> assertEquals(escaped.stream().map(Json::parse).toList(), raw.stream().map(Json::parse).toList(), "as escaped"),
+      () -> assertEquals(
+        List.of(
+          new CanonicalError.UnpairedSurrogate(),
+          new CanonicalError.UnpairedSurrogate(),
+          // the repeated name's preview: the lone surrogate as U+FFFD, the name's 3 bytes, as its UTF-8 would be
+          new CanonicalError.DuplicateKey(new Preview("\ufffd", 3, false)),
+          new CanonicalError.UnpairedSurrogate()
+        ),
+        raw.stream().map(t -> err(Json.parse(t), t)).toList(),
+        "the first fault of each"
+      )
+    );
   }
 
   @Test

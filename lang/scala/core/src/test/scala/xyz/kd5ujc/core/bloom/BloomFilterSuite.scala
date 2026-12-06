@@ -76,6 +76,14 @@ object BloomFilterSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Left(BloomError.InvalidShape), BloomFilter.decode[Sha256](huge)))
   }
 
+  pureTest("an encoding's byte count is compared with m / 8 itself, never scaled by 8") {
+    // 2^61 + 8 bytes, scaled by 8, wrap a Long to 64, the bits of a 64-bit filter: a lazy view, never allocated
+    val bytes = ByteVector.low((1L << 61) + 8)
+    val encoded =
+      CanonicalValue.trustedMap(List("m" -> CanonicalValue.CInt(64), "k" -> CanonicalValue.CInt(1), "b" -> CanonicalValue.bytes(bytes)))
+    expect.same(Left(BloomError.ByteLength(8, (1L << 61) + 8)), BloomFilter.decode[Sha256](encoded))
+  }
+
   test("the canonical encoding round-trips") {
     forall(items) { xs =>
       val f = BloomFilter.of[Sha256](p, xs)
