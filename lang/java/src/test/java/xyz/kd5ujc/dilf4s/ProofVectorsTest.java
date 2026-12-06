@@ -156,6 +156,31 @@ public class ProofVectorsTest {
     ));
   }
 
+  /**
+   * The prover, byte for byte: each fixture's proof of its queries over its entries is the fixture's CBOR, and checks
+   * against the fixture's root.
+   */
+  @Test
+  void trieProver() throws IOException {
+    final List<Value.Map> fixtures = rows(file("trie_v2.json"), "fixtures");
+    final List<String> produced = fixtures.stream().map(f -> {
+      final String name = str(f, "name");
+      final Trie.KeyMode mode = mode(map(get(f, "mode")));
+      final Value.Map proof = map(get(f, "proof"));
+      final List<Map.Entry<byte[], byte[]>> entries = rows(f, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), hexAt(e, "valueHash"))).toList();
+      final List<byte[]> keys = items(get(proof, "keys")).stream().map(k -> hex(text(k))).toList();
+      final List<byte[]> prefixes = items(get(proof, "prefixes")).stream().map(p -> hex(text(p))).toList();
+      final List<Map.Entry<byte[], Optional<byte[]>>> ranges = rows(proof, "ranges").stream()
+        .map(r -> Map.entry(hexAt(r, "from"), r.get("until").map(u -> hex(text(u)))))
+        .toList();
+      final Value made = ok(Trie.prove(SHA256, mode, entries, keys, prefixes, ranges), name + ": the produced proof");
+      ok(Trie.check(SHA256, mode, hexAt(f, "root"), made), name + ": the produced proof against the fixture's root");
+      return hex(ok(Cbor.encode(made), name + ": its CBOR"));
+    }).toList();
+    assertEquals(fixtures.stream().map(f -> str(map(get(f, "proof")), "cbor")).toList(), produced, "every fixture's proof, produced byte for byte");
+    assertEquals(7, produced.size(), "fixtures proved");
+  }
+
   @Test
   void versionedTrie() throws IOException {
     final Value.Map v = file("versioned_trie_v2.json");

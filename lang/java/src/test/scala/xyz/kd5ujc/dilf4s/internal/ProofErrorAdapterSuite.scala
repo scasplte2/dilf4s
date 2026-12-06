@@ -306,6 +306,12 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     def get(index: Int): A = if (index == 0) first else throw ReadPastRefusal(index)
   }
 
+  /** A list none of whose elements may be read: reading one stops the test with that index. */
+  private def unread[A]: java.util.List[A] = new java.util.AbstractList[A] {
+    def size: Int = 1000000
+    def get(index: Int): A = throw ReadPastRefusal(index)
+  }
+
   private def err[A, E](result: Result[A, E]): Option[E] = result match {
     case e: Result.Err[A, E] => Some(e.error())
     case _                   => None
@@ -331,6 +337,13 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
         expect.same(
           trieDigest(new JTrie.DigestSubject.ValueHash(0), 31L),
           err(Proofs.trieRoot(Algorithm.SHA_256, KeyMode.fixed(1).toOption.get, onlyFirst(entry)))
+        )
+      )
+      .and(
+        // the prover reads its queries only once the trie is built: none of them after a refused entry
+        expect.same(
+          trieDigest(new JTrie.DigestSubject.ValueHash(0), 31L),
+          err(Proofs.trieProve(Algorithm.SHA_256, KeyMode.fixed(1).toOption.get, onlyFirst(entry), unread, unread, unread))
         )
       )
   }

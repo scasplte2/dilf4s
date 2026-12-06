@@ -386,14 +386,58 @@ object Proofs {
   ): Result[Array[Byte], JTrieError] =
     trieRootOf(Hashes.hasher(a), m, entries)
 
-  private def trieRootOf[H](h: Hasher[H], m: KeyMode, entries: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]) = {
+  private def trieRootOf[H](h: Hasher[H], m: KeyMode, entries: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]) =
+    trie(trieOf[H](h, m, entries).map(_.root.bytes.toArray))
+
+  /**
+   * The trie holding `entries` (`Trie.fromEntries`: a repeated key keeps its last value hash). Each value hash's width
+   * is checked first, in order: the first refused is `ValueHash` of its index, and no entry past it is read. Then the
+   * reference checks the keys against `m`, in order.
+   */
+  private def trieOf[H](
+    h:       Hasher[H],
+    m:       KeyMode,
+    entries: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]
+  ): Either[TrieError, Trie[H]] = {
     given Hasher[H] = h
-    trie(
-      indexed(entries)((e, i) => digestOf[H](e.getValue).bimap(trieDigest(TrieError.DigestSubject.ValueHash(i)), bv(e.getKey) -> _))
-        .flatMap(es => Trie.fromEntries[H](m, es.toList)(using TrieHashing.tagged[H]))
-        .map(_.root.bytes.toArray)
-    )
+    indexed(entries)((e, i) => digestOf[H](e.getValue).bimap(trieDigest(TrieError.DigestSubject.ValueHash(i)), bv(e.getKey) -> _))
+      .flatMap(es => Trie.fromEntries[H](m, es.toList)(using TrieHashing.tagged[H]))
   }
+
+  /**
+   * `Trie.prove` of `keys`, `prefixes` and `ranges` (each `[from, until)`, no `until` unbounded) in the trie of `entries`
+   * ([[trieOf]]), as its canonical value (`TrieProofs.encode`). After the entries, the reference checks the queried keys
+   * against `m`, in order, then refuses a proof heavier than `ProofInput.MaxProofWeight`, which no verifier decodes, as
+   * `TooLarge`. The queries are read only once the trie is built.
+   */
+  def trieProve(
+    a:        Algorithm,
+    m:        KeyMode,
+    entries:  java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]],
+    keys:     java.util.List[Array[Byte]],
+    prefixes: java.util.List[Array[Byte]],
+    ranges:   java.util.List[java.util.Map.Entry[Array[Byte], java.util.Optional[Array[Byte]]]]
+  ): Result[CanonicalValue, JTrieError] = trieProveOf(Hashes.hasher(a), m, entries, keys, prefixes, ranges)
+
+  private def trieProveOf[H](
+    h:        Hasher[H],
+    m:        KeyMode,
+    entries:  java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]],
+    keys:     java.util.List[Array[Byte]],
+    prefixes: java.util.List[Array[Byte]],
+    ranges:   java.util.List[java.util.Map.Entry[Array[Byte], java.util.Optional[Array[Byte]]]]
+  ) =
+    trie(
+      trieOf[H](h, m, entries)
+        .flatMap(
+          _.prove(
+            keys.asScala.toList.map(bv),
+            prefixes.asScala.toList.map(bv),
+            ranges.asScala.toList.map(r => bv(r.getKey) -> Option.when(r.getValue.isPresent)(bv(r.getValue.orElse(Array.emptyByteArray))))
+          )
+        )
+        .flatMap(TrieProofs.encode[H])
+    )
 
   /** A trie proof whose root has been checked: lookups, prefix listings and range listings over what it covers. */
   final class VerifiedTrie private[Proofs] (

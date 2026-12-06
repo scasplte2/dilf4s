@@ -1,16 +1,19 @@
 package xyz.kd5ujc.dilf4s;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
 import java.util.AbstractList;
 import java.util.AbstractMap;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -356,5 +359,133 @@ final class TrieErrorTest {
       err(Trie.check(SHA256, fixed2, wide, cbor(str(unstructured, "cbor"))), "an unstructured proof, a wide root"));
     assertEquals(new TrieError.InvalidProof(new TrieError.ProofReason.LeafEnd(8, new TrieError.KeyMode.Fixed(2))),
       err(Trie.check(SHA256, fixed2, hexAt(unstructured, "root"), cbor(str(unstructured, "cbor"))), "an unstructured proof, its own root"));
+  }
+
+  // ---- the prover
+
+  private static TrieError fixedLength(int bytes, long actual) {
+    return new TrieError.InvalidKey(new TrieError.KeyReason.FixedLength(bytes, actual));
+  }
+
+  /** An entry's value hash of {@code actual} bytes, refused by its entry's index and the hash's refusal. */
+  private static TrieError valueHashWidth(int index, long actual) {
+    return new TrieError.Encoding(new TrieError.EncodingReason.InvalidDigest(new TrieError.DigestSubject.ValueHash(index), new HashError.InvalidLength(SHA256, 32, actual)));
+  }
+
+  private static TrieError mismatch(HostType expected, long position, OptionalLong element) {
+    return new TrieError.TypeMismatch(new SchemaReason.ArgumentType(expected, position, element));
+  }
+
+  private static <K, V> Map.Entry<K, V> pair(K key, V value) {
+    return new AbstractMap.SimpleEntry<>(key, value);
+  }
+
+  @Test
+  void proveChecksTheValueHashesThenTheEntriesKeysThenTheQueriedKeys() {
+    final Trie.KeyMode fixed2 = ok(Trie.fixed(2), "fixed");
+    final Trie.KeyMode variable3 = ok(Trie.variable(3), "variable");
+    final byte[] h = new byte[32];
+    final List<Map.Entry<byte[], byte[]>> good = List.of(Map.entry(new byte[] {0, 1}, h), Map.entry(new byte[] {(byte) 0x80, 1}, h));
+    final List<Map.Entry<byte[], byte[]>> badKeys = List.of(Map.entry(new byte[] {0, 1}, h), Map.entry(new byte[] {0, 1, 2}, h), Map.entry(new byte[] {0}, h));
+    final List<Map.Entry<byte[], byte[]>> badKeyThenBadHashes =
+      List.of(Map.entry(new byte[] {0}, h), Map.entry(new byte[] {0, 1}, new byte[31]), Map.entry(new byte[] {0, 2}, new byte[33]));
+    final List<byte[]> badQueries = List.of(new byte[] {0, 1}, new byte[] {1}, new byte[] {1, 2, 3});
+    final List<Map.Entry<byte[], Optional<byte[]>>> noRanges = List.of();
+    assertAll(
+      () -> assertEquals(fixedLength(2, 3), err(Trie.prove(SHA256, fixed2, badKeys, List.of(), List.of(), noRanges), "the first entry key the mode refuses")),
+      () -> assertEquals(fixedLength(2, 1), err(Trie.prove(SHA256, fixed2, good, badQueries, List.of(), noRanges), "the first queried key the mode refuses")),
+      () -> assertEquals(fixedLength(2, 3), err(Trie.prove(SHA256, fixed2, badKeys, badQueries, List.of(), noRanges), "an entry key before a queried key")),
+      () -> assertEquals(valueHashWidth(1, 31), err(Trie.prove(SHA256, fixed2, badKeyThenBadHashes, badQueries, List.of(), noRanges), "every value hash's width before any key")),
+      () -> assertEquals(valueHashWidth(0, 0), err(Trie.prove(SHA256, fixed2, List.of(Map.entry(new byte[] {0, 1}, new byte[0])), List.of(), List.of(), noRanges), "an empty value hash")),
+      () -> assertEquals(new TrieError.InvalidKey(new TrieError.KeyReason.VariableLength(3, 4)),
+        err(Trie.prove(SHA256, variable3, List.of(Map.entry(new byte[0], h), Map.entry(new byte[3], h)), List.of(new byte[0], new byte[4], new byte[5]), List.of(), noRanges),
+          "a variable mode's first queried key past its longest")),
+      () -> assertEquals(new TrieError.InvalidKey(new TrieError.KeyReason.VariableLength(3, 4)),
+        err(Trie.prove(SHA256, variable3, List.of(Map.entry(new byte[4], h)), List.of(new byte[5]), List.of(), noRanges), "a variable mode's entry key past its longest, before a queried key")),
+      // the empty trie checks its queried keys too; its proof is empty, whatever it is asked, and checks against the empty root
+      () -> assertEquals(fixedLength(2, 1), err(Trie.prove(SHA256, fixed2, List.of(), List.of(new byte[] {1}), List.of(), noRanges), "the empty trie's queried key")),
+      () -> {
+        final Value empty = ok(Trie.prove(SHA256, fixed2, List.of(), List.of(new byte[2]), List.of(new byte[0]), List.of(Map.entry(new byte[0], Optional.empty()))), "the empty trie's proof");
+        assertEquals("80", hex(ok(Cbor.encode(empty), "cbor")), "the empty trie's proof is the empty array");
+        final Trie.Verified verified = ok(Trie.check(SHA256, fixed2, ok(Trie.root(SHA256, fixed2, List.of()), "the empty root"), empty), "the empty trie's proof checks");
+        assertEquals(new Trie.Lookup.Absent(), ok(verified.lookup(new byte[2]), "lookup"), "its key is absent");
+      },
+      // prefixes and bounds are bit strings, never checked against the mode
+      () -> {
+        final Value proof = ok(Trie.prove(SHA256, fixed2, good, List.of(), List.of(new byte[5]), List.of(Map.entry(new byte[5], Optional.of(new byte[0])))), "long prefix and bounds");
+        ok(Trie.check(SHA256, fixed2, ok(Trie.root(SHA256, fixed2, good), "root"), proof), "it checks");
+      }
+    );
+  }
+
+  @Test
+  void aRepeatedKeyKeepsItsLastValueHash() {
+    final Trie.KeyMode mode = ok(Trie.fixed(2), "fixed");
+    final byte[] first = ok(Trie.valueHash(SHA256, Value.integer(1)), "first");
+    final byte[] last = ok(Trie.valueHash(SHA256, Value.integer(2)), "last");
+    final byte[] key = {0, 1};
+    final byte[] other = {(byte) 0x80, 0};
+    final List<Map.Entry<byte[], byte[]>> repeated = List.of(Map.entry(key, first), Map.entry(other, first), Map.entry(key, last));
+    final List<Map.Entry<byte[], byte[]>> once = List.of(Map.entry(other, first), Map.entry(key, last));
+    final byte[] root = ok(Trie.root(SHA256, mode, once), "root");
+    same(root, ok(Trie.root(SHA256, mode, repeated), "repeated"), "the root of a repeated key");
+    final Value proof = ok(Trie.prove(SHA256, mode, repeated, List.of(key), List.of(), List.of()), "repeated");
+    assertEquals(ok(Trie.prove(SHA256, mode, once, List.of(key), List.of(), List.of()), "once"), proof, "the proof of a repeated key");
+    assertEquals(new Trie.Lookup.Present(last), ok(ok(Trie.check(SHA256, mode, root, proof), "check").lookup(key), "lookup"), "its last value hash");
+  }
+
+  /** 16,000 keys of 1,024 bytes: listing them all weighs over the proof bound (each leaf over 1,060). */
+  @Test
+  void proveRefusesAProofOverTheBoundAfterTheQueriedKeys() {
+    final Trie.KeyMode mode = ok(Trie.fixed(1024), "fixed");
+    final byte[] h = ok(Trie.valueHash(SHA256, Value.integer(1)), "value hash");
+    final List<Map.Entry<byte[], byte[]>> entries = IntStream.range(0, 16_000).mapToObj(i -> {
+      final byte[] k = new byte[1024];
+      k[0] = (byte) (i >>> 8);
+      k[1] = (byte) i;
+      return Map.entry(k, h);
+    }).toList();
+    final TrieError tooLarge = new TrieError.TooLarge(MAX_PROOF_WEIGHT);
+    final List<Map.Entry<byte[], Optional<byte[]>>> unbounded = List.of(Map.entry(new byte[0], Optional.empty()));
+    final byte[] key = entries.get(7).getKey();
+    assertEquals(tooLarge, err(Trie.prove(SHA256, mode, entries, List.of(), List.of(new byte[0]), List.of()), "every entry, by the empty prefix"));
+    assertEquals(tooLarge, err(Trie.prove(SHA256, mode, entries, List.of(key), List.of(), unbounded), "every entry, by the unbounded range"));
+    assertEquals(fixedLength(1024, 0), err(Trie.prove(SHA256, mode, entries, List.of(key, new byte[0]), List.of(new byte[0]), unbounded), "a queried key the mode refuses, before the weight"));
+    final Value one = ok(Trie.prove(SHA256, mode, entries, List.of(key), List.of(), List.of()), "one key's proof");
+    final Trie.Verified verified = ok(Trie.check(SHA256, mode, ok(Trie.root(SHA256, mode, entries), "root"), one), "one key's proof checks");
+    assertEquals(new Trie.Lookup.Present(h), ok(verified.lookup(key), "lookup"), "its key is present");
+  }
+
+  @Test
+  void proveRefusesANullByItsPositionBeforeAnyOtherCheck() {
+    final Trie.KeyMode mode = ok(Trie.fixed(2), "fixed");
+    final Map.Entry<byte[], byte[]> entry = Map.entry(new byte[] {0, 1}, new byte[32]);
+    // a value hash of another width and a key the mode refuses: refused only past every null check
+    final List<Map.Entry<byte[], byte[]>> refused = List.of(Map.entry(new byte[] {0}, new byte[31]));
+    final List<byte[]> nullSecond = Arrays.asList(new byte[2], null);
+    final List<byte[]> badKey = List.<byte[]>of(new byte[1]);
+    final List<Map.Entry<byte[], Optional<byte[]>>> noRanges = List.of();
+    final Map.Entry<byte[], Optional<byte[]>> range = Map.entry(new byte[0], Optional.empty());
+    final OptionalLong none = OptionalLong.empty();
+    assertAll(
+      () -> assertEquals(mismatch(HostType.HASH_ALGORITHM, 0, none), err(Trie.prove(null, null, null, null, null, null), "every argument null: the first")),
+      () -> assertEquals(mismatch(HostType.KEY_MODE, 1, none), err(Trie.prove(SHA256, null, null, null, null, null), "a null mode")),
+      () -> assertEquals(mismatch(HostType.ARRAY, 2, none), err(Trie.prove(SHA256, mode, null, nullSecond, nullSecond, null), "null entries")),
+      () -> assertEquals(mismatch(HostType.ARRAY, 3, none), err(Trie.prove(SHA256, mode, refused, null, nullSecond, null), "null keys")),
+      () -> assertEquals(mismatch(HostType.ARRAY, 4, none), err(Trie.prove(SHA256, mode, refused, badKey, null, null), "null prefixes")),
+      () -> assertEquals(mismatch(HostType.ARRAY, 5, none),
+        err(Trie.prove(SHA256, mode, Arrays.asList(entry, null), nullSecond, nullSecond, null), "null ranges, before any null element")),
+      () -> assertEquals(mismatch(HostType.KEY_VALUE_HASH, 2, OptionalLong.of(1)),
+        err(Trie.prove(SHA256, mode, Arrays.asList(entry, null), nullSecond, nullSecond, Arrays.asList(range, null)), "a null entry, before a null element after it")),
+      () -> assertEquals(mismatch(HostType.KEY_VALUE_HASH, 2, OptionalLong.of(0)), err(Trie.prove(SHA256, mode, List.of(pair(null, new byte[32])), List.of(), List.of(), noRanges), "an entry's null key")),
+      () -> assertEquals(mismatch(HostType.KEY_VALUE_HASH, 2, OptionalLong.of(0)), err(Trie.prove(SHA256, mode, List.of(pair(new byte[2], null)), List.of(), List.of(), noRanges), "an entry's null value hash")),
+      () -> assertEquals(mismatch(HostType.BYTES, 3, OptionalLong.of(1)),
+        err(Trie.prove(SHA256, mode, refused, nullSecond, nullSecond, Arrays.asList(range, null)), "a null key, before a value hash and a null prefix")),
+      () -> assertEquals(mismatch(HostType.BYTES, 4, OptionalLong.of(1)), err(Trie.prove(SHA256, mode, refused, badKey, nullSecond, Arrays.asList(range, null)), "a null prefix, before a null range")),
+      () -> assertEquals(mismatch(HostType.MAP_ENTRY, 5, OptionalLong.of(1)), err(Trie.prove(SHA256, mode, refused, badKey, List.of(), Arrays.asList(range, null)), "a null range")),
+      () -> assertEquals(mismatch(HostType.MAP_ENTRY, 5, OptionalLong.of(0)), err(Trie.prove(SHA256, mode, refused, badKey, List.of(), List.of(pair(null, Optional.empty()))), "a range's null lower bound")),
+      () -> assertEquals(mismatch(HostType.MAP_ENTRY, 5, OptionalLong.of(0)),
+        err(Trie.prove(SHA256, mode, refused, badKey, List.of(), List.of(pair(new byte[0], (Optional<byte[]>) null))), "a range's null upper bound"))
+    );
   }
 }

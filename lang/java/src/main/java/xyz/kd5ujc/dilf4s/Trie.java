@@ -11,8 +11,8 @@ import xyz.kd5ujc.dilf4s.error.TrieError;
 import xyz.kd5ujc.dilf4s.internal.Proofs;
 
 /**
- * Binary Patricia tries ({@code docs/specs/trie.md}) under dilf4s's tagged hashing: roots, value hashes, and the
- * verifiers of the JLVM's {@code trie_verify}, {@code trie_prefix_verify} and {@code trie_range_verify}. A proof of
+ * Binary Patricia tries ({@code docs/specs/trie.md}) under dilf4s's tagged hashing: roots, value hashes, proofs, and
+ * the verifiers of the JLVM's {@code trie_verify}, {@code trie_prefix_verify} and {@code trie_range_verify}. A proof of
  * another trie is {@code false}; a malformed one, or a claim heavier than the proof bound, a {@link TrieError}.
  */
 public final class Trie {
@@ -93,7 +93,8 @@ public final class Trie {
   }
 
   /**
-   * The root of the trie holding {@code entries}, each a key and its value's hash; a repeated key is refused.
+   * The root of the trie holding {@code entries}, each a key and its value's hash; a repeated key keeps its last
+   * value's hash.
    *
    * @param algorithm the hash
    * @param mode the key mode
@@ -103,6 +104,55 @@ public final class Trie {
   public static Result<byte[], TrieError> root(Hashing.Algorithm algorithm, KeyMode mode, List<Map.Entry<byte[], byte[]>> entries) {
     return Args.of(0, HASH_ALGORITHM, algorithm).and(1, KEY_MODE, mode).and(2, ARRAY, entries).entries(2, KEY_VALUE_HASH, entries)
       .then(TrieError.TypeMismatch::new, () -> Proofs.trieRoot(algorithm, mode.scala, entries.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList()));
+  }
+
+  /**
+   * The proof of {@code keys}, {@code prefixes} and {@code ranges} in the trie holding {@code entries} (as
+   * {@link #root} takes them), as its canonical value: {@link #check} verifies it against that trie's root, and its
+   * {@link Verified} answers each key's lookup and each prefix's and range's listing. A range is a lower bound
+   * (inclusive) and an upper bound (exclusive), or empty for none, as {@link Verified#range} takes them. Keys are
+   * checked against the mode; prefixes and bounds are bit strings of any length, never checked. The empty trie's proof
+   * is empty, whatever it is asked. The refusals, first found first: a null argument, then a null element (or a null in
+   * one) of {@code entries}, {@code keys}, {@code prefixes}, {@code ranges}, in that order ({@code TypeMismatch}); a
+   * value hash of another width than the digest's ({@code Encoding}, naming {@code ValueHash} of its entry's index); an
+   * entry's key the mode does not accept ({@code InvalidKey}); a key in {@code keys} it does not accept
+   * ({@code InvalidKey}); and a proof heavier than the proof bound, which no verifier would decode ({@code TooLarge}).
+   * Each list is refused at its first fault.
+   *
+   * @param algorithm the hash
+   * @param mode the key mode
+   * @param entries keys and value hashes; a repeated key keeps its last value's hash
+   * @param keys the keys whose presence or absence to prove
+   * @param prefixes the prefixes whose entries to list
+   * @param ranges the ranges whose entries to list: each a lower bound and an upper bound, or empty for none
+   * @return the proof's canonical value, or the refusal
+   */
+  public static Result<Value, TrieError> prove(
+    Hashing.Algorithm algorithm,
+    KeyMode mode,
+    List<Map.Entry<byte[], byte[]>> entries,
+    List<byte[]> keys,
+    List<byte[]> prefixes,
+    List<Map.Entry<byte[], Optional<byte[]>>> ranges
+  ) {
+    return Args.of(0, HASH_ALGORITHM, algorithm)
+      .and(1, KEY_MODE, mode)
+      .and(2, ARRAY, entries)
+      .and(3, ARRAY, keys)
+      .and(4, ARRAY, prefixes)
+      .and(5, ARRAY, ranges)
+      .entries(2, KEY_VALUE_HASH, entries)
+      .each(3, BYTES, keys)
+      .each(4, BYTES, prefixes)
+      .entries(5, MAP_ENTRY, ranges)
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieProve(
+        algorithm,
+        mode.scala,
+        entries.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList(),
+        keys.stream().map(byte[]::clone).toList(),
+        prefixes.stream().map(byte[]::clone).toList(),
+        ranges.stream().map(r -> Map.entry(r.getKey().clone(), r.getValue().map(byte[]::clone))).toList()
+      ).map(Wrap::of));
   }
 
   /** What a verified proof says of one key. */
