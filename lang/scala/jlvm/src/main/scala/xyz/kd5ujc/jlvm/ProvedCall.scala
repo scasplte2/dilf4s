@@ -44,6 +44,12 @@ object ProvedCall {
     /** The gas limit is not a 64-bit unsigned integer: its sign and its magnitude's bit length (conformance.md §8). */
     case GasLimit(negative: Boolean, bits: Int)
 
+    /**
+     * The bindings name a binding twice: a map whose ordering tells apart two keys that are the same text (a
+     * `TreeMap`'s, say) holds both. A call names each binding once, and the guest refuses one that does not.
+     */
+    case DuplicateBinding(name: Preview)
+
     /** The program's identity: its canonical encoding passes the ceiling (`Limit` `ProgramEncoding`). */
     case Program(cause: JlvmError)
 
@@ -225,6 +231,15 @@ object ProvedCall {
       NoStatement.GasLimit(gasLimit < 0, MagnitudeBits.of(gasLimit))
     )
 
+  /**
+   * The bindings' names, each once: the first found again in their iteration order, the same text as an earlier one,
+   * is [[NoStatement.DuplicateBinding]]. Only the names are read, never a value.
+   */
+  def distinctNames(names: Iterable[String]): Either[NoStatement, Unit] =
+    names.toList
+      .foldM(Set.empty[String])((seen, name) => Either.cond(!seen(name), seen + name, NoStatement.DuplicateBinding(Preview.of(name))))
+      .void
+
   /** Runs `call`: the gas it used, and its outcome as the statement commits it. */
   private def run(jlvm: Jlvm, call: ProvedCall, limit: xyz.kd5ujc.jlvm.GasLimit): Either[NoStatement, (BigInt, zk.ZkJlvmOutcome)] = {
     val o = jlvm.evaluate(call.program, call.data, call.env, Config(limit = limit))
@@ -234,13 +249,15 @@ object ProvedCall {
   }
 
   /**
-   * The statement of `call`: its gas limit read as the guest reads it, then its digests, then its evaluation. A call
+   * The statement of `call`: its gas limit read as the guest reads it, its binding names each once, then its digests,
+   * then its evaluation. A call
    * with no statement is refused before it runs when its gas limit, program, data or bindings have none, and after it
    * when its result has none.
    */
   def statement(jlvm: Jlvm, call: ProvedCall): Either[NoStatement, zk.ZkJlvmStatement] =
     for {
       l        <- readGasLimit(call.gasLimit)
+      _        <- distinctNames(call.env.keys)
       program  <- programDigest(call.program)
       input    <- inputDigest(call.data)
       bindings <- bindingsDigest(call.env)
@@ -282,7 +299,7 @@ object ProvedCall {
   /**
    * Checks that `publicValues` are the statement of `call` (zk-jlvm.md section 3), after `groth16_verify` has accepted a
    * proof of them under the guest's key: the statement they decode to, or the first refusal, in this order. The call's
-   * gas limit is read first, then the public values decoded. The fields the call alone gives are compared next, before
+   * gas limit is read first, then its binding names checked each once, then the public values decoded. The fields the call alone gives are compared next, before
    * it runs, the cheapest first: `language`, `schedule`, `gasLimit`, then the digests `program`, `input` and `bindings`.
    * The call then runs, and `gasUsed` and `outcome` are compared. A field that differs is a [[Refusal.Mismatch]] with the
    * call's value and the committed one; a call with no statement is a [[Refusal.NoStatement]], where its digest is
@@ -292,6 +309,7 @@ object ProvedCall {
     def needs[A](e: Either[NoStatement, A]): Either[Refusal, A] = e.leftMap(Refusal.NoStatement(_))
     for {
       l         <- needs(readGasLimit(call.gasLimit))
+      _         <- needs(distinctNames(call.env.keys))
       committed <- decodeStatement(publicValues).leftMap(Refusal.PublicValues(_))
       _         <- same(language, committed.language)(Mismatch.Language(_, _))
       _         <- same(schedule, committed.schedule)(Mismatch.Schedule(_, _))

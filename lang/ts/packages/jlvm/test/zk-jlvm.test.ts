@@ -190,6 +190,32 @@ describe("zk_jlvm_v2.json", { timeout: 120_000 }, () => {
     // the call's type before the public values', and its gas limit after them
     expect(checkStatement({ ...c, data: 1 as never }, [] as never)).toEqual(mismatchAt("value", 0));
     expect(checkStatement({ ...c, gasLimit: -1 }, [] as never)).toEqual(mismatchAt("bytes", 1));
+    // each field is checked as it is read: none past the first not of its type is read
+    const reads: string[] = [];
+    const spied = (program: unknown): ProvedCall =>
+      ({
+        get program() {
+          reads.push("program");
+          return program;
+        },
+        get data() {
+          reads.push("data");
+          return c.data;
+        },
+        get env() {
+          reads.push("env");
+          return c.env;
+        },
+        get gasLimit() {
+          reads.push("gasLimit");
+          return c.gasLimit;
+        },
+      }) as ProvedCall;
+    expect(checkStatement(spied({}), [] as never)).toEqual(mismatchAt("program", 0));
+    expect(reads).toEqual(["program"]);
+    reads.length = 0;
+    expect(checkStatement(spied(c.program), [] as never)).toEqual(mismatchAt("bytes", 1));
+    expect(reads).toEqual(["program", "data", "env", "gasLimit"]);
   });
 
   const run = (vkey: string, publicValues: string, proof: string): string => {

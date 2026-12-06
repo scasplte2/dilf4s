@@ -31,6 +31,7 @@ import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.DecodeFailure;
 import xyz.kd5ujc.dilf4s.error.DecodeReason;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
+import xyz.kd5ujc.dilf4s.error.HashError;
 import xyz.kd5ujc.dilf4s.error.HostType;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.Preview;
@@ -336,9 +337,16 @@ public class ProvedCallVectorsTest {
     final Value type = ok(Value.text("Type"), "Type");
     final Value limit = ok(Value.text("Limit"), "Limit");
     final Value var = ok(Value.text("var"), "var");
+    final Value hash = ok(Value.map(Map.of("hash", ok(Value.text("InvalidLength"), "InvalidLength"))), "cause");
+    final Optional<ProvedCall.Cause> invalidLength = Optional.of(new ProvedCall.Cause.Hash(HashError.Kind.INVALID_LENGTH));
     final List<Map.Entry<Map<String, Value>, Outcome.Failed>> impossible = List.of(
       Map.entry(Map.of("error", type), new Outcome.Failed(JlvmError.Kind.TYPE, Optional.empty(), Optional.empty())),
-      Map.entry(Map.of("error", limit, "op", var), new Outcome.Failed(JlvmError.Kind.LIMIT, Optional.of(new JlvmError.Site.Var()), Optional.empty()))
+      Map.entry(Map.of("error", limit, "op", var), new Outcome.Failed(JlvmError.Kind.LIMIT, Optional.of(new JlvmError.Site.Var()), Optional.empty())),
+      Map.entry(
+        Map.of("error", ok(Value.text("Arity"), "Arity"), "op", var, "cause", hash),
+        new Outcome.Failed(JlvmError.Kind.ARITY, Optional.of(new JlvmError.Site.Var()), invalidLength)
+      ),
+      Map.entry(Map.of("error", ok(Value.text("OutOfGas"), "OutOfGas"), "cause", hash), new Outcome.Failed(JlvmError.Kind.OUT_OF_GAS, Optional.empty(), invalidLength))
     );
     assertAll(impossible.stream().map(r -> () -> {
       final byte[] bytes = encoded(ok(pv.with("outcome", ok(Value.map(r.getKey()), "outcome")), "outcome"));

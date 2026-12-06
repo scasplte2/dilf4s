@@ -556,8 +556,8 @@ public final class ProvedCall {
   /**
    * The statement of a call: its program's id, its data's and bindings' digests, its gas limit, and its run's gas used
    * and outcome, under schedule 1. Evaluation runs on {@code backends}. Each argument is checked for null first, in
-   * O(1) and in parameter order, then the gas limit's range, then the bindings' entries for null and for a name given
-   * twice, before anything is copied, encoded or hashed.
+   * O(1) and in parameter order, then the gas limit's range, then the bindings' entries for null, then their names for
+   * one given twice, before a value is converted or anything is encoded or hashed.
    *
    * @param backends the evaluator's backends
    * @param program the program
@@ -579,7 +579,9 @@ public final class ProvedCall {
         () -> Proved.gasLimit(gasLimit).<Result<Statement, NoStatement>>map(Result::err).orElseGet(
           () -> Args.present().entries(3, MAP, env).then(
             NoStatement.TypeMismatch::new,
-            () -> Proved.statement(backends.jlvm, Jlvm.scala(program), Wrap.scala(data), Jlvm.bindings(env), gasLimit, ProvedCall::digest)
+            () -> Proved.distinctNames(env.keySet()).<Result<Statement, NoStatement>>map(Result::err).orElseGet(
+              () -> Proved.statement(backends.jlvm, Jlvm.scala(program), Wrap.scala(data), Jlvm.bindings(env), gasLimit, ProvedCall::digest)
+            )
           )
         )
       );
@@ -598,7 +600,8 @@ public final class ProvedCall {
   /**
    * Checks that a proof's public values are a call's statement, after Groth16 verification has accepted the proof of
    * them under the guest's key. Each argument is checked for null first, in O(1) and in parameter order, then the gas
-   * limit's range, then the bindings' entries for null and for a name given twice; then the public values are decoded;
+   * limit's range, then the bindings' entries for null, then their names for one given twice; then the public values
+   * are decoded;
    * then {@code language},
    * {@code schedule}, {@code gasLimit}, {@code program}, {@code input} and {@code bindings} are compared, before the
    * call runs; then {@code gasUsed} and {@code outcome}. The first that differs is refused.
@@ -630,7 +633,9 @@ public final class ProvedCall {
         () -> Proved.gasLimit(gasLimit).<Result<Statement, Refusal>>map(n -> Result.err(new Refusal.NoStatement(n))).orElseGet(
           () -> Args.present().entries(3, MAP, env).then(
             Refusal.TypeMismatch::new,
-            () -> Proved.checkStatement(backends.jlvm, Jlvm.scala(program), Wrap.scala(data), Jlvm.bindings(env), gasLimit, publicValues, ProvedCall::digest)
+            () -> Proved.distinctNames(env.keySet()).<Result<Statement, Refusal>>map(n -> Result.err(new Refusal.NoStatement(n))).orElseGet(
+              () -> Proved.checkStatement(backends.jlvm, Jlvm.scala(program), Wrap.scala(data), Jlvm.bindings(env), gasLimit, publicValues, ProvedCall::digest)
+            )
           )
         )
       );

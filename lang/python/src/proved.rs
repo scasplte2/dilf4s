@@ -1,7 +1,7 @@
 //! A proved call's statement and its check (docs/specs/zk-jlvm.md sections 2 and 3) for `dilf4s.jlvm`: the Rust SDK's
 //! `dilf4s_jlvm::proved`, its statement and refusals as the dataclasses of `dilf4s._proved_types`.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::codec::{Model, ToCborError};
@@ -15,10 +15,12 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt};
 
 use crate::boundary::{
-    Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, instance, is_int, py_bool, py_bytes, py_none, py_u64,
+    Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, entries, instance, is_int, py_bool, py_bytes, py_none,
+    py_u64, text,
 };
 use crate::errors::{Refusal, preview};
-use crate::jlvm::{binding_entries, jlvm, program_arg};
+use crate::jlvm::{jlvm, program_arg};
+use crate::value::PyValue;
 use crate::value::to_python;
 
 /// A schema text (a kind, a site) as its wire text.
@@ -196,19 +198,29 @@ fn bindings_type<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result
     }
 }
 
-/// The bindings, read in the dict's order, by name: a name found again is [`Unread::DuplicateBinding`].
+/// The bindings, in the dict's order: each entry's type first (a text name and a `Value`, each in O(1), nothing
+/// copied; else a `TypeMismatch`, `bindings`), then a name found again ([`Unread::DuplicateBinding`]), and only then
+/// are the names and values copied.
 fn env<'py>(
     bindings: Option<&Bound<'py, PyAny>>,
     place: At,
 ) -> Result<Result<BTreeMap<String, Value>, Unread>, Fail<'py>> {
-    let mut env = BTreeMap::new();
-    for (name, v) in binding_entries(bindings, place)? {
-        if env.contains_key(&name) {
-            return Ok(Err(Unread::DuplicateBinding(Preview::of(&name))));
-        }
-        env.insert(name, v);
+    let Some(b) = bindings.filter(|b| !b.is_none()) else { return Ok(Ok(BTreeMap::new())) };
+    // a dict of another key (or a str no Rust text holds) or of another value is not the bindings the call takes
+    let not_bindings = || place.refused(HostType::Bindings);
+    let held = entries(b, HostType::Bindings, place)?;
+    let typed = held
+        .iter()
+        .map(|(k, v)| {
+            let name = text(k, HostType::Bindings, place)?.ok_or_else(not_bindings)?;
+            Ok((name, v.cast::<PyValue>().map_err(|_| not_bindings())?))
+        })
+        .collect::<Result<Vec<_>, Fail<'py>>>()?;
+    let mut seen = BTreeSet::new();
+    if let Some((name, _)) = typed.iter().find(|(name, _)| !seen.insert(*name)) {
+        return Ok(Err(Unread::DuplicateBinding(Preview::of(name))));
     }
-    Ok(Ok(env))
+    Ok(Ok(typed.into_iter().map(|(name, v)| (String::from(name), v.get().0.clone())).collect()))
 }
 
 #[pyfunction]
@@ -224,7 +236,7 @@ fn jlvm_statement(
         // every argument's type, each in O(1) and in parameter order; then the gas limit's range; then the bindings
         // read; only then is anything copied
         let p = program_arg(program, at(0))?;
-        let d = data.cast::<crate::value::PyValue>().map_err(|_| at(1).refused(HostType::Value))?;
+        let d = data.cast::<PyValue>().map_err(|_| at(1).refused(HostType::Value))?;
         bindings_type(bindings, at(2))?;
         let g = gas_type(gas_limit, at(3))?;
         let limit = self::gas_limit(g.as_ref())?.map_err(|u| refused(unread(py, &u)))?;
@@ -262,7 +274,7 @@ fn jlvm_check_statement(
         let no_statement =
             |u: Unread| refused(unread(py, &u).and_then(|e| proved(py, "NoStatementRefused", &[("cause", e)])));
         let p = program_arg(program, at(0))?;
-        let d = data.cast::<crate::value::PyValue>().map_err(|_| at(1).refused(HostType::Value))?;
+        let d = data.cast::<PyValue>().map_err(|_| at(1).refused(HostType::Value))?;
         bytes_len(public_values, at(2))?;
         bindings_type(bindings, at(3))?;
         let g = gas_type(gas_limit, at(4))?;

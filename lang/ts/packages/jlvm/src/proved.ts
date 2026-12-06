@@ -113,34 +113,51 @@ const concat = (parts: readonly Uint8Array[]): Uint8Array => {
   return out;
 };
 
-/** A call read once, each field guarded, and of its type. */
-interface Read {
+/** A call read once, each field guarded and of its type. */
+interface Typed {
   readonly program: Program;
   readonly data: Value;
   readonly env: Bindings;
-  readonly gasLimit: bigint;
   readonly given: number | bigint;
 }
 
+/** A call of its type whose gas limit the guest reads. */
+interface Read extends Typed {
+  readonly gasLimit: bigint;
+}
+
 /**
- * The call, argument `position`, read once per field and guarded, each field of its type, cheapest first, and then its
- * gas limit read as the guest reads it: a `TypeMismatch` for what is not of its type, `GasLimit` for a whole number
- * outside 0 to 2^64 - 1.
+ * The call, argument `position`, each field read once and guarded and checked as it is read, in O(1), so that no
+ * field past one not of its type is read: a `TypeMismatch` for what is not of its type.
  */
-function read(call: ProvedCall, position: number): Out<Read, TypeMismatch | NoStatement> {
+function typed(call: ProvedCall, position: number): Out<Typed, TypeMismatch> {
   const given: unknown = call;
   if (typeof given !== "object" || given === null || isRevokedProxy(given)) return notA("record", position);
   const program: unknown = readGuarded(given, "program");
-  const data: unknown = readGuarded(given, "data");
-  const env: unknown = readGuarded(given, "env");
-  const limit: unknown = readGuarded(given, "gasLimit");
   if (!isProgram(program)) return notA("program", position);
+  const data: unknown = readGuarded(given, "data");
   if (!isValue(data)) return notA("value", position);
+  const env: unknown = readGuarded(given, "env");
   if (env !== undefined && !isBindings(env)) return notA("bindings", position);
+  const limit: unknown = readGuarded(given, "gasLimit");
   if (typeof limit !== "bigint" && (typeof limit !== "number" || !Number.isInteger(limit))) return notA("wholeNumber", position);
-  const gasLimit = BigInt(limit);
+  return ok({ program, data, env: env ?? Bindings.none, given: limit });
+}
+
+/**
+ * A call of its type, its gas limit read as the guest reads it: `GasLimit` for a whole number outside 0 to 2^64 - 1,
+ * named by its sign and its magnitude's bit length (measured only then).
+ */
+function limited(c: Typed): Out<Read, NoStatement> {
+  const gasLimit = BigInt(c.given);
   if (gasLimit < 0n || gasLimit > MAX_PROVED_GAS_LIMIT) return { ok: false, error: { kind: "GasLimit", negative: gasLimit < 0n, bits: magnitudeBitsOf(gasLimit) } };
-  return ok({ program, data, env: env ?? Bindings.none, gasLimit, given: limit });
+  return ok({ ...c, gasLimit });
+}
+
+/** The call, argument 0, of its type ({@link typed}) and with a gas limit the guest reads ({@link limited}). */
+function read(call: ProvedCall): Out<Read, TypeMismatch | NoStatement> {
+  const t = typed(call, 0);
+  return t.ok ? limited(t.value) : t;
 }
 
 /** `taggedHash_SHA-256(tag, parts || commit(value))`, the commitment streamed into the hash, or the ceiling it passes. */
@@ -259,7 +276,7 @@ const SCHEDULE = BigInt(LATEST_SCHEDULE.version);
  * and after it when its result has none.
  */
 export function statement(call: ProvedCall): Result<Statement, NoStatement | TypeMismatch> {
-  const c = read(call, 0);
+  const c = read(call);
   if (!c.ok) return c;
   const program = programDigest(c.value.program);
   if (!program.ok) return program;
@@ -359,10 +376,11 @@ const noStatement = <T>(r: Out<T, NoStatement | TypeMismatch>): Out<T, Statement
  * where its digest is computed.
  */
 export function checkStatement(call: ProvedCall, publicValues: Uint8Array): Result<Statement, StatementRefusal | TypeMismatch> {
-  const c = read(call, 0);
-  if (!c.ok && c.error.kind === "TypeMismatch") return { ok: false, error: c.error };
+  const t = typed(call, 0);
+  if (!t.ok) return t;
   if (!isBytes(publicValues)) return notA("bytes", 1);
-  if (!c.ok) return noStatement(c);
+  const c = limited(t.value);
+  if (!c.ok) return { ok: false, error: { kind: "NoStatement", cause: c.error } };
   const own = ownBytes(publicValues, UNBOUNDED);
   if (!(own instanceof Uint8Array)) return notA("bytes", 1);
   const s = decodeOwn(own);

@@ -109,10 +109,14 @@ impl Fault {
             }
             Self::JlvmBackend(e) => {
                 let message = alloc::format!("the JLVM backend failed to build: {e}");
-                match e.cause() {
-                    Some(c) => with_cause(message, c.py(py)),
-                    None => pyo3::exceptions::PyRuntimeError::new_err(message),
-                }
+                // each failure's typed form: the family's refusal, or the reason no family gave
+                let cause = match e {
+                    dilf4s_jlvm::CryptoFailure::Refused(c) => c.py(py),
+                    dilf4s_jlvm::CryptoFailure::NoRecoveredKey => {
+                        dilf4s_core::generated::jlvm_errors::JlvmCryptoReason::NoRecoveredKey.py(py)
+                    }
+                };
+                with_cause(message, cause)
             }
         }
     }

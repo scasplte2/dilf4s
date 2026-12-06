@@ -370,9 +370,15 @@ def test_public_values_whose_outcome_is_no_errors_record_are_refused() -> None:
     row = FILE["calls"][0]
     c = call(row)
     fields = fields_of(bytes.fromhex(row["publicValues"]))
+    hash_cause = ok(Value.map({"hash": text("InvalidLength")}), "cause")
     impossible = [
         ({"error": text("Type")}, Failed("Type", None, None)),
         ({"error": text("Limit"), "op": text("var")}, Failed("Limit", "var", None)),
+        (
+            {"error": text("Arity"), "op": text("var"), "cause": hash_cause},
+            Failed("Arity", "var", HashCause("InvalidLength")),
+        ),
+        ({"error": text("OutOfGas"), "cause": hash_cause}, Failed("OutOfGas", None, HashCause("InvalidLength"))),
     ]
     for outcome, record in impossible:
         pv = encoded({**fields, "outcome": ok(Value.map(outcome), "outcome")})

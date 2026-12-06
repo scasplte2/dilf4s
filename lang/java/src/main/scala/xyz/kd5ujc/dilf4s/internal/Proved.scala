@@ -8,7 +8,7 @@ import cats.syntax.all._
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor}
 import xyz.kd5ujc.dilf4s.{Hashing, ProvedCall => J, Result, error => E}
 import xyz.kd5ujc.jlvm.{Jlvm, Program, ProvedCall => S}
 import xyz.kd5ujc.models.{zk_jlvm => zk}
@@ -34,25 +34,21 @@ object Proved {
     S.readGasLimit(BigInt(gasLimit)).left.toOption.map(noStatement).toJava
 
   /**
-   * The call, its bindings read in the map's own iteration order: a name found again, the same text as a key the map
-   * holds as another (an `IdentityHashMap`'s), is `DuplicateBinding`, as the guest refuses a call that names a binding
-   * twice.
+   * The first binding name the map holds twice, as two keys that are the same text (an `IdentityHashMap`'s), in its own
+   * iteration order: checked from the names alone, before any value is converted, as the guest refuses a call that
+   * names a binding twice.
    */
+  def distinctNames(names: java.util.Set[String]): java.util.Optional[J.NoStatement] =
+    S.distinctNames(names.asScala).left.toOption.map(noStatement).toJava
+
+  /** The call, its bindings' names already checked distinct by [[distinctNames]]. */
   private def call(
     p:        Program,
     data:     CanonicalValue,
     env:      java.util.List[java.util.Map.Entry[String, CanonicalValue]],
     gasLimit: BigInteger
-  ): Either[J.NoStatement, S] =
-    env.asScala.toList
-      .foldM(Map.empty[String, CanonicalValue]) { (m, e) =>
-        Either.cond(
-          !m.contains(e.getKey),
-          m.updated(e.getKey, e.getValue),
-          new J.NoStatement.DuplicateBinding(Errors.preview(Preview.of(e.getKey)))
-        )
-      }
-      .map(S(p, data, _, BigInt(gasLimit)))
+  ): S =
+    S(p, data, env.asScala.iterator.map(e => e.getKey -> e.getValue).toMap, BigInt(gasLimit))
 
   def statement(
     j:        Jlvm,
@@ -62,7 +58,7 @@ object Proved {
     gasLimit: BigInteger,
     digest:   Digest
   ): Result[J.Statement, J.NoStatement] =
-    Values.result(call(p, data, env, gasLimit).flatMap(S.statement(j, _).leftMap(noStatement)).map(statementOf(digest)))
+    Values.result(S.statement(j, call(p, data, env, gasLimit)).bimap(noStatement, statementOf(digest)))
 
   def decodeStatement(publicValues: Array[Byte], digest: Digest): Result[J.Statement, J.Undecodable] =
     Values.result(S.decodeStatement(ByteVector(publicValues)).bimap(undecodable, statementOf(digest)))
@@ -76,12 +72,7 @@ object Proved {
     publicValues: Array[Byte],
     digest:       Digest
   ): Result[J.Statement, J.Refusal] =
-    Values.result(
-      call(p, data, env, gasLimit)
-        .leftMap(new J.Refusal.NoStatement(_))
-        .flatMap(S.checkStatement(j, _, ByteVector(publicValues)).leftMap(refusal(digest)))
-        .map(statementOf(digest))
-    )
+    Values.result(S.checkStatement(j, call(p, data, env, gasLimit), ByteVector(publicValues)).bimap(refusal(digest), statementOf(digest)))
 
   private def tooLarge(e: Cbor.TooLarge): E.EncodeError.TooLarge = new E.EncodeError.TooLarge(e.limit)
 
@@ -94,6 +85,7 @@ object Proved {
   private def noStatement(e: S.NoStatement): J.NoStatement =
     e match {
       case S.NoStatement.GasLimit(negative, bits)  => new J.NoStatement.GasLimit(negative, bits)
+      case S.NoStatement.DuplicateBinding(name)    => new J.NoStatement.DuplicateBinding(Errors.preview(name))
       case S.NoStatement.Program(cause)            => new J.NoStatement.Program(Errors.jlvmError(cause))
       case S.NoStatement.Input(cause)              => new J.NoStatement.Input(tooLarge(cause))
       case S.NoStatement.BindingName(name, cause)  => new J.NoStatement.BindingName(Errors.preview(name), unencodable(cause))

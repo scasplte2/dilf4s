@@ -6,6 +6,8 @@ import java.nio.file.{Files, Paths}
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
+import scala.collection.immutable.TreeMap
+
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, DecodeReason, Preview, ValueKind}
 import xyz.kd5ujc.core.hash.DomainTag
@@ -303,6 +305,28 @@ object ZkJlvmVectorsSuite extends IOSuite {
             ProvedCall.checkStatement(jlvm, c, ByteVector(0xf6))
           )
         ).reduce(_ and _)
+      }
+  }
+
+  test("a name the bindings hold twice, as two keys, is refused") {
+    case (jlvm, file) =>
+      IO {
+        val row = file.calls.head
+        val c = call(row)
+        // an ordering that tells apart two strings of the same text, the first before the second, so the map holds both
+        val (first, second) = (String.valueOf(Array('x')), String.valueOf(Array('x')))
+        val byIdentity: Ordering[String] = (a, b) =>
+          (a.compareTo(b), a eq b, a eq first) match {
+            case (0, true, _)   => 0
+            case (0, false, f)  => if (f) -1 else 1
+            case (byText, _, _) => byText
+          }
+        val twice = TreeMap(first -> CNull, second -> CNull)(using byIdentity)
+        val duplicate = NoStatement.DuplicateBinding(Preview.of("x"))
+        expect
+          .same(2, twice.size)
+          .and(expect.same(Left(duplicate), ProvedCall.statement(jlvm, c.copy(env = twice))))
+          .and(expect.same(Left(Refusal.NoStatement(duplicate)), ProvedCall.checkStatement(jlvm, c.copy(env = twice), row.publicValues)))
       }
   }
 
