@@ -26,6 +26,7 @@ from dilf4s.errors import merkle_digest_subject as merkle_subject
 from dilf4s.errors import merkle_encoding_reason as merkle_encoding
 from dilf4s.errors import merkle_proof_reason as merkle_proof
 from dilf4s.errors import poseidon as poseidon_errors
+from dilf4s.errors import poseidon_element_subject as pmt_subject
 from dilf4s.errors import poseidon_encoding_reason as pmt_encoding
 from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import trie as trie_errors
@@ -237,19 +238,24 @@ def test_merkle_producers_read_leaf_hashes_as_any_bytes_and_take_the_hashings_wi
 
 
 def test_merkle_producers_refuse_the_index_or_size_before_reading_a_leaf_hash() -> None:
-    """Cheap checks first, as the Java binding checks them: every argument's type (the leaf hashes counted, none read),
-    then the index or old size against the count, as the reference's `Long` is refused, then each leaf hash's type and
-    each one's width, before anything is hashed."""
+    """Cheap checks first: every argument's type (the leaf hashes counted, none read; the index or old size a `u64`, as
+    `InclusionProof.of` reads its own), then the index or old size against the count, the refusal naming the caller's
+    value exactly (conformance.md section 8), then every leaf hash's type, then the first one's width, before anything
+    is copied or hashed."""
     hashes = [bytes.fromhex(h) for h in MERKLE["leafHashes"][:5]]
     out_of_range, invalid_sizes = merkle_errors.IndexOutOfRange, merkle_errors.InvalidSizes
-    top, bottom = 2**63 - 1, -(2**63)
-    for index, named in ((5, 5), (6, 6), (-1, -1), (2**63, top), (2**100, top), (-(2**100), bottom)):
-        assert merkle_inclusion_proof(TAGGED, hashes, index) == Err(out_of_range(index=named, size=5)), index
+    for index in (5, 6, 2**63 - 1, 2**63, 2**64 - 1):
+        assert merkle_inclusion_proof(TAGGED, hashes, index) == Err(out_of_range(index=index, size=5)), index
     assert merkle_inclusion_proof(RFC, [], 0) == Err(out_of_range(index=0, size=0)), "the empty tree has no leaf"
-    for old_size, named in ((6, 6), (-1, -1), (2**64, top), (-(2**64), bottom)):
-        assert merkle_consistency_proof(TAGGED, hashes, old_size) == Err(invalid_sizes(old_size=named, new_size=5)), (
-            old_size
-        )
+    for old_size in (6, 2**63 - 1, 2**63, 2**64 - 1):
+        assert merkle_consistency_proof(TAGGED, hashes, old_size) == Err(
+            invalid_sizes(old_size=old_size, new_size=5)
+        ), old_size
+    # outside the u64 range, the argument's type: a TypeMismatch, before the count or a leaf hash is read
+    for outside in (-1, 2**64, -(2**100), 2**100):
+        for produce in (merkle_inclusion_proof, merkle_consistency_proof):
+            assert produce(TAGGED, hashes, outside) == mismatch(argument("uint64", 2)), (produce.__name__, outside)
+            assert produce(TAGGED, untyped([object()]), outside) == mismatch(argument("uint64", 2)), "before a type"
     assert ok(merkle_inclusion_proof(TAGGED, hashes, 4), "the last leaf").index == 4, "the last leaf"
     assert ok(merkle_consistency_proof(TAGGED, hashes, 0), "from the empty tree").path == (), "from the empty tree"
     assert ok(merkle_consistency_proof(TAGGED, hashes, 5), "to itself").path == (), "to itself"
@@ -269,7 +275,7 @@ def test_merkle_producers_refuse_the_index_or_size_before_reading_a_leaf_hash() 
     assert merkle_inclusion_proof(TAGGED, bad, 5) == Err(out_of_range(index=5, size=5)), "before a width"
     assert merkle_consistency_proof(TAGGED, bad, 6) == Err(invalid_sizes(old_size=6, new_size=5)), "before a width"
     assert merkle_inclusion_proof(TAGGED, untyped([object()]), 1) == Err(out_of_range(index=1, size=1)), "a type"
-    assert merkle_consistency_proof(TAGGED, untyped([object()]), -1) == Err(invalid_sizes(old_size=-1, new_size=1)), (
+    assert merkle_consistency_proof(TAGGED, untyped([object()]), 2) == Err(invalid_sizes(old_size=2, new_size=1)), (
         "before a type"
     )
     # each leaf hash's type before any width: element 3 is no bytes, after element 2 of the wrong width
@@ -279,46 +285,56 @@ def test_merkle_producers_refuse_the_index_or_size_before_reading_a_leaf_hash() 
 
     # every argument's type, by its position, before the index's range
     for produce in (merkle_inclusion_proof, merkle_consistency_proof):
-        assert produce(untyped(T), hashes, 9) == mismatch(argument("merkleHashing", 0)), produce.__name__
-        assert produce(TAGGED, untyped(iter(hashes)), 9) == mismatch(argument("array", 1)), produce.__name__
+        assert produce(untyped(T), untyped(None), -1) == mismatch(argument("merkleHashing", 0)), produce.__name__
+        assert produce(TAGGED, untyped(iter(hashes)), -1) == mismatch(argument("array", 1)), produce.__name__
         assert produce(TAGGED, untyped(b"".join(hashes)), 9) == mismatch(argument("array", 1)), produce.__name__
         for wrong in ("0", 0.0, True, None):
-            assert produce(TAGGED, hashes, untyped(wrong)) == mismatch(argument("integer", 2)), repr(wrong)
+            assert produce(TAGGED, hashes, untyped(wrong)) == mismatch(argument("uint64", 2)), repr(wrong)
 
 
 def test_merkle_digest_lists_keep_exact_refusals_after_an_invalid_width() -> None:
+    """Every reader of a list of Merkle digests (`merkle_root`'s and the producers' leaf hashes, the constructors'
+    paths) refuses the first of another width by its index and measured length, as `merkle::digest_of` refuses the
+    digest itself, and only once every element is of a bytes type."""
     valid = bytes(32)
     bad = b"x"
-    for path, index in (([bad], 0), ([valid, bad], 1), ([valid, bad, *([valid] * 64)], 1), ([bad, b"yy"], 0)):
-        leaf = Err(merkle_digest(merkle_subject.LeafHashes(index=index), 1))
-        element = Err(merkle_digest(merkle_subject.Path(index=index), 1))
-        assert merkle_root(TAGGED, path) == leaf, "a leaf hash, by its index"
-        assert InclusionProof.of(TAGGED, 0, 1, path) == element, "a path element, by its index"
-        assert ConsistencyProof.of(TAGGED, 0, 1, path) == element
-    # Boundary type errors still take precedence, including after an invalid-width digest: the path's element 1 (the
-    # path is merkle_root's argument 1 and the constructors' 3)
-    for result, position in (
-        (merkle_root(TAGGED, untyped([bad, object()])), 1),
-        (InclusionProof.of(TAGGED, 0, 1, untyped([bad, object()])), 3),
-        (ConsistencyProof.of(TAGGED, 0, 1, untyped([bad, object()])), 3),
-    ):
-        assert result == mismatch(argument("bytes", position, 1))
 
+    def readers(digests: object) -> tuple[tuple[str, object, Literal["leaf", "path"], int], ...]:
+        """Each reader's refusal of `digests`, what it names a digest, and its argument's position."""
+        return (
+            ("merkle_root", merkle_root(TAGGED, untyped(digests)), "leaf", 1),
+            ("merkle_inclusion_proof", merkle_inclusion_proof(TAGGED, untyped(digests), 0), "leaf", 1),
+            ("merkle_consistency_proof", merkle_consistency_proof(TAGGED, untyped(digests), 0), "leaf", 1),
+            ("InclusionProof.of", InclusionProof.of(TAGGED, 0, 1, untyped(digests)), "path", 3),
+            ("ConsistencyProof.of", ConsistencyProof.of(TAGGED, 0, 1, untyped(digests)), "path", 3),
+        )
+
+    def width_at(named: Literal["leaf", "path"], index: int, actual: int) -> Err[merkle_errors.Encoding]:
+        subject = merkle_subject.LeafHashes(index=index) if named == "leaf" else merkle_subject.Path(index=index)
+        return Err(merkle_digest(subject, actual))
+
+    cases = (
+        ([bad], 0, 1),
+        ([valid, bad], 1, 1),
+        ([valid, bad, *([valid] * 64)], 1, 1),
+        ([bad, b"yy"], 0, 1),
+        ([valid, valid + b"\x00", b""], 1, 33),
+        ([valid, memoryview(bytes(1 << 20))], 1, 1 << 20),
+        ([bytearray(valid), bytearray(31)], 1, 31),
+    )
+    for digests, index, actual in cases:
+        for name, refused, named, _ in readers(digests):
+            assert refused == width_at(named, index, actual), (name, index, actual)
+    # Boundary type errors still take precedence, including after an invalid-width digest: the list's element 1
+    for name, refused, _, position in readers([bad, object()]):
+        assert refused == mismatch(argument("bytes", position, 1)), name
     for tail in (bytearray(valid), memoryview(valid)):
-        path = untyped([bad, tail])
-        element = Err(merkle_digest(merkle_subject.Path(index=0), 1))
-        assert merkle_root(TAGGED, path) == Err(merkle_digest(merkle_subject.LeafHashes(index=0), 1))
-        assert InclusionProof.of(TAGGED, 0, 1, path) == element
-        assert ConsistencyProof.of(TAGGED, 0, 1, path) == element
+        for name, refused, named, _ in readers([bad, tail]):
+            assert refused == width_at(named, 0, 1), (name, type(tail).__name__)
     released = memoryview(valid)
     released.release()
-    path = untyped([bad, released])
-    for result, position in (
-        (merkle_root(TAGGED, path), 1),
-        (InclusionProof.of(TAGGED, 0, 1, path), 3),
-        (ConsistencyProof.of(TAGGED, 0, 1, path), 3),
-    ):
-        assert result == mismatch(argument("bytes", position, 1)), "a released memoryview is no bytes"
+    for name, refused, _, position in readers([bad, released]):
+        assert refused == mismatch(argument("bytes", position, 1)), f"{name}: a released memoryview is no bytes"
 
 
 def test_value_commitments_hash_as_the_leaf_of_a_value() -> None:
@@ -686,9 +702,9 @@ def test_trie_prove_without_queries_and_of_the_empty_trie() -> None:
 
 
 def test_trie_prove_refuses_by_cheap_checks_first() -> None:
-    """Every argument's type, in order; then each value hash's width, each entry's key and each query key against the
-    mode, in order, by measured lengths (the reference's refusals: building the trie, then proving); then the proof's
-    weight."""
+    """Every argument's own type, in order; then each list's elements' types, list by list in order; then each value
+    hash's width, each entry's key and each query key against the mode, in order, by measured lengths (the reference's
+    refusals: building the trie, then proving); then the proof's weight."""
     mode = ok(KeyMode.fixed(2), "fixed 2")
     v = bytes(32)
     entries = [(b"\x00\x01", v), (b"\x80\x01", v)]
@@ -744,6 +760,22 @@ def test_trie_prove_refuses_by_cheap_checks_first() -> None:
     assert trie_prove(T, mode, keyed, ranges=untyped([(b"", "z")])) == mismatch(argument("bytes", 5, 0)), "until"
     assert trie_prove(T, mode, keyed, [b"\x01\x02\x03"], [], untyped([1])) == mismatch(argument("mapEntry", 5, 0)), (
         "the last argument's type before the first width or key"
+    )
+    # every argument's own type before any list's elements, then the elements, list by list
+    assert trie_prove(T, mode, untyped([None]), untyped(None)) == mismatch(argument("array", 3)), "keys before entry 0"
+    assert trie_prove(T, mode, untyped([None]), [], [], untyped(None)) == mismatch(argument("array", 5)), "ranges"
+    assert trie_prove(T, mode, keyed, untyped([1]), untyped(b"")) == mismatch(argument("array", 4)), (
+        "prefixes before key 0"
+    )
+    assert trie_prove(T, untyped(None), untyped(None), untyped(None)) == mismatch(argument("keyMode", 1)), "in order"
+    assert trie_prove(T, mode, untyped([None]), untyped([1]), untyped([1]), untyped([1])) == mismatch(
+        argument("keyValueHash", 2, 0)
+    ), "the entries' elements first"
+    assert trie_prove(T, mode, keyed, untyped([1]), untyped([1]), untyped([1])) == mismatch(argument("bytes", 3, 0)), (
+        "then the keys'"
+    )
+    assert trie_prove(T, mode, keyed, [], untyped([1]), untyped([1])) == mismatch(argument("bytes", 4, 0)), (
+        "then the prefixes'"
     )
     # a range is a pair, a list or a tuple
     listed = trie_prove(T, mode, entries, ranges=untyped([[b"\x00", None], [b"\x00", b"\x80"]]))
@@ -879,20 +911,24 @@ def test_poseidon_merkle_vectors() -> None:
 
 
 def test_poseidon_tree_root_refuses_the_depth_then_each_entry() -> None:
-    """The depth first, as the verifiers read theirs; then every entry's type (a pair of ints); then each leaf as a
-    field element, then each position against `2**depth`, in order, as the reference's binding reads its entries' leaves
-    and then inserts them."""
+    """Each argument's own type first; then the depth's range, as the verifiers read theirs; then every entry's type (a
+    pair of ints); then every leaf as a field element (`Encoding`, naming the entry), then each position against
+    `2**depth`, each in order, as the reference's binding reads its entries' leaves and then inserts them."""
     zeros = ok(poseidon_zero_hashes(4), "zeros")
     assert poseidon_tree_root(4, []) == Ok(zeros[4]), "the empty tree's root is the top zero hash"
     assert poseidon_tree_root(4, [(3, 5), (3, 0)]) == Ok(zeros[4]), "a later 0 empties a position"
     assert isinstance(poseidon_tree_root(256, [(2**256 - 1, 1)]), Ok), "the deepest tree's last position"
-    # the depth: Depth by its sign and bit length, before the entries are read
-    for depth, negative, bits in ((0, False, 0), (257, False, 9), (-1, True, 1), (2**100, False, 101), (-256, True, 9)):
-        refused = poseidon_tree_root(depth, untyped("no entries"))
-        assert refused == Err(pmt_errors.Depth(negative=negative, depth_bits=bits)), depth
+    # each argument's own type, in order, before the depth's range
     assert poseidon_tree_root(untyped("4"), []) == mismatch(argument("integer", 0)), "the depth: an int"
     assert poseidon_tree_root(untyped(4.0), []) == mismatch(argument("integer", 0)), "nor a float"
+    assert poseidon_tree_root(untyped(True), untyped(None)) == mismatch(argument("integer", 0)), "nor a bool, first"
     assert poseidon_tree_root(4, untyped({3: 5})) == mismatch(argument("array", 1)), "the entries: a list or tuple"
+    assert poseidon_tree_root(0, untyped(None)) == mismatch(argument("array", 1)), "the entries' type before Depth"
+    assert poseidon_tree_root(2**100, untyped("no entries")) == mismatch(argument("array", 1)), "before a wide Depth"
+    # the depth: Depth by its sign and bit length, before any entry is read
+    for depth, negative, bits in ((0, False, 0), (257, False, 9), (-1, True, 1), (2**100, False, 101), (-256, True, 9)):
+        refused = poseidon_tree_root(depth, untyped([None, (0, FR_MODULUS), (-1, 1)]))
+        assert refused == Err(pmt_errors.Depth(negative=negative, depth_bits=bits)), depth
     # each entry: a pair of ints, at its place
     for bad in ((3,), (3, 5, 7), [3, "5"], ("3", 5), (True, 5), (3, 5.0), 3, None):
         assert poseidon_tree_root(4, untyped([(0, 1), bad])) == mismatch(argument("positionedLeaf", 1, 1)), repr(bad)
@@ -912,14 +948,21 @@ def test_poseidon_tree_root_refuses_the_depth_then_each_entry() -> None:
     assert poseidon_tree_root(64, [(2**64, 1)]) == position(False, 65, 64), "past what a u64 holds"
     assert poseidon_tree_root(256, [(2**256, 1)]) == position(False, 257, 256), "past the deepest tree"
     assert poseidon_tree_root(4, [(3, 1), (17, 1), (-1, 1)]) == position(False, 5), "the first refused, in order"
-    # a leaf as a field element (NonCanonical, by its sign and bit length), every leaf before any position
-    non_canonical = poseidon_errors.NonCanonical
-    assert poseidon_tree_root(4, [(0, FR_MODULUS)]) == Err(non_canonical(negative=False, bits=254)), "r"
-    assert poseidon_tree_root(4, [(0, -1)]) == Err(non_canonical(negative=True, bits=1)), "negative"
-    assert poseidon_tree_root(4, [(0, 2**100_000)]) == Err(non_canonical(negative=False, bits=100_001)), "wide"
-    assert poseidon_tree_root(4, [(16, 1), (0, FR_MODULUS)]) == Err(non_canonical(negative=False, bits=254)), (
-        "every leaf before any position"
-    )
+
+    # a leaf as a field element: `Encoding`, the element naming its entry, with Poseidon's `NonCanonical` (by the
+    # leaf's sign and bit length); every leaf before any position
+    def leaf(index: int, negative: bool, bits: int) -> Err[pmt_errors.PoseidonMerkleError]:
+        error = poseidon_errors.NonCanonical(negative=negative, bits=bits)
+        return Err(
+            pmt_errors.Encoding(reason=pmt_encoding.Element(subject=pmt_subject.Entry(index=index), error=error))
+        )
+
+    assert poseidon_tree_root(4, [(0, FR_MODULUS)]) == leaf(0, False, 254), "r"
+    assert poseidon_tree_root(4, [(0, -1)]) == leaf(0, True, 1), "negative"
+    assert poseidon_tree_root(4, [(0, 2**100_000)]) == leaf(0, False, 100_001), "wide"
+    assert poseidon_tree_root(4, [(0, 1), (1, FR_MODULUS - 1), (2, -(2**300))]) == leaf(2, True, 301), "by its index"
+    assert poseidon_tree_root(4, [(0, 2**256), (1, -1)]) == leaf(0, False, 257), "the first refused, in order"
+    assert poseidon_tree_root(4, [(16, 1), (0, FR_MODULUS)]) == leaf(1, False, 254), "every leaf before any position"
 
 
 def test_poseidon_verifier_depth_binds_the_proof() -> None:
@@ -1284,8 +1327,9 @@ def test_producers_copy_no_buffer_before_a_refusal() -> None:
 
 
 def producers_copy_no_buffer_before_a_refusal() -> None:
-    """The producers measure before they copy: a refusal of an index or old size, a value hash's width, or an entry's or
-    a query's key copies no caller buffer (a `memoryview`'s copy is a Python allocation, which tracemalloc sees)."""
+    """The producers, and every reader of a list of Merkle digests, measure before they copy: a refusal of an index or
+    old size, a Merkle digest's width, a value hash's width, or an entry's or a query's key copies no caller buffer (a
+    `memoryview`'s copy is a Python allocation, which tracemalloc sees)."""
     big = memoryview(bytes(1 << 20))
     one = memoryview(b"\x01")
     v = memoryview(bytes(32))
@@ -1297,7 +1341,20 @@ def producers_copy_no_buffer_before_a_refusal() -> None:
             reason=trie_encoding.InvalidDigest(subject=trie_subject.ValueHash(index=0), error=width(1 << 20))
         )
     )
+    wide = [v, big, v]
+    leaf_width = Err(merkle_digest(merkle_subject.LeafHashes(index=1), 1 << 20))
+    path_width = Err(merkle_digest(merkle_subject.Path(index=1), 1 << 20))
     with Traced() as traced:
+        assert merkle_root(TAGGED, wide) == leaf_width
+        assert traced.step() < SMALL, "merkle_root: a leaf hash of another width"
+        assert merkle_inclusion_proof(TAGGED, wide, 0) == leaf_width
+        assert traced.step() < SMALL, "merkle_inclusion_proof: a leaf hash of another width"
+        assert merkle_consistency_proof(TAGGED, wide, 1) == leaf_width
+        assert traced.step() < SMALL, "merkle_consistency_proof: a leaf hash of another width"
+        assert InclusionProof.of(TAGGED, 0, 8, wide) == path_width
+        assert traced.step() < SMALL, "InclusionProof.of: a path element of another width"
+        assert ConsistencyProof.of(TAGGED, 1, 8, wide) == path_width
+        assert traced.step() < SMALL, "ConsistencyProof.of: a path element of another width"
         assert merkle_inclusion_proof(TAGGED, leaves, 2) == Err(merkle_errors.IndexOutOfRange(index=2, size=2))
         assert traced.step() < SMALL, "an index past the leaves"
         assert merkle_consistency_proof(TAGGED, leaves, 3) == Err(merkle_errors.InvalidSizes(old_size=3, new_size=2))

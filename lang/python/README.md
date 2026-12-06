@@ -1,8 +1,9 @@
 # dilf4s for Python
 
 PyO3 bindings over the dilf4s Rust SDK (`lang/rust`): the canonical data model, signatures, proof verifiers and
-producers, and the JLVM, with the same bytes and the same refusals as every other dilf4s language. Every shared vector
-the Rust SDK gates runs through this package's API in its tests.
+producers, and the JLVM, with Rust's bytes and refusals. Every shared vector the Rust SDK gates runs through this
+package's API in its tests, so the producers give the bytes the shared vectors pin, as Rust does. Where the languages
+still differ past what the vectors pin, `docs/guides/parity.md` records it.
 
 - `dilf4s.core`: canonical values, CBOR, the JSON mapping, tagged hashing and value commitments.
 - `dilf4s.signing`: signature verification for every scheme, signing and key derivation, VRFs, KES and sigma proofs.

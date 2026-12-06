@@ -362,7 +362,7 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     (
         "merkle_inclusion_proof index",
         lambda: proofs.merkle_inclusion_proof(TAGGED, [], untyped("0")),
-        arg("integer", 2),
+        arg("uint64", 2),
     ),
     (
         "merkle_inclusion_proof leaf",
@@ -372,7 +372,7 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     (
         "merkle_consistency_proof size",
         lambda: proofs.merkle_consistency_proof(TAGGED, [], untyped(0.0)),
-        arg("integer", 2),
+        arg("uint64", 2),
     ),
     (
         "merkle_consistency_proof leaf",
