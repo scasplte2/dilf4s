@@ -3,7 +3,10 @@
 // Package sigmavectors holds the models of shared/schemas/sigma-vectors.cddl.
 package sigmavectors
 
-import "github.com/scasplte2/dilf4s/lang/go/core"
+import (
+	"fmt"
+	"github.com/scasplte2/dilf4s/lang/go/core"
+)
 
 // Hex0x is `hex0x` (shared/schemas/sigma-vectors.cddl).
 type Hex0x = string
@@ -339,6 +342,36 @@ func (SigmaPropositionCodec) Decode(v core.Value) (SigmaProposition, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *SigmaPropositionCodec) IsNil() bool { return c == nil }
+
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x SigmaProposition) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "SigmaProposition{") {
+		return
+	}
+	s.Text("Type: ")
+	core.ShowValue[SigmaType](s, depth+1, x.Type)
+	s.Text(", Pk: ")
+	core.ShowOptionalOf(core.ShowValue[string])(s, depth+1, x.Pk)
+	s.Text(", G: ")
+	core.ShowOptionalOf(core.ShowValue[string])(s, depth+1, x.G)
+	s.Text(", H: ")
+	core.ShowOptionalOf(core.ShowValue[string])(s, depth+1, x.H)
+	s.Text(", U: ")
+	core.ShowOptionalOf(core.ShowValue[string])(s, depth+1, x.U)
+	s.Text(", V: ")
+	core.ShowOptionalOf(core.ShowValue[string])(s, depth+1, x.V)
+	s.Text(", K: ")
+	core.ShowOptionalOf(core.ShowValue[uint32])(s, depth+1, x.K)
+	s.Text(", Children: ")
+	core.ShowOptionalOf(core.ShowSliceOf(core.ShowValue[SigmaProposition]))(s, depth+1, x.Children)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x SigmaProposition) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x SigmaProposition) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
 // SigmaType is `sigma-type` (shared/schemas/sigma-vectors.cddl).
 type SigmaType string

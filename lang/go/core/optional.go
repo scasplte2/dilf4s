@@ -30,10 +30,13 @@ func (o Optional[T]) OrElse(d T) T {
 	return d
 }
 
-// String is the value's own form when present, else "none".
-func (o Optional[T]) String() string {
-	if !o.ok {
-		return "none"
-	}
-	return fmt.Sprint(o.value)
-}
+// ShowAt shows the value when present, else "none" (Show): a value that shows itself (a recursive model's record) at
+// depth, anything else as fmt formats it.
+func (o Optional[T]) ShowAt(s *Show, depth int) { ShowOptionalOf(ShowValue[T])(s, depth, o) }
+
+// String is the value's own form when present, else "none", within DebugBudget bytes (ShowOf).
+func (o Optional[T]) String() string { return ShowOf(o) }
+
+// Format writes String under verb as fmt formats a string, so that no verb has fmt walk the value's unexported field,
+// which would bypass a recursive model's own bounded Format.
+func (o Optional[T]) Format(f fmt.State, verb rune) { FormatShown(f, verb, o) }

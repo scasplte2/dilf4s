@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"iter"
 	"slices"
 )
@@ -111,6 +112,17 @@ func (m TextMap[T]) Get(key string) (T, bool) {
 
 // Keys is a copy of the keys, in canonical key order.
 func (m TextMap[T]) Keys() []string { return slices.Clone(m.keys) }
+
+// ShowAt shows the map as `{"k": v}`, in canonical key order (Show): a value that shows itself (a recursive model's
+// record) at depth, anything else as fmt formats it.
+func (m TextMap[T]) ShowAt(s *Show, depth int) { ShowTextMapOf(ShowValue[T])(s, depth, m) }
+
+// String is the map as `{"k": v}`, in canonical key order, within DebugBudget bytes (ShowOf).
+func (m TextMap[T]) String() string { return ShowOf(m) }
+
+// Format writes String under verb as fmt formats a string, so that no verb has fmt walk the map's unexported fields,
+// which would bypass a recursive model's own bounded Format.
+func (m TextMap[T]) Format(f fmt.State, verb rune) { FormatShown(f, verb, m) }
 
 // All yields the entries in canonical key order.
 func (m TextMap[T]) All() iter.Seq2[string, T] {

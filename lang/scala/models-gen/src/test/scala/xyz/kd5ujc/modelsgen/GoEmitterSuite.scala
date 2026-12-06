@@ -285,6 +285,53 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("\tL []A\n")), "a slice"))
   }
 
+  pureTest("each record of a recursive model's cycle formats itself within a bound; a record of no cycle does not") {
+    // a cycle through three rules, which Rust's walks refuse (`ProfileRefusal.RecursionThroughSeveral`)
+    val out = goOnly("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
+    val shows = Vector(
+      "\ts.Text(\"B: \")\n\tcore.ShowPointerOf(core.ShowValue[B])(s, depth+1, x.B)\n",
+      "\ts.Text(\", U: \")\n\tcore.ShowValue[U](s, depth+1, x.U)\n",
+      "\ts.Text(\", L: \")\n\tcore.ShowSliceOf(core.ShowValue[A])(s, depth+1, x.L)\n",
+      "\ts.Text(\"A: \")\n\tcore.ShowOptionalOf(core.ShowPointerOf(core.ShowValue[A]))(s, depth+1, x.A)\n"
+    )
+    val methods = for {
+      t <- Vector("A", "B")
+      m <- Vector(
+        s"func (x $t) ShowAt(s *core.Show, depth int) {\n\tif !s.Open(depth, \"$t{\") {\n\t\treturn\n\t}\n",
+        s"func (x $t) String() string { return core.ShowOf(x) }\n",
+        s"func (x $t) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }\n"
+      )
+    } yield m
+    (shows ++ methods)
+      .map(code => expect(out.exists(_.contains(code)), s"generates $code"))
+      .reduce(_ and _)
+      .and(expect(out.exists(!_.contains("func (x C) ShowAt")), "a record of no cycle formats as fmt does"))
+      .and(expect(out.exists(_.contains("import (\n\t\"fmt\"\n")), "imports fmt"))
+      .and(expect(go("r = { \"x\": uint }\n").exists(s => !s.contains("ShowAt") && !s.contains("\"fmt\"")), "nothing shown, no fmt"))
+  }
+
+  pureTest("a field of a recursive model's record named like a method its type has is refused, as is a core module's Show") {
+    def refused(key: String, method: String) =
+      Left(
+        GenError.Unsupported(
+          "t:n",
+          UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Go, ProfileRefusal.MethodField(key, method)))
+        )
+      )
+    Vector("string" -> "String", "format" -> "Format", "show-at" -> "ShowAt").map {
+      case (key, method) => expect.same(refused(key, method), goOnly(s"n = { \"$key\": uint, ? \"next\": n }\n"))
+    }
+      .reduce(_ and _)
+      // a record of no cycle has no such method
+      .and(expect(goOnly("r = { \"string\": uint, \"format\": uint, \"show-at\": uint }\n").isRight, "no cycle, no methods"))
+      .and(
+        expect.same(
+          Some(GenError.ReservedName("codec-errors", Language.Go, "Show")),
+          gen("codec-errors" -> "show = uint\n").swap.toOption
+        )
+      )
+  }
+
   pureTest("names Go would declare twice, packages it could not import, and cycles between packages are generator errors") {
     expect(
       gen("t" -> "x = uint\nencode-x = { \"y\": uint }\n").swap.exists {

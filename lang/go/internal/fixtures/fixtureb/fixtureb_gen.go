@@ -749,6 +749,26 @@ func (NodeCodec) Decode(v core.Value) (Node, error) {
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *NodeCodec) IsNil() bool { return c == nil }
 
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x Node) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "Node{") {
+		return
+	}
+	s.Text("Value: ")
+	core.ShowValue[uint64](s, depth+1, x.Value)
+	s.Text(", Next: ")
+	core.ShowOptionalOf(core.ShowPointerOf(core.ShowValue[Node]))(s, depth+1, x.Next)
+	s.Text(", Children: ")
+	core.ShowSliceOf(core.ShowValue[Node])(s, depth+1, x.Children)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x Node) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x Node) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
 // Op is `op` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Op string
 
@@ -1033,6 +1053,22 @@ func (PingCodec) Decode(v core.Value) (Ping, error) {
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *PingCodec) IsNil() bool { return c == nil }
 
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x Ping) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "Ping{") {
+		return
+	}
+	s.Text("Pong: ")
+	core.ShowOptionalOf(core.ShowPointerOf(core.ShowValue[Pong]))(s, depth+1, x.Pong)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x Ping) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x Ping) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
 // Pong is `pong` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Pong struct {
 	// Ping is the `ping` entry.
@@ -1080,6 +1116,22 @@ func (PongCodec) Decode(v core.Value) (Pong, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *PongCodec) IsNil() bool { return c == nil }
+
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x Pong) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "Pong{") {
+		return
+	}
+	s.Text("Ping: ")
+	core.ShowPointerOf(core.ShowValue[Ping])(s, depth+1, x.Ping)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x Pong) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x Pong) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
 // Tree is `tree` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 //
@@ -1141,6 +1193,24 @@ func (TreeCodec) Decode(v core.Value) (Tree, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *TreeCodec) IsNil() bool { return c == nil }
+
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x Tree) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "Tree{") {
+		return
+	}
+	s.Text("Left: ")
+	core.ShowValue[Branch](s, depth+1, x.Left)
+	s.Text(", Right: ")
+	core.ShowValue[Branch](s, depth+1, x.Right)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x Tree) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x Tree) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
 // Wide is `wide` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Wide uint32

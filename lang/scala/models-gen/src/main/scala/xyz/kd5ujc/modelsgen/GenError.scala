@@ -192,6 +192,9 @@ enum ProfileRefusal {
   case GroupRule, LiteralOutsideRecord
   case OptionalLiteral(field: String)
   case NoExportedFieldName(name: String)
+
+  /** A field of a recursive model's record (by its wire key) whose Go name is a method its type has (`method`). */
+  case MethodField(key: String, method: String)
   case NoExportedTypeName(name: String)
   case EnumerationCaseOutOfRange(name: String)
   case InvalidAlternativeName(source: String)
@@ -256,7 +259,9 @@ enum ProfileRefusal {
     case LiteralOutsideRecord      => "literal outside a required record field"
     case OptionalLiteral(field)    => s"optional literal field $field"
     case NoExportedFieldName(name) => s"key ${CanonicalEmitter.literal(name)} has no exported Go name"
-    case NoExportedTypeName(name)  => s"name $name has no exported Go form"
+    case MethodField(key, method) =>
+      s"key ${CanonicalEmitter.literal(key)} is $method in Go, a method of its recursive model's type, which formats it within a bound"
+    case NoExportedTypeName(name)        => s"name $name has no exported Go form"
     case EnumerationCaseOutOfRange(name) => s"enumeration case $name beyond CDDL int"
     case InvalidAlternativeName(source)  => s"choice alternative $source has no identifier form"
     case CoreReferences(modules)         => s"a core module naming ${modules.mkString(", ")} (core cannot import a generated package)"

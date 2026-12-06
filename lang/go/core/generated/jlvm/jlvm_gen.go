@@ -3,7 +3,10 @@
 // Package jlvm holds the models of shared/schemas/jlvm.cddl.
 package jlvm
 
-import "github.com/scasplte2/dilf4s/lang/go/core"
+import (
+	"fmt"
+	"github.com/scasplte2/dilf4s/lang/go/core"
+)
 
 // JlvmApply is `jlvm-apply` (shared/schemas/jlvm.cddl).
 type JlvmApply struct {
@@ -64,6 +67,24 @@ func (JlvmApplyCodec) Decode(v core.Value) (JlvmApply, error) {
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *JlvmApplyCodec) IsNil() bool { return c == nil }
 
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x JlvmApply) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "JlvmApply{") {
+		return
+	}
+	s.Text("Op: ")
+	core.ShowValue[JlvmOp](s, depth+1, x.Op)
+	s.Text(", Args: ")
+	core.ShowSliceOf(core.ShowValue[JlvmExpr])(s, depth+1, x.Args)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x JlvmApply) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x JlvmApply) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
 // JlvmArray is `jlvm-array` (shared/schemas/jlvm.cddl).
 type JlvmArray struct {
 	// Arr is the `arr` entry.
@@ -111,6 +132,22 @@ func (JlvmArrayCodec) Decode(v core.Value) (JlvmArray, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *JlvmArrayCodec) IsNil() bool { return c == nil }
+
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x JlvmArray) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "JlvmArray{") {
+		return
+	}
+	s.Text("Arr: ")
+	core.ShowSliceOf(core.ShowValue[JlvmExpr])(s, depth+1, x.Arr)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x JlvmArray) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x JlvmArray) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
 // JlvmExpr is `jlvm-expr` (shared/schemas/jlvm.cddl): a choice of JlvmNull, JlvmLit, JlvmVar, JlvmVarAt, JlvmApply, JlvmSpread, JlvmArray and JlvmMap, each held by value (a pointer to one is no alternative).
 type JlvmExpr interface {
@@ -355,6 +392,22 @@ func (JlvmMapCodec) Decode(v core.Value) (JlvmMap, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *JlvmMapCodec) IsNil() bool { return c == nil }
+
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x JlvmMap) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "JlvmMap{") {
+		return
+	}
+	s.Text("Map: ")
+	core.ShowTextMapOf(core.ShowValue[JlvmExpr])(s, depth+1, x.Map)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x JlvmMap) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x JlvmMap) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
 
 // JlvmNull is `jlvm-null` (shared/schemas/jlvm.cddl).
 //
@@ -841,6 +894,24 @@ func (JlvmSpreadCodec) Decode(v core.Value) (JlvmSpread, error) {
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *JlvmSpreadCodec) IsNil() bool { return c == nil }
 
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x JlvmSpread) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "JlvmSpread{") {
+		return
+	}
+	s.Text("Spread: ")
+	core.ShowValue[JlvmOp](s, depth+1, x.Spread)
+	s.Text(", Arg: ")
+	core.ShowValue[JlvmExpr](s, depth+1, x.Arg)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x JlvmSpread) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x JlvmSpread) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
 // JlvmVar is `jlvm-var` (shared/schemas/jlvm.cddl).
 //
 // "$name.path" reads a binding (host, let or callback); any other path reads the input data.
@@ -962,3 +1033,21 @@ func (JlvmVarAtCodec) Decode(v core.Value) (JlvmVarAt, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *JlvmVarAtCodec) IsNil() bool { return c == nil }
+
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x JlvmVarAt) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "JlvmVarAt{") {
+		return
+	}
+	s.Text("Path: ")
+	core.ShowValue[JlvmExpr](s, depth+1, x.Path)
+	s.Text(", Default: ")
+	core.ShowOptionalOf(core.ShowValue[core.Value])(s, depth+1, x.Default)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x JlvmVarAt) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x JlvmVarAt) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
