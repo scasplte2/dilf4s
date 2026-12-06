@@ -326,7 +326,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(expect.same(decoded, misusedFamily.decode(CanonicalValue.map(List("kind" -> txt("Other"))).fixture)))
       .and(expect.same(decoded, CanonicalDecoder.vector(0, None)(using misusedFamily).decode(empty)))
       .and(expect.same(Some(wire.CodecMisuse.SchemaCases), CanonicalDecoder.family[ByteVector]().misuse))
-      .and(expect.same(encoded, Codec.optionalField("a", misusedBytes, None)))
+      .and(expect.same(encoded, Codec.optionalField("a", misusedBytes, None, Codec.Level.Root).value.value))
       .and(expect.same(atA, absent.decode(emptyMap)))
       .and(expect.same(atA, required.decode(emptyMap)))
       .and(

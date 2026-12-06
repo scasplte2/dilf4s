@@ -156,7 +156,10 @@ object CanonicalEmitterSuite extends FunSuite {
         )
       )
       .and(
-        expect(view.exists(_.contains("  lazy val codec: Codec[JlvmCryptoCause] = Codec(")), "a native family's view has its codec (G4)")
+        expect(
+          view.exists(_.contains("  lazy val codec: Codec[JlvmCryptoCause] = Codec.leveled(")),
+          "a native family's view has its codec (G4)"
+        )
       )
       // a native family holding free text is refused (G2), as every family is, and so is one holding it through a
       // nested family, by the nested family holding it

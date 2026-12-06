@@ -7,12 +7,12 @@ import xyz.kd5ujc.core.canonical.{Canonical, CanonicalDecoder, Codec}
 final case class BloomFilter(m: Int, k: Int, b: ByteVector)
 
 object BloomFilter {
-  lazy val codec: Codec[BloomFilter] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("m", Codec.intIn(64, 16777216), a.m),
-        Codec.field("k", Codec.intIn(1, 32), a.k),
-        Codec.field("b", Codec.bytes, a.b)
+  lazy val codec: Codec[BloomFilter] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("m", Codec.intIn(64, 16777216), a.m, inner),
+        Codec.field("k", Codec.intIn(1, 32), a.k, inner),
+        Codec.field("b", Codec.bytes, a.b, inner)
       )),
     CanonicalDecoder.record(Set("m", "k", "b")) { fields$ =>
       for {

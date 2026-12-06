@@ -66,21 +66,22 @@ object StoreConfigReason {
     def kind: StoreConfigReasonKind = StoreConfigReasonKind.BlockCacheBytes
   }
 
-  lazy val codec: Codec[StoreConfigReason] = Codec(
-    {
-      case a: StoreConfigReason.ScanChunkSize =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ScanChunkSize"),
-          Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual),
-          Codec.field("minimum", Codec.intIn(-2147483648, 2147483647), a.minimum)
-        ))
-      case a: StoreConfigReason.BlockCacheBytes =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BlockCacheBytes"),
-          Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual),
-          Codec.field("minimum", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.minimum)
-        ))
-    },
+  lazy val codec: Codec[StoreConfigReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: StoreConfigReason.ScanChunkSize =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ScanChunkSize", inner),
+            Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual, inner),
+            Codec.field("minimum", Codec.intIn(-2147483648, 2147483647), a.minimum, inner)
+          ))
+        case a: StoreConfigReason.BlockCacheBytes =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BlockCacheBytes", inner),
+            Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual, inner),
+            Codec.field("minimum", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.minimum, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreConfigReason](
       "ScanChunkSize" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreConfigReason](Set("kind", "actual", "minimum")) { fields$ =>
           for {
@@ -278,79 +279,80 @@ object StoreCorruptionReason {
     def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.IndexOutOfStep
   }
 
-  lazy val codec: Codec[StoreCorruptionReason] = Codec(
-    {
-      case a: StoreCorruptionReason.Width =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Width"),
-          Codec.field("record", Codec.defer(xyz.kd5ujc.models.store_errors.StoreRecord.codec), a.record),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected)
-        ))
-      case a: StoreCorruptionReason.VersionRecordCount =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VersionRecordCount"),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected)
-        ))
-      case a: StoreCorruptionReason.Value =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Value"),
-          Codec.field("context", Codec.defer(xyz.kd5ujc.models.store_errors.StoreContext.codec), a.context),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
-        ))
-      case a: StoreCorruptionReason.Hash =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Hash"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
-        ))
-      case StoreCorruptionReason.TrieBranchInvariant =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TrieBranchInvariant")
-        ))
-      case a: StoreCorruptionReason.NodeHashMismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NodeHashMismatch"),
-          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected),
-          Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed)
-        ))
-      case a: StoreCorruptionReason.MissingPerfectNode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingPerfectNode"),
-          Codec.field("level", Codec.longIn(0L, 9007199254740991L), a.level),
-          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
-        ))
-      case a: StoreCorruptionReason.SequenceRecordTooShort =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SequenceRecordTooShort"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
-          Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum)
-        ))
-      case a: StoreCorruptionReason.MissingSequenceEntry =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingSequenceEntry"),
-          Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence)
-        ))
-      case a: StoreCorruptionReason.MissingHead =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingHead"),
-          Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence)
-        ))
-      case a: StoreCorruptionReason.StoresOutOfStep =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "StoresOutOfStep"),
-          Codec.field("state", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.state),
-          Codec.field("history", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.history),
-          Codec.field("values", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.values)
-        ))
-      case a: StoreCorruptionReason.IndexOutOfStep =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "IndexOutOfStep"),
-          Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence),
-          Codec.field("currentPresent", Codec.bool, a.currentPresent),
-          Codec.field("nextPresent", Codec.bool, a.nextPresent)
-        ))
-    },
+  lazy val codec: Codec[StoreCorruptionReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: StoreCorruptionReason.Width =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Width", inner),
+            Codec.field("record", Codec.defer(xyz.kd5ujc.models.store_errors.StoreRecord.codec), a.record, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner)
+          ))
+        case a: StoreCorruptionReason.VersionRecordCount =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VersionRecordCount", inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner)
+          ))
+        case a: StoreCorruptionReason.Value =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Value", inner),
+            Codec.field("context", Codec.defer(xyz.kd5ujc.models.store_errors.StoreContext.codec), a.context, inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause, inner)
+          ))
+        case a: StoreCorruptionReason.Hash =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Hash", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error, inner)
+          ))
+        case StoreCorruptionReason.TrieBranchInvariant =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TrieBranchInvariant", inner)
+          ))
+        case a: StoreCorruptionReason.NodeHashMismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NodeHashMismatch", inner),
+            Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected, inner),
+            Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed, inner)
+          ))
+        case a: StoreCorruptionReason.MissingPerfectNode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingPerfectNode", inner),
+            Codec.field("level", Codec.longIn(0L, 9007199254740991L), a.level, inner),
+            Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index, inner)
+          ))
+        case a: StoreCorruptionReason.SequenceRecordTooShort =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SequenceRecordTooShort", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner),
+            Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum, inner)
+          ))
+        case a: StoreCorruptionReason.MissingSequenceEntry =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingSequenceEntry", inner),
+            Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence, inner)
+          ))
+        case a: StoreCorruptionReason.MissingHead =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingHead", inner),
+            Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence, inner)
+          ))
+        case a: StoreCorruptionReason.StoresOutOfStep =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "StoresOutOfStep", inner),
+            Codec.field("state", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.state, inner),
+            Codec.field("history", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.history, inner),
+            Codec.field("values", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.values, inner)
+          ))
+        case a: StoreCorruptionReason.IndexOutOfStep =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "IndexOutOfStep", inner),
+            Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence, inner),
+            Codec.field("currentPresent", Codec.bool, a.currentPresent, inner),
+            Codec.field("nextPresent", Codec.bool, a.nextPresent, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreCorruptionReason](
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "record", "actual", "expected")) { fields$ =>
           for {
@@ -550,60 +552,61 @@ object StoreEncodingReason {
     def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.NamespaceBytes
   }
 
-  lazy val codec: Codec[StoreEncodingReason] = Codec(
-    {
-      case a: StoreEncodingReason.FixedWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "FixedWidth"),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case StoreEncodingReason.InvalidUtf8 =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidUtf8")
-        ))
-      case StoreEncodingReason.UnterminatedComponent =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnterminatedComponent")
-        ))
-      case StoreEncodingReason.InvalidEscape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidEscape")
-        ))
-      case a: StoreEncodingReason.Value =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Value"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
-        ))
-      case a: StoreEncodingReason.Hash =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Hash"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
-        ))
-      case a: StoreEncodingReason.EncodedSize =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EncodedSize"),
-          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
-        ))
-      case a: StoreEncodingReason.StateKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "StateKey"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.codec_errors.StateKeyError.codec), a.error)
-        ))
-      case a: StoreEncodingReason.NamespaceCharacters =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NamespaceCharacters"),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
-          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
-        ))
-      case a: StoreEncodingReason.NamespaceBytes =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NamespaceBytes"),
-          Codec.field("name", Codec.preview, a.name),
-          Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum),
-          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
-        ))
-    },
+  lazy val codec: Codec[StoreEncodingReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: StoreEncodingReason.FixedWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "FixedWidth", inner),
+            Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case StoreEncodingReason.InvalidUtf8 =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidUtf8", inner)
+          ))
+        case StoreEncodingReason.UnterminatedComponent =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnterminatedComponent", inner)
+          ))
+        case StoreEncodingReason.InvalidEscape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidEscape", inner)
+          ))
+        case a: StoreEncodingReason.Value =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Value", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause, inner)
+          ))
+        case a: StoreEncodingReason.Hash =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Hash", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error, inner)
+          ))
+        case a: StoreEncodingReason.EncodedSize =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EncodedSize", inner),
+            Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit, inner)
+          ))
+        case a: StoreEncodingReason.StateKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "StateKey", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.codec_errors.StateKeyError.codec), a.error, inner)
+          ))
+        case a: StoreEncodingReason.NamespaceCharacters =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NamespaceCharacters", inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner),
+            Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum, inner)
+          ))
+        case a: StoreEncodingReason.NamespaceBytes =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NamespaceBytes", inner),
+            Codec.field("name", Codec.preview, a.name, inner),
+            Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum, inner),
+            Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreEncodingReason](
       "FixedWidth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "expected", "actual")) { fields$ =>
           for {
@@ -774,54 +777,55 @@ object StoreError {
     def kind: StoreErrorKind = StoreErrorKind.InvalidConfig
   }
 
-  lazy val codec: Codec[StoreError] = Codec(
-    {
-      case a: StoreError.Encoding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Encoding"),
-          Codec.field("context", Codec.defer(xyz.kd5ujc.models.store_errors.StoreContext.codec), a.context),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreEncodingReason.codec), a.reason)
-        ))
-      case a: StoreError.NotFound =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotFound"),
-          Codec.field("keyBytes", Codec.longIn(0L, 9223372036854775807L), a.keyBytes),
-          Codec.field("prefix", Codec.preview, a.prefix)
-        ))
-      case a: StoreError.VersionConflict =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VersionConflict"),
-          Codec.field("expected", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.expected),
-          Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual)
-        ))
-      case a: StoreError.UnknownVersion =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnknownVersion"),
-          Codec.field("requested", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.requested),
-          Codec.field("latest", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.latest)
-        ))
-      case a: StoreError.Pruned =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Pruned"),
-          Codec.field("requested", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.requested),
-          Codec.field("floor", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.floor)
-        ))
-      case a: StoreError.Backend =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Backend"),
-          Codec.field("operation", Codec.defer(xyz.kd5ujc.models.store_errors.StoreBackendOperation.codec), a.operation)
-        ))
-      case a: StoreError.Corrupt =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Corrupt"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreCorruptionReason.codec), a.reason)
-        ))
-      case a: StoreError.InvalidConfig =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidConfig"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreConfigReason.codec), a.reason)
-        ))
-    },
+  lazy val codec: Codec[StoreError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: StoreError.Encoding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Encoding", inner),
+            Codec.field("context", Codec.defer(xyz.kd5ujc.models.store_errors.StoreContext.codec), a.context, inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreEncodingReason.codec), a.reason, inner)
+          ))
+        case a: StoreError.NotFound =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotFound", inner),
+            Codec.field("keyBytes", Codec.longIn(0L, 9223372036854775807L), a.keyBytes, inner),
+            Codec.field("prefix", Codec.preview, a.prefix, inner)
+          ))
+        case a: StoreError.VersionConflict =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VersionConflict", inner),
+            Codec.field("expected", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: StoreError.UnknownVersion =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnknownVersion", inner),
+            Codec.field("requested", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.requested, inner),
+            Codec.field("latest", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.latest, inner)
+          ))
+        case a: StoreError.Pruned =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Pruned", inner),
+            Codec.field("requested", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.requested, inner),
+            Codec.field("floor", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.floor, inner)
+          ))
+        case a: StoreError.Backend =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Backend", inner),
+            Codec.field("operation", Codec.defer(xyz.kd5ujc.models.store_errors.StoreBackendOperation.codec), a.operation, inner)
+          ))
+        case a: StoreError.Corrupt =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Corrupt", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreCorruptionReason.codec), a.reason, inner)
+          ))
+        case a: StoreError.InvalidConfig =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidConfig", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreConfigReason.codec), a.reason, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreError](
       "Encoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "context", "reason")) { fields$ =>
           for {

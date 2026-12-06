@@ -43,25 +43,26 @@ object JlvmArgumentCount {
     def kind: JlvmArgumentCountKind = JlvmArgumentCountKind.AtLeast
   }
 
-  lazy val codec: Codec[JlvmArgumentCount] = Codec(
-    {
-      case a: JlvmArgumentCount.Exactly =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Exactly"),
-          Codec.field("count", Codec.longIn(0L, 9007199254740991L), a.count)
-        ))
-      case a: JlvmArgumentCount.Between =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Between"),
-          Codec.field("min", Codec.longIn(0L, 9007199254740991L), a.min),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmArgumentCount.AtLeast =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "AtLeast"),
-          Codec.field("min", Codec.longIn(0L, 9007199254740991L), a.min)
-        ))
-    },
+  lazy val codec: Codec[JlvmArgumentCount] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmArgumentCount.Exactly =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Exactly", inner),
+            Codec.field("count", Codec.longIn(0L, 9007199254740991L), a.count, inner)
+          ))
+        case a: JlvmArgumentCount.Between =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Between", inner),
+            Codec.field("min", Codec.longIn(0L, 9007199254740991L), a.min, inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmArgumentCount.AtLeast =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "AtLeast", inner),
+            Codec.field("min", Codec.longIn(0L, 9007199254740991L), a.min, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmArgumentCount](
       "Exactly" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmArgumentCount](Set("kind", "count")) { fields$ =>
           for {
@@ -145,25 +146,26 @@ object JlvmArithmeticReason {
     def kind: JlvmArithmeticReasonKind = JlvmArithmeticReasonKind.NonTerminatingDecimal
   }
 
-  lazy val codec: Codec[JlvmArithmeticReason] = Codec(
-    {
-      case JlvmArithmeticReason.DivisionByZero =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "DivisionByZero")
-        ))
-      case a: JlvmArithmeticReason.ExponentRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ExponentRange"),
-          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
-        ))
-      case a: JlvmArithmeticReason.NonTerminatingDecimal =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NonTerminatingDecimal"),
-          Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("numeratorBits", Codec.longIn(0L, 9007199254740991L), a.numeratorBits),
-          Codec.field("denominatorBits", Codec.longIn(0L, 9007199254740991L), a.denominatorBits)
-        ))
-    },
+  lazy val codec: Codec[JlvmArithmeticReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case JlvmArithmeticReason.DivisionByZero =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "DivisionByZero", inner)
+          ))
+        case a: JlvmArithmeticReason.ExponentRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ExponentRange", inner),
+            Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit, inner)
+          ))
+        case a: JlvmArithmeticReason.NonTerminatingDecimal =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NonTerminatingDecimal", inner),
+            Codec.field("negative", Codec.bool, a.negative, inner),
+            Codec.field("numeratorBits", Codec.longIn(0L, 9007199254740991L), a.numeratorBits, inner),
+            Codec.field("denominatorBits", Codec.longIn(0L, 9007199254740991L), a.denominatorBits, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmArithmeticReason](
       "DivisionByZero" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmArithmeticReason](Set("kind")) { _ => scala.util.Right(JlvmArithmeticReason.DivisionByZero) },
       "ExponentRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmArithmeticReason](Set("kind", "limit")) { fields$ =>
@@ -243,24 +245,25 @@ object JlvmCallName {
     def kind: JlvmCallNameKind = JlvmCallNameKind.Removed
   }
 
-  lazy val codec: Codec[JlvmCallName] = Codec(
-    {
-      case a: JlvmCallName.Operation =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Operation"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
-          Codec.field("name", Codec.preview, a.name)
-        ))
-      case JlvmCallName.Variable =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Variable")
-        ))
-      case a: JlvmCallName.Removed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Removed"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRemovedOp.codec), a.op)
-        ))
-    },
+  lazy val codec: Codec[JlvmCallName] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmCallName.Operation =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Operation", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner),
+            Codec.field("name", Codec.preview, a.name, inner)
+          ))
+        case JlvmCallName.Variable =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Variable", inner)
+          ))
+        case a: JlvmCallName.Removed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Removed", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRemovedOp.codec), a.op, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmCallName](
       "Operation" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCallName](Set("kind", "op", "name")) { fields$ =>
           for {
@@ -333,22 +336,23 @@ object JlvmConstruct {
     def kind: JlvmConstructKind = JlvmConstructKind.ObjectLiteral
   }
 
-  lazy val codec: Codec[JlvmConstruct] = Codec(
-    {
-      case a: JlvmConstruct.Operation =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Operation"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op)
-        ))
-      case JlvmConstruct.ArrayLiteral =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ArrayLiteral")
-        ))
-      case JlvmConstruct.ObjectLiteral =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ObjectLiteral")
-        ))
-    },
+  lazy val codec: Codec[JlvmConstruct] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmConstruct.Operation =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Operation", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner)
+          ))
+        case JlvmConstruct.ArrayLiteral =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ArrayLiteral", inner)
+          ))
+        case JlvmConstruct.ObjectLiteral =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ObjectLiteral", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmConstruct](
       "Operation" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmConstruct](Set("kind", "op")) { fields$ =>
           for {
@@ -492,59 +496,60 @@ object JlvmCryptoCause {
     def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.PoseidonMerkle
   }
 
-  lazy val codec: Codec[JlvmCryptoCause] = Codec(
-    {
-      case a: JlvmCryptoCause.Signing =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Signing"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.Sigma =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Sigma"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaError.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.Zk =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Zk"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkError.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.Groth16 =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Groth16"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Error.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.Vrf =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Vrf"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfError.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.Hash =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Hash"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.Merkle =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Merkle"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleError.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.Trie =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Trie"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.Poseidon =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Poseidon"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec), a.error)
-        ))
-      case a: JlvmCryptoCause.PoseidonMerkle =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PoseidonMerkle"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.codec), a.error)
-        ))
-    },
+  lazy val codec: Codec[JlvmCryptoCause] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmCryptoCause.Signing =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Signing", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.Sigma =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Sigma", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaError.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.Zk =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Zk", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkError.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.Groth16 =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Groth16", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Error.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.Vrf =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Vrf", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfError.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.Hash =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Hash", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.Merkle =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Merkle", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleError.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.Trie =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Trie", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.Poseidon =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Poseidon", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec), a.error, inner)
+          ))
+        case a: JlvmCryptoCause.PoseidonMerkle =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PoseidonMerkle", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.codec), a.error, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmCryptoCause](
       "Signing" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
           for {
@@ -711,51 +716,52 @@ object JlvmCryptoReason {
     def kind: JlvmCryptoReasonKind = JlvmCryptoReasonKind.TreeHead
   }
 
-  lazy val codec: Codec[JlvmCryptoReason] = Codec(
-    {
-      case a: JlvmCryptoReason.Refused =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Refused"),
-          Codec.field("role", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRole.codec), a.role)
-        ))
-      case JlvmCryptoReason.Unavailable =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Unavailable")
-        ))
-      case JlvmCryptoReason.NoRecoveredKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NoRecoveredKey")
-        ))
-      case a: JlvmCryptoReason.ByteWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ByteWidth"),
-          Codec.field("role", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRole.codec), a.role),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: JlvmCryptoReason.PairCount =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PairCount"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
-        ))
-      case a: JlvmCryptoReason.PairWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PairWidth"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
-        ))
-      case a: JlvmCryptoReason.TreeSize =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TreeSize"),
-          Codec.field("head", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec), a.head)
-        ))
-      case a: JlvmCryptoReason.TreeHead =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TreeHead"),
-          Codec.field("head", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec), a.head)
-        ))
-    },
+  lazy val codec: Codec[JlvmCryptoReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmCryptoReason.Refused =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Refused", inner),
+            Codec.field("role", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRole.codec), a.role, inner)
+          ))
+        case JlvmCryptoReason.Unavailable =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Unavailable", inner)
+          ))
+        case JlvmCryptoReason.NoRecoveredKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NoRecoveredKey", inner)
+          ))
+        case a: JlvmCryptoReason.ByteWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ByteWidth", inner),
+            Codec.field("role", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRole.codec), a.role, inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: JlvmCryptoReason.PairCount =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PairCount", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner)
+          ))
+        case a: JlvmCryptoReason.PairWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PairWidth", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner)
+          ))
+        case a: JlvmCryptoReason.TreeSize =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TreeSize", inner),
+            Codec.field("head", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec), a.head, inner)
+          ))
+        case a: JlvmCryptoReason.TreeHead =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TreeHead", inner),
+            Codec.field("head", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec), a.head, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmCryptoReason](
       "Refused" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoReason](Set("kind", "role")) { fields$ =>
           for {
@@ -905,53 +911,54 @@ object JlvmDomainReason {
     def kind: JlvmDomainReasonKind = JlvmDomainReasonKind.ComputedPath
   }
 
-  lazy val codec: Codec[JlvmDomainReason] = Codec(
-    {
-      case JlvmDomainReason.EmptySeparator =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EmptySeparator")
-        ))
-      case JlvmDomainReason.InvalidHex =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidHex")
-        ))
-      case JlvmDomainReason.NegativeInteger =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NegativeInteger")
-        ))
-      case JlvmDomainReason.PathSegmentWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PathSegmentWidth")
-        ))
-      case JlvmDomainReason.MerkleProfile =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MerkleProfile")
-        ))
-      case JlvmDomainReason.TrieModeShape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TrieModeShape")
-        ))
-      case a: JlvmDomainReason.TrieMode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TrieMode"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyReason.codec), a.reason)
-        ))
-      case a: JlvmDomainReason.IntegerWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "IntegerWidth"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmDomainReason.IntegerDoesNotFit =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "IntegerDoesNotFit"),
-          Codec.field("width", Codec.longIn(0L, 9007199254740991L), a.width)
-        ))
-      case a: JlvmDomainReason.ComputedPath =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ComputedPath"),
-          Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmPathRefusal.codec), a.refusal)
-        ))
-    },
+  lazy val codec: Codec[JlvmDomainReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case JlvmDomainReason.EmptySeparator =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EmptySeparator", inner)
+          ))
+        case JlvmDomainReason.InvalidHex =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidHex", inner)
+          ))
+        case JlvmDomainReason.NegativeInteger =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NegativeInteger", inner)
+          ))
+        case JlvmDomainReason.PathSegmentWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PathSegmentWidth", inner)
+          ))
+        case JlvmDomainReason.MerkleProfile =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MerkleProfile", inner)
+          ))
+        case JlvmDomainReason.TrieModeShape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TrieModeShape", inner)
+          ))
+        case a: JlvmDomainReason.TrieMode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TrieMode", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyReason.codec), a.reason, inner)
+          ))
+        case a: JlvmDomainReason.IntegerWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "IntegerWidth", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmDomainReason.IntegerDoesNotFit =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "IntegerDoesNotFit", inner),
+            Codec.field("width", Codec.longIn(0L, 9007199254740991L), a.width, inner)
+          ))
+        case a: JlvmDomainReason.ComputedPath =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ComputedPath", inner),
+            Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmPathRefusal.codec), a.refusal, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmDomainReason](
       "EmptySeparator" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmDomainReason](Set("kind")) { _ => scala.util.Right(JlvmDomainReason.EmptySeparator) },
       "InvalidHex" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmDomainReason](Set("kind")) { _ => scala.util.Right(JlvmDomainReason.InvalidHex) },
@@ -1111,56 +1118,57 @@ object JlvmError {
     def kind: JlvmErrorKind = JlvmErrorKind.OutOfGas
   }
 
-  lazy val codec: Codec[JlvmError] = Codec(
-    {
-      case a: JlvmError.Malformed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Malformed"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmMalformedReason.codec), a.reason)
-        ))
-      case a: JlvmError.Type =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Type"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTypeReason.codec), a.reason)
-        ))
-      case a: JlvmError.Arity =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Arity"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
-          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArgumentCount.codec), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
-        ))
-      case a: JlvmError.Arithmetic =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Arithmetic"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArithmeticReason.codec), a.reason)
-        ))
-      case a: JlvmError.Domain =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Domain"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmDomainReason.codec), a.reason)
-        ))
-      case a: JlvmError.Crypto =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Crypto"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCryptoReason.codec), a.reason),
-          Codec.optionalField("cause", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause.codec), a.cause)
-        ))
-      case a: JlvmError.Limit =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Limit"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmLimitReason.codec), a.reason)
-        ))
-      case a: JlvmError.OutOfGas =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "OutOfGas"),
-          Codec.field("available", Codec.longIn(0L, 9007199254740991L), a.available)
-        ))
-    },
+  lazy val codec: Codec[JlvmError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmError.Malformed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Malformed", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmMalformedReason.codec), a.reason, inner)
+          ))
+        case a: JlvmError.Type =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Type", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op, inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTypeReason.codec), a.reason, inner)
+          ))
+        case a: JlvmError.Arity =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Arity", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op, inner),
+            Codec.field("expected", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArgumentCount.codec), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner)
+          ))
+        case a: JlvmError.Arithmetic =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Arithmetic", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op, inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArithmeticReason.codec), a.reason, inner)
+          ))
+        case a: JlvmError.Domain =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Domain", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op, inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmDomainReason.codec), a.reason, inner)
+          ))
+        case a: JlvmError.Crypto =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Crypto", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op, inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCryptoReason.codec), a.reason, inner),
+            Codec.optionalField("cause", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause.codec), a.cause, inner)
+          ))
+        case a: JlvmError.Limit =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Limit", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmLimitReason.codec), a.reason, inner)
+          ))
+        case a: JlvmError.OutOfGas =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "OutOfGas", inner),
+            Codec.field("available", Codec.longIn(0L, 9007199254740991L), a.available, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmError](
       "Malformed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "reason")) { fields$ =>
           for {
@@ -1374,80 +1382,81 @@ object JlvmLimitReason {
     def kind: JlvmLimitReasonKind = JlvmLimitReasonKind.ProgramEncoding
   }
 
-  lazy val codec: Codec[JlvmLimitReason] = Codec(
-    {
-      case a: JlvmLimitReason.NumberBits =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NumberBits"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.ValueWeight =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ValueWeight"),
-          Codec.field("construct", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmConstruct.codec), a.construct),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.Canonical =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Canonical"),
-          Codec.field("construct", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmConstruct.codec), a.construct),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec), a.cause)
-        ))
-      case a: JlvmLimitReason.ValueEncoding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ValueEncoding"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.DedupElements =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "DedupElements"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case JlvmLimitReason.NegativeGas =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NegativeGas")
-        ))
-      case a: JlvmLimitReason.GasRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "GasRange"),
-          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.SurfaceDepth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SurfaceDepth"),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.ProgramSize =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ProgramSize"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.ProgramDepth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ProgramDepth"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.CanonicalDepth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "CanonicalDepth"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.CanonicalWeight =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "CanonicalWeight"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: JlvmLimitReason.ProgramEncoding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ProgramEncoding"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-    },
+  lazy val codec: Codec[JlvmLimitReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmLimitReason.NumberBits =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NumberBits", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.ValueWeight =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ValueWeight", inner),
+            Codec.field("construct", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmConstruct.codec), a.construct, inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.Canonical =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Canonical", inner),
+            Codec.field("construct", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmConstruct.codec), a.construct, inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec), a.cause, inner)
+          ))
+        case a: JlvmLimitReason.ValueEncoding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ValueEncoding", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.DedupElements =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "DedupElements", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case JlvmLimitReason.NegativeGas =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NegativeGas", inner)
+          ))
+        case a: JlvmLimitReason.GasRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "GasRange", inner),
+            Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits, inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.SurfaceDepth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SurfaceDepth", inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.ProgramSize =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ProgramSize", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.ProgramDepth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ProgramDepth", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.CanonicalDepth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "CanonicalDepth", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.CanonicalWeight =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "CanonicalWeight", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: JlvmLimitReason.ProgramEncoding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ProgramEncoding", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmLimitReason](
       "NumberBits" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmLimitReason](Set("kind", "op", "max")) { fields$ =>
           for {
@@ -1794,150 +1803,151 @@ object JlvmMalformedReason {
     def kind: JlvmMalformedReasonKind = JlvmMalformedReasonKind.UnknownOperation
   }
 
-  lazy val codec: Codec[JlvmMalformedReason] = Codec(
-    {
-      case a: JlvmMalformedReason.Canonical =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Canonical"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec), a.cause)
-        ))
-      case a: JlvmMalformedReason.Render =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Render"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.RenderError.codec), a.cause)
-        ))
-      case a: JlvmMalformedReason.Decode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Decode"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeReason.codec), a.reason),
-          Codec.field("path", Codec.vector(Codec.defer(xyz.kd5ujc.models.codec_errors.PathSegment.codec), 0, Some(16)), a.path),
-          Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth)
-        ))
-      case JlvmMalformedReason.NotJson =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotJson")
-        ))
-      case JlvmMalformedReason.HexTextSurface =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HexTextSurface")
-        ))
-      case JlvmMalformedReason.MissingSubexpression =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingSubexpression")
-        ))
-      case JlvmMalformedReason.ObjectShape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ObjectShape")
-        ))
-      case JlvmMalformedReason.VarPathShape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VarPathShape")
-        ))
-      case JlvmMalformedReason.VarArguments =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VarArguments")
-        ))
-      case JlvmMalformedReason.UnquotedDefault =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnquotedDefault")
-        ))
-      case a: JlvmMalformedReason.VarPath =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VarPath"),
-          Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmPathRefusal.codec), a.refusal)
-        ))
-      case a: JlvmMalformedReason.UnspellablePath =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnspellablePath"),
-          Codec.field("path", Codec.preview, a.path)
-        ))
-      case JlvmMalformedReason.NullDefault =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NullDefault")
-        ))
-      case a: JlvmMalformedReason.SpreadUnsupported =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SpreadUnsupported"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op)
-        ))
-      case a: JlvmMalformedReason.SpreadArgumentList =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SpreadArgumentList"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op)
-        ))
-      case a: JlvmMalformedReason.SpreadKind =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SpreadKind"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
-          Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual)
-        ))
-      case a: JlvmMalformedReason.BindingShadow =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BindingShadow"),
-          Codec.field("path", Codec.preview, a.path),
-          Codec.field("name", Codec.preview, a.name)
-        ))
-      case a: JlvmMalformedReason.ObjectKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ObjectKey"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec), a.cause)
-        ))
-      case a: JlvmMalformedReason.FormArguments =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "FormArguments"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
-          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArgumentCount.codec), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
-        ))
-      case a: JlvmMalformedReason.BindingName =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BindingName"),
-          Codec.field("name", Codec.preview, a.name)
-        ))
-      case JlvmMalformedReason.BindingShape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BindingShape")
-        ))
-      case JlvmMalformedReason.BindingsShape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BindingsShape")
-        ))
-      case JlvmMalformedReason.DuplicateBinding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "DuplicateBinding")
-        ))
-      case a: JlvmMalformedReason.UnboundBinding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnboundBinding"),
-          Codec.field("name", Codec.preview, a.name)
-        ))
-      case a: JlvmMalformedReason.UnsupportedOperation =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnsupportedOperation"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
-          Codec.field("form", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmOperationForm.codec), a.form)
-        ))
-      case a: JlvmMalformedReason.IndexFault =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "IndexFault"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op)
-        ))
-      case a: JlvmMalformedReason.ArrayCall =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ArrayCall"),
-          Codec.field("call", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCallName.codec), a.call)
-        ))
-      case a: JlvmMalformedReason.RemovedOperation =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RemovedOperation"),
-          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRemovedOp.codec), a.op)
-        ))
-      case a: JlvmMalformedReason.UnknownOperation =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnknownOperation"),
-          Codec.field("name", Codec.preview, a.name)
-        ))
-    },
+  lazy val codec: Codec[JlvmMalformedReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmMalformedReason.Canonical =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Canonical", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec), a.cause, inner)
+          ))
+        case a: JlvmMalformedReason.Render =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Render", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.RenderError.codec), a.cause, inner)
+          ))
+        case a: JlvmMalformedReason.Decode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Decode", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeReason.codec), a.reason, inner),
+            Codec.field("path", Codec.vector(Codec.defer(xyz.kd5ujc.models.codec_errors.PathSegment.codec), 0, Some(16)), a.path, inner),
+            Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth, inner)
+          ))
+        case JlvmMalformedReason.NotJson =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotJson", inner)
+          ))
+        case JlvmMalformedReason.HexTextSurface =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HexTextSurface", inner)
+          ))
+        case JlvmMalformedReason.MissingSubexpression =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingSubexpression", inner)
+          ))
+        case JlvmMalformedReason.ObjectShape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ObjectShape", inner)
+          ))
+        case JlvmMalformedReason.VarPathShape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VarPathShape", inner)
+          ))
+        case JlvmMalformedReason.VarArguments =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VarArguments", inner)
+          ))
+        case JlvmMalformedReason.UnquotedDefault =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnquotedDefault", inner)
+          ))
+        case a: JlvmMalformedReason.VarPath =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VarPath", inner),
+            Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmPathRefusal.codec), a.refusal, inner)
+          ))
+        case a: JlvmMalformedReason.UnspellablePath =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnspellablePath", inner),
+            Codec.field("path", Codec.preview, a.path, inner)
+          ))
+        case JlvmMalformedReason.NullDefault =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NullDefault", inner)
+          ))
+        case a: JlvmMalformedReason.SpreadUnsupported =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SpreadUnsupported", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner)
+          ))
+        case a: JlvmMalformedReason.SpreadArgumentList =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SpreadArgumentList", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner)
+          ))
+        case a: JlvmMalformedReason.SpreadKind =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SpreadKind", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner),
+            Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual, inner)
+          ))
+        case a: JlvmMalformedReason.BindingShadow =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BindingShadow", inner),
+            Codec.field("path", Codec.preview, a.path, inner),
+            Codec.field("name", Codec.preview, a.name, inner)
+          ))
+        case a: JlvmMalformedReason.ObjectKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ObjectKey", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec), a.cause, inner)
+          ))
+        case a: JlvmMalformedReason.FormArguments =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "FormArguments", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner),
+            Codec.field("expected", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArgumentCount.codec), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner)
+          ))
+        case a: JlvmMalformedReason.BindingName =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BindingName", inner),
+            Codec.field("name", Codec.preview, a.name, inner)
+          ))
+        case JlvmMalformedReason.BindingShape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BindingShape", inner)
+          ))
+        case JlvmMalformedReason.BindingsShape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BindingsShape", inner)
+          ))
+        case JlvmMalformedReason.DuplicateBinding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "DuplicateBinding", inner)
+          ))
+        case a: JlvmMalformedReason.UnboundBinding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnboundBinding", inner),
+            Codec.field("name", Codec.preview, a.name, inner)
+          ))
+        case a: JlvmMalformedReason.UnsupportedOperation =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnsupportedOperation", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner),
+            Codec.field("form", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmOperationForm.codec), a.form, inner)
+          ))
+        case a: JlvmMalformedReason.IndexFault =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "IndexFault", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op, inner)
+          ))
+        case a: JlvmMalformedReason.ArrayCall =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ArrayCall", inner),
+            Codec.field("call", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCallName.codec), a.call, inner)
+          ))
+        case a: JlvmMalformedReason.RemovedOperation =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RemovedOperation", inner),
+            Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRemovedOp.codec), a.op, inner)
+          ))
+        case a: JlvmMalformedReason.UnknownOperation =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnknownOperation", inner),
+            Codec.field("name", Codec.preview, a.name, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmMalformedReason](
       "Canonical" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmMalformedReason](Set("kind", "cause")) { fields$ =>
           for {
@@ -2153,19 +2163,20 @@ object JlvmPathRefusal {
     def kind: JlvmPathRefusalKind = JlvmPathRefusalKind.EmptyBindingName
   }
 
-  lazy val codec: Codec[JlvmPathRefusal] = Codec(
-    {
-      case a: JlvmPathRefusal.EmptyPathSegment =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EmptyPathSegment"),
-          Codec.field("path", Codec.preview, a.path)
-        ))
-      case a: JlvmPathRefusal.EmptyBindingName =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EmptyBindingName"),
-          Codec.field("path", Codec.preview, a.path)
-        ))
-    },
+  lazy val codec: Codec[JlvmPathRefusal] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmPathRefusal.EmptyPathSegment =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EmptyPathSegment", inner),
+            Codec.field("path", Codec.preview, a.path, inner)
+          ))
+        case a: JlvmPathRefusal.EmptyBindingName =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EmptyBindingName", inner),
+            Codec.field("path", Codec.preview, a.path, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmPathRefusal](
       "EmptyPathSegment" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmPathRefusal](Set("kind", "path")) { fields$ =>
           for {
@@ -2436,151 +2447,152 @@ object JlvmRole {
     def kind: JlvmRoleKind = JlvmRoleKind.Spread
   }
 
-  lazy val codec: Codec[JlvmRole] = Codec(
-    {
-      case JlvmRole.Argument =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Argument")
-        ))
-      case JlvmRole.Key =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Key")
-        ))
-      case JlvmRole.Keys =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Keys")
-        ))
-      case JlvmRole.Mode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Mode")
-        ))
-      case JlvmRole.Entries =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Entries")
-        ))
-      case JlvmRole.Prefix =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Prefix")
-        ))
-      case JlvmRole.From =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "From")
-        ))
-      case JlvmRole.Until =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Until")
-        ))
-      case JlvmRole.Root =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Root")
-        ))
-      case JlvmRole.Leaf =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Leaf")
-        ))
-      case JlvmRole.Rfc6962Leaf =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Rfc6962Leaf")
-        ))
-      case a: JlvmRole.HeadRoot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HeadRoot"),
-          Codec.field("head", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec), a.head)
-        ))
-      case JlvmRole.Index =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Index")
-        ))
-      case JlvmRole.Siblings =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Siblings")
-        ))
-      case JlvmRole.Depth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Depth")
-        ))
-      case JlvmRole.Vkey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Vkey")
-        ))
-      case JlvmRole.PublicValues =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PublicValues")
-        ))
-      case JlvmRole.Proof =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Proof")
-        ))
-      case JlvmRole.PublicKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PublicKey")
-        ))
-      case JlvmRole.Alpha =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Alpha")
-        ))
-      case JlvmRole.A =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "A")
-        ))
-      case JlvmRole.B =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "B")
-        ))
-      case JlvmRole.Point =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Point")
-        ))
-      case JlvmRole.Scalar =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Scalar")
-        ))
-      case JlvmRole.Sum =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Sum")
-        ))
-      case JlvmRole.Pairing =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Pairing")
-        ))
-      case a: JlvmRole.Input =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Input"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case a: JlvmRole.Sibling =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Sibling"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case a: JlvmRole.Pair =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Pair"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case a: JlvmRole.PairG1 =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PairG1"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case a: JlvmRole.PairG2 =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PairG2"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case JlvmRole.Path =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Path")
-        ))
-      case JlvmRole.Segment =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Segment")
-        ))
-      case JlvmRole.Spread =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Spread")
-        ))
-    },
+  lazy val codec: Codec[JlvmRole] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case JlvmRole.Argument =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Argument", inner)
+          ))
+        case JlvmRole.Key =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Key", inner)
+          ))
+        case JlvmRole.Keys =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Keys", inner)
+          ))
+        case JlvmRole.Mode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Mode", inner)
+          ))
+        case JlvmRole.Entries =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Entries", inner)
+          ))
+        case JlvmRole.Prefix =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Prefix", inner)
+          ))
+        case JlvmRole.From =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "From", inner)
+          ))
+        case JlvmRole.Until =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Until", inner)
+          ))
+        case JlvmRole.Root =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Root", inner)
+          ))
+        case JlvmRole.Leaf =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Leaf", inner)
+          ))
+        case JlvmRole.Rfc6962Leaf =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Rfc6962Leaf", inner)
+          ))
+        case a: JlvmRole.HeadRoot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HeadRoot", inner),
+            Codec.field("head", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec), a.head, inner)
+          ))
+        case JlvmRole.Index =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Index", inner)
+          ))
+        case JlvmRole.Siblings =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Siblings", inner)
+          ))
+        case JlvmRole.Depth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Depth", inner)
+          ))
+        case JlvmRole.Vkey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Vkey", inner)
+          ))
+        case JlvmRole.PublicValues =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PublicValues", inner)
+          ))
+        case JlvmRole.Proof =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Proof", inner)
+          ))
+        case JlvmRole.PublicKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PublicKey", inner)
+          ))
+        case JlvmRole.Alpha =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Alpha", inner)
+          ))
+        case JlvmRole.A =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "A", inner)
+          ))
+        case JlvmRole.B =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "B", inner)
+          ))
+        case JlvmRole.Point =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Point", inner)
+          ))
+        case JlvmRole.Scalar =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Scalar", inner)
+          ))
+        case JlvmRole.Sum =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Sum", inner)
+          ))
+        case JlvmRole.Pairing =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Pairing", inner)
+          ))
+        case a: JlvmRole.Input =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Input", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case a: JlvmRole.Sibling =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Sibling", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case a: JlvmRole.Pair =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Pair", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case a: JlvmRole.PairG1 =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PairG1", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case a: JlvmRole.PairG2 =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PairG2", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case JlvmRole.Path =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Path", inner)
+          ))
+        case JlvmRole.Segment =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Segment", inner)
+          ))
+        case JlvmRole.Spread =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Spread", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmRole](
       "Argument" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmRole](Set("kind")) { _ => scala.util.Right(JlvmRole.Argument) },
       "Key" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmRole](Set("kind")) { _ => scala.util.Right(JlvmRole.Key) },
@@ -2714,11 +2726,12 @@ object JlvmSite {
   /** Every alternative, in schema order. */
   val values: Vector[JlvmSite] = Vector(JlvmSite.Var, xyz.kd5ujc.models.jlvm.JlvmOp.If, xyz.kd5ujc.models.jlvm.JlvmOp.And, xyz.kd5ujc.models.jlvm.JlvmOp.Or, xyz.kd5ujc.models.jlvm.JlvmOp.Not, xyz.kd5ujc.models.jlvm.JlvmOp.Truthy, xyz.kd5ujc.models.jlvm.JlvmOp.Default, xyz.kd5ujc.models.jlvm.JlvmOp.Let, xyz.kd5ujc.models.jlvm.JlvmOp.Eq, xyz.kd5ujc.models.jlvm.JlvmOp.Ne, xyz.kd5ujc.models.jlvm.JlvmOp.StrictEq, xyz.kd5ujc.models.jlvm.JlvmOp.StrictNe, xyz.kd5ujc.models.jlvm.JlvmOp.Lt, xyz.kd5ujc.models.jlvm.JlvmOp.Le, xyz.kd5ujc.models.jlvm.JlvmOp.Gt, xyz.kd5ujc.models.jlvm.JlvmOp.Ge, xyz.kd5ujc.models.jlvm.JlvmOp.Add, xyz.kd5ujc.models.jlvm.JlvmOp.Sub, xyz.kd5ujc.models.jlvm.JlvmOp.Mul, xyz.kd5ujc.models.jlvm.JlvmOp.Div, xyz.kd5ujc.models.jlvm.JlvmOp.Mod, xyz.kd5ujc.models.jlvm.JlvmOp.Min, xyz.kd5ujc.models.jlvm.JlvmOp.Max, xyz.kd5ujc.models.jlvm.JlvmOp.Abs, xyz.kd5ujc.models.jlvm.JlvmOp.Round, xyz.kd5ujc.models.jlvm.JlvmOp.RoundHalfUp, xyz.kd5ujc.models.jlvm.JlvmOp.Floor, xyz.kd5ujc.models.jlvm.JlvmOp.Ceil, xyz.kd5ujc.models.jlvm.JlvmOp.Pow, xyz.kd5ujc.models.jlvm.JlvmOp.Map, xyz.kd5ujc.models.jlvm.JlvmOp.Filter, xyz.kd5ujc.models.jlvm.JlvmOp.Reduce, xyz.kd5ujc.models.jlvm.JlvmOp.All, xyz.kd5ujc.models.jlvm.JlvmOp.Some, xyz.kd5ujc.models.jlvm.JlvmOp.None, xyz.kd5ujc.models.jlvm.JlvmOp.Find, xyz.kd5ujc.models.jlvm.JlvmOp.Count, xyz.kd5ujc.models.jlvm.JlvmOp.Merge, xyz.kd5ujc.models.jlvm.JlvmOp.In, xyz.kd5ujc.models.jlvm.JlvmOp.Intersect, xyz.kd5ujc.models.jlvm.JlvmOp.Unique, xyz.kd5ujc.models.jlvm.JlvmOp.Slice, xyz.kd5ujc.models.jlvm.JlvmOp.Reverse, xyz.kd5ujc.models.jlvm.JlvmOp.Flatten, xyz.kd5ujc.models.jlvm.JlvmOp.Length, xyz.kd5ujc.models.jlvm.JlvmOp.Cat, xyz.kd5ujc.models.jlvm.JlvmOp.Substr, xyz.kd5ujc.models.jlvm.JlvmOp.Lower, xyz.kd5ujc.models.jlvm.JlvmOp.Upper, xyz.kd5ujc.models.jlvm.JlvmOp.Join, xyz.kd5ujc.models.jlvm.JlvmOp.Split, xyz.kd5ujc.models.jlvm.JlvmOp.Trim, xyz.kd5ujc.models.jlvm.JlvmOp.StartsWith, xyz.kd5ujc.models.jlvm.JlvmOp.EndsWith, xyz.kd5ujc.models.jlvm.JlvmOp.Keys, xyz.kd5ujc.models.jlvm.JlvmOp.Values, xyz.kd5ujc.models.jlvm.JlvmOp.Entries, xyz.kd5ujc.models.jlvm.JlvmOp.Get, xyz.kd5ujc.models.jlvm.JlvmOp.Has, xyz.kd5ujc.models.jlvm.JlvmOp.Set, xyz.kd5ujc.models.jlvm.JlvmOp.Unset, xyz.kd5ujc.models.jlvm.JlvmOp.Exists, xyz.kd5ujc.models.jlvm.JlvmOp.Missing, xyz.kd5ujc.models.jlvm.JlvmOp.MissingSome, xyz.kd5ujc.models.jlvm.JlvmOp.TypeOf, xyz.kd5ujc.models.jlvm.JlvmOp.Hex, xyz.kd5ujc.models.jlvm.JlvmOp.Unhex, xyz.kd5ujc.models.jlvm.JlvmOp.HexToInt, xyz.kd5ujc.models.jlvm.JlvmOp.BytesToInt, xyz.kd5ujc.models.jlvm.JlvmOp.IntToBytes, xyz.kd5ujc.models.jlvm.JlvmOp.Sha256, xyz.kd5ujc.models.jlvm.JlvmOp.Sha3_256, xyz.kd5ujc.models.jlvm.JlvmOp.Keccak256, xyz.kd5ujc.models.jlvm.JlvmOp.Blake2b256, xyz.kd5ujc.models.jlvm.JlvmOp.Ed25519Verify, xyz.kd5ujc.models.jlvm.JlvmOp.Ed25519VerifyStrict, xyz.kd5ujc.models.jlvm.JlvmOp.Secp256k1Verify, xyz.kd5ujc.models.jlvm.JlvmOp.Bip340Verify, xyz.kd5ujc.models.jlvm.JlvmOp.Ecrecover, xyz.kd5ujc.models.jlvm.JlvmOp.BlsVerify, xyz.kd5ujc.models.jlvm.JlvmOp.BlsAggregateVerify, xyz.kd5ujc.models.jlvm.JlvmOp.Poseidon, xyz.kd5ujc.models.jlvm.JlvmOp.PmtVerify, xyz.kd5ujc.models.jlvm.JlvmOp.Groth16Verify, xyz.kd5ujc.models.jlvm.JlvmOp.EcvrfVerify, xyz.kd5ujc.models.jlvm.JlvmOp.Bn254Add, xyz.kd5ujc.models.jlvm.JlvmOp.Bn254Mul, xyz.kd5ujc.models.jlvm.JlvmOp.Bn254Pairing, xyz.kd5ujc.models.jlvm.JlvmOp.SchnorrVerify, xyz.kd5ujc.models.jlvm.JlvmOp.SigmaVerify, xyz.kd5ujc.models.jlvm.JlvmOp.MerkleVerify, xyz.kd5ujc.models.jlvm.JlvmOp.MerkleConsistencyVerify, xyz.kd5ujc.models.jlvm.JlvmOp.TrieVerify, xyz.kd5ujc.models.jlvm.JlvmOp.TriePrefixVerify, xyz.kd5ujc.models.jlvm.JlvmOp.TrieRangeVerify)
 
-  lazy val codec: Codec[JlvmSite] = Codec(
-    {
-      case a: xyz.kd5ujc.models.jlvm.JlvmOp => xyz.kd5ujc.models.jlvm.JlvmOp.codec.encode(a)
-      case a: Literal => Codec.text.encode(a.wire)
-    },
+  lazy val codec: Codec[JlvmSite] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: xyz.kd5ujc.models.jlvm.JlvmOp => xyz.kd5ujc.models.jlvm.JlvmOp.codec.encodeAt(a, level)
+        case a: Literal => Codec.text.encodeAt(a.wire, level)
+      },
     (v: CanonicalValue) =>
       Codec.selectAlternative[JlvmSite](v, List(
 
@@ -2824,47 +2837,48 @@ object JlvmTypeReason {
     def kind: JlvmTypeReasonKind = JlvmTypeReasonKind.Entry
   }
 
-  lazy val codec: Codec[JlvmTypeReason] = Codec(
-    {
-      case a: JlvmTypeReason.Expected =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Expected"),
-          Codec.field("expected", Codec.vector(Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), 1, Some(8)), a.expected),
-          Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual),
-          Codec.field("role", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRole.codec), a.role)
-        ))
-      case a: JlvmTypeReason.Ordering =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Ordering"),
-          Codec.field("left", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.left),
-          Codec.field("right", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.right)
-        ))
-      case a: JlvmTypeReason.Length =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Length"),
-          Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual)
-        ))
-      case a: JlvmTypeReason.TextRendering =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TextRendering"),
-          Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual)
-        ))
-      case a: JlvmTypeReason.Membership =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Membership"),
-          Codec.field("needle", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.needle),
-          Codec.field("haystack", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.haystack)
-        ))
-      case a: JlvmTypeReason.ResultText =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ResultText"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec), a.cause)
-        ))
-      case JlvmTypeReason.Entry =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Entry")
-        ))
-    },
+  lazy val codec: Codec[JlvmTypeReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmTypeReason.Expected =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Expected", inner),
+            Codec.field("expected", Codec.vector(Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), 1, Some(8)), a.expected, inner),
+            Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual, inner),
+            Codec.field("role", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmRole.codec), a.role, inner)
+          ))
+        case a: JlvmTypeReason.Ordering =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Ordering", inner),
+            Codec.field("left", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.left, inner),
+            Codec.field("right", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.right, inner)
+          ))
+        case a: JlvmTypeReason.Length =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Length", inner),
+            Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual, inner)
+          ))
+        case a: JlvmTypeReason.TextRendering =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TextRendering", inner),
+            Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual, inner)
+          ))
+        case a: JlvmTypeReason.Membership =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Membership", inner),
+            Codec.field("needle", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.needle, inner),
+            Codec.field("haystack", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.haystack, inner)
+          ))
+        case a: JlvmTypeReason.ResultText =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ResultText", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec), a.cause, inner)
+          ))
+        case JlvmTypeReason.Entry =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Entry", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmTypeReason](
       "Expected" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmTypeReason](Set("kind", "expected", "actual", "role")) { fields$ =>
           for {
@@ -2960,14 +2974,15 @@ object JlvmWarning {
     def kind: JlvmWarningKind = JlvmWarningKind.AmbiguousPath
   }
 
-  lazy val codec: Codec[JlvmWarning] = Codec(
-    {
-      case a: JlvmWarning.AmbiguousPath =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "AmbiguousPath"),
-          Codec.field("path", Codec.preview, a.path)
-        ))
-    },
+  lazy val codec: Codec[JlvmWarning] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: JlvmWarning.AmbiguousPath =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "AmbiguousPath", inner),
+            Codec.field("path", Codec.preview, a.path, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmWarning](
       "AmbiguousPath" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmWarning](Set("kind", "path")) { fields$ =>
           for {

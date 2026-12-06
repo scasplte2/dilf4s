@@ -127,7 +127,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
   test("committed Rust emitter fixtures match their schemas") {
     SdkSources
       .readSchemas(SdkSources.RustFixtureSchemas)
-      .flatMap(s => IO.fromEither(SdkSources.generate(s).leftMap(e => GenError.Failure(e))))
+      .flatMap(s => IO.fromEither(SdkSources.generate(s, "lang/rust/fixtures/schemas").leftMap(e => GenError.Failure(e))))
       .flatMap(g => compare("Rust fixture", SdkSources.RustFixtureDir, ".rs", g.rust, SdkSources.RegenerateFixtures))
   }
 
@@ -177,6 +177,101 @@ object SdkSourcesSuite extends SimpleIOSuite {
       gen("e = a / b\na = { \"x\": e, \"y\": f }\nb = { \"z\": uint }\nf = { \"w\": uint }\n").map(_.rust.toMap.getOrElse("t.rs", ""))
     expect(out.exists(_.contains("pub x: Box<E>,")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("pub y: F,")), "an acyclic field is held by value"))
+  }
+
+  pureTest("Rust walks a model that holds itself with stacks of its own, and derives the rest") {
+    val out = rust("e = a / b\na = { \"x\": e, \"y\": [* e] }\nb = { \"z\": uint }\nf = { \"w\": uint }\n")
+    val walked =
+      List(
+        "impl core::clone::Clone for E {",
+        "impl core::cmp::PartialEq for E {",
+        "impl core::cmp::Eq for E {}",
+        "impl core::fmt::Debug for E {",
+        "impl core::ops::Drop for E {"
+      )
+    expect(out.exists(s => walked.forall(s.contains)), out.map(identity).fixtureAt("the generated sources"))
+      .and(expect(out.exists(!_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub enum E")), "the choice derives none of them"))
+      .and(expect(out.exists(_.contains("fn leaf() -> Self {\n        Self::B(B { z: 0 })\n    }")), "its leaf holds none of it"))
+      .and(expect(out.exists(_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct A {")), "an alternative derives them"))
+      .and(expect(out.exists(_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct F {")), "an acyclic record too"))
+      .and(
+        expect.same(
+          Right(List.fill(5)(Set("E"))),
+          out.map(s =>
+            List("clone::Clone", "cmp::PartialEq", "cmp::Eq", "fmt::Debug", "ops::Drop")
+              .map(t => s"impl core::$t for (\\w+)".r.findAllMatchIn(s).map(_.group(1)).toSet)
+          )
+        )
+      )
+  }
+
+  pureTest("Rust's walks leave a value of the type where a child was: a family's kind, or an array the schema refuses") {
+    val family = rust(
+      "s-kind = \"A\" / \"B\"\ns = { \"kind\": \"A\", \"n\": uint // \"kind\": \"B\" }\nnode = { ? \"next\": node, \"status\": s }\n",
+      "t-vectors"
+    )
+    val previewed = rust(
+      "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\ns-kind = \"A\"\ns = { \"kind\": \"A\", \"p\": preview }\n" +
+      "node = { ? \"next\": node, \"status\": s }\n",
+      "t-vectors"
+    )
+    val nonEmpty = rust("node = { \"children\": [1* node] }\n")
+    def leaf(value: String) = s"fn leaf() -> Self {\n        $value\n    }"
+    expect(family.exists(_.contains(leaf("Self { next: None, status: S::B }"))), family.map(identity).fixtureAt("the family's"))
+      .and(
+        expect(
+          previewed.exists(_.contains(leaf("Self { next: None, status: S::A { p: c::Preview::of(\"\") } }"))),
+          previewed.map(identity).fixtureAt("the preview's")
+        )
+      )
+      .and(expect(nonEmpty.exists(_.contains(leaf("Self { children: Vec::new() }"))), nonEmpty.map(identity).fixtureAt("the array's")))
+  }
+
+  pureTest("Rust's equality checks a node's fields and shape, the cheap first, before it pushes the nodes it holds") {
+    val out = rust("e = a / b\na = { \"x\": e, \"t\": text, \"y\": [* e], \"z\": uint }\nb = { \"z\": uint }\n")
+    val matched =
+      "(Self::A(a), Self::A(b)) => {\n" +
+      "                let agree = a.t.len() == b.t.len() && a.y.len() == b.y.len() && a.z == b.z && a.t == b.t;\n" +
+      "                if !agree {\n" +
+      "                    return false;\n" +
+      "                }\n" +
+      "                out.push((&a.x, &b.x));\n" +
+      "                out.extend(a.y.iter().zip(&b.y));\n" +
+      "                true\n" +
+      "            }"
+    // a record: an optional text's presence and length, a scalar and an optional child's presence, then the contents
+    // of the text and of fixed bytes, which have no length to compare first
+    val record = rust("n = { ? \"label\": text, \"body\": bytes .size 32, \"count\": uint, ? \"next\": n }\n")
+    val agree =
+      "        let agree = self.label.is_some() == other.label.is_some()" +
+      " && self.label.as_ref().zip(other.label.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len())" +
+      " && self.count == other.count && self.next.is_some() == other.next.is_some()" +
+      " && self.label == other.label && self.body == other.body;\n"
+    expect(out.exists(_.contains(matched)), out.map(identity).fixtureAt("the generated sources"))
+      .and(expect(record.exists(_.contains(agree)), record.map(identity).fixtureAt("the record's")))
+  }
+
+  pureTest("Rust refuses a cycle its walks cannot keep a stack of, as typed refusals") {
+    def refused(rule: String, why: ProfileRefusal) =
+      Left(GenError.Unsupported(rule, UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Rust, why))))
+    expect
+      .same(
+        refused("t:a", ProfileRefusal.RecursionThroughSeveral(Vector(QName("t", "a"), QName("t", "b")))),
+        rust("a = { ? \"b\": b }\nb = { ? \"a\": a }\n")
+      )
+      .and(
+        expect.same(
+          refused("t:a", ProfileRefusal.RecursionThroughSeveral(Vector(QName("t", "a"), QName("t", "b"), QName("t", "u")))),
+          rust("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
+        )
+      )
+      .and(expect.same(refused("t:n", ProfileRefusal.RecursionWithoutLeaf(QName("t", "n"))), rust("n = { \"next\": n }\n")))
+      .and(
+        expect.same(
+          refused("t:e", ProfileRefusal.RecursionWithoutLeaf(QName("t", "e"))),
+          rust("e = a / b\na = { \"x\": e }\nb = { \"y\": e }\n")
+        )
+      )
   }
 
   pureTest("names that collide in one language are errors there") {
@@ -669,11 +764,12 @@ object SdkSourcesSuite extends SimpleIOSuite {
         expect(
           scala.exists(
             _.contains(
-              "  lazy val codec: Codec[E] = Codec(\n    {\n      case a: E.Bad =>\n        Codec.record(List(\n" +
-              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n" +
-              "          Codec.field(\"what\", Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex), a.what),\n" +
-              "          Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count)\n        ))\n      case E.Gone =>\n" +
-              "        Codec.record(List(\n          Codec.field(\"kind\", Codec.text, \"Gone\")\n        ))"
+              "  lazy val codec: Codec[E] = Codec.leveled(\n    (value, level) =>\n      value match {\n        case a: E.Bad =>\n" +
+              "          Codec.record(level)(inner => List(\n" +
+              "            Codec.field(\"kind\", Codec.text, \"Bad\", inner),\n" +
+              "            Codec.field(\"what\", Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex), a.what, inner),\n" +
+              "            Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count, inner)\n          ))\n        case E.Gone =>\n" +
+              "          Codec.record(level)(inner => List(\n            Codec.field(\"kind\", Codec.text, \"Gone\", inner)\n          ))"
             )
           ),
           "the Scala encoder: the kind, then the fields"
@@ -864,7 +960,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       )
       .and(expect(rust.exists(s => !s.contains("pub struct Preview")), "no Rust Preview type"))
       .and(expect(rust.exists(_.contains("                c::field(\"name\", &c::Previewed, a0, inner)?,\n")), "the Rust preview codec"))
-      .and(expect(scala.exists(_.contains("Codec.field(\"name\", Codec.preview, a.name)")), "the Scala preview codec"))
+      .and(expect(scala.exists(_.contains("Codec.field(\"name\", Codec.preview, a.name, inner)")), "the Scala preview codec"))
       .and(expect(ts.exists(_.contains("name: c.required(\"name\", c.preview)")), "the TypeScript preview codec"))
       .and(
         expect(
