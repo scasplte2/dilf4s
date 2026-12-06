@@ -597,13 +597,18 @@ export const preview: Codec<Preview> = leafOf(
 /**
  * One of `texts`, for the text alternatives of a choice. The alternatives are read by index, each once and through the
  * guard, never through a method of the array: `texts` that is not an array (or one whose prototypes reach a revoked
- * Proxy) is a `TypeMismatch` of argument 1.
+ * Proxy, or one an alternative's read revokes) is a `TypeMismatch` of argument 1.
  */
 export function oneOfText(t: string, texts: readonly string[]): Result<Value, CanonicalError> {
   if (!isString(t)) return notA("text");
   const length: unknown = isReadableArray(texts) ? texts.length : undefined;
   if (!isArrayLength(length)) return err(argumentType("array", 1));
-  for (let i = 0; i < length; i++) if (readGuarded(texts, i) === t) return TextValue.of(t);
+  for (let i = 0; i < length; i++) {
+    // guarded: an earlier alternative's read (a Proxy's trap) may have revoked the array, which is then no array at all
+    const alternative = readGuarded(texts, i);
+    if (alternative === REVOKED) return err(argumentType("array", 1));
+    if (alternative === t) return TextValue.of(t);
+  }
   return refuse({ kind: "UnknownTextAlternative", actual: Preview.of(t) });
 }
 

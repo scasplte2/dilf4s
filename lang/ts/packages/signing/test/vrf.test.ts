@@ -307,6 +307,17 @@ describe("VRF properties and typed errors", { timeout: 60_000 }, () => {
     const badGamma = pi.slice();
     badGamma.set(h("0200000000000000000000000000000000000000000000000000000000000000"), 0);
     expect(kindOf(ecvrfTai.verifyBytes(vk, empty, badGamma))).toBe("InvalidGamma");
+    // a fixed-size refusal copies no alpha: alpha, of any length, is copied last, once every fixed-size check passed
+    const big = new Uint8Array(64 << 20);
+    const before = process.memoryUsage().arrayBuffers;
+    for (const v of [ecvrfTai, ecvrfEll2, ecvrfDraft03] as readonly Vrf<VrfSuiteName>[]) {
+      expect(v.verifyBytes(vk.subarray(1), big, pi), `${v.name}: a short key, alpha uncopied`).toEqual(malformed("publicKey", 32, 31));
+      expect(v.verifyBytes(vk, big, pi.subarray(1)), `${v.name}: a short proof, alpha uncopied`).toEqual(malformed("proof", 80, 79));
+      expect(kindOf(v.verifyBytes(identity, big, pi)), `${v.name}: a small-order key, alpha uncopied`).toBe("SmallOrderPublicKey");
+      expect(kindOf(v.verifyBytes(nonCanonical, big, pi)), `${v.name}: an invalid key, alpha uncopied`).toBe("InvalidPublicKey");
+      expect(kindOf(v.verifyBytes(vk, big, concat(pi.subarray(0, 48), bigToLE(L, 32)))), `${v.name}: a non-canonical scalar, alpha uncopied`).toBe("NonCanonicalScalar");
+    }
+    expect(process.memoryUsage().arrayBuffers - before, "no copy of the 64 MiB alpha").toBeLessThan(1 << 20);
     expect(kindOf(ecvrfDraft03.signingKey(concat(new Uint8Array(32).fill(1), new Uint8Array(32).fill(2))))).toBe("KeyMismatch");
     expect(ecvrfDraft03.signingKey(new Uint8Array(32))).toEqual(malformed("signingKey", 64, 32));
     expect(ecvrfTai.signingKey(new Uint8Array(64))).toEqual(malformed("signingKey", 32, 64));

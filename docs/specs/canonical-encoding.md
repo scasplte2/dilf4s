@@ -144,7 +144,10 @@ and runs no caller code meanwhile: it reads the caller's memory in place when th
 change), and otherwise one copy, so a write meanwhile changes what that one pass reads, never two reads apart. Bytes
 rendered as hexadecimal are read so. Data to hash, which has no bound, is read so into private pieces of at most 64 KiB,
 and only those pieces reach the hash function: a hash function may read its input more than once (BLAKE2b reads a
-block's words again in each round of its compression). A test scans the sources of every package, and fails on a planted violation: no
+block's words again in each round of its compression). The hash function's methods can be a caller's (noble's
+prototypes are reachable and writable), so caller code may run between two pieces: before each piece the data's length
+is read again from its internal slot, and data detached meanwhile is refused as a `TypeMismatch` of its argument,
+never read past its end or hashed short (a `Hashing` keeps what it had absorbed before it). A test scans the sources of every package, and fails on a planted violation: no
 public-facing code reads caller bytes around the boundary, and each in-place reader is on an allowlist, by file, with
 what reads it once.
 

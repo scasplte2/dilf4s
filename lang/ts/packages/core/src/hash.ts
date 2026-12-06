@@ -11,7 +11,7 @@ import { blake2b } from "@noble/hashes/blake2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { keccak_256, sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
 
-import { onePassView, ownCopy, UNBOUNDED } from "./bytes.js";
+import { bytesLength, onePassView, ownCopy, UNBOUNDED } from "./bytes.js";
 
 /**
  * Data to hash, through {@link onePassView}: it has no length bound of its own, so it is not copied whole; {@link absorb}
@@ -22,7 +22,10 @@ const dataOf = (x: unknown): Uint8Array | undefined => {
   return typeof b === "number" ? undefined : b;
 };
 
-/** The most of a caller's data copied at once before it is hashed: a multiple of every block size here. */
+/**
+ * The most of a caller's data copied at once before it is hashed: a multiple of SHA-2's and BLAKE2b's blocks (64 and 128
+ * bytes); the sponges (rates of 72 and 136 bytes) keep a piece's last partial block in their own state.
+ */
 const ABSORB_PIECE = 1 << 16;
 
 /**
@@ -31,15 +34,23 @@ const ABSORB_PIECE = 1 << 16;
  * (BLAKE2b reads a block's words again in each of its rounds, so a write between them would change an in-place block
  * mid-compression). One piece of at most {@link ABSORB_PIECE} bytes is reused, so the memory used is bounded whatever
  * the data's size: noble's hashes keep no reference to an input once `update` returns (a partial block is copied into
- * their own buffer).
+ * their own buffer or state).
+ *
+ * `update` is a method of noble's prototypes, which a caller can replace, so caller code may run between two pieces.
+ * Before each piece the data's length is read again from its internal slot ({@link bytesLength}): data detached
+ * meanwhile (its length now 0) gives `false`, the hash having absorbed only a prefix, and is never read past its end
+ * or hashed short. A write meanwhile changes what the one pass reads, never a byte read twice.
  */
-function absorb(h: RawHash, data: Uint8Array): void {
-  const piece = new Uint8Array(Math.min(ABSORB_PIECE, data.length));
-  for (let at = 0; at < data.length; at += piece.length) {
-    const n = Math.min(piece.length, data.length - at);
+function absorb(h: RawHash, data: Uint8Array): boolean {
+  const total = data.length;
+  const piece = new Uint8Array(Math.min(ABSORB_PIECE, total));
+  for (let at = 0; at < total; at += piece.length) {
+    if (bytesLength(data) !== total) return false;
+    const n = Math.min(piece.length, total - at);
     piece.set(data.subarray(at, at + n));
     h.update(n === piece.length ? piece : piece.subarray(0, n));
   }
+  return true;
 }
 import { checkedLimit } from "./budget.js";
 import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
@@ -176,7 +187,11 @@ const expansionLimitOf = (algorithm: HashAlgorithm): number => Math.min(255 * ou
  * caller passes, as every function here does.
  */
 export interface Hashing {
-  /** Absorbs `data` (read through a plain view of its memory); what is not a `Uint8Array` is a `TypeMismatch`, unread. */
+  /**
+   * Absorbs `data` (read through a plain view of its memory); what is not a `Uint8Array` is a `TypeMismatch`, unread, and
+   * so is data detached while it is absorbed (by caller code a replaced method of the hash runs), which leaves what was
+   * absorbed before it as it was.
+   */
   update(data: Uint8Array): Result<Hashing, TypeMismatch>;
   /** The digest of everything absorbed so far: it may be read again, and absorbing may go on after it. */
   digest(): Uint8Array;
@@ -193,7 +208,7 @@ const HASHING = mint();
  * a Proxy of a stream.
  */
 class CheckedHashing implements Hashing {
-  readonly #hash: RawHash;
+  #hash: RawHash;
   constructor(key: typeof HASHING_KEY, hash: RawHash) {
     const own = key === HASHING_KEY;
     this.#hash = own ? hash : startHashOf("SHA-256");
@@ -206,7 +221,11 @@ class CheckedHashing implements Hashing {
     if (!HASHING.has(this)) return err(receiverType("hashing"));
     const view = dataOf(data);
     if (view === undefined) return err(argumentType("bytes", 0));
-    absorb(this.#hash, view);
+    // data of more than one piece goes into a copy of the state, kept only once it is whole: data detached between two
+    // pieces is refused, and leaves what was absorbed before it as it was
+    const h = view.length > ABSORB_PIECE ? this.#hash.clone() : this.#hash;
+    if (!absorb(h, view)) return err(argumentType("bytes", 0));
+    this.#hash = h;
     return ok(this);
   }
 
@@ -330,7 +349,7 @@ export function expandMessageXmd(
   suffix[tag.length] = tag.length;
   const first = startHashOf(algorithm);
   first.update(new Uint8Array(blockSizeOf(algorithm)));
-  absorb(first, msg);
+  if (!absorb(first, msg)) return err(argumentType("bytes", 1));
   for (const p of [Uint8Array.of(length >> 8, length & 0xff), Uint8Array.of(0), suffix]) first.update(p);
   const b0 = first.digest();
   const size = outputSizeOf(algorithm);
@@ -360,8 +379,7 @@ export function hashParts(algorithm: HashAlgorithm, parts: readonly Uint8Array[]
   for (let i = 0; i < count; i++) {
     // guarded: an earlier part's read (a Proxy's trap) may have revoked the array
     const part = dataOf(readGuarded(parts, i));
-    if (part === undefined) return err(argumentType("bytes", 1, i));
-    absorb(h, part);
+    if (part === undefined || !absorb(h, part)) return err(argumentType("bytes", 1, i));
   }
   return ok(h.digest());
 }
@@ -376,8 +394,7 @@ export function digest(algorithm: HashAlgorithm, data: Uint8Array): Result<Uint8
   const view = dataOf(data);
   if (view === undefined) return err(argumentType("bytes", 1));
   const h = startHashOf(algorithm);
-  absorb(h, view);
-  return ok(h.digest());
+  return absorb(h, view) ? ok(h.digest()) : err(argumentType("bytes", 1));
 }
 
 /** The DomainTag grammar of section 4. Without the `m` flag, `$` matches only at the very end, as Java's `matches`. */
@@ -499,8 +516,7 @@ export class TaggedHash {
       const view = dataOf(message);
       if (view === undefined) return err(argumentType("bytes", position));
       const h = t.#start();
-      absorb(h, view);
-      return ok(h.digest());
+      return absorb(h, view) ? ok(h.digest()) : err(argumentType("bytes", position));
     };
     contentAt = (t, value, maxBytes, [valueAt, limitAt]) => {
       const limit = checkedLimit(value, maxBytes, valueAt, limitAt);

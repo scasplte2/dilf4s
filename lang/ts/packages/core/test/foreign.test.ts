@@ -77,6 +77,13 @@ describe("the guard, for an object whose prototypes reach a revoked Proxy", () =
     expect(codec.oneOfText("a", empty as never), "codec.oneOfText's alternatives, never asked for a method").toStrictEqual(notAnArray(1));
     expect(codec.oneOfText("a", 5 as never), "alternatives that are not an array").toStrictEqual(notAnArray(1));
     expect(codec.oneOfText("a", ["b", "a"]).ok, "one of ordinary alternatives").toBe(true);
+    const during = Proxy.revocable(["b", "c", "a"], {
+      get: (t, k, r) => {
+        if (k === "1") during.revoke();
+        return Reflect.get(t, k, r) as unknown;
+      },
+    });
+    expect(codec.oneOfText("a", during.proxy), "alternatives an alternative's read revokes: no array, never a text not among them").toStrictEqual(notAnArray(1));
     const entry: unknown[] = ["k", NullValue.instance];
     Object.setPrototypeOf(entry, revoked.proxy);
     expect(MapValue.of([entry as never]), "a map entry whose prototype is one: no entry").toStrictEqual({

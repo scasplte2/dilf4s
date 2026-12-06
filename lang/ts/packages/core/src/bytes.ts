@@ -112,7 +112,8 @@ export function ownCopy(x: unknown, max: number): Uint8Array | number | undefine
 
 /**
  * {@link ownCopy}'s one exception, for a reader that reads each byte at most once, in one pass, and runs no caller code
- * while it reads: data to hash, bytes rendered as hexadecimal. It is measured as `ownCopy` measures it, and then read in
+ * while it reads: bytes rendered as hexadecimal, and data to hash, whose reader (`hash.ts`'s `absorb`) may run caller
+ * code between two pieces (a replaced method of noble's) and so reads the data's length again before each. It is measured as `ownCopy` measures it, and then read in
  * place when its memory is stable ({@link isStableBuffer}), nothing copied, and otherwise copied once (shared,
  * resizable or another realm's memory, whose length may change too). A write meanwhile (another thread, the host's
  * I/O) changes what that one pass reads, never two reads apart. Every other reader, and any that reads a byte twice

@@ -9,7 +9,7 @@
  * rejects every call it waits on, never left waiting for a reply that will not come.
  */
 import type { Thrown } from "@kd5ujc/dilf4s-core";
-import { attempt } from "@kd5ujc/dilf4s-core/internal";
+import { attempt, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 
@@ -310,9 +310,12 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     held += part.length;
   }
   function onData(chunk: Uint8Array): void {
-    // one copy, the chunk read once (`new Uint8Array` copies, where a Buffer's `slice` would only view it): where a line
-    // ends and what it holds come from that one read, and no view of the chunk is kept while a message runs caller code
-    const own = new Uint8Array(chunk);
+    // one copy, the chunk read once (core's boundary, `ownCopy`, where a Buffer's `slice` would only view it): where a
+    // line ends and what it holds come from that one read, and no view of the chunk is kept while a message runs caller
+    // code. A chunk an earlier listener detached has no bytes (its length read from its slots, never throwing as
+    // `new Uint8Array` would), and so has one that is not bytes at all, which an `Input` never gives
+    const copied = ownCopy(chunk, UNBOUNDED);
+    const own = copied instanceof Uint8Array ? copied : NO_BYTES;
     for (let rest = own; rest.length > 0 && !closed; ) {
       const end = rest.indexOf(0x0a);
       const part = end < 0 ? rest : rest.subarray(0, end);
@@ -352,3 +355,5 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
 }
 
 const decoder = new TextDecoder();
+/** The bytes of a chunk that has none. */
+const NO_BYTES: Uint8Array = Object.freeze(new Uint8Array(0));

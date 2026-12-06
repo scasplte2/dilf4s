@@ -126,7 +126,10 @@ function leafOf(h: Profile, leaf: Leaf): Result<Uint8Array, Refusal> {
 
 /** Two digests, a node method's arguments 0 and 1, checked as bytes, and hashed as a node. */
 function checkedNode(h: Profile, left: unknown, right: unknown): Result<Uint8Array, TypeMismatch> {
-  // a node hashes the two digests it is given, of any length, as it always has
+  // a node hashes the two digests it is given, of any length, as it always has: both types in O(1) before either is
+  // copied
+  if (bytesLength(left) === undefined) return err(argumentType("bytes", 0));
+  if (bytesLength(right) === undefined) return err(argumentType("bytes", 1));
   const l = bytesArg(left, 0);
   if (!l.ok) return l;
   const r = bytesArg(right, 1);

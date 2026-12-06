@@ -371,6 +371,8 @@ export class TrieHashing {
   branchHash(segment: Segment, valueHash: Uint8Array | undefined, left: Uint8Array | undefined, right: Uint8Array | undefined): Result<Uint8Array, TypeMismatch> {
     if (!HASHING.has(this)) return err(notAHashing());
     if (!isSegment(segment)) return err(argumentType("segment", 0));
+    // every argument's type in O(1), in argument order, before any is copied
+    for (const [x, position] of [[valueHash, 1], [left, 2], [right, 3]] as const) if (x !== undefined && bytesLength(x) === undefined) return err(argumentType("bytes", position));
     const v = optionalBytes(valueHash, 1);
     if (!v.ok) return v;
     const l = optionalBytes(left, 2);

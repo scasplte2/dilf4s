@@ -309,15 +309,13 @@ function hashPublicValues(publicValues: Uint8Array): Result<bigint, TypeMismatch
 
 /**
  * The SP1 checks, in the reference's order (Rust `zk/groth16.rs`, `sp1::verify_with`): `programVKey`'s and
- * `proofBytes`' widths (measured, so `publicValues` is not read when one is refused), the selector, the exit code and
- * the VK root, then the proof for the public inputs `[programVKey, sha256(publicValues) mod 2^253, exitCode, vkRoot,
+ * `proofBytes`' widths (measured, so `publicValues` is not read when one is refused), the selector, the exit code,
+ * the VK root and the proof's encoding (`publicValues` is copied only once they pass), then the proof for the public inputs `[programVKey, sha256(publicValues) mod 2^253, exitCode, vkRoot,
  * nonce]`.
  */
 function sp1Check(points: Points, program: Measured, publicValues: unknown, framed: Measured, valuesAt: number): Result<undefined, Groth16Error | TypeMismatch> {
   if (typeof program === "number" || program.length !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, lengthOf(program));
   if (typeof framed === "number" || framed.length !== SP1_PROOF_BYTES) return wrongWidth("proofBytes", SP1_PROOF_BYTES, lengthOf(framed));
-  const values = bytesArg(publicValues, valuesAt);
-  if (!values.ok) return values;
   const selector = framed.subarray(0, 4).reduce((n, x) => n * 256 + x, 0);
   if (selector !== SELECTOR) return rejected("selector");
   const header = framed.subarray(4, HEADER_BYTES);
@@ -325,7 +323,10 @@ function sp1Check(points: Points, program: Measured, publicValues: unknown, fram
   if (exitCode !== 0n) return rejected("exitCode");
   if (vkRoot !== VK_ROOT) return rejected("vkRoot");
   const proof = parse(framed.subarray(HEADER_BYTES));
-  return proof.ok ? check(points, proof.value, [word(program, 0), digestInput(values.value), exitCode, vkRoot, nonce]) : proof;
+  if (!proof.ok) return proof;
+  // publicValues, of any length (its type checked by the caller), copied last, once every fixed-size check has passed
+  const values = bytesArg(publicValues, valuesAt);
+  return values.ok ? check(points, proof.value, [word(program, 0), digestInput(values.value), exitCode, vkRoot, nonce]) : values;
 }
 
 /**

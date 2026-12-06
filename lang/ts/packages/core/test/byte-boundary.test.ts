@@ -36,7 +36,7 @@ const UNBOUNDED_ALLOWED: Readonly<Record<string, { readonly uses: number; readon
  * in one pass, with no caller code run meanwhile. Any other reader takes `ownCopy`.
  */
 const ONE_PASS_ALLOWED: Readonly<Record<string, { readonly uses: number; readonly reason: string }>> = {
-  "core/src/hash.ts": { uses: 1, reason: "dataOf: data to hash, each byte read once by absorb into bounded private pieces, which alone reach the hash function (digest, hashParts, Hashing.update, TaggedHash.hash, expandMessageXmd's b0; hash-copies.test.ts)" },
+  "core/src/hash.ts": { uses: 1, reason: "dataOf: data to hash, each byte read once by absorb into bounded private pieces, which alone reach the hash function, its length read again before each (digest, hashParts, Hashing.update, TaggedHash.hash, expandMessageXmd's b0; hash-copies.test.ts)" },
   "core/src/hex.ts": { uses: 1, reason: "toHex renders each byte once" },
 };
 

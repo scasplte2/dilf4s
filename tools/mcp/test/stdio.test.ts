@@ -496,6 +496,27 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     void transport.close();
   });
 
+  it("frames a detached chunk, or an empty one, as no bytes: the line around it is whole and nothing throws", () => {
+    const emitter = new EventEmitter();
+    const input = Object.assign(emitter, { errored: null, closed: false, destroy: () => undefined }) as unknown as Input;
+    const transport = stdioTransport(input, sink(), 1024);
+    const methods: unknown[] = [];
+    const errors: unknown[] = [];
+    transport.onmessage = (m) => methods.push(Reflect.get(m, "method"));
+    transport.onerror = (e) => errors.push(e);
+    void transport.start();
+    const detached = new TextEncoder().encode("ignored");
+    structuredClone(detached.buffer, { transfer: [detached.buffer] });
+    expect(detached.length, "detached").toBe(0);
+    emitter.emit("data", new TextEncoder().encode('{"jsonrpc":"2.0",'));
+    emitter.emit("data", detached);
+    emitter.emit("data", new Uint8Array(0));
+    emitter.emit("data", new TextEncoder().encode('"id":1,"method":"a"}\n'));
+    expect(methods, "the line, whole").toEqual(["a"]);
+    expect(errors, "no error").toEqual([]);
+    void transport.close();
+  });
+
   it("asks for no look when it listens to nothing at close, and none without the capability", () => {
     const clock = byHand();
     const idle = stdioTransport(new PassThrough(), sink(), 64, clock.later);

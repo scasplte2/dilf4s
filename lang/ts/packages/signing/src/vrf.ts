@@ -294,8 +294,12 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     return k.ok ? ok(publicOf(k.value)) : k;
   };
 
-  /** The check of owned bytes (this package's, or a caller's snapshot): the key's, the message's and the proof's. */
-  const verifyRaw = (key: Uint8Array, alpha: Uint8Array, proof: Uint8Array): Result<VrfOutput<S>, VrfError> => {
+  /**
+   * The check of owned key and proof bytes (this package's, or a caller's snapshot) and of the caller's `alpha`, whose
+   * type its caller has checked: alpha, of any length, is copied once (one snapshot: a TAI verification hashes it once
+   * per try-and-increment counter, and every try must read one message), and last, after every fixed-size check.
+   */
+  const verifyRaw = (key: Uint8Array, alpha: unknown, proof: Uint8Array): Result<VrfOutput<S>, VrfRefusal> => {
     if (proof.length !== 80) return err(malformed("proof", 80, proof.length));
     const y = decodeKey(key);
     if (!y.ok) return y;
@@ -307,7 +311,9 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     const c = leToBig(cb);
     const s = leToBig(proof.subarray(48));
     if (s >= L) return err({ kind: "NonCanonicalScalar" });
-    const hashed = profile.hashToCurve(y.value.toBytes(), alpha);
+    const a = messageOf(alpha);
+    if (a === undefined) return err(argumentType("bytes", 1));
+    const hashed = profile.hashToCurve(y.value.toBytes(), a);
     if (!hashed.ok) return err(noPointRefusal(profile.noPoint, hashed.error));
     const h = hashed.value;
     const u = profile.equation(y.value, Point.BASE, c, s);
@@ -354,15 +360,13 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
       if (!k.ok) return k;
       const p = proofBytesOf(proof);
       if (p === undefined || (proof as VrfProof<VrfSuiteName>).suite !== name) return err(argumentType("vrfProof", 2));
-      // one snapshot: a TAI verification hashes alpha once per try-and-increment counter, and every try must read
-      // one message
-      const a = messageOf(alpha);
-      return a === undefined ? err(argumentType("bytes", 1)) : verifyRaw(k.value, a, p);
+      // alpha's type in O(1), unread: verifyRaw copies it once, after every fixed-size check
+      return bytesLength(alpha) === undefined ? err(argumentType("bytes", 1)) : verifyRaw(k.value, alpha, p);
     },
     verifyBytes: (key: Uint8Array, alpha: Uint8Array, proof: Uint8Array): Result<VrfOutput<S>, VrfRefusal> => {
       // each copied once through core's boundary, the key and proof within their widths (a longer one refused
-      // uncopied, as verifyRaw words it), alpha whole but last, once every cheaper check has passed: the key, the
-      // proof's Gamma and c, and alpha are each read more than once, and every read is of one snapshot
+      // uncopied, as verifyRaw words it), alpha whole but last, in verifyRaw, once every fixed-size check has passed:
+      // the key, the proof's Gamma and c, and alpha are each read more than once, and every read is of one snapshot
       const p = ownCopy(proof, 80);
       const k = ownCopy(key, 32);
       // `verifyBytes(key, alpha, proof)`: refused in the order read, as the lengths are checked below; alpha's type in
@@ -373,8 +377,7 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
       // the proof's length first, any length but 80 (shorter or past the bound), then the key's, as verifyRaw orders them
       if (typeof p === "number" || p.length !== 80) return err(malformed("proof", 80, typeof p === "number" ? p : p.length));
       if (typeof k === "number") return err(malformed("publicKey", 32, k));
-      const a = messageOf(alpha);
-      return a === undefined ? err(argumentType("bytes", 1)) : verifyRaw(k, a, p);
+      return verifyRaw(k, alpha, p);
     },
     fromSeed: (given: Uint8Array): Result<KeyPair<S>, VrfRefusal> => {
       const s = vrfSized("seed", 32, given);

@@ -8,22 +8,27 @@ import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { keccak_256, sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
 import { describe, expect, it, vi } from "vitest";
 
-import { DomainTag, digest, expandMessageXmd, hashParts, startHash, TaggedHash, type HashAlgorithm } from "../src/index.js";
+import { DomainTag, digest, expandMessageXmd, hashParts, startHash, TaggedHash, taggedHash, type HashAlgorithm } from "../src/index.js";
 
-const { given, hooked } = vi.hoisted(() => {
+const { given, hooked, between } = vi.hoisted(() => {
   /** Every input each hash this module makes is given, in order: its memory, and its bytes when it was given. */
   const inputs: { readonly buffer: ArrayBufferLike; readonly bytes: Uint8Array }[] = [];
+  /** Caller code a replaced `update` runs after each input, if any: as a caller replacing a method of noble's could. */
+  const after: { run: ((x: Uint8Array) => void) | undefined } = { run: undefined };
   interface Updating {
     update(x: Uint8Array): unknown;
+    clone(): Updating;
   }
-  /** A hash `create` made, its `update` recording what it is given. */
+  /** A hash `create` made, or a copy of one, its `update` recording what it is given. */
   const recording = (h: Updating): Updating =>
     Object.assign(Object.create(h) as Updating, {
       update(this: Updating, x: Uint8Array): unknown {
         inputs.push({ buffer: x.buffer, bytes: x.slice() });
         h.update(x);
+        after.run?.(x);
         return this;
       },
+      clone: (): Updating => recording(h.clone()),
     });
   /** noble's hash `f`, its `create` making recording hashes. */
   const hook = <F extends object>(f: F): F => {
@@ -32,7 +37,7 @@ const { given, hooked } = vi.hoisted(() => {
       create: (...a: unknown[]) => recording(Reflect.apply(create, f, a)),
     });
   };
-  return { given: inputs, hooked: hook };
+  return { given: inputs, hooked: hook, between: after };
 });
 
 vi.mock(import("@noble/hashes/blake2.js"), async (original) => {
@@ -48,8 +53,18 @@ vi.mock(import("@noble/hashes/sha3.js"), async (original) => {
   return { ...m, sha3_256: hooked(m.sha3_256), sha3_512: hooked(m.sha3_512), keccak_256: hooked(m.keccak_256) };
 });
 
-/** Data past two pieces (64 KiB each), so the copies are bounded and in order. */
-const data = Uint8Array.from({ length: (1 << 17) + 1000 }, (_, i) => (i * 31 + 7) & 0xff);
+/** Data past two pieces (64 KiB each), no two pieces alike (no period), so the copies are bounded, whole and in order. */
+const data = ((): Uint8Array => {
+  const out = new Uint8Array((1 << 17) + 1000);
+  // xorshift32: no period anywhere near a piece's length
+  for (let i = 0, x = 0x9e3779b9; i < out.length; i++) {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    out[i] = x >>> 24;
+  }
+  return out;
+})();
 
 /** What the hashes were given during `f`, and the result. */
 function during<T>(f: () => T): { readonly result: T; readonly inputs: readonly { readonly buffer: ArrayBufferLike; readonly bytes: Uint8Array }[] } {
@@ -110,7 +125,11 @@ describe("data to hash reaches the hash function only as bounded private copies"
       ] as const) {
         const { result, inputs } = during<unknown>(run);
         expect(inputs.filter((x) => x.buffer === data.buffer).length, `${algorithm} ${name}: no input is a view of the caller's memory`).toBe(0);
-        expect(Math.max(...inputs.map((x) => x.bytes.length)), `${algorithm} ${name}: each piece at most 64 KiB`).toBe(1 << 16);
+        expect(
+          inputs.map((x) => x.bytes.length),
+          `${algorithm} ${name}: the pieces, each at most 64 KiB`,
+        ).toEqual([1 << 16, 1 << 16, 1000]);
+        expect(new Set(inputs.map((x) => x.buffer)).size, `${algorithm} ${name}: one private piece, reused`).toBe(1);
         const whole = joined(inputs.map((x) => x.bytes));
         expect(whole.length === data.length && whole.every((x, i) => x === data[i]), `${algorithm} ${name}: the data, whole and in order`).toBe(true);
         const got = result instanceof Uint8Array ? result : (result as { readonly ok: boolean; readonly value?: Uint8Array }).value;
@@ -136,5 +155,46 @@ describe("data to hash reaches the hash function only as bounded private copies"
       hashed.inputs.filter((x) => x.buffer === data.buffer).length,
       "a tagged hash: no input is a view of the caller's memory",
     ).toBe(0);
+  });
+
+  it("data detached between two pieces (by caller code a replaced update runs) is refused exactly, never hashed short", () => {
+    const tag = DomainTag.of("dilf4s/test/v1");
+    if (!tag.ok) throw new Error("a tag", { cause: tag.error });
+    const tagged = TaggedHash.of("SHA-256", tag.value);
+    if (!tagged.ok) throw new Error("a tagged hash", { cause: tagged.error });
+    const notBytes = (position: number, element?: number): unknown => ({
+      ok: false,
+      error: { kind: "TypeMismatch", reason: element === undefined ? { kind: "ArgumentType", expected: "bytes", position } : { kind: "ArgumentType", expected: "bytes", position, element } },
+    });
+    /** `own` detached by the update of its first piece (the only input of 64 KiB): its second is never read. */
+    const detachAfterFirstPiece = (own: Uint8Array): void => {
+      between.run = (x) => {
+        if (x.length !== 1 << 16) return;
+        between.run = undefined;
+        structuredClone(own.buffer, { transfer: [own.buffer as ArrayBuffer] });
+      };
+    };
+    const cases: readonly (readonly [string, (d: Uint8Array) => unknown, unknown])[] = [
+      ["digest", (d) => digest("SHA-256", d), notBytes(1)],
+      ["hashParts", (d) => hashParts("SHA-256", [Uint8Array.of(1), d]), notBytes(1, 1)],
+      ["expandMessageXmd", (d) => expandMessageXmd("SHA-256", d, Uint8Array.of(1), 32), notBytes(1)],
+      ["a tagged hash", (d) => tagged.value.hash(d), notBytes(0)],
+      ["taggedHash", (d) => taggedHash("SHA-256", tag.value, d), notBytes(2)],
+    ];
+    for (const [name, run, refusal] of cases) {
+      const own = data.slice();
+      detachAfterFirstPiece(own);
+      expect(run(own), `${name}: refused`).toStrictEqual(refusal);
+      expect(own.length, `${name}: the data was detached`).toBe(0);
+    }
+    const s = startHash("SHA-256");
+    if (!s.ok) throw new Error("a hash", { cause: s.error });
+    expect(s.value.update(Uint8Array.of(1, 2, 3)).ok, "absorbed").toBe(true);
+    const before = s.value.digest();
+    const own = data.slice();
+    detachAfterFirstPiece(own);
+    expect(s.value.update(own), "a Hashing's update: refused").toStrictEqual(notBytes(0));
+    expect(s.value.digest(), "what was absorbed before it, as it was").toEqual(before);
+    expect(s.value.digest(), "and as noble gives it").toEqual(sha256(Uint8Array.of(1, 2, 3)));
   });
 });
