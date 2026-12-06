@@ -19,7 +19,8 @@ mod proof;
 
 pub use build::{root_from_entries, root_from_sorted};
 pub use jlvm::{
-    ListingClaims, VerifiedListing, check_claim, root_of, trie_prefix_verify, trie_range_verify, trie_verify,
+    ListingClaims, VerifiedListing, check_measured_claims, check_measured_key, root_of, trie_prefix_verify,
+    trie_range_verify, trie_verify,
 };
 pub use proof::{Listing, TrieProof, VerifiedProof};
 

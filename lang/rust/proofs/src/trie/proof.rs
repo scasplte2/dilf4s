@@ -366,6 +366,12 @@ fn into_listing<H: Hasher>(entries: Vec<(Bits, Digest<H>)>) -> Listing<H> {
 }
 
 impl<'a, H: Hasher> VerifiedProof<'a, H> {
+    /// A proof [`TrieProof::check`] has already verified against a trusted root: a listing that passed keeps the proof
+    /// itself, and views it again to list a query.
+    pub(super) const fn checked(proof: &'a TrieProof<H>) -> Self {
+        Self { proof }
+    }
+
     fn node(&self, i: usize) -> Option<&'a Node<H>> {
         self.proof.nodes.get(i)
     }

@@ -359,6 +359,13 @@ object TrieProofs {
       }
     } yield v
 
+  /**
+   * `trie_verify`'s own checks of its key and claim: the key's path under the mode, then the claim's weight (`None` or
+   * null claims absence and weighs nothing). A binding runs it on a view of the caller's key before it copies the key.
+   */
+  def claimedKey(mode: KeyMode, key: ByteVector, claim: Option[CanonicalValue]): Either[TrieError, BitVector] =
+    mode.path(key).flatTap(_ => ProofInput.claimed(claim.filterNot(_ == CanonicalValue.CNull).toList)(TrieError.TooLarge(_)))
+
   /** `trie_verify`: whether `key` holds `claim` (`None` or null: is absent). */
   def verifyClaim[H](mode: KeyMode, root: ByteVector, key: ByteVector, claim: Option[CanonicalValue], proof: CanonicalValue)(
     implicit H: Hasher[H],
@@ -366,9 +373,8 @@ object TrieProofs {
   ): Either[TrieError, Boolean] =
     for {
       r    <- trustedRoot[H](root)
-      path <- mode.path(key)
+      path <- claimedKey(mode, key, claim)
       present = claim.filterNot(_ == CanonicalValue.CNull)
-      _        <- ProofInput.claimed(present.toList)(TrieError.TooLarge(_))
       verified <- verifiedOrNone(mode, r, proof)
       held     <- verified.fold(false.asRight[TrieError])(v => present.traverse(claimHash[H]).flatMap(v.holds(path, _)))
     } yield held
@@ -383,9 +389,10 @@ object TrieProofs {
 
   /**
    * A claimed listing's entries, in order: each by [[claimedPath]]; then their values' weight together (`TooLarge`).
-   * None is hashed here: [[hashedEntries]] hashes them once the proof has verified.
+   * None is hashed here: [[hashedEntries]] hashes them once the proof has verified. A binding runs it on views of the
+   * caller's keys before it copies any.
    */
-  private def claimedEntries(
+  def claimedEntries(
     mode:    KeyMode,
     entries: List[(ByteVector, CanonicalValue)]
   ): Either[TrieError, List[(BitVector, CanonicalValue)]] =

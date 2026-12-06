@@ -464,18 +464,17 @@ object Proofs {
     proof: CanonicalValue
   ) =
     trie(
-      // the root's width, then the key's path, each on a view: a refused root or key costs nothing proportional to it
+      // the root's width, then the key's path and the claim's weight, the root and key on views: a refusal before the
+      // proof copies neither
       TrieProofs
         .trustedRoot[H](ByteVector.view(root))(using h)
-        .flatMap(_ => m.path(ByteVector.view(key)))
-        .flatMap(_ =>
-          TrieProofs.verifyClaim[H](m, bv(root), bv(key), Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull)), proof)(
-            using h,
-            TrieHashing.tagged[H](using h)
-          )
-        )
+        .flatMap(_ => TrieProofs.claimedKey(m, ByteVector.view(key), claimOf(claim)))
+        .flatMap(_ => TrieProofs.verifyClaim[H](m, bv(root), bv(key), claimOf(claim), proof)(using h, TrieHashing.tagged[H](using h)))
         .map(java.lang.Boolean.valueOf)
     )
+
+  private def claimOf(claim: java.util.Optional[CanonicalValue]): Option[CanonicalValue] =
+    Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull))
 
   /**
    * The width of a listing's trusted root (`TrieProofs.trustedRoot`), checked on a view before the binding reads an
@@ -489,35 +488,38 @@ object Proofs {
   type ClaimValue = java.util.function.Function[xyz.kd5ujc.dilf4s.Value, CanonicalValue]
 
   /**
-   * The claims, each fetched from the caller's list in order and checked as the reference checks it
-   * (`TrieProofs.claimedPath`: its value, then its key on a view) before its key is copied: the first refused entry is
-   * the refusal, and no entry after it is fetched.
+   * The claims as the reference checks them (`TrieProofs.claimedEntries`), on views of the caller's keys, and only then
+   * copied: each fetched from the caller's list in order and checked (`TrieProofs.claimedPath`: its value, then its key)
+   * as it is fetched, so the first refused entry is the refusal and no entry after it is fetched; then their values'
+   * weight together. No key is copied before every check has passed.
    */
   private def claimed(m: KeyMode, entries: Claims, value: ClaimValue): Either[TrieError, List[(ByteVector, CanonicalValue)]] =
-    claimedFrom(m, entries.iterator, value, Nil)
+    fetched(m, entries.iterator, value, Nil)
+      .flatTap(views => TrieProofs.claimedEntries(m, views.map { case (k, v) => ByteVector.view(k) -> v }))
+      .map(_.map { case (k, v) => bv(k) -> v })
 
   @tailrec
-  private def claimedFrom(
+  private def fetched(
     m:     KeyMode,
     rest:  java.util.Iterator[? <: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value]],
     value: ClaimValue,
-    done:  List[(ByteVector, CanonicalValue)]
-  ): Either[TrieError, List[(ByteVector, CanonicalValue)]] =
+    done:  List[(Array[Byte], CanonicalValue)]
+  ): Either[TrieError, List[(Array[Byte], CanonicalValue)]] =
     if (!rest.hasNext) done.reverse.asRight
     else
-      claimedOf(m, rest.next(), value) match {
-        case Right(c) => claimedFrom(m, rest, value, c :: done)
+      fetchedOf(m, rest.next(), value) match {
+        case Right(c) => fetched(m, rest, value, c :: done)
         case Left(e)  => e.asLeft
       }
 
-  private def claimedOf(
+  /** One entry: its key read once, its value converted, and the claim checked on a view of the key, not copied. */
+  private def fetchedOf(
     m:     KeyMode,
     entry: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value],
     value: ClaimValue
-  ): Either[TrieError, (ByteVector, CanonicalValue)] = {
+  ): Either[TrieError, (Array[Byte], CanonicalValue)] = {
     val (key, v) = (entry.getKey, value(entry.getValue))
-    // the copy only once the claim has passed: `map`, not `as`, whose argument is evaluated either way
-    TrieProofs.claimedPath(m, ByteVector.view(key), v).map(_ => bv(key) -> v)
+    TrieProofs.claimedPath(m, ByteVector.view(key), v).as(key -> v)
   }
 
   /**
