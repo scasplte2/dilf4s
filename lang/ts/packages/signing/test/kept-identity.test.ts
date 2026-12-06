@@ -1,18 +1,30 @@
 /**
- * The cause a refusal keeps is what the foreign call threw, itself: each of noble's decoders is made to throw a known
- * value on bytes it would accept, and the refusal keeps that very value under the decoder's own tag. noble's classes
- * are frozen, so each module is mocked with a decoder that throws when asked to and is noble's own otherwise.
+ * The cause a refusal keeps is what the foreign call threw, itself: each of noble's decoders, BLS's subgroup checks
+ * and edwards25519's hasher is made to throw a known value on input it would accept, and the refusal keeps that very
+ * value under the call's own tag. noble's classes are frozen, so each module is mocked with a call that throws when
+ * asked to and is noble's own otherwise.
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { thrownCause, type ForeignCall, type Result } from "@kd5ujc/dilf4s-core";
 
-import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, p256Ecdsa, ristretto255Schnorr, secp256k1Ecdsa, sigma } from "../src/index.js";
+import { bip340, blsPop, ecrecover, ecvrfEll2, ecvrfTai, ed25519, p256Ecdsa, ristretto255Schnorr, secp256k1Ecdsa, sigma } from "../src/index.js";
 
-/** What the mocked decoders, and the mocked ECDSA signers, throw, when set. */
-const state = vi.hoisted((): { throwing: Error | undefined; signing: Error | undefined } => ({ throwing: undefined, signing: undefined }));
+/**
+ * What the mocked decoders, the mocked ECDSA signers, the subgroup checks of the points the decoders give, and
+ * edwards25519's mocked hasher throw, when set.
+ */
+const state = vi.hoisted((): { throwing: Error | undefined; signing: Error | undefined; torsion: Error | undefined; encoding: Error | undefined } => ({
+  throwing: undefined,
+  signing: undefined,
+  torsion: undefined,
+  encoding: undefined,
+}));
 
-/** `decoder`'s owner, its `fromBytes` throwing what {@link state} holds when it holds something, noble's own otherwise. */
+/**
+ * `decoder`'s owner, its `fromBytes` throwing what {@link state} holds when it holds something, noble's own otherwise;
+ * the point it gives checks its subgroup by throwing what {@link state} holds for that when it holds something.
+ */
 const throwingWhenAsked = vi.hoisted(
   () =>
     <T extends object>(owner: T): T =>
@@ -20,7 +32,16 @@ const throwingWhenAsked = vi.hoisted(
         fromBytes: {
           value: (...args: unknown[]): unknown => {
             if (state.throwing !== undefined) throw state.throwing;
-            return Reflect.apply(Reflect.get(owner, "fromBytes") as (...a: unknown[]) => unknown, owner, args);
+            const point: unknown = Reflect.apply(Reflect.get(owner, "fromBytes") as (...a: unknown[]) => unknown, owner, args);
+            const torsion = state.torsion;
+            if (torsion === undefined || typeof point !== "object" || point === null) return point;
+            return Object.create(point, {
+              isTorsionFree: {
+                value: (): never => {
+                  throw torsion;
+                },
+              },
+            }) as unknown;
           },
         },
       }) as T,
@@ -46,7 +67,17 @@ vi.mock(import("@noble/curves/nist.js"), async (original) => {
 });
 vi.mock(import("@noble/curves/ed25519.js"), async (original) => {
   const m = await original();
-  return { ...m, ed25519: { ...m.ed25519, Point: throwingWhenAsked(m.ed25519.Point) }, ristretto255: { ...m.ristretto255, Point: throwingWhenAsked(m.ristretto255.Point) } };
+  const hasher = m.ed25519_hasher;
+  const encodeToCurve: typeof hasher.encodeToCurve = (...args) => {
+    if (state.encoding !== undefined) throw state.encoding;
+    return hasher.encodeToCurve(...args);
+  };
+  return {
+    ...m,
+    ed25519: { ...m.ed25519, Point: throwingWhenAsked(m.ed25519.Point) },
+    ristretto255: { ...m.ristretto255, Point: throwingWhenAsked(m.ristretto255.Point) },
+    ed25519_hasher: { ...hasher, encodeToCurve },
+  };
 });
 vi.mock(import("@noble/curves/bls12-381.js"), async (original) => {
   const m = await original();
@@ -60,6 +91,8 @@ vi.mock(import("@noble/curves/bls12-381.js"), async (original) => {
 afterEach(() => {
   state.throwing = undefined;
   state.signing = undefined;
+  state.torsion = undefined;
+  state.encoding = undefined;
 });
 
 /** The refusal `r` holds, which must be one. */
@@ -72,8 +105,8 @@ function refusal<T, E>(r: Result<T, E>): E {
 function expectKept<T, E>(r: Result<T, E>, expected: unknown, call: ForeignCall, known: Error): void {
   const e = refusal(r);
   expect(e, "the refusal").toStrictEqual(expected);
-  expect(thrownCause(e)?.call, "the decoder's tag").toBe(call);
-  expect(thrownCause(e)?.thrown, "what the decoder threw, itself").toBe(known);
+  expect(thrownCause(e)?.call, "the foreign call's tag").toBe(call);
+  expect(thrownCause(e)?.thrown, "what it threw, itself").toBe(known);
 }
 
 /** Valid encodings, made before any decoder is made to throw. */
@@ -95,8 +128,24 @@ const signingOf = <K>(r: Result<{ readonly signing: K }, unknown>): K => {
 };
 const k1Signing = signingOf(secp256k1Ecdsa.fromSeed(seed));
 const p256Signing = signingOf(p256Ecdsa.fromSeed(seed));
+const blsSignature = ((): Uint8Array => {
+  const s = blsPop.sign(signingOf(blsPop.fromSeed(seed)), new Uint8Array([1, 2, 3]));
+  if (!s.ok) throw new Error("a BLS signature");
+  return s.value.bytes;
+})();
+const ell2Signing = signingOf(ecvrfEll2.fromSeed(seed));
+const ell2Proof = ((): Parameters<typeof ecvrfEll2.verify>[2] => {
+  const proved = ecvrfEll2.prove(ell2Signing, new Uint8Array([1, 2, 3]));
+  if (!proved.ok) throw new Error("an ELL2 proof");
+  return proved.value.proof;
+})();
+const ell2Key = ((): Parameters<typeof ecvrfEll2.verify>[0] => {
+  const pair = ecvrfEll2.fromSeed(seed);
+  if (!pair.ok) throw new Error("an ELL2 key pair");
+  return pair.value.verifying;
+})();
 
-describe("a kept cause is the decoder's own throw", () => {
+describe("a kept cause is the foreign call's own throw", () => {
   test("ECDSA, BIP-340 and sigma keys, and ecrecover's no-key answer, under secp256k1's and P-256's decoders", () => {
     const known = new Error("secp256k1's decoder");
     state.throwing = known;
@@ -140,5 +189,25 @@ describe("a kept cause is the decoder's own throw", () => {
     const signature = new Uint8Array(96);
     signature[0] = 0xc0;
     expectKept(blsPop.signature(signature), { kind: "InvalidEncoding", subject: { kind: "Signature", scheme: "BLS12-381-PoP" }, reason: { kind: "NotInGroup" } }, "bls12381G2FromBytes", known);
+  });
+
+  test("BLS keys and signatures under G1's and G2's subgroup checks: a throw is the coarse NotInGroup, keeping it under the check's tag", () => {
+    const known = new Error("BLS12-381's subgroup checks");
+    state.torsion = known;
+    expectKept(blsPop.verifyingKey(blsKey), { kind: "InvalidKey", reason: { kind: "NotInGroup", scheme: "BLS12-381-PoP" } }, "bls12381G1TorsionFree", known);
+    expectKept(blsPop.signature(blsSignature), { kind: "InvalidEncoding", subject: { kind: "Signature", scheme: "BLS12-381-PoP" }, reason: { kind: "NotInGroup" } }, "bls12381G2TorsionFree", known);
+    state.torsion = undefined;
+    expect(blsPop.signature(blsSignature).ok, "noble's own check otherwise").toBe(true);
+  });
+
+  test("ELL2 VRF's proving and verifying under edwards25519's hasher: a throw is HashToCurveFailed, keeping it under the hasher's tag", () => {
+    const known = new Error("edwards25519's encode_to_curve");
+    state.encoding = known;
+    const alpha = new Uint8Array([1, 2, 3]);
+    const failed = { kind: "HashToCurveFailed", reason: "elligator2NoPoint" };
+    expectKept(ecvrfEll2.prove(ell2Signing, alpha), failed, "ed25519EncodeToCurve", known);
+    expectKept(ecvrfEll2.verify(ell2Key, alpha, ell2Proof), failed, "ed25519EncodeToCurve", known);
+    state.encoding = undefined;
+    expect(ecvrfEll2.verify(ell2Key, alpha, ell2Proof).ok, "noble's own hasher otherwise").toBe(true);
   });
 });

@@ -234,6 +234,9 @@ describe("the gas cap", { timeout: 60_000 }, () => {
   it("can be raised to 2^32 and no further, and is never Gas.Max", async () => {
     expect(createServer({ gasCap: GAS_CAP_CEILING }).ok).toBe(true);
     for (const g of [GAS_CAP_CEILING + 1, MAX_GAS_LIMIT, 2 ** 63 - 1, -1, 1.5, Number.NaN]) expect(createServer({ gasCap: g }), String(g)).toStrictEqual({ ok: false, error: { kind: "GasCapRange", max: GAS_CAP_CEILING } });
+    // the default only where no cap is given: null is a cap given, and no whole number
+    expect(createServer({ gasCap: null } as unknown as Parameters<typeof createServer>[0]), "null").toStrictEqual({ ok: false, error: { kind: "GasCapRange", max: GAS_CAP_CEILING } });
+    expect(createServer({ gasCap: undefined }).ok, "undefined, the default").toBe(true);
     // options that are no object, read through core's guard: refused, never thrown on
     const revoked = Proxy.revocable({ gasCap: 1 }, {});
     revoked.revoke();

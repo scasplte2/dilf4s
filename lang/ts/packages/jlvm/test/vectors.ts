@@ -113,10 +113,10 @@ const wireValue = (e: models.jlvmErrors.JlvmError): Value => expectOk(models.jlv
 export const expected = (o: models.jlvmVectors.JlvmOutcome): Compared =>
   "cbor" in o ? { kind: "value", cbor: o.cbor } : { kind: "error", cbor: canonicalHex(wireValue(o.error)) };
 
-/** `e`'s wire view ({@link toWire}): an evaluator's error always has one. */
+/** `e`'s wire view ({@link toWire}): an evaluator's error always has one; one without is thrown on, kept as the cause. */
 export function wireView(e: JlvmError): models.jlvmErrors.JlvmError {
   const w = toWire(e);
-  if (w === NOT_A_JLVM_ERROR) throw new Error(`an evaluator's ${e.kind} error has no wire view`);
+  if (w === NOT_A_JLVM_ERROR) throw new Error("an evaluator's error has no wire view", { cause: e });
   return w;
 }
 

@@ -361,6 +361,44 @@ describe("admission", { timeout: 60_000 }, () => {
     expect(withinBound({ list: hole }), "an ordinary hole, one value").toBe(true);
   });
 
+  it("walks prototypes as core's guard does, Object.prototype not counted: a hole at the bound is counted, a chain past it refused before the snapshot", async () => {
+    const { inner, replies } = recording();
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    const delivered: unknown[] = [];
+    outer.onmessage = (m) => delivered.push(m);
+    await outer.start();
+    let snapshots = 0;
+    // `links` prototypes below Object.prototype, the last holding `held` at index 0 and a recording toJSON
+    const chain = (links: number, held: unknown): object => {
+      let p: object = Object.defineProperty({ 0: held }, "toJSON", {
+        enumerable: false,
+        value: () => {
+          snapshots += 1;
+          return [];
+        },
+      });
+      for (let k = 1; k < links; k++) p = Object.create(p) as object;
+      return p;
+    };
+    const holed = (links: number, held: unknown): unknown[] => {
+      const a: unknown[] = [];
+      a.length = 1;
+      return Object.setPrototypeOf(a, chain(links, held)) as unknown[];
+    };
+    const tooMany = (id: number): unknown => ({ jsonrpc: "2.0", id, error: { code: -32600, message: `the request holds more than ${MAX_MESSAGE_VALUES.toString()} JSON values` } });
+    const send = (id: number, params: unknown): void => inner.onmessage?.({ jsonrpc: "2.0", id, method: "tools/call", params } as unknown as JSONRPCMessage);
+    // 4096 prototypes, as many as core's guard walks: the hole reads a row of 5000 values from the last
+    send(7, { rows: holed(4096, Array.from({ length: 5000 }, () => 0)) });
+    // one more: unwalked past the bound, an array's or an object's, refused, its toJSON never run
+    send(8, { rows: holed(4097, "x") });
+    send(9, Object.assign(Object.create(chain(4097, "x")) as object, { name: "jlvm_ops" }));
+    await settle(() => replies.length >= 3);
+    expect(replies, "each answered TooManyValues, by its id").toStrictEqual([tooMany(7), tooMany(8), tooMany(9)]);
+    expect(delivered, "nothing passed on").toEqual([]);
+    expect(snapshots, "no snapshot taken").toBe(0);
+    expect(withinBound({ list: holed(4096, "x") }), "a hole at the bound, one value").toBe(true);
+  });
+
   it("names a reply by the stdio transport's rule: an envelope with an id and no method is answered, a fractional id is not", async () => {
     const { inner, replies } = recording();
     const made = createServer();

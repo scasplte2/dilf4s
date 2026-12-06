@@ -12,7 +12,15 @@ import { attempt, isArrayGuarded, isArrayLength, isRevokedProxy, readGuarded, RE
 /** Why an object's or an array's parts were not read: caller code revoked it while it was read, or it holds more than `max`. */
 export type NoParts = { readonly kind: "Revoked" } | { readonly kind: "TooMany"; readonly max: number };
 
+/**
+ * Why the values `JSON.stringify` reads from an object or an array were not read: as {@link NoParts}, or `Unfinished`,
+ * its prototypes going past the bound core's guard walks, so what `JSON.stringify` reads through them (a hole, a
+ * `toJSON`) cannot be counted.
+ */
+export type NoElements = NoParts | { readonly kind: "Unfinished" };
+
 const REVOKED_PARTS: NoParts = Object.freeze({ kind: "Revoked" });
+const UNFINISHED: NoElements = Object.freeze({ kind: "Unfinished" });
 
 /** An object's own string-keyed property, read once through its descriptor: its value (an accessor's is `undefined`), and whether it is enumerable. */
 export interface OwnProperty {
@@ -59,19 +67,25 @@ export function ownProperties(o: object, max: number): Result<readonly OwnProper
 /** Whether `x` is itself a revoked Proxy: the guard's one question, of one object alone (core's `attempt`, O(1)). */
 const revokedHere = (x: object): boolean => !attempt("arrayIsArray", Array.isArray, x).ok;
 
-/** The most prototypes a hole is looked up through: as core's guard, which refuses a longer chain. */
+/** The most prototypes a hole is looked up through, `Object.prototype` not counted: core's guard's own bound. */
 const MAX_LINKS = 4096;
 
+/** Why an object's prototypes were not read whole: a link is a revoked Proxy, or there are more than {@link MAX_LINKS}. */
+type NoChain = "Revoked" | "Unfinished";
+
 /**
- * `a`'s prototypes, nearest first, each asked once (`Object.getPrototypeOf`; a Proxy's trap may answer), or `REVOKED`
- * when one is a revoked Proxy or there are more than {@link MAX_LINKS} (a trap can make the chain endless).
+ * `a`'s prototypes, nearest first, each asked once (`Object.getPrototypeOf`; a Proxy's trap may answer), up to `null`,
+ * `Object.prototype` among them but not counted, as core's guard counts: or why they were not read whole. A chain past
+ * {@link MAX_LINKS} (a trap can make one endless) is `Unfinished`: a link past the bound, never asked, may hold data.
  */
-function prototypesOf(a: object): readonly object[] | typeof REVOKED {
+function prototypesOf(a: object): readonly object[] | NoChain {
   const out: object[] = [];
+  let counted = 0;
   for (let p: object | null = a; p !== null; ) {
-    if (revokedHere(p)) return REVOKED;
+    if (revokedHere(p)) return "Revoked";
     const up = Object.getPrototypeOf(p) as object | null;
-    if (up !== null && out.length === MAX_LINKS) return REVOKED;
+    if (up !== null && up !== Object.prototype) counted += 1;
+    if (counted > MAX_LINKS) return "Unfinished";
     if (up !== null) out.push(up);
     p = up;
   }
@@ -92,33 +106,56 @@ function inheritedSlot(chain: readonly object[], i: number): unknown {
 }
 
 /**
+ * Why core's guard refused `o`: `Unfinished` when its prototypes, walked as {@link prototypesOf} walks them, go past
+ * the guard's bound before any is found revoked; `Revoked` otherwise.
+ */
+const refusalOf = (o: object): NoElements => (prototypesOf(o) === "Unfinished" ? UNFINISHED : REVOKED_PARTS);
+
+/**
  * The elements of the array `a`, at most `max`, as `JSON.stringify` reads them: its length read once, then each slot
  * once, by index, through its descriptor, never through its iterator, so no getter runs (an accessor's slot holds
  * `undefined`). A hole is read as `JSON.stringify` reads it, through `a`'s prototypes (read once, at the first hole), so
- * data a prototype holds there is counted too. A revoked Proxy, or one revoked while it is read, is `Revoked`; a length
- * that is no array's (a Proxy's trap may give anything) holds no elements.
+ * data a prototype holds there is counted too; a hole whose prototypes go past core's guard's bound is `Unfinished`. A
+ * revoked Proxy, or one revoked while it is read, is `Revoked`; a length that is no array's (a Proxy's trap may give
+ * anything) holds no elements.
  */
-export function elementsOf(a: readonly unknown[], max: number): Result<readonly unknown[], NoParts> {
+export function elementsOf(a: readonly unknown[], max: number): Result<readonly unknown[], NoElements> {
   const length: unknown = readGuarded(a, "length");
-  if (length === REVOKED) return err(REVOKED_PARTS);
+  if (length === REVOKED) return err(refusalOf(a));
   if (!isArrayLength(length)) return ok([]);
   if (length > max) return err({ kind: "TooMany", max });
   const out: unknown[] = [];
-  let chain: readonly object[] | typeof REVOKED | undefined;
+  let chain: readonly object[] | NoChain | undefined;
   for (let i = 0; i < length; i++) {
     // guarded: the length's read, or an earlier slot's (a Proxy's trap), may have revoked it
-    if (isRevokedProxy(a)) return err(REVOKED_PARTS);
+    if (isRevokedProxy(a)) return err(refusalOf(a));
     const own = Object.getOwnPropertyDescriptor(a, i);
     if (own !== undefined) {
       out.push(own.value);
       continue;
     }
     chain ??= prototypesOf(a);
-    const inherited = chain === REVOKED ? REVOKED : inheritedSlot(chain, i);
+    if (chain === "Unfinished") return err(UNFINISHED);
+    const inherited = chain === "Revoked" ? REVOKED : inheritedSlot(chain, i);
     if (inherited === REVOKED) return err(REVOKED_PARTS);
     out.push(inherited);
   }
   return ok(out);
+}
+
+/**
+ * The values of `o`'s own enumerable fields, at most `max`, as {@link ownFields} reads them: `Unfinished` in place of
+ * `Revoked` when `o`'s prototypes go past core's guard's bound.
+ */
+export function fieldValuesOf(o: object, max: number): Result<readonly unknown[], NoElements> {
+  const fields = ownOf(o, max, "Enumerable");
+  if (fields.ok) return ok(fields.value.map((f) => f.value));
+  switch (fields.error.kind) {
+    case "Revoked":
+      return err(refusalOf(o));
+    case "TooMany":
+      return err(fields.error);
+  }
 }
 
 /** Whether `o` has its own `key`, asked once, guarded: an earlier question's trap may have revoked it. */

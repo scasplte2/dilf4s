@@ -103,7 +103,8 @@ export function createServer(options: ServerOptions = {}): { readonly ok: true; 
   const given: unknown = options;
   const read: unknown = typeof given === "object" && given !== null ? readGuarded(given, "gasCap") : REVOKED;
   if (read === REVOKED) return { ok: false, error: { kind: "NotOptions" } };
-  const cap: unknown = read ?? DEFAULT_GAS_CAP;
+  // the default only where no cap is given: `null` is a cap given, and no whole number
+  const cap: unknown = read === undefined ? DEFAULT_GAS_CAP : read;
   if (typeof cap !== "number" || !Number.isSafeInteger(cap) || cap < 0 || cap > GAS_CAP_CEILING) return { ok: false, error: { kind: "GasCapRange", max: GAS_CAP_CEILING } };
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- the low-level Server: see the module's header
   const server = new Server(SERVER_INFO, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });

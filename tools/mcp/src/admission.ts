@@ -28,12 +28,12 @@
  * id read of it as it arrived, and otherwise reported ({@link UnreadableMessage}), what was thrown kept. Work that caller
  * code does as it is read (a getter or `toJSON` that builds a large value) is its own.
  */
-import { map, type Thrown } from "@kd5ujc/dilf4s-core";
+import type { Thrown } from "@kd5ujc/dilf4s-core";
 import { isArrayGuarded, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import type { TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema, type JSONRPCMessage, type MessageExtraInfo, type RequestId } from "@modelcontextprotocol/sdk/types.js";
 
-import { elementsOf, jsonSnapshot, ownFields, replyId, type NoJsonSnapshot } from "./boundary.js";
+import { elementsOf, fieldValuesOf, jsonSnapshot, replyId, type NoElements, type NoJsonSnapshot } from "./boundary.js";
 import { TransportError, type NotAMessage, type StdioTransport } from "./stdio.js";
 
 /** The input's flow control: a readable stream's. */
@@ -64,10 +64,25 @@ const isCancellation = (m: unknown): boolean => !has(m, "id") && fieldOf(m, "met
 export const MAX_MESSAGE_VALUES = 4096;
 
 /**
+ * Whether counting goes on past parts that were not read: a part revoked (before or while it is read) holds nothing more
+ * to count; a part past the bound, or one whose prototypes go past core's guard's bound (`Unfinished`: what
+ * `JSON.stringify` reads through them cannot be counted), stops admission before the snapshot.
+ */
+function countedPast(fault: NoElements): boolean {
+  switch (fault.kind) {
+    case "Revoked":
+      return true;
+    case "TooMany":
+    case "Unfinished":
+      return false;
+  }
+}
+
+/**
  * Whether `m` holds at most {@link MAX_MESSAGE_VALUES} values: counted without recursion, stopping at the bound. Each
  * array's slots are read once, by index, and each object's own enumerable fields once, all through their descriptors
  * (`boundary.ts`), so no getter runs (an accessor holds one value); an object caller code revoked, before or while it
- * is read, holds nothing more to count.
+ * is read, holds nothing more to count, and one whose prototypes go past core's guard's bound is refused.
  */
 export function withinBound(m: unknown): boolean {
   const pending: unknown[] = [m];
@@ -78,8 +93,8 @@ export function withinBound(m: unknown): boolean {
       // what waits is counted with what was seen: everything pushed is counted in the end, so the verdict is the same,
       // and what waits never exceeds the bound (nested parts cannot fill it past the bound before the refusal)
       const room = MAX_MESSAGE_VALUES - seen - pending.length;
-      const parts = isArrayGuarded(v) ? elementsOf(v, room) : map(ownFields(v, room), (fields) => fields.map(([, x]) => x));
-      if (!parts.ok && parts.error.kind === "TooMany") return false;
+      const parts = isArrayGuarded(v) ? elementsOf(v, room) : fieldValuesOf(v, room);
+      if (!parts.ok && !countedPast(parts.error)) return false;
       if (parts.ok) pending.push(...parts.value);
     }
     if (pending.length === 0) return true;
