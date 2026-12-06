@@ -16,10 +16,11 @@ type Shower interface {
 }
 
 // PointerShower is a pointer to a Shower, which a choice or an Optional may hold though it is no alternative: it shows
-// what it points to, or "nil", so that a nil one is never followed. Every Shower's ShowAt has a value receiver, which a
-// pointer's method set holds too, so each Shower's pointer is a PointerShower, which ShowValue meets first.
+// what it points to, or "nil", so that a nil one is never followed. Every generated and core Shower's ShowAt has a value
+// receiver, which a pointer's method set holds too, so each one's pointer is a PointerShower, which ShowValue meets
+// first. A caller's own Shower whose pointer is no PointerShower has its ShowAt called on a pointer, nil or not.
 type PointerShower interface {
-	// ShowPointer writes the record the pointer points to into s, depth levels in, or "nil".
+	// ShowPointer writes what the pointer points to into s, depth levels in, or "nil".
 	ShowPointer(s *Show, depth int)
 }
 
