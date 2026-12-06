@@ -984,24 +984,39 @@ mod signing {
             cardano_vk(&key.tree, self.depth)
         }
 
-        /// The signature at the key's period; a zero nonce is the leaf's refusal.
+        /// `key`'s raw tree, if it is a key of this scheme's depth: a [`CardanoKey`] does not carry its depth, and a
+        /// key of another depth's scheme is refused as [`Self::load`] refuses its width, before any part of it is read
+        /// (parsed at this depth, a longer key's secret suffix would be read as a verifying key and signed out).
+        fn own_tree(self, key: &CardanoKey) -> Result<&[u8], KesError> {
+            if key.tree.len() == self.signing_key_length() {
+                Ok(&key.tree)
+            } else {
+                Err(malformed(KesSubject::SigningKey, self.signing_key_length(), key.tree.len()))
+            }
+        }
+
+        /// The signature at the key's period; a zero nonce is the leaf's refusal, and a key of another depth is
+        /// `Malformed` as [`Self::load`] refuses it.
         pub fn sign(&self, key: &CardanoKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
             self.sign_with(leaf_sign, key, message)
         }
 
         fn sign_with(self, leaf: LeafSigner, key: &CardanoKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
-            cardano_sign(leaf, &key.tree, self.depth, key.period, message).map_err(KesRefusal::Leaf)
+            cardano_sign(leaf, self.own_tree(key)?, self.depth, key.period, message).map_err(KesRefusal::Leaf)
         }
 
-        /// The key for the next period (`updateKES`); the last period is `Exhausted`.
+        /// The key for the next period (`updateKES`); the last period is `Exhausted`, and a key of another depth is
+        /// `Malformed` as [`Self::load`] refuses it.
         pub fn evolve(&self, key: &CardanoKey) -> Result<CardanoKey, KesError> {
-            cardano_update(&key.tree, self.depth, key.period)?
+            cardano_update(self.own_tree(key)?, self.depth, key.period)?
                 .map(|tree| CardanoKey { tree, period: key.period.saturating_add(1) })
                 .ok_or(KesError::Exhausted { period: key.period })
         }
 
-        /// The key at `target` (at or after the key's period), evolving one period at a time.
+        /// The key at `target` (at or after the key's period), evolving one period at a time; a key of another depth
+        /// is `Malformed`, before the target is checked, as [`Self::evolve`] refuses it.
         pub fn evolve_to(&self, key: &CardanoKey, target: i64) -> Result<CardanoKey, KesError> {
+            self.own_tree(key)?;
             let target = period_in(target, key.period, self.total_periods())?;
             let mut k = key.clone();
             while k.period < target {
@@ -1064,6 +1079,40 @@ mod signing {
             let key = kes.generate(&[3; 32]).unwrap();
             assert_eq!(kes.sign_with(zero_leaf, &key, b"m"), Err(LEAF));
             assert_eq!(kes.sign_with(leaf_sign, &key, b"m"), kes.sign(&key, b"m"), "the seam with the leaf's signer");
+        }
+    }
+
+    /// A [`CardanoKey`] carries no depth: a key of another depth's scheme is refused as `load` refuses its width,
+    /// before any part of it is read, in both directions.
+    #[cfg(test)]
+    mod cardano_depth {
+        #![allow(clippy::unwrap_used, reason = "tests")]
+
+        use super::{CardanoSumKes, KesRefusal, KesSubject, malformed};
+
+        #[test]
+        fn a_key_of_another_depth_is_refused_by_sign_evolve_and_evolve_to() {
+            for (made, used) in [(3, 2), (2, 3), (0, 1), (1, 0)] {
+                let (maker, user) = (CardanoSumKes::new(made).unwrap(), CardanoSumKes::new(used).unwrap());
+                let key = maker.generate(&[7; 32]).unwrap();
+                let width = malformed(KesSubject::SigningKey, user.signing_key_length(), maker.signing_key_length());
+                assert_eq!(
+                    user.sign(&key, b"m"),
+                    Err(KesRefusal::Kes(width.clone())),
+                    "sign: depth {made} under {used}"
+                );
+                assert_eq!(
+                    user.evolve(&key).map(|k| k.period()),
+                    Err(width.clone()),
+                    "evolve: depth {made} under {used}"
+                );
+                assert_eq!(
+                    user.evolve_to(&key, 1).map(|k| k.period()),
+                    Err(width),
+                    "evolve_to: depth {made} under {used}"
+                );
+                assert!(maker.sign(&key, b"m").is_ok(), "its own scheme signs it: depth {made}");
+            }
         }
     }
 }
