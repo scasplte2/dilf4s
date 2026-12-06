@@ -613,9 +613,11 @@ mod signing {
         }
     }
 
-    /// A [`KesSum`] signing key at its period.
+    /// A [`KesSum`] signing key at its period, bound to the scheme that made or loaded it: every operation on it is
+    /// that scheme's, whichever scheme it is passed to (as Scala's path-dependent keys and TypeScript's keys are).
     #[derive(Clone)]
     pub struct SumKey {
+        scheme: KesSum,
         tree: Tree,
         period: u64,
     }
@@ -643,12 +645,12 @@ mod signing {
     impl KesSum {
         /// The period-0 key for a 32-byte seed.
         pub fn generate(&self, seed: &[u8]) -> Result<SumKey, KesError> {
-            Ok(SumKey { tree: self.ops.generate(&*seed32(seed)?, self.height), period: 0 })
+            Ok(SumKey { scheme: *self, tree: self.ops.generate(&*seed32(seed)?, self.height), period: 0 })
         }
 
-        /// The key's canonical encoding (`64 + (32 + 2n) h` bytes).
+        /// The key's canonical encoding (`64 + (32 + 2n) h` bytes, under the key's own scheme).
         pub fn key_bytes(&self, key: &SumKey) -> Zeroizing<Vec<u8>> {
-            let mut out = Zeroizing::new(Vec::with_capacity(self.key_length()));
+            let mut out = Zeroizing::new(Vec::with_capacity(key.scheme.key_length()));
             encode_tree(&key.tree, &mut out);
             out
         }
@@ -659,37 +661,40 @@ mod signing {
                 return Err(malformed(KesSubject::SigningKey, self.key_length(), raw.len()));
             }
             let period = check_period(period, self.total_periods())?;
-            Ok(SumKey { tree: self.ops.decode(raw, self.height, period, None)?, period })
+            Ok(SumKey { scheme: *self, tree: self.ops.decode(raw, self.height, period, None)?, period })
         }
 
         /// The root: fixed for the key's lifetime.
         pub fn verifying_key(&self, key: &SumKey) -> Vec<u8> {
-            self.ops.root(&key.tree)
+            key.scheme.ops.root(&key.tree)
         }
 
         /// The signature on `message` at the key's period; an erased leaf is `InconsistentKey`, and a zero nonce
         /// the leaf's refusal.
         pub fn sign(&self, key: &SumKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
-            self.sign_with(leaf_sign, key, message)
+            key.scheme.sign_with(leaf_sign, key, message)
         }
 
+        /// [`Self::sign`] with `leaf`, `self` being the key's own scheme.
         fn sign_with(self, leaf: LeafSigner, key: &SumKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
             signed_by(leaf, &key.tree, self.height, key.period, message, KesTree::Sum)
         }
 
         /// The key for the next period; the last period is `Exhausted`.
         pub fn evolve(&self, key: &SumKey) -> Result<SumKey, KesError> {
+            let this = key.scheme;
             let tree =
-                self.ops.evolve(&key.tree, self.height, key.period).map_err(|e| rewrite_exhausted(e, key.period))?;
-            Ok(SumKey { tree, period: key.period.saturating_add(1) })
+                this.ops.evolve(&key.tree, this.height, key.period).map_err(|e| rewrite_exhausted(e, key.period))?;
+            Ok(SumKey { scheme: this, tree, period: key.period.saturating_add(1) })
         }
 
         /// The key at `target` (at or after the key's period), evolving one period at a time.
         pub fn evolve_to(&self, key: &SumKey, target: i64) -> Result<SumKey, KesError> {
-            let target = period_in(target, key.period, self.total_periods())?;
+            let this = key.scheme;
+            let target = period_in(target, key.period, this.total_periods())?;
             let mut k = key.clone();
             while k.period < target {
-                k = self.evolve(&k)?;
+                k = this.evolve(&k)?;
             }
             Ok(k)
         }
@@ -697,8 +702,10 @@ mod signing {
 
     /// A [`KesProduct`] signing key: the super tree (active leaf erased), the sub tree, the next chain seed and the
     /// super signature on the sub root.
+    /// It is bound to the scheme that made or loaded it, as a [`SumKey`] is.
     #[derive(Clone)]
     pub struct ProductKey {
+        scheme: KesProduct,
         super_tree: Tree,
         sub_tree: Tree,
         next_seed: Zeroizing<[u8; 32]>,
@@ -735,6 +742,7 @@ mod signing {
             let message = self.ops.product_message(&self.ops.root(&sub));
             let sig = signed_by(leaf, super_tree, self.super_height, super_period, &message, KesTree::Super)?;
             Ok(ProductKey {
+                scheme: *self,
                 super_tree: erase_active_leaf(super_tree),
                 sub_tree: sub,
                 next_seed: next,
@@ -755,7 +763,7 @@ mod signing {
 
         /// The key's encoding: `super tree || sub tree || chain seed || superSig`.
         pub fn key_bytes(&self, key: &ProductKey) -> Zeroizing<Vec<u8>> {
-            let mut out = Zeroizing::new(Vec::with_capacity(self.key_length()));
+            let mut out = Zeroizing::new(Vec::with_capacity(key.scheme.key_length()));
             encode_tree(&key.super_tree, &mut out);
             encode_tree(&key.sub_tree, &mut out);
             out.extend_from_slice(&*key.next_seed);
@@ -765,15 +773,16 @@ mod signing {
 
         /// The super tree's root: fixed for the key's lifetime.
         pub fn verifying_key(&self, key: &ProductKey) -> Vec<u8> {
-            self.ops.root(&key.super_tree)
+            key.scheme.ops.root(&key.super_tree)
         }
 
         /// `superSig || subRoot || subSig`; an erased leaf is `InconsistentKey`, and a zero nonce the leaf's
         /// refusal.
         pub fn sign(&self, key: &ProductKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
-            self.sign_with(leaf_sign, key, message)
+            key.scheme.sign_with(leaf_sign, key, message)
         }
 
+        /// [`Self::sign`] with `leaf`, `self` being the key's own scheme.
         fn sign_with(&self, leaf: LeafSigner, key: &ProductKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
             let t_sub = key.period.checked_rem(self.sub_periods()).unwrap_or(0);
             let sub = signed_by(leaf, &key.sub_tree, self.sub_height, t_sub, message, KesTree::Sub)?;
@@ -783,9 +792,10 @@ mod signing {
         /// The key for the next period: the sub tree evolves, or at its end the super tree evolves and certifies the
         /// next sub tree, whose super leaf's refusal of a zero nonce is the leaf's.
         pub fn evolve(&self, key: &ProductKey) -> Result<ProductKey, KesRefusal> {
-            self.evolve_with(leaf_sign, key)
+            key.scheme.evolve_with(leaf_sign, key)
         }
 
+        /// [`Self::evolve`] with `leaf`, `self` being the key's own scheme.
         fn evolve_with(&self, leaf: LeafSigner, key: &ProductKey) -> Result<ProductKey, KesRefusal> {
             let t_sup = key.period.checked_shr(self.sub_height).unwrap_or(0);
             let t_sub = key.period.checked_rem(self.sub_periods()).unwrap_or(0);
@@ -825,23 +835,26 @@ mod signing {
                 return Err(inconsistent(KesInconsistency::UncertifiedSubtree));
             }
             let next_seed = Zeroizing::new(next.try_into().map_err(|_| truncated(KesKeyPart::ChainSeed))?);
-            Ok(ProductKey { super_tree: sup, sub_tree: sub, next_seed, super_sig: sig.to_vec(), period })
+            Ok(ProductKey { scheme: *self, super_tree: sup, sub_tree: sub, next_seed, super_sig: sig.to_vec(), period })
         }
 
         /// The key at `target` (at or after the key's period), evolving one period at a time.
         pub fn evolve_to(&self, key: &ProductKey, target: i64) -> Result<ProductKey, KesRefusal> {
-            let target = period_in(target, key.period, self.total_periods())?;
+            let this = key.scheme;
+            let target = period_in(target, key.period, this.total_periods())?;
             let mut k = key.clone();
             while k.period < target {
-                k = self.evolve(&k)?;
+                k = this.evolve(&k)?;
             }
             Ok(k)
         }
     }
 
-    /// A [`CardanoSumKes`] signing key (cardano-base's raw `kes.skey` payload) at its period.
+    /// A [`CardanoSumKes`] signing key (cardano-base's raw `kes.skey` payload) at its period, bound to the scheme that
+    /// made or loaded it, as a [`SumKey`] is: its raw key is always of that scheme's depth.
     #[derive(Clone)]
     pub struct CardanoKey {
+        scheme: CardanoSumKes,
         tree: Zeroizing<Vec<u8>>,
         period: u64,
     }
@@ -966,7 +979,7 @@ mod signing {
     impl CardanoSumKes {
         /// The period-0 key for a 32-byte seed (`genKeyKES`).
         pub fn generate(&self, seed: &[u8]) -> Result<CardanoKey, KesError> {
-            Ok(CardanoKey { tree: cardano_gen(&*seed32(seed)?, self.depth), period: 0 })
+            Ok(CardanoKey { scheme: *self, tree: cardano_gen(&*seed32(seed)?, self.depth), period: 0 })
         }
 
         /// Loads a raw key at the period the caller knows it to be at.
@@ -976,51 +989,38 @@ mod signing {
             }
             let period = check_period(period, self.total_periods())?;
             cardano_check(raw, self.depth, period)?;
-            Ok(CardanoKey { tree: Zeroizing::new(raw.to_vec()), period })
+            Ok(CardanoKey { scheme: *self, tree: Zeroizing::new(raw.to_vec()), period })
         }
 
         /// The root verifying key.
         pub fn verifying_key(&self, key: &CardanoKey) -> Vec<u8> {
-            cardano_vk(&key.tree, self.depth)
+            cardano_vk(&key.tree, key.scheme.depth)
         }
 
-        /// `key`'s raw tree, if it is a key of this scheme's depth: a [`CardanoKey`] does not carry its depth, and a
-        /// key of another depth's scheme is refused as [`Self::load`] refuses its width, before any part of it is read
-        /// (parsed at this depth, a longer key's secret suffix would be read as a verifying key and signed out).
-        fn own_tree(self, key: &CardanoKey) -> Result<&[u8], KesError> {
-            if key.tree.len() == self.signing_key_length() {
-                Ok(&key.tree)
-            } else {
-                Err(malformed(KesSubject::SigningKey, self.signing_key_length(), key.tree.len()))
-            }
-        }
-
-        /// The signature at the key's period; a zero nonce is the leaf's refusal, and a key of another depth is
-        /// `Malformed` as [`Self::load`] refuses it.
+        /// The signature at the key's period; a zero nonce is the leaf's refusal.
         pub fn sign(&self, key: &CardanoKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
-            self.sign_with(leaf_sign, key, message)
+            key.scheme.sign_with(leaf_sign, key, message)
         }
 
+        /// [`Self::sign`] with `leaf`, `self` being the key's own scheme.
         fn sign_with(self, leaf: LeafSigner, key: &CardanoKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
-            cardano_sign(leaf, self.own_tree(key)?, self.depth, key.period, message).map_err(KesRefusal::Leaf)
+            cardano_sign(leaf, &key.tree, self.depth, key.period, message).map_err(KesRefusal::Leaf)
         }
 
-        /// The key for the next period (`updateKES`); the last period is `Exhausted`, and a key of another depth is
-        /// `Malformed` as [`Self::load`] refuses it.
+        /// The key for the next period (`updateKES`); the last period is `Exhausted`.
         pub fn evolve(&self, key: &CardanoKey) -> Result<CardanoKey, KesError> {
-            cardano_update(self.own_tree(key)?, self.depth, key.period)?
-                .map(|tree| CardanoKey { tree, period: key.period.saturating_add(1) })
+            cardano_update(&key.tree, key.scheme.depth, key.period)?
+                .map(|tree| CardanoKey { scheme: key.scheme, tree, period: key.period.saturating_add(1) })
                 .ok_or(KesError::Exhausted { period: key.period })
         }
 
-        /// The key at `target` (at or after the key's period), evolving one period at a time; a key of another depth
-        /// is `Malformed`, before the target is checked, as [`Self::evolve`] refuses it.
+        /// The key at `target` (at or after the key's period), evolving one period at a time.
         pub fn evolve_to(&self, key: &CardanoKey, target: i64) -> Result<CardanoKey, KesError> {
-            self.own_tree(key)?;
-            let target = period_in(target, key.period, self.total_periods())?;
+            let this = key.scheme;
+            let target = period_in(target, key.period, this.total_periods())?;
             let mut k = key.clone();
             while k.period < target {
-                k = self.evolve(&k)?;
+                k = this.evolve(&k)?;
             }
             Ok(k)
         }
@@ -1082,36 +1082,70 @@ mod signing {
         }
     }
 
-    /// A [`CardanoKey`] carries no depth: a key of another depth's scheme is refused as `load` refuses its width,
-    /// before any part of it is read, in both directions.
+    /// A key is bound to the scheme that made it: passed to a scheme of another height, depth or hash, every operation
+    /// on it is its own scheme's, exactly, and none reads it under the other's layout.
     #[cfg(test)]
-    mod cardano_depth {
+    mod bound_keys {
         #![allow(clippy::unwrap_used, reason = "tests")]
 
-        use super::{CardanoSumKes, KesRefusal, KesSubject, malformed};
+        use dilf4s_core::hash::HashAlgorithm;
+
+        use super::{CardanoKey, CardanoSumKes, KesProduct, KesSum};
 
         #[test]
-        fn a_key_of_another_depth_is_refused_by_sign_evolve_and_evolve_to() {
+        fn a_sum_key_under_another_scheme_is_its_own_scheme_s() {
+            let own = KesSum::new(HashAlgorithm::Sha256, 1).unwrap();
+            for other in [
+                KesSum::new(HashAlgorithm::Sha256, 0).unwrap(),
+                KesSum::new(HashAlgorithm::Sha256, 2).unwrap(),
+                KesSum::new(HashAlgorithm::Sha3_256, 1).unwrap(),
+            ] {
+                let key = own.generate(&[7; 32]).unwrap();
+                assert_eq!(other.verifying_key(&key), own.verifying_key(&key), "verifying key under {other:?}");
+                assert_eq!(*other.key_bytes(&key), *own.key_bytes(&key), "key bytes under {other:?}");
+                assert_eq!(other.sign(&key, b"m"), own.sign(&key, b"m"), "signature under {other:?}");
+                let next = other.evolve(&key).unwrap();
+                assert_eq!(*own.key_bytes(&next), *own.key_bytes(&own.evolve(&key).unwrap()), "evolve under {other:?}");
+                assert_eq!(other.evolve(&next).map(|k| k.period()), Err(super::KesError::Exhausted { period: 1 }));
+                assert_eq!(other.evolve_to(&key, 1).map(|k| k.period()), Ok(1), "evolve_to under {other:?}");
+            }
+        }
+
+        #[test]
+        fn a_product_key_under_another_scheme_is_its_own_scheme_s() {
+            let own = KesProduct::new(HashAlgorithm::Sha256, 1, 1).unwrap();
+            for other in [
+                KesProduct::new(HashAlgorithm::Sha256, 0, 1).unwrap(),
+                KesProduct::new(HashAlgorithm::Sha256, 2, 1).unwrap(),
+                KesProduct::new(HashAlgorithm::Sha3_256, 1, 1).unwrap(),
+            ] {
+                let key = own.generate(&[7; 32]).unwrap();
+                assert_eq!(other.verifying_key(&key), own.verifying_key(&key), "verifying key under {other:?}");
+                assert_eq!(*other.key_bytes(&key), *own.key_bytes(&key), "key bytes under {other:?}");
+                assert_eq!(other.sign(&key, b"m"), own.sign(&key, b"m"), "signature under {other:?}");
+                let last = other.evolve_to(&key, 3).unwrap();
+                assert_eq!(*own.key_bytes(&last), *own.key_bytes(&own.evolve_to(&key, 3).unwrap()), "under {other:?}");
+                assert_eq!(other.sign(&last, b"m"), own.sign(&last, b"m"), "last signature under {other:?}");
+            }
+        }
+
+        #[test]
+        fn a_cardano_key_under_another_depth_is_its_own_depth_s() {
             for (made, used) in [(3, 2), (2, 3), (0, 1), (1, 0)] {
-                let (maker, user) = (CardanoSumKes::new(made).unwrap(), CardanoSumKes::new(used).unwrap());
-                let key = maker.generate(&[7; 32]).unwrap();
-                let width = malformed(KesSubject::SigningKey, user.signing_key_length(), maker.signing_key_length());
+                let (own, other) = (CardanoSumKes::new(made).unwrap(), CardanoSumKes::new(used).unwrap());
+                let key = own.generate(&[7; 32]).unwrap();
+                assert_eq!(other.verifying_key(&key), own.verifying_key(&key), "verifying key: {made} under {used}");
+                assert_eq!(other.sign(&key, b"m"), own.sign(&key, b"m"), "signature: {made} under {used}");
+                let (theirs, ours) = (other.evolve(&key), own.evolve(&key));
                 assert_eq!(
-                    user.sign(&key, b"m"),
-                    Err(KesRefusal::Kes(width.clone())),
-                    "sign: depth {made} under {used}"
+                    theirs.as_ref().map(CardanoKey::to_bytes),
+                    ours.as_ref().map(CardanoKey::to_bytes),
+                    "evolve"
                 );
-                assert_eq!(
-                    user.evolve(&key).map(|k| k.period()),
-                    Err(width.clone()),
-                    "evolve: depth {made} under {used}"
-                );
-                assert_eq!(
-                    user.evolve_to(&key, 1).map(|k| k.period()),
-                    Err(width),
-                    "evolve_to: depth {made} under {used}"
-                );
-                assert!(maker.sign(&key, b"m").is_ok(), "its own scheme signs it: depth {made}");
+                let (theirs, ours) = (other.evolve_to(&key, 1), own.evolve_to(&key, 1));
+                assert_eq!(theirs.map(|k| k.to_bytes()), ours.map(|k| k.to_bytes()), "evolve_to: {made} under {used}");
+                let signature = other.sign(&key, b"m").unwrap();
+                assert_eq!(own.verify(&own.verifying_key(&key), 0, b"m", &signature), Ok(true), "{made} under {used}");
             }
         }
     }
