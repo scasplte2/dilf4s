@@ -131,7 +131,10 @@ object CanonicalDecoder {
   /**
    * Each of `m`'s values through `f` under its key, in the canonical order of the encoded keys (the order a reader of
    * the encoded map meets them in, as Rust's and Go's decoders take them), stopping at the first refusal, as [[each]]:
-   * the entries are taken one at a time, so a refusal takes none after it.
+   * the entries are taken one at a time, so a refusal decodes none after it. A map keeps its keys in UTF-16 order
+   * ([[KeyOrder]]), and which key the encoding writes first is known only once every key is measured, so the keys are
+   * put in that order first ([[CanonicalEntries.encodedOrdered]]: each measured once, as the CBOR encoder orders them),
+   * a sort within a constant of what building the map took, which compared and measured them as well.
    */
   private[canonical] def entries[X, B](m: CanonicalEntries[X])(f: (String, X) => Decoded[B]): Decoded[CanonicalEntries[B]] = {
     val ordered = m.encodedOrdered

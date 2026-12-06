@@ -355,6 +355,12 @@ final class TrieErrorTest {
     assertEquals(new TrieError.InvalidKey(new TrieError.KeyReason.FixedLength(1, 2)),
       err(Trie.verifyRange(SHA256, mode, root, new byte[0], Optional.empty(), List.of(Map.entry(new byte[] {1, 2}, one), after), proof), "a refused claim"));
     assertEquals(1, after.reads.get(), "the claim after it read too, once: the list is read before any claim is checked");
+    // the first claim refused is the answer: the claims after it are read for their nulls, once, and taken no further
+    final Vanishing later = new Vanishing(new byte[] {1, 2, 3}, one, false);
+    assertEquals(new TrieError.Encoding(new TrieError.EncodingReason.NullEntryValue()),
+      err(Trie.verifyRange(SHA256, mode, root, new byte[0], Optional.empty(), List.of(Map.entry(new byte[] {1}, Value.nul()), later), proof), "a null claim first"));
+    assertEquals(1, later.reads.get(), "the claim after a refused one read once");
+    assertEquals(fixedLength(1, 0), err(Trie.verifyPrefix(SHA256, mode, root, new byte[0], List.of(Map.entry(new byte[0], one)), proof), "a short key, refused by its length"));
   }
 
   @Test

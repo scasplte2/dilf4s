@@ -2,12 +2,16 @@ package xyz.kd5ujc.modelsgen
 
 import cats.syntax.all._
 
+import scala.runtime.ScalaRunTime
+import scala.util.hashing.MurmurHash3
+
 import xyz.kd5ujc.core.canonical.{CanonicalEntries, Walks}
 import xyz.kd5ujc.fixtures.fixture_tree.{Bare, Branch, Mark, Maybe, Node, Tree}
 import xyz.kd5ujc.test.fixture
 import xyz.kd5ujc.test.stack.StackProbe
 import xyz.kd5ujc.walkfixtures.walk_branch.{Branch => Bough, Walks => Steps}
 import xyz.kd5ujc.walkfixtures.walk_deep.{Deep => Held}
+import xyz.kd5ujc.walkfixtures.walk_shadow.{Node => Shadowed}
 import xyz.kd5ujc.walkfixtures.walk_tree.{Leaf, Tree => Grove}
 
 import weaver.{Expectations, SimpleIOSuite}
@@ -135,5 +139,17 @@ object RecursiveFixturesStackSuite extends SimpleIOSuite {
       .and(expect(grove != grove.copy(steps = Steps(BigInt(4))), "another rule's field"))
       .and(expect(grove != grove.copy(kids = grove.kids.updated(0, Grove.Some)), "another text held"))
       .and(expect.same(Right(Right(grove)), Grove.codec.encode(grove).map(Grove.codec.decoder.decode)))
+  }
+
+  pureTest("a record whose field is named as its package's first segment compares, hashes and renders as derived") {
+    // its field `xyz` is in scope in its methods, which name the walks from the root
+    val node = Shadowed(true, Some(Shadowed(false, None)))
+    expect
+      .same("Node(true,Some(Node(false,None)))", node.toString)
+      .and(expect.same(ScalaRunTime._toString(node), node.toString))
+      .and(expect.same(MurmurHash3.caseClassHash(node), node.hashCode))
+      .and(expect(node == Shadowed(true, Some(Shadowed(false, None))), "built alike"))
+      .and(expect(node != Shadowed(true, Some(Shadowed(true, None))), "another flag held"))
+      .and(expect.same(Right(Right(node)), Shadowed.codec.encode(node).map(Shadowed.codec.decoder.decode)))
   }
 }

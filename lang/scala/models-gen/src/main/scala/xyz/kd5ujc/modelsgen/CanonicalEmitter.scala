@@ -200,7 +200,11 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       case _ => "".asRight
     }
 
-  private def fullName(q: QName): String = s"$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
+  /**
+   * A rule's type named from the root (`_root_`), so no name in scope where it is written shadows its package: a
+   * record's own field named as the package's first segment (`xyz`) is in scope in the record's methods.
+   */
+  private def fullName(q: QName): String = s"_root_.$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
 
   /**
    * A record of a recursive model's cycle: its equality, hash and rendering, its pivot's walks (`pivot`, named in full

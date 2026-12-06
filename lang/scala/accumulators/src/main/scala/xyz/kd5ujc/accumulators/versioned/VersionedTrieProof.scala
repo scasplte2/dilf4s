@@ -5,7 +5,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.accumulators.ProofInput
 import xyz.kd5ujc.accumulators.trie.{TrieProof, TrieProofs}
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, Codec, DecodeFailure}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, Codec, DecodeFailure, SchemaReason}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Hasher}
 import xyz.kd5ujc.models.{trie => WT, versioned_trie => W}
 
@@ -149,9 +149,9 @@ object VersionedTrieWire {
     val wire: Either[VersionedTrieError, W.VersionedTrieSnapshotChunk] = c match {
       case SnapshotChunk.Top(h) => head(h).map(W.VersionedTrieSnapshotHead(_))
       case SnapshotChunk.State(es) =>
-        W.VersionedTrieSnapshotState(es.map { case (k, v) => W.VersionedTrieUpsert(k.value, v) }).asRight
+        counted(es.size) >> W.VersionedTrieSnapshotState(es.map { case (k, v) => W.VersionedTrieUpsert(k.value, v) }).asRight
       case SnapshotChunk.History(vs) =>
-        vs.traverse { case (u, s) => VersionKey[V].keyOf(u).map(W.VersionedTrieVersion(_, s.bytes)) }
+        counted(vs.size) >> vs.traverse { case (u, s) => VersionKey[V].keyOf(u).map(W.VersionedTrieVersion(_, s.bytes)) }
           .map(W.VersionedTrieSnapshotHistory(_))
     }
     wire
@@ -163,6 +163,18 @@ object VersionedTrieWire {
       )
       .flatMap(Cbor.encodeWithin(_, VersionedTrie.MaxChunkBytes).leftMap(_ => tooLargeChunk))
   }
+
+  /**
+   * A state or history chunk's count against the schema's bound, 1 to `VersionedTrie.MaxChunkEntries`, before any of its
+   * items is converted: refused as the generated codec refuses the array (`ArrayLength`), so a chunk too long is refused
+   * for its count whatever its items hold.
+   */
+  private def counted(n: Int): Either[VersionedTrieError, Unit] =
+    Either.cond(
+      n >= 1 && n <= VersionedTrie.MaxChunkEntries,
+      (),
+      canonical(CanonicalError.TypeMismatch(SchemaReason.ArrayLength(n.toLong, 1, Some(VersionedTrie.MaxChunkEntries))))
+    )
 
   private val tooLargeChunk: VersionedTrieError = VersionedTrieError.TooLarge(LimitSubject.SnapshotChunk, VersionedTrie.MaxChunkBytes)
 

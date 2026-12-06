@@ -1,5 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
+import cats.data.StateT
+
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.jlvm.{JlvmArray, JlvmExpr, JlvmLit}
@@ -59,6 +61,27 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       .and(expect.same(Default, Codec.Level.Root.budget))
       .and(expect.same(0L, Codec.Level.root(-5).budget))
       .and(expect.same(2147483639L, Ceiling))
+  }
+
+  pureTest("the budget is the run's: a codec that hands its children another level, or builds a value whole, is held to it") {
+    // a caller's codec that encodes its child from a root of its own, and one that builds its value without a charge
+    val rerooted = Codec.leveled[Boolean]((b, _) => Codec.bool.encodeAt(b, Codec.Level.Root), CanonicalDecoder.bool)
+    val built = Codec.leveled[Boolean](
+      (_, _) => StateT.pure[Codec.Step, Codec.Tally, CanonicalValue](CBytes(ByteVector.low(10))),
+      CanonicalDecoder.bool
+    )
+    expect
+      .same(tooLarge(0), rerooted.encodeWithin(true, 0))
+      .and(expect.same(Right(CBool(true)), rerooted.encodeWithin(true, 1)))
+      .and(expect.same(tooLarge(5), Codec.vector(rerooted, 0, None).encodeWithin(Vector.fill(5)(true), 5)))
+      .and(expect.same(tooLarge(10), built.encodeWithin(true, 10)))
+      .and(expect.same(Right(11L), built.encodeWithin(true, 11).map(_.weight)))
+  }
+
+  pureTest("an array's reach is its head and a byte for each element: 2^31 - 14 elements fit the ceiling, one more does not") {
+    expect(Cbor.arrayFits(Ceiling - 5), "an array of the ceiling less its 5-byte head fits")
+      .and(expect(!Cbor.arrayFits(Ceiling - 4), "one more element does not"))
+      .and(expect(Cbor.arrayFits(23) && !Cbor.arrayFits(Ceiling), "a 1-byte head, and the ceiling itself"))
   }
 
   pureTest("a value heavier than the ceiling is refused under every budget") {
@@ -127,16 +150,19 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       .and(expect.same(tooLarge(0), map.encodeWithin(one, 0)))
   }
 
-  pureTest("a map's values are encoded and decoded in the encoded keys' order, the shorter key first") {
-    // "z" follows "aa" in code-point order, but its encoding is shorter, so it is written, and read, first
+  pureTest("a map's values are encoded one at a time in its own order, and decoded in the encoded keys' order") {
+    // "aa" comes before "z" in a map's own order, but "z"'s encoding is shorter, so it is written, and read, first
     val zeros = Codec.textMap(Codec.intIn(0, 0))
-    val entries = CanonicalEntries.from(List("aa" -> 0, "z" -> 5)).fixture
-    val form = CanonicalValue.map(List("aa" -> CInt(1L), "z" -> CInt(5L))).fixture
     val zero = Some(IntegerBound.of(0))
+    def range(bits: Int) = SchemaReason.IntegerRange(false, bits, zero, zero)
+    val both = CanonicalEntries.from(List("aa" -> 1, "z" -> 5)).fixture
+    val first = CanonicalEntries.from(List("aa" -> 0, "z" -> 5)).fixture
+    val form = CanonicalValue.map(List("aa" -> CInt(1L), "z" -> CInt(5L))).fixture
     expect
-      // "z"'s value is refused before "aa"'s key would pass a budget of 2
-      .same(mismatch(SchemaReason.IntegerRange(false, 3, zero, zero)), zeros.encodeWithin(entries, 2))
-      .and(expect.same(tooLarge(2), zeros.encodeWithin(entries.removed("z"), 2)))
+      .same(mismatch(range(1)), zeros.encodeWithin(both, Default))
+      // "aa"'s key passes a budget of 2 before "z"'s value is taken
+      .and(expect.same(tooLarge(2), zeros.encodeWithin(first, 2)))
+      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(first, Default)))
       .and(
         expect.same(
           Left(DecodeFailure(List(PathSegment.Key(Preview.of("z"))), DecodeReason.IntegerRange(false, 3, zero, zero))),
@@ -168,9 +194,30 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       // a text's UTF-8 length: two bytes for é
       .and(expect.same(tooLarge(2), Codec.text.encodeWithin("é", 2)))
       .and(expect.same(Right(3L), Codec.text.encodeWithin("é", 3).map(_.weight)))
-      // an unpaired surrogate is charged first, and refused by its content within the budget
-      .and(expect.same(tooLarge(1), Codec.text.encodeWithin("\ud800", 1)))
-      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), Codec.text.encodeWithin("\ud800", 10)))
+      // an unpaired surrogate is charged first, three bytes as TypeScript charges it, and refused by its content
+      // within the budget; a pair is four
+      .and(expect.same(tooLarge(3), Codec.text.encodeWithin("\ud800", 3)))
+      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), Codec.text.encodeWithin("\ud800", 4)))
+      .and(expect.same(tooLarge(3), Codec.text.encodeWithin("\udc00", 3)))
+      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), Codec.text.encodeWithin("\udc00", 4)))
+      .and(expect.same(tooLarge(4), Codec.text.encodeWithin("\udc00\ud800a", 4)))
+      .and(expect.same(tooLarge(7), Codec.text.encodeWithin("\udc00\ud800a", 7)))
+      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), Codec.text.encodeWithin("\udc00\ud800a", 8)))
+      .and(expect.same(tooLarge(4), Codec.text.encodeWithin("\ud83d\ude00", 4)))
+      .and(expect.same(Right(5L), Codec.text.encodeWithin("\ud83d\ude00", 5).map(_.weight)))
+      // a map's key is charged as a text is
+      .and(
+        expect.same(
+          tooLarge(4),
+          Codec.textMap(Codec.text).encodeWithin(CanonicalEntries.from(List("\ud800" -> "")).fixture, 4)
+        )
+      )
+      .and(
+        expect.same(
+          Left(CanonicalError.UnpairedSurrogate),
+          Codec.textMap(Codec.text).encodeWithin(CanonicalEntries.from(List("\ud800" -> "")).fixture, 6)
+        )
+      )
       // a byte string's size first, then the budget
       .and(
         expect.same(mismatch(SchemaReason.ByteLength(5, 0, Some(1))), Codec.sizedBytes(0, Some(1)).encodeWithin(ByteVector.low(5), 2))

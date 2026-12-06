@@ -641,10 +641,27 @@ object Proofs {
     CallerRead.outcome(e)(Errors.trieError, new JTrieError.TypeMismatch(_))
 
   /**
-   * The claims, the list at `entriesAt`, read once ([[CallerRead.captured]]: each entry, its value, then its key; the
-   * first null is `HostNull` of `KEY_VALUE` at its index, and nothing past it is read), each key held as it is read
-   * ([[held]]); then the claims as the reference checks them (`TrieProofs.claimedEntries`: each entry in order, its
-   * value then its key, then their values' weight together).
+   * The claims read so far: each that its own check passed, its key copied as it was read; and the first claim's
+   * refusal, once one is refused, after which no key is copied or checked, only read for its null check.
+   */
+  private final case class Claimed(held: Vector[(ByteVector, CanonicalValue)], refusal: Option[TrieError]) {
+
+    /**
+     * The claim `key` holds `v`, read just now: checked on a view of the caller's key before any more of the caller's
+     * code runs (`TrieProofs.claimedPath`: its value, then its key against the mode), then copied, so it is that key
+     * whatever the caller does with the array later; once a claim is refused, taken no further.
+     */
+    def and(m: KeyMode, key: Array[Byte], v: CanonicalValue): Claimed =
+      refusal.fold(
+        TrieProofs.claimedPath(m, ByteVector.view(key), v).fold(e => copy(refusal = Some(e)), _ => copy(held = held :+ (bv(key) -> v)))
+      )(_ => this)
+  }
+
+  /**
+   * The claims, the list at `entriesAt`, read once ([[CallerRead.folded]]: each entry, its value, then its key; the
+   * first null is `HostNull` of `KEY_VALUE` at its index, and nothing past it is read), each checked and copied as it
+   * is read ([[Claimed.and]]); then the first claim refused, if one was, else the claims as the reference checks them
+   * (`TrieProofs.claimedEntries`: each in order, then their values' weight together).
    */
   private def claimed(
     m:         KeyMode,
@@ -653,19 +670,12 @@ object Proofs {
     value:     ClaimValue
   ): Either[CallerRead[TrieError], List[(ByteVector, CanonicalValue)]] =
     CallerRead
-      .captured(entries, HostType.KEY_VALUE, entriesAt)(e =>
-        Option(e.getValue).map(value(_)).flatMap(v => Option(e.getKey).map(k => held(m, k) -> v))
+      .folded(entries, HostType.KEY_VALUE, entriesAt)(Claimed(Vector.empty, None))((c, e) =>
+        Option(e.getValue).map(value(_)).flatMap(v => Option(e.getKey).map(k => c.and(m, k, v)))
       )
-      .bimap(identity[CallerRead[TrieError]], _.toList)
+      .leftWiden[CallerRead[TrieError]]
+      .flatMap(c => refused(c.refusal.toLeft(c.held.toList)))
       .flatTap(cs => refused(TrieProofs.claimedEntries(m, cs)))
-
-  /**
-   * A claimed key as its entry returned it, taken before any more of the caller's code runs: copied if the mode could
-   * hold it, so it is that key whatever the caller does with the array later; else viewed, as the mode refuses it by
-   * its length alone, which nothing changes, so no key longer than the mode's is copied.
-   */
-  private def held(m: KeyMode, key: Array[Byte]): ByteVector =
-    if (key.length.toLong * 8 <= m.maxBits) bv(key) else ByteVector.view(key)
 
   /**
    * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under the query's prefix

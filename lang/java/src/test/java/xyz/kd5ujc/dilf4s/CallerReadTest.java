@@ -10,6 +10,7 @@ import java.util.AbstractList;
 import java.util.AbstractMap;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
@@ -117,6 +118,83 @@ final class CallerReadTest {
     @Override
     public int size() {
       return first.size();
+    }
+  }
+
+  /**
+   * A list read only through its iterator, which counts the iterators it opens and the elements they give. Its size,
+   * as a list's that does not keep it, is found by reading it, so asking for its size or its emptiness reads it too.
+   */
+  private static final class Walked<T> extends AbstractList<T> {
+    private final List<T> items;
+    private final AtomicInteger iterators = new AtomicInteger();
+    private final AtomicInteger taken = new AtomicInteger();
+
+    Walked(List<T> items) {
+      this.items = items;
+    }
+
+    @Override
+    public Iterator<T> iterator() {
+      iterators.incrementAndGet();
+      final Iterator<T> it = items.iterator();
+      return new Iterator<>() {
+        @Override
+        public boolean hasNext() {
+          return it.hasNext();
+        }
+
+        @Override
+        public T next() {
+          taken.incrementAndGet();
+          return it.next();
+        }
+      };
+    }
+
+    @Override
+    public T get(int i) {
+      throw new UnsupportedOperationException("read through its iterator");
+    }
+
+    @Override
+    public int size() {
+      int n = 0;
+      for (final Iterator<T> i = iterator(); i.hasNext(); i.next()) n++;
+      return n;
+    }
+
+    /** The iterators opened, then the elements taken. */
+    List<Integer> reads() {
+      return List.of(iterators.get(), taken.get());
+    }
+  }
+
+  /** A map whose entries are a {@link Walked} list's, read only through its iterator. */
+  private static final class WalkedMap<V> extends AbstractMap<String, V> {
+    private final Walked<Map.Entry<String, V>> entries;
+
+    WalkedMap(List<Map.Entry<String, V>> entries) {
+      this.entries = new Walked<>(entries);
+    }
+
+    @Override
+    public Set<Map.Entry<String, V>> entrySet() {
+      return new java.util.AbstractSet<>() {
+        @Override
+        public Iterator<Map.Entry<String, V>> iterator() {
+          return entries.iterator();
+        }
+
+        @Override
+        public int size() {
+          return entries.size();
+        }
+      };
+    }
+
+    List<Integer> reads() {
+      return entries.reads();
     }
   }
 
@@ -350,6 +428,34 @@ final class CallerReadTest {
       () -> assertEquals(List.of(1, 1, 0), List.of(holed.reads(0), holed.reads(1), holed.reads(2)), "the items read to the null"),
       () -> assertEquals(new CanonicalError.TypeMismatch(new SchemaReason.ArgumentType(HostType.MAP, 0, OptionalLong.empty())),
         V.err(Value.map(new ShiftingMap<>(nullB, entries)), "a null value"))
+    );
+  }
+
+  /**
+   * A list or map is read through one iterator, each element taken once, its size and emptiness never asked for: a
+   * list whose size is found by reading it is read once all the same, and to its null alone.
+   */
+  @Test
+  void aCallerListIsReadThroughOneIteratorAlone() {
+    final List<Value> items = List.of(Value.integer(1), Value.integer(2));
+    final Walked<Value> whole = new Walked<>(items);
+    final Walked<Value> holed = new Walked<>(holed(items, 0));
+    final Walked<Signing.ChildIndex> path = new Walked<>(PATH);
+    final List<Map.Entry<String, Value>> entries = List.of(Map.entry("a", Value.integer(1)), Map.entry("b", Value.integer(2)));
+    final WalkedMap<Value> map = new WalkedMap<>(entries);
+    final WalkedMap<Value> holedMap = new WalkedMap<>(holed(entries, 0));
+    assertAll(
+      () -> assertEquals(V.ok(Value.array(items), "array"), V.ok(Value.array(whole), "array"), "the items"),
+      () -> assertEquals(List.of(1, 2), whole.reads(), "one iterator, each item taken once"),
+      () -> assertEquals(new CanonicalError.TypeMismatch(nullAt(HostType.VALUE, 0, 0)), V.err(Value.array(holed), "a null item")),
+      () -> assertEquals(List.of(1, 1), holed.reads(), "one iterator, to the null"),
+      () -> assertEquals(V.ok(Signing.slip10Ed25519(new byte[32], PATH), "slip10"), V.ok(Signing.slip10Ed25519(new byte[32], path), "slip10"), "a path"),
+      () -> assertEquals(List.of(1, 3), path.reads(), "one iterator, each index taken once"),
+      () -> assertEquals(V.ok(Value.map(Map.of("a", Value.integer(1), "b", Value.integer(2))), "map"), V.ok(Value.map(map), "map"), "the entries"),
+      () -> assertEquals(List.of(1, 2), map.reads(), "one iterator of the entries, each taken once"),
+      () -> assertEquals(new CanonicalError.TypeMismatch(new SchemaReason.ArgumentType(HostType.MAP, 0, OptionalLong.empty())),
+        V.err(Value.map(holedMap), "a null entry")),
+      () -> assertEquals(List.of(1, 1), holedMap.reads(), "one iterator of the entries, to the null")
     );
   }
 

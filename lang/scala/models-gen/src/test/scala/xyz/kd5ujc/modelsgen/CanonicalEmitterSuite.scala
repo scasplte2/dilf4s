@@ -344,9 +344,14 @@ object CanonicalEmitterSuite extends FunSuite {
     expect
       .same(Right(List("A")), out.map("final case class (\\w+)\\([^)]*\\) \\{".r.findAllMatchIn(_).map(_.group(1)).toList))
       .and(expect.same(Right(1), out.map("override def equals".r.findAllIn(_).size)))
-      .and(expect(out.exists(_.contains("      case b: A => p.t.E.same(this, b)\n")), "its equality is the pivot's, named in full"))
-      .and(expect(out.exists(_.contains("  override def hashCode: Int = p.t.E.hashed(this)\n")), "its hash"))
-      .and(expect(out.exists(_.contains("  override def toString: String = p.t.E.rendered(this)\n")), "its rendering"))
+      .and(
+        expect(
+          out.exists(_.contains("      case b: A => _root_.p.t.E.same(this, b)\n")),
+          "its equality is the pivot's, named in full, from the root"
+        )
+      )
+      .and(expect(out.exists(_.contains("  override def hashCode: Int = _root_.p.t.E.hashed(this)\n")), "its hash"))
+      .and(expect(out.exists(_.contains("  override def toString: String = _root_.p.t.E.rendered(this)\n")), "its rendering"))
       .and(expect(out.exists(_.contains("final case class B(z: BigInt)\n")), "an alternative that holds none derives them"))
       .and(expect(out.exists(_.contains("final case class F(w: BigInt)\n")), "an acyclic record too"))
       // visible to every generated module, whose records a choice may hold

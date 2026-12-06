@@ -123,8 +123,9 @@ object Values {
     wrap:     java.util.function.Function[xyz.kd5ujc.dilf4s.Value, CanonicalValue]
   ): Result[java.util.List[java.util.Map.Entry[String, CanonicalValue]], SchemaReason.ArgumentType] =
     result(
-      m.entrySet.asScala
-        .to(LazyList)
+      // through one iterator of the entries alone, as CallerRead reads a list
+      LazyList
+        .from(m.entrySet.iterator.asScala)
         .foldLeftM(Vector.empty[java.util.Map.Entry[String, CanonicalValue]])((done, e) =>
           Option(e)
             .flatMap(e => Option(e.getKey).flatMap(k => Option(e.getValue).map(v => java.util.Map.entry(k, wrap(v)))))

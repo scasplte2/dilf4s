@@ -8,15 +8,15 @@ final case class JlvmApply(op: JlvmOp, args: Vector[JlvmExpr]) {
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
   override def equals(that: scala.Any): Boolean =
     that match {
-      case b: JlvmApply => xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
+      case b: JlvmApply => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
     }
 
   /** The derived hash, computed on a stack of its own. */
-  override def hashCode: Int = xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
+  override def hashCode: Int = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
 
   /** The derived rendering to `Walks.Depth` levels of `JlvmExpr`, each deeper one `…`. */
-  override def toString: String = xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
+  override def toString: String = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
 }
 
 object JlvmApply {
@@ -42,15 +42,15 @@ final case class JlvmArray(arr: Vector[JlvmExpr]) {
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
   override def equals(that: scala.Any): Boolean =
     that match {
-      case b: JlvmArray => xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
+      case b: JlvmArray => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
     }
 
   /** The derived hash, computed on a stack of its own. */
-  override def hashCode: Int = xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
+  override def hashCode: Int = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
 
   /** The derived rendering to `Walks.Depth` levels of `JlvmExpr`, each deeper one `…`. */
-  override def toString: String = xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
+  override def toString: String = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
 }
 
 object JlvmArray {
@@ -108,40 +108,40 @@ object JlvmExpr {
   /** The pairs of `JlvmExpr`s that `a` and `b` hold, if they agree but for those: cheap checks first. */
   private def matched(a: JlvmExpr, b: JlvmExpr): scala.Option[scala.collection.Iterator[(JlvmExpr, JlvmExpr)]] =
     (a, b) match {
-      case (a: xyz.kd5ujc.models.jlvm.JlvmVarAt, b: xyz.kd5ujc.models.jlvm.JlvmVarAt) =>
+      case (a: _root_.xyz.kd5ujc.models.jlvm.JlvmVarAt, b: _root_.xyz.kd5ujc.models.jlvm.JlvmVarAt) =>
         scala.Option.when(
           xyz.kd5ujc.core.canonical.Walks.presence(a.default) == xyz.kd5ujc.core.canonical.Walks.presence(b.default) &&
             a.default == b.default
         )(
           scala.Iterator.single(a.path -> b.path)
         )
-      case (a: xyz.kd5ujc.models.jlvm.JlvmApply, b: xyz.kd5ujc.models.jlvm.JlvmApply) =>
+      case (a: _root_.xyz.kd5ujc.models.jlvm.JlvmApply, b: _root_.xyz.kd5ujc.models.jlvm.JlvmApply) =>
         scala.Option.when(
           a.op == b.op &&
             xyz.kd5ujc.core.canonical.Walks.size(a.args) == xyz.kd5ujc.core.canonical.Walks.size(b.args)
         )(
           xyz.kd5ujc.core.canonical.Walks.zipped(a.args, b.args)
         )
-      case (a: xyz.kd5ujc.models.jlvm.JlvmSpread, b: xyz.kd5ujc.models.jlvm.JlvmSpread) =>
+      case (a: _root_.xyz.kd5ujc.models.jlvm.JlvmSpread, b: _root_.xyz.kd5ujc.models.jlvm.JlvmSpread) =>
         scala.Option.when(
           a.spread == b.spread
         )(
           scala.Iterator.single(a.arg -> b.arg)
         )
-      case (a: xyz.kd5ujc.models.jlvm.JlvmArray, b: xyz.kd5ujc.models.jlvm.JlvmArray) =>
+      case (a: _root_.xyz.kd5ujc.models.jlvm.JlvmArray, b: _root_.xyz.kd5ujc.models.jlvm.JlvmArray) =>
         scala.Option.when(
           xyz.kd5ujc.core.canonical.Walks.size(a.arr) == xyz.kd5ujc.core.canonical.Walks.size(b.arr)
         )(
           xyz.kd5ujc.core.canonical.Walks.zipped(a.arr, b.arr)
         )
-      case (a: xyz.kd5ujc.models.jlvm.JlvmMap, b: xyz.kd5ujc.models.jlvm.JlvmMap) =>
+      case (a: _root_.xyz.kd5ujc.models.jlvm.JlvmMap, b: _root_.xyz.kd5ujc.models.jlvm.JlvmMap) =>
         scala.Option.when(
           xyz.kd5ujc.core.canonical.Walks.size(a.map) == xyz.kd5ujc.core.canonical.Walks.size(b.map) &&
             xyz.kd5ujc.core.canonical.Walks.keysIn(a.map, b.map)
         )(
           xyz.kd5ujc.core.canonical.Walks.pairs(a.map, b.map)
         )
-      case (_: (xyz.kd5ujc.models.jlvm.JlvmVarAt | xyz.kd5ujc.models.jlvm.JlvmApply | xyz.kd5ujc.models.jlvm.JlvmSpread | xyz.kd5ujc.models.jlvm.JlvmArray | xyz.kd5ujc.models.jlvm.JlvmMap), _) => scala.None
+      case (_: (_root_.xyz.kd5ujc.models.jlvm.JlvmVarAt | _root_.xyz.kd5ujc.models.jlvm.JlvmApply | _root_.xyz.kd5ujc.models.jlvm.JlvmSpread | _root_.xyz.kd5ujc.models.jlvm.JlvmArray | _root_.xyz.kd5ujc.models.jlvm.JlvmMap), _) => scala.None
       case _ => scala.Option.when(a == b)(scala.Iterator.empty)
     }
 
@@ -150,23 +150,23 @@ object JlvmExpr {
     if (xyz.kd5ujc.core.canonical.Walks.isNull(e)) xyz.kd5ujc.core.canonical.Walks.nullHash
     else
       e match {
-        case a: xyz.kd5ujc.models.jlvm.JlvmVarAt =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmVarAt =>
           for {
             s0 <- xyz.kd5ujc.core.canonical.Walks.defer(hashing(a.path))
           } yield xyz.kd5ujc.core.canonical.Walks.productHash("JlvmVarAt", s0, a.default)
-        case a: xyz.kd5ujc.models.jlvm.JlvmApply =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmApply =>
           for {
             s1 <- xyz.kd5ujc.core.canonical.Walks.hashOf(a.args)(v0 => hashing(v0))
           } yield xyz.kd5ujc.core.canonical.Walks.productHash("JlvmApply", a.op, s1)
-        case a: xyz.kd5ujc.models.jlvm.JlvmSpread =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmSpread =>
           for {
             s1 <- xyz.kd5ujc.core.canonical.Walks.defer(hashing(a.arg))
           } yield xyz.kd5ujc.core.canonical.Walks.productHash("JlvmSpread", a.spread, s1)
-        case a: xyz.kd5ujc.models.jlvm.JlvmArray =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmArray =>
           for {
             s0 <- xyz.kd5ujc.core.canonical.Walks.hashOf(a.arr)(v0 => hashing(v0))
           } yield xyz.kd5ujc.core.canonical.Walks.productHash("JlvmArray", s0)
-        case a: xyz.kd5ujc.models.jlvm.JlvmMap =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmMap =>
           for {
             s0 <- xyz.kd5ujc.core.canonical.Walks.hashOf(a.map)(v0 => hashing(v0))
           } yield xyz.kd5ujc.core.canonical.Walks.productHash("JlvmMap", s0)
@@ -179,23 +179,23 @@ object JlvmExpr {
     else if (depth >= xyz.kd5ujc.core.canonical.Walks.Depth) xyz.kd5ujc.core.canonical.Walks.now(xyz.kd5ujc.core.canonical.Walks.Elided)
     else
       e match {
-        case a: xyz.kd5ujc.models.jlvm.JlvmVarAt =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmVarAt =>
           for {
             s0 <- xyz.kd5ujc.core.canonical.Walks.defer(shown(a.path, depth + 1))
           } yield xyz.kd5ujc.core.canonical.Walks.rendered("JlvmVarAt", s0, a.default)
-        case a: xyz.kd5ujc.models.jlvm.JlvmApply =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmApply =>
           for {
             s1 <- xyz.kd5ujc.core.canonical.Walks.showOf(a.args)(v0 => shown(v0, depth + 1))
           } yield xyz.kd5ujc.core.canonical.Walks.rendered("JlvmApply", a.op, s1)
-        case a: xyz.kd5ujc.models.jlvm.JlvmSpread =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmSpread =>
           for {
             s1 <- xyz.kd5ujc.core.canonical.Walks.defer(shown(a.arg, depth + 1))
           } yield xyz.kd5ujc.core.canonical.Walks.rendered("JlvmSpread", a.spread, s1)
-        case a: xyz.kd5ujc.models.jlvm.JlvmArray =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmArray =>
           for {
             s0 <- xyz.kd5ujc.core.canonical.Walks.showOf(a.arr)(v0 => shown(v0, depth + 1))
           } yield xyz.kd5ujc.core.canonical.Walks.rendered("JlvmArray", s0)
-        case a: xyz.kd5ujc.models.jlvm.JlvmMap =>
+        case a: _root_.xyz.kd5ujc.models.jlvm.JlvmMap =>
           for {
             s0 <- xyz.kd5ujc.core.canonical.Walks.showOf(a.map)(v0 => shown(v0, depth + 1))
           } yield xyz.kd5ujc.core.canonical.Walks.rendered("JlvmMap", s0)
@@ -232,15 +232,15 @@ final case class JlvmMap(map: JlvmFields) {
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
   override def equals(that: scala.Any): Boolean =
     that match {
-      case b: JlvmMap => xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
+      case b: JlvmMap => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
     }
 
   /** The derived hash, computed on a stack of its own. */
-  override def hashCode: Int = xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
+  override def hashCode: Int = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
 
   /** The derived rendering to `Walks.Depth` levels of `JlvmExpr`, each deeper one `…`. */
-  override def toString: String = xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
+  override def toString: String = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
 }
 
 object JlvmMap {
@@ -518,15 +518,15 @@ final case class JlvmSpread(spread: JlvmOp, arg: JlvmExpr) {
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
   override def equals(that: scala.Any): Boolean =
     that match {
-      case b: JlvmSpread => xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
+      case b: JlvmSpread => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
     }
 
   /** The derived hash, computed on a stack of its own. */
-  override def hashCode: Int = xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
+  override def hashCode: Int = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
 
   /** The derived rendering to `Walks.Depth` levels of `JlvmExpr`, each deeper one `…`. */
-  override def toString: String = xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
+  override def toString: String = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
 }
 
 object JlvmSpread {
@@ -574,15 +574,15 @@ final case class JlvmVarAt(path: JlvmExpr, default: Option[CanonicalValue]) {
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */
   override def equals(that: scala.Any): Boolean =
     that match {
-      case b: JlvmVarAt => xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
+      case b: JlvmVarAt => _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.same(this, b)
       case _ => false
     }
 
   /** The derived hash, computed on a stack of its own. */
-  override def hashCode: Int = xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
+  override def hashCode: Int = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.hashed(this)
 
   /** The derived rendering to `Walks.Depth` levels of `JlvmExpr`, each deeper one `…`. */
-  override def toString: String = xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
+  override def toString: String = _root_.xyz.kd5ujc.models.jlvm.JlvmExpr.rendered(this)
 }
 
 object JlvmVarAt {

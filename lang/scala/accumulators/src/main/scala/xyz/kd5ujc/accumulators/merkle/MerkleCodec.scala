@@ -37,11 +37,32 @@ object MerkleCodec {
   ): Either[MerkleError, Vector[Digest[H]]] =
     ds.foldLeftM(Vector.empty[Digest[H]])((done, d) => digest[H](subject(done.size))(d).map(done :+ _))
 
-  private def inclusionValue[H](p: InclusionProof[H]): Either[Codec.Refusal, CanonicalValue] =
-    MerkleInclusion.codec.encode(MerkleInclusion(p.index, p.size, p.path.map(_.bytes)))
+  /**
+   * `Right` if a proof's record with an empty path (`shell`, encoded) and `path`'s digests (each a byte string of the
+   * hash's width: one node and its bytes) weigh no more than the encoding budget, else the refusal encoding the whole
+   * proof would give (`TooLarge` with [[Codec.DefaultEncodingWeight]]): checked before any digest is mapped for the
+   * record, as Rust's `path_fits` checks it.
+   */
+  private def pathFits[H](shell: Either[Codec.Refusal, CanonicalValue], path: Vector[Digest[H]]): Either[Codec.Refusal, Unit] =
+    shell.flatMap { s =>
+      val digest = path.headOption.fold(0L)(d => 1L + d.bytes.size)
+      Either.cond(
+        s.weight + path.size.toLong * digest <= Codec.DefaultEncodingWeight,
+        (),
+        Cbor.TooLarge(Codec.DefaultEncodingWeight.toInt)
+      )
+    }
 
-  private def consistencyValue[H](p: ConsistencyProof[H]): Either[Codec.Refusal, CanonicalValue] =
-    MerkleConsistency.codec.encode(MerkleConsistency(p.oldSize, p.newSize, p.path.map(_.bytes)))
+  private def inclusionValue[H](p: InclusionProof[H]): Either[Codec.Refusal, CanonicalValue] = {
+    def record(path: Vector[ByteVector]) = MerkleInclusion(p.index, p.size, path)
+    pathFits(MerkleInclusion.codec.encode(record(Vector.empty)), p.path) >> MerkleInclusion.codec.encode(record(p.path.map(_.bytes)))
+  }
+
+  private def consistencyValue[H](p: ConsistencyProof[H]): Either[Codec.Refusal, CanonicalValue] = {
+    def record(path: Vector[ByteVector]) = MerkleConsistency(p.oldSize, p.newSize, path)
+    pathFits(MerkleConsistency.codec.encode(record(Vector.empty)), p.path) >>
+    MerkleConsistency.codec.encode(record(p.path.map(_.bytes)))
+  }
 
   def encodeInclusion[H](p: InclusionProof[H]): Either[MerkleError, CanonicalValue] = inclusionValue(p).leftMap(unencodable)
 
