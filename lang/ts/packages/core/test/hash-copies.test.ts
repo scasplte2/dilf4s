@@ -411,22 +411,55 @@ describe("a Hashing stream updated by caller code while one of its updates runs"
   });
 
   it("absorbs what a throw left queued before an update's own data, and the updates made meanwhile after it", () => {
+    // and when caller code detaches the update's data while what was left is absorbed, the data is refused exactly,
+    // its length having been taken with it: never absorbed as empty
+    for (const detached of [false, true]) {
+      const name = detached ? "its data detached meanwhile" : "its data whole";
+      const s = stream();
+      const [left, x, later] = [Uint8Array.of(0xc3, 0xc3, 0xc3), Uint8Array.of(5), Uint8Array.of(0xd4)];
+      const thrown = new Error("the caller's");
+      between.run = (piece) => {
+        if (piece.length !== 1 << 16) return;
+        s.update(left);
+        throw thrown;
+      };
+      expect(thrownBy(() => s.update(data)), `${name}: the caller's exception propagates, itself`).toBe(thrown);
+      between.run = (piece) => {
+        if (piece.length !== 3 || piece[0] !== 0xc3) return;
+        between.run = undefined;
+        s.update(later);
+        if (detached) structuredClone(x.buffer, { transfer: [x.buffer] });
+      };
+      expect(s.update(x), `${name}: the next update`).toStrictEqual(detached ? notBytes : { ok: true, value: s });
+      const expected = detached ? [prior, left, later] : [prior, left, x, later];
+      expect(s.digest(), `${name}: what was left queued, the update's data, then the update made meanwhile`).toEqual(sha256(joined(expected)));
+    }
+  });
+
+  it("absorbs only what was queued: an inherited index is never read as a queued update", () => {
+    const planted = Uint8Array.of(0xee);
+    const before = stream();
     const s = stream();
-    const [left, x, later] = [Uint8Array.of(0xc3, 0xc3, 0xc3), Uint8Array.of(5), Uint8Array.of(0xd4)];
-    const thrown = new Error("the caller's");
-    between.run = (piece) => {
-      if (piece.length !== 1 << 16) return;
-      s.update(left);
-      throw thrown;
-    };
-    expect(thrownBy(() => s.update(data)), "the caller's exception propagates, itself").toBe(thrown);
-    between.run = (piece) => {
-      if (piece.length !== 3 || piece[0] !== 0xc3) return;
+    const inner = Uint8Array.of(7);
+    between.run = () => {
       between.run = undefined;
-      s.update(later);
+      s.update(inner);
     };
-    expect(s.update(x), "the next update").toStrictEqual({ ok: true, value: s });
-    expect(s.digest(), "what was left queued, the update's data, then the update made meanwhile").toEqual(sha256(joined([prior, left, x, later])));
+    let readEmpty: Uint8Array | undefined;
+    let result: unknown;
+    Object.defineProperty(Array.prototype, "0", { configurable: true, get: () => planted });
+    Object.defineProperty(Array.prototype, "1", { configurable: true, get: () => planted });
+    try {
+      readEmpty = before.digest();
+      result = s.update(Uint8Array.of(1));
+    } finally {
+      Reflect.deleteProperty(Array.prototype, "0");
+      Reflect.deleteProperty(Array.prototype, "1");
+    }
+    expect(Reflect.has([], 0), "the planted index removed").toBe(false);
+    expect(readEmpty, "a stream with nothing queued: what it absorbed").toEqual(sha256(prior));
+    expect(result, "an update with one made meanwhile").toStrictEqual({ ok: true, value: s });
+    expect(s.digest(), "its data, then the one made meanwhile, nothing else").toEqual(sha256(joined([prior, Uint8Array.of(1), inner])));
   });
 
   it("absorbs updates made while the updates made meanwhile are absorbed, in the order made", () => {

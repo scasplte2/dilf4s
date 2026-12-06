@@ -209,6 +209,12 @@ export interface Hashing {
   digest(): Uint8Array;
 }
 
+/** The snapshot of an update made on a stream while another of its updates ran, and the one made after it. */
+interface Queued {
+  readonly data: Uint8Array;
+  next: Queued | undefined;
+}
+
 /** The key `CheckedHashing`'s constructor takes, private to this module, and the brand it stamps with it. */
 const HASHING_KEY: unique symbol = Symbol("dilf4s hashing");
 const HASHING = mint();
@@ -223,10 +229,13 @@ class CheckedHashing implements Hashing {
   #hash: RawHash;
   /** Whether one of this stream's updates (or a digest's absorbing of what is queued) is running. */
   #running = false;
-  /** The snapshots of updates made while another ran, in the order made, from {@link #head}: each still to absorb. */
-  readonly #queued: Uint8Array[] = [];
-  /** The first of {@link #queued} not yet absorbed. */
-  #head = 0;
+  /**
+   * The first and last snapshots of the updates made while another ran, linked in the order made: only those not yet
+   * absorbed (one absorbed is unlinked, and so released, at once). Plain objects of this class's own, never an array,
+   * so no inherited index or array method is ever read for them. Both are `undefined` exactly when none is queued.
+   */
+  #first: Queued | undefined = undefined;
+  #last: Queued | undefined = undefined;
   constructor(key: typeof HASHING_KEY, hash: RawHash) {
     const own = key === HASHING_KEY;
     this.#hash = own ? hash : startHashOf("SHA-256");
@@ -242,17 +251,23 @@ class CheckedHashing implements Hashing {
       // its data, taken now, absorbed after that update's data, which would otherwise keep its own state over this one's
       const own = ownCopy(data, UNBOUNDED);
       if (own === undefined || typeof own === "number") return err(argumentType("bytes", 0));
-      this.#queued.push(own);
+      const queued: Queued = { data: own, next: undefined };
+      if (this.#last === undefined) this.#first = queued;
+      else this.#last.next = queued;
+      this.#last = queued;
       return ok(this);
     }
     const view = dataOf(data);
     if (view === undefined) return err(argumentType("bytes", 0));
+    // its length taken with it, before any caller code runs: absorbing what is queued may run some, which may detach it
+    const total = view.length;
+    const pending = this.#last;
     this.#running = true;
     try {
       // what a throw left queued, then this data, then the updates made meanwhile; a throw stops here and propagates
-      this.#drain(this.#queued.length);
-      const absorbed = this.#absorb(view, view.length);
-      this.#drain(Number.POSITIVE_INFINITY);
+      if (pending !== undefined) this.#drain(pending);
+      const absorbed = this.#absorb(view, total);
+      this.#drain();
       return absorbed ? ok(this) : err(argumentType("bytes", 0));
     } finally {
       this.#running = false;
@@ -260,22 +275,19 @@ class CheckedHashing implements Hashing {
   }
 
   /**
-   * Absorbs the queued snapshots, in order, while {@link #head} is below `end` (counted from the queue's start): each
-   * into a copy of the state, kept, and the snapshot dequeued, only once it is whole, so caller code that throws out of
-   * the hash leaves it queued (and none absorbed twice). The loop reads the queue as it grows, so updates made while
-   * it runs come after. A snapshot is the stream's own: only a replaced built-in (`subarray`) is handed it, and one
-   * that detaches it leaves nothing of it to absorb.
+   * Absorbs the queued snapshots, first to last, through `through` (a queued one) or, without it, all of them, those
+   * queued while this runs included (they come after). Each goes into a copy of the state, and the copy is kept and the
+   * snapshot unlinked only once it is whole, so caller code that throws out of the hash leaves it first in the queue,
+   * absorbed once, later, and none twice. A snapshot is the stream's own: only a replaced built-in (`subarray`) is
+   * handed it, and one that detaches it leaves nothing of it to absorb.
    */
-  #drain(end: number): void {
-    const queued = this.#queued;
-    for (let next = queued[this.#head]; next !== undefined && this.#head < end; next = queued[this.#head]) {
+  #drain(through?: Queued): void {
+    for (let first = this.#first; first !== undefined; first = this.#first) {
       const h = this.#hash.clone();
-      if (absorb(h, next, next.length)) this.#hash = h;
-      this.#head += 1;
-    }
-    if (this.#head === queued.length) {
-      queued.length = 0;
-      this.#head = 0;
+      if (absorb(h, first.data, first.data.length)) this.#hash = h;
+      this.#first = first.next;
+      if (first.next === undefined) this.#last = undefined;
+      if (first === through) return;
     }
   }
 
@@ -296,7 +308,7 @@ class CheckedHashing implements Hashing {
     if (!this.#running) {
       this.#running = true;
       try {
-        this.#drain(Number.POSITIVE_INFINITY);
+        this.#drain();
       } finally {
         this.#running = false;
       }
