@@ -142,16 +142,54 @@ interface RecordField {
  */
 const plans = new WeakMap<Codec<unknown>, CodecShape>();
 
+/**
+ * The misuse a codec of this module's carries from when it was built: its own (size bounds outside conformance.md
+ * section 6, functions that are not functions) or a part's, so a codec built from a misused part is misused as it is
+ * and no empty array, absent field or unchosen alternative hides it. Every entry point refuses it before it reads any
+ * value or input; a deferred part's is known once the reference is followed, and refused there.
+ */
+const misuses = new WeakMap<Codec<unknown>, CodecMisuse>();
+
+/** The codecs a plan holds as parts, whose misuse is its own. */
+function partsOf(plan: CodecShape): readonly Codec<unknown>[] {
+  switch (plan.kind) {
+    case "leaf":
+    case "defer":
+      return [];
+    case "vector":
+      return [plan.element];
+    case "textMap":
+      return [plan.value];
+    case "record":
+      return plan.fields.map((f) => f.codec);
+    case "union":
+      return plan.alternatives.map((a) => a.codec);
+    case "family":
+      return plan.cases.map(([, c]) => c);
+  }
+}
+
 /** A codec of `plan`, which the combinator built from copies and gives to no one: its `shape` is a frozen copy. */
 function codecOf<T>(plan: CodecShape): Codec<T> {
   const codec: Codec<T> = Object.freeze({
     shape: snapshot(plan),
-    encode: (value: T, depth = 0) =>
-      Number.isSafeInteger(depth) && depth >= 0 ? encodeWith(codec, value, depth) : err(argumentType("safeSize", 1)),
+    encode: (value: T, depth = 0) => {
+      const m = misuses.get(codec);
+      if (m !== undefined) return encodeMisuse(m);
+      return Number.isSafeInteger(depth) && depth >= 0 ? encodeWith(codec, value, depth) : err(argumentType("safeSize", 1));
+    },
     // the combinators that built `plan` keep its parts' types, so what it decodes is a `T`
-    decode: (value: Value) => (isValue(value) ? (decodeWith(codec, value) as Result<T, DecodeFailure>) : notAValue()),
+    decode: (value: Value) => {
+      const m = misuses.get(codec);
+      if (m !== undefined) return misuse(m);
+      return isValue(value) ? (decodeWith(codec, value) as Result<T, DecodeFailure>) : notAValue();
+    },
   });
   plans.set(codec, plan);
+  const inherited = partsOf(plan)
+    .map((p) => misuses.get(p))
+    .find((m) => m !== undefined);
+  if (inherited !== undefined) misuses.set(codec, inherited);
   return codec;
 }
 
@@ -228,6 +266,8 @@ const weightBudget = (maxWeight: bigint): bigint => (maxWeight < 0n ? 0n : maxWe
  * outcome changes), so a refusal names a 64-bit budget, never a caller's integer of any size.
  */
 export function decodeWithin<T>(codec: Codec<T>, value: Value, maxWeight: bigint): Result<T, DecodeFailure> {
+  const m = misuses.get(codec);
+  if (m !== undefined) return misuse(m);
   if (!isValue(value)) return notAValue();
   if (!isBigint(maxWeight)) return misuse("weightBudget");
   const budget = weightBudget(maxWeight);
@@ -246,9 +286,22 @@ export const overWeight = (maxWeight: bigint): DecodeFailure =>
 // The entry points walk `codec` themselves, never through its own methods: one of this module's is walked as its
 // `encode` and `decode` walk it (the value and depth already checked), at no extra cost, and a codec made otherwise is
 // called as a part of one is, its result checked ({@link encodedBy}), so it cannot make them throw.
-const encodeAny = <T>(codec: Codec<T>, value: T): Result<Value, CanonicalError> => encodeWith(codec, value, 0);
+// A codec's misuse is refused first, before any value or input is read.
+const encodeAny = <T>(codec: Codec<T>, value: T): Result<Value, CanonicalError> => {
+  const m = misuses.get(codec);
+  return m === undefined ? encodeWith(codec, value, 0) : encodeMisuse(m);
+};
 // the combinators that built `codec` keep its parts' types, so what it decodes is a `T`, as its own `decode` says
-const decodeAny = <T>(codec: Codec<T>, value: Value): Result<T, DecodeFailure> => decodeWith(codec, value) as Result<T, DecodeFailure>;
+const decodeAny = <T>(codec: Codec<T>, value: Value): Result<T, DecodeFailure> => {
+  const m = misuses.get(codec);
+  return m === undefined ? (decodeWith(codec, value) as Result<T, DecodeFailure>) : misuse(m);
+};
+
+/** A codec's misuse as a model's refusal, before any input is read. */
+const modelMisuse = (codec: Codec<unknown>): Err<ModelError> | undefined => {
+  const m = misuses.get(codec);
+  return m === undefined ? undefined : err({ kind: "Decode", failure: misuse(m).error });
+};
 
 /** The canonical CBOR of `value`, as `cbor.encode`: a model holding caller values (`any`) may share parts. */
 export function toCbor<T>(codec: Codec<T>, value: T): Result<Uint8Array, CanonicalError | TooLarge> {
@@ -258,6 +311,8 @@ export function toCbor<T>(codec: Codec<T>, value: T): Result<Uint8Array, Canonic
 
 /** The typed value of canonical CBOR. */
 export function fromCbor<T>(codec: Codec<T>, bytes: Uint8Array): Result<T, ModelError> {
+  const refused = modelMisuse(codec);
+  if (refused !== undefined) return refused;
   // cbor.decode refuses what is not bytes, and reads them through their own slots (plainBytes): its argument is this
   // call's argument 1, so a refusal of it names that
   const v = decodeCbor(bytes);
@@ -268,6 +323,8 @@ export function fromCbor<T>(codec: Codec<T>, bytes: Uint8Array): Result<T, Model
 
 /** The typed value of JSON text (canonical-encoding.md section 3). */
 export function fromJson<T>(codec: Codec<T>, text: string): Result<T, ModelError> {
+  const refused = modelMisuse(codec);
+  if (refused !== undefined) return refused;
   // json.parse's text is this call's argument 1 (its scale bound, the default, is never refused)
   const v = parseJson(text);
   if (!v.ok) return err({ kind: "Canonical", cause: rebased(v.error, 1) });
@@ -353,7 +410,11 @@ export const bool: Codec<boolean> = leafOf(
 );
 
 /** A codec that refuses everything, both ways, as `how` misuses it, for a schema built from parts of the wrong type. */
-const refusing = <T>(how: CodecMisuse): Codec<T> => leafOf<T>(() => encodeMisuse(how), () => misuse(how));
+const refusing = <T>(how: CodecMisuse): Codec<T> => {
+  const c = leafOf<T>(() => encodeMisuse(how), () => misuse(how));
+  misuses.set(c, how);
+  return c;
+};
 
 /**
  * Whether `lo` and `hi` are size bounds (docs/specs/conformance.md section 6): whole numbers with
@@ -1205,7 +1266,12 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
     codec,
     value,
     (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<Value, CanonicalError> } => {
-      if (s.kind === "defer") return { to: s.resolve() };
+      if (s.kind === "defer") {
+        // a reference's target is checked when it is followed: a misused one is refused before it reads the value
+        const to = s.resolve();
+        const m = misuses.get(to);
+        return m === undefined ? { to } : { done: encodeMisuse(m) };
+      }
       if (s.kind === "family") {
         // a family writes a map: at the limit it is refused as a record is, before any of the value is read
         if (depth >= MAX_DEPTH) return { done: depthExceeded() };
@@ -1366,7 +1432,11 @@ function openDecoding(codec: Codec<unknown>, value: Value, stack: Decoding[]): D
     codec,
     value,
     (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<unknown, DecodeFailure> } => {
-      if (s.kind === "defer") return { to: s.resolve() };
+      if (s.kind === "defer") {
+        const to = s.resolve();
+        const m = misuses.get(to);
+        return m === undefined ? { to } : { done: misuse(m) };
+      }
       if (s.kind === "family") return familyCase(s, v);
       const i = selectAlternativeOf(v, s.keys, s.texts);
       if (!i.ok) return { done: i };

@@ -106,7 +106,7 @@ public class CanonicalVectorsTest {
       final String name = str(r, "name");
       final Value v = built(r, "value");
       final long max = num(r, "maxBytes");
-      // a limit past the ceiling is the ceiling: the form without a limit gives the same outcome
+      // a limit past the ceiling is the ceiling: the form without a limit gives the same outcome and output
       final boolean past = max >= Cbor.MAX_ENCODED_BYTES;
       final Value outcome = get(r, "outcome");
       final boolean accepted = outcome instanceof Value.Text t && label(Accepted.values(), t.value()) == Accepted.ACCEPTED;
@@ -140,6 +140,8 @@ public class CanonicalVectorsTest {
           } else {
             assertEquals(get(map(outcome), "renderError"), ErrorWire.render(err(within, name)), name);
           }
+          // past the rendering ceiling, the form without a limit gives the same rendering or refusal
+          if (max >= Json.MAX_RENDER_BYTES) assertEquals(within, Json.render(v), name + ": without a limit");
         }
       }
     });

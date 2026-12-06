@@ -9,7 +9,7 @@ use core::fmt;
 
 use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::codec::{Model as _, ToCborError};
-use dilf4s_core::commitment::value_commitment_into;
+use dilf4s_core::commitment::committable;
 use dilf4s_core::generated::zk_jlvm::{
     ZkJlvmCause, ZkJlvmError as ErrorRecord, ZkJlvmGroth16Cause, ZkJlvmHashCause, ZkJlvmMerkleCause, ZkJlvmOutcome,
     ZkJlvmPoseidonCause, ZkJlvmPoseidonMerkleCause, ZkJlvmResult, ZkJlvmSigmaCause, ZkJlvmSigningCause,
@@ -230,25 +230,35 @@ fn word(bytes: &[u8]) -> Result<[u8; 32], Rejected> {
     bytes.try_into().map_err(|_| Rejected::DigestWidth(bytes.len()))
 }
 
-/// `taggedHash_SHA-256(tag, commit(value))`, the commitment streamed into the hash.
+/// `taggedHash_SHA-256(tag, commit(value))`, the commitment streamed into the hash. A commitment past the ceiling is
+/// refused before the hash absorbs a byte.
 pub fn value_digest(tag: &str, value: &Value) -> Result<[u8; 32], Rejected> {
-    let mut h = tagged(tag)?.start();
-    value_commitment_into(&mut h, value).map_err(Rejected::TooLarge)?;
+    let t = tagged(tag)?;
+    let c = committable(value).map_err(Rejected::TooLarge)?;
+    let mut h = t.start();
+    c.stream_into(&mut h);
     word(h.finish().as_bytes())
 }
 
 /// The host bindings' digest: [`BINDINGS_TAG`] over each binding's [`BINDING_TAG`] digest of `cbor(name) ||
-/// commit(value)`, in name order. A map would drop a binding to null, which differs from an unbound name.
+/// commit(value)`, in name order. A map would drop a binding to null, which differs from an unbound name. Every name and
+/// commitment is checked against the ceiling before anything is hashed.
 pub fn bindings_digest(env: &BTreeMap<String, Value>) -> Result<[u8; 32], Rejected> {
     let entry = tagged(BINDING_TAG)?;
-    let mut all = tagged(BINDINGS_TAG)?.start();
-    for (name, value) in env {
-        let mut h = entry.start();
-        h.update(&cbor::encode(&Value::text(name.as_str())).map_err(Rejected::TooLarge)?);
-        value_commitment_into(&mut h, value).map_err(Rejected::TooLarge)?;
-        all.update(h.finish().as_bytes());
+    let all = tagged(BINDINGS_TAG)?;
+    let checked = env
+        .iter()
+        .map(|(name, value)| Ok((cbor::encode(&Value::text(name.as_str()))?, committable(value)?)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Rejected::TooLarge)?;
+    let mut h = all.start();
+    for (name, value) in checked {
+        let mut b = entry.start();
+        b.update(&name);
+        value.stream_into(&mut b);
+        h.update(b.finish().as_bytes());
     }
-    word(all.finish().as_bytes())
+    word(h.finish().as_bytes())
 }
 
 /// A `Crypto` error's committed cause: its family and that family's kind.
@@ -284,6 +294,9 @@ pub fn statement(jlvm: &Jlvm<Native>, call: &Call) -> Result<ZkJlvmStatement, Re
     let id = program.id(HashAlgorithm::Sha256).map_err(Rejected::ProgramId)?;
     let schedule = GasSchedule::LATEST;
     let config = Config { limit: GasLimit(dilf4s_jlvm::Gas::new(call.gas_limit)), schedule };
+    // the input's commitments first: a call whose input has none has no statement, and is never run
+    let input = value_digest(INPUT_TAG, &data)?;
+    let bindings = bindings_digest(&env)?;
     let outcome = jlvm.evaluate(&program, &data, &env, &config);
     let outcome_record = match &outcome.result {
         Ok(v) => ZkJlvmOutcome::ZkJlvmResult(ZkJlvmResult { result: value_digest(RESULT_TAG, v)? }),
@@ -293,8 +306,8 @@ pub fn statement(jlvm: &Jlvm<Native>, call: &Call) -> Result<ZkJlvmStatement, Re
         language: u64::from(VERSION),
         schedule: u64::from(schedule.version),
         program: word(&id)?,
-        input: value_digest(INPUT_TAG, &data)?,
-        bindings: bindings_digest(&env)?,
+        input,
+        bindings,
         gas_limit: call.gas_limit,
         gas_used: outcome.gas_used.value(),
         outcome: outcome_record,

@@ -25,11 +25,17 @@ fn weighs_at_most(value: &Value, len: usize) -> bool {
 /// - it weighs at most `bytes.len()`, the bound `encode_within` refuses by before it encodes anything;
 /// - `encode_within` and `encoded_len_within` within `bytes.len()` give the encoding and its length, and within a byte
 ///   less refuse with that limit.
+///
+/// Input longer than the encoding ceiling may decode, but its value's encoding is past the ceiling, so encoding it is
+/// refused there (conformance.md section 4): that is the property for such input.
 pub fn cbor_decode(bytes: &[u8]) -> Result<(), Broken> {
     let Ok(value) = cbor::decode(bytes) else { return Ok(()) };
     let len = bytes.len();
-    holds(cbor::encode(&value).is_ok_and(|e| e == bytes), Broken::CborRoundTrip)?;
     holds(weighs_at_most(&value, len), Broken::CborWeight)?;
+    if len > cbor::MAX_ENCODED_BYTES {
+        return holds(cbor::encode(&value) == Err(TooLarge { limit: cbor::MAX_ENCODED_BYTES }), Broken::CborWithin);
+    }
+    holds(cbor::encode(&value).is_ok_and(|e| e == bytes), Broken::CborRoundTrip)?;
     holds(cbor::encoded_len_within(&value, len) == Ok(len), Broken::CborWithin)?;
     holds(cbor::encode_within(&value, len).as_deref() == Ok(bytes), Broken::CborWithin)?;
     // every encoding is at least a byte long
@@ -51,11 +57,24 @@ pub fn cbor_depth_limit(bytes: &[u8], max_depth: usize) -> Result<(), Broken> {
 ///   rendering that value again gives the same text);
 /// - the rendering is at least as long as the value's weight, the bound `render_within` refuses by before it writes,
 ///   and within a byte less it is refused with that limit.
+///
+/// A value whose rendering is past the rendering ceiling is refused there, never rendered (conformance.md section 4):
+/// that is the property for such a value.
 pub fn json_parse(text: &str, max_scale: u32) -> Result<(), Broken> {
     let Ok(value) = json::parse_with_max_scale(text, max_scale) else { return Ok(()) };
-    let rendered = json::render_within(&value, usize::MAX).map_err(|_| Broken::JsonRoundTrip)?;
+    let rendered = match json::render_within(&value, usize::MAX) {
+        Ok(r) => r,
+        Err(RenderError::TooLarge { limit }) => return holds(limit == wide(usize::MAX), Broken::JsonRoundTrip),
+        Err(RenderError::Canonical { .. }) => return Err(Broken::JsonRoundTrip),
+    };
     let reparsed = json::parse_with_max_scale(&rendered, max_scale).map_err(|_| Broken::JsonRoundTrip)?;
-    holds(cbor::encode(&reparsed).is_ok_and(|r| cbor::encode(&value).is_ok_and(|v| v == r)), Broken::JsonRoundTrip)?;
+    // compared by their encodings, or, past the encoding ceiling, where neither has one, as values
+    let same = match (cbor::encode(&reparsed), cbor::encode(&value)) {
+        (Ok(r), Ok(v)) => r == v,
+        (Err(TooLarge { .. }), Err(TooLarge { .. })) => reparsed == value,
+        (Ok(_), Err(TooLarge { .. })) | (Err(TooLarge { .. }), Ok(_)) => false,
+    };
+    holds(same, Broken::JsonRoundTrip)?;
     holds(weighs_at_most(&value, rendered.len()), Broken::JsonWithin)?;
     // every rendering is at least a byte long
     let short = rendered.len().checked_sub(1).ok_or(Broken::JsonWithin)?;
@@ -65,8 +84,9 @@ pub fn json_parse(text: &str, max_scale: u32) -> Result<(), Broken> {
 /// `json::render_within(value, max)` of the value `bytes` decode to (any canonical value, bytes and rationals with no
 /// terminating decimal included). The limit only ever refuses: a rendering within it is the unlimited rendering; a
 /// `TooLarge` carries `max`, and is given only when the unlimited rendering is longer or itself refused (the limit can
-/// be met before the part JSON cannot represent); any other refusal is the unlimited one's. And an unlimited rendering
-/// parses back to the value (the one `bytes` encode).
+/// be met before the part JSON cannot represent, and an unlimited rendering past the rendering ceiling is refused there);
+/// any other refusal is the unlimited one's. And an unlimited rendering parses back to the value (the one `bytes`
+/// encode).
 pub fn json_render(bytes: &[u8], max: usize) -> Result<(), Broken> {
     let Ok(value) = cbor::decode(bytes) else { return Ok(()) };
     let full = json::render_within(&value, usize::MAX);
@@ -75,6 +95,9 @@ pub fn json_render(bytes: &[u8], max: usize) -> Result<(), Broken> {
         (Ok(w), Ok(f)) => w == f && w.len() <= max,
         (Err(RenderError::TooLarge { limit }), Ok(f)) => *limit == wide(max) && f.len() > max,
         (Err(RenderError::TooLarge { limit }), Err(RenderError::Canonical { .. })) => *limit == wide(max),
+        (Err(RenderError::TooLarge { limit }), Err(RenderError::TooLarge { limit: ceiling })) => {
+            *limit == wide(max) && *ceiling == wide(usize::MAX)
+        }
         (Err(RenderError::Canonical { cause: w }), Err(RenderError::Canonical { cause: f })) => w == f,
         _ => false,
     };

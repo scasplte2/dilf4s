@@ -61,12 +61,24 @@ pub fn encode_into_within<H: Hasher>(
     value: &Value,
     max_bytes: usize,
 ) -> Result<(), TooLarge> {
-    let max = applied(max_bytes);
-    if !bounded_by_weight(value, 0, max) {
-        encoded_len_within(value, max)?;
-    }
-    stream(hashing, |s| write_value(s, value));
+    fits(value, applied(max_bytes))?;
+    stream_value(hashing, value);
     Ok(())
+}
+
+/// Whether `value`'s encoding is at most `max` bytes (a limit already applied), settled before anything is written or
+/// absorbed: from the weight alone when it is over the limit or within `1 / `[`ENCODING_PER_WEIGHT`] of it, and otherwise
+/// measured (O(min(weight, `max`)), no allocation).
+pub(crate) fn fits(value: &Value, max: usize) -> Result<(), TooLarge> {
+    if !bounded_by_weight(value, 0, max) {
+        budgeted(value.weight(), max, None, |sink| write_value(sink, value))?;
+    }
+    Ok(())
+}
+
+/// Streams `value`'s encoding into `hashing`, its length already checked ([`fits`]).
+pub(crate) fn stream_value<H: Hasher>(hashing: &mut Hashing<H>, value: &Value) {
+    stream(hashing, |s| write_value(s, value));
 }
 
 /// Whether an output of `prefix` bytes and then `value`'s encoding is at most `max` bytes, known from the weight alone:
@@ -139,8 +151,21 @@ pub fn encoded_len_within(value: &Value, max_bytes: usize) -> Result<usize, TooL
 }
 
 /// [`encode_within`] and [`encoded_len_within`].
+///
+/// An output whose length the weight does not settle is measured before it is built, then built at that length, so a
+/// refused value never allocates.
 fn within(value: &Value, max_bytes: usize, out: Option<&mut Vec<u8>>) -> Result<usize, TooLarge> {
-    budgeted(value.weight(), applied(max_bytes), out, |sink| write_value(sink, value))
+    let max = applied(max_bytes);
+    let measure = || budgeted(value.weight(), max, None, |sink| write_value(sink, value));
+    match out {
+        None => measure(),
+        Some(out) => {
+            if !bounded_by_weight(value, 0, max) {
+                out.reserve_exact(measure()?);
+            }
+            budgeted(value.weight(), max, Some(out), |sink| write_value(sink, value))
+        }
+    }
 }
 
 /// The length `write` writes, if it is at most `max` bytes (a limit already applied), into `out` when given: refused at

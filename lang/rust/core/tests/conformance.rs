@@ -186,7 +186,8 @@ fn limits() {
         let wraps: Option<Vec<(String, u64)>> =
             c.steps.as_ref().map(|s| s.iter().map(|w| (w.template.clone(), w.times)).collect());
         let value = limit_value(&c.name, &c.value, wraps.as_deref())?;
-        let max = usize::try_from(c.max_bytes).map_err(|e| miss(&c.name, "maxBytes", c.max_bytes, e))?;
+        // a limit past usize (a 32-bit host's) is past the ceiling, which it is then applied as
+        let max = usize::try_from(c.max_bytes).unwrap_or(usize::MAX);
         let past = max >= cbor::MAX_ENCODED_BYTES;
         let (result, unbudgeted) = match c.encoding {
             CanonicalLimitEncoding::Cbor => {
@@ -212,6 +213,7 @@ fn limits() {
                         None,
                     ),
                 };
+                // Rust renders only within a limit: there is no form without one to compare
                 (rendered(json::render_within(&value, max)), None)
             }
         };
@@ -453,7 +455,8 @@ fn value_commitments() {
         let wraps: Option<Vec<(String, u64)>> =
             c.steps.as_ref().map(|s| s.iter().map(|w| (w.template.clone(), w.times)).collect());
         let value = limit_value(&c.name, &c.value, wraps.as_deref())?;
-        let max = usize::try_from(c.max_bytes).map_err(|e| miss(&c.name, "maxBytes", c.max_bytes, e))?;
+        // a limit past usize (a 32-bit host's) is past the ceiling, which it is then applied as
+        let max = usize::try_from(c.max_bytes).unwrap_or(usize::MAX);
         let outcome = |r: Result<Vec<u8>, cbor::TooLarge>| match r {
             Ok(b) => (MerkleCommitmentOutcome::Accepted, Some(hex::encode(&b))),
             Err(e) => (

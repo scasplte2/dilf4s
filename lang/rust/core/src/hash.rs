@@ -379,8 +379,9 @@ impl<H: Hasher> TaggedHash<H> {
     /// with the bounds and the refusal of [`cbor::encode_within`]: settled before the hash absorbs a byte
     /// ([`cbor::encode_into_within`]), so a refused value is never hashed, not even in part.
     pub fn content_within(&self, value: &Value, max_bytes: usize) -> Result<Digest<H>, TooLarge> {
+        cbor::fits(value, cbor::applied(max_bytes))?;
         let mut h = self.start();
-        h.update_value_within(value, max_bytes)?;
+        cbor::stream_value(&mut h, value);
         Ok(h.finish())
     }
 }
@@ -483,11 +484,12 @@ impl HashAlgorithm {
     /// [`HashAlgorithm::content_hash`], if the encoding is at most `max_bytes` long, as [`TaggedHash::content_within`].
     pub fn content_hash_within(self, tag: &DomainTag, value: &Value, max_bytes: usize) -> Result<Vec<u8>, TooLarge> {
         fn run<H: Hasher>(tag: &DomainTag, value: &Value, max_bytes: usize) -> Result<Vec<u8>, TooLarge> {
+            cbor::fits(value, cbor::applied(max_bytes))?;
             let t = H::hash_parts(&[tag.as_str().as_bytes()]);
             let mut h = Hashing::<H>::new();
             h.update(t.as_ref());
             h.update(t.as_ref());
-            h.update_value_within(value, max_bytes)?;
+            cbor::stream_value(&mut h, value);
             Ok(h.finish().as_bytes().to_vec())
         }
         match self {

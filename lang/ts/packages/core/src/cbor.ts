@@ -362,12 +362,37 @@ function encodingLimit(value: Value, maxBytes: number): Result<number, TypeMisma
 
 /**
  * Streams `value`'s canonical encoding into `feeding` (and so into its hash) as {@link encodeWithin} would write it,
- * with the same budget and the same refusal at the same point, without building it: the same walk, feeding a hash
- * instead of a buffer. Returns the length. On a refusal, the hash has absorbed a prefix of the encoding: discard it.
- * Its arguments are not checked: its callers check them first (`checkedLimit`).
+ * with the same budget and the same refusal, without building it: the same walk, feeding a hash instead of a buffer.
+ * Returns the length. A refusal is settled before the hash absorbs a byte ({@link fitsWithin}). Its arguments are not
+ * checked: its callers check them first (`checkedLimit`).
  */
 export function encodeIntoWithin(feeding: Feeding, value: Value, maxBytes: number): Result<number, TooLarge> {
-  const w = within(value, Math.min(byteLimit(maxBytes), MAX_ENCODED_BYTES), feeding);
+  const limit = Math.min(byteLimit(maxBytes), MAX_ENCODED_BYTES);
+  const fits = fitsWithin(value, 0, limit);
+  return fits.ok ? feedFitting(feeding, value, limit) : fits;
+}
+
+/**
+ * No canonical encoding is longer than this many bytes per unit of its value's weight (as in Rust and Scala): a head is
+ * at most 9 bytes for a node of weight at least 1, a text or byte string adds its length (which its weight counts), and
+ * a number of `l` whole limbs takes at most `8 (l + 1)` bytes and its tags' heads, for a weight of at least `1 + l`.
+ */
+const ENCODING_PER_WEIGHT = 32n;
+
+/**
+ * Whether `prefix` bytes and then `value`'s encoding are at most `limit` bytes (a limit already applied), settled before
+ * anything is written or fed: from the weight alone when it is over the limit or within `1 / ENCODING_PER_WEIGHT` of it,
+ * and otherwise measured (O(min(weight, `limit`)), nothing kept). The refusal names `limit`.
+ */
+export function fitsWithin(value: Value, prefix: number, limit: number): Result<undefined, TooLarge> {
+  if (value.weight * ENCODING_PER_WEIGHT + BigInt(prefix) <= BigInt(limit)) return ok(undefined);
+  if (prefix > limit) return err(tooLarge(limit));
+  return within(value, limit - prefix, undefined).ok ? ok(undefined) : err(tooLarge(limit));
+}
+
+/** Streams `value`'s encoding into `feeding`, its length already settled within `limit` by {@link fitsWithin}. */
+export function feedFitting(feeding: Feeding, value: Value, limit: number): Result<number, TooLarge> {
+  const w = within(value, limit, feeding);
   feeding.flush();
   return w;
 }

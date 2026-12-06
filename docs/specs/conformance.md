@@ -335,8 +335,8 @@ readonly array); the generator refuses free text, bytes, maps, records and unbou
 implementation's sizes stay far below it, whether bounded by a spec cap or by what an implementation holds, so
 TypeScript holds it as a `number` (Scala `Long`, Rust `u64`, Go `uint64`). A field a caller's own 64-bit value can
 reach unclamped keeps its 64-bit range and is a TypeScript `bigint`: a **protocol value** (a store version or
-sequence, a KES period or height, a sigma threshold, a Merkle position or a perfect node's index); a size bound, byte
-width a public builder takes as a 64-bit argument; a length or offset in bytes the reference measures on a host's
+sequence, a KES period or height, a sigma threshold, a Merkle position or a perfect node's index); a width a public
+builder takes as a 64-bit argument; a length or offset in bytes the reference measures on a host's
 `ByteVector`, which may be a lazy view as long as `Long.MaxValue` that it never holds (`ByteLength`'s `actual`); and
 the length of an array a caller encodes (`schema-reason`'s `ArrayLength`), whose elements may take no memory. A byte
 limit and a size bound are not 64-bit: the ceilings (§4) bound them, so `TooLarge.limit` is
@@ -350,7 +350,10 @@ is not a safe integer names no one whole number, so its encoder refuses it as `V
 when unbounded) must satisfy `0 <= lo <= hi <= 2^31 - 9`, the encoding ceiling: no size past it is held. Any other,
 `lo > hi` and a negative bound included, is the codec's own misuse (`SchemaReason.Misuse(schemaSizeBounds)` encoding,
 `DecodeReason.Misuse(schemaSizeBounds)` decoding), refused when the codec is built, before any value is read, in every
-SDK alike.
+SDK alike. A codec built from a misused one (an array of it, a map of its values, one mapped from it) is misused as it
+is, so an empty array or map never hides the misuse, and every entry point refuses it before it reads its input (the
+bytes, the text or a weight budget). An array occurrence in a schema (`[lo*hi x]`) is a size bound too: the generator
+refuses any other, never narrowing it first.
 
 A field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
 SDK's own `Preview` (Scala `xyz.kd5ujc.core.canonical.Preview`, Rust `dilf4s_core::Preview`, Go `core.Preview`,

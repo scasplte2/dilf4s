@@ -1094,3 +1094,14 @@ fn snapshot_ordering_names_full_version_keys() {
         );
     }
 }
+
+/// A byte string as long as the ceiling commits one byte past it: refused from its length as its value would be, its
+/// (zeroed, never touched) pages never read or hashed.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn a_byte_string_as_long_as_the_ceiling_has_no_bytes_hash() {
+    let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
+    let ceiling = cbor::TooLarge { limit: cbor::MAX_ENCODED_BYTES };
+    let long = vec![0u8; cbor::MAX_ENCODED_BYTES];
+    assert_eq!(vt.bytes_hash(&long), Err(ceiling));
+}

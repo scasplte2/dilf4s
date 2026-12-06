@@ -379,6 +379,19 @@ object SdkSourcesSuite extends SimpleIOSuite {
       )
   }
 
+  // an array's occurrence is a size too: its bounds are read whole, never narrowed first, so a bound past 32 bits does
+  // not wrap into one; past the ceiling, or a least count over the greatest, it is refused in every SDK
+  pureTest("an array occurrence is a size: up to 2^31 - 9 in every SDK, anything else refused, never wrapped") {
+    val array = (occ: String) => xFamily("names", s"names = [$occ uint]\n")
+    val occurrence = (min: BigInt, max: Option[BigInt]) => xRefusal("names", ProfileRefusal.ArrayOccurrence(Ast.Occ(min, max)))
+    val ceiling = BigInt(2147483639)
+    expect(SdkSources.generate(Vector("x-errors" -> array("0*2147483639"))).isRight, "the ceiling")
+      .and(refusedEverywhere(array("0*2147483640"), occurrence(0, Some(ceiling + 1))))
+      .and(refusedEverywhere(array("0*4294967296"), occurrence(0, Some(BigInt(1) << 32))))
+      .and(refusedEverywhere(array("2147483640*"), occurrence(ceiling + 1, None)))
+      .and(refusedEverywhere(array("2*1"), occurrence(2, Some(1))))
+  }
+
   // the Python reader's own refusal tests, now the profile's: each case's exact refusal, the same in every SDK
   pureTest("a family the profile refuses is refused, exactly, in Scala and every SDK") {
     val two = "x-error-kind = \"A\" / \"B\"\n"

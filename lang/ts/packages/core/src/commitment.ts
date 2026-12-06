@@ -1,7 +1,7 @@
 /** The bytes a value commits to as a Merkle leaf or a trie value (docs/specs/merkle.md section 2). */
 import { checkedLimit, tooLarge } from "./budget.js";
-import { encodeIntoWithin, encodeWithin, Feeding, MAX_ENCODED_BYTES, type Absorber, type EncodeError } from "./cbor.js";
-import { argumentType, type TypeMismatch } from "./error.js";
+import { encodeWithin, Feeding, feedFitting, fitsWithin, MAX_ENCODED_BYTES, type Absorber, type EncodeError } from "./cbor.js";
+import { argumentType, type TooLarge, type TypeMismatch } from "./error.js";
 import { isAlgorithm, startHashOf, type HashAlgorithm } from "./hash.js";
 import { isArrayGuarded, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
@@ -82,16 +82,19 @@ export function hashCommitment(algorithm: HashAlgorithm, prefix: readonly Uint8A
   if (!parts.ok) return parts;
   const checked = checkedLimit(value, MAX_ENCODED_BYTES, 2);
   if (!checked.ok) return checked;
+  // the commitment's length settled before the prefix or the commitment is hashed
+  const fits = commitmentFits(value, MAX_ENCODED_BYTES);
+  if (!fits.ok) return fits;
   const h = startHashOf(algorithm);
   for (const p of parts.value) h.update(p);
-  const c = valueCommitmentInto(h, value);
-  return c.ok ? ok(h.digest()) : c;
+  feedCommitment(h, value);
+  return ok(h.digest());
 }
 
 /**
  * Streams {@link valueCommitment}'s bytes into `hash` without building them, with its budget and its refusals: memory
- * as `STAGED_BYTES` states. On a refusal the hash has absorbed a prefix: discard it. The hash is only
- * handed `Feeding`'s staging array, never the value's own bytes.
+ * as `STAGED_BYTES` states. A refusal is settled before the hash absorbs a byte. The hash is only handed `Feeding`'s
+ * staging array, never the value's own bytes.
  */
 export function valueCommitmentInto(hash: Absorber, value: Value): Result<void, EncodeError> {
   return valueCommitmentIntoWithin(hash, value, MAX_ENCODED_BYTES);
@@ -104,19 +107,31 @@ export function valueCommitmentInto(hash: Absorber, value: Value): Result<void, 
 export function valueCommitmentIntoWithin(hash: Absorber, value: Value, maxBytes: number): Result<void, EncodeError> {
   const checked = checkedLimit(value, maxBytes, 1, 2);
   if (!checked.ok) return checked;
-  const limit = Math.min(checked.value, MAX_ENCODED_BYTES);
-  if (value.kind === "bytes") {
-    if (value.length >= limit) return err(tooLarge(limit));
-    const staged = new Feeding(hash);
-    staged.byte(BYTES_TAG);
-    staged.bytes(bytesView(value));
-    staged.flush();
-    return ok(undefined);
-  }
-  if (limit === 0) return err(tooLarge(limit));
-  // as valueCommitmentWithin: the body within one byte less, the refusal naming the caller's limit
+  const fits = commitmentFits(value, Math.min(checked.value, MAX_ENCODED_BYTES));
+  if (!fits.ok) return fits;
+  feedCommitment(hash, value);
+  return ok(undefined);
+}
+
+/**
+ * Whether `value`'s commitment, its tag byte included, is at most `limit` bytes (a limit already applied), as
+ * {@link valueCommitmentWithin} counts it: a byte string from its length, any other value as {@link fitsWithin}
+ * settles it. The refusal names `limit`.
+ */
+function commitmentFits(value: Value, limit: number): Result<undefined, TooLarge> {
+  if (value.kind === "bytes") return value.length < limit ? ok(undefined) : err(tooLarge(limit));
+  return fitsWithin(value, 1, limit);
+}
+
+/** Streams `value`'s commitment into `hash`, its length already settled by {@link commitmentFits}. */
+function feedCommitment(hash: Absorber, value: Value): void {
   const feeding = new Feeding(hash);
-  feeding.byte(CBOR_TAG);
-  const body = encodeIntoWithin(feeding, value, limit - 1);
-  return body.ok ? ok(undefined) : err(tooLarge(limit));
+  if (value.kind === "bytes") {
+    feeding.byte(BYTES_TAG);
+    feeding.bytes(bytesView(value));
+    feeding.flush();
+  } else {
+    feeding.byte(CBOR_TAG);
+    feedFitting(feeding, value, MAX_ENCODED_BYTES - 1);
+  }
 }

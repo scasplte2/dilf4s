@@ -21,7 +21,7 @@ const UNBOUNDED_ALLOWED: Readonly<Record<string, { readonly uses: number; readon
   "core/src/commitment.ts": { uses: 1, reason: "a commitment prefix is the caller's own bytes, hashed before the value" },
   "proofs/src/check.ts": {
     uses: 1,
-    reason: "bytesArg, for bytes with no bound of their own: an RFC 6962 leaf(data), a Merkle node's digests and a trie leaf's or branch's digests (hashed as given, as before), and bytesHash's byte strings",
+    reason: "bytesArg, for bytes with no bound of their own: an RFC 6962 leaf(data), a Merkle node's digests and a trie leaf's or branch's digests (hashed as given, as before)",
   },
   "proofs/src/merkle.ts": { uses: 1, reason: "an InclusionProof's or ConsistencyProof's path keeps the digests it is given, sized when the proof is checked" },
   "signing/src/internal/check.ts": { uses: 1, reason: "a message to sign or verify has no length bound in any scheme's spec" },

@@ -122,7 +122,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         ];
         for (key, slot, value) in slots {
             match top.lookup(&[key]) {
-                Lookup::Present(h) if h == self.bytes_hash(value) => {}
+                Lookup::Present(h) if h == self.slot_hash(value) => {}
                 Lookup::NotCovered => return Err(not_covered(VtProofQuery::TopSlot { slot })),
                 _ => return Err(malformed(VtMalformedReason::WrongTopSlot { slot })),
             }
@@ -166,7 +166,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         let version = || version_hex(vkey);
         match (hist.lookup(vkey), &at.state_root) {
             (Lookup::Present(h), Some(s)) => {
-                if h == self.bytes_hash(s.as_bytes()) {
+                if h == self.slot_hash(s.as_bytes()) {
                     Ok(Some(s.clone()))
                 } else {
                     Err(malformed(VtMalformedReason::WrongHistoricalStateRoot { version: version() }))
@@ -194,7 +194,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         let hist = self.history(head, proof)?;
         let vkey = self.vkey(&head.version)?;
         let tail = hist.range(&vkey, None).ok_or_else(|| not_covered(VtProofQuery::HistoryFromHead))?;
-        if tail == [(vkey, self.bytes_hash(head.state_root.as_bytes()))] {
+        if tail == [(vkey, self.slot_hash(head.state_root.as_bytes()))] {
             Ok(head.clone())
         } else {
             Err(malformed(VtMalformedReason::InvalidHeadHistory))
@@ -274,7 +274,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
             && listing
                 .iter()
                 .zip(keys.iter().zip(claimed))
-                .all(|((lk, lh), (ck, (_, s)))| lk == ck && *lh == self.bytes_hash(s.as_bytes())))
+                .all(|((lk, lh), (ck, (_, s)))| lk == ck && *lh == self.slot_hash(s.as_bytes())))
     }
 
     /// Rule 5: the latest committed version `p <= t` and its state root, or `None` if every committed version is
@@ -310,7 +310,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
             .range(&from, Some(&bound))
             .ok_or_else(|| not_covered(VtProofQuery::HistoryThrough { version: version_hex(&tkey) }))?;
         let expected: Vec<(Vec<u8>, Digest<H>)> =
-            found.iter().map(|(k, s, _)| (k.clone(), self.bytes_hash(s.as_bytes()))).collect();
+            found.iter().map(|(k, s, _)| (k.clone(), self.slot_hash(s.as_bytes()))).collect();
         if listing != expected {
             return Err(malformed(VtMalformedReason::WrongAsOfHistory { target: version_hex(&tkey) }));
         }

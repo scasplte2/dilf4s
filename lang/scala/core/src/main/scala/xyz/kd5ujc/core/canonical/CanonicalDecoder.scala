@@ -46,9 +46,19 @@ object DecodeFailure {
 trait CanonicalDecoder[A] {
   def decode(value: CanonicalValue): Either[DecodeFailure, A]
 
+  /**
+   * The decoder's misuse, known from how it was built, never from a value: size bounds outside [[CanonicalDecoder.sizeBounds]],
+   * its own or a part's. A decoder built from a misused one ([[map]], [[emap]], [[CanonicalDecoder.vector]]) is misused
+   * as it is, so no empty array hides it; each refuses it before reading any value.
+   */
+  def misuse: Option[CodecMisuse] = None
+
   final def emap[B](f: A => Either[DecodeReason, B]): CanonicalDecoder[B] =
-    (v: CanonicalValue) => decode(v).flatMap(a => f(a).leftMap(DecodeFailure(Nil, _)))
-  final def map[B](f: A => B): CanonicalDecoder[B] = (v: CanonicalValue) => decode(v).map(f)
+    misuse.fold[CanonicalDecoder[B]]((v: CanonicalValue) => decode(v).flatMap(a => f(a).leftMap(DecodeFailure(Nil, _))))(
+      CanonicalDecoder.misused
+    )
+  final def map[B](f: A => B): CanonicalDecoder[B] =
+    misuse.fold[CanonicalDecoder[B]]((v: CanonicalValue) => decode(v).map(f))(CanonicalDecoder.misused)
 }
 
 object CanonicalDecoder {
@@ -103,8 +113,14 @@ object CanonicalDecoder {
   private[canonical] def sizeBounds(lo: Long, hi: Option[Long]): Boolean =
     lo >= 0 && lo <= hi.getOrElse(Cbor.MaxEncodedBytes.toLong) && hi.forall(_ <= Cbor.MaxEncodedBytes)
 
+  /** A decoder misused as `how` ([[CanonicalDecoder.misuse]]): it refuses every value as that, before reading it. */
+  def misused[A](how: CodecMisuse): CanonicalDecoder[A] = new CanonicalDecoder[A] {
+    def decode(value: CanonicalValue): Either[DecodeFailure, A] = fail(DecodeReason.Misuse(how))
+    override val misuse: Option[CodecMisuse] = Some(how)
+  }
+
   /** The refusal of a codec's own size bounds ([[sizeBounds]]), whatever value it is given. */
-  private def boundsMisuse[A]: CanonicalDecoder[A] = _ => fail(DecodeReason.Misuse(CodecMisuse.SchemaSizeBounds))
+  private def boundsMisuse[A]: CanonicalDecoder[A] = misused(CodecMisuse.SchemaSizeBounds)
 
   /**
    * A byte string of `lo` to `hi` bytes (`hi` unbounded when absent). Bounds other than [[sizeBounds]]'s are the
@@ -123,9 +139,12 @@ object CanonicalDecoder {
         Either.cond(n >= lo && hi.forall(n <= _), s, DecodeReason.TextLength(n, lo, hi))
       }
 
-  /** A homogeneous array with at least `min` and at most `max` elements; failures name the index. */
+  /**
+   * A homogeneous array with at least `min` and at most `max` elements; failures name the index. Bounds other than
+   * [[sizeBounds]]'s, or a misused element decoder, are its misuse.
+   */
   def vector[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] =
-    if (!sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse else elements(min, max)
+    if (!sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse else D.misuse.fold(elements(min, max))(misused)
 
   /** [[vector]] once its bounds are sizes. */
   private def elements[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] = {

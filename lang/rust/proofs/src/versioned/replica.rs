@@ -75,7 +75,7 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         }
         let mut versions = Vec::with_capacity(history.len());
         for (u, s) in history {
-            versions.push((vt.vkey(u)?, (), vt.bytes_hash(s.as_bytes())));
+            versions.push((vt.vkey(u)?, (), vt.slot_hash(s.as_bytes())));
         }
         let history = TrieMap::from_sorted(vt.hashing(), vt.history_mode(), versions)?;
         let history_root = history.root(vt.hashing());
@@ -169,7 +169,7 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         if state_root != delta.head.state_root {
             return Err(mismatch(VtRootComponent::State, &delta.head.state_root, &state_root));
         }
-        let history = self.history.insert(hashing, &nk, (), self.vt.bytes_hash(state_root.as_bytes()))?;
+        let history = self.history.insert(hashing, &nk, (), self.vt.slot_hash(state_root.as_bytes()))?;
         let history_root = history.root(hashing);
         if history_root != delta.head.history_root {
             return Err(mismatch(VtRootComponent::History, &delta.head.history_root, &history_root));

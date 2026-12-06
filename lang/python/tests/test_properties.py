@@ -2,6 +2,7 @@
 caller buffers copied once, and refusals decided as the Rust SDK decides them."""
 
 import inspect
+import mmap
 import pickle
 import subprocess
 import sys
@@ -428,7 +429,7 @@ def test_no_public_call_raises_on_any_arguments(draw: st.DataObject) -> None:
 
 def test_wrong_types_are_type_mismatches_never_type_errors() -> None:
     assert core.cbor_decode(untyped("text")) == mismatch(argument("bytes", 0))
-    assert core.cbor_encode(untyped(b"bytes")) == mismatch(argument("value", 0))
+    assert core.cbor_encode(untyped(b"bytes")) == Err(encode.TypeMismatch(reason=argument("value", 0)))
     assert Value.int(untyped(True)) == mismatch(argument("integer", 0)), "a bool is not an int"
     assert Value.int(untyped(1.0)) == mismatch(argument("integer", 0)), "a float is not an int"
     assert jlvm.evaluate(untyped("program"), Value.null()) == mismatch(argument("programOrCompiled", 0))
@@ -812,6 +813,11 @@ def test_a_budget_past_the_ceiling_is_refused_at_the_ceiling() -> None:
     assert core.content_hash_within("SHA-256", "dilf4s/test/ceiling/v1", saturated, 2**64 - 1) == refused
     assert core.json_render(saturated, 2**64 - 1) == Err(render.TooLarge(limit=rendering))
     assert core.cbor_encode_within(saturated, 5) == Err(encode.TooLarge(limit=5)), "a lower limit as given"
+    # a byte string as long as the ceiling commits one byte past it: refused from its length, its (anonymous, untouched)
+    # pages never copied or hashed
+    vt = ok(proofs.VersionedTrie.of(ok(proofs.VersionKey.unsigned_long(), "key")), "vt")
+    with mmap.mmap(-1, encoding) as long, memoryview(long) as view:
+        assert vt.bytes_hash(view) == refused, "a trie's bytes hash"
 
 
 # ------------------------------------------------------------------------------------------------ threads

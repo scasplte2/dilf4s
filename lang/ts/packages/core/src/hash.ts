@@ -19,7 +19,7 @@ const dataOf = (x: unknown): Uint8Array | undefined => {
   return typeof b === "number" ? undefined : b;
 };
 import { checkedLimit } from "./budget.js";
-import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
+import { Feeding, feedFitting, fitsWithin, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type EncodeError, type TypeMismatch } from "./error.js";
 import type { ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind } from "./generated/hash_errors.js";
 import { firstNonDigit, fromHex } from "./hex.js";
@@ -475,9 +475,13 @@ export class TaggedHash {
     contentAt = (t, value, maxBytes, [valueAt, limitAt]) => {
       const limit = checkedLimit(value, maxBytes, valueAt, limitAt);
       if (!limit.ok) return limit;
+      const applied = Math.min(limit.value, MAX_ENCODED_BYTES);
+      // settled before the hash absorbs its tag or a byte of the value
+      const fits = fitsWithin(value as Value, 0, applied);
+      if (!fits.ok) return fits;
       // the private factory, never the public `start`: a value's own bytes reach only a hash this package created
       const h = t.#start();
-      const e = encodeIntoWithin(new Feeding(h), value as Value, limit.value);
+      const e = feedFitting(new Feeding(h), value as Value, applied);
       return e.ok ? ok(h.digest()) : e;
     };
   }

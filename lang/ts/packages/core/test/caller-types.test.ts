@@ -764,6 +764,24 @@ describe("forged previews and schema arguments of the wrong type", () => {
       expect(codec.sizedMatching("([0-9a-f]{2})*", bad(lo), bad(hi)).encode("ab"), at).toStrictEqual(sizes);
       expect(codec.sizedMatching("([0-9a-f]{2})*", bad(lo), bad(hi)).decode(expectOk(Value.text("ab"), "text")), at).toEqual(misused("schemaSizeBounds"));
     }
+    // refused before any input or value is read, by every entry point, and by every codec built from one, before an
+    // empty array or an unchosen alternative could hide it
+    const misusedBytes = codec.sizedBytes(0, ceiling + 1);
+    const refused = { path: [], reason: { kind: "Misuse", misuse: "schemaSizeBounds" } };
+    expect(codec.fromCbor(misusedBytes, new Uint8Array()), "empty input").toEqual({ ok: false, error: { kind: "Decode", failure: refused } });
+    expect(codec.fromJson(misusedBytes, "{"), "malformed JSON").toEqual({ ok: false, error: { kind: "Decode", failure: refused } });
+    expect(codec.decodeWithin(misusedBytes, Value.null, 0n), "a zero weight budget").toEqual(misused("schemaSizeBounds"));
+    expect(codec.toCbor(misusedBytes, bad(5)), "a value of the wrong type").toStrictEqual(sizes);
+    const vectorOf = codec.vector(misusedBytes, 0, null);
+    expect(vectorOf.encode([]), "an empty array of it").toStrictEqual(sizes);
+    expect(vectorOf.decode(expectOk(Value.array([]), "array")), "an empty array of it").toEqual(misused("schemaSizeBounds"));
+    expect(codec.fromCbor(vectorOf, Uint8Array.of(0x80)), "an empty array's CBOR").toEqual({ ok: false, error: { kind: "Decode", failure: refused } });
+    const absent = codec.record<{ a?: Uint8Array }>({ a: codec.optional("a", misusedBytes) });
+    expect(absent.encode({}), "an absent field of it").toStrictEqual(sizes);
+    // a reference is known once followed: refused there, before it reads the value
+    const deferred = codec.defer(() => misusedBytes);
+    expect(deferred.encode(Uint8Array.of(1)), "a reference to it").toStrictEqual(sizes);
+    expect(deferred.decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes")), "a reference to it").toEqual(misused("schemaSizeBounds"));
     // 0 and the ceiling are bounds, reported exactly
     expect(codec.sizedBytes(0, 0).decode(expectOk(Value.bytes(new Uint8Array()), "bytes"))).toEqual({ ok: true, value: new Uint8Array() });
     expect(codec.sizedBytes(ceiling, ceiling).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes"))).toEqual({

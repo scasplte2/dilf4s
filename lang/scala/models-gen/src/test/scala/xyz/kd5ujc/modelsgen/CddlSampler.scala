@@ -179,9 +179,12 @@ final class CddlSampler(schema: Schema, maxDepth: Int = 7, sortMapKeys: Boolean 
         case RT.Unsupported(feature) => unsupported(feature)
     }
 
+  // the sampled schemas are the shared ones, whose occurrences the profile bounds as sizes (at most 2^31 - 9), so a
+  // count fits an Int
   private def count(occ: Ast.Occ, rnd: Random, depth: Int): Int =
     val hi = occ.max.getOrElse(occ.min + 3)
-    if depth > maxDepth then occ.min else occ.min + rnd.nextInt(math.min(hi - occ.min, 3) + 1)
+    val n = if depth > maxDepth then occ.min else occ.min + rnd.nextInt((hi - occ.min).min(BigInt(3)).toInt + 1)
+    n.toInt
 
   /**
    * Conservatively include optionals before a required suffix. CDDL matches greedily, so an absent

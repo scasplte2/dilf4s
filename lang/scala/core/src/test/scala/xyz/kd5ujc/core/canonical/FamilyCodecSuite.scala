@@ -301,7 +301,19 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Codec.vector(Codec.int, 1, Some(ceiling)).decoder.decode(CanonicalValue.array(Vector.empty).fixture)
         )
       )
-    each.foldLeft(wide.and(bounds))(_ and _)
+    // a codec or decoder built from a misused one is misused as it is, so no empty array or map hides it
+    val misusedBytes = Codec.sizedBytes(-1L, None)
+    val empty = CanonicalValue.array(Vector.empty).fixture
+    val composed = expect
+      .same(Some(wire.CodecMisuse.SchemaSizeBounds), misusedBytes.misuse)
+      .and(expect.same(encoded, Codec.vector(misusedBytes, 0, None).encode(Vector.empty)))
+      .and(expect.same(decoded, Codec.vector(misusedBytes, 0, None).decoder.decode(empty)))
+      .and(expect.same(encoded, Codec.textMap(misusedBytes).encode(CanonicalEntries.empty[ByteVector])))
+      .and(expect.same(decoded, Codec.textMap(misusedBytes).decoder.decode(CanonicalValue.CNull)))
+      .and(expect.same(encoded, misusedBytes.imap(_.size)(ByteVector.fill(_)(0)).encode(0L)))
+      .and(expect.same(decoded, CanonicalDecoder.vector(0, None)(using misusedBytes.decoder.map(_.size)).decode(empty)))
+      .and(expect.same(None, Codec.vector(Codec.sizedBytes(0L, Some(ceiling.toLong)), 0, Some(ceiling)).misuse))
+    each.foldLeft(wide.and(bounds).and(composed))(_ and _)
   }
 
   pureTest("a wide end is wider than 128 bits on the wire too") {

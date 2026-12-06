@@ -234,7 +234,7 @@ trait Vt: Send + Sync {
     /// A claimed state root's width, `actual` bytes, before the root is read.
     fn check_state_root(&self, actual: usize) -> R<()>;
     fn value_hash(&self, v: &Value) -> Result<Vec<u8>, TooLarge>;
-    fn bytes_hash(&self, b: &[u8]) -> Vec<u8>;
+    fn bytes_hash(&self, b: &[u8]) -> Result<Vec<u8>, TooLarge>;
     fn decode_head(&self, v: &Value) -> R<HeadN>;
     fn encode_head(&self, h: &HeadN) -> R<Value>;
     fn root(&self, h: &HeadN) -> R<Vec<u8>>;
@@ -480,8 +480,8 @@ where
         self.0.value_hash(v).map(|d| d.as_bytes().to_vec())
     }
 
-    fn bytes_hash(&self, b: &[u8]) -> Vec<u8> {
-        self.0.bytes_hash(b).as_bytes().to_vec()
+    fn bytes_hash(&self, b: &[u8]) -> Result<Vec<u8>, TooLarge> {
+        self.0.bytes_hash(b).map(|d| d.as_bytes().to_vec())
     }
 
     fn decode_head(&self, v: &Value) -> R<HeadN> {
@@ -836,7 +836,16 @@ impl PyVersionedTrie {
     /// The hash a trie commits for a byte string (top slots and history entries).
     fn bytes_hash(&self, b: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = b.py();
-        call(py, || Ok(py_bytes(py, &self.vt.bytes_hash(&bytes(b, at(0))?))))
+        call(py, || {
+            // past the ceiling from the argument's own length, before its bytes are copied or hashed
+            let ceiling = dilf4s_core::cbor::MAX_ENCODED_BYTES;
+            if bytes_len(b, at(0))? >= ceiling {
+                return Err(EncodeError::from(TooLarge { limit: ceiling }).refuse(py));
+            }
+            let b = bytes(b, at(0))?;
+            let h = py.detach(|| self.vt.bytes_hash(&b));
+            Ok(py_bytes(py, &h.map_err(|e| EncodeError::from(e).refuse(py))?))
+        })
     }
 
     /// A value every wire format can carry under `key`: at most `MAX_VALUE_DEPTH` deep and `MAX_VALUE_BYTES` long.

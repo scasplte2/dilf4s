@@ -25,24 +25,48 @@ pub fn value_commitment(value: &Value) -> Result<Vec<u8>, TooLarge> {
 /// encoding count against the limit, so a byte string commits within one byte more than its length, and any other value
 /// within one more than its encoding's. O(min(weight, `max_bytes`)), refused at once when the weight is over, and the
 /// buffer never holds more than the limit.
+///
+/// A commitment whose length the weight does not settle is measured before it is built, then built at that length, so a
+/// refused value never allocates.
 pub fn value_commitment_within(value: &Value, max_bytes: usize) -> Result<Vec<u8>, TooLarge> {
+    let max = cbor::applied(max_bytes);
     let mut out = Vec::new();
-    budgeted(value, cbor::applied(max_bytes), Some(&mut out))?;
+    if !cbor::bounded_by_weight(value, 1, max) {
+        out.reserve_exact(budgeted(value, max, None)?);
+    }
+    budgeted(value, max, Some(&mut out))?;
     Ok(out)
 }
 
 /// Streams [`value_commitment`]'s bytes into `hashing`, without building them, if they are at most
-/// [`cbor::MAX_ENCODED_BYTES`] long; past the ceiling, [`TooLarge`] before the hash absorbs a byte. Whether it fits is
-/// known from the weight alone when it is over the ceiling or far within it, and otherwise measured first
-/// (O(min(weight, ceiling))); then O([`Value::weight`]) time, and no memory proportional to the commitment (see
+/// [`cbor::MAX_ENCODED_BYTES`] long; past the ceiling, [`TooLarge`] before the hash absorbs a byte ([`committable`],
+/// then [`Committable::stream_into`]). O([`Value::weight`]) time, and no memory proportional to the commitment (see
 /// [`cbor::encode_into`]).
 pub fn value_commitment_into<H: Hasher>(hashing: &mut Hashing<H>, value: &Value) -> Result<(), TooLarge> {
+    committable(value)?.stream_into(hashing);
+    Ok(())
+}
+
+/// A value whose commitment is at most [`cbor::MAX_ENCODED_BYTES`] long, checked by [`committable`], so streaming it
+/// cannot be refused: a caller that absorbs bytes of its own first (a tag, a name) checks before absorbing them.
+#[derive(Clone, Copy, Debug)]
+pub struct Committable<'a>(&'a Value);
+
+/// `value`, if its commitment is within the ceiling: from the weight alone when it is over the ceiling or far within
+/// it, and otherwise measured (O(min(weight, ceiling)), no allocation). Past it, [`TooLarge`] with the ceiling.
+pub fn committable(value: &Value) -> Result<Committable<'_>, TooLarge> {
     let max = cbor::MAX_ENCODED_BYTES;
     if !cbor::bounded_by_weight(value, 1, max) {
         budgeted(value, max, None)?;
     }
-    cbor::stream(hashing, |s| write_commitment(s, value));
-    Ok(())
+    Ok(Committable(value))
+}
+
+impl Committable<'_> {
+    /// Streams the commitment into `hashing`.
+    pub fn stream_into<H: Hasher>(self, hashing: &mut Hashing<H>) {
+        cbor::stream(hashing, |s| write_commitment(s, self.0));
+    }
 }
 
 /// The commitment's length, if it is at most `max` (a limit already applied), written into `out` when given: refused at

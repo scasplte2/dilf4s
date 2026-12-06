@@ -4,6 +4,8 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "tests fail by panicking")]
 
+extern crate alloc;
+
 use dilf4s_core::codec::{Codec, Model, Previewed, enum_case, kind_of, select, select_alternative};
 use dilf4s_core::error::{CanonicalErrorKind, CodecMisuse, ProfilePattern};
 use dilf4s_core::error::{
@@ -650,7 +652,10 @@ fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to
 
 #[test]
 fn a_size_bound_past_the_ceiling_or_below_its_lower_bound_is_the_codecs_misuse_before_any_value() {
-    use dilf4s_core::codec::{LiteralText, SizedBytes, SizedMatching, SizedText, TextPattern, VecOf};
+    use alloc::collections::BTreeMap;
+    use dilf4s_core::codec::{
+        Boxed, FixedBytes, LiteralText, SizedBytes, SizedMatching, SizedText, TextMapOf, TextPattern, VecOf,
+    };
     use dilf4s_core::error::SchemaReason;
     let ceiling = dilf4s_core::cbor::MAX_ENCODED_BYTES;
     assert_eq!(ceiling, 2_147_483_639, "2^31 - 9, in every SDK");
@@ -672,7 +677,24 @@ fn a_size_bound_past_the_ceiling_or_below_its_lower_bound_is_the_codecs_misuse_b
         let vec = VecOf { element: LiteralText("x"), min: lo, max: hi };
         assert_eq!(vec.encode(&Vec::new()).unwrap_err(), encoding, "array {at}");
         assert_eq!(vec.decode(&Value::Null).unwrap_err(), decoding, "array {at}, before the value");
+        // refused before the weight or any value is read, and by every codec built from it, so that no empty array or
+        // map hides it
+        let bytes = SizedBytes { lo, hi };
+        assert_eq!(bytes.decode_within(&Value::Null, 0).unwrap_err(), decoding, "bytes {at}, before the weight");
+        let empty = Value::array(vec![]).unwrap();
+        let of_bytes = VecOf { element: bytes, min: 0, max: None };
+        assert_eq!(of_bytes.encode(&Vec::new()).unwrap_err(), encoding, "an empty array of bytes {at}");
+        assert_eq!(of_bytes.decode(&empty).unwrap_err(), decoding, "an empty array of bytes {at}");
+        let map = TextMapOf(Boxed(bytes));
+        assert_eq!(map.encode(&BTreeMap::new()).unwrap_err(), encoding, "an empty map of bytes {at}");
+        assert_eq!(map.decode_within(&Value::Null, 0).unwrap_err(), decoding, "a map of bytes {at}, before the weight");
     }
+    // a fixed size past the ceiling is the same misuse, which its encoder and decoder refuse before the value: never a
+    // build failure (its array, past 2 GiB, is not held here)
+    let past = FixedBytes::<{ dilf4s_core::cbor::MAX_ENCODED_BYTES + 1 }>;
+    assert_eq!(past.misuse(), Some(CodecMisuse::SchemaSizeBounds), "a fixed size past the ceiling");
+    assert_eq!(FixedBytes::<{ dilf4s_core::cbor::MAX_ENCODED_BYTES }>.misuse(), None, "the ceiling is a fixed size");
+    assert_eq!(FixedBytes::<0>.misuse(), None, "0 is a fixed size");
     // 0 and the ceiling are bounds, reported exactly
     let bound = u32::try_from(ceiling).unwrap();
     assert_eq!(SizedBytes { lo: 0, hi: Some(0) }.decode(&Value::bytes([].as_slice())), Ok(Vec::new()), "0..0");
