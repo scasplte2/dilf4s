@@ -328,6 +328,8 @@ impl JlvmRefusal {
                 // the rest's views are whole: a cause is a wire family, IndexFault's InvalidIndex holds nothing
                 MalformedReason::Canonical(_)
                 | MalformedReason::NotJson
+                | MalformedReason::Render(_)
+                | MalformedReason::HexTextSurface
                 | MalformedReason::MissingSubexpression
                 | MalformedReason::ObjectShape
                 | MalformedReason::VarPathShape

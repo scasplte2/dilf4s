@@ -14,7 +14,7 @@ use core::fmt;
 
 use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::codec::MAX_WIRE_PATH;
-use dilf4s_core::generated::codec_errors::NotJson;
+use dilf4s_core::generated::codec_errors::{NotJson, RenderError};
 use dilf4s_core::generated::jlvm_errors as views;
 use dilf4s_core::{CanonicalError, DecodeFailure, Preview, Value};
 use dilf4s_proofs::trie::TrieKeyReason;
@@ -606,6 +606,12 @@ pub enum MalformedReason {
     Decode(DecodeFailure),
     /// The surface text is not JSON.
     NotJson,
+    /// A literal or default with no JSON rendering within the rendering bound: a program's surface cannot be written
+    /// ([`crate::render`]).
+    Render(RenderError),
+    /// A literal or default holding text that reads as `0x` hex, which would read back as bytes: a program's surface
+    /// cannot be written ([`crate::render`]).
+    HexTextSurface,
     /// A form's node without its one sub-expression: the evaluator's own fault, never an input's.
     MissingSubexpression,
     /// `object` given other than an object.
@@ -691,6 +697,8 @@ impl MalformedReason {
                 depth: size(f.path.len()),
             },
             Self::NotJson => W::NotJson,
+            Self::Render(cause) => W::Render { cause: cause.clone() },
+            Self::HexTextSurface => W::HexTextSurface,
             Self::MissingSubexpression => W::MissingSubexpression,
             Self::ObjectShape => W::ObjectShape,
             Self::VarPathShape => W::VarPathShape,
@@ -724,8 +732,10 @@ impl MalformedReason {
         match self {
             Self::Canonical(e) | Self::ObjectKey(e) => Some(e),
             Self::Decode(e) => Some(e),
+            Self::Render(e) => Some(e),
             Self::IndexFault(_, e) => Some(e),
             Self::NotJson
+            | Self::HexTextSurface
             | Self::MissingSubexpression
             | Self::ObjectShape
             | Self::VarPathShape
@@ -758,6 +768,10 @@ impl fmt::Display for MalformedReason {
             Self::Canonical(e) => e.fmt(f),
             Self::Decode(e) => write!(f, "not a canonical program: {e}"),
             Self::NotJson => f.write_str("not JSON"),
+            Self::Render(e) => write!(f, "a literal has no surface form: {e}"),
+            Self::HexTextSurface => {
+                f.write_str("a literal holding 0x-hex text has no surface form: it would read back as bytes")
+            }
             Self::MissingSubexpression => f.write_str("the form has no sub-expression"),
             Self::ObjectShape => f.write_str("object takes an object: {\"object\": {key: expression, ...}}"),
             Self::VarPathShape => f.write_str("a var path is text, an integer, or an expression computing one"),

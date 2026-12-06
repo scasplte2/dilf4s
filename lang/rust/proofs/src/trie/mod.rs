@@ -1,5 +1,5 @@
 //! The binary Patricia Merkle trie (docs/specs/trie.md): key modes, node hashing, proofs (partial tries) and their
-//! verification, a root builder, and the JLVM-shaped verifiers.
+//! verification, a root builder, a prover, and the JLVM-shaped verifiers.
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -16,6 +16,7 @@ use crate::tag::Tag;
 mod build;
 mod jlvm;
 mod proof;
+mod prove;
 
 pub use build::{root_from_entries, root_from_sorted};
 pub use jlvm::{
@@ -23,6 +24,7 @@ pub use jlvm::{
     trie_range_verify, trie_verify,
 };
 pub use proof::{Listing, TrieProof, VerifiedProof, check_proof_weight};
+pub use prove::Trie;
 
 /// The value tag.
 pub const VALUE_TAG: &str = "dilf4s/trie/value/v1";

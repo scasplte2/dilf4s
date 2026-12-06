@@ -1,4 +1,5 @@
-//! `shared/vectors/trie_v2.json`, the JLVM-shaped verifiers, and malformed, invalid and uncovered proofs.
+//! `shared/vectors/trie_v2.json` (the prover byte for byte, and the verifiers), the JLVM-shaped verifiers, and
+//! malformed, invalid and uncovered proofs.
 
 #![allow(
     clippy::unwrap_used,
@@ -29,9 +30,9 @@ use dilf4s_core::hash::{Digest, DomainTag, HashAlgorithm, HashError, Sha256, Tag
 use dilf4s_core::value::Value;
 use dilf4s_proofs::Bits;
 use dilf4s_proofs::trie::{
-    self, KeyMode, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieKeyMode, TrieKeyReason,
-    TrieProof, TrieProofReason, TrieQuery, TrieRecordField, root_from_entries, trie_prefix_verify, trie_range_verify,
-    trie_verify,
+    self, KeyMode, Lookup, Trie, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieKeyMode,
+    TrieKeyReason, TrieProof, TrieProofReason, TrieQuery, TrieRecordField, root_from_entries, trie_prefix_verify,
+    trie_range_verify, trie_verify,
 };
 
 type H = Sha256;
@@ -124,7 +125,7 @@ fn node_hashes_and_empty_root() {
 fn fixtures() {
     let v: TrieVectors = load("trie_v2.json");
     let t = TrieHashing::<H>::new();
-    let (mut lookups, mut prefixes, mut ranges) = (0, 0, 0);
+    let (mut lookups, mut prefixes, mut ranges, mut proved) = (0, 0, 0, 0);
     for f in &v.fixtures {
         let mode = mode_of(&f.mode);
         let root = d(&f.root);
@@ -136,6 +137,9 @@ fn fixtures() {
             root_from_entries(&t, mode, keys.iter().zip(&f.entries).map(|(k, e)| (k.as_slice(), d(&e.value_hash))))
                 .unwrap();
         assert_eq!(built, root, "{}: root from entries", f.name);
+        // the prover, byte for byte: the fixture's trie, and its proof of the fixture's queries
+        assert_eq!(produced(&t, mode, f), f.proof.cbor, "{}: the produced proof", f.name);
+        proved += 1;
 
         let value = cbor::decode(&bytes(&f.proof.cbor)).unwrap();
         let proof = TrieProof::<H>::from_value(&value).unwrap();
@@ -216,7 +220,28 @@ fn fixtures() {
             })
         );
     }
+    assert_eq!((v.fixtures.len(), proved), (7, 7), "fixtures, each proof produced byte for byte");
     eprintln!("trie: {} fixtures, {lookups} lookups, {prefixes} prefix and {ranges} range listings", v.fixtures.len());
+}
+
+/// The proof the prover makes of `f`'s queries over `f`'s entries, as CBOR hex.
+fn produced(t: &TrieHashing<H>, mode: KeyMode, f: &dilf4s_core::generated::trie_vectors::TrieFixture) -> String {
+    let keys: Vec<Vec<u8>> = f.entries.iter().map(|e| bytes(&e.key)).collect();
+    let trie = Trie::from_entries(t, mode, keys.iter().zip(&f.entries).map(|(k, e)| (k.as_slice(), d(&e.value_hash))))
+        .unwrap();
+    assert_eq!((trie.root(), trie.mode()), (d(&f.root), mode), "{}: the built trie", f.name);
+    let asked: Vec<Vec<u8>> = f.proof.keys.iter().map(|k| bytes(k)).collect();
+    let under: Vec<Vec<u8>> = f.proof.prefixes.iter().map(|p| bytes(p)).collect();
+    let bounds: Vec<(Vec<u8>, Option<Vec<u8>>)> =
+        f.proof.ranges.iter().map(|r| (bytes(&r.from), r.until.as_deref().map(bytes))).collect();
+    let proof = trie
+        .prove(
+            &asked.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+            &under.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+            &bounds.iter().map(|(f, u)| (f.as_slice(), u.as_deref())).collect::<Vec<_>>(),
+        )
+        .unwrap();
+    dilf4s_core::hex::encode(&cbor::encode(&proof.to_value().unwrap()))
 }
 
 // ---- a test-side prover: the whole trie as a proof, then stubs where asked
@@ -1033,4 +1058,164 @@ fn a_branch_record_is_checked_in_its_fields_order() {
         TrieError::from(TrieEncodingReason::BranchChildren),
         "then the invariant"
     );
+}
+
+// ---- the prover
+
+fn prove(trie: &Trie<H>, keys: &[&[u8]], prefixes: &[&[u8]], ranges: &[(&[u8], Option<&[u8]>)]) -> Vec<TrieRecord> {
+    records_of(&trie.prove(keys, prefixes, ranges).unwrap().to_value().unwrap())
+}
+
+fn stub(h: &Digest<H>) -> TrieRecord {
+    TrieRecord::TrieStub(TrieStub { h: h.as_bytes().to_vec() })
+}
+
+/// The prover checks each key against the mode first, in order, as `Trie.prove` does, and its entries as the root
+/// builder does; the empty trie's proof is empty whatever it is asked, and a trie asked nothing, or a range that meets
+/// none of it, is proved by its root alone.
+#[test]
+fn the_prover_checks_keys_first_and_proves_only_what_it_is_asked() {
+    let t = TrieHashing::<H>::new();
+    let mode = KeyMode::fixed(2).unwrap();
+    let length = |actual| invalid_key(TrieKeyReason::FixedLength { bytes: 2, actual });
+    let entries = |ks: &[&'static [u8]]| ks.iter().map(|k| (*k, raw_value_hash(k))).collect::<Vec<_>>();
+    assert_eq!(Trie::from_entries(&t, mode, entries(&[b"ab", b"c", b"def"])).map(drop), Err(length(1)));
+    let trie = Trie::from_entries(&t, mode, entries(&[b"ab", b"cd", b"ab"])).unwrap();
+    assert_eq!(trie.root(), root_from_entries(&t, mode, entries(&[b"cd", b"ab"])).unwrap());
+    assert_eq!(trie.prove(&[b"ab", b"x", b"xyz"], &[], &[]).map(drop), Err(length(1)), "the first refused key");
+    // prefixes and bounds are bit strings of any length
+    assert!(trie.prove(&[], &[b"xyz"], &[(b"xyz", Some(b""))]).is_ok());
+
+    let empty = Trie::<H>::from_entries(&t, mode, entries(&[])).unwrap();
+    assert!(empty.is_empty() && !trie.is_empty());
+    assert_eq!(empty.root(), t.empty());
+    assert_eq!(prove(&empty, &[b"ab"], &[b""], &[(b"", None)]), vec![], "the empty trie's proof");
+    assert_eq!(empty.prove(&[b"a"], &[], &[]).map(drop), Err(length(1)), "keys are checked in an empty trie too");
+
+    assert_eq!(prove(&trie, &[], &[], &[]), vec![stub(&trie.root())], "nothing asked");
+    assert_eq!(prove(&trie, &[], &[], &[(b"a", Some(b""))]), vec![stub(&trie.root())], "a range below every key");
+}
+
+/// A single-key proof has every sibling of the key's path as a stub (trie.md section 4), even a sibling whose subtree
+/// is identical to an expanded node's, and so has its hash: positions are expanded, not hashes.
+#[test]
+fn a_sibling_identical_to_an_expanded_node_stays_a_stub() {
+    let t = TrieHashing::<H>::new();
+    let mode = KeyMode::fixed(2).unwrap();
+    let h = raw_value_hash(b"same");
+    let trie = Trie::from_entries(&t, mode, [(&b"\x00\x00"[..], h.clone()), (&b"\x80\x00"[..], h.clone())]).unwrap();
+    let records = prove(&trie, &[b"\x00\x00"], &[], &[]);
+    let zeros = Bits::from_bytes(&[0, 0]).slice(1, 16);
+    let leaf = t.leaf(&zeros, &h);
+    assert_eq!(
+        records,
+        vec![
+            TrieRecord::TrieBranch(TrieBranch { s: TrieSegment { n: 0, b: vec![] }, v: None, c: TrieChildren::Both }),
+            TrieRecord::TrieLeaf(TrieLeaf { s: TrieSegment { n: 15, b: vec![0, 0] }, v: h.as_bytes().to_vec() }),
+            stub(&leaf),
+        ]
+    );
+    let proof = trie.prove(&[b"\x00\x00"], &[], &[]).unwrap();
+    let verified = proof.verify(&t, mode, &trie.root()).unwrap().unwrap();
+    assert_eq!(verified.lookup(b"\x00\x00"), Lookup::Present(h));
+    assert_eq!(verified.lookup(b"\x80\x00"), Lookup::NotCovered);
+}
+
+/// The proof of the empty prefix is the whole trie, as the test-side prover writes it.
+#[test]
+fn the_whole_trie_is_the_proof_of_the_empty_prefix() {
+    let c = sample();
+    let t = TrieHashing::<H>::new();
+    let trie = Trie::from_entries(&t, c.mode, c.values.iter().map(|(k, v)| (k.as_slice(), t.value_of(v)))).unwrap();
+    assert_eq!(trie.root().as_bytes(), c.root.as_slice());
+    assert_eq!(trie.prove(&[], &[b""], &[]).unwrap().to_value().unwrap(), c.proof(&[]));
+    assert_eq!(trie.prove(&[], &[], &[(b"", None)]).unwrap().to_value().unwrap(), c.proof(&[]));
+}
+
+/// A deterministic pseudo-random source for the property test.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self, below: u64) -> u64 {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % below
+    }
+
+    fn bytes(&mut self, max_len: u64) -> Vec<u8> {
+        const ALPHABET: [u8; 4] = [0x00, 0x61, 0x62, 0xff];
+        (0..self.next(max_len + 1)).map(|_| ALPHABET[self.next(4) as usize]).collect()
+    }
+}
+
+/// Every proof the prover makes verifies against the trie's root and answers what it was asked exactly as the entries
+/// do: each key present with its value hash or absent, each prefix's and range's complete listing.
+#[test]
+fn every_produced_proof_answers_its_queries() {
+    let t = TrieHashing::<H>::new();
+    let mode = KeyMode::variable(3).unwrap();
+    let mut rng = Lcg(7);
+    let mut answered = 0usize;
+    for round in 0..60 {
+        let count = rng.next(24);
+        let entries: BTreeMap<Vec<u8>, Digest<H>> =
+            (0..count).map(|i| (rng.bytes(3), raw_value_hash(&[u8::try_from(i).unwrap(), round]))).collect();
+        let trie = Trie::from_entries(&t, mode, entries.iter().map(|(k, v)| (k.as_slice(), v.clone()))).unwrap();
+        assert_eq!(trie.root(), root_from_sorted_entries(&t, mode, &entries));
+        let keys: Vec<Vec<u8>> = (0..rng.next(3)).map(|_| rng.bytes(3)).collect();
+        let prefixes: Vec<Vec<u8>> = (0..rng.next(2)).map(|_| rng.bytes(2)).collect();
+        let ranges: Vec<(Vec<u8>, Option<Vec<u8>>)> =
+            (0..rng.next(2)).map(|_| (rng.bytes(2), (rng.next(3) > 0).then(|| rng.bytes(3)))).collect();
+        let proof = trie
+            .prove(
+                &keys.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+                &prefixes.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+                &ranges.iter().map(|(f, u)| (f.as_slice(), u.as_deref())).collect::<Vec<_>>(),
+            )
+            .unwrap();
+        let verified = proof.verify(&t, mode, &trie.root()).unwrap().unwrap_or_else(|| panic!("round {round}"));
+        for k in &keys {
+            let expected = entries.get(k).map_or(Lookup::Absent, |v| Lookup::Present(v.clone()));
+            assert_eq!(verified.lookup(k), expected, "round {round}: key {k:?}");
+            answered += 1;
+        }
+        let listed = |keep: &dyn Fn(&[u8]) -> bool| -> Vec<(Vec<u8>, Digest<H>)> {
+            entries.iter().filter(|(k, _)| keep(k)).map(|(k, v)| (k.clone(), v.clone())).collect()
+        };
+        for p in &prefixes {
+            assert_eq!(verified.prefix(p), Some(listed(&|k| k.starts_with(p))), "round {round}: prefix {p:?}");
+            answered += 1;
+        }
+        for (from, until) in &ranges {
+            let expected = listed(&|k| k >= from.as_slice() && until.as_ref().is_none_or(|u| k < u.as_slice()));
+            assert_eq!(verified.range(from, until.as_deref()), Some(expected), "round {round}: {from:?}..{until:?}");
+            answered += 1;
+        }
+    }
+    assert!(answered > 100, "{answered} queries answered");
+}
+
+fn root_from_sorted_entries(t: &TrieHashing<H>, mode: KeyMode, entries: &BTreeMap<Vec<u8>, Digest<H>>) -> Digest<H> {
+    trie::root_from_sorted(t, mode, entries).unwrap()
+}
+
+/// No proof the prover makes weighs over `MAX_PROOF_WEIGHT`: proving one is `TooLarge`. A trie of 16,000 keys of 1,024
+/// bytes is listed in more (each leaf weighs over 1,060), and one key's proof of it is light.
+#[test]
+fn the_prover_refuses_a_proof_over_max_proof_weight() {
+    let t = TrieHashing::<H>::new();
+    let mode = KeyMode::fixed(1024).unwrap();
+    let keys: Vec<Vec<u8>> = (0u16..16_000)
+        .map(|i| {
+            let mut k = vec![0u8; 1024];
+            k[..2].copy_from_slice(&i.to_be_bytes());
+            k
+        })
+        .collect();
+    let value = raw_value_hash(b"v");
+    let trie = Trie::from_entries(&t, mode, keys.iter().map(|k| (k.as_slice(), value.clone()))).unwrap();
+    let limit = dilf4s_proofs::MAX_PROOF_WEIGHT;
+    assert_eq!(trie.prove(&[], &[b""], &[]).map(drop), Err(TrieError::TooLarge { limit }));
+    assert_eq!(trie.prove(&[], &[], &[(b"", None)]).map(drop), Err(TrieError::TooLarge { limit }));
+    let one = trie.prove(&[&keys[7]], &[], &[]).unwrap();
+    assert!(one.to_value().unwrap().weight() < 40_000, "a key's proof");
 }

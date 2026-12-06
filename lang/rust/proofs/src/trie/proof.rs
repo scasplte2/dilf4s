@@ -616,7 +616,7 @@ impl<'a, H: Hasher> VerifiedProof<'a, H> {
 
 /// The common prefix of `path` and `bound`, given `known`, its length over `path`'s first `upto` bits: extended over
 /// the bits after `upto` only while the two have agreed so far.
-fn advance(path: &Bits, known: u64, upto: u64, bound: &Bits) -> u64 {
+pub(super) fn advance(path: &Bits, known: u64, upto: u64, bound: &Bits) -> u64 {
     if known < upto { known } else { upto.saturating_add(path.common_prefix_from(upto, bound, upto)) }
 }
 
@@ -631,7 +631,7 @@ fn order(path: &Bits, common: u64, bound: &Bits) -> Ordering {
 }
 
 /// Whether the keys starting with `prefix` meet `[from, until)` (`bits::intersects`), from the common prefixes.
-fn meets(prefix: &Bits, cf: u64, from: &Bits, until: Option<(&Bits, u64)>) -> bool {
+pub(super) fn meets(prefix: &Bits, cf: u64, from: &Bits, until: Option<(&Bits, u64)>) -> bool {
     // wholly below: `from` does not extend the prefix, and the prefix sorts before it
     let from_extends = cf == prefix.len();
     let wholly_below = !from_extends && order(prefix, cf, from) == Ordering::Less;
