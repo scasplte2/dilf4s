@@ -29,7 +29,7 @@ use crate::value::py_value;
 static JLVM: OnceLock<Result<Jlvm<Native>, CryptoFailure>> = OnceLock::new();
 
 /// The evaluator, built once (its backend decodes SP1's Groth16 verifying key).
-fn jlvm() -> Result<&'static Jlvm<Native>, Fault> {
+pub(crate) fn jlvm() -> Result<&'static Jlvm<Native>, Fault> {
     JLVM.get_or_init(|| Native::new().map(Jlvm::new)).as_ref().map_err(Fault::JlvmBackend)
 }
 
@@ -205,6 +205,29 @@ fn outcome<'py>(py: Python<'py>, o: &Outcome) -> Result<Bound<'py, PyAny>, Fault
 /// `Value`s, read as `$name`) and a gas limit (2**24 unless given), on the latest gas schedule. The outcome is the gas
 /// used, whether it succeeded or failed (the whole limit when out of gas), the value or the error, and the warnings.
 /// A program that does not compile uses no gas. The GIL is released while it runs.
+/// The host bindings at `place`: `None`, or a dict of text names to values (else a `TypeMismatch`, `bindings`).
+pub(crate) fn bindings_arg<'py>(
+    bindings: Option<&Bound<'py, PyAny>>,
+    place: At,
+) -> Result<BTreeMap<String, Value>, Fail<'py>> {
+    let mut env = BTreeMap::new();
+    if let Some(b) = bindings.filter(|b| !b.is_none()) {
+        // a dict of another key (or a str no Rust text holds) or of another value is not the bindings the call
+        // takes: a dict of str names to values
+        let not_bindings = || place.refused(HostType::Bindings);
+        for (k, v) in entries(b, HostType::Bindings, place)? {
+            let name = text(&k, HostType::Bindings, place)?.ok_or_else(not_bindings)?;
+            env.insert(String::from(name), value(&v, place).map_err(|f| f.refused_as(place, HostType::Bindings))?);
+        }
+    }
+    Ok(env)
+}
+
+/// The program at `place` (else a `TypeMismatch`, `program`).
+pub(crate) fn program_arg<'a, 'py>(program: &'a Bound<'py, PyAny>, place: At) -> Result<&'a Program, Fail<'py>> {
+    Ok(&program.cast::<PyProgram>().map_err(|_| place.refused(HostType::Program))?.get().0)
+}
+
 #[pyfunction]
 #[pyo3(signature = (program, data, bindings = None, gas_limit = None))]
 fn jlvm_evaluate(
@@ -223,16 +246,7 @@ fn jlvm_evaluate(
             (None, None) => return Err(at(0).refused(HostType::ProgramOrCompiled)),
         };
         let data = value(data, at(1))?;
-        let mut env = BTreeMap::new();
-        if let Some(b) = bindings.filter(|b| !b.is_none()) {
-            // a dict of another key (or a str no Rust text holds) or of another value is not the bindings the call
-            // takes: a dict of str names to values
-            let not_bindings = || at(2).refused(HostType::Bindings);
-            for (k, v) in entries(b, HostType::Bindings, at(2))? {
-                let name = text(&k, HostType::Bindings, at(2))?.ok_or_else(not_bindings)?;
-                env.insert(String::from(name), value(&v, at(2)).map_err(|f| f.refused_as(at(2), HostType::Bindings))?);
-            }
-        }
+        let env = bindings_arg(bindings, at(2))?;
         let limit = match gas_limit.filter(|g| !g.is_none()).map(|g| gas_limit_arg(g, at(3))).transpose()? {
             None => GasLimit::DEFAULT.0.value(),
             Some(Ok(limit)) => limit,

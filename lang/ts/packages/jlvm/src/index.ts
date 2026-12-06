@@ -11,6 +11,8 @@
  * - {@link evaluate} runs it on an explicit continuation stack, charging every unit of work before doing it.
  * - The cryptographic and proof operations (section 6) run on `@kd5ujc/dilf4s-signing`, `@kd5ujc/dilf4s-proofs` and
  *   core's hashing.
+ * - {@link statement} computes a proved call's statement, what the SP1 guest commits for it, and {@link checkStatement}
+ *   checks a proof's public values against a call (`docs/specs/zk-jlvm.md`).
  *
  * Library functions never throw: every failure is a typed result, and an argument of the wrong type (from JavaScript,
  * or a cast) is a `TypeMismatch`, checked before it is read.
@@ -27,6 +29,7 @@ import { DEFAULT_GAS_LIMIT, LATEST_SCHEDULE, MAX_GAS_LIMIT, SCHEDULE_V1, type Ga
 import { dataCharge, exponentCharge, IO_CHARGES_V2, programCharge, rationalCharge, resultCharge } from "./io-charges.js";
 import { run, type Warning } from "./machine.js";
 import { compile as compileNode, type Node } from "./node.js";
+import { checkStatement, decodeStatement, publicValues, statement } from "./proved.js";
 import { renderProgram } from "./render.js";
 import { parseData, parseProgram } from "./surface.js";
 
@@ -65,6 +68,24 @@ export { MAX_WARNINGS, type Warning } from "./machine.js";
 export { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed, type CryptoOp, type FormOp, type JlvmOp, type StrictOp, type VariadicOp } from "./op.js";
 export { MAX_EXPONENT, MAX_INT_BYTES } from "./ops.js";
 export { MAX_DEDUP_ELEMENTS, MAX_NUMBER_BITS, MAX_RESULT_WEIGHT } from "./values.js";
+export {
+  BINDING_TAG,
+  BINDINGS_TAG,
+  checkStatement,
+  decodeStatement,
+  INPUT_TAG,
+  MAX_PROVED_GAS_LIMIT,
+  publicValues,
+  RESULT_TAG,
+  statement,
+  type Mismatch,
+  type NoStatement,
+  type ProvedCall,
+  type Statement,
+  type StatementField,
+  type StatementRefusal,
+  type Undecodable,
+} from "./proved.js";
 
 /** The refusal of the argument at `position` that is not `what`. */
 const notA = (what: HostType, position: number): { readonly ok: false; readonly error: TypeMismatch } => ({ ok: false, error: argumentType(what, position) });
@@ -235,7 +256,7 @@ export function evaluate(program: Program | Compiled, data: Value, options: Eval
 // evaluation reads, or hang state on the package. An explicit stack; the exports form a small tree of the package's
 // own objects, and a core value they hold is frozen already
 // every export that is an object or a function, listed here (a test checks that none is missed)
-const freezing: unknown[] = [parse, parseValue, render, fromCanonical, decode, compile, evaluate, Compiled, Bindings, isBindings, Program, siteOf, messageOf, toWire, committedError, SCHEDULE_V1, IO_CHARGES_V2, programCharge, dataCharge, rationalCharge, exponentCharge, resultCharge, ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed];
+const freezing: unknown[] = [parse, parseValue, render, fromCanonical, decode, compile, evaluate, Compiled, Bindings, isBindings, Program, siteOf, messageOf, toWire, committedError, statement, checkStatement, decodeStatement, publicValues, SCHEDULE_V1, IO_CHARGES_V2, programCharge, dataCharge, rationalCharge, exponentCharge, resultCharge, ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed];
 const frozenAlready = new WeakSet();
 for (let x = freezing.pop(); x !== undefined; x = freezing.pop()) {
   if (typeof x !== "object" && typeof x !== "function") continue;

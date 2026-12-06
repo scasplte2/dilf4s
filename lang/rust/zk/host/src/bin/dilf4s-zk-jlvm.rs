@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use dilf4s_core::{CanonicalError, Value};
-use dilf4s_zk_cases::call::{Call, Undecodable, Unparsed, decode_statement};
+use dilf4s_jlvm::proved::{Undecodable, decode_statement};
+use dilf4s_zk_cases::call::{Call, Unparsed};
 use dilf4s_zk_host::prove::{self, Backend, Mode, ProveError, WriteError};
 use dilf4s_zk_host::vector::VectorError;
 use dilf4s_zk_host::{Foreign, GuestError, execute_call, guest_key, vector};

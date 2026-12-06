@@ -148,6 +148,16 @@ A refusal costs no more than the spec says, whatever the input:
   anything is hashed. Each list's elements are checked as each is taken, none past the first refused. The proof
   constructors `InclusionProof.of` and `ConsistencyProof.of` measure their path the same way (each element's type,
   then the first width), then check the index against the size or the sizes' order, before they copy it.
+- A proved call's `statement` and `checkStatement` (`zk-jlvm.md` §3) check every argument's type first, each in O(1)
+  and in parameter order (the Java binding: each for null), measuring the public values without copying them; then the
+  gas limit's range (`NoStatement`, `GasLimit`, its sign and bit length measured only then); then the bindings'
+  entries' types, every entry's in O(1) and none past the first refused (the Java binding: each for null, the map
+  read once, each entry's name and value taken a single time; the Python binding: a `str` name and a `Value`, checked
+  as the dict's iterator gives it), then their names in order, up to the first given twice (`DuplicateBinding`, in
+  Scala, Java and Python), compared and never hashed, before a binding value is converted or the program, the data or
+  the public values are copied. TypeScript reads each field of the call once and checks it as it reads it, so no field
+  past one not of its type is read. The public values are then decoded, and only then is a digest computed: every
+  binding name checked, then every binding value's commitment against the ceiling, before any binding is hashed.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.

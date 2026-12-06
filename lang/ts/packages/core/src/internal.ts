@@ -8,6 +8,8 @@
 // the boundary for caller byte arguments: proofs and signing take their bytes through these alone (a test scans for it)
 export { bytesLength, copyBytes, isBytes, isLocalBuffer, isStableBuffer, ownAny, ownBytes, ownCopy, ownCopyAny, ownCopyPrefix, UNBOUNDED } from "./bytes.js";
 export { bitLengthOf, magnitudeBitsOf } from "./bigint.js";
+// a commitment checked against the ceiling before anything is hashed, so that several are checked before any is
+export { commitmentFitsOf } from "./commitment.js";
 export { blockSizeOf, digestOf, hashPartsOf, isAlgorithm, isDomainTag, MAX_OUTPUT_SIZE, outputSizeOf, startHashOf, type RawHash } from "./hash.js";
 // the refusals of caller input outside its host type, and the typed path steps of a decode failure, as core builds them
 export { argumentType, givenRefusal, indexSegment, keepGiven, keySegment, misused, receiverType, typeMismatch, valueType } from "./error.js";

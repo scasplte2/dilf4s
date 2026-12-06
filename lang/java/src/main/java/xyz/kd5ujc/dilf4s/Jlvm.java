@@ -66,6 +66,11 @@ public final class Jlvm {
     }
   }
 
+  /** The reference's program, for this package's other modules ({@link ProvedCall}). */
+  static xyz.kd5ujc.jlvm.Program scala(Program program) {
+    return program.scala;
+  }
+
   /**
    * A program from its JSON surface text, bounded in size and depth. The reference's reader recurses once per nesting
    * level of the text, up to the JSON bound, before the program's own bound refuses it: on a thread stack under the

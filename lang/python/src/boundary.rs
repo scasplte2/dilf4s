@@ -92,15 +92,28 @@ impl<'py> Fail<'py> {
 }
 
 impl Fault {
-    /// The exception the call raises.
-    fn raised(self) -> PyErr {
+    /// The exception the call raises. A typed cause is kept as the exception's second argument, beside its message:
+    /// the refusal object the boundary builds for it, never only its rendering.
+    fn raised(self, py: Python<'_>) -> PyErr {
+        let with_cause = |message: alloc::string::String, cause: Result<Bound<'_, PyAny>, Fault>| match cause {
+            Ok(c) => pyo3::exceptions::PyRuntimeError::new_err((message, c.unbind())),
+            Err(f) => f.raised(py),
+        };
         match self {
             Self::Raised(e) => e,
             Self::ForeignVersion => {
                 pyo3::exceptions::PyRuntimeError::new_err("a version of another version key reached a versioned trie")
             }
             Self::JlvmBackend(e) => {
-                pyo3::exceptions::PyRuntimeError::new_err(alloc::format!("the JLVM backend failed to build: {e}"))
+                let message = alloc::format!("the JLVM backend failed to build: {e}");
+                // each failure's typed form: the family's refusal, or the reason no family gave
+                let cause = match e {
+                    dilf4s_jlvm::CryptoFailure::Refused(c) => c.py(py),
+                    dilf4s_jlvm::CryptoFailure::NoRecoveredKey => {
+                        dilf4s_core::generated::jlvm_errors::JlvmCryptoReason::NoRecoveredKey.py(py)
+                    }
+                };
+                with_cause(message, cause)
             }
         }
     }
@@ -223,6 +236,7 @@ modules! {
     JlvmConstruct => "dilf4s.errors.jlvm_construct",
     JlvmLimitReason => "dilf4s.errors.jlvm_limit_reason",
     JlvmWarning => "dilf4s.errors.jlvm_warning",
+    ProvedTypes => "dilf4s._proved_types",
 }
 
 static OK: PyOnceLock<Py<PyType>> = PyOnceLock::new();
@@ -273,8 +287,8 @@ pub(crate) fn respond(py: Python<'_>, answer: Answer<'_>) -> PyResult<Py<PyAny>>
     let refusal = match answer {
         Ok(v) => return Ok(OK.import(py, Module::Result.name(), "Ok")?.call1((v,))?.unbind()),
         Err(Fail::Refused(e)) => e,
-        Err(Fail::Mismatch(reason)) => CanonicalError::TypeMismatch { reason }.py(py).map_err(Fault::raised)?,
-        Err(Fail::Internal(f)) => return Err(f.raised()),
+        Err(Fail::Mismatch(reason)) => CanonicalError::TypeMismatch { reason }.py(py).map_err(|f| f.raised(py))?,
+        Err(Fail::Internal(f)) => return Err(f.raised(py)),
     };
     Ok(ERR.import(py, Module::Result.name(), "Err")?.call1((refusal,))?.unbind())
 }
