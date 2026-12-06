@@ -106,10 +106,11 @@ function inheritedSlot(chain: readonly object[], i: number): unknown {
 }
 
 /**
- * Why core's guard refused `o`: `Unfinished` when its prototypes, walked as {@link prototypesOf} walks them, go past
- * the guard's bound before any is found revoked; `Revoked` otherwise.
+ * Why core's guard refused `o`, failing closed: `Revoked` only when a second walk ({@link prototypesOf}) itself finds a
+ * revoked link; `Unfinished` otherwise, the second walk past the bound, or finished short of it (a `getPrototypeOf`
+ * trap may answer the guard's walk and this one differently).
  */
-const refusalOf = (o: object): NoElements => (prototypesOf(o) === "Unfinished" ? UNFINISHED : REVOKED_PARTS);
+const refusalOf = (o: object): NoElements => (prototypesOf(o) === "Revoked" ? REVOKED_PARTS : UNFINISHED);
 
 /**
  * The elements of the array `a`, at most `max`, as `JSON.stringify` reads them: its length read once, then each slot

@@ -130,18 +130,18 @@ const k1Signing = signingOf(secp256k1Ecdsa.fromSeed(seed));
 const p256Signing = signingOf(p256Ecdsa.fromSeed(seed));
 const blsSignature = ((): Uint8Array => {
   const s = blsPop.sign(signingOf(blsPop.fromSeed(seed)), new Uint8Array([1, 2, 3]));
-  if (!s.ok) throw new Error("a BLS signature");
+  if (!s.ok) throw new Error("a BLS signature", { cause: s.error });
   return s.value.bytes;
 })();
 const ell2Signing = signingOf(ecvrfEll2.fromSeed(seed));
 const ell2Proof = ((): Parameters<typeof ecvrfEll2.verify>[2] => {
   const proved = ecvrfEll2.prove(ell2Signing, new Uint8Array([1, 2, 3]));
-  if (!proved.ok) throw new Error("an ELL2 proof");
+  if (!proved.ok) throw new Error("an ELL2 proof", { cause: proved.error });
   return proved.value.proof;
 })();
 const ell2Key = ((): Parameters<typeof ecvrfEll2.verify>[0] => {
   const pair = ecvrfEll2.fromSeed(seed);
-  if (!pair.ok) throw new Error("an ELL2 key pair");
+  if (!pair.ok) throw new Error("an ELL2 key pair", { cause: pair.error });
   return pair.value.verifying;
 })();
 

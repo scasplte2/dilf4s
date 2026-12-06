@@ -399,6 +399,38 @@ describe("admission", { timeout: 60_000 }, () => {
     expect(withinBound({ list: holed(4096, "x") }), "a hole at the bound, one value").toBe(true);
   });
 
+  it("refuses a part the guard found past its bound though a second look finds it short: a trap that changes its answer, before the snapshot", async () => {
+    const { inner, replies } = recording();
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    const delivered: unknown[] = [];
+    outer.onmessage = (m) => delivered.push(m);
+    await outer.start();
+    let snapshots = 0;
+    let long: object = {};
+    for (let k = 1; k < 4097; k++) long = Object.create(long) as object;
+    const asked: string[] = [];
+    const target = Object.defineProperty({ name: "jlvm_ops" }, "toJSON", {
+      enumerable: false,
+      value: () => {
+        snapshots += 1;
+        return {};
+      },
+    });
+    // the guard's walk is told 4097 prototypes; every later question, none but Object.prototype
+    const params = new Proxy(target, {
+      getPrototypeOf: () => {
+        asked.push(asked.length === 0 ? "long" : "short");
+        return asked.length === 1 ? long : Object.prototype;
+      },
+    });
+    inner.onmessage?.({ jsonrpc: "2.0", id: 10, method: "tools/call", params } as unknown as JSONRPCMessage);
+    await settle(() => replies.length >= 1);
+    expect(replies, "answered TooManyValues, by its id").toStrictEqual([{ jsonrpc: "2.0", id: 10, error: { code: -32600, message: `the request holds more than ${MAX_MESSAGE_VALUES.toString()} JSON values` } }]);
+    expect(asked, "the guard told a long chain, the second walk a short one").toStrictEqual(["long", "short"]);
+    expect(delivered, "nothing passed on").toEqual([]);
+    expect(snapshots, "no snapshot taken").toBe(0);
+  });
+
   it("names a reply by the stdio transport's rule: an envelope with an id and no method is answered, a fractional id is not", async () => {
     const { inner, replies } = recording();
     const made = createServer();
