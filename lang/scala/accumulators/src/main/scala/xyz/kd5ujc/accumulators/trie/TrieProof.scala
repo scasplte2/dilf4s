@@ -4,7 +4,6 @@ import cats.syntax.all._
 import cats.{Eval, Monad}
 
 import scala.annotation.tailrec
-import scala.collection.immutable.TreeMap
 
 import xyz.kd5ujc.accumulators.trie.Node.{Branch, Leaf}
 import xyz.kd5ujc.accumulators.{ProofInput, ValueCommitment}
@@ -240,93 +239,110 @@ object TrieProofs {
   final case class Range(from: BitVector, until: Option[BitVector]) extends Query
 
   /**
-   * Builds the partial trie answering `queries`: gather the nodes to expand (keyed in `order`, never hashed), then
-   * assemble with `Eval`.
+   * Builds the partial trie answering `queries` (docs/specs/trie.md §4): every node a query's walk reaches is expanded,
+   * and every other node is a stub. A node is expanded by its position, never by its hash, so a sibling identical to a
+   * node on a walk stays a stub. The walks run together in one pass from the root, pre-order, each node read once
+   * whatever the number of walks that reach it, and the tree is assembled on an explicit stack.
    */
-  def prove[F[_]: Monad, H](lookup: Digest[H] => F[Node[H]], root: Option[Digest[H]], queries: List[Query])(
-    implicit order: Ordering[Digest[H]]
-  ): F[TrieProof[H]] =
+  def prove[F[_]: Monad, H](lookup: Digest[H] => F[Node[H]], root: Option[Digest[H]], queries: List[Query]): F[TrieProof[H]] =
     root.fold(TrieProof[H](None).pure[F]) { r =>
-      expanded(lookup, r, queries).map(nodes => TrieProof(Some(assemble(r, nodes).value)))
-    }
-
-  private def assemble[H](hash: Digest[H], nodes: TreeMap[Digest[H], Node[H]]): Eval[ProofNode[H]] =
-    nodes.get(hash) match {
-      case None             => Eval.now(Stub(hash))
-      case Some(l: Leaf[H]) => Eval.now(PLeaf(l.segment, l.value))
-      case Some(b: Branch[H]) =>
-        (b.left.traverse(h => Eval.defer(assemble(h, nodes))), b.right.traverse(h => Eval.defer(assemble(h, nodes))))
-          .mapN(PBranch(b.segment, b.value, _, _))
-    }
-
-  /** The nodes on every query path, plus whole subtrees under prefix queries. */
-  private def expanded[F[_]: Monad, H](lookup: Digest[H] => F[Node[H]], root: Digest[H], queries: List[Query])(
-    implicit order: Ordering[Digest[H]]
-  ): F[TreeMap[Digest[H], Node[H]]] =
-    queries.foldLeftM(TreeMap.empty[Digest[H], Node[H]](using order)) {
-      case (acc, Range(from, until)) =>
-        val (bounds, _) = Bounds.readable(from, until)
-        if (bounds.meets(Cursor.origin(()))) rangeNodes(lookup, root, bounds, acc) else acc.pure[F]
-      case (acc, Key(p))    => pathNodes(lookup, root, p, isPrefix = false, acc)
-      case (acc, Prefix(p)) => pathNodes(lookup, root, p, isPrefix = true, acc)
-    }
-
-  /**
-   * The nodes whose key intervals meet the bounds, gathered by a work list from the root. Each entry carries where its
-   * path stands against the bounds, so a node compares only its own bits with them.
-   */
-  private def rangeNodes[F[_]: Monad, H](
-    lookup: Digest[H] => F[Node[H]],
-    root:   Digest[H],
-    bounds: Bounds,
-    seen:   TreeMap[Digest[H], Node[H]]
-  ): F[TreeMap[Digest[H], Node[H]]] = {
-    val unit: (Unit, BitVector) => Unit = (_, _) => ()
-    (List((root, Cursor.origin(()))), seen).tailRecM {
-      case (Nil, acc) => acc.asRight[(List[(Digest[H], Cursor[Unit])], TreeMap[Digest[H], Node[H]])].pure[F]
-      case ((h, at) :: rest, acc) =>
-        lookup(h).map {
-          case l: Leaf[H] => (rest, acc.updated(h, l)).asLeft
-          case b: Branch[H] =>
-            val (here, _) = bounds.extend(at, Bits.flat(b.segment)._1, unit)
-            val next = List(b.left.map(false -> _), b.right.map(true -> _)).flatten.flatMap {
-              case (bit, child) =>
-                val (below, _) = bounds.extend(here, BitVector.bit(bit), unit)
-                Option.when(bounds.meets(below))(child -> below)
+      (((r, queries.flatMap(started)), List.empty[Frame[H]]))
+        .tailRecM[F, ProofNode[H]] {
+          case ((hash, Nil), frames) => finish(Stub(hash), frames).pure[F]
+          case ((hash, walks), frames) =>
+            lookup(hash).map {
+              case l: Leaf[H] => finish(PLeaf(l.segment, l.value), frames)
+              case b: Branch[H] =>
+                val (lefts, rights) = onward(b.segment, walks)
+                (b.left.map(_ -> lefts), b.right.map(_ -> rights)) match {
+                  case (Some(left), right) => (left, Frame.LeftPending(b.segment, b.value, right) :: frames).asLeft[ProofNode[H]]
+                  case (None, Some(right)) => (right, Frame.RightPending[H](b.segment, b.value, None) :: frames).asLeft[ProofNode[H]]
+                  case (None, None)        => finish(PBranch(b.segment, b.value, None, None), frames)
+                }
             }
-            (next ++ rest, acc.updated(h, b)).asLeft
         }
+        .map(top => TrieProof(Some(top)))
+    }
+
+  /** Where one query's walk stands at a node it reaches. */
+  sealed private trait Walk extends Product with Serializable
+
+  private object Walk {
+
+    /** A key's walk: the key's bits from the node's segment on. */
+    final case class OnKey(rest: BitVector) extends Walk
+
+    /** A prefix's walk down to its subtree: the prefix's bits from the node's segment on. */
+    final case class OnPrefix(rest: BitVector) extends Walk
+
+    /** A range's walk: where the node's path stands against the bounds. */
+    final case class InRange(bounds: Bounds, at: Cursor[Unit]) extends Walk
+
+    /** Inside a prefix's subtree, where every node is expanded. */
+    case object Whole extends Walk
+  }
+
+  /** A query's walk at the root; none for a range no key can lie in. */
+  private def started(q: Query): List[Walk] =
+    q match {
+      case Key(p)    => List(Walk.OnKey(p))
+      case Prefix(p) => List(Walk.OnPrefix(p))
+      case Range(from, until) =>
+        val (bounds, _) = Bounds.readable(from, until)
+        Option.when(bounds.meets(Cursor.origin(())))(Walk.InRange(bounds, Cursor.origin(()))).toList
+    }
+
+  /** The bit after `segment` on `rest`, and the bits after that one, if `rest` follows the segment and goes on past it. */
+  private def past(segment: BitVector, rest: BitVector): Option[(Boolean, BitVector)] =
+    Option.when(rest.startsWith(segment))(rest.drop(segment.size)).flatMap(after => after.headOption.map(_ -> after.tail))
+
+  /** One walk at a branch with `segment`, going on into its left child, its right child, both or neither. */
+  private def sides(segment: BitVector, walk: Walk): (Option[Walk], Option[Walk]) = {
+    def one(next: Option[(Boolean, Walk)]): (Option[Walk], Option[Walk]) =
+      next.fold((Option.empty[Walk], Option.empty[Walk])) { case (bit, w) => if (bit) (None, Some(w)) else (Some(w), None) }
+    walk match {
+      case Walk.Whole       => (Some(Walk.Whole), Some(Walk.Whole))
+      case Walk.OnKey(rest) => one(past(segment, rest).map { case (bit, tail) => bit -> Walk.OnKey(tail) })
+      case Walk.OnPrefix(rest) =>
+        if (segment.startsWith(rest)) (Some(Walk.Whole), Some(Walk.Whole))
+        else one(past(segment, rest).map { case (bit, tail) => bit -> Walk.OnPrefix(tail) })
+      case Walk.InRange(bounds, at) =>
+        val unit: (Unit, BitVector) => Unit = (_, _) => ()
+        val (here, _) = bounds.extend(at, Bits.flat(segment)._1, unit)
+        def below(bit: Boolean): Option[Walk] = {
+          val (c, _) = bounds.extend(here, BitVector.bit(bit), unit)
+          Option.when(bounds.meets(c))(Walk.InRange(bounds, c))
+        }
+        (below(false), below(true))
     }
   }
 
-  /** The nodes on one key's path, plus the whole subtree under a prefix. */
-  private def pathNodes[F[_]: Monad, H](
-    lookup:   Digest[H] => F[Node[H]],
-    root:     Digest[H],
-    path:     BitVector,
-    isPrefix: Boolean,
-    acc:      TreeMap[Digest[H], Node[H]]
-  ): F[TreeMap[Digest[H], Node[H]]] =
-    (root, path, acc).tailRecM {
-      case (hash, remaining, seen) =>
-        lookup(hash).flatMap {
-          case l: Leaf[H] =>
-            seen.updated(hash, l).asRight[(Digest[H], BitVector, TreeMap[Digest[H], Node[H]])].pure[F]
-          case b: Branch[H] =>
-            val withThis = seen.updated(hash, b)
-            if (isPrefix && b.segment.startsWith(remaining))
-              TrieEngine.collect(lookup, List(hash))(using Monad[F], seen.ordering).map(sub => (withThis ++ sub).asRight)
-            else {
-              val rest = remaining.drop(b.segment.size)
-              if (!remaining.startsWith(b.segment) || rest.isEmpty)
-                withThis.asRight[(Digest[H], BitVector, TreeMap[Digest[H], Node[H]])].pure[F]
-              else
-                b.child(rest.head)
-                  .fold(withThis.asRight[(Digest[H], BitVector, TreeMap[Digest[H], Node[H]])].pure[F])(c =>
-                    (c, rest.tail, withThis).asLeft[TreeMap[Digest[H], Node[H]]].pure[F]
-                  )
-            }
-        }
+  /** The walks that go on into a branch's left child and into its right; inside a prefix's subtree, only that one. */
+  private def onward(segment: BitVector, walks: List[Walk]): (List[Walk], List[Walk]) =
+    if (walks.contains(Walk.Whole)) (List(Walk.Whole), List(Walk.Whole))
+    else
+      walks.foldRight((List.empty[Walk], List.empty[Walk])) {
+        case (w, (ls, rs)) =>
+          val (l, r) = sides(segment, w)
+          (l.toList ++ ls, r.toList ++ rs)
+      }
+
+  /** A branch being assembled: its left child under way (its right child still to visit), or its right one. */
+  sealed private trait Frame[H] extends Product with Serializable
+
+  private object Frame {
+    final case class LeftPending[H](segment: BitVector, value: Option[Digest[H]], right: Option[(Digest[H], List[Walk])]) extends Frame[H]
+    final case class RightPending[H](segment: BitVector, value: Option[Digest[H]], left: Option[ProofNode[H]]) extends Frame[H]
+  }
+
+  /** Gives a finished node to the innermost branch: the next child to visit, or the finished top. */
+  @tailrec
+  private def finish[H](done: ProofNode[H], frames: List[Frame[H]]): Either[((Digest[H], List[Walk]), List[Frame[H]]), ProofNode[H]] =
+    frames match {
+      case Nil                                        => done.asRight
+      case Frame.LeftPending(s, v, Some(right)) :: up => (right, Frame.RightPending(s, v, Some(done)) :: up).asLeft
+      case Frame.LeftPending(s, v, None) :: up        => finish(PBranch(s, v, Some(done), None), up)
+      case Frame.RightPending(s, v, left) :: up       => finish(PBranch(s, v, left, Some(done)), up)
     }
 
   // ---- the JLVM's trie operations over caller values (docs/specs/jlvm.md §6), as the SDKs' trie_verify and

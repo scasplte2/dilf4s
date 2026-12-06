@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -60,8 +61,18 @@ public class JlvmVectorsTest {
   @Test
   void decodings() {
     final List<Value.Map> rows = rows(vectors, "decodings");
-    assertEquals(18, rows.size());
-    assertEquals(16L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
+    assertEquals(22, rows.size());
+    assertEquals(18L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
+    assertEquals(
+      List.of(
+        "a program of shared parts reads as itself",
+        "a null var default reads as none: the canonical form drops null",
+        "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+        "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself"
+      ),
+      rows.stream().filter(r -> map(get(r, "outcome")).get("error").isEmpty()).map(r -> str(r, "name")).toList(),
+      "the forms that read as programs, each rendered and read back below"
+    );
     assertAll(rows.stream().map(r -> () -> {
       final Value form = built(get(r, "form"));
       final Value.Map outcome = map(get(r, "outcome"));
@@ -69,9 +80,47 @@ public class JlvmVectorsTest {
       if (outcome.get("error").isPresent()) {
         assertEquals(ErrorWire.row(outcome, "error"), ErrorWire.jlvmWhole(err(read, str(r, "name"))), str(r, "name"));
       } else {
-        assertEquals(str(outcome, "cbor"), hex(ok(Jlvm.encode(ok(read, str(r, "name"))), "encode")), str(r, "name"));
+        final Jlvm.Program program = ok(read, str(r, "name"));
+        assertEquals(str(outcome, "cbor"), hex(ok(Jlvm.encode(program), "encode")), str(r, "name"));
+        // a form that reads as a program renders exactly, at the depth bound too
+        final Jlvm.Program back = ok(Jlvm.parse(ok(Jlvm.render(program), str(r, "name") + ": renders")), str(r, "name") + ": its rendering parses");
+        assertEquals(hex(ok(Jlvm.encode(program), "encode")), hex(ok(Jlvm.encode(back), "encode")), str(r, "name") + ": reads back as itself");
       }
     }));
+  }
+
+  /** A program's canonical form around one expression (jlvm.cddl). */
+  private static Value form(Value expr) {
+    return ok(Value.map(Map.of("jlvm", ok(Value.integer(BigInteger.ONE), "1"), "expr", expr)), "form");
+  }
+
+  private static Value node(String key, Value value) {
+    return ok(Value.map(Map.of(key, value)), key);
+  }
+
+  private static JlvmError unrendered(Value expr) {
+    return err(Jlvm.render(ok(Jlvm.fromCanonical(form(expr)), "a program")), "refused");
+  }
+
+  /**
+   * Of a computed var's path and its default, the path is rendered, and refused, first: a program's literals in its
+   * order (jlvm.md section 1), a literal path or an expression's.
+   */
+  @Test
+  void aComputedPathIsRenderedBeforeItsDefault() {
+    final Value hexText = ok(Value.text("0xab"), "0x text");
+    final Value third = ok(Value.number(BigInteger.ONE, BigInteger.valueOf(3)), "1/3");
+    final JlvmError hexSurface = new JlvmError.Malformed(new JlvmError.MalformedReason.HexTextSurface());
+    final JlvmError rendering = unrendered(node("lit", third));
+    final java.util.function.BiFunction<Value, Value, Value> varAt = (path, dflt) -> ok(Value.map(Map.of("path", path, "default", dflt)), "varAt");
+    final java.util.function.Function<Value, Value> listed = x -> node("arr", ok(Value.array(List.of(node("lit", x))), "items"));
+    assertAll(
+      () -> assertTrue(rendering instanceof JlvmError.Malformed m && m.reason() instanceof JlvmError.MalformedReason.Render, "1/3 has no surface form: " + rendering),
+      () -> assertEquals(hexSurface, unrendered(varAt.apply(node("lit", hexText), third)), "a literal path first"),
+      () -> assertEquals(rendering, unrendered(varAt.apply(node("lit", third), hexText)), "a literal path first"),
+      () -> assertEquals(hexSurface, unrendered(varAt.apply(listed.apply(hexText), third)), "an expression path first"),
+      () -> assertEquals(rendering, unrendered(varAt.apply(listed.apply(third), hexText)), "an expression path first")
+    );
   }
 
   /**
@@ -159,7 +208,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3490, rows.size(), "the cases");
+    assertEquals(3498, rows.size(), "the cases");
     assertEquals(
       GNARK.keySet(),
       rows.stream().map(c -> str(c, "name")).filter(GNARK::containsKey).collect(Collectors.toSet()),
@@ -213,8 +262,8 @@ public class JlvmVectorsTest {
       .count();
     final long built = rows.stream().filter(c -> c.get("built").isPresent()).count();
     assertAll(
-      () -> assertEquals(1159L, values, "the cases with a value"),
-      () -> assertEquals(114L, causes, "the cases with a Crypto cause"),
+      () -> assertEquals(1165L, values, "the cases with a value"),
+      () -> assertEquals(116L, causes, "the cases with a Crypto cause"),
       () -> assertEquals(27L, built, "the cases with built bindings"),
       () -> assertTrue(rows.stream().filter(c -> c.get("built").isPresent()).flatMap(c -> map(get(c, "built")).entries().values().stream().map(V::built))
         .anyMatch(v -> v.weight() > (1L << 20)), "a built binding is far heavier than its description")

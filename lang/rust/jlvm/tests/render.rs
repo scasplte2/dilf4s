@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use dilf4s_core::codec::Model;
 use dilf4s_core::generated::codec_errors::RenderError;
-use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmLit, JlvmProgram, JlvmVarAt};
+use dilf4s_core::generated::jlvm::{JlvmArray, JlvmExpr, JlvmLit, JlvmProgram, JlvmVarAt};
 use dilf4s_core::generated::jlvm_errors::{JlvmMalformedReason, JlvmMalformedReasonKind};
 use dilf4s_core::generated::jlvm_vectors::JlvmVectors;
 use dilf4s_core::{BigInt, json};
@@ -41,7 +41,7 @@ fn every_vector_program_reads_back_from_its_rendering() {
         assert_eq!(render(&back).unwrap(), surface, "rendering is a fixed point");
         rendered += 1;
     }
-    assert_eq!(rendered, 3424, "programs rendered, aliases included");
+    assert_eq!(rendered, 3432, "programs rendered, aliases included");
 }
 
 #[test]
@@ -112,7 +112,22 @@ fn a_literal_with_no_surface_form_is_refused_by_its_reason() {
         JlvmExpr::JlvmVarAt(JlvmVarAt { path: Box::new(lit(path)), default: Some(default) })
     };
     assert_eq!(refusal(var_at(hex_text.clone(), third.clone())), MalformedReason::HexTextSurface, "the path first");
-    assert_eq!(refusal(var_at(third, hex_text)), MalformedReason::Render(unrendered), "the path first");
+    assert_eq!(
+        refusal(var_at(third.clone(), hex_text.clone())),
+        MalformedReason::Render(unrendered.clone()),
+        "the path first"
+    );
+    // and an expression's: a program's literals are rendered, and refused, in its order
+    let computed = |path: Value, default: Value| {
+        let path = JlvmExpr::JlvmArray(JlvmArray { arr: vec![lit(path)] });
+        JlvmExpr::JlvmVarAt(JlvmVarAt { path: Box::new(path), default: Some(default) })
+    };
+    assert_eq!(
+        refusal(computed(hex_text.clone(), third.clone())),
+        MalformedReason::HexTextSurface,
+        "an expression path first"
+    );
+    assert_eq!(refusal(computed(third, hex_text)), MalformedReason::Render(unrendered), "an expression path first");
 
     // the wire view names the reasons, with core's refusal as the cause
     let view = JlvmError::Malformed(MalformedReason::HexTextSurface).view();

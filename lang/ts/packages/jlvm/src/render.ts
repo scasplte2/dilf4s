@@ -140,10 +140,14 @@ function plan(e: Expr): Planned {
     }
     case "varAt": {
       // a literal path is quoted, or it would read as a static one; an object path with no default is written bare, so
-      // a computed path adds one JSON level, as in the canonical form; a bare array would read as [path, default]
-      const d = v.default === undefined ? undefined : defaultJson(v.default);
-      if (d !== undefined && !d.ok) return d;
-      const finish = (pj: Out): Rendered<Out> => (pj.t === "obj" && d === undefined ? member("var", pj) : member("var", arr(d === undefined ? [pj] : [pj, d.value])));
+      // a computed path adds one JSON level, as in the canonical form; a bare array would read as [path, default].
+      // The path is rendered, and refused, before the default (jlvm.md section 1: in the program's order).
+      const dflt = v.default;
+      const finish = (pj: Out): Rendered<Out> => {
+        if (dflt === undefined) return pj.t === "obj" ? member("var", pj) : member("var", arr([pj]));
+        const d = defaultJson(dflt);
+        return d.ok ? member("var", arr([pj, d.value])) : d;
+      };
       const p = view(v.path);
       if (p.t === "lit") {
         // every literal path is quoted, the null literal too: a bare null reads back as no path

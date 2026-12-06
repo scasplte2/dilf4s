@@ -13,7 +13,7 @@ const vectors = loadVectors("jlvm_v2.json", models.jlvmVectors.JlvmVectors);
 describe("rendering", { timeout: 120_000 }, () => {
   it("reads back as the same program, for every program of the vectors that parses", () => {
     const cases = vectors.cases;
-    expect(cases).toHaveLength(3490);
+    expect(cases).toHaveLength(3498);
     expect(vectors.aliases).toHaveLength(4);
     const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v2.tsv").trimEnd().split("\n").map(line => line.split("\t"));
     expect(expected).toHaveLength(74);
@@ -30,7 +30,7 @@ describe("rendering", { timeout: 120_000 }, () => {
       expect(expectOk(render(back), "renders again")).toBe(surface);
       rendered++;
     }
-    expect(rendered).toBe(3424);
+    expect(rendered).toBe(3432);
   });
 
   it("writes single-key maps as object, quotes data headed by a call's name, and bytes as 0x text", () => {
@@ -66,5 +66,21 @@ describe("rendering", { timeout: 120_000 }, () => {
     const both = expectOk(fromCanonical(form(expectOk(ArrayValue.of([hexText, oneThird]), "both"))), "a program of both");
     expect(expectErr(render(both), "both")).toStrictEqual({ kind: "Malformed", reason: { kind: "Render", cause: unrendered } });
     expect(expectErr(render({} as never), "not a program")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "program", position: 0 } });
+  });
+
+  it("renders, and refuses, a computed var's path before its default: a program's literals in its order (jlvm.md section 1)", () => {
+    const hexText = expectOk(Value.text("0xab"), "text");
+    const oneThird = expectOk(Value.number(1n, 3n), "1/3");
+    const unrendered = expectErr(json.renderWithin(oneThird, json.MAX_RENDER_BYTES), "1/3 has no JSON");
+    const hexSurface = { kind: "Malformed", reason: { kind: "HexTextSurface" } };
+    const rendering = { kind: "Malformed", reason: { kind: "Render", cause: unrendered } };
+    const refused = (path: models.jlvm.JlvmExpr, dflt: Value) =>
+      expectErr(render(expectOk(fromCanonical(expectOk(models.jlvm.JlvmProgram.encode({ jlvm: 1n, expr: { path, default: dflt } }), "a form")), "a program")), "refused");
+    // a literal path
+    expect(refused({ lit: hexText }, oneThird)).toStrictEqual(hexSurface);
+    expect(refused({ lit: oneThird }, hexText)).toStrictEqual(rendering);
+    // an expression's
+    expect(refused({ arr: [{ lit: hexText }] }, oneThird)).toStrictEqual(hexSurface);
+    expect(refused({ arr: [{ lit: oneThird }] }, hexText)).toStrictEqual(rendering);
   });
 });

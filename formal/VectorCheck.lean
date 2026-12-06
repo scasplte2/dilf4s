@@ -233,8 +233,8 @@ def checkJlvm (path : String) : IO Bool := do
       | _, _ => failures := failures.push s!"{name}: unreadable case, outcome, gas or warnings"
   IO.println s!"jlvm_v2.json: {cases.length} cases, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  let counts := [("corpus", cases.length, 3490), ("in scope", inScopeCount, 876),
-    ("excluded", cases.length - inScopeCount, 2614), ("values", inScopeCount - errors, 468),
+  let counts := [("corpus", cases.length, 3498), ("in scope", inScopeCount, 876),
+    ("excluded", cases.length - inScopeCount, 2622), ("values", inScopeCount - errors, 468),
     ("errors", errors, 408), ("OutOfGas", outOfGas, 10)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"

@@ -132,7 +132,7 @@ public class ProofVectorsTest {
     final Trie.KeyMode any = ok(Trie.fixed(2), "fixed");
     same(hexAt(t, "emptyRoot"), ok(Trie.root(SHA256, any, List.of()), "empty"), "the empty root");
     final List<Value.Map> fixtures = rows(t, "fixtures");
-    assertEquals(7, fixtures.size());
+    assertEquals(8, fixtures.size());
     assertEquals(18, rows(t, "malformed").size(), "malformed rows");
     assertAll(Stream.concat(
       fixtures.stream().map(f -> (Executable) () -> {
@@ -199,7 +199,7 @@ public class ProofVectorsTest {
       return hex(ok(Cbor.encode(made), name + ": its CBOR"));
     }).toList();
     assertEquals(fixtures.stream().map(f -> str(map(get(f, "proof")), "cbor")).toList(), produced, "every fixture's proof, produced byte for byte");
-    assertEquals(7, produced.size(), "fixtures proved");
+    assertEquals(8, produced.size(), "fixtures proved");
   }
 
   @Test
