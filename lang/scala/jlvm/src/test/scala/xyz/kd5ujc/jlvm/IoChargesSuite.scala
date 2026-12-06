@@ -90,8 +90,8 @@ object IoChargesSuite extends SimpleIOSuite {
 
   pureTest("a result pays resultByte per byte of its encoding") {
     expect
-      .eql(44L, IoCharges.V2.result(1L).value)
-      .and(expect.eql(44L * 165000000L, IoCharges.V2.result(165000000L).value))
+      .eql(27L, IoCharges.V2.result(1L).value)
+      .and(expect.eql(27L * 165000000L, IoCharges.V2.result(165000000L).value))
       .and(expect.eql(Gas.Max.value, IoCharges.V2.result(Long.MaxValue).value))
   }
 }
@@ -130,13 +130,13 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
       val data = doubled(2)
       val used = run(jlvm, data, GasSchedule.V1).gasUsed.value
       val bytes = Cbor.encode(data).map(_.size).fixture
-      val exact = run(jlvm, data, WithIo, used + 44L * bytes)
-      val short = run(jlvm, data, WithIo, used + 44L * bytes - 1L)
+      val exact = run(jlvm, data, WithIo, used + 27L * bytes)
+      val short = run(jlvm, data, WithIo, used + 27L * bytes - 1L)
       expect(data.weight < bytes, s"the weight ${data.weight} fits under the $bytes-byte budget, so the length is measured")
         .and(expect.same(Right(data), exact.result))
-        .and(expect.eql(used + 44L * bytes, exact.gasUsed.value))
-        .and(expect.same(Left(JlvmError.OutOfGas(used + 44L * bytes, used + 44L * bytes - 1L)), short.result))
-        .and(expect.eql(used + 44L * bytes - 1L, short.gasUsed.value))
+        .and(expect.eql(used + 27L * bytes, exact.gasUsed.value))
+        .and(expect.same(Left(JlvmError.OutOfGas(used + 27L * bytes, used + 27L * bytes - 1L)), short.result))
+        .and(expect.eql(used + 27L * bytes - 1L, short.gasUsed.value))
     }
   }
 
@@ -149,7 +149,7 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
       expect
         .same(Right(data), v1.result)
         .and(expect.same(Right(data), v2.result))
-        .and(expect.eql(v1.gasUsed.value + 44L * bytes.toLong, v2.gasUsed.value))
+        .and(expect.eql(v1.gasUsed.value + 27L * bytes.toLong, v2.gasUsed.value))
     }
   }
 
@@ -158,13 +158,13 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
       val data = doubled(12)
       val v1 = run(jlvm, data, GasSchedule.V1)
       val v2 = run(jlvm, data, WithIo)
-      val payable = (Limit - v1.gasUsed.value) / 44L
+      val payable = (Limit - v1.gasUsed.value) / 27L
       expect
         .same(Right(data), v1.result)
         .and(
           expect(Cbor.encodedLengthWithin(data, payable).isLeft, s"the encoding is longer than the $payable bytes the gas left pays for")
         )
-        .and(expect.same(Left(JlvmError.OutOfGas(v1.gasUsed.value + 44L * (payable + 1L), Limit)), v2.result))
+        .and(expect.same(Left(JlvmError.OutOfGas(v1.gasUsed.value + 27L * (payable + 1L), Limit)), v2.result))
         .and(expect.eql(Limit, v2.gasUsed.value))
     }
   }
