@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { models } from "@kd5ujc/dilf4s-core";
+import { models, type Result } from "@kd5ujc/dilf4s-core";
 import { expand_message_xmd, hash_to_field } from "@noble/curves/abstract/hash-to-curve.js";
 import { sha512, sha256 } from "@noble/hashes/sha2.js";
 
@@ -11,6 +11,9 @@ import { decodeDraft03, isSmallOrder, L, P, Point } from "../src/internal/edward
 import { expectOk, h, loadVectors, readDoc, readDocBytes, tsv, utf8, hexOf } from "./vectors.js";
 
 const vectors = loadVectors("vrf_v2.json", models.vrfVectors.VrfVectors);
+
+/** A decoding's or a hash's point, or `undefined` for none. */
+const some = <T, E>(r: Result<T, E>): T | undefined => (r.ok ? r.value : undefined);
 const suites: Record<string, Vrf<VrfSuiteName>> = {
   "ECVRF-EDWARDS25519-SHA512-TAI": ecvrfTai as Vrf<VrfSuiteName>,
   "ECVRF-EDWARDS25519-SHA512-ELL2": ecvrfEll2 as Vrf<VrfSuiteName>,
@@ -119,7 +122,7 @@ describe("RFC 9380 J.5.2, edwards25519_XMD:SHA-512_ELL2_NU_", { timeout: 60_000 
       const msg = utf8(v["msg"] ?? "");
       const [u] = hash_to_field(msg, 1, { DST: dst, p: P, m: 1, k: 128, expand: "xmd", hash: sha512 });
       expect(u?.[0]).toBe(big(v["u[0]"]));
-      const pt = encodeToCurveEll2(msg, dst);
+      const pt = some(encodeToCurveEll2(msg, dst));
       expect(pt === undefined ? "" : hexOf(pt.toBytes())).toBe(affine(big(v["P.x"]), big(v["P.y"])));
     }
   });
@@ -161,13 +164,13 @@ describe("RFC 9381 and draft-03 examples", { timeout: 60_000 }, () => {
       const msg = concat(h(get(r, "PK")), h(get(r, "alpha")));
       const [u] = hash_to_field(msg, 1, { DST: dst, p: P, m: 1, k: 128, expand: "xmd", hash: sha512 });
       expect(u?.[0]).toBe(leToBig(h(get(r, "u"))));
-      expect(hexOf(encodeToCurveEll2(msg, dst)?.toBytes() ?? new Uint8Array(0))).toBe(get(r, "H"));
+      expect(hexOf(some(encodeToCurveEll2(msg, dst))?.toBytes() ?? new Uint8Array(0))).toBe(get(r, "H"));
     });
   });
 
   test("draft-irtf-cfrg-vrf-03 A.4: Elligator2 examples (with intermediate H)", () => {
     examples(ecvrfDraft03 as Vrf<VrfSuiteName>, draft["examples"] ?? [], (r) => {
-      expect(hexOf(hashToCurveDraft03(h(get(r, "PK")), h(get(r, "alpha")))?.toBytes() ?? new Uint8Array(0))).toBe(get(r, "H"));
+      expect(hexOf(some(hashToCurveDraft03(h(get(r, "PK")), h(get(r, "alpha"))))?.toBytes() ?? new Uint8Array(0))).toBe(get(r, "H"));
     });
   });
 });
@@ -214,16 +217,16 @@ describe("draft-03 libsodium oracle corpus (normative)", { timeout: 300_000 }, (
     const input = h(row[2] ?? "");
     switch (row[1] ?? "") {
       case "d": {
-        const p = decodeDraft03(input);
+        const p = some(decodeDraft03(input));
         return p === undefined ? "INVALID" : `${isSmallOrder(p) ? "SMALL:" : "POINT:"}${b(p)}`;
       }
       case "u": {
-        const p = fromUniformDraft03(input);
+        const p = some(fromUniformDraft03(input));
         return p === undefined ? "INVALID" : b(p);
       }
       case "e": {
-        const p = decodeDraft03(input);
-        const q = decodeDraft03(h(row[3] ?? ""));
+        const p = some(decodeDraft03(input));
+        const q = some(decodeDraft03(h(row[3] ?? "")));
         if (p === undefined || q === undefined) return "INVALID";
         return b(draft03Equation(p, q, leToBig(h(row[4] ?? "")), leToBig(h(row[5] ?? "")) % L));
       }
@@ -231,11 +234,11 @@ describe("draft-03 libsodium oracle corpus (normative)", { timeout: 300_000 }, (
         const pi = h(row[3] ?? "");
         const alpha = h(row[4] ?? "");
         const [gb, cb, sb] = [pi.subarray(0, 32), pi.subarray(32, 48), pi.subarray(48)];
-        const y = decodeDraft03(input);
-        const gamma = decodeDraft03(gb);
+        const y = some(decodeDraft03(input));
+        const gamma = some(decodeDraft03(gb));
         const s = leToBig(sb);
         if (y === undefined || isSmallOrder(y) || gamma === undefined || s >= L) return "INVALID";
-        const hp = hashToCurveDraft03(y.toBytes(), alpha);
+        const hp = some(hashToCurveDraft03(y.toBytes(), alpha));
         if (hp === undefined) return "INVALID";
         const c = leToBig(cb);
         const u = draft03Equation(y, Point.BASE, c, s);

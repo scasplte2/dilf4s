@@ -129,7 +129,9 @@ describe("Ed25519-BIP32", { timeout: 60_000 }, () => {
     vectors.forEach((v, i) => {
       const skb = h(v.inputs.secretKey);
       const msg = h(v.inputs.message);
-      const sig = signExtended(skb.subarray(0, 32), skb.subarray(32, 64), msg);
+      const signed = signExtended(skb.subarray(0, 32), skb.subarray(32, 64), msg);
+      if (!(signed instanceof Uint8Array)) throw new Error("no vector's nonce is zero");
+      const sig = signed;
       const vkb = h(v.outputs.verificationKey).subarray(0, 32);
       expect(hexOf(Point.BASE.multiply(leToBig(skb.subarray(0, 32)) % L).toBytes())).toBe(hexOf(vkb));
       expect(expectOk(ed25519Bip32.verifyBytes(vkb, msg, sig), "decode")).toBe(true);
@@ -156,7 +158,7 @@ describe("strict decoding", () => {
     const nonCanonical = h(`f0${"ff".repeat(30)}7f`);
     const canonical = h(`03${"00".repeat(31)}`);
     const point = decodeZip215(nonCanonical);
-    expect(point === undefined ? undefined : isSmallOrder(point), "y = p + 3 decodes under ZIP-215, not small-order").toBe(false);
+    expect(point.ok ? isSmallOrder(point.value) : undefined, "y = p + 3 decodes under ZIP-215, not small-order").toBe(false);
     expect(strictPoint(nonCanonical), "refused for its encoding alone").toBe(false);
     expect(strictPoint(canonical), "y = 3, canonical").toBe(true);
   });

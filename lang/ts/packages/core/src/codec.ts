@@ -40,7 +40,7 @@ import {
   type TooLarge,
   type ValueKind,
 } from "./error.js";
-import { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
+import { isArrayGuarded, isRevokedProxy, ownKeysGuarded, readGuarded, REVOKED } from "./guard.js";
 import { close as closeIterator, isArrayLength, isResult, open, readStep, type Reader } from "./iterator.js";
 import { parse as parseJson } from "./json.js";
 import { decodedPreview, isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
@@ -786,9 +786,12 @@ export function record<T>(fields: RecordFields<T>): Codec<T> {
  * `optional` a boolean), or `undefined` if `x` is not an object of such fields.
  */
 function fieldList(x: unknown): readonly RecordField[] | undefined {
-  if (typeof x !== "object" || x === null || isRevokedProxy(x)) return undefined;
+  if (typeof x !== "object" || x === null) return undefined;
+  // guarded: the keys' trap may revoke the object before its descriptors are asked
+  const props = ownKeysGuarded(x);
+  if (props === REVOKED) return undefined;
   const out: RecordField[] = [];
-  for (const prop of Object.keys(x)) {
+  for (const prop of props) {
     // guarded: an earlier field's read (a getter, a Proxy's trap) may have revoked the object
     const f: unknown = readGuarded(x, prop);
     if (typeof f !== "object" || f === null || isRevokedProxy(f)) return undefined;
@@ -948,9 +951,12 @@ export function family<F extends { readonly kind: string }>(name: string, cases:
 
 /** `x`'s own enumerable properties, in their order, each read once as a kind and its codec, or `undefined`. */
 function caseList(x: unknown): readonly (readonly [string, Codec<unknown>])[] | undefined {
-  if (typeof x !== "object" || x === null || isRevokedProxy(x)) return undefined;
+  if (typeof x !== "object" || x === null) return undefined;
+  // guarded: the keys' trap may revoke the object before its descriptors are asked
+  const kinds = ownKeysGuarded(x);
+  if (kinds === REVOKED) return undefined;
   const out: (readonly [string, Codec<unknown>])[] = [];
-  for (const kind of Object.keys(x)) {
+  for (const kind of kinds) {
     const codec: unknown = readGuarded(x, kind);
     if (codec === REVOKED || typeof codec !== "object" || codec === null) return undefined;
     // the kind's codec is the caller's, as given: the type says it is one

@@ -16,8 +16,8 @@
  * `bytesView`, uncopied, and measured before the packages copy it, so a fixed-width argument charged per argument (an
  * `ecrecover` signature, a `bls_aggregate_verify` key) is never copied past its width.
  */
-import { BytesValue, MapValue, digestFromBytes, models, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { bytesView } from "@kd5ujc/dilf4s-core/internal";
+import { BytesValue, MapValue, digestFromBytes, models, thrownCause, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { bytesView, keepThrown } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, zk } from "@kd5ujc/dilf4s-proofs";
 import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
 
@@ -158,9 +158,11 @@ const ecrecoverOp: CryptoHandler = (args) => {
   if (!sig.ok) return sig;
   const address = from(op, "Signing", ecrecover(digest.value, sig.value));
   if (!address.ok) return address;
-  return address.value === undefined
-    ? bad(crypto(op, { kind: "NoRecoveredKey" }))
-    : bytesResult(op, address.value);
+  if (address.value instanceof Uint8Array) return bytesResult(op, address.value);
+  // what noble threw when `r` is no x-coordinate, kept beside the signing package's answer, is kept beside this refusal
+  const refused = crypto(op, { kind: "NoRecoveredKey" });
+  const thrown = thrownCause(address.value);
+  return bad(thrown === undefined ? refused : keepThrown(refused, thrown));
 };
 
 /**

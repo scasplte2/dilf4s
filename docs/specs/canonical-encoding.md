@@ -104,16 +104,20 @@ proof, delta, chunk or snapshot) has each field read once into a copy the packag
 is copied before the claim or the proof is read, so their getters cannot change what is asked. Where a result has no room for a refusal, `equals` is false for anything not of its class. Every caller byte argument is read as
 "Caller bytes" below states.
 
-A revoked Proxy (or a Proxy whose target is one) is refused like any other argument of the wrong type, as a
+A revoked Proxy (or a Proxy whose target is one, or an object whose prototypes reach one, which a read of a property
+the object lacks would meet, or an object with more than 4096 prototypes, `Object.prototype` not counted, whose links past that the guard does not ask:
+a chain far past any a program builds by design, and endless when a Proxy's trap makes it so) is refused like any other argument of the wrong type, as a
 `TypeMismatch`, in all three packages: every array and object reader first asks `Array.isArray` through core's one
 guard, whose catch sees only the engine's refusal of such an object (the call runs no caller code), and a function a
 caller passes (an iterator's methods, a version key's, a source of randomness) is checked the same way each time it is
 called, since caller code may revoke it meanwhile. For the same reason every read of a caller's object or array after
 its first goes through the guard too (a getter or trap an earlier read ran may have revoked it), and what such a read
-gives is refused, never kept or taken for an absent field. The guard (`guard.ts`) holds two catches, around
-`Array.isArray` and around `ArrayBuffer`'s own brand check, each of which runs no caller code and so sees only the
-engine's refusal; they and signing's boundary around noble are the SDK's only catches. Refusals and boolean
-verdicts are shared, frozen results.
+gives is refused, never kept or taken for an absent field. The guard (`guard.ts`) asks `Array.isArray` and
+`ArrayBuffer`'s own brand check through core's one catch, `attempt` (`foreign.ts`), each running no caller code and so
+seeing only the engine's refusal, which is the question's answer; `attempt` is the SDK's only catch, and holds nothing
+else but the noble calls that refuse only by throwing and the host's randomness. Refusals and boolean verdicts are
+frozen results, shared but for a refusal keeping what a foreign call threw (core's `thrownCause`), which is made for
+its call.
 
 **Caller bytes.** Every caller byte argument of a public function in core's hash API, proofs and signing passes once
 through core's one boundary (`ownBytes` and its forms, in `lang/scala/core/src/bytes.ts`). It is measured by its internal length
@@ -135,7 +139,10 @@ the boundary.
 
 <a id="caller-code"></a>**Caller code.** An exception raised by the caller's own code propagates unchanged, in all three packages: a getter,
 a Proxy's trap, a Proxy whose handler is itself revoked or otherwise unusable (the engine throws while running the
-caller's handler), an iterator's methods, a version key's functions, a source of randomness. The SDK does not catch
+caller's handler), an iterator's methods, a version key's functions, a source of randomness. So does the engine's own
+`TypeError` when a trap revokes the Proxy's target and then returns: the engine checks the trap's answer against the
+target within the same operation (a read, a listing of keys), so the throw is that trap's doing and comes before
+anything the SDK could ask. The SDK does not catch
 it, so no verdict or value comes back, and an iterator the SDK opened is closed first, as leaving `for...of` early
 closes it. What the SDK guarantees is about the data a caller passes: however it is shaped, it never makes the SDK
 throw an error of its own, hang, do unbounded work, read caller data twice where the two reads can disagree, or give a

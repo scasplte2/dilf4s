@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 type Confirmation = "real" | "zero" | "throw";
 
 // noble's BIP-340 signer made to fail as a library can, and BIP-340's nonce confirmation made to give zero or to fail:
-// what the signer threw is kept whole as the refusal's cause either way
+// what the signer threw is kept whole as the refusal's cause either way, under the signer's tag
 const state = vi.hoisted(() => {
   const confirmation: { mode: Confirmation } = { mode: "real" };
   return { confirmation, signer: new Error("the signer's own failure"), failed: new Error("the confirmation's own failure") };
@@ -31,7 +31,7 @@ vi.mock(import("@noble/curves/secp256k1.js"), async (original) => {
   return { ...m, schnorr };
 });
 
-import { models } from "@kd5ujc/dilf4s-core";
+import { models, thrownCause } from "@kd5ujc/dilf4s-core";
 
 import { bip340, Message32, taggedSchnorr, type SchnorrSignRefusal } from "../src/index.js";
 import type { Result } from "@kd5ujc/dilf4s-core";
@@ -47,13 +47,16 @@ describe("a signer's failure", () => {
     taggedSchnorr.sign(tagged.signing, new Uint8Array(3), new Uint8Array(32)),
   ];
   const encode = (e: models.cryptoErrors.CryptoError): unknown => expectOk(models.cryptoErrors.CryptoError.encode(e), "wire");
+  /** The cause a refusal keeps: what the signer threw, under the signer's closed tag. */
+  const signerCause = (): unknown => ({ call: "secp256k1SignSchnorr", thrown: state.signer });
 
   test("a nonzero nonce: the signer's BackendFailure, keeping what it threw; the wire carries only the operation", () => {
     state.confirmation.mode = "real";
     for (const refusal of signatures()) {
-      expect(refusal).toEqual({ ok: false, error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: state.signer } });
+      expect(refusal).toStrictEqual({ ok: false, error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: signerCause() } });
       if (refusal.ok || refusal.error.kind !== "BackendFailure") continue;
-      expect(refusal.error.cause, "the thrown value itself").toBe(state.signer);
+      expect(refusal.error.cause.thrown, "the thrown value itself").toBe(state.signer);
+      expect(thrownCause(refusal.error), "the same cause, kept beside the refusal").toBe(refusal.error.cause);
       expect(encode(refusal.error)).toEqual(encode({ kind: "BackendFailure", operation: "secp256k1SignSchnorr" }));
     }
   });
@@ -61,20 +64,26 @@ describe("a signer's failure", () => {
   test("a confirmed zero nonce: ZeroNonce, keeping what the signer threw", () => {
     state.confirmation.mode = "zero";
     for (const refusal of signatures()) {
-      expect(refusal).toEqual({ ok: false, error: { kind: "InvalidKey", reason: { kind: "ZeroNonce" }, cause: state.signer } });
+      expect(refusal).toStrictEqual({ ok: false, error: { kind: "InvalidKey", reason: { kind: "ZeroNonce" }, cause: signerCause() } });
       if (refusal.ok || refusal.error.kind !== "InvalidKey") continue;
-      expect(refusal.error.cause, "the thrown value itself").toBe(state.signer);
+      expect(refusal.error.cause.thrown, "the thrown value itself").toBe(state.signer);
+      expect(thrownCause(refusal.error), "the same cause, kept beside the refusal").toBe(refusal.error.cause);
       expect(encode(refusal.error)).toEqual(encode({ kind: "InvalidKey", reason: { kind: "ZeroNonce" } }));
     }
     state.confirmation.mode = "real";
   });
 
-  test("a confirmation that fails: the signer's BackendFailure stands, keeping what the signer threw", () => {
+  test("a confirmation that fails: the signer's BackendFailure stands, keeping what the signer threw and what the confirmation threw", () => {
     state.confirmation.mode = "throw";
     for (const refusal of signatures()) {
-      expect(refusal).toEqual({ ok: false, error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: state.signer } });
+      expect(refusal).toStrictEqual({
+        ok: false,
+        error: { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: signerCause(), confirmation: { call: "secp256k1Bip340Nonce", thrown: state.failed } },
+      });
       if (refusal.ok || refusal.error.kind !== "BackendFailure") continue;
-      expect(refusal.error.cause, "the signer's, not the confirmation's").toBe(state.signer);
+      expect(refusal.error.cause.thrown, "the signer's, as the cause").toBe(state.signer);
+      expect(refusal.error.confirmation?.thrown, "the confirmation's, beside it").toBe(state.failed);
+      expect(thrownCause(refusal.error), "the cause kept by identity is the signer's").toStrictEqual(signerCause());
     }
     state.confirmation.mode = "real";
   });

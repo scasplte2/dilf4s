@@ -12,12 +12,20 @@ import { describe, expect, it } from "vitest";
 
 const src = fileURLToPath(new URL("../src", import.meta.url));
 
-/** The modules each source may import, besides its own package's files. */
+/**
+ * The modules each source may import, besides its own package's files. Core's internal entry point, which a sibling
+ * `@kd5ujc/dilf4s-*` package may use, only where a module needs it: the framing's `attempt` (the one sanctioned catch,
+ * for the engine's `JSON.parse`), the boundary's `attempt` (for `JSON.stringify`) and guarded reads of a caller's object,
+ * the guarded checks and reads of admission's messages, the tools' arguments and a tool result the server answers with,
+ * and the tools' code-point order of a map's members.
+ */
 const IMPORTS: Readonly<Record<string, readonly string[]>> = {
   "bin.ts": [],
-  "stdio.ts": ["@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
-  "admission.ts": ["@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
-  "server.ts": ["@modelcontextprotocol/sdk/server/index.js", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
+  "boundary.ts": ["@kd5ujc/dilf4s-core/internal"],
+  "stdio.ts": ["@kd5ujc/dilf4s-core/internal", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
+  "tools.ts": ["@kd5ujc/dilf4s-core/internal"],
+  "admission.ts": ["@kd5ujc/dilf4s-core/internal", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
+  "server.ts": ["@kd5ujc/dilf4s-core/internal", "@modelcontextprotocol/sdk/server/index.js", "@modelcontextprotocol/sdk/shared/transport.js", "@modelcontextprotocol/sdk/types.js"],
 };
 const LIBRARIES = ["@kd5ujc/dilf4s-core", "@kd5ujc/dilf4s-jlvm"];
 
@@ -48,7 +56,7 @@ describe("no tool has ambient access", () => {
 
   it("only the bin names the process, and every module imports only what it may", () => {
     const files = readdirSync(src).filter((f) => f.endsWith(".ts"));
-    expect(files.length, "the sources were found").toBe(11);
+    expect(files.length, "the sources were found").toBe(12);
     const found = files.flatMap((f) => {
       const text = readFileSync(join(src, f), "utf8");
       const uses = f === "bin.ts" ? ambient(text).filter((u) => u !== "process") : ambient(text);
