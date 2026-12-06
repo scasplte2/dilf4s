@@ -246,7 +246,7 @@ object TrieProofs {
    */
   def prove[F[_]: Monad, H](lookup: Digest[H] => F[Node[H]], root: Option[Digest[H]], queries: List[Query]): F[TrieProof[H]] =
     root.fold(TrieProof[H](None).pure[F]) { r =>
-      (((r, queries.flatMap(started)), List.empty[Frame[H]]))
+      (((r, settled(queries.flatMap(started))), List.empty[Frame[H]]))
         .tailRecM[F, ProofNode[H]] {
           case ((hash, Nil), frames) => finish(Stub(hash), frames).pure[F]
           case ((hash, walks), frames) =>
@@ -278,7 +278,7 @@ object TrieProofs {
     /** A range's walk: where the node's path stands against the bounds. */
     final case class InRange(bounds: Bounds, at: Cursor[Unit]) extends Walk
 
-    /** Inside a prefix's subtree, where every node is expanded. */
+    /** Inside a subtree every node of which is expanded: a prefix's, or one a range holds whole. */
     case object Whole extends Walk
   }
 
@@ -289,8 +289,23 @@ object TrieProofs {
       case Prefix(p) => List(Walk.OnPrefix(p))
       case Range(from, until) =>
         val (bounds, _) = Bounds.readable(from, until)
-        Option.when(bounds.meets(Cursor.origin(())))(Walk.InRange(bounds, Cursor.origin(()))).toList
+        ranged(bounds, Cursor.origin(())).toList
     }
+
+  /**
+   * A range's walk at a node: none if no key under it can lie in the range, `Whole` if every one does (the node's path
+   * is at or past `from` and, once parted from `until`, below it), so each subtree keeps one walk per range edge in it.
+   */
+  private def ranged(bounds: Bounds, at: Cursor[Unit]): Option[Walk] = {
+    val fromHeld = at.from == Side.Above || (at.from == Side.Along && at.depth >= bounds.from.size)
+    if (!bounds.meets(at)) None
+    else if (fromHeld && bounds.until.forall(_ => at.until == Side.Below)) Some(Walk.Whole)
+    else Some(Walk.InRange(bounds, at))
+  }
+
+  /** The walks into one node: `Whole` alone when one expands it all, each other walk once. */
+  private def settled(walks: List[Walk]): List[Walk] =
+    if (walks.contains(Walk.Whole)) List(Walk.Whole) else walks.distinct
 
   /** The bit after `segment` on `rest`, and the bits after that one, if `rest` follows the segment and goes on past it. */
   private def past(segment: BitVector, rest: BitVector): Option[(Boolean, BitVector)] =
@@ -309,23 +324,20 @@ object TrieProofs {
       case Walk.InRange(bounds, at) =>
         val unit: (Unit, BitVector) => Unit = (_, _) => ()
         val (here, _) = bounds.extend(at, Bits.flat(segment)._1, unit)
-        def below(bit: Boolean): Option[Walk] = {
-          val (c, _) = bounds.extend(here, BitVector.bit(bit), unit)
-          Option.when(bounds.meets(c))(Walk.InRange(bounds, c))
-        }
+        def below(bit: Boolean): Option[Walk] = ranged(bounds, bounds.extend(here, BitVector.bit(bit), unit)._1)
         (below(false), below(true))
     }
   }
 
-  /** The walks that go on into a branch's left child and into its right; inside a prefix's subtree, only that one. */
-  private def onward(segment: BitVector, walks: List[Walk]): (List[Walk], List[Walk]) =
-    if (walks.contains(Walk.Whole)) (List(Walk.Whole), List(Walk.Whole))
-    else
-      walks.foldRight((List.empty[Walk], List.empty[Walk])) {
-        case (w, (ls, rs)) =>
-          val (l, r) = sides(segment, w)
-          (l.toList ++ ls, r.toList ++ rs)
-      }
+  /** The walks that go on into a branch's left child and into its right, each child's settled. */
+  private def onward(segment: BitVector, walks: List[Walk]): (List[Walk], List[Walk]) = {
+    val (ls, rs) = walks.foldRight((List.empty[Walk], List.empty[Walk])) {
+      case (w, (ls, rs)) =>
+        val (l, r) = sides(segment, w)
+        (l.toList ++ ls, r.toList ++ rs)
+    }
+    (settled(ls), settled(rs))
+  }
 
   /** A branch being assembled: its left child under way (its right child still to visit), or its right one. */
   sealed private trait Frame[H] extends Product with Serializable

@@ -144,4 +144,47 @@ object TrieProducerSuite extends SimpleIOSuite {
       }
     )
   }
+
+  pureTest("repeated and overlapping ranges prove as their union does: a range holding a subtree expands it whole") {
+    val outcome = for {
+      trie      <- twins
+      whole     <- trie.prove(Nil, List(ByteVector.empty))
+      unbounded <- trie.prove(Nil, Nil, List(hex"0000" -> None))
+      union     <- trie.prove(Nil, Nil, List(hex"0001" -> Some(hex"8001")))
+      overlapping <- trie.prove(
+        Nil,
+        Nil,
+        List.fill(1000)(hex"0001" -> Some(hex"8001")) ++ List(hex"0001" -> Some(hex"8000"), hex"4000" -> Some(hex"8001"))
+      )
+      below <- trie.prove(Nil, Nil, List(hex"0000" -> Some(hex"0001")))
+    } yield (whole, unbounded, union, overlapping, below)
+    outcome.fold(
+      e => failure(s"the twins' range proofs: $e"),
+      {
+        case (whole, unbounded, union, overlapping, below) =>
+          val (v0, v1) = (valueOf("twin-0"), valueOf("twin-1"))
+          val zeros = BitVector.low(14)
+          val leaf1 = T.leaf(BitVector.empty, v1)
+          expect
+            .same(whole, unbounded)
+            .and(expect.same(union, overlapping))
+            .and(expect(union != whole, "[0001, 8001) leaves 0000 and 8001 out"))
+            .and(
+              expect.same(
+                TrieProof(
+                  Some(
+                    PBranch(
+                      BitVector.empty,
+                      None,
+                      Some(PBranch(zeros, None, Some(PLeaf(BitVector.empty, v0)), Some(Stub(leaf1)))),
+                      Some(Stub(T.branch(zeros, None, Some(T.leaf(BitVector.empty, v0)), Some(leaf1))))
+                    )
+                  )
+                ),
+                below
+              )
+            )
+      }
+    )
+  }
 }

@@ -4,8 +4,10 @@ import cats.Show
 
 import scala.collection.immutable.TreeMap
 
+import xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable
+import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, NotJson, Preview}
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.test.{fixture, fixtureAt}
@@ -383,11 +385,12 @@ object ParserSuite extends SimpleIOSuite with Checkers {
   pureTest("a computed var's path is rendered, and refused, before its default: in the program's order (jlvm.md section 1)") {
     val hexText = CanonicalValue.text("0xab").fixture
     val third = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fixture).fixture
-    val unrendered = JsonSurface.render(third).map(_ => ())
+    val unrendered: Either[JlvmError, Unit] =
+      Left(Malformed(MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(NotJson.NonTerminatingRational)))))
     def refusal(path: Expr, default: CanonicalValue) = Program.from(Expr.VarAt(path, Some(default))).flatMap(Parser.render).map(_ => ())
     expect
       .same(Left(Malformed(MalformedReason.HexTextSurface)), refusal(Expr.Lit(hexText), third))
-      .and(expect(unrendered.isLeft, s"1/3 has no surface form: $unrendered"))
+      .and(expect.same(unrendered, JsonSurface.render(third).map(_ => ())))
       .and(expect.same(unrendered, refusal(Expr.Lit(third), hexText)))
       // a path that is an expression: its literals before the default's
       .and(expect.same(Left(Malformed(MalformedReason.HexTextSurface)), refusal(Expr.Arr(Vector(Expr.Lit(hexText))), third)))

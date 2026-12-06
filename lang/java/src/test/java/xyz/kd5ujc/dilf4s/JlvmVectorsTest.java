@@ -111,11 +111,11 @@ public class JlvmVectorsTest {
     final Value hexText = ok(Value.text("0xab"), "0x text");
     final Value third = ok(Value.number(BigInteger.ONE, BigInteger.valueOf(3)), "1/3");
     final JlvmError hexSurface = new JlvmError.Malformed(new JlvmError.MalformedReason.HexTextSurface());
-    final JlvmError rendering = unrendered(node("lit", third));
+    final JlvmError rendering = SurfaceOmission.NON_TERMINATING_RATIONAL.refusal();
     final java.util.function.BiFunction<Value, Value, Value> varAt = (path, dflt) -> ok(Value.map(Map.of("path", path, "default", dflt)), "varAt");
     final java.util.function.Function<Value, Value> listed = x -> node("arr", ok(Value.array(List.of(node("lit", x))), "items"));
     assertAll(
-      () -> assertTrue(rendering instanceof JlvmError.Malformed m && m.reason() instanceof JlvmError.MalformedReason.Render, "1/3 has no surface form: " + rendering),
+      () -> assertEquals(rendering, unrendered(node("lit", third)), "1/3 has no surface form"),
       () -> assertEquals(hexSurface, unrendered(varAt.apply(node("lit", hexText), third)), "a literal path first"),
       () -> assertEquals(rendering, unrendered(varAt.apply(node("lit", third), hexText)), "a literal path first"),
       () -> assertEquals(hexSurface, unrendered(varAt.apply(listed.apply(hexText), third)), "an expression path first"),

@@ -71,7 +71,8 @@ describe("rendering", { timeout: 120_000 }, () => {
   it("renders, and refuses, a computed var's path before its default: a program's literals in its order (jlvm.md section 1)", () => {
     const hexText = expectOk(Value.text("0xab"), "text");
     const oneThird = expectOk(Value.number(1n, 3n), "1/3");
-    const unrendered = expectErr(json.renderWithin(oneThird, json.MAX_RENDER_BYTES), "1/3 has no JSON");
+    const unrendered = { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "non-terminating rational" } };
+    expect(json.renderWithin(oneThird, json.MAX_RENDER_BYTES)).toStrictEqual({ ok: false, error: unrendered });
     const hexSurface = { kind: "Malformed", reason: { kind: "HexTextSurface" } };
     const rendering = { kind: "Malformed", reason: { kind: "Render", cause: unrendered } };
     const refused = (path: models.jlvm.JlvmExpr, dflt: Value) =>

@@ -12,11 +12,12 @@ mod programs;
 use std::path::PathBuf;
 
 use dilf4s_core::codec::Model;
+use dilf4s_core::error::NotJson;
 use dilf4s_core::generated::codec_errors::RenderError;
 use dilf4s_core::generated::jlvm::{JlvmArray, JlvmExpr, JlvmLit, JlvmProgram, JlvmVarAt};
 use dilf4s_core::generated::jlvm_errors::{JlvmMalformedReason, JlvmMalformedReasonKind};
 use dilf4s_core::generated::jlvm_vectors::JlvmVectors;
-use dilf4s_core::{BigInt, json};
+use dilf4s_core::{BigInt, CanonicalError, json};
 use dilf4s_jlvm::{JlvmError, JlvmErrorView, MalformedReason, Program, Value, from_canonical, parse, render};
 
 fn load() -> JlvmVectors {
@@ -94,8 +95,10 @@ fn malformed(reason: &JlvmError) -> MalformedReason {
 fn a_literal_with_no_surface_form_is_refused_by_its_reason() {
     let hex_text = Value::text("0xab");
     let third = Value::number(&BigInt::from(1), &BigInt::from(3)).unwrap();
-    let unrendered = json::render_within(&third, usize::MAX).unwrap_err();
-    assert!(matches!(unrendered, RenderError::Canonical { .. }), "core cannot render 1/3: {unrendered:?}");
+    let unrendered = RenderError::Canonical {
+        cause: CanonicalError::NotJsonRepresentable { what: NotJson::NonTerminatingRational },
+    };
+    assert_eq!(json::render_within(&third, usize::MAX), Err(unrendered.clone()), "core cannot render 1/3");
 
     let refusal = |expr| malformed(&render(&program_of(expr)).unwrap_err());
     assert_eq!(refusal(lit(hex_text.clone())), MalformedReason::HexTextSurface, "0x text");
