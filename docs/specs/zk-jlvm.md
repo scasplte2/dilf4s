@@ -175,7 +175,18 @@ with SP1 v6.10.0. Its public inputs are `[programVKey, sha256(publicValues) & (2
 - **`nonce`** is a public input the prover chooses (`ProveRequest::with_proof_nonce`), not part of the statement:
   two proofs of one call may differ in it. Use the statement, never the proof bytes, as a call's identity.
 - **Verifying** a proved call is `groth16_verify([programVKey, publicValues, proofBytes])` (`jlvm.md` §6), then
-  decoding `publicValues` as a statement and comparing its fields with the call the verifier has in mind.
+  `checkStatement(call, publicValues)` for the call the verifier has in mind. Every JLVM SDK has it, with
+  `statement(call)`, which computes a call's statement (§2). It refuses, with a typed case and in this order:
+  1. a gas limit that is not a 64-bit unsigned integer (`NoStatement`);
+  2. public values that are not the canonical CBOR of exactly one `zk-jlvm-statement` (`PublicValues`, with the
+     decode's cause);
+  3. the fields the call alone gives, the cheapest first: `language`, `schedule`, `gasLimit`, then the digests
+     `program`, `input` and `bindings` (a call whose program, data or bindings have no digest is `NoStatement`);
+  4. after the call runs, `gasUsed`, then `outcome`.
+
+  A field that differs is `Mismatch`, naming the field and carrying the call's value and the committed one; the first
+  in this order is refused. `checkStatement` runs the call, so it costs the call's evaluation: a verifier that does
+  not run the call compares only what it knows of the statement.
 
 The guest's ELF must not depend on where it was built, so that CI, a developer and the prover derive one
 `programVKey`: the host's build remaps the checkout and `CARGO_HOME` out of the paths the ELF embeds
@@ -191,5 +202,6 @@ always be the guest's (`lang/rust/zk/README.md`).
   check the guess against the statement. A call that needs hiding puts a random salt in its data.
 - **Cost.** The guest's cycles are the prover's cost, not gas: gas prices the validating nodes that evaluate the call
   (`jlvm.md` §7) and is the same in the guest as anywhere.
-- **Reference values.** `zk_jlvm_v2.json` computes each statement natively in Rust and in Scala, from the
-  `jlvm_v2.json` row it names, and checks the guest commits the same bytes (`lang/rust/zk/host/tests`).
+- **Reference values.** Each statement in `zk_jlvm_v2.json` is computed by each SDK's `statement`, from the call's
+  texts, and the guest commits the same bytes (`lang/rust/zk/host/tests`). The guest's `cases` crate, the SP1 host
+  and the Rust SDK share one implementation (`dilf4s_jlvm::proved`).
