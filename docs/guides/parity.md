@@ -457,7 +457,7 @@ reference alone `MissingResource`; no row holds either.
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §1, §2 Tree, tagged and `rfc6962` hashing, roots | `lang/scala/accumulators/m/merkle/MerkleTree.scala:174`, profiles `:36`, `:45` | `rs/proofs/src/merkle.rs:278` (root), profiles `:90`, `:133` | `ts/proofs/src/merkle.ts:642` (root), profiles `:130`, `:200` |
+| §1, §2 Tree, tagged and `rfc6962` hashing, roots | `lang/scala/accumulators/m/merkle/MerkleTree.scala:174`, profiles `:36`, `:45` | `rs/proofs/src/merkle.rs:278` (root), profiles `:90`, `:133` | `ts/proofs/src/merkle.ts:668` (root), profiles `:137`, `:207` |
 | §3 Producing inclusion and consistency proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:116`, `:135` | `rs/proofs/src/merkle.rs:568`, `:584` (`MerkleTree`, built at `:535`); byte for byte on `merkle_v2.json` `trees`, both profiles (section 2) | missing (verifier only) (**GAP-42**) |
 | §3 Checking proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:222`, `:248` (`MerkleVerifier`) | `rs/proofs/src/merkle.rs:306`, `:348` | `ts/proofs/src/merkle.ts:473`, `:511` |
 | §4 Proof codecs | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:38` to `:52` | `rs/proofs/src/merkle.rs:189`, `:244` | `ts/proofs/src/merkle.ts:327`, `:403` |
@@ -696,7 +696,7 @@ decoder enforces the range that the schema states with the limit.
 | `canonical-max-rational-bits` | 33219 | `lang/scala/core/m/canonical/CanonicalValue.scala:47` | `rs/core/src/value.rs:71` | `ts/core/src/value.ts:401` |
 | `canonical-max-weight` | 2^63 − 1 | `lang/scala/core/m/canonical/CanonicalValue.scala:432` | `rs/core/src/value.rs:81` | `ts/core/src/value.ts:55` |
 | `max-proof-weight` | 2^24 | `lang/scala/accumulators/m/ProofInput.scala:14` | `rs/proofs/src/lib.rs:27` | `ts/proofs/src/input.ts:11` |
-| `merkle-max-tree-index` | 2^63 − 1 | codec (`tree-index`, decoded at `lang/scala/accumulators/m/merkle/MerkleCodec.scala:43`) and `Long` positions | `rs/proofs/src/merkle.rs:18` | `ts/proofs/src/merkle.ts:36` |
+| `merkle-max-tree-index` | 2^63 − 1 | codec (`tree-index`, decoded at `lang/scala/accumulators/m/merkle/MerkleCodec.scala:43`) and `Long` positions | `rs/proofs/src/merkle.rs:18` | `ts/proofs/src/merkle.ts:38` |
 | `trie-max-fixed-key-bytes` | 1024 | `lang/scala/accumulators/m/trie/TrieModel.scala:27` | `rs/proofs/src/trie/mod.rs:55` | `ts/proofs/src/trie.ts:68` |
 | `trie-max-variable-key-bytes` | 65535 | `lang/scala/accumulators/m/trie/TrieModel.scala:28` | `rs/proofs/src/trie/mod.rs:57` | `ts/proofs/src/trie.ts:69` |
 | `poseidon-max-inputs` | 4 | `lang/scala/core/m/hash/Poseidon.scala:74` | `rs/proofs/src/poseidon/mod.rs:21` | `ts/proofs/src/poseidon.ts:87` |
