@@ -696,7 +696,7 @@ pub fn vrf(id: SuiteId, rejections: bool) -> Result<Vec<Named>, VectorError> {
 
 /// What a statement commits of a row's whole error (zk-jlvm.md): its kind, its `op`, and a `Crypto` error's cause by
 /// its family and kind; never the reason, which the row pins but no statement commits. A native error's
-/// [`crate::call::error_record`] is this projection of its view.
+/// [`dilf4s_jlvm::proved::error_record`] is this projection of its view.
 pub fn committed(e: &JlvmErrorView) -> ZkJlvmError {
     use dilf4s_jlvm::ErrorSite as _;
     let cause = match e {
@@ -709,7 +709,7 @@ pub fn committed(e: &JlvmErrorView) -> ZkJlvmError {
         | JlvmErrorView::Limit { .. }
         | JlvmErrorView::OutOfGas { .. } => None,
     };
-    ZkJlvmError { error: e.kind(), op: e.site(), cause: cause.map(crate::call::committed_cause) }
+    ZkJlvmError { error: e.kind(), op: e.site(), cause: cause.map(dilf4s_jlvm::proved::committed_cause) }
 }
 
 /// A case's error as a statement commits it ([`committed`]), if its outcome is one.

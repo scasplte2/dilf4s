@@ -18,7 +18,7 @@ There are three cargo roots, each with its own `[workspace]` and `Cargo.lock`:
 
 | Directory | What it is |
 |---|---|
-| `cases/` | `dilf4s-zk-cases`, a `no_std` crate. It holds what is computed (`run`, the issue #33 leaf forms, and `call`: a JLVM call's statement). With the `vectors` feature it also reads each case and its expected outcome from `shared/vectors`. Both the guest and the host build it. |
+| `cases/` | `dilf4s-zk-cases`, a `no_std` crate. It holds what is computed (`run`, the issue #33 leaf forms, and `call`: a JLVM call read from its canonical CBOR, its statement computed by `dilf4s_jlvm::proved`). With the `vectors` feature it also reads each case and its expected outcome from `shared/vectors`. Both the guest and the host build it. |
 | `guest/` | The SP1 programs, `src/main.rs` (the harness) and `src/bin/jlvm_call.rs`. Its workspace root is `lang/rust/` (`lang/rust/Cargo.toml`), which holds the `[patch.crates-io]` section, so the patches reach only the guest, and its lock, `lang/rust/Cargo.lock`. |
 | `host/` | Builds the guest with `sp1-build`, `--locked`, from `build.rs`. Executes it with `sp1-sdk`'s light prover, and proves a JLVM call (`src/bin/dilf4s-zk-jlvm.rs`). Has no patches, so its native side builds the same crates.io releases that `lang/rust` uses. |
 
@@ -188,9 +188,10 @@ of it one bounds test that builds 508,399 digests.
 - **A proof fixture** (ignored by default): `DILF4S_ZK_PROOF=<dir>/proof-groth16.bin cargo test --release
   --manifest-path host/Cargo.toml --test jlvm_call -- --ignored` checks a fresh proof before it goes into the file.
 
-`lang/rust/jlvm/tests/zk_jlvm.rs` and the Scala `ZkJlvmVectorsSuite` recompute each statement from the spec alone and
-verify the pinned proof through `groth16_verify` (and that it proves nothing else); both fail if there is none. So
-the `rust` and `scala` CI jobs check the proof too.
+`lang/rust/jlvm/tests/zk_jlvm.rs` and the Scala `ZkJlvmVectorsSuite` recompute each statement with their SDK's
+`statement` (Rust's `dilf4s_jlvm::proved`, which `cases/` and the host call too, and Scala's `ProvedCall`), check each
+call's public values with `checkStatement`, and verify the pinned proof through `groth16_verify` (and that it proves
+nothing else); both fail if there is none. So the `rust` and `scala` CI jobs check the proof too.
 
 **Proving is not CI's job.** euler proves on its GPU, or cavendish on its CPU (both below). GitHub's free hosted
 runner cannot: a core proof of `{"+": [1, 2]}` was OOM-killed there at a 15 GB cap, with every SP1 worker pool at 1
