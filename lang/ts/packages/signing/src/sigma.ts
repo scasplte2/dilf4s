@@ -1,30 +1,36 @@
 /**
- * Sigma protocols over secp256k1, byte-compatible with Ergo (`docs/specs/sigma.md`): propositions and the verifier, as
- * Rust's `dilf4s_signing::sigma` (the Scala reference, `xyz.kd5ujc.crypto.sigma`, settles any difference).
+ * Sigma protocols over secp256k1, byte-compatible with Ergo (`docs/specs/sigma.md`): propositions, the verifier and the
+ * prover, as Rust's `dilf4s_signing::sigma` (the Scala reference, `xyz.kd5ujc.crypto.sigma`, settles any difference).
  *
  * A {@link Proposition} is a tree of `and`, `or` and `threshold` over `dlog` and `dhtuple` statements. It is decoded
  * only from its canonical form ({@link Proposition.fromValue}), so every proposition meets section 3: statement points
  * on the curve and not the identity, 1 to 255 children per connective, `1 <= k <= n`, at most 64 levels and 4096
  * leaves. It is held flat, in pre-order, so decoding, the proof walk and the transcript are loops: nothing recurses on
- * the shape of the input.
+ * the shape of the input. The prover also keeps it as a tree, built by the decoder, and recurses on that, at most 64
+ * calls deep.
  *
  * - {@link verify} checks a proof of a decoded proposition for a message: the JLVM's `sigma_verify`, once its
  *   proposition is decoded (Rust's `sigma_proposition`, then `sigma_verify`).
  * - {@link verifyValue} decodes the proposition from its canonical form first.
  * - {@link verifyDlogBytes} checks a single-key proof (Ergo's P2PK signature): the JLVM's `schnorr_verify`.
+ * - {@link prove} proves a decoded proposition from secrets for a message (section 7), under a seed drawn from the
+ *   caller's cryptographic generator; {@link proveWithSeed} under a seed the caller gives (deterministic: the vectors'
+ *   form); {@link proveValue} and {@link proveValueWithSeed} decode the proposition from its canonical form first.
  *
- * Malformed input is a `SigmaError`; a well-formed proof that fails is `false`. An argument of the wrong type (from
- * JavaScript, or a cast) is core's `TypeMismatch`, checked for every argument, in order, before anything is decoded.
+ * Malformed input is a `SigmaError`; a well-formed proof that fails is `false`. The prover refuses with a
+ * `SigmaProverError`: a proposition that does not decode, or secrets that do not satisfy it. An argument of the wrong
+ * type (from JavaScript, or a cast) is core's `TypeMismatch`, checked for every argument, in order, before anything is
+ * decoded.
  */
 import { err, isValue, models, ok, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, hashPartsOf, mint, ownBytes } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, hashPartsOf, isRevokedProxy, mint, ownBytes, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
-import type { SigmaError } from "./errors.js";
+import type { SigmaError, SigmaProverError } from "./errors.js";
 import { attempt } from "./internal/attempt.js";
-import { beToBig, equal, isZero } from "./internal/bytes.js";
-import { verdict, viewOf } from "./internal/check.js";
-import { evaluate, fromBytes as element192, toBytes, type Gf2_192 } from "./internal/gf2_192.js";
+import { beToBig, bigToBE, equal, isZero, mod, u32be } from "./internal/bytes.js";
+import { readArray, verdict, viewOf } from "./internal/check.js";
+import { evaluate, fromBytes as element192, interpolate, toBytes, type Gf2_192 } from "./internal/gf2_192.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 
 /** A sigma refusal, or an argument of the wrong type. */
@@ -159,6 +165,23 @@ type Node =
 
 type Leaf = Extract<Node, { readonly kind: "dlog" | "dhtuple" }>;
 
+/** A connective's own transcript header (section 4): its kind, `k` for a threshold, and its number of children. */
+type Header = Exclude<Node, Leaf>;
+
+/**
+ * The proposition as a tree, which the prover walks: a leaf, or a connective with its children's subtrees. Built by the
+ * decoder alongside the pre-order nodes, so it has the shape {@link MAX_DEPTH} bounds.
+ */
+type Tree =
+  | Leaf
+  | { readonly kind: "and" | "or"; readonly n: number; readonly children: readonly Tree[] }
+  | { readonly kind: "threshold"; readonly k: number; readonly n: number; readonly children: readonly Tree[] };
+
+type Branch = Exclude<Tree, Leaf>;
+
+/** The tree of a proposition not made by this package: never proved, as nothing takes such a proposition. */
+const NO_TREE: Tree = Object.freeze({ kind: "and", n: 0, children: Object.freeze([]) });
+
 /** A connective before its children are checked; a threshold's `k` as given. */
 type Connective = { readonly kind: "and" } | { readonly kind: "or" } | { readonly kind: "threshold"; readonly k: number };
 
@@ -205,23 +228,26 @@ function lengths(nodes: readonly Node[]): readonly [number, number] {
 }
 
 const PROPOSITION = mint();
-let build!: (nodes: Node[], depth: number, leaves: number) => Proposition;
+let build!: (nodes: Node[], depth: number, leaves: number, tree: Tree) => Proposition;
 let nodesOf!: (p: Proposition) => readonly Node[];
+let treeOf!: (p: Proposition) => Tree;
 let transcriptLengthOf!: (p: Proposition) => number;
 
 /** A sigma proposition (`docs/specs/sigma.md` section 3), valid by construction: only {@link fromValue} makes one. */
 export class Proposition {
   /** Pre-order, frozen. */
   readonly #nodes: readonly Node[];
+  readonly #tree: Tree;
   readonly #depth: number;
   readonly #leaves: number;
   readonly #proofLength: number;
   readonly #transcriptLength: number;
 
-  private constructor(token: Internal, nodes: Node[], depth: number, leaves: number) {
+  private constructor(token: Internal, nodes: Node[], depth: number, leaves: number, tree: Tree) {
     // without the token, nothing of the caller's is read or kept
     const minted = token === INTERNAL;
     this.#nodes = Object.freeze(minted ? nodes : []);
+    this.#tree = minted ? tree : NO_TREE;
     this.#depth = minted ? depth : 0;
     this.#leaves = minted ? leaves : 0;
     [this.#proofLength, this.#transcriptLength] = lengths(this.#nodes);
@@ -230,8 +256,9 @@ export class Proposition {
   }
 
   static {
-    build = (nodes, depth, leaves) => new Proposition(INTERNAL, nodes, depth, leaves);
+    build = (nodes, depth, leaves, tree) => new Proposition(INTERNAL, nodes, depth, leaves, tree);
     nodesOf = (p) => p.#nodes;
+    treeOf = (p) => p.#tree;
     transcriptLengthOf = (p) => p.#transcriptLength;
   }
 
@@ -283,9 +310,11 @@ interface Open {
   /** The deepest child so far. */
   readonly depth: number;
   readonly leaves: number;
+  /** The subtrees of its children decoded so far. */
+  readonly trees: Tree[];
 }
 
-type Step = { readonly kind: "decode"; readonly value: Value } | { readonly kind: "completed"; readonly depth: number; readonly leaves: number };
+type Step = { readonly kind: "decode"; readonly value: Value } | { readonly kind: "completed"; readonly depth: number; readonly leaves: number; readonly tree: Tree };
 
 type Decoded = { readonly kind: "leaf"; readonly node: Leaf } | { readonly kind: "connective"; readonly connective: Connective; readonly items: readonly Value[] };
 
@@ -308,15 +337,16 @@ function decode(value: Value): Result<Proposition, SigmaError> {
       if (d.value.kind === "leaf") {
         nodes.push(d.value.node);
         leaves += 1;
-        next = ok({ kind: "completed", depth: 1, leaves: 1 });
+        next = ok({ kind: "completed", depth: 1, leaves: 1, tree: d.value.node });
       } else {
         const header = nodes.length;
         nodes.push(PENDING);
-        next = advance({ kind: d.value.connective, items: d.value.items, next: 0, header, depth: 0, leaves: 0 }, stack, nodes);
+        next = advance({ kind: d.value.connective, items: d.value.items, next: 0, header, depth: 0, leaves: 0, trees: [] }, stack, nodes);
       }
     } else {
       const parent = stack.pop();
-      if (parent === undefined) return ok(build(nodes, step.depth, step.leaves));
+      if (parent === undefined) return ok(build(nodes, step.depth, step.leaves, step.tree));
+      parent.trees.push(step.tree);
       next = advance({ ...parent, depth: Math.max(parent.depth, step.depth), leaves: parent.leaves + step.leaves }, stack, nodes);
     }
     if (!next.ok) return next;
@@ -334,7 +364,9 @@ function advance(open: Open, stack: Open[], nodes: Node[]): Result<Step, SigmaEr
   const closed = close(open.kind, open.items.length, open.depth, open.leaves);
   if (!closed.ok) return closed;
   nodes[open.header] = closed.value.header;
-  return ok({ kind: "completed", depth: closed.value.depth, leaves: open.leaves });
+  const n = open.trees.length;
+  const tree: Tree = open.kind.kind === "threshold" ? { kind: "threshold", k: open.kind.k, n, children: open.trees } : { kind: open.kind.kind, n, children: open.trees };
+  return ok({ kind: "completed", depth: closed.value.depth, leaves: open.leaves, tree });
 }
 
 const DLOG_FIELDS: readonly string[] = Object.freeze(["pk"]);
@@ -518,9 +550,8 @@ function transcript(size: number): Transcript {
 }
 
 /**
- * A leaf's transcript bytes (section 4): `01 ‖ len(s) ‖ s ‖ len(c) ‖ c`, with `s` the leaf's statement and `c` its
- * commitment, recomputed from its challenge `e` and response `z` (section 2): `a = z·G − e·pk`, or `a = z·g − e·u` and
- * `b = z·h − e·v`.
+ * A leaf's commitment, recomputed from its challenge `e` and response `z` (section 2): `a = z·G − e·pk`, or
+ * `a = z·g − e·u` and `b = z·h − e·v`. The verifier's, and the prover's at a simulated leaf.
  *
  * Each commitment is one double-scalar multiplication, `z·base + e·(−statement)`, by noble's `mulAddUnsafe`
  * (Strauss–Shamir, one doubling chain for both): the same point as Rust's two multiplications and a subtraction, and
@@ -529,13 +560,18 @@ function transcript(size: number): Transcript {
  * scalar, keeps both scalars in noble's range: `z < q` is checked and `e < 2^192`, zero included. Both are public, so
  * the variable-time form is the right one.
  */
-function pushLeaf(out: Transcript, node: Leaf, e: Uint8Array, z: bigint): void {
+function commitmentsOf(node: Leaf, e: Uint8Array, z: bigint): readonly Uint8Array[] {
   const c = beToBig(e);
   const commit = (base: CurvePoint, statement: CurvePoint): Uint8Array => encode(base.mulAddUnsafe(z, statement.negate(), c));
-  const [opcode, points, commitments] =
-    node.kind === "dlog"
-      ? ([DLOG_OPCODE, [node.pk], [commit(Point.BASE, node.pk.point)]] as const)
-      : ([DH_TUPLE_OPCODE, node.points, [commit(node.points[0].point, node.points[2].point), commit(node.points[1].point, node.points[3].point)]] as const);
+  return node.kind === "dlog" ? [commit(Point.BASE, node.pk.point)] : [commit(node.points[0].point, node.points[2].point), commit(node.points[1].point, node.points[3].point)];
+}
+
+/**
+ * A leaf's transcript bytes (section 4): `01 ‖ len(s) ‖ s ‖ len(c) ‖ c`, with `s` the leaf's statement and `c` its
+ * commitment, here `commitments` (none in the prover's statement, section 7).
+ */
+function putLeaf(out: Transcript, node: Leaf, commitments: readonly Uint8Array[]): void {
+  const [opcode, points] = node.kind === "dlog" ? ([DLOG_OPCODE, [node.pk]] as const) : ([DH_TUPLE_OPCODE, node.points] as const);
   out.put([0x01]);
   out.length(statementLength(points.length));
   out.put(TREE_HEADER);
@@ -544,6 +580,22 @@ function pushLeaf(out: Transcript, node: Leaf, e: Uint8Array, z: bigint): void {
   out.put(TREE_BODY);
   out.length(commitments.length * ELEMENT_LENGTH);
   for (const a of commitments) out.put(a);
+}
+
+/** A connective's transcript bytes (section 4): `00 00 ‖ n`, `00 01 ‖ n` or `00 02 ‖ k ‖ n`. */
+function putHeader(out: Transcript, header: Header | Branch): void {
+  switch (header.kind) {
+    case "and":
+      out.put([0x00, 0x00]);
+      break;
+    case "or":
+      out.put([0x00, 0x01]);
+      break;
+    case "threshold":
+      out.put([0x00, 0x02, header.k]);
+      break;
+  }
+  out.length(header.n);
 }
 
 /**
@@ -575,24 +627,21 @@ function walk(p: Proposition, proof: Uint8Array): Result<{ readonly root: Uint8A
         if (zb === undefined) return err(short());
         const z = beToBig(zb);
         if (z >= Q) return err(RESPONSE_OUT_OF_RANGE);
-        pushLeaf(out, node, e, z);
+        putLeaf(out, node, commitmentsOf(node, e, z));
         // the connectives this leaf completes
         for (let top = stack.at(-1); top?.remaining === 0; top = stack.at(-1)) stack.pop();
         break;
       }
       case "and":
-        out.put([0x00, 0x00]);
-        out.length(node.n);
+        putHeader(out, node);
         stack.push({ rule: { kind: "and", e }, remaining: node.n, given: 0 });
         break;
       case "or":
-        out.put([0x00, 0x01]);
-        out.length(node.n);
+        putHeader(out, node);
         stack.push({ rule: { kind: "or", node: e, siblings: new Uint8Array(CHALLENGE_LENGTH) }, remaining: node.n, given: 0 });
         break;
       case "threshold": {
-        out.put([0x00, 0x02, node.k]);
-        out.length(node.n);
+        putHeader(out, node);
         const q: Gf2_192[] = [element192(e)];
         for (let i = node.k; i < node.n; i++) {
           const c = read.take(CHALLENGE_LENGTH);
@@ -672,5 +721,595 @@ export function verifyDlogBytes(key: Uint8Array, message: Uint8Array, proof: Uin
   const pk = decodeElement("pk", k);
   if (!pk.ok) return pk;
   const s = statementPoint("pk", pk.value);
-  return s.ok ? check(build([{ kind: "dlog", pk: s.value }], 1, 1), pf, m) : s;
+  if (!s.ok) return s;
+  const leaf: Leaf = { kind: "dlog", pk: s.value };
+  return check(build([leaf], 1, 1, leaf), pf, m);
+}
+
+// ------------------------------------------------------------------ the prover
+
+/** The bytes of a seed {@link prove} draws: 32, from the caller's cryptographic generator. */
+export const SEED_LENGTH = 32;
+
+/** Why the prover refused (section 7), or an argument of the wrong type. */
+export type SigmaProverRefusal = SigmaProverError | TypeMismatch;
+
+/** `proveWithSeed`'s seed (argument 3) that is not bytes. */
+const SEED_NOT_BYTES = argumentType("bytes", 3);
+/** `prove`'s source of randomness (argument 3) that is no function, or what it gives that is not 32 bytes. */
+const NOT_RANDOMNESS = argumentType("randomness", 3);
+const UNSATISFIED: SigmaProverError = Object.freeze({ kind: "UnsatisfiedProposition" });
+
+/** `D`, the 22 ASCII bytes that open the randomness key's input (section 7). */
+const KEY_DOMAIN = Uint8Array.from("dilf4s/sigma/prover/v2", (c) => c.charCodeAt(0));
+
+/** What a value is drawn for (section 7): its byte in each block's input. */
+const Purpose = { nonce: 0x00, response: 0x01, challenge: 0x02, coefficient: 0x03 } as const;
+type Purpose = (typeof Purpose)[keyof typeof Purpose];
+
+/** A usable secret (in `[1, q)`): the scalar, and its 32 big-endian bytes, which enter the key. */
+interface Usable {
+  readonly w: bigint;
+  readonly bytes: Uint8Array;
+}
+
+/**
+ * The prover's own copies of secret bytes (the secrets, the seed, the key), zeroed when the call ends, however it ends
+ * (a caller's getter or source of randomness may throw). Best effort: a `bigint` cannot be cleared, and the engine may
+ * have copied memory.
+ */
+type Owned = Uint8Array[];
+
+/** `f` given an empty {@link Owned}, which is zeroed once `f` returns or throws: a `finally` that only releases. */
+function holding<T>(f: (owned: Owned) => T): T {
+  const owned: Owned = [];
+  try {
+    return f(owned);
+  } finally {
+    for (const b of owned) b.fill(0);
+  }
+}
+
+/**
+ * A copy of caller bytes the prover owns, or `undefined` if they are not bytes: a secret (an integer of any length,
+ * leading zeros allowed), the seed (any length, hashed as given) and `prove`'s message (read again after the caller's
+ * source of randomness runs), none of which has a bound.
+ */
+function ownedCopy(x: unknown): Uint8Array | undefined {
+  const b = ownCopy(x, UNBOUNDED);
+  return typeof b === "number" ? undefined : b;
+}
+
+/** A secret's value if it lies in `[1, q)`, as 32 big-endian bytes the prover owns; any other witnesses nothing. */
+function usableOf(b: Uint8Array): Usable | undefined {
+  let at = 0;
+  while (at < b.length && b[at] === 0) at++;
+  const digits = b.subarray(at);
+  if (digits.length === 0 || digits.length > SCALAR_LENGTH) return undefined;
+  const w = beToBig(digits);
+  if (w >= Q) return undefined;
+  const bytes = new Uint8Array(SCALAR_LENGTH);
+  bytes.set(digits, SCALAR_LENGTH - digits.length);
+  return { w, bytes };
+}
+
+/**
+ * The secrets (argument 1): an array read by index, each element bytes, copied as it is read (a later element's getter
+ * cannot change an earlier one), reduced to its usable value and the copy zeroed. The usable ones, in order; the
+ * others are left out. Each kept copy is in `owned`.
+ */
+function secretsArg(x: unknown, owned: Owned): Result<readonly Usable[], TypeMismatch> {
+  const usable: Usable[] = [];
+  const read = readArray(x, "array", 1, (s, i): Result<undefined, TypeMismatch> => {
+    const b = ownedCopy(s);
+    if (b === undefined) return err(argumentType("bytes", 1, i));
+    const u = usableOf(b);
+    b.fill(0);
+    if (u !== undefined) {
+      owned.push(u.bytes);
+      usable.push(u);
+    }
+    return ok(undefined);
+  });
+  return read.ok ? ok(usable) : err(read.error);
+}
+
+/** Whether `x` can be called as a source of randomness: a function, not a revoked Proxy. */
+const isSource = (x: unknown): x is (n: number) => Uint8Array => typeof x === "function" && !isRevokedProxy(x);
+
+/**
+ * The seed `random` gives when asked for {@link SEED_LENGTH} bytes, copied into `owned`; `undefined` if it gives
+ * anything but 32 bytes (the source is then not one). What it throws is the caller's and propagates.
+ */
+function drawSeed(random: (n: number) => Uint8Array, owned: Owned): Uint8Array | undefined {
+  const given: unknown = random(SEED_LENGTH);
+  const seed = ownCopy(given, SEED_LENGTH);
+  if (seed === undefined || typeof seed === "number") return undefined;
+  owned.push(seed);
+  return seed.length === SEED_LENGTH ? seed : undefined;
+}
+
+/** `n` as 8 big-endian bytes (`n < 2^53`). */
+function u64be(n: number): Uint8Array {
+  const out = new Uint8Array(8);
+  out.set(u32be(Math.floor(n / 2 ** 32)), 0);
+  out.set(u32be(n >>> 0), 4);
+  return out;
+}
+
+/** The statement (section 7): the transcript (section 4) with every commitment empty, so each leaf ends `00 00`. */
+function statementOf(p: Proposition): Uint8Array {
+  const nodes = nodesOf(p);
+  let size = 0;
+  for (const node of nodes) {
+    switch (node.kind) {
+      case "dlog":
+        size += leafBytes(1, 0);
+        break;
+      case "dhtuple":
+        size += leafBytes(4, 0);
+        break;
+      case "and":
+      case "or":
+        size += 4;
+        break;
+      case "threshold":
+        size += 5;
+        break;
+    }
+  }
+  const out = transcript(size);
+  for (const node of nodes) {
+    if (node.kind === "dlog" || node.kind === "dhtuple") putLeaf(out, node, []);
+    else putHeader(out, node);
+  }
+  return out.bytes;
+}
+
+/**
+ * The randomness key (section 7), `K = Blake2b-256(D ‖ len(seed) ‖ seed ‖ count ‖ secrets ‖ len(statement) ‖
+ * statement ‖ len(message) ‖ message)`: each length and the count 8 bytes big-endian, each usable secret 32 bytes.
+ */
+function keyOf(seed: Uint8Array, secrets: readonly Usable[], statement: Uint8Array, message: Uint8Array): Uint8Array {
+  const parts: Uint8Array[] = [KEY_DOMAIN, u64be(seed.length), seed, u64be(secrets.length)];
+  for (const s of secrets) parts.push(s.bytes);
+  parts.push(u64be(statement.length), statement, u64be(message.length), message);
+  return hashPartsOf("BLAKE2b-256", parts);
+}
+
+/** Block `b` of a node and purpose: `Blake2b-256(K ‖ purpose ‖ b ‖ path)`, each child index 4 bytes big-endian. */
+function block(key: Uint8Array, purpose: Purpose, b: number, path: readonly number[]): Uint8Array {
+  const at = new Uint8Array(4 * path.length);
+  path.forEach((i, j) => {
+    at.set(u32be(i), 4 * j);
+  });
+  return hashPartsOf("BLAKE2b-256", [key, Uint8Array.of(purpose, b), at]);
+}
+
+/** A scalar in `[1, q)`: blocks 0 and 1 as one 64-byte big-endian integer, modulo `q − 1`, plus 1. */
+function scalarAt(key: Uint8Array, purpose: Purpose, path: readonly number[]): bigint {
+  const [b0, b1] = [block(key, purpose, 0, path), block(key, purpose, 1, path)];
+  const wide = new Uint8Array(2 * b0.length);
+  wide.set(b0, 0);
+  wide.set(b1, b0.length);
+  const n = (beToBig(wide) % (Q - 1n)) + 1n;
+  for (const b of [b0, b1, wide]) b.fill(0);
+  return n;
+}
+
+/** A challenge: the first 24 bytes of block 0. */
+const challengeAt = (key: Uint8Array, purpose: Purpose, path: readonly number[]): Uint8Array => block(key, purpose, 0, path).slice(0, CHALLENGE_LENGTH);
+
+/** The witness of a leaf among the usable secrets, if any. */
+type Finder = (leaf: Leaf) => bigint | undefined;
+
+/**
+ * Leaves' witnesses: `dlog(pk)` by `w·G = pk`, each usable secret's key computed once (and only if a `dlog` leaf
+ * needs it); `dhtuple(g, h, u, v)` by the first usable secret with `w·g = u` and `w·h = v`. Secret scalars multiply by
+ * noble's constant-time `multiply`.
+ */
+function finder(p: Proposition, secrets: readonly Usable[]): Finder {
+  const keys = new Map<bigint, bigint>();
+  if (nodesOf(p).some((n) => n.kind === "dlog")) {
+    for (const s of secrets) {
+      const pk = beToBig(encode(Point.BASE.multiply(s.w)));
+      if (!keys.has(pk)) keys.set(pk, s.w);
+    }
+  }
+  return (leaf) => {
+    if (leaf.kind === "dlog") return keys.get(beToBig(leaf.pk.bytes));
+    const [g, h, u, v] = leaf.points;
+    return secrets.find((s) => g.point.multiply(s.w).equals(u.point) && h.point.multiply(s.w).equals(v.point))?.w;
+  };
+}
+
+/** A child of a real threshold: simulated, or real. */
+type Choice = { readonly real: false; readonly tree: Tree } | { readonly real: true; readonly plan: Real };
+
+/**
+ * A subtree the secrets prove (section 7, step 1): its real nodes, each simulated subtree under them kept as a
+ * {@link Tree}. A real `and`'s children are all real; a real `or` has one real child, the first that can be, between
+ * the simulated ones; a real threshold the first `k` that can be.
+ */
+type Real =
+  | { readonly kind: "leaf"; readonly leaf: Leaf; readonly w: bigint }
+  | { readonly kind: "and"; readonly node: Branch; readonly children: readonly Real[] }
+  | { readonly kind: "or"; readonly node: Branch; readonly before: readonly Tree[]; readonly chosen: Real; readonly after: readonly Tree[] }
+  | { readonly kind: "threshold"; readonly node: Branch; readonly k: number; readonly children: readonly Choice[] };
+
+/**
+ * Step 1: the real nodes of `t`, or `undefined` if the secrets do not satisfy it. Children are searched in order and no
+ * further than the marking needs: an `and` stops at its first unsatisfied child, an `or` at its first satisfied one, a
+ * threshold once `k` are. Recursive, at most {@link MAX_DEPTH} calls deep (the decoder bounds the depth).
+ */
+function realize(t: Tree, find: Finder): Real | undefined {
+  switch (t.kind) {
+    case "dlog":
+    case "dhtuple": {
+      const w = find(t);
+      return w === undefined ? undefined : { kind: "leaf", leaf: t, w };
+    }
+    case "and": {
+      const children: Real[] = [];
+      for (const c of t.children) {
+        const r = realize(c, find);
+        if (r === undefined) return undefined;
+        children.push(r);
+      }
+      return { kind: "and", node: t, children };
+    }
+    case "or":
+      for (const [i, c] of t.children.entries()) {
+        const r = realize(c, find);
+        if (r !== undefined) return { kind: "or", node: t, before: t.children.slice(0, i), chosen: r, after: t.children.slice(i + 1) };
+      }
+      return undefined;
+    case "threshold": {
+      const children: Choice[] = [];
+      let real = 0;
+      for (const c of t.children) {
+        const r = real < t.k ? realize(c, find) : undefined;
+        if (r === undefined) children.push({ real: false, tree: c });
+        else {
+          children.push({ real: true, plan: r });
+          real += 1;
+        }
+      }
+      return real === t.k ? { kind: "threshold", node: t, k: t.k, children } : undefined;
+    }
+  }
+}
+
+/** The walk of steps 2 and 3: the key, the current node's path (pushed and popped around each child) and the transcript. */
+interface Walk {
+  readonly key: Uint8Array;
+  readonly path: number[];
+  readonly out: Transcript;
+}
+
+/** `f` run at child `i` of the current node. */
+function at<T>(w: Walk, i: number, f: () => T): T {
+  w.path.push(i);
+  const r = f();
+  w.path.pop();
+  return r;
+}
+
+/** A simulated subtree, its commitments written: its challenge, and its proof's bytes after that challenge, in order. */
+interface Simulated {
+  readonly e: Uint8Array;
+  readonly proof: readonly Uint8Array[];
+}
+
+/** A real subtree, its commitments written, waiting for its challenge (step 4) to answer. */
+type Committed =
+  | { readonly kind: "leaf"; readonly w: bigint; readonly r: bigint }
+  | { readonly kind: "and"; readonly children: readonly Committed[] }
+  | { readonly kind: "or"; readonly before: readonly Simulated[]; readonly chosen: Committed; readonly after: readonly Simulated[] }
+  | { readonly kind: "threshold"; readonly k: number; readonly children: readonly Slot[] };
+
+type Slot = { readonly real: false; readonly simulated: Simulated } | { readonly real: true; readonly committed: Committed };
+
+/**
+ * Step 2 inside a simulated subtree whose challenge is `e`: challenges split as the verifier splits them (each child of
+ * an `and` gets `e`; each child of an `or` but the last draws its own, the last gets the XOR; a threshold draws `Q`'s
+ * coefficients 1 to `n − k` at its path followed by the degree), each leaf a drawn response `z` and the commitment it
+ * implies. The transcript is written and the proof's bytes collected in pre-order. At most {@link MAX_DEPTH} deep.
+ */
+function simulate(t: Tree, e: Uint8Array, w: Walk, proof: Uint8Array[]): void {
+  switch (t.kind) {
+    case "dlog":
+    case "dhtuple": {
+      const z = scalarAt(w.key, Purpose.response, w.path);
+      putLeaf(w.out, t, commitmentsOf(t, e, z));
+      proof.push(bigToBE(z, SCALAR_LENGTH));
+      return;
+    }
+    case "and":
+      putHeader(w.out, t);
+      t.children.forEach((c, i) => {
+        at(w, i, () => {
+          simulate(c, e, w, proof);
+        });
+      });
+      return;
+    case "or": {
+      putHeader(w.out, t);
+      const last = t.children.length - 1;
+      let rest = e;
+      t.children.forEach((c, i) => {
+        at(w, i, () => {
+          const ei = i === last ? rest : challengeAt(w.key, Purpose.challenge, w.path);
+          if (i !== last) {
+            rest = xor(rest, ei);
+            proof.push(ei);
+          }
+          simulate(c, ei, w, proof);
+        });
+      });
+      return;
+    }
+    case "threshold": {
+      putHeader(w.out, t);
+      const q: Gf2_192[] = [element192(e)];
+      for (let d = 1; d <= t.children.length - t.k; d++) {
+        const c = at(w, d, () => challengeAt(w.key, Purpose.coefficient, w.path));
+        q.push(element192(c));
+        proof.push(c);
+      }
+      t.children.forEach((c, i) => {
+        at(w, i, () => {
+          simulate(c, toBytes(evaluate(q, i + 1)), w, proof);
+        });
+      });
+      return;
+    }
+  }
+}
+
+/** A simulated child of a real node, at the current path: its challenge drawn there, then simulated. */
+function simulatedChild(t: Tree, w: Walk): Simulated {
+  const e = challengeAt(w.key, Purpose.challenge, w.path);
+  const proof: Uint8Array[] = [];
+  simulate(t, e, w, proof);
+  return { e, proof };
+}
+
+/**
+ * Step 2 over the real nodes, in pre-order: each real leaf draws its nonce `r` and commits to `r·G`, or `(r·g, r·h)`,
+ * by noble's constant-time `multiply`; each simulated child is simulated under its drawn challenge. At most
+ * {@link MAX_DEPTH} deep.
+ */
+function commit(plan: Real, w: Walk): Committed {
+  switch (plan.kind) {
+    case "leaf": {
+      const r = scalarAt(w.key, Purpose.nonce, w.path);
+      const leaf = plan.leaf;
+      const commitments = leaf.kind === "dlog" ? [encode(Point.BASE.multiply(r))] : [encode(leaf.points[0].point.multiply(r)), encode(leaf.points[1].point.multiply(r))];
+      putLeaf(w.out, leaf, commitments);
+      return { kind: "leaf", w: plan.w, r };
+    }
+    case "and":
+      putHeader(w.out, plan.node);
+      return { kind: "and", children: plan.children.map((c, i) => at(w, i, () => commit(c, w))) };
+    case "or": {
+      putHeader(w.out, plan.node);
+      const chosenAt = plan.before.length;
+      const before = plan.before.map((t, i) => at(w, i, () => simulatedChild(t, w)));
+      const chosen = at(w, chosenAt, () => commit(plan.chosen, w));
+      const after = plan.after.map((t, j) => at(w, chosenAt + 1 + j, () => simulatedChild(t, w)));
+      return { kind: "or", before, chosen, after };
+    }
+    case "threshold":
+      putHeader(w.out, plan.node);
+      return {
+        kind: "threshold",
+        k: plan.k,
+        children: plan.children.map((c, i) =>
+          at(w, i, (): Slot => (c.real ? { real: true, committed: commit(c.plan, w) } : { real: false, simulated: simulatedChild(c.tree, w) })),
+        ),
+      };
+  }
+}
+
+/** `parts` appended to `out`, one by one (a spread would pass them all as arguments). */
+function append(out: Uint8Array[], parts: readonly Uint8Array[]): void {
+  for (const p of parts) out.push(p);
+}
+
+const ANSWERED: Result<undefined, never> = Object.freeze({ ok: true, value: undefined });
+
+/**
+ * Steps 4 and 5 on a real subtree whose challenge is `e`: the challenge pushed down (an `or`'s real child gets the XOR
+ * of `e` and its simulated siblings'; a threshold's real children get `Q(i)`, `Q` interpolated through `e` at 0 and its
+ * simulated children's challenges), each real leaf answering `z = r + e·w mod q`; the proof's bytes collected in
+ * pre-order (section 5). `path` is the subtree's. At most {@link MAX_DEPTH} deep.
+ */
+function respond(c: Committed, e: Uint8Array, path: number[], out: Uint8Array[]): Result<undefined, SigmaProverError> {
+  const child = (i: number, next: Committed, ei: Uint8Array): Result<undefined, SigmaProverError> => {
+    path.push(i);
+    const r = respond(next, ei, path, out);
+    path.pop();
+    return r;
+  };
+  switch (c.kind) {
+    case "leaf":
+      out.push(bigToBE(mod(c.r + beToBig(e) * c.w, Q), SCALAR_LENGTH));
+      return ANSWERED;
+    case "and":
+      for (const [i, next] of c.children.entries()) {
+        const r = child(i, next, e);
+        if (!r.ok) return r;
+      }
+      return ANSWERED;
+    case "or": {
+      const mine = [...c.before, ...c.after].reduce((acc, s) => xor(acc, s.e), e);
+      for (const s of c.before) {
+        out.push(s.e);
+        append(out, s.proof);
+      }
+      // the real child's challenge is written unless it is the last, which the verifier computes
+      if (c.after.length > 0) out.push(mine);
+      const r = child(c.before.length, c.chosen, mine);
+      if (!r.ok) return r;
+      c.after.forEach((s, j) => {
+        if (j < c.after.length - 1) out.push(s.e);
+        append(out, s.proof);
+      });
+      return ANSWERED;
+    }
+    case "threshold": {
+      const real = c.children.filter((s) => s.real).length;
+      if (real !== c.k) return err({ kind: "InvalidRealChildCount", path: [...path], expected: c.k, actual: real });
+      const xs = [0];
+      const ys = [element192(e)];
+      c.children.forEach((s, i) => {
+        if (!s.real) {
+          xs.push(i + 1);
+          ys.push(element192(s.simulated.e));
+        }
+      });
+      // n − k + 1 points: Q's degree is n − k, and its coefficients 1 to n − k are written
+      const q = interpolate(xs, ys);
+      for (const coefficient of q.slice(1)) out.push(toBytes(coefficient));
+      for (const [i, s] of c.children.entries()) {
+        if (!s.real) {
+          append(out, s.simulated.proof);
+          continue;
+        }
+        const r = child(i, s.committed, toBytes(evaluate(q, i + 1)));
+        if (!r.ok) return r;
+      }
+      return ANSWERED;
+    }
+  }
+}
+
+/** The bytes of `parts`, in order, in one array. */
+function joined(parts: readonly Uint8Array[]): Uint8Array {
+  let n = 0;
+  for (const p of parts) n += p.length;
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/**
+ * Section 7 over checked, owned input: step 1 (`UnsatisfiedProposition` if the root is not real), the key, steps 2 and
+ * 3 in one pre-order walk, the root challenge, then steps 4 and 5 in another. The key joins `owned`.
+ */
+function proveOwned(p: Proposition, secrets: readonly Usable[], message: Uint8Array, seed: Uint8Array, owned: Owned): Result<Uint8Array, SigmaProverError> {
+  const plan = realize(treeOf(p), finder(p, secrets));
+  if (plan === undefined) return err(UNSATISFIED);
+  const key = keyOf(seed, secrets, statementOf(p), message);
+  owned.push(key);
+  const out = transcript(transcriptLengthOf(p));
+  const committed = commit(plan, { key, path: [], out });
+  const root = challenge(out.bytes, message);
+  const proof: Uint8Array[] = [root];
+  const answered = respond(committed, root, [], proof);
+  return answered.ok ? ok(joined(proof)) : answered;
+}
+
+/** A canonical form decoded, its refusal held whole as the prover's `InvalidProposition`. */
+function decodeToProve(value: Value): Result<Proposition, SigmaProverError> {
+  const p = decode(value);
+  return p.ok ? p : err({ kind: "InvalidProposition", error: p.error });
+}
+
+/**
+ * A proof of `proposition` for `message` from `secrets` under `seed` (section 7): the same seed, usable secrets (in
+ * order), proposition and message give the same proof, which is how `sigma_dilf4s_v1.json` pins every prover. For
+ * tests and known answers; otherwise pass 32 fresh bytes from a cryptographic generator for every proof, or use
+ * {@link prove}.
+ *
+ * A secret is a big-endian unsigned integer of any length (leading zeros allowed); one outside `[1, q)` witnesses no
+ * leaf and is left out of the randomness. The secrets must satisfy the proposition, or it is
+ * `UnsatisfiedProposition`. Each argument's type is checked first, in order: a proposition this package decoded, an
+ * array (each secret bytes, copied as it is read), the message and the seed bytes (a seed of any length is hashed as
+ * given); what is not is a `TypeMismatch`. The prover's copies of the secrets, the seed and the key are zeroed when it
+ * returns. Not side-channel hardened (see the package's notes): nonces multiply by noble's constant-time `multiply`,
+ * but scalar arithmetic is `bigint`.
+ */
+export function proveWithSeed(proposition: Proposition, secrets: readonly Uint8Array[], message: Uint8Array, seed: Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
+  if (!PROPOSITION.has(proposition)) return err(NOT_A_PROPOSITION);
+  return holding((owned) => {
+    const ws = secretsArg(secrets, owned);
+    if (!ws.ok) return ws;
+    // no caller code runs past the secrets: the message is read in place when its memory is stable
+    const m = viewOf(message);
+    if (m === undefined) return err(MESSAGE_NOT_BYTES);
+    const s = ownedCopy(seed);
+    if (s === undefined) return err(SEED_NOT_BYTES);
+    owned.push(s);
+    return proveOwned(proposition, ws.value, m, s, owned);
+  });
+}
+
+/**
+ * {@link proveWithSeed} of a proposition in its canonical form ({@link Proposition.fromValue}). Each argument's type is
+ * checked first, then the form is decoded: one that does not decode is `InvalidProposition`, holding the decoder's
+ * `SigmaError` whole.
+ */
+export function proveValueWithSeed(proposition: Value, secrets: readonly Uint8Array[], message: Uint8Array, seed: Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
+  if (!isValue(proposition)) return err(NOT_A_VALUE);
+  return holding((owned) => {
+    const ws = secretsArg(secrets, owned);
+    if (!ws.ok) return ws;
+    const m = viewOf(message);
+    if (m === undefined) return err(MESSAGE_NOT_BYTES);
+    const s = ownedCopy(seed);
+    if (s === undefined) return err(SEED_NOT_BYTES);
+    owned.push(s);
+    const p = decodeToProve(proposition);
+    return p.ok ? proveOwned(p.value, ws.value, m, s, owned) : p;
+  });
+}
+
+/**
+ * A proof of `proposition` for `message` from `secrets` (section 7), under a seed of {@link SEED_LENGTH} bytes drawn
+ * from `random`, the caller's cryptographic generator (`@noble/hashes`' `randomBytes`, or `crypto.getRandomValues`
+ * into a fresh array): the SDK has no source of its own. `random` is called once, with 32, after every argument is
+ * checked and the message and secrets are copied into the prover's own memory, so nothing it does changes them.
+ *
+ * Refusals as {@link proveWithSeed}'s. A `random` that is not a function, or that gives anything but a `Uint8Array` of
+ * exactly 32 bytes, is a `TypeMismatch` of host type `randomness` at argument 3: the source is not one. What `random`
+ * throws is the caller's own and propagates (canonical-encoding.md section 1, "Caller code"), the prover's copies
+ * zeroed first.
+ */
+export function prove(proposition: Proposition, secrets: readonly Uint8Array[], message: Uint8Array, random: (n: number) => Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
+  if (!PROPOSITION.has(proposition)) return err(NOT_A_PROPOSITION);
+  return holding((owned) => {
+    const ws = secretsArg(secrets, owned);
+    if (!ws.ok) return ws;
+    const m = ownedCopy(message);
+    if (m === undefined) return err(MESSAGE_NOT_BYTES);
+    if (!isSource(random)) return err(NOT_RANDOMNESS);
+    // no caller code ran since the check: the source is called as checked
+    const s = drawSeed(random, owned);
+    return s === undefined ? err(NOT_RANDOMNESS) : proveOwned(proposition, ws.value, m, s, owned);
+  });
+}
+
+/**
+ * {@link prove} of a proposition in its canonical form: each argument's type is checked, then the form is decoded (one
+ * that does not decode is `InvalidProposition` and draws nothing), then the seed is drawn.
+ */
+export function proveValue(proposition: Value, secrets: readonly Uint8Array[], message: Uint8Array, random: (n: number) => Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
+  if (!isValue(proposition)) return err(NOT_A_VALUE);
+  return holding((owned) => {
+    const ws = secretsArg(secrets, owned);
+    if (!ws.ok) return ws;
+    const m = ownedCopy(message);
+    if (m === undefined) return err(MESSAGE_NOT_BYTES);
+    if (!isSource(random)) return err(NOT_RANDOMNESS);
+    const p = decodeToProve(proposition);
+    if (!p.ok) return p;
+    const s = drawSeed(random, owned);
+    return s === undefined ? err(NOT_RANDOMNESS) : proveOwned(p.value, ws.value, m, s, owned);
+  });
 }
