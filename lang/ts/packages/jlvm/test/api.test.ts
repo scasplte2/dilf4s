@@ -5,9 +5,9 @@
 import { cbor, models, Preview, Value, type HostType, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, compile, decode, evaluate, fromCanonical, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type Program } from "../src/index.js";
+import { Bindings, compile, decode, evaluate, fromCanonical, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type JlvmError, type Program } from "../src/index.js";
 import { Spans, parseProgram } from "../src/surface.js";
-import { expectErr, expectOk, hex } from "./vectors.js";
+import { expectErr, expectOk, hex, wireView } from "./vectors.js";
 
 const program = (text: string): Program => expectOk(parse(text), text.slice(0, 60));
 const data = expectOk(parseValue('{"x": 2}'), "data");
@@ -281,5 +281,19 @@ describe("the surface parser", () => {
     const deep = `${"[".repeat(300)}${"]".repeat(300)}`;
     expect(expectErr(parse(deep), "a program")).toMatchObject({ kind: "Limit" });
     expect(expectErr(parseValue(deep), "data")).toMatchObject({ kind: "Malformed" });
+  });
+});
+
+describe("the vector adapter", () => {
+  it("throws on an error with no wire view, keeping it as the cause, itself", async () => {
+    const unknown = Object.freeze({ kind: "NoSuchKind" }) as unknown as JlvmError;
+    const thrown = await Promise.resolve()
+      .then(() => wireView(unknown))
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown instanceof Error ? thrown.cause : undefined, "the error itself").toBe(unknown);
   });
 });

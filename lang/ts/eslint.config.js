@@ -25,16 +25,17 @@ export default tseslint.config(
         { selector: "ThrowStatement", message: "Library code returns a Result; it never throws." },
         // try/finally (no catch) is allowed, only to close iterators or release resources when caller code (a getter,
         // an iterator, a callback, a hand-made codec) throws mid-walk, as for...of closes its iterator. A catch clause
-        // stays banned: errors are never swallowed or turned into values, outside the two sanctioned files below.
+        // stays banned: errors are never swallowed or turned into values, outside the one sanctioned file below.
         { selector: "TryStatement[handler]", message: "Library code returns a Result; it has nothing to catch (try/finally is allowed only to release resources)." },
       ],
     },
   },
   {
-    // the three sanctioned catches, and only these files: signing's boundary around noble (which throws on adversarial
-    // bytes), core's guard around Array.isArray (which throws on a revoked Proxy), and the MCP server's stdio framing
-    // around JSON.parse (which has no form that does not throw). A catch anywhere else fails lint.
-    files: ["packages/signing/src/internal/attempt.ts", "packages/core/src/guard.ts", "packages/mcp/src/stdio.ts"],
+    // the one sanctioned catch, in this file alone: core's attempt, around one foreign call that refuses only by
+    // throwing and has no form that does not throw (noble on adversarial bytes, Array.isArray on a revoked Proxy, the
+    // ArrayBuffer brand check, JSON.parse), keeping what it threw under the call's closed tag. Every package, the MCP
+    // server included, calls foreign code through it; a catch anywhere else fails lint.
+    files: ["packages/core/src/foreign.ts"],
     rules: {
       "no-restricted-syntax": ["error", { selector: "ThrowStatement", message: "Library code returns a Result; it never throws." }],
     },

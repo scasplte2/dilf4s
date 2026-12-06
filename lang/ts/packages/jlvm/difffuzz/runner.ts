@@ -41,7 +41,7 @@ import {
   type TypeMismatch,
   Value,
 } from "@kd5ujc/dilf4s-core";
-import { Bindings, decode, DEFAULT_GAS_LIMIT, evaluate, parse, parseValue, toWire, type BindingsError, type JlvmError, type Outcome } from "@kd5ujc/dilf4s-jlvm";
+import { Bindings, decode, DEFAULT_GAS_LIMIT, evaluate, NOT_A_JLVM_ERROR, parse, parseValue, toWire, type BindingsError, type JlvmError, type Outcome } from "@kd5ujc/dilf4s-jlvm";
 
 type Outcomes = models.jlvmVectors.JlvmOutcome;
 
@@ -106,6 +106,7 @@ type Fault =
   | { readonly kind: "Bindings"; readonly name: string; readonly cause: BindingsError }
   | { readonly kind: "Evaluate"; readonly name: string; readonly cause: TypeMismatch }
   | { readonly kind: "ResultEncoding"; readonly name: string; readonly cause: EncodeError | TypeMismatch }
+  | { readonly kind: "NoWireView"; readonly name: string; readonly cause: JlvmError }
   | { readonly kind: "WarningEncoding"; readonly name: string; readonly cause: CanonicalError }
   | { readonly kind: "RecordEncoding"; readonly name: string; readonly cause: CanonicalError }
   | { readonly kind: "RecordRender"; readonly name: string; readonly cause: RenderError };
@@ -308,7 +309,11 @@ function record(c: Case): Result<string, Fault> {
     const hex = bytes.ok ? toHex(bytes.value) : bytes;
     if (!hex.ok) return failure({ kind: "ResultEncoding", name: c.name, cause: hex.error });
     outcome = { cbor: hex.value };
-  } else outcome = { error: toWire(o.result.error) };
+  } else {
+    const wire = toWire(o.result.error);
+    if (wire === NOT_A_JLVM_ERROR) return failure({ kind: "NoWireView", name: c.name, cause: o.result.error });
+    outcome = { error: wire };
+  }
   const warnings: Value[] = [];
   for (const w of o.warnings) {
     const v = warning(w.path.head, w.path.length);
@@ -374,6 +379,8 @@ function faultText(f: Fault): string {
       return `${f.name}: ${describeSchemaReason(f.cause.reason)}`;
     case "ResultEncoding":
       return `${f.name}: a result with no encoding: ${refusalText(f.cause)}`;
+    case "NoWireView":
+      return `${f.name}: an error with no wire view (${f.cause.kind})`;
     case "WarningEncoding":
       return `${f.name}: a warning with no encoding: ${refusalText(f.cause)}`;
     case "RecordEncoding":
