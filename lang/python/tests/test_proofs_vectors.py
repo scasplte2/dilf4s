@@ -1,5 +1,6 @@
 """`merkle_v2.json`, `trie_v2.json`, `poseidon_v1.json`, `zk_v2.json` and `zk_jlvm_v2.json` through the Python API."""
 
+import tracemalloc
 from enum import Enum
 from typing import Final, Literal, assert_never, get_args
 
@@ -902,3 +903,43 @@ def test_caller_arguments_are_checked_before_the_proof() -> None:
     assert trie_range_verify(T, mode, bytearray(root), b"", None, claims, not_a_proof) == Err(
         trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)
     ), "past the root, the claims as the reference checks them"
+
+
+def test_trie_verifiers_copy_no_buffer_before_a_refusal() -> None:
+    """Past a root of the digest's width, the key and each claim are checked by their measured lengths, and the prefix
+    or bounds are read only to list a verified proof: a refusal copies no caller buffer (a `memoryview`'s copy is a
+    Python allocation, which tracemalloc sees)."""
+    big = memoryview(bytes(1 << 20))
+    root = bytes(32)
+    mode = ok(KeyMode.fixed(1), "mode")
+    one = ok(Value.int(1), "1")
+    null_first = [(memoryview(b"\x01"), Value.null()), (big, one)]
+    checked = [(memoryview(b"\x01"), one)]
+    null_entry = Err(trie_errors.Encoding(reason=trie_encoding.NullEntryValue()))
+    prefix_undecodable = trie_prefix_verify(T, mode, root, b"", checked, one)
+    range_undecodable = trie_range_verify(T, mode, root, b"", None, checked, one)
+    assert isinstance(prefix_undecodable, Err), "an int is not a trie proof"
+    assert range_undecodable == prefix_undecodable, "the range refuses the proof as the prefix does"
+    key_past = Err(trie_errors.InvalidKey(reason=trie_key_reason.FixedLength(bytes=1, actual=1 << 20)))
+    tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        assert trie_verify(T, mode, root, big, one, one) == key_past
+        no_copy("a key past the mode")
+        assert trie_prefix_verify(T, mode, root, big, null_first, one) == null_entry
+        no_copy("a prefix, a null first claim")
+        assert trie_range_verify(T, mode, root, big, big, null_first, one) == null_entry
+        no_copy("bounds, a null first claim")
+        assert trie_prefix_verify(T, mode, root, big, checked, one) == prefix_undecodable
+        no_copy("a prefix, an undecodable proof")
+        assert trie_range_verify(T, mode, root, big, big, checked, one) == range_undecodable
+        no_copy("bounds, an undecodable proof")
+    finally:
+        tracemalloc.stop()
+
+
+def no_copy(name: str) -> None:
+    """The traced peak since the last reset is below any copy of a 1 MiB buffer; then the peak is reset."""
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.reset_peak()
+    assert peak < 1 << 16, f"{name}: {peak} bytes allocated, a buffer copied"

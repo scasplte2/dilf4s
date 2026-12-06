@@ -2,6 +2,7 @@ package xyz.kd5ujc.dilf4s.internal
 
 import cats.syntax.all._
 
+import scala.annotation.tailrec
 import scala.jdk.CollectionConverters._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
@@ -488,14 +489,36 @@ object Proofs {
   type ClaimValue = java.util.function.Function[xyz.kd5ujc.dilf4s.Value, CanonicalValue]
 
   /**
-   * The claims, each checked in order as the reference checks it (`TrieProofs.claimedPath`: its value, then its key on
-   * a view) before its key is copied: the first refused entry is the refusal, and no entry after it is read.
+   * The claims, each fetched from the caller's list in order and checked as the reference checks it
+   * (`TrieProofs.claimedPath`: its value, then its key on a view) before its key is copied: the first refused entry is
+   * the refusal, and no entry after it is fetched.
    */
   private def claimed(m: KeyMode, entries: Claims, value: ClaimValue): Either[TrieError, List[(ByteVector, CanonicalValue)]] =
-    entries.asScala.toList.traverse(e => claimedOf(m, e.getKey, value(e.getValue)))
+    claimedFrom(m, entries.iterator, value, Nil)
 
-  private def claimedOf(m: KeyMode, key: Array[Byte], v: CanonicalValue): Either[TrieError, (ByteVector, CanonicalValue)] =
-    TrieProofs.claimedPath(m, ByteVector.view(key), v).as(bv(key) -> v)
+  @tailrec
+  private def claimedFrom(
+    m:     KeyMode,
+    rest:  java.util.Iterator[? <: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value]],
+    value: ClaimValue,
+    done:  List[(ByteVector, CanonicalValue)]
+  ): Either[TrieError, List[(ByteVector, CanonicalValue)]] =
+    if (!rest.hasNext) done.reverse.asRight
+    else
+      claimedOf(m, rest.next(), value) match {
+        case Right(c) => claimedFrom(m, rest, value, c :: done)
+        case Left(e)  => e.asLeft
+      }
+
+  private def claimedOf(
+    m:     KeyMode,
+    entry: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value],
+    value: ClaimValue
+  ): Either[TrieError, (ByteVector, CanonicalValue)] = {
+    val (key, v) = (entry.getKey, value(entry.getValue))
+    // the copy only once the claim has passed: `map`, not `as`, whose argument is evaluated either way
+    TrieProofs.claimedPath(m, ByteVector.view(key), v).map(_ => bv(key) -> v)
+  }
 
   /**
    * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`

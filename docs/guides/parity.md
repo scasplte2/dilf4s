@@ -452,19 +452,19 @@ reference alone `MissingResource`; no row holds either.
 | §3 Producing inclusion and consistency proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:116`, `:135` | missing (verifier only) | missing (verifier only) (**GAP-8**) |
 | §3 Checking proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:222`, `:248` (`MerkleVerifier`) | `rs/proofs/src/merkle.rs:286`, `:328` | `ts/proofs/src/merkle.ts:461`, `:498` |
 | §4 Proof codecs | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:38` to `:52` | `rs/proofs/src/merkle.rs:171`, `:225` | `ts/proofs/src/merkle.ts:327`, `:403` |
-| JLVM forms (`merkle_verify`, `merkle_consistency_verify`) | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:97`, `:120` (the JLVM's consistency is its own, `lang/scala/jlvm/m/ProofOps.scala:158`) | `rs/proofs/src/merkle.rs:444`, `:466` | `ts/proofs/src/merkle.ts:595`, `:619` |
+| JLVM forms (`merkle_verify`, `merkle_consistency_verify`) | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:97`, `:120` (the JLVM's consistency is its own, `lang/scala/jlvm/m/ProofOps.scala:158`) | `rs/proofs/src/merkle.rs:482`, `:502` | `ts/proofs/src/merkle.ts:621`, `:645` |
 | §5 Persistent log (`merkle-log-state`) | `lang/scala/accumulators/m/merkle/MerkleLog.scala:46`, `:67` | n/a (no store) | n/a (no store) |
 
 ### 3.8 Binary Patricia trie (`trie.md`)
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §1 Modes | `lang/scala/accumulators/m/trie/TrieModel.scala:14` (`KeyMode`), `:48`, `:55` | `rs/proofs/src/trie/mod.rs:63`, `:71` | `ts/proofs/src/trie.ts:93`, `:101` |
+| §1 Modes | `lang/scala/accumulators/m/trie/TrieModel.scala:14` (`KeyMode`), `:48`, `:55` | `rs/proofs/src/trie/mod.rs:65`, `:73` | `ts/proofs/src/trie.ts:93`, `:101` |
 | §2, §3 Building and roots | `lang/scala/accumulators/m/trie/Trie.scala:49` (`putCanonical`), `:106` | `rs/proofs/src/trie/build.rs:19` (root from entries) | `ts/proofs/src/trie.ts:1115` (`trieRoot`) |
 | §4 Producing proofs | `lang/scala/accumulators/m/trie/Trie.scala:69`, `lang/scala/accumulators/m/trie/TrieProof.scala:246` | missing | missing (**GAP-8**) |
 | §4 Verification, lookup, prefix, range, linear listing checks | `lang/scala/accumulators/m/trie/TrieProof.scala:450`, `:45`, `:200`, `:203` | `rs/proofs/src/trie/proof.rs:202`, `:346`, `:509`, `:535` | `ts/proofs/src/trie.ts:648`, `:748`, `:786`, `:796` |
-| JLVM forms (`trie_verify`, `trie_prefix_verify`, `trie_range_verify`) | `lang/scala/accumulators/m/trie/TrieProof.scala:363`, `:407`, `:429` (the JLVM's own at `lang/scala/jlvm/m/ProofOps.scala:248`; the Java binding's `Trie.verifyRange`, `lang/java/src/main/java/xyz/kd5ujc/dilf4s/Trie.java:312`, bridges `verifyRangeClaims` at `lang/java/src/main/scala/xyz/kd5ujc/dilf4s/internal/Proofs.scala:540`) | `rs/proofs/src/trie/jlvm.rs:59`, `:81`, `:98` | `ts/proofs/src/trie.ts:952`, `:1042`, `:1069` |
-| §5 Proof codec; no emitted proof over `MaxProofWeight` | `lang/scala/accumulators/m/trie/TrieProof.scala:491`, `:562` | `rs/proofs/src/trie/proof.rs:89`, `:177` | `ts/proofs/src/trie.ts:408`, `:429` |
+| JLVM forms (`trie_verify`, `trie_prefix_verify`, `trie_range_verify`) | `lang/scala/accumulators/m/trie/TrieProof.scala:363`, `:407`, `:429` (the JLVM's own at `lang/scala/jlvm/m/ProofOps.scala:213`, `:259`, `:276`; the Java binding's `Trie.verifyRange`, `lang/java/src/main/java/xyz/kd5ujc/dilf4s/Trie.java:312`, bridges `verifyRangeClaims` at `lang/java/src/main/scala/xyz/kd5ujc/dilf4s/internal/Proofs.scala:563`) | `rs/proofs/src/trie/jlvm.rs:66`, `:144`, `:158` | `ts/proofs/src/trie.ts:952`, `:1042`, `:1069` |
+| §5 Proof codec; no emitted proof over `MaxProofWeight` | `lang/scala/accumulators/m/trie/TrieProof.scala:502`, `:573` | `rs/proofs/src/trie/proof.rs:89`, `:177` | `ts/proofs/src/trie.ts:408`, `:429` |
 | §6 Node store | `lang/scala/accumulators/m/trie/TrieStore.scala:94` | n/a | n/a |
 
 Typed reasons reconciled on 2026-12-03 (lane L3; every SDK now gives the same reason, `proofs-errors.cddl`):
@@ -687,8 +687,8 @@ decoder enforces the range that the schema states with the limit.
 | `canonical-max-weight` | 2^63 − 1 | `lang/scala/core/m/canonical/CanonicalValue.scala:432` | `rs/core/src/value.rs:81` | `ts/core/src/value.ts:55` |
 | `max-proof-weight` | 2^24 | `lang/scala/accumulators/m/ProofInput.scala:14` | `rs/proofs/src/lib.rs:27` | `ts/proofs/src/input.ts:11` |
 | `merkle-max-tree-index` | 2^63 − 1 | codec (`tree-index`, decoded at `lang/scala/accumulators/m/merkle/MerkleCodec.scala:43`) and `Long` positions | `rs/proofs/src/merkle.rs:13` | `ts/proofs/src/merkle.ts:36` |
-| `trie-max-fixed-key-bytes` | 1024 | `lang/scala/accumulators/m/trie/TrieModel.scala:27` | `rs/proofs/src/trie/mod.rs:46` | `ts/proofs/src/trie.ts:57` |
-| `trie-max-variable-key-bytes` | 65535 | `lang/scala/accumulators/m/trie/TrieModel.scala:28` | `rs/proofs/src/trie/mod.rs:48` | `ts/proofs/src/trie.ts:58` |
+| `trie-max-fixed-key-bytes` | 1024 | `lang/scala/accumulators/m/trie/TrieModel.scala:27` | `rs/proofs/src/trie/mod.rs:48` | `ts/proofs/src/trie.ts:57` |
+| `trie-max-variable-key-bytes` | 65535 | `lang/scala/accumulators/m/trie/TrieModel.scala:28` | `rs/proofs/src/trie/mod.rs:50` | `ts/proofs/src/trie.ts:58` |
 | `poseidon-max-inputs` | 4 | `lang/scala/core/m/hash/Poseidon.scala:74` | `rs/proofs/src/poseidon/mod.rs:21` | `ts/proofs/src/poseidon.ts:87` |
 | `poseidon-max-depth` | 256 | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:128` | `rs/proofs/src/poseidon/merkle.rs:16` | `ts/proofs/src/poseidon.ts:179` |
 | `versioned-max-value-bytes` | 2^20 | `lang/scala/accumulators/m/versioned/VersionedTrie.scala:28` | `rs/proofs/src/versioned/mod.rs:55` | `ts/proofs/src/versioned.ts:427` |

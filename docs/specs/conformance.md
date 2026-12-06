@@ -105,6 +105,9 @@ A refusal costs no more than the spec says, whatever the input:
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
   `Trie.verify`, `verifyPrefix` and `verifyRange` check the key, or each claim in order (its value, then its key
   against the mode), before copying it, and copy the prefix or bounds only to list a verified proof.
+- The Python binding's `trie_verify`, `trie_prefix_verify` and `trie_range_verify` check every argument's type, then
+  measure the root's width and the key, or each claim in order (its value, then its key's length), before copying a
+  `bytearray` or `memoryview`, and copy the prefix or bounds only to list a verified proof.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.

@@ -938,10 +938,13 @@ fn hash_entries<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<[Bound<'p
         .collect()
 }
 
+/// A claim as read: its key (checked to be bytes, not yet copied), the key's measured length, and its value.
+type Claim<'py> = (Bound<'py, PyAny>, usize, Value);
+
 /// `(key, value)` claims (a list or tuple of pairs of bytes and a `Value`, the argument at `place`): each key checked
-/// to be bytes and not yet copied (it is read through [`Reads`]), each value read. A claim that is not such a pair is
-/// refused by its place among them (`keyValue`).
-fn claims<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<(Bound<'py, PyAny>, Value)>, Fail<'py>> {
+/// to be bytes and measured, not yet copied (it is read through [`Reads`]), each value read. A claim that is not such a
+/// pair is refused by its place among them (`keyValue`).
+fn claims<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<Claim<'py>>, Fail<'py>> {
     items(obj, place)?
         .iter()
         .enumerate()
@@ -949,19 +952,23 @@ fn claims<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<(Bound<'py, PyA
             let entry = place.element(i);
             let [k, v] = tuple_of::<2>(e, HostType::KeyValue, entry)?;
             let not_entry = |f| Fail::refused_as(f, entry, HostType::KeyValue);
-            bytes_len(&k, entry).map_err(not_entry)?;
-            Ok((k, value(&v, entry).map_err(not_entry)?))
+            let n = bytes_len(&k, entry).map_err(not_entry)?;
+            Ok((k, n, value(&v, entry).map_err(not_entry)?))
         })
         .collect()
 }
 
-/// The keys of `claims` (the argument at `place`), read through `reads`.
-fn claim_keys<'a, 'py>(
+/// The claims' keys, each read through `reads` once every claim has passed [`trie::check_claim`] by its measured
+/// length, in order: a refused claim's buffers, and any after it, are never copied.
+fn checked_claims<'a, 'py>(
+    py: Python<'py>,
     reads: &mut Reads,
-    es: &'a [(Bound<'py, PyAny>, Value)],
+    m: KeyMode,
+    es: &'a [Claim<'py>],
     place: At,
 ) -> Result<Vec<Held<'a>>, Fail<'py>> {
-    es.iter().enumerate().map(|(i, (k, _))| reads.read(k, place.element(i))).collect()
+    es.iter().try_for_each(|(_, n, v)| trie::check_claim(m, *n, v)).map_err(trie_err(py))?;
+    es.iter().enumerate().map(|(i, (k, _, _))| reads.read(k, place.element(i))).collect()
 }
 
 /// The root of the trie holding `(key, valueHash)` entries (later duplicates win), each key checked against the mode.
@@ -1004,11 +1011,11 @@ fn trie_verify(
     call(py, || {
         let alg = trie_hashing_of(hashing, at(0))?;
         let m = mode_of(mode, at(1))?;
-        let (width, _) = (bytes_len(root, at(2))?, bytes_len(key, at(3))?);
+        let (width, key_len) = (bytes_len(root, at(2))?, bytes_len(key, at(3))?);
         let v = if claimed.is_none() { Value::Null } else { value(claimed, at(4))? };
         let p = value(proof, at(5))?;
-        // every argument's type, then the root's width, before a buffer is copied
-        with_hasher!(alg, H => trie_root_fits::<H>(width)).map_err(trie_err(py))?;
+        // every argument's type, then the root's width and the key's length, before a buffer is copied
+        with_hasher!(alg, H => trie_root_fits::<H>(width)).and_then(|()| m.check_len(key_len)).map_err(trie_err(py))?;
         let (r, k) = (bytes(root, at(2))?, bytes(key, at(3))?);
         let verdict =
             with_hasher!(alg, H => py.detach(|| trie::trie_verify(&TrieHashing::<H>::new(), m, &r, &k, &v, &p)));
@@ -1033,14 +1040,24 @@ fn trie_prefix_verify(
         let (width, _) = (bytes_len(root, at(2))?, bytes_len(prefix, at(3))?);
         let es = claims(entries, at(4))?;
         let p = value(proof, at(5))?;
-        // every argument's type, then the root's width, before a buffer is copied
+        // every argument's type, then the root's width and each claim, before a buffer is copied
         with_hasher!(alg, H => trie_root_fits::<H>(width)).map_err(trie_err(py))?;
-        let (r, x) = (bytes(root, at(2))?, bytes(prefix, at(3))?);
         let mut reads = Reads::default();
-        let keys = claim_keys(&mut reads, &es, at(4))?;
-        let claimed: Vec<(&[u8], &Value)> = keys.iter().zip(&es).map(|(k, (_, v))| (reads.get(k), v)).collect();
-        let verdict = with_hasher!(alg, H => py.detach(|| trie::trie_prefix_verify(&TrieHashing::<H>::new(), m, &r, &x, &claimed, &p)));
-        Ok(py_bool(py, verdict.map_err(trie_err(py))?))
+        let keys = checked_claims(py, &mut reads, m, &es, at(4))?;
+        let claimed: Vec<(&[u8], &Value)> = keys.iter().zip(&es).map(|(k, (_, _, v))| (reads.get(k), v)).collect();
+        let r = bytes(root, at(2))?;
+        let verdict = with_hasher!(alg, H => {
+            let checked = py.detach(|| trie::ListingClaims::<H>::check(m, &r, &claimed, &p)).map_err(trie_err(py))?;
+            match py.detach(|| checked.verified(&TrieHashing::<H>::new(), m)).map_err(trie_err(py))? {
+                None => false,
+                Some(listed) => {
+                    // the prefix read (a mutable buffer copied) only to list a verified proof
+                    let x = bytes(prefix, at(3))?;
+                    py.detach(|| listed.prefix(&x)).map_err(trie_err(py))?
+                }
+            }
+        });
+        Ok(py_bool(py, verdict))
     })
 }
 
@@ -1067,17 +1084,25 @@ fn trie_range_verify(
         }
         let es = claims(entries, at(5))?;
         let p = value(proof, at(6))?;
-        // every argument's type, then the root's width, before a buffer is copied
+        // every argument's type, then the root's width and each claim, before a buffer is copied
         with_hasher!(alg, H => trie_root_fits::<H>(width)).map_err(trie_err(py))?;
         let mut reads = Reads::default();
-        let (r, f) = (reads.read(root, at(2))?, reads.read(start, at(3))?);
-        let u = if until.is_none() { None } else { Some(reads.read(until, at(4))?) };
-        let keys = claim_keys(&mut reads, &es, at(5))?;
-        let claimed: Vec<(&[u8], &Value)> = keys.iter().zip(&es).map(|(k, (_, v))| (reads.get(k), v)).collect();
-        let verdict = with_hasher!(alg, H => py.detach(|| {
-            trie::trie_range_verify(&TrieHashing::<H>::new(), m, reads.get(&r), reads.get(&f), u.as_ref().map(|u| reads.get(u)), &claimed, &p)
-        }));
-        Ok(py_bool(py, verdict.map_err(trie_err(py))?))
+        let keys = checked_claims(py, &mut reads, m, &es, at(5))?;
+        let claimed: Vec<(&[u8], &Value)> = keys.iter().zip(&es).map(|(k, (_, _, v))| (reads.get(k), v)).collect();
+        let r = bytes(root, at(2))?;
+        let verdict = with_hasher!(alg, H => {
+            let checked = py.detach(|| trie::ListingClaims::<H>::check(m, &r, &claimed, &p)).map_err(trie_err(py))?;
+            match py.detach(|| checked.verified(&TrieHashing::<H>::new(), m)).map_err(trie_err(py))? {
+                None => false,
+                Some(listed) => {
+                    // the bounds read (mutable buffers copied) only to list a verified proof
+                    let f = bytes(start, at(3))?;
+                    let u = if until.is_none() { None } else { Some(bytes(until, at(4))?) };
+                    py.detach(|| listed.range(&f, u.as_deref())).map_err(trie_err(py))?
+                }
+            }
+        });
+        Ok(py_bool(py, verdict))
     })
 }
 

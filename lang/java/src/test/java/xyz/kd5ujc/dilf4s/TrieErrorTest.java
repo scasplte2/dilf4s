@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
+import java.util.AbstractList;
 import java.util.AbstractMap;
 import java.util.List;
 import java.util.Map;
@@ -63,22 +64,47 @@ final class TrieErrorTest {
     return reads.stream().map(AtomicInteger::get).toList();
   }
 
+  /** The caller's claims as a list that counts each element's fetches, by index. */
+  private static final class CountedList extends AbstractList<Map.Entry<byte[], Value>> {
+    private final List<Map.Entry<byte[], Value>> entries;
+    private final List<AtomicInteger> fetches;
+
+    CountedList(List<Map.Entry<byte[], Value>> entries, List<AtomicInteger> fetches) {
+      this.entries = entries;
+      this.fetches = fetches;
+    }
+
+    @Override
+    public Map.Entry<byte[], Value> get(int index) {
+      fetches.get(index).incrementAndGet();
+      return entries.get(index);
+    }
+
+    @Override
+    public int size() {
+      return entries.size();
+    }
+  }
+
   @Test
   void listingsRefuseARootOfAnotherWidthBeforeTheyReadAClaim() {
     final Trie.KeyMode mode = ok(Trie.variable(4), "variable");
     final Value proof = Value.nul();
     final List<AtomicInteger> reads = List.of(new AtomicInteger(), new AtomicInteger(), new AtomicInteger());
-    final List<Map.Entry<byte[], Value>> entries = List.of(
+    final List<AtomicInteger> fetches = List.of(new AtomicInteger(), new AtomicInteger(), new AtomicInteger());
+    final List<Map.Entry<byte[], Value>> entries = new CountedList(List.of(
       new CountedEntry(new byte[] {1}, Value.integer(1), reads.get(0)),
       new CountedEntry(new byte[] {2}, Value.nul(), reads.get(1)),
-      new CountedEntry(new byte[] {3}, Value.integer(3), reads.get(2)));
+      new CountedEntry(new byte[] {3}, Value.integer(3), reads.get(2))), fetches);
     assertEquals(rootWidth(31), err(Trie.verifyPrefix(SHA256, mode, new byte[31], new byte[0], entries, proof), "a prefix listing, a short root"));
     assertEquals(rootWidth(33), err(Trie.verifyRange(SHA256, mode, new byte[33], new byte[0], Optional.of(new byte[] {9}), entries, proof), "a range listing, a long root"));
-    assertEquals(List.of(0, 0, 0), counts(reads), "a root of another width is refused before any entry is read");
+    assertEquals(List.of(0, 0, 0), counts(fetches), "a root of another width is refused before any entry is fetched");
+    assertEquals(List.of(0, 0, 0), counts(reads), "or any key read");
     assertEquals(new TrieError.Encoding(new TrieError.EncodingReason.NullEntryValue()),
       err(Trie.verifyRange(SHA256, mode, new byte[32], new byte[0], Optional.empty(), entries, proof), "a range listing, a null second value"));
-    assertEquals(List.of(2, 2, 1), counts(reads),
-      "each key read once for its type; then each entry through the refused one once more, its own check before its key is copied, and none after it");
+    assertEquals(List.of(2, 2, 1), counts(fetches),
+      "each entry fetched once for its null check; then each through the refused one once more, in order, and none after it");
+    assertEquals(List.of(2, 2, 1), counts(reads), "each key read once for its type, and once more as its entry is checked before its key is copied");
   }
 
   @Test

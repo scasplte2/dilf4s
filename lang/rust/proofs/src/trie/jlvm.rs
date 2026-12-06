@@ -16,6 +16,7 @@ use dilf4s_core::value::Value;
 
 use super::{
     KeyMode, Listing, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieProof, TrieQuery,
+    VerifiedProof,
 };
 
 /// A caller's trusted root: a digest of `H`, or `Encoding` naming the root with the hash's expected and actual widths.
@@ -30,15 +31,21 @@ fn within(values: impl IntoIterator<Item = u64>) -> Result<(), TrieError> {
     if crate::claims_within(values) { Ok(()) } else { Err(TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT }) }
 }
 
-/// Claimed entries checked: each value non-null, then its key valid for the mode; then the values together within
-/// [`crate::MAX_PROOF_WEIGHT`]. None is hashed: [`listing_of`] commits them once the proof has verified.
-fn check_claims(mode: KeyMode, entries: &[(&[u8], &Value)]) -> Result<(), TrieError> {
+/// One claimed entry's own check, by its key's length: its value non-null (`Encoding` `NullEntryValue`), then the key's
+/// length against the mode (`InvalidKey`). A binding runs it on each measured key, in order, before it copies the key.
+pub fn check_claim(mode: KeyMode, key_len: usize, value: &Value) -> Result<(), TrieError> {
     // the entry's shape (a value) before its key, as Scala and TypeScript check them
+    if *value == Value::Null {
+        return Err(TrieEncodingReason::NullEntryValue.into());
+    }
+    mode.check_len(key_len)
+}
+
+/// Claimed entries checked: each by [`check_claim`]; then the values together within [`crate::MAX_PROOF_WEIGHT`].
+/// None is hashed: [`listing_of`] commits them once the proof has verified.
+fn check_claims(mode: KeyMode, entries: &[(&[u8], &Value)]) -> Result<(), TrieError> {
     for (k, v) in entries {
-        if **v == Value::Null {
-            return Err(TrieEncodingReason::NullEntryValue.into());
-        }
-        mode.check_key(k)?;
+        check_claim(mode, k.len(), v)?;
     }
     within(entries.iter().map(|(_, v)| v.weight()))
 }
@@ -76,6 +83,62 @@ pub fn trie_verify<H: Hasher>(
     }
 }
 
+/// A listing's claims checked against its decoded proof, before the proof's structure and root are checked and before
+/// the query is read: the steps [`trie_prefix_verify`] and [`trie_range_verify`] take first, in their order (the root's
+/// width, each claim, the claims' weight, then the proof's decoding). A binding reads (copies) the prefix or bounds
+/// only once [`ListingClaims::verified`] has verified the proof.
+pub struct ListingClaims<'e, H: Hasher> {
+    root: Digest<H>,
+    proof: TrieProof<H>,
+    entries: &'e [(&'e [u8], &'e Value)],
+}
+
+impl<'e, H: Hasher> ListingClaims<'e, H> {
+    /// The root's width, the claims ([`check_claim`], then their weight together), then the proof's decoding.
+    pub fn check(
+        mode: KeyMode,
+        root_bytes: &[u8],
+        entries: &'e [(&'e [u8], &'e Value)],
+        proof: &Value,
+    ) -> Result<Self, TrieError> {
+        let root = root_of::<H>(root_bytes)?;
+        check_claims(mode, entries)?;
+        let proof = TrieProof::<H>::from_value(proof)?;
+        Ok(Self { root, proof, entries })
+    }
+
+    /// The proof's structure and root checked, then the claims committed by `commit(v)`: `None` for a proof of another
+    /// trie (`false`, whatever the query).
+    pub fn verified(
+        &self,
+        hashing: &TrieHashing<H>,
+        mode: KeyMode,
+    ) -> Result<Option<VerifiedListing<'_, H>>, TrieError> {
+        Ok(self
+            .proof
+            .verify(hashing, mode, &self.root)?
+            .map(|proof| VerifiedListing { proof, claimed: listing_of(hashing, self.entries) }))
+    }
+}
+
+/// Checked claims against a verified proof: whether they are exactly its entries under a prefix or in a range.
+pub struct VerifiedListing<'a, H: Hasher> {
+    proof: VerifiedProof<'a, H>,
+    claimed: Listing<H>,
+}
+
+impl<H: Hasher> VerifiedListing<'_, H> {
+    /// Whether the claims, in key order, are exactly the entries under `prefix`; `NotCovered` if a stub lies inside it.
+    pub fn prefix(&self, prefix: &[u8]) -> Result<bool, TrieError> {
+        listing(self.proof.lists_prefix(prefix, &self.claimed), TrieQuery::Prefix)
+    }
+
+    /// Whether the claims, in key order, are exactly the entries in `[from, until)`; `NotCovered` if a stub lies inside.
+    pub fn range(&self, from: &[u8], until: Option<&[u8]>) -> Result<bool, TrieError> {
+        listing(self.proof.lists_range(from, until, &self.claimed), TrieQuery::Range)
+    }
+}
+
 /// `trie_prefix_verify [mode, root, prefix, entries, proof]`: `entries` (in key order) are exactly the trie's entries
 /// under `prefix`.
 pub fn trie_prefix_verify<H: Hasher>(
@@ -86,11 +149,8 @@ pub fn trie_prefix_verify<H: Hasher>(
     entries: &[(&[u8], &Value)],
     proof: &Value,
 ) -> Result<bool, TrieError> {
-    let r = root_of::<H>(root_bytes)?;
-    check_claims(mode, entries)?;
-    let p = TrieProof::<H>::from_value(proof)?;
-    let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
-    listing(v.lists_prefix(prefix, &listing_of(hashing, entries)), TrieQuery::Prefix)
+    let claims = ListingClaims::<H>::check(mode, root_bytes, entries, proof)?;
+    claims.verified(hashing, mode)?.map_or(Ok(false), |v| v.prefix(prefix))
 }
 
 /// `trie_range_verify [mode, root, from, until, entries, proof]`: `entries` (in key order) are exactly the trie's
@@ -104,9 +164,6 @@ pub fn trie_range_verify<H: Hasher>(
     entries: &[(&[u8], &Value)],
     proof: &Value,
 ) -> Result<bool, TrieError> {
-    let r = root_of::<H>(root_bytes)?;
-    check_claims(mode, entries)?;
-    let p = TrieProof::<H>::from_value(proof)?;
-    let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
-    listing(v.lists_range(from, until, &listing_of(hashing, entries)), TrieQuery::Range)
+    let claims = ListingClaims::<H>::check(mode, root_bytes, entries, proof)?;
+    claims.verified(hashing, mode)?.map_or(Ok(false), |v| v.range(from, until))
 }
