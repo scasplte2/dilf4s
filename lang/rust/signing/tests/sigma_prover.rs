@@ -507,12 +507,8 @@ fn many_secrets_are_read_in_order_wherever_the_witness_stands() {
     let witness_last: Vec<Vec<u8>> = others.iter().cloned().chain([secret(42)]).collect();
     let proof = proved(&p, &witness_last, b"m", &[1]);
     assert_ne!(proof, proved(&p, &[secret(42)], b"m", &[1]), "every usable secret enters the randomness");
-    let zero_sized = [FortyTwo; 150];
-    assert_eq!(
-        sigma::prove_with_seed(&p, &zero_sized, b"m", &[1]),
-        sigma::prove_with_seed(&p, &vec![secret(42); 150], b"m", &[1]),
-        "a secret read through AsRef"
-    );
+    let expected = proved(&p, &vec![secret(42); 150], b"m", &[1]);
+    assert_eq!(sigma::prove_with_seed(&p, &[FortyTwo; 150], b"m", &[1]), Ok(expected), "a secret read through AsRef");
     assert_eq!(
         sigma::prove_with_seed(&p, &[[0u8; 0]; 1 << 16], b"m", &[1]),
         Err(SigmaProverError::UnsatisfiedProposition),

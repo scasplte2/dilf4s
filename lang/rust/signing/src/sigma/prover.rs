@@ -730,3 +730,25 @@ mod invariant {
         }
     }
 }
+
+#[cfg(test)]
+mod usable_tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use super::{CHUNK, Usable};
+
+    /// Storage is taken only for usable secrets, a chunk of [`CHUNK`] at a time, never for the secrets given.
+    #[test]
+    fn storage_follows_the_usable_secrets_not_the_input() {
+        let capacity = |u: &Usable| u.0.iter().map(|c| c.capacity()).collect::<Vec<_>>();
+        let none = Usable::of(&[[0u8; 0]; 1 << 16]);
+        assert_eq!(capacity(&none), Vec::<usize>::new(), "no usable secret, no storage");
+        let mut given = vec![vec![0u8; 3]; 1 << 12];
+        given.extend((1..=65u8).map(|w| vec![w]));
+        let some = Usable::of(&given);
+        assert_eq!(capacity(&some), [CHUNK, CHUNK], "65 usable secrets in two chunks");
+        assert_eq!(some.iter().count(), 65);
+        assert!(some.iter().zip(1..=65u64).all(|(w, i)| *w == k256::Scalar::from(i)), "in the order given");
+    }
+}
