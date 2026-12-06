@@ -14,6 +14,8 @@ import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.Vrf
 import xyz.kd5ujc.dilf4s.error.{
   CryptoError => JCryptoError,
+  HostType,
+  SchemaReason,
   KesError => JKesError,
   KeyError => JKeyError,
   SigmaError => JSigmaError,
@@ -265,20 +267,53 @@ object Signatures {
   )
   def blsCheckKey(b: Bls12381, k: Array[Byte]): Result[Array[Byte], JCryptoError] = checkKey(b.codec)(k)
 
-  private def blsSignatures(b: Bls12381, ss: java.util.List[Array[Byte]]): Either[CryptoError, List[Signature[BlsPop]]] =
-    ss.asScala.toList.traverse(s => b.codec.signature(bv(s)))
+  /**
+   * Why a BLS call's read of a caller's list stopped: a key or signature the reference refuses, or an element (or an
+   * entry's key or message) the caller returns as null, refused as the boundary refuses a null element
+   * (`TypeMismatch`: `element` at the list's `position` and the element's index). The list is read here alone, once, so
+   * no second read can differ.
+   */
+  private enum BlsRead {
+    case Refused(error: CryptoError)
+    case HostNull(element: HostType, position: Int, index: Long)
+  }
+
+  private def blsRefused[A](e: Either[CryptoError, A]): Either[BlsRead, A] = e.leftMap(BlsRead.Refused(_))
+
+  private def blsRead[A](e: Either[BlsRead, A]): Result[A, JCryptoError] =
+    Values.result(e.left.map {
+      case BlsRead.Refused(error) => Errors.cryptoError(error)
+      case BlsRead.HostNull(element, position, index) =>
+        new JCryptoError.TypeMismatch(new SchemaReason.ArgumentType(element, position.toLong, java.util.OptionalLong.of(index)))
+    })
+
+  /**
+   * Each element of the caller's list read once, in order, and taken apart by `parts`, which reads each of its parts
+   * once: the first element that is null, or of which `parts` finds a part null, is `HostNull` of `element` at
+   * `position` and its index, and nothing past it is read.
+   */
+  private def captured[A, B](as: java.util.List[A], element: HostType, position: Int)(parts: A => Option[B]): Either[BlsRead, Vector[B]] =
+    as.asScala
+      .to(LazyList)
+      .foldLeftM(Vector.empty[B])((done, a) => Option(a).flatMap(parts).toRight(BlsRead.HostNull(element, position, done.size.toLong)).map(done :+ _))
+
+  /** Each signature, read once, then decoded in order: its width, then its point. */
+  private def blsSignatures(b: Bls12381, ss: java.util.List[Array[Byte]]): Either[BlsRead, Vector[Signature[BlsPop]]] =
+    captured(ss, HostType.BYTES, 1)(Option(_)).flatMap(_.traverse(s => blsRefused(b.codec.signature(bv(s)))))
 
   /** BLS's order (`signing.md` section 1): every key's width, then the signature's, measured uncopied; then each key. */
-  private def blsKeys(b: Bls12381, ks: List[Array[Byte]], s: Array[Byte]): Either[CryptoError, List[VerifyingKey[BlsPop]]] =
+  private def blsKeys(b: Bls12381, ks: Vector[Array[Byte]], s: Array[Byte]): Either[CryptoError, Vector[VerifyingKey[BlsPop]]] =
     ks.traverse_(k => b.codec.verifyingKeyWidth(size(k))) >> b.codec.signatureWidth(size(s)) >>
     ks.traverse(k => b.codec.verifyingKey(bv(k)))
 
+  /** The signatures, the list at argument 1, read once ([[captured]]), aggregated. */
   def blsAggregate(b: Bls12381, signatures: java.util.List[Array[Byte]]): Result[Array[Byte], JCryptoError] =
-    crypto(blsSignatures(b, signatures).flatMap(b.aggregate).map(_.bytes.toArray))
+    blsRead(blsSignatures(b, signatures).flatMap(ss => blsRefused(b.aggregate(ss.toList))).map(_.bytes.toArray))
 
   /**
-   * One message signed by every key: the keys must carry proofs of possession, checked by whoever admitted them. Every
-   * key's width and the signature's, then each key's point, then the signature's rules.
+   * One message signed by every key: the keys must carry proofs of possession, checked by whoever admitted them. The
+   * keys, the list at argument 1, read once; every key's width and the signature's, then each key's point, then the
+   * signature's rules.
    */
   def blsFastAggregateVerify(
     b:    Bls12381,
@@ -286,23 +321,27 @@ object Signatures {
     m:    Array[Byte],
     s:    Array[Byte]
   ): Result[java.lang.Boolean, JCryptoError] =
-    crypto(for {
-      ks  <- blsKeys(b, keys.asScala.toList, s)
-      sig <- b.codec.signature(bv(s))
-    } yield java.lang.Boolean.valueOf(b.fastAggregateVerify(ks, bv(m), sig)))
+    blsRead(for {
+      read <- captured(keys, HostType.BYTES, 1)(Option(_))
+      ks   <- blsRefused(blsKeys(b, read, s))
+      sig  <- blsRefused(b.codec.signature(bv(s)))
+    } yield java.lang.Boolean.valueOf(b.fastAggregateVerify(ks.toList, bv(m), sig)))
 
-  /** Each `(key, message)` pair signed, the signatures aggregated: every key's width and the signature's, then each key's point, then the signature's rules. */
+  /**
+   * Each `(key, message)` pair signed, the signatures aggregated. The pairs, the list at argument 1, read once: each
+   * entry, then its key, then its message; then every key's width and the signature's, then each key's point, then the
+   * signature's rules.
+   */
   def blsAggregateVerify(
     b:     Bls12381,
     pairs: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]],
     s:     Array[Byte]
-  ): Result[java.lang.Boolean, JCryptoError] = {
-    val ps = pairs.asScala.toList
-    crypto(for {
-      ks  <- blsKeys(b, ps.map(_.getKey), s)
-      sig <- b.codec.signature(bv(s))
-    } yield java.lang.Boolean.valueOf(b.aggregateVerify(ks.zip(ps.map(e => bv(e.getValue))), sig)))
-  }
+  ): Result[java.lang.Boolean, JCryptoError] =
+    blsRead(for {
+      read <- captured(pairs, HostType.MAP_ENTRY, 1)(e => Option(e.getKey).flatMap(k => Option(e.getValue).map(k -> _)))
+      ks   <- blsRefused(blsKeys(b, read.map(_._1), s))
+      sig  <- blsRefused(b.codec.signature(bv(s)))
+    } yield java.lang.Boolean.valueOf(b.aggregateVerify(ks.toList.zip(read.map(p => bv(p._2))), sig)))
 
   def blsPopProve(b: Bls12381, k: Array[Byte]): Result[Array[Byte], JCryptoError] =
     crypto(b.codec.signingKey(bv(k)).flatMap(b.popProve).map(_.bytes.toArray))
@@ -329,16 +368,17 @@ object Signatures {
 
   // ---- ecrecover (Ethereum)
 
+  /** Both widths, measured uncopied, before either array is copied; then the recovery over the copies. */
   def ecrecover(digest: Array[Byte], signature: Array[Byte]): Result[java.util.Optional[Array[Byte]], JCryptoError] =
     crypto(
-      Ecrecover
-        .recover(bv(digest), bv(signature))
+      (Ecrecover.widths(digest.length.toLong, signature.length.toLong) >> Ecrecover.recover(bv(digest), bv(signature)))
         .leftMap(_.toCryptoError)
         .map(_.fold(java.util.Optional.empty[Array[Byte]]())(a => java.util.Optional.of(a.toArray)))
     )
 
+  /** The key's length, measured uncopied, before the array is copied; then its form and point over the copy. */
   def ethereumAddress(key: Array[Byte]): Result[Array[Byte], JCryptoError] =
-    crypto(Ecrecover.address(bv(key)).leftMap(_.toCryptoError).map(_.toArray))
+    crypto((Ecrecover.keyLength(key.length.toLong) >> Ecrecover.address(bv(key))).leftMap(_.toCryptoError).map(_.toArray))
 
   // ---- ECVRF
 

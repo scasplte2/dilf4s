@@ -251,6 +251,11 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("bls_aggregate", lambda: signing.bls_aggregate(untyped(b"")), arg("array", 0)),
     ("bls_aggregate signature", lambda: signing.bls_aggregate(untyped([1])), arg("bytes", 0, 0)),
     (
+        "bls_aggregate later signature after a short one",
+        lambda: signing.bls_aggregate(untyped([b"", 1])),
+        arg("bytes", 0, 1),
+    ),
+    (
         "bls_fast_aggregate_verify key",
         lambda: signing.bls_fast_aggregate_verify(untyped([1]), b"", b""),
         arg("bytes", 0, 0),
@@ -289,6 +294,11 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ),
     ("bls_pop_verify proof after a short key", lambda: signing.bls_pop_verify(b"", untyped(1)), arg("bytes", 1)),
     ("ecrecover_address digest", lambda: signing.ecrecover_address(untyped(1), b""), arg("bytes", 0)),
+    (
+        "ecrecover_address signature after a short digest",
+        lambda: signing.ecrecover_address(bytes(31), untyped(1)),
+        arg("bytes", 1),
+    ),
     ("eth_address_of_key", lambda: signing.eth_address_of_key(untyped(1)), arg("bytes", 0)),
     ("SigningKey.from_seed scheme", lambda: signing.SigningKey.from_seed(untyped(1), R32), arg("signingScheme", 0)),
     ("SigningKey.from_seed seed", lambda: signing.SigningKey.from_seed("Ed25519", untyped(1)), arg("bytes", 1)),
@@ -589,7 +599,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 270
+    assert len(CASES) == 272
 
 
 def test_any_int_is_a_byte_limit() -> None:

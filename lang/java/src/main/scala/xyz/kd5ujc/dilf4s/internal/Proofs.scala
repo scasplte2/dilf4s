@@ -190,13 +190,49 @@ object Proofs {
   private def bytesLeafOf[H](h: Hasher[H], tagged: Boolean, leaf: Array[Byte]): Array[Byte] =
     hashing[H](tagged)(using h).leaf(bv(leaf)).bytes.toArray
 
-  def merkleRoot(tagged: Boolean, a: Algorithm, leafHashes: java.util.List[Array[Byte]]): Result[Array[Byte], JMerkleError] =
-    merkleRootOf(Hashes.hasher(a), tagged, leafHashes)
+  /**
+   * Why a Merkle producer's read of the caller's leaf hashes stopped: a hash the reference refuses (by its width), or an
+   * element the caller returns as null, refused as the boundary refuses a null element (`TypeMismatch`, `BYTES` at the
+   * list's position and the element's index). The list is read here alone, once, so no second read can differ.
+   */
+  private enum LeafRead {
+    case Refused(error: MerkleError)
+    case HostNull(index: Long)
+  }
 
-  private def merkleRootOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]]): Result[Array[Byte], JMerkleError] = {
+  /** A producer's outcome: a refused hash as the family's refusal; a null element as `TypeMismatch`, the list at `position`. */
+  private def leafRead[A](position: Int, e: Either[LeafRead, A]): Result[A, JMerkleError] =
+    Values.result(e.left.map {
+      case LeafRead.Refused(error) => Errors.merkleError(error)
+      case LeafRead.HostNull(index) =>
+        new JMerkleError.TypeMismatch(new SchemaReason.ArgumentType(HostType.BYTES, position.toLong, java.util.OptionalLong.of(index)))
+    })
+
+  /**
+   * The caller's leaf hashes as digests of `H`: each element read once, in order (the first null is `HostNull` at its
+   * index, and nothing past it is read); then every width, in order, on views of the arrays read; then each copied, so
+   * no array is copied and nothing is hashed before every width passes.
+   */
+  private def leafDigests[H](leafHashes: java.util.List[Array[Byte]])(using h: Hasher[H]): Either[LeafRead, Vector[Digest[H]]] =
+    for {
+      arrays <- indexed(leafHashes)((d, i) => Option(d).toRight(LeafRead.HostNull(i.toLong)))
+      _ <- arrays.zipWithIndex.traverse_ { case (d, i) =>
+        Digest.fromBytes[H](ByteVector.view(d)).leftMap(e => LeafRead.Refused(leafHashError(i, e)))
+      }
+      ds <- arrays.zipWithIndex.traverse { case (d, i) => Digest.fromBytes[H](bv(d)).leftMap(e => LeafRead.Refused(leafHashError(i, e))) }
+    } yield ds
+
+  private def leafHashError(index: Int, e: xyz.kd5ujc.core.hash.HashError): MerkleError =
+    MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.LeafHashes(index), e))
+
+  /** The root of the caller's leaf hashes, the list at `position` ([[leafDigests]]: read once, measured, then copied). */
+  def merkleRoot(tagged: Boolean, a: Algorithm, position: Int, leafHashes: java.util.List[Array[Byte]]): Result[Array[Byte], JMerkleError] =
+    merkleRootOf(Hashes.hasher(a), tagged, position, leafHashes)
+
+  private def merkleRootOf[H](h: Hasher[H], tagged: Boolean, position: Int, leafHashes: java.util.List[Array[Byte]]) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes).map(ds => MerkleTree.fromLeafHashes[H](ds).root.bytes.toArray))
+    leafRead(position, leafDigests[H](leafHashes).map(ds => MerkleTree.fromLeafHashes[H](ds).root.bytes.toArray))
   }
 
   private def inclusionOf[H](p: InclusionProof[H]): xyz.kd5ujc.dilf4s.Merkle.InclusionProof =
@@ -211,36 +247,42 @@ object Proofs {
   private def consistency[H: Hasher](p: xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof): Either[MerkleError, ConsistencyProof[H]] =
     digests[H](MerkleError.DigestSubject.Path(_))(p.path()).flatMap(ConsistencyProof.from(p.oldSize(), p.newSize(), _))
 
+  /** The inclusion proof of leaf `index` of the caller's leaf hashes, the list at `position` ([[leafDigests]]). */
   def inclusionProof(
     tagged:     Boolean,
     a:          Algorithm,
+    position:   Int,
     leafHashes: java.util.List[Array[Byte]],
     index:      Long
-  ): Result[xyz.kd5ujc.dilf4s.Merkle.InclusionProof, JMerkleError] = inclusionProofOf(Hashes.hasher(a), tagged, leafHashes, index)
+  ): Result[xyz.kd5ujc.dilf4s.Merkle.InclusionProof, JMerkleError] = inclusionProofOf(Hashes.hasher(a), tagged, position, leafHashes, index)
 
-  private def inclusionProofOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]], index: Long) = {
+  private def inclusionProofOf[H](h: Hasher[H], tagged: Boolean, position: Int, leafHashes: java.util.List[Array[Byte]], index: Long) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(
-      digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes)
-        .flatMap(ds => MerkleTree.fromLeafHashes[H](ds).inclusionProof(index))
+    leafRead(
+      position,
+      leafDigests[H](leafHashes)
+        .flatMap(ds => MerkleTree.fromLeafHashes[H](ds).inclusionProof(index).leftMap(LeafRead.Refused(_)))
         .map(inclusionOf)
     )
   }
 
+  /** The consistency proof from the first `oldSize` of the caller's leaf hashes, the list at `position` ([[leafDigests]]). */
   def consistencyProof(
     tagged:     Boolean,
     a:          Algorithm,
+    position:   Int,
     leafHashes: java.util.List[Array[Byte]],
     oldSize:    Long
-  ): Result[xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof, JMerkleError] = consistencyProofOf(Hashes.hasher(a), tagged, leafHashes, oldSize)
+  ): Result[xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof, JMerkleError] = consistencyProofOf(Hashes.hasher(a), tagged, position, leafHashes, oldSize)
 
-  private def consistencyProofOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]], oldSize: Long) = {
+  private def consistencyProofOf[H](h: Hasher[H], tagged: Boolean, position: Int, leafHashes: java.util.List[Array[Byte]], oldSize: Long) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(
-      digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes)
-        .flatMap(ds => MerkleTree.fromLeafHashes[H](ds).consistencyProof(oldSize))
+    leafRead(
+      position,
+      leafDigests[H](leafHashes)
+        .flatMap(ds => MerkleTree.fromLeafHashes[H](ds).consistencyProof(oldSize).leftMap(LeafRead.Refused(_)))
         .map(consistencyOf)
     )
   }

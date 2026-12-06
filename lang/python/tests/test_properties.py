@@ -31,9 +31,11 @@ from dilf4s.errors import (
     build,
     canonical,
     crypto_encoding_reason,
+    crypto_key_reason,
     crypto_subject,
     decode_reason,
     decode_refusal,
+    ecrecover_key_fault,
     encode,
     groth16_malformed_reason,
     jlvm_malformed_reason,
@@ -45,6 +47,7 @@ from dilf4s.errors import (
     zk_malformed_reason,
 )
 from dilf4s.errors import crypto as crypto_errors
+from dilf4s.errors import ecrecover as ecrecover_errors
 from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import hash as hash_errors
 from dilf4s.errors import jlvm as jlvm_errors
@@ -676,6 +679,9 @@ results = (
     proofs.bn254_pairing([(bytes(64), wide_a), (bytes(64), wide_b)]),
     proofs.groth16_verify(key, wide_proof, []),
     proofs.sp1_verify(wide_a, b"", wide_b),
+    signing.ecrecover_address(wide_a, wide_b),
+    signing.ecrecover_address(bytes(32), wide_b),
+    signing.eth_address_of_key(wide_a),
 )
 sys.stdout.buffer.write(pickle.dumps([result.error for result in results]))
 """
@@ -709,6 +715,9 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
 
     def words(reason: word_list_reason.WordListReason, separator: Preview | None = None) -> object:
         return key_errors.InvalidWordList(reason=reason, separator=separator)
+
+    def recovery(subject: crypto_subject.CryptoSubject, error: ecrecover_errors.EcrecoverError) -> object:
+        return crypto_errors.InvalidEncoding(subject=subject, reason=crypto_encoding_reason.Recovery(error=error))
 
     def bls_width(actual: int) -> crypto_errors.InvalidEncoding:
         subject = crypto_subject.Signature(scheme="BLS12-381-PoP")
@@ -753,6 +762,13 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
         zk_width("g2Point", 128, 20 * 2**20),
         groth16_width("proof", 256, 40 * 2**20),
         groth16_width("programVKey", 32, 20 * 2**20),
+        recovery(crypto_subject.EcrecoverDigest(), ecrecover_errors.DigestLength(actual=20 * 2**20)),
+        recovery(crypto_subject.EcrecoverSignature(), ecrecover_errors.SignatureLength(actual=20 * 2**20)),
+        crypto_errors.InvalidKey(
+            reason=crypto_key_reason.Recovery(
+                error=ecrecover_errors.InvalidPublicKey(fault=ecrecover_key_fault.Length(actual=20 * 2**20))
+            )
+        ),
     ]
 
 
