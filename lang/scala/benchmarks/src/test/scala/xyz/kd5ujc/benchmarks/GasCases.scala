@@ -691,15 +691,16 @@ object GasCases {
   }
 
   /**
-   * A vector's outcome, decoded: a refusal's error kind by its wire name, a value from its canonical encoding (hex),
-   * strictly, whose `false` is the `False` outcome. Its JSON rendering need not be strict JSON, so only the encoding
-   * decides.
+   * A vector's outcome, decoded: a refusal's error kind by the wire name its error object carries as `kind`
+   * (shared/schemas/jlvm-vectors.cddl), a value from its canonical encoding (hex), strictly, whose `false` is the `False`
+   * outcome. Its JSON rendering need not be strict JSON, so only the encoding decides.
    */
   private[benchmarks] def vectorOutcome(c: Json): Either[Exception, VectorOutcome] = {
     val outcome = c.hcursor.downField("outcome")
     if (outcome.downField("error").succeeded)
       outcome
-        .get[String]("error")
+        .downField("error")
+        .get[String]("kind")
         .flatMap(wire => JlvmErrorKind.fromWire(wire).toRight(FixtureFailure(FixtureInvariant.UnknownErrorKind(Preview.of(wire)))))
         .map(VectorOutcome.Refused(_))
     else
@@ -711,7 +712,7 @@ object GasCases {
   }
 
   /** groth16 and the BN254 family from the committed vectors: their inputs are fixed points and proofs. */
-  private def zk: IO[List[GasCase]] =
+  private[benchmarks] def zk: IO[List[GasCase]] =
     IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "jlvm_v2.json")), UTF_8)).flatMap { s =>
       // the programs of every committed vector that evaluates to a value other than false, decoded: such a vector that
       // does not decode fails the cases (a refused vector's program need not parse)

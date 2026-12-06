@@ -99,7 +99,8 @@ SUITES = {
         '7e-9999', '7e-999', '7e-99', '7e-9', '8e9999')))
     + named('literalExponent', Work.PARSE_DATA, ('parse data: 64 literals 7e-9999',)),
     Suite.IO_RESULT: named('resultByte', Work.ENCODE_RESULT, tuple(f'encode result: 60 rationals doubled {d} times' for d in (10, 15, 17))
-                           + ('encode result: an integer doubled 18 times',) + tuple(f'encode result: {v}' for v in ORDINARY)),
+                           + ('encode result: an integer doubled 18 times',) + tuple(f'encode result: {v}' for v in ORDINARY)
+                           + ('encode result: 1024 chains of 250 nested arrays, built a level at a time',)),
     Suite.EXTREMA: tuple(Case(f'{op}: {what}', op, Work.EVALUATE) for op, what in (
         ('max', 'a 4096-bit rational accumulator over 999 ones'), ('min', 'a 4096-bit rational accumulator over 999 ones'),
         ('max', 'a 4096-bit integer accumulator over 999 ones'),
@@ -322,7 +323,7 @@ def selftest():
             assert error == expected, f'{error!r} != {expected!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 6, 6, 16, 8, 8, 3, 6], [len(SUITES[s]) for s in Suite]
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 6, 6, 17, 8, 8, 3, 6], [len(SUITES[s]) for s in Suite]
     assert all(len({c.name for c in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     assert [c.work for c in SUITES[Suite.IO_EXPONENT]] == [Work.PARSE_PROGRAM] * 5 + [Work.PARSE_DATA]
     assert Dedup(Kind.INT, 5, Order.PERMUTED, Operation.INTERSECT).expected() == [

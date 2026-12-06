@@ -102,6 +102,103 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Right(Count(7L + (1 << 20), 8L)), counted(trailing, 7L + (1 << 20))))
   }
 
+  /**
+   * Values whose encodings outgrow the first array `encodeWithin` writes into (the weight and a little more): 64-bit
+   * integers weigh 1 and take 9 bytes, a rational of 4096-bit parts weighs 130 and takes over 1000, and a byte string
+   * after them crosses into a later array. Each is written once into an array sized by its weight and once measured
+   * first (a limit under 32 times the weight), into one of its exact length.
+   */
+  private val outgrowing: List[(String, CanonicalValue)] = {
+    val wide = BigInt(2).pow(4096) - 1
+    val rational = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(wide, wide - 1).fixture).fixture
+    List(
+      "1000 64-bit integers"         -> arr(Vector.fill(1000)(CInt(Long.MaxValue))*),
+      "rationals of 4096-bit parts"  -> arr(Vector.fill(8)(rational)*),
+      "integers, then a byte string" -> arr(CInt(Long.MinValue), CInt(Long.MaxValue), CBytes(ByteVector.fill(5000)(9)))
+    )
+  }
+
+  pureTest("encodeWithin writes the oracle's bytes past its first array, and into an exact one when measured first") {
+    outgrowing.foldLeft(success) {
+      case (acc, (name, v)) =>
+        val oracle = BufferedCbor.encode(v)
+        acc
+          .and(expect(oracle.size > v.weight + Filling.Slack, s"$name: ${oracle.size} bytes for weight ${v.weight}"))
+          .and(expect(Cbor.encodeWithin(v, Cbor.MaxEncodedBytes) == Right(oracle), s"$name: sized by its weight"))
+          .and(expect(v.weight > oracle.size / Cbor.EncodingPerWeight, s"$name: measured at a limit of its own length"))
+          .and(expect(Cbor.encodeWithin(v, oracle.size) == Right(oracle), s"$name: measured first"))
+    }
+  }
+
+  pureTest("nested arrays and maps, as deep as a value may be, are written as the oracle writes them") {
+    // a container's last child is entered in its place, and one with children after it is kept above them (the
+    // first level is a one-element array, so the empty array and map beside a deeper child never set the depth)
+    val deep = (1 to CanonicalValue.MaxDepth).foldLeft[CanonicalValue](CInt(-1)) { (v, i) =>
+      (i + 1) % 3 match {
+        case 0 => CanonicalValue.map(List("k" -> v, "kk" -> EmptyMap)).fixture
+        case 1 => arr(v, EmptyArray, EmptyMap)
+        case _ => arr(v)
+      }
+    }
+    expect.same(CanonicalValue.MaxDepth, deep.depth).and(expect.same(Right(BufferedCbor.encode(deep)), Cbor.encode(deep)))
+  }
+
+  pureTest("the measure reads containers in groups, whatever their number per level: it is the oracle's length") {
+    // around one group's size and past it, as arrays and as maps, and a wide level of uneven depths
+    val shared = CanonicalValue.map((1 to 20).map(k => s"k$k" -> arr(CInt(k.toLong), EmptyMap))).fixture
+    val wide = arr(Vector.fill(1 << 16)(arr(CInt(0)))*)
+    def deep(i: Int): CanonicalValue =
+      (0 until i % 7).foldLeft[CanonicalValue](txt("x" * i)) { (v, d) =>
+        if (d % 2 == 0) arr(v, CInt(i.toLong)) else CanonicalValue.map(List(s"k$d" -> v, "n" -> CNull)).fixture
+      }
+    val shapes = List(1, 15, 16, 17, 32, 33, 257).flatMap { n =>
+      List(
+        s"$n arrays of arrays" -> arr(Vector.fill(n)(arr(arr(CInt(1)), EmptyArray))*),
+        s"$n maps of arrays"   -> CanonicalValue.map((1 to n).map(k => s"k$k" -> arr(arr(CBool(true))))).fixture
+      )
+    } ++ List(
+      "1000 values of uneven depths" -> arr((0 until 1000).map(deep)*),
+      // one map met 100 times: each is listed only when its group reads it
+      "one map of 20 arrays, 100 times" -> arr(Vector.fill(100)(shared)*),
+      // one wide array met 16 times: a full group is read before the rest of its siblings are met
+      "one array of 65,536 one-element arrays, 16 times" -> arr(Vector.fill(16)(wide)*)
+    )
+    shapes.foldLeft(success) {
+      case (acc, (name, v)) =>
+        val length = BufferedCbor.encode(v).size
+        acc
+          .and(expect(Cbor.encodedLength(v) == length, s"$name: ${Cbor.encodedLength(v)} measured, $length encoded"))
+          .and(expect(Cbor.encode(v) == Right(BufferedCbor.encode(v)), s"$name: written as the oracle writes it"))
+    }
+  }
+
+  test("encodeWithin writes the oracle's bytes for generated values, sized by weight or measured") {
+    forall(CanonicalGens.value(4)) { v =>
+      val oracle = BufferedCbor.encode(v)
+      expect
+        .same(Right(oracle), Cbor.encodeWithin(v, Cbor.MaxEncodedBytes))
+        .and(expect.same(Right(oracle), Cbor.encodeWithin(v, oracle.size)))
+        .and(expect.same(oracle.size, Cbor.encodedLength(v)))
+    }
+  }
+
+  pureTest("Filling keeps every byte across its arrays: single bytes, a byte string spanning several, an empty one") {
+    val first = ByteVector.fill(10)(1)
+    val spanning = ByteVector((0 until 300).map(_.toByte)*)
+    val written = List[Filling => Filling](
+      s => first.foldLeft(s)((f, b) => f.byte(b & 0xff)),
+      s => Filling.bytes(s, FlatBytes(spanning), 0L),
+      s => Filling.bytes(s, FlatBytes(ByteVector.empty), 0L),
+      s => s.byte(0xab)
+    ).foldLeft(Filling(1L))((s, w) => w(s)).written
+    val exact = Filling.bytes(Filling(4L), FlatBytes(ByteVector(1, 2, 3, 4)), 0L).written
+    expect
+      .same(first ++ spanning :+ 0xab.toByte, written)
+      .and(expect(FlatBytes.isFlat(written), "joined into one array"))
+      .and(expect.same(ByteVector(1, 2, 3, 4), exact))
+      .and(expect.same(ByteVector.empty, Filling(1L).written))
+  }
+
   /** Every canonical encoding is at most `EncodingPerWeight` bytes per unit of weight, so a light value is never measured. */
   test("an encoding is at most EncodingPerWeight bytes per unit of its weight") {
     forall(CanonicalGens.value(3)) { v =>

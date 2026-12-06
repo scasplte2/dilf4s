@@ -648,7 +648,7 @@ object GasRatios extends IOApp {
       .fromList(cases.groupBy(_.name).collect { case (name, cs) if cs.size > 1 => name }.toList.sorted)
       .fold(cases.asRight[Error])(names => Error.DuplicateNames(names.toList).asLeft)
 
-  private def load: IO[(Jlvm, List[GasCase])] =
+  private[benchmarks] def load: IO[(Jlvm, List[GasCase])] =
     for {
       jlvm  <- Jlvm.load[IO]
       secp  <- Secp256k1.load[IO]
