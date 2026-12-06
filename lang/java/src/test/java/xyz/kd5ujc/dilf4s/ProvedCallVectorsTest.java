@@ -6,9 +6,12 @@ import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -27,8 +30,11 @@ import xyz.kd5ujc.dilf4s.ProvedCall.Unencodable;
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.DecodeFailure;
 import xyz.kd5ujc.dilf4s.error.DecodeReason;
+import xyz.kd5ujc.dilf4s.error.EncodeError;
+import xyz.kd5ujc.dilf4s.error.HostType;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.Preview;
+import xyz.kd5ujc.dilf4s.error.SchemaReason;
 
 /**
  * {@code shared/vectors/zk_jlvm_v2.json} (docs/specs/zk-jlvm.md) through the Java API, as the reference's
@@ -238,9 +244,11 @@ public class ProvedCallVectorsTest {
     final byte[] pv = hexAt(first, "publicValues");
     final BigInteger over = ProvedCall.MAX_GAS_LIMIT.add(BigInteger.ONE);
     // the gas limit, a caller's 64-bit unsigned integer, before the public values are read
-    assertEquals(new NoStatement.GasLimit(BigInteger.ONE.negate()), err(c.withGasLimit(BigInteger.ONE.negate()).statement(), "-1"));
-    assertEquals(new NoStatement.GasLimit(over), err(c.withGasLimit(over).statement(), "2^64"));
-    assertEquals(new Refusal.NoStatement(new NoStatement.GasLimit(over)), err(c.withGasLimit(over).check(new byte[] {(byte) 0xff}), "2^64"));
+    // named by its sign and its magnitude's bit length, never its digits
+    assertEquals(new NoStatement.GasLimit(true, 1), err(c.withGasLimit(BigInteger.ONE.negate()).statement(), "-1"));
+    assertEquals(new NoStatement.GasLimit(false, 65), err(c.withGasLimit(over).statement(), "2^64"));
+    assertEquals(new NoStatement.GasLimit(false, 4097), err(c.withGasLimit(BigInteger.ONE.shiftLeft(4096)).statement(), "2^4096"));
+    assertEquals(new Refusal.NoStatement(new NoStatement.GasLimit(false, 65)), err(c.withGasLimit(over).check(new byte[] {(byte) 0xff}), "2^64"));
     // 2^64 - 1 is a limit: the guest reads it, and it is Limit, with no gas used, whatever the program
     final Statement limited = ok(c.withGasLimit(ProvedCall.MAX_GAS_LIMIT).statement(), "2^64 - 1");
     assertEquals(new Outcome.Failed(JlvmError.Kind.LIMIT, Optional.empty(), Optional.empty()), limited.outcome());
@@ -261,11 +269,81 @@ public class ProvedCallVectorsTest {
       new NoStatement.BindingName(new Preview("\ufffd", 3, false), new Unencodable.NotCanonical(new CanonicalError.UnpairedSurrogate())),
       err(c.withEnv(Map.of(surrogate, Value.nul())).statement(), "a lone surrogate")
     );
+    // of two names that are not text, the first in code-point order, a lone surrogate its own code point
+    final Map<String, Value> twoSurrogates = new HashMap<>(c.env());
+    twoSurrogates.put(surrogate, Value.nul());
+    twoSurrogates.put("\ue000" + surrogate, Value.nul());
+    assertEquals(
+      new NoStatement.BindingName(new Preview("\ufffd", 3, false), new Unencodable.NotCanonical(new CanonicalError.UnpairedSurrogate())),
+      err(c.withEnv(twoSurrogates).statement(), "two names that are not text")
+    );
+    // a value whose commitment passes the ceiling, refused where its digest is computed
+    final Value heavy = IntStream.range(0, 40).boxed().reduce(Value.nul(), (v, i) -> ok(Value.array(List.of(v, v)), "doubled"), (a, b) -> a);
+    final EncodeError.TooLarge ceiling = new EncodeError.TooLarge((int) Cbor.MAX_ENCODED_BYTES);
+    final Call heavyData = new Call(c.name(), c.program(), heavy, c.env(), c.gasLimit());
+    assertEquals(new NoStatement.Input(ceiling), err(heavyData.statement(), "heavy data"));
+    assertEquals(new Refusal.NoStatement(new NoStatement.Input(ceiling)), err(heavyData.check(pv), "heavy data, checked"));
+    final Map<String, Value> heavyBinding = new HashMap<>(c.env());
+    heavyBinding.put("x", heavy);
+    assertEquals(new NoStatement.BindingValue(new Preview("x", 1, false), ceiling), err(c.withEnv(heavyBinding).statement(), "a heavy binding"));
     final byte[] trailing = java.util.Arrays.copyOf(pv, pv.length + 1);
     assertEquals(new Refusal.PublicValues(new Undecodable.Cbor(new CanonicalError.TrailingBytes(pv.length))), err(c.check(trailing), "a trailing byte"));
     assertEquals(
       new Refusal.PublicValues(new Undecodable.Statement(new DecodeFailure(List.of(), new DecodeReason.ExpectedType(List.of(DecodeReason.ValueKind.MAP), DecodeReason.ValueKind.NULL)))),
       err(c.check(new byte[] {(byte) 0xf6}), "null")
     );
+  }
+
+  @Test
+  void eachArgumentIsCheckedForNullThenTheGasLimitThenTheBindingsEntries() {
+    final Call c = call(calls().get(0));
+    final Map<String, Value> nullValue = new HashMap<>();
+    nullValue.put("x", null);
+    final BigInteger over = ProvedCall.MAX_GAS_LIMIT.add(BigInteger.ONE);
+    final SchemaReason.ArgumentType gasNull = new SchemaReason.ArgumentType(HostType.INTEGER, 4, OptionalLong.empty());
+    final SchemaReason.ArgumentType mapNull = new SchemaReason.ArgumentType(HostType.MAP, 3, OptionalLong.empty());
+    assertAll(
+      () -> assertEquals(new NoStatement.TypeMismatch(gasNull), err(ProvedCall.statement(backends(), c.program(), c.data(), nullValue, null), "null gas limit")),
+      () -> assertEquals(
+        new Refusal.TypeMismatch(gasNull),
+        err(ProvedCall.checkStatement(backends(), c.program(), c.data(), nullValue, null, new byte[0]), "null gas limit, checked")
+      ),
+      () -> assertEquals(new NoStatement.GasLimit(false, 65), err(ProvedCall.statement(backends(), c.program(), c.data(), nullValue, over), "gas before entries")),
+      () -> assertEquals(new NoStatement.TypeMismatch(mapNull), err(ProvedCall.statement(backends(), c.program(), c.data(), nullValue, c.gasLimit()), "a null value"))
+    );
+  }
+
+  @Test
+  void aNameTheBindingsGiveTwiceIsRefused() {
+    final Value.Map first = calls().get(0);
+    final Call c = call(first);
+    final Map<String, Value> twice = new IdentityHashMap<>();
+    twice.put(String.valueOf(new char[] {'x'}), Value.nul());
+    twice.put(String.valueOf(new char[] {'x'}), Value.nul());
+    final NoStatement duplicate = new NoStatement.DuplicateBinding(new Preview("x", 1, false));
+    assertAll(
+      () -> assertEquals(2, twice.size(), "two keys"),
+      () -> assertEquals(duplicate, err(c.withEnv(twice).statement(), "statement")),
+      () -> assertEquals(new Refusal.NoStatement(duplicate), err(c.withEnv(twice).check(hexAt(first, "publicValues")), "checked"))
+    );
+  }
+
+  @Test
+  void publicValuesWhoseOutcomeIsNoErrorsRecordAreRefused() {
+    final Value.Map first = calls().get(0);
+    final Call c = call(first);
+    final Value.Map pv = map(ok(Cbor.decode(hexAt(first, "publicValues")), "pv"));
+    final Value type = ok(Value.text("Type"), "Type");
+    final Value limit = ok(Value.text("Limit"), "Limit");
+    final Value var = ok(Value.text("var"), "var");
+    final List<Map.Entry<Map<String, Value>, Outcome.Failed>> impossible = List.of(
+      Map.entry(Map.of("error", type), new Outcome.Failed(JlvmError.Kind.TYPE, Optional.empty(), Optional.empty())),
+      Map.entry(Map.of("error", limit, "op", var), new Outcome.Failed(JlvmError.Kind.LIMIT, Optional.of(new JlvmError.Site.Var()), Optional.empty()))
+    );
+    assertAll(impossible.stream().map(r -> () -> {
+      final byte[] bytes = encoded(ok(pv.with("outcome", ok(Value.map(r.getKey()), "outcome")), "outcome"));
+      assertEquals(new Undecodable.ErrorRecord(r.getValue()), err(ProvedCall.decodeStatement(bytes), "decoded"));
+      assertEquals(new Refusal.PublicValues(new Undecodable.ErrorRecord(r.getValue())), err(c.check(bytes), "checked"));
+    }));
   }
 }

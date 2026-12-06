@@ -6,9 +6,11 @@ a statement, are refused with their typed case."""
 from dataclasses import dataclass
 from typing import Final, assert_never
 
-from dilf4s import Err, Ok, Result, Value, jlvm
+from dilf4s import Err, Ok, Preview, Result, Value, jlvm
 from dilf4s._proved_types import (
     BindingsMismatch,
+    BindingValueTooLarge,
+    DuplicateBinding,
     Failed,
     GasLimitMismatch,
     GasLimitOutOfRange,
@@ -16,9 +18,11 @@ from dilf4s._proved_types import (
     Groth16Cause,
     HashCause,
     InputMismatch,
+    InputTooLarge,
     LanguageMismatch,
     MerkleCause,
     NoStatementRefused,
+    NotAnErrorRecord,
     NotCbor,
     NotStatement,
     OutcomeMismatch,
@@ -37,7 +41,7 @@ from dilf4s._proved_types import (
     ZkCause,
 )
 from dilf4s.core import TypeMismatch, cbor_decode, cbor_encode
-from dilf4s.errors import canonical, decode_reason, decode_refusal
+from dilf4s.errors import canonical, decode_reason, decode_refusal, encode
 from dilf4s.jlvm import (
     MAX_PROVED_GAS_LIMIT,
     Mismatch,
@@ -48,7 +52,7 @@ from dilf4s.jlvm import (
     StatementRefusal,
 )
 
-from .support import Json, load, ok
+from .support import Json, argument, load, mismatch, ok, untyped
 
 FILE: Final = load("zk_jlvm_v2.json")
 
@@ -274,9 +278,11 @@ def test_a_call_the_guest_cannot_read_or_public_values_that_are_not_a_statement_
     pv = bytes.fromhex(row["publicValues"])
     over = MAX_PROVED_GAS_LIMIT + 1
     # the gas limit, a caller's 64-bit unsigned integer, before the public values are read
-    assert statement_of(c, gas_limit=-1) == Err(GasLimitOutOfRange(-1))
-    assert statement_of(c, gas_limit=over) == Err(GasLimitOutOfRange(over))
-    assert check(c, b"\xff", gas_limit=over) == Err(NoStatementRefused(GasLimitOutOfRange(over)))
+    # named by its sign and its magnitude's bit length, never its digits
+    assert statement_of(c, gas_limit=-1) == Err(GasLimitOutOfRange(True, 1))
+    assert statement_of(c, gas_limit=over) == Err(GasLimitOutOfRange(False, 65))
+    assert statement_of(c, gas_limit=1 << 4096) == Err(GasLimitOutOfRange(False, 4097))
+    assert check(c, b"\xff", gas_limit=over) == Err(NoStatementRefused(GasLimitOutOfRange(False, 65)))
     # 2**64 - 1 is a limit: the guest reads it, and it is Limit, with no gas used, whatever the program
     limited = ok(statement_of(c, gas_limit=MAX_PROVED_GAS_LIMIT), "2**64 - 1")
     assert (limited.outcome, limited.gas_limit, limited.gas_used) == (
@@ -291,7 +297,80 @@ def test_a_call_the_guest_cannot_read_or_public_values_that_are_not_a_statement_
         "outcome": ok(Value.map({"error": ok(Value.text("Limit"), "Limit")}), "outcome"),
     }
     assert check(c, encoded(limited_fields), gas_limit=MAX_PROVED_GAS_LIMIT) == Ok(limited)
+    # a value whose commitment passes the ceiling, refused where its digest is computed
+    heavy = NULL
+    for _ in range(40):
+        heavy = ok(Value.array([heavy, heavy]), "doubled")
+    ceiling = encode.TooLarge(limit=CEILING)
+    assert jlvm.statement(c.program, heavy, c.bindings, c.gas_limit) == Err(InputTooLarge(ceiling))
+    assert jlvm.check_statement(c.program, heavy, pv, c.bindings, c.gas_limit) == Err(
+        NoStatementRefused(InputTooLarge(ceiling))
+    )
+    named = {**c.bindings, "x": heavy}
+    assert jlvm.statement(c.program, c.data, named, c.gas_limit) == Err(
+        BindingValueTooLarge(Preview("x", 1, False), ceiling)
+    )
     assert check(c, pv + b"\x00") == Err(PublicValuesRefused(NotCbor(canonical.TrailingBytes(len(pv)))))
     assert check(c, b"\xf6") == Err(
         PublicValuesRefused(NotStatement(decode_refusal.Decode(decode_reason.ExpectedType(("map",), "null"), (), 0)))
     )
+
+
+CEILING: Final = 2**31 - 9
+"""The encoding ceiling (conformance.md section 4)."""
+
+NULL: Final = Value.null()
+
+
+def test_each_argument_type_then_the_gas_limit_then_the_bindings_are_checked_in_that_order() -> None:
+    row = FILE["calls"][0]
+    c = call(row)
+    over = MAX_PROVED_GAS_LIMIT + 1
+    # the public values' type, in O(1), before the gas limit's range
+    assert check(c, untyped("x"), gas_limit=over) == mismatch(argument("bytes", 2))
+    # the gas limit's range before the bindings are read
+    assert jlvm.statement(c.program, c.data, untyped({"x": 1}), over) == Err(GasLimitOutOfRange(False, 65))
+    assert jlvm.statement(c.program, c.data, untyped({"x": 1}), c.gas_limit) == mismatch(argument("bindings", 2))
+    # a name no Rust text holds (a lone surrogate) is not the bindings the call takes
+    assert jlvm.statement(c.program, c.data, {"\ud800": NULL}, c.gas_limit) == mismatch(argument("bindings", 2))
+    assert jlvm.check_statement(c.program, c.data, b"", {"\ud800": NULL}, c.gas_limit) == mismatch(
+        argument("bindings", 3)
+    )
+
+
+class Twin(str):
+    """A name a dict holds apart from every other: its own `__eq__` and `__hash__` are by identity."""
+
+    __slots__ = ()
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
+
+    def __hash__(self) -> int:
+        return id(self)
+
+
+def test_a_name_the_bindings_give_twice_is_refused() -> None:
+    row = FILE["calls"][0]
+    c = call(row)
+    twice: dict[str, Value] = {Twin("x"): NULL, Twin("x"): NULL}
+    assert len(twice) == 2, "two keys"
+    duplicate = DuplicateBinding(Preview("x", 1, False))
+    assert jlvm.statement(c.program, c.data, twice, c.gas_limit) == Err(duplicate)
+    pv = bytes.fromhex(row["publicValues"])
+    assert jlvm.check_statement(c.program, c.data, pv, twice, c.gas_limit) == Err(NoStatementRefused(duplicate))
+
+
+def test_public_values_whose_outcome_is_no_errors_record_are_refused() -> None:
+    row = FILE["calls"][0]
+    c = call(row)
+    fields = fields_of(bytes.fromhex(row["publicValues"]))
+    text = lambda t: ok(Value.text(t), t)  # noqa: E731
+    impossible = [
+        ({"error": text("Type")}, Failed("Type", None, None)),
+        ({"error": text("Limit"), "op": text("var")}, Failed("Limit", "var", None)),
+    ]
+    for outcome, record in impossible:
+        pv = encoded({**fields, "outcome": ok(Value.map(outcome), "outcome")})
+        assert jlvm.decode_statement(pv) == Err(NotAnErrorRecord(record)), record
+        assert check(c, pv) == Err(PublicValuesRefused(NotAnErrorRecord(record))), record

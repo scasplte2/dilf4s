@@ -124,6 +124,16 @@ export function valueCommitmentIntoWithin(hash: Absorber, value: Value, maxBytes
  * {@link valueCommitmentWithin} counts it: a byte string from its length, any other value as {@link fitsWithin}
  * settles it. The refusal names `limit`.
  */
+/**
+ * Whether `value`'s commitment is within the encoder's ceiling, settled as {@link hashCommitment} settles it (from the
+ * value's weight when that decides it, else measured), with nothing hashed: for a caller that checks several
+ * commitments before it hashes any. Unchecked; internal to the SDK.
+ */
+export function commitmentFitsOf(value: Value): Result<undefined, TooLarge> {
+  const floor = value.kind === "bytes" ? BigInt(value.length) : value.weight;
+  return floor >= BigInt(MAX_ENCODED_BYTES) ? err(tooLarge(MAX_ENCODED_BYTES)) : commitmentFits(value, MAX_ENCODED_BYTES);
+}
+
 function commitmentFits(value: Value, limit: number): Result<undefined, TooLarge> {
   if (value.kind === "bytes") return value.length < limit ? ok(undefined) : err(tooLarge(limit));
   return fitsWithin(value, 1, limit);

@@ -17,15 +17,20 @@ extern crate alloc;
 
 use alloc::collections::BTreeMap;
 
+use dilf4s_core::cbor::{MAX_ENCODED_BYTES, TooLarge};
 use dilf4s_core::codec::Model;
 use dilf4s_core::generated::codec_errors::{CanonicalError, DecodeReason, ValueKind};
-use dilf4s_core::generated::zk_jlvm::{ZkJlvmOutcome, ZkJlvmResult, ZkJlvmStatement};
+use dilf4s_core::generated::hash_errors::HashErrorKind;
+use dilf4s_core::generated::jlvm_errors::{JlvmErrorKind, JlvmSite};
+use dilf4s_core::generated::zk_jlvm::{
+    ZkJlvmCause, ZkJlvmError, ZkJlvmHashCause, ZkJlvmOutcome, ZkJlvmResult, ZkJlvmStatement,
+};
 use dilf4s_core::generated::zk_jlvm_vectors::{
     ZkJlvmCall, ZkJlvmOutcomeHex, ZkJlvmResultHex, ZkJlvmStatementHex, ZkJlvmVectors,
 };
 use dilf4s_core::hash::HashAlgorithm;
-use dilf4s_core::{DecodeFailure, Value, hex, json};
-use dilf4s_jlvm::proved::{self, CheckRefusal, Mismatch, StatementField, Undecodable};
+use dilf4s_core::{DecodeFailure, Preview, Value, hex, json};
+use dilf4s_jlvm::proved::{self, CheckRefusal, Mismatch, NoStatement, StatementField, Undecodable};
 use dilf4s_jlvm::{Config, Jlvm, JlvmError, Native, decode, parse, parse_value};
 use dilf4s_proofs::zk::groth16;
 
@@ -214,6 +219,77 @@ fn check_statement_refuses_public_values_that_are_not_a_statement() {
             reason: DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Null },
         }))),
         "null"
+    );
+}
+
+/// An error's record holds `op` exactly for the kinds with a site, and `cause` for `Crypto` alone (zk-jlvm.md section
+/// 2): public values whose outcome is any other record are no statement, even in their canonical encoding.
+#[test]
+fn public_values_whose_outcome_is_no_errors_record_are_refused() {
+    let v = load();
+    let jlvm = Jlvm::new(Native::new().unwrap());
+    let c = &v.calls[0];
+    let s = proved::decode_statement(&hex::decode(&c.public_values).unwrap()).unwrap();
+    let hash = || Some(ZkJlvmCause::ZkJlvmHashCause(ZkJlvmHashCause { hash: HashErrorKind::InvalidLength }));
+    let records = [
+        ("Type without op", ZkJlvmError { error: JlvmErrorKind::Type, op: None, cause: None }),
+        ("Limit with op", ZkJlvmError { error: JlvmErrorKind::Limit, op: Some(JlvmSite::Var), cause: None }),
+        ("Arity with a cause", ZkJlvmError { error: JlvmErrorKind::Arity, op: Some(JlvmSite::Var), cause: hash() }),
+        ("OutOfGas with a cause", ZkJlvmError { error: JlvmErrorKind::OutOfGas, op: None, cause: hash() }),
+    ];
+    for (name, record) in records {
+        let bytes = proved::public_values(&ZkJlvmStatement {
+            outcome: ZkJlvmOutcome::ZkJlvmError(record.clone()),
+            ..s.clone()
+        })
+        .unwrap();
+        assert_eq!(proved::decode_statement(&bytes), Err(Undecodable::ErrorRecord(record.clone())), "{name}");
+        assert_eq!(
+            proved::check_statement(&jlvm, &call(c), &bytes),
+            Err(CheckRefusal::PublicValues(Undecodable::ErrorRecord(record))),
+            "{name}: checked"
+        );
+    }
+    // the records an error has decode
+    let crypto = ZkJlvmError { error: JlvmErrorKind::Crypto, op: Some(JlvmSite::Var), cause: hash() };
+    let limit = ZkJlvmError { error: JlvmErrorKind::Limit, op: None, cause: None };
+    for record in [crypto, limit] {
+        let changed = ZkJlvmStatement { outcome: ZkJlvmOutcome::ZkJlvmError(record), ..s.clone() };
+        assert_eq!(proved::decode_statement(&proved::public_values(&changed).unwrap()), Ok(changed.clone()));
+    }
+}
+
+/// `k` doublings of `leaf`: a value of `2^k` leaves held in `k` arrays, whose commitment passes the ceiling from 31 on.
+fn doubled(leaf: Value, k: usize) -> Value {
+    (0..k).fold(leaf, |v, _| Value::array(vec![v.clone(), v]).unwrap())
+}
+
+/// A call whose data or binding value commits past the ceiling has no statement, refused where its digest is computed:
+/// for `check_statement`, after the fields compared before it.
+#[test]
+fn a_call_whose_data_or_binding_commits_past_the_ceiling_has_no_statement() {
+    let v = load();
+    let jlvm = Jlvm::new(Native::new().unwrap());
+    let c = &v.calls[0];
+    let public = hex::decode(&c.public_values).unwrap();
+    let heavy = doubled(Value::Null, 40);
+    let ceiling = TooLarge { limit: MAX_ENCODED_BYTES };
+    let data = proved::Call { data: heavy.clone(), ..call(c) };
+    assert_eq!(proved::statement(&jlvm, &data), Err(NoStatement::Input(ceiling)), "data");
+    assert_eq!(
+        proved::check_statement(&jlvm, &data, &public),
+        Err(CheckRefusal::NoStatement(NoStatement::Input(ceiling))),
+        "data, checked"
+    );
+    let mut env = call(c).env;
+    env.insert(String::from("x"), heavy);
+    let bound = proved::Call { env, ..call(c) };
+    let binding = NoStatement::BindingValue { name: Preview::of("x"), cause: ceiling };
+    assert_eq!(proved::statement(&jlvm, &bound), Err(binding.clone()), "binding");
+    assert_eq!(
+        proved::check_statement(&jlvm, &bound, &public),
+        Err(CheckRefusal::NoStatement(binding)),
+        "binding, checked"
     );
 }
 

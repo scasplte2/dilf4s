@@ -138,7 +138,7 @@ committed. `OutOfGas` is pinned by its kind and `gasUsed`, which is then the lim
 | `schedule` | the gas schedule's version, 1 |
 | `program` | the program's identity, `taggedHash_SHA-256("dilf4s/jlvm/program/v1", cbor(program))` |
 | `input` | `taggedHash_SHA-256("dilf4s/zk/jlvm/input/v1", commit(data))` |
-| `bindings` | `taggedHash_SHA-256("dilf4s/zk/jlvm/bindings/v1", e₁ ‖ … ‖ eₙ)`, the bindings in name order (UTF-8 byte order), each `eᵢ = taggedHash_SHA-256("dilf4s/zk/jlvm/binding/v1", cbor(nameᵢ) ‖ commit(valueᵢ))`; no bindings is the tagged hash of nothing |
+| `bindings` | `taggedHash_SHA-256("dilf4s/zk/jlvm/bindings/v1", e₁ ‖ … ‖ eₙ)`, the bindings in name order (UTF-8 byte order, which is code-point order; an SDK whose names can hold a lone surrogate, which is not text, ranks it as its own code point, the order of the names' WTF-8 encodings, so that every SDK refuses the same one first), each `eᵢ = taggedHash_SHA-256("dilf4s/zk/jlvm/binding/v1", cbor(nameᵢ) ‖ commit(valueᵢ))`; no bindings is the tagged hash of nothing |
 | `gasLimit` | the call's gas limit, as the guest read it, even one over the maximum |
 | `gasUsed` | the gas the evaluation used (`jlvm.md` §7); 0 for a program that does not compile, and for a gas limit over the maximum |
 | `outcome` | `{"result": taggedHash_SHA-256("dilf4s/zk/jlvm/result/v1", commit(value))}`, or the error record |
@@ -177,12 +177,20 @@ with SP1 v6.10.0. Its public inputs are `[programVKey, sha256(publicValues) & (2
 - **Verifying** a proved call is `groth16_verify([programVKey, publicValues, proofBytes])` (`jlvm.md` §6), then
   `checkStatement(call, publicValues)` for the call the verifier has in mind. Every JLVM SDK has it, with
   `statement(call)`, which computes a call's statement (§2). It refuses, with a typed case and in this order:
-  1. a gas limit that is not a 64-bit unsigned integer (`NoStatement`);
-  2. public values that are not the canonical CBOR of exactly one `zk-jlvm-statement` (`PublicValues`, with the
-     decode's cause);
-  3. the fields the call alone gives, the cheapest first: `language`, `schedule`, `gasLimit`, then the digests
-     `program`, `input` and `bindings` (a call whose program, data or bindings have no digest is `NoStatement`);
-  4. after the call runs, `gasUsed`, then `outcome`.
+  1. an argument not of its host type (`TypeMismatch`, where the SDK's host types admit one), each in O(1) and in
+     parameter order, the public values measured and never copied;
+  2. a gas limit that is not a 64-bit unsigned integer (`NoStatement`, naming it by its sign and the bit length of its
+     magnitude, `conformance.md` §8), before the bindings are read; then, in the Java and Python bindings, a name the
+     host map holds twice as two keys (`NoStatement`, `DuplicateBinding`);
+  3. public values that are not the canonical CBOR of exactly one `zk-jlvm-statement` (`PublicValues`, with the
+     decode's cause), or whose outcome is an error record no error has (`PublicValues`, `ErrorRecord`): `op` present
+     for a kind other than `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto`, absent for one of them, or `cause`
+     present for a kind other than `Crypto`;
+  4. the fields the call alone gives, the cheapest first: `language`, `schedule`, `gasLimit`, then the digests
+     `program`, `input` and `bindings` (a call whose program, data or bindings have no digest is `NoStatement`: every
+     binding name is checked, in the bindings' order, then every binding value's commitment against the ceiling,
+     before any binding is hashed);
+  5. after the call runs, `gasUsed`, then `outcome`.
 
   A field that differs is `Mismatch`, naming the field and carrying the call's value and the committed one; the first
   in this order is refused. `checkStatement` runs the call, so it costs the call's evaluation: a verifier that does

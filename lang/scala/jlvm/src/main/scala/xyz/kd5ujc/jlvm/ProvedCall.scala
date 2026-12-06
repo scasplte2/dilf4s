@@ -1,10 +1,13 @@
 package xyz.kd5ujc.jlvm
 
+import scala.annotation.tailrec
+
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, CodePointOrder, DecodeFailure, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, MagnitudeBits, Preview}
 import xyz.kd5ujc.core.hash.{DomainTag, Sha256, TaggedHash}
+import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
 import xyz.kd5ujc.models.{zk_jlvm => zk}
 
 import scodec.bits.ByteVector
@@ -38,8 +41,8 @@ object ProvedCall {
   /** Why a call has no statement: a gas limit the guest cannot read, or a digest past the encoding ceiling. */
   enum NoStatement {
 
-    /** The gas limit is not a 64-bit unsigned integer. */
-    case GasLimit(requested: BigInt)
+    /** The gas limit is not a 64-bit unsigned integer: its sign and its magnitude's bit length (conformance.md §8). */
+    case GasLimit(negative: Boolean, bits: Int)
 
     /** The program's identity: its canonical encoding passes the ceiling (`Limit` `ProgramEncoding`). */
     case Program(cause: JlvmError)
@@ -71,6 +74,12 @@ object ProvedCall {
 
     /** They are not the decoded statement's canonical encoding. */
     case NotCanonical
+
+    /**
+     * Their outcome is no error's record: `op` is present exactly for the kinds `Type`, `Arity`, `Arithmetic`, `Domain`
+     * and `Crypto`, and `cause` for `Crypto` alone (zk-jlvm.md section 2).
+     */
+    case ErrorRecord(record: zk.ZkJlvmError)
   }
 
   /** A field of a statement, by the key the schema gives it; `version` is not one, as another version does not decode. */
@@ -140,13 +149,32 @@ object ProvedCall {
     ValueCommitment.source(value).bimap(NoStatement.Result(_), resultHash.of(_).bytes)
 
   /**
+   * The order binding names are read in: code-point order, a lone surrogate ranking as its own code point (the order
+   * of the names' WTF-8 encodings, as TypeScript's `compareCodePoints` orders them). For text it is UTF-8 byte order; it
+   * also decides which of several names that are not text is refused.
+   */
+  private object NameOrder extends Ordering[String] {
+    def compare(a: String, b: String): Int = {
+      @tailrec
+      def go(i: Int): Int =
+        if (i >= a.length || i >= b.length) Integer.compare(a.length - i, b.length - i)
+        else {
+          val (x, y) = (a.codePointAt(i), b.codePointAt(i))
+          if (x != y) Integer.compare(x, y) else go(i + Character.charCount(x))
+        }
+      go(0)
+    }
+  }
+
+  /**
    * The host bindings' digest: `BindingsTag` over each binding's `BindingTag` digest of `cbor(name) || commit(value)`,
-   * in name order (UTF-8 byte order, which is code-point order). A map of values would drop a binding to null, which
-   * differs from an unbound name. Every name is read as text within the ceiling, then every commitment checked against
-   * it, in that order, before anything is hashed; names and values are streamed into their hashes, never built whole.
+   * in name order (UTF-8 byte order, which is code-point order: [[NameOrder]]). A map of values would drop a binding to
+   * null, which differs from an unbound name. Every name is read as text within the ceiling, then every commitment
+   * checked against it, in that order, before anything is hashed; names and values are streamed into their hashes,
+   * never built whole.
    */
   def bindingsDigest(env: Map[String, CanonicalValue]): Either[NoStatement, ByteVector] = {
-    val ordered = env.toVector.sortBy(_._1)(using CodePointOrder)
+    val ordered = env.toVector.sortBy(_._1)(using NameOrder)
     for {
       names <- ordered.traverse {
         case (n, _) =>
@@ -186,15 +214,15 @@ object ProvedCall {
   private val schedule: BigInt = BigInt(GasSchedule.Latest.version)
 
   /**
-   * The limit evaluation runs under, once the call's is a 64-bit unsigned integer. Every limit over `GasLimit.Max`
-   * (2^53 - 1) is `Limit` with no gas used, and a statement commits that error's kind alone, so one past `Long`'s range
-   * runs as `Long.MaxValue`, which is such a limit.
+   * The limit evaluation runs under, once a call's is a 64-bit unsigned integer, or [[NoStatement.GasLimit]]. Every
+   * limit over `GasLimit.Max` (2^53 - 1) is `Limit` with no gas used, and a statement commits that error's kind alone,
+   * so one past `Long`'s range runs as `Long.MaxValue`, which is such a limit.
    */
-  private def limit(call: ProvedCall): Either[NoStatement, xyz.kd5ujc.jlvm.GasLimit] =
+  def readGasLimit(gasLimit: BigInt): Either[NoStatement, xyz.kd5ujc.jlvm.GasLimit] =
     Either.cond(
-      call.gasLimit >= 0 && call.gasLimit <= MaxGasLimit,
-      xyz.kd5ujc.jlvm.GasLimit.of(if (call.gasLimit.isValidLong) call.gasLimit.toLong else Long.MaxValue),
-      NoStatement.GasLimit(call.gasLimit)
+      gasLimit >= 0 && gasLimit <= MaxGasLimit,
+      xyz.kd5ujc.jlvm.GasLimit.of(if (gasLimit.isValidLong) gasLimit.toLong else Long.MaxValue),
+      NoStatement.GasLimit(gasLimit < 0, MagnitudeBits.of(gasLimit))
     )
 
   /** Runs `call`: the gas it used, and its outcome as the statement commits it. */
@@ -212,7 +240,7 @@ object ProvedCall {
    */
   def statement(jlvm: Jlvm, call: ProvedCall): Either[NoStatement, zk.ZkJlvmStatement] =
     for {
-      l        <- limit(call)
+      l        <- readGasLimit(call.gasLimit)
       program  <- programDigest(call.program)
       input    <- inputDigest(call.data)
       bindings <- bindingsDigest(call.env)
@@ -223,9 +251,18 @@ object ProvedCall {
   def publicValues(s: zk.ZkJlvmStatement): Either[CanonicalError | Cbor.TooLarge, ByteVector] =
     zk.ZkJlvmStatement.codec.encode(s).leftWiden[CanonicalError | Cbor.TooLarge].flatMap(Cbor.encode(_))
 
+  /** Whether `e` is a record an error has: `op` exactly for the kinds with a site, and `cause` for `Crypto` alone. */
+  private def isErrorRecord(e: zk.ZkJlvmError): Boolean = {
+    val sited = e.error match {
+      case JlvmErrorKind.Type | JlvmErrorKind.Arity | JlvmErrorKind.Arithmetic | JlvmErrorKind.Domain | JlvmErrorKind.Crypto => true
+      case JlvmErrorKind.Malformed | JlvmErrorKind.Limit | JlvmErrorKind.OutOfGas                                            => false
+    }
+    e.op.isDefined == sited && (e.cause.isEmpty || e.error == JlvmErrorKind.Crypto)
+  }
+
   /**
    * Public values decoded as a statement: canonical CBOR of exactly one `zk-jlvm-statement`, nothing before or after,
-   * that re-encodes to themselves.
+   * that re-encodes to themselves, and whose outcome, if an error's, is a record an error has.
    */
   def decodeStatement(bytes: ByteVector): Either[Undecodable, zk.ZkJlvmStatement] =
     for {
@@ -233,6 +270,10 @@ object ProvedCall {
       s     <- zk.ZkJlvmStatement.codec.decoder.decode(value).leftMap(Undecodable.Statement(_))
       again <- publicValues(s).leftMap(Undecodable.Encode(_))
       _     <- Either.cond(again == bytes, (), Undecodable.NotCanonical)
+      _ <- s.outcome match {
+             case e: zk.ZkJlvmError if !isErrorRecord(e) => Left(Undecodable.ErrorRecord(e))
+             case _: zk.ZkJlvmError | _: zk.ZkJlvmResult => Right(())
+           }
     } yield s
 
   private def same[A](expected: A, committed: A)(mismatch: (A, A) => Mismatch): Either[Refusal, Unit] =
@@ -250,7 +291,7 @@ object ProvedCall {
   def checkStatement(jlvm: Jlvm, call: ProvedCall, publicValues: ByteVector): Either[Refusal, zk.ZkJlvmStatement] = {
     def needs[A](e: Either[NoStatement, A]): Either[Refusal, A] = e.leftMap(Refusal.NoStatement(_))
     for {
-      l         <- needs(limit(call))
+      l         <- needs(readGasLimit(call.gasLimit))
       committed <- decodeStatement(publicValues).leftMap(Refusal.PublicValues(_))
       _         <- same(language, committed.language)(Mismatch.Language(_, _))
       _         <- same(schedule, committed.schedule)(Mismatch.Schedule(_, _))

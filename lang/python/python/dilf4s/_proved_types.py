@@ -238,14 +238,29 @@ type StatementField = Literal["language", "schedule", "program", "input", "bindi
 @final
 @dataclass(frozen=True, slots=True)
 class GasLimitOutOfRange:
-    """The gas limit is not a 64-bit unsigned integer.
+    """The gas limit is not a 64-bit unsigned integer, named by its sign and magnitude, never its digits.
 
     Attributes:
-        requested: The call's.
+        negative: Whether it is negative.
+        bits: The bit length of its magnitude.
     """
 
-    requested: int
+    negative: bool
+    bits: int
     kind: Literal["GasLimit"] = field(default="GasLimit", init=False)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class DuplicateBinding:
+    """The bindings name a binding twice: two keys the dict holds apart are the same text.
+
+    Attributes:
+        name: The name, previewed: the first found again, in the dict's order.
+    """
+
+    name: Preview
+    kind: Literal["DuplicateBinding"] = field(default="DuplicateBinding", init=False)
 
 
 @final
@@ -319,6 +334,7 @@ class ResultTooLarge:
 
 type NoStatement = (
     GasLimitOutOfRange
+    | DuplicateBinding
     | ProgramUnencodable
     | InputTooLarge
     | BindingNameTooLarge
@@ -375,7 +391,20 @@ class NotCanonical:
     kind: Literal["NotCanonical"] = field(default="NotCanonical", init=False)
 
 
-type Undecodable = NotCbor | NotStatement | NotEncodable | NotCanonical
+@final
+@dataclass(frozen=True, slots=True)
+class NotAnErrorRecord:
+    """The public values' outcome is no error's record: `op` exactly for a kind with a site, `cause` for `Crypto` alone.
+
+    Attributes:
+        record: The record.
+    """
+
+    record: Failed
+    kind: Literal["ErrorRecord"] = field(default="ErrorRecord", init=False)
+
+
+type Undecodable = NotCbor | NotStatement | NotEncodable | NotCanonical | NotAnErrorRecord
 """Why public values are not a statement."""
 
 

@@ -205,22 +205,31 @@ fn outcome<'py>(py: Python<'py>, o: &Outcome) -> Result<Bound<'py, PyAny>, Fault
 /// `Value`s, read as `$name`) and a gas limit (2**24 unless given), on the latest gas schedule. The outcome is the gas
 /// used, whether it succeeded or failed (the whole limit when out of gas), the value or the error, and the warnings.
 /// A program that does not compile uses no gas. The GIL is released while it runs.
-/// The host bindings at `place`: `None`, or a dict of text names to values (else a `TypeMismatch`, `bindings`).
+/// The host bindings at `place`, in the dict's order: `None`, or a dict of text names to values (else a
+/// `TypeMismatch`, `bindings`).
+pub(crate) fn binding_entries<'py>(
+    bindings: Option<&Bound<'py, PyAny>>,
+    place: At,
+) -> Result<Vec<(String, Value)>, Fail<'py>> {
+    let Some(b) = bindings.filter(|b| !b.is_none()) else { return Ok(Vec::new()) };
+    // a dict of another key (or a str no Rust text holds) or of another value is not the bindings the call takes: a
+    // dict of str names to values
+    let not_bindings = || place.refused(HostType::Bindings);
+    entries(b, HostType::Bindings, place)?
+        .into_iter()
+        .map(|(k, v)| {
+            let name = text(&k, HostType::Bindings, place)?.ok_or_else(not_bindings)?;
+            Ok((String::from(name), value(&v, place).map_err(|f| f.refused_as(place, HostType::Bindings))?))
+        })
+        .collect()
+}
+
+/// The host bindings at `place`, as [`binding_entries`] reads them, by name.
 pub(crate) fn bindings_arg<'py>(
     bindings: Option<&Bound<'py, PyAny>>,
     place: At,
 ) -> Result<BTreeMap<String, Value>, Fail<'py>> {
-    let mut env = BTreeMap::new();
-    if let Some(b) = bindings.filter(|b| !b.is_none()) {
-        // a dict of another key (or a str no Rust text holds) or of another value is not the bindings the call
-        // takes: a dict of str names to values
-        let not_bindings = || place.refused(HostType::Bindings);
-        for (k, v) in entries(b, HostType::Bindings, place)? {
-            let name = text(&k, HostType::Bindings, place)?.ok_or_else(not_bindings)?;
-            env.insert(String::from(name), value(&v, place).map_err(|f| f.refused_as(place, HostType::Bindings))?);
-        }
-    }
-    Ok(env)
+    Ok(binding_entries(bindings, place)?.into_iter().collect())
 }
 
 /// The program at `place` (else a `TypeMismatch`, `program`).

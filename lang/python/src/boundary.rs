@@ -94,18 +94,25 @@ impl<'py> Fail<'py> {
 }
 
 impl Fault {
-    /// The exception the call raises.
-    fn raised(self) -> PyErr {
+    /// The exception the call raises. A typed cause is kept as the exception's second argument, beside its message:
+    /// the refusal object the boundary builds for it, never only its rendering.
+    fn raised(self, py: Python<'_>) -> PyErr {
+        let with_cause = |message: alloc::string::String, cause: Result<Bound<'_, PyAny>, Fault>| match cause {
+            Ok(c) => pyo3::exceptions::PyRuntimeError::new_err((message, c.unbind())),
+            Err(f) => f.raised(py),
+        };
         match self {
             Self::Raised(e) => e,
-            Self::Unencoded(e) => {
-                pyo3::exceptions::PyRuntimeError::new_err(alloc::format!("a schema text without its encoding: {e}"))
-            }
+            Self::Unencoded(e) => with_cause(alloc::format!("a schema text without its encoding: {e}"), e.py(py)),
             Self::ForeignVersion => {
                 pyo3::exceptions::PyRuntimeError::new_err("a version of another version key reached a versioned trie")
             }
             Self::JlvmBackend(e) => {
-                pyo3::exceptions::PyRuntimeError::new_err(alloc::format!("the JLVM backend failed to build: {e}"))
+                let message = alloc::format!("the JLVM backend failed to build: {e}");
+                match e.cause() {
+                    Some(c) => with_cause(message, c.py(py)),
+                    None => pyo3::exceptions::PyRuntimeError::new_err(message),
+                }
             }
         }
     }
@@ -279,8 +286,8 @@ pub(crate) fn respond(py: Python<'_>, answer: Answer<'_>) -> PyResult<Py<PyAny>>
     let refusal = match answer {
         Ok(v) => return Ok(OK.import(py, Module::Result.name(), "Ok")?.call1((v,))?.unbind()),
         Err(Fail::Refused(e)) => e,
-        Err(Fail::Mismatch(reason)) => CanonicalError::TypeMismatch { reason }.py(py).map_err(Fault::raised)?,
-        Err(Fail::Internal(f)) => return Err(f.raised()),
+        Err(Fail::Mismatch(reason)) => CanonicalError::TypeMismatch { reason }.py(py).map_err(|f| f.raised(py))?,
+        Err(Fail::Internal(f)) => return Err(f.raised(py)),
     };
     Ok(ERR.import(py, Module::Result.name(), "Err")?.call1((refusal,))?.unbind())
 }

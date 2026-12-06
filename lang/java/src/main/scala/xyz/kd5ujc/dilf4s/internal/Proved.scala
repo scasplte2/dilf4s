@@ -8,7 +8,7 @@ import cats.syntax.all._
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, Preview}
 import xyz.kd5ujc.dilf4s.{Hashing, ProvedCall => J, Result, error => E}
 import xyz.kd5ujc.jlvm.{Jlvm, Program, ProvedCall => S}
 import xyz.kd5ujc.models.{zk_jlvm => zk}
@@ -29,13 +29,26 @@ object Proved {
 
   private type Digest = JFunction[Array[Byte], Hashing.Digest]
 
+  /** Why the gas limit is not a 64-bit unsigned integer, if it is not one: checked before the bindings are read. */
+  def gasLimit(gasLimit: BigInteger): java.util.Optional[J.NoStatement] =
+    S.readGasLimit(BigInt(gasLimit)).left.toOption.map(noStatement).toJava
+
+  /**
+   * The call, its bindings read in the map's own iteration order: a name found again, the same text as a key the map
+   * holds as another (an `IdentityHashMap`'s), is `DuplicateBinding`, as the guest refuses a call that names a binding
+   * twice.
+   */
   private def call(
     p:        Program,
     data:     CanonicalValue,
     env:      java.util.List[java.util.Map.Entry[String, CanonicalValue]],
     gasLimit: BigInteger
-  ): S =
-    S(p, data, env.asScala.iterator.map(e => e.getKey -> e.getValue).toMap, BigInt(gasLimit))
+  ): Either[J.NoStatement, S] =
+    env.asScala.toList
+      .foldM(Map.empty[String, CanonicalValue]) { (m, e) =>
+        Either.cond(!m.contains(e.getKey), m.updated(e.getKey, e.getValue), new J.NoStatement.DuplicateBinding(Errors.preview(Preview.of(e.getKey))))
+      }
+      .map(S(p, data, _, BigInt(gasLimit)))
 
   def statement(
     j:        Jlvm,
@@ -45,7 +58,7 @@ object Proved {
     gasLimit: BigInteger,
     digest:   Digest
   ): Result[J.Statement, J.NoStatement] =
-    Values.result(S.statement(j, call(p, data, env, gasLimit)).bimap(noStatement, statementOf(digest)))
+    Values.result(call(p, data, env, gasLimit).flatMap(S.statement(j, _).leftMap(noStatement)).map(statementOf(digest)))
 
   def decodeStatement(publicValues: Array[Byte], digest: Digest): Result[J.Statement, J.Undecodable] =
     Values.result(S.decodeStatement(ByteVector(publicValues)).bimap(undecodable, statementOf(digest)))
@@ -59,7 +72,12 @@ object Proved {
     publicValues: Array[Byte],
     digest:       Digest
   ): Result[J.Statement, J.Refusal] =
-    Values.result(S.checkStatement(j, call(p, data, env, gasLimit), ByteVector(publicValues)).bimap(refusal(digest), statementOf(digest)))
+    Values.result(
+      call(p, data, env, gasLimit)
+        .leftMap(new J.Refusal.NoStatement(_))
+        .flatMap(S.checkStatement(j, _, ByteVector(publicValues)).leftMap(refusal(digest)))
+        .map(statementOf(digest))
+    )
 
   private def tooLarge(e: Cbor.TooLarge): E.EncodeError.TooLarge = new E.EncodeError.TooLarge(e.limit)
 
@@ -71,7 +89,7 @@ object Proved {
 
   private def noStatement(e: S.NoStatement): J.NoStatement =
     e match {
-      case S.NoStatement.GasLimit(requested)       => new J.NoStatement.GasLimit(requested.bigInteger)
+      case S.NoStatement.GasLimit(negative, bits)  => new J.NoStatement.GasLimit(negative, bits)
       case S.NoStatement.Program(cause)            => new J.NoStatement.Program(Errors.jlvmError(cause))
       case S.NoStatement.Input(cause)              => new J.NoStatement.Input(tooLarge(cause))
       case S.NoStatement.BindingName(name, cause)  => new J.NoStatement.BindingName(Errors.preview(name), unencodable(cause))
@@ -85,6 +103,7 @@ object Proved {
       case S.Undecodable.Statement(cause) => new J.Undecodable.Statement(Errors.canonicalDecodeFailure(cause))
       case S.Undecodable.Encode(cause)    => new J.Undecodable.Encode(unencodable(cause))
       case S.Undecodable.NotCanonical     => new J.Undecodable.NotCanonical()
+      case S.Undecodable.ErrorRecord(e)   => new J.Undecodable.ErrorRecord(failedOf(e))
     }
 
   private def refusal(digest: Digest)(e: S.Refusal): J.Refusal =
@@ -123,9 +142,11 @@ object Proved {
   private def outcomeOf(digest: Digest)(o: zk.ZkJlvmOutcome): J.Outcome =
     o match {
       case zk.ZkJlvmResult(result) => new J.Outcome.Returned(digest(result.toArray))
-      case zk.ZkJlvmError(error, op, cause) =>
-        new J.Outcome.Failed(jlvmKind(error), op.map(Errors.jlvmSite).toJava, cause.map(causeOf).toJava)
+      case e: zk.ZkJlvmError       => failedOf(e)
     }
+
+  private def failedOf(e: zk.ZkJlvmError): J.Outcome.Failed =
+    new J.Outcome.Failed(jlvmKind(e.error), e.op.map(Errors.jlvmSite).toJava, e.cause.map(causeOf).toJava)
 
   private def causeOf(c: zk.ZkJlvmCause): J.Cause =
     c match {

@@ -1,19 +1,24 @@
 //! A proved call's statement and its check (docs/specs/zk-jlvm.md sections 2 and 3) for `dilf4s.jlvm`: the Rust SDK's
 //! `dilf4s_jlvm::proved`, its statement and refusals as the dataclasses of `dilf4s._proved_types`.
 
+use alloc::collections::BTreeMap;
+use alloc::string::String;
 use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::codec::{Model, ToCborError};
+
 use dilf4s_core::error::{DecodeRefusal, EncodeError, HostType};
-use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmOutcome, ZkJlvmStatement};
+use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError, ZkJlvmOutcome, ZkJlvmStatement};
+use dilf4s_core::{Preview, Value};
 use dilf4s_jlvm::GasLimit;
 use dilf4s_jlvm::proved::{self, Call, CheckRefusal, Mismatch, NoStatement, Undecodable};
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyInt};
 
 use crate::boundary::{
-    Answer, At, Fail, Fault, Module, at, bytes, call, instance, is_int, py_bytes, py_none, py_u64, value,
+    Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, instance, is_int, py_bool, py_bytes, py_none, py_u64,
 };
 use crate::errors::{Refusal, preview};
-use crate::jlvm::{bindings_arg, jlvm, program_arg};
+use crate::jlvm::{binding_entries, jlvm, program_arg};
 use crate::value::to_python;
 
 /// A schema text (a kind, a site) as its wire text.
@@ -46,14 +51,16 @@ fn cause<'py>(py: Python<'py>, c: &ZkJlvmCause) -> Result<Bound<'py, PyAny>, Fau
     }
 }
 
+fn failed<'py>(py: Python<'py>, e: &ZkJlvmError) -> Result<Bound<'py, PyAny>, Fault> {
+    let op = e.op.as_ref().map(|s| wire(py, s)).transpose()?.unwrap_or_else(|| py_none(py));
+    let c = e.cause.as_ref().map(|c| cause(py, c)).transpose()?.unwrap_or_else(|| py_none(py));
+    proved(py, "Failed", &[("error", wire(py, &e.error)?), ("op", op), ("cause", c)])
+}
+
 fn outcome<'py>(py: Python<'py>, o: &ZkJlvmOutcome) -> Result<Bound<'py, PyAny>, Fault> {
     match o {
         ZkJlvmOutcome::ZkJlvmResult(r) => proved(py, "Returned", &[("result", py_bytes(py, &r.result))]),
-        ZkJlvmOutcome::ZkJlvmError(e) => {
-            let op = e.op.as_ref().map(|s| wire(py, s)).transpose()?.unwrap_or_else(|| py_none(py));
-            let c = e.cause.as_ref().map(|c| cause(py, c)).transpose()?.unwrap_or_else(|| py_none(py));
-            proved(py, "Failed", &[("error", wire(py, &e.error)?), ("op", op), ("cause", c)])
-        }
+        ZkJlvmOutcome::ZkJlvmError(e) => failed(py, e),
     }
 }
 
@@ -99,6 +106,7 @@ fn undecodable<'py>(py: Python<'py>, e: &Undecodable) -> Result<Bound<'py, PyAny
             proved(py, "NotEncodable", &[("cause", too_large(py, *cause)?)])
         }
         Undecodable::NotCanonical => proved(py, "NotCanonical", &[]),
+        Undecodable::ErrorRecord(record) => proved(py, "NotAnErrorRecord", &[("record", failed(py, record)?)]),
     }
 }
 
@@ -140,18 +148,67 @@ fn refused(r: Result<Bound<'_, PyAny>, Fault>) -> Fail<'_> {
     }
 }
 
-/// A gas limit: the default when `None`, an int (else a `TypeMismatch`, `integer`), and `Err` of an int outside 0 to
-/// 2**64 - 1, the guest's 64-bit unsigned integer.
-fn gas_limit<'py>(obj: Option<&Bound<'py, PyAny>>, place: At) -> Result<Result<u64, Bound<'py, PyAny>>, Fail<'py>> {
-    match obj.filter(|g| !g.is_none()) {
-        None => Ok(Ok(GasLimit::DEFAULT.0.value())),
-        Some(g) if !is_int(g) => Err(place.refused(HostType::Integer)),
-        Some(g) => Ok(g.extract::<u64>().map_err(|_| g.clone())),
+/// Why the binding has no call for the guest before the Rust SDK reads one: what only a host argument can be.
+enum Unread {
+    /// The gas limit is not a 64-bit unsigned integer: its sign and its magnitude's bit length, never its digits.
+    GasLimit { negative: bool, bits: u64 },
+    /// The bindings name a binding twice: a dict holds two keys that are the same text apart only when a `str`
+    /// subclass's own `__eq__` or `__hash__` tells them apart. The guest refuses a call that names a binding twice.
+    DuplicateBinding(Preview),
+}
+
+fn unread<'py>(py: Python<'py>, u: &Unread) -> Result<Bound<'py, PyAny>, Fault> {
+    match u {
+        Unread::GasLimit { negative, bits } => {
+            proved(py, "GasLimitOutOfRange", &[("negative", py_bool(py, *negative)), ("bits", py_u64(py, *bits)?)])
+        }
+        Unread::DuplicateBinding(name) => proved(py, "DuplicateBinding", &[("name", preview(py, name)?)]),
     }
 }
 
-fn out_of_range<'py>(py: Python<'py>, requested: Bound<'py, PyAny>) -> Result<Bound<'py, PyAny>, Fault> {
-    proved(py, "GasLimitOutOfRange", &[("requested", requested)])
+/// The gas limit's type: `None` (the default) or an int, else a `TypeMismatch` (`integer`), in O(1).
+fn gas_type<'py>(obj: Option<&Bound<'py, PyAny>>, place: At) -> Result<Option<Bound<'py, PyAny>>, Fail<'py>> {
+    match obj.filter(|g| !g.is_none()) {
+        None => Ok(None),
+        Some(g) if !is_int(g) => Err(place.refused(HostType::Integer)),
+        Some(g) => Ok(Some(g.clone())),
+    }
+}
+
+/// A gas limit of its type ([`gas_type`]) read as the guest reads it: its sign and its magnitude's bit length from
+/// `int`'s own methods (never a subclass's), and [`Unread::GasLimit`] outside 0 to 2**64 - 1.
+fn gas_limit<'py>(g: Option<&Bound<'py, PyAny>>) -> Result<Result<u64, Unread>, Fail<'py>> {
+    let Some(g) = g else { return Ok(Ok(GasLimit::DEFAULT.0.value())) };
+    let int_type = g.py().get_type::<PyInt>();
+    let negative: bool = int_type.getattr("__lt__")?.call1((g, 0))?.extract()?;
+    let bits: u64 = int_type.getattr("bit_length")?.call1((g,))?.extract()?;
+    if negative || bits > u64::from(u64::BITS) {
+        return Ok(Err(Unread::GasLimit { negative, bits }));
+    }
+    Ok(Ok(g.extract::<u64>()?))
+}
+
+/// The bindings' type: `None` or a `dict`, else a `TypeMismatch` (`bindings`), in O(1), nothing read.
+fn bindings_type<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result<(), Fail<'py>> {
+    match bindings.filter(|b| !b.is_none()) {
+        Some(b) if b.cast::<PyDict>().is_err() => Err(place.refused(HostType::Bindings)),
+        _ => Ok(()),
+    }
+}
+
+/// The bindings, read in the dict's order, by name: a name found again is [`Unread::DuplicateBinding`].
+fn env<'py>(
+    bindings: Option<&Bound<'py, PyAny>>,
+    place: At,
+) -> Result<Result<BTreeMap<String, Value>, Unread>, Fail<'py>> {
+    let mut env = BTreeMap::new();
+    for (name, v) in binding_entries(bindings, place)? {
+        if env.contains_key(&name) {
+            return Ok(Err(Unread::DuplicateBinding(Preview::of(&name))));
+        }
+        env.insert(name, v);
+    }
+    Ok(Ok(env))
 }
 
 #[pyfunction]
@@ -164,11 +221,15 @@ fn jlvm_statement(
 ) -> PyResult<Py<PyAny>> {
     let py = program.py();
     call(py, || -> Answer<'_> {
-        let p = program_arg(program, at(0))?.clone();
-        let data = value(data, at(1))?;
-        let env = bindings_arg(bindings, at(2))?;
-        let limit = self::gas_limit(gas_limit, at(3))?.map_err(|n| refused(out_of_range(py, n)))?;
-        let c = Call { program: p, data, env, gas_limit: limit };
+        // every argument's type, each in O(1) and in parameter order; then the gas limit's range; then the bindings
+        // read; only then is anything copied
+        let p = program_arg(program, at(0))?;
+        let d = data.cast::<crate::value::PyValue>().map_err(|_| at(1).refused(HostType::Value))?;
+        bindings_type(bindings, at(2))?;
+        let g = gas_type(gas_limit, at(3))?;
+        let limit = self::gas_limit(g.as_ref())?.map_err(|u| refused(unread(py, &u)))?;
+        let env = env(bindings, at(2))?.map_err(|u| refused(unread(py, &u)))?;
+        let c = Call { program: p.clone(), data: d.get().0.clone(), env, gas_limit: limit };
         let jlvm = jlvm()?;
         let s = py.detach(|| proved::statement(jlvm, &c)).map_err(|e| refused(no_statement(py, &e)))?;
         Ok(statement(py, &s)?)
@@ -196,14 +257,19 @@ fn jlvm_check_statement(
 ) -> PyResult<Py<PyAny>> {
     let py = program.py();
     call(py, || -> Answer<'_> {
-        let p = program_arg(program, at(0))?.clone();
-        let data = value(data, at(1))?;
+        // every argument's type, each in O(1) and in parameter order (the public values measured, never copied); then
+        // the gas limit's range; then the bindings read; only then is anything copied
+        let no_statement =
+            |u: Unread| refused(unread(py, &u).and_then(|e| proved(py, "NoStatementRefused", &[("cause", e)])));
+        let p = program_arg(program, at(0))?;
+        let d = data.cast::<crate::value::PyValue>().map_err(|_| at(1).refused(HostType::Value))?;
+        bytes_len(public_values, at(2))?;
+        bindings_type(bindings, at(3))?;
+        let g = gas_type(gas_limit, at(4))?;
+        let limit = self::gas_limit(g.as_ref())?.map_err(no_statement)?;
+        let env = env(bindings, at(3))?.map_err(no_statement)?;
         let b = bytes(public_values, at(2))?;
-        let env = bindings_arg(bindings, at(3))?;
-        let limit = self::gas_limit(gas_limit, at(4))?.map_err(|n| {
-            refused(out_of_range(py, n).and_then(|e| proved(py, "NoStatementRefused", &[("cause", e)])))
-        })?;
-        let c = Call { program: p, data, env, gas_limit: limit };
+        let c = Call { program: p.clone(), data: d.get().0.clone(), env, gas_limit: limit };
         let jlvm = jlvm()?;
         let s = py.detach(|| proved::check_statement(jlvm, &c, &b)).map_err(|e| refused(check_refusal(py, &e)))?;
         Ok(statement(py, &s)?)

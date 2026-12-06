@@ -567,9 +567,12 @@ binds Scala's (`ProvedCall.statement`, `checkStatement` and `decodeStatement`,
 (`dilf4s.jlvm.statement`, `check_statement` and `decode_statement`, `lang/python/src/proved.rs:159`, `:190`, gated at
 `lang/python/tests/test_zk_jlvm.py:239`); neither encodes a statement of its own, so their gates change public values
 through the SDK's CBOR codec. Go has no JLVM. A gas limit outside a 64-bit unsigned integer is `NoStatement`
-`GasLimit` in Scala, TypeScript, Java and Python, and cannot be given to Rust's `u64`. A binding name that is not text
-(a lone surrogate) is `BindingName` in Scala, TypeScript and Java and a `TypeMismatch` (`bindings`) at Python's
-boundary, as Python's `evaluate` refuses it; Rust's `String` cannot hold one. The guest's `cases` crate and the SP1
+`GasLimit` in Scala, TypeScript, Java and Python (named by its sign and bit length), and cannot be given to Rust's
+`u64`. A binding name that is not text (a lone surrogate) is `BindingName` in Scala, TypeScript and Java, the first in
+code-point order with a lone surrogate as its own code point, and a `TypeMismatch` (`bindings`) at Python's boundary,
+as Python's `evaluate` refuses it; Rust's `String` cannot hold one. A name a host map holds twice, as two keys (a Java
+`IdentityHashMap`'s, or a Python `str` subclass's), is `DuplicateBinding` in Java and Python; Scala's, Rust's and
+TypeScript's maps cannot hold one. Each decoder refuses an outcome no error has (`ErrorRecord`). The guest's `cases` crate and the SP1
 host call the Rust library, so the guest, the host and the SDK share one implementation (**GAP-10**, closed).
 
 ### 3.13 The JLVM (`jlvm.md`)

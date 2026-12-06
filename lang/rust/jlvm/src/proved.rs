@@ -25,8 +25,8 @@ use dilf4s_core::hash::{Hasher as _, Hashing, Sha256};
 use dilf4s_core::{CanonicalError, DecodeFailure, Preview, Value};
 
 use crate::{
-    Config, CryptoBackend, CryptoCause, ErrorSite as _, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, PROGRAM_TAG,
-    Program, VERSION,
+    Config, CryptoBackend, CryptoCause, ErrorSite as _, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorKind,
+    PROGRAM_TAG, Program, VERSION,
 };
 
 /// The tag of the input data's digest.
@@ -115,6 +115,9 @@ pub enum Undecodable {
     Encode(ToCborError),
     /// They are not the decoded statement's canonical encoding.
     NotCanonical,
+    /// Their outcome is no error's record: `op` is present exactly for the kinds `Type`, `Arity`, `Arithmetic`,
+    /// `Domain` and `Crypto`, and `cause` for `Crypto` alone (`zk-jlvm.md` section 2).
+    ErrorRecord(ZkJlvmError),
 }
 
 impl fmt::Display for Undecodable {
@@ -124,6 +127,7 @@ impl fmt::Display for Undecodable {
             Self::Statement(e) => write!(f, "the public values are not a statement: {e}"),
             Self::Encode(e) => write!(f, "the statement does not encode: {e}"),
             Self::NotCanonical => f.write_str("the public values are not the statement's canonical encoding"),
+            Self::ErrorRecord(e) => write!(f, "the public values' outcome is no error's record: {e:?}"),
         }
     }
 }
@@ -134,7 +138,7 @@ impl core::error::Error for Undecodable {
             Self::Cbor(e) => Some(e),
             Self::Encode(e) => Some(e),
             Self::Statement(e) => Some(e),
-            Self::NotCanonical => None,
+            Self::NotCanonical | Self::ErrorRecord(_) => None,
         }
     }
 }
@@ -465,14 +469,34 @@ pub fn public_values(s: &ZkJlvmStatement) -> Result<Vec<u8>, ToCborError> {
     s.to_cbor()
 }
 
+/// Whether `e` is a record an error has (`zk-jlvm.md` section 2): `op` exactly for the kinds with a site, and `cause`
+/// for `Crypto` alone.
+fn is_error_record(e: &ZkJlvmError) -> bool {
+    let sited = match e.error {
+        JlvmErrorKind::Type
+        | JlvmErrorKind::Arity
+        | JlvmErrorKind::Arithmetic
+        | JlvmErrorKind::Domain
+        | JlvmErrorKind::Crypto => true,
+        JlvmErrorKind::Malformed | JlvmErrorKind::Limit | JlvmErrorKind::OutOfGas => false,
+    };
+    e.op.is_some() == sited && (e.cause.is_none() || e.error == JlvmErrorKind::Crypto)
+}
+
 /// Public values decoded as a statement: canonical CBOR of exactly one `zk-jlvm-statement`, nothing before or after,
-/// that re-encodes to themselves.
+/// that re-encodes to themselves, and whose outcome, if an error's, is a record an error has.
 pub fn decode_statement(bytes: &[u8]) -> Result<ZkJlvmStatement, Undecodable> {
     let value = cbor::decode(bytes).map_err(Undecodable::Cbor)?;
     let statement = ZkJlvmStatement::from_value(&value).map_err(Undecodable::Statement)?;
     // one encoding per statement: anything the decoder tolerates that the encoder would not write is refused
     let again = public_values(&statement).map_err(Undecodable::Encode)?;
-    if again.as_slice() == bytes { Ok(statement) } else { Err(Undecodable::NotCanonical) }
+    if again.as_slice() != bytes {
+        return Err(Undecodable::NotCanonical);
+    }
+    match &statement.outcome {
+        ZkJlvmOutcome::ZkJlvmError(e) if !is_error_record(e) => Err(Undecodable::ErrorRecord(e.clone())),
+        ZkJlvmOutcome::ZkJlvmError(_) | ZkJlvmOutcome::ZkJlvmResult(_) => Ok(statement),
+    }
 }
 
 fn same<T: PartialEq>(expected: T, committed: T, mismatch: impl FnOnce(T, T) -> Mismatch) -> Result<(), CheckRefusal> {

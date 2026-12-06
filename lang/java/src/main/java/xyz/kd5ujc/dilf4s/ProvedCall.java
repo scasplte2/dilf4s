@@ -243,6 +243,7 @@ public final class ProvedCall {
   public sealed interface NoStatement
     permits NoStatement.TypeMismatch,
       NoStatement.GasLimit,
+      NoStatement.DuplicateBinding,
       NoStatement.Program,
       NoStatement.Input,
       NoStatement.BindingName,
@@ -257,11 +258,20 @@ public final class ProvedCall {
     record TypeMismatch(SchemaReason.ArgumentType reason) implements NoStatement {}
 
     /**
-     * The gas limit is not a 64-bit unsigned integer.
+     * The gas limit is not a 64-bit unsigned integer, named by its sign and its magnitude's bit length, never its digits.
      *
-     * @param requested the call's
+     * @param negative whether it is negative
+     * @param bits the bit length of its magnitude
      */
-    record GasLimit(BigInteger requested) implements NoStatement {}
+    record GasLimit(boolean negative, int bits) implements NoStatement {}
+
+    /**
+     * The bindings name a binding twice: two keys the map holds as distinct (an {@code IdentityHashMap}'s, say) are the
+     * same text. A call names each binding once, and the guest refuses one that does not.
+     *
+     * @param name the name, previewed: the first found again in the map's own iteration order
+     */
+    record DuplicateBinding(Preview name) implements NoStatement {}
 
     /**
      * The program has no canonical encoding, so no id.
@@ -303,7 +313,12 @@ public final class ProvedCall {
 
   /** Why public values are not a statement. */
   public sealed interface Undecodable
-    permits Undecodable.TypeMismatch, Undecodable.Cbor, Undecodable.Statement, Undecodable.Encode, Undecodable.NotCanonical {
+    permits Undecodable.TypeMismatch,
+      Undecodable.Cbor,
+      Undecodable.Statement,
+      Undecodable.Encode,
+      Undecodable.NotCanonical,
+      Undecodable.ErrorRecord {
 
     /**
      * A null argument.
@@ -335,6 +350,14 @@ public final class ProvedCall {
 
     /** They are not the decoded statement's canonical encoding. */
     record NotCanonical() implements Undecodable {}
+
+    /**
+     * Their outcome is no error's record: {@code op} is present exactly for the kinds {@code Type}, {@code Arity},
+     * {@code Arithmetic}, {@code Domain} and {@code Crypto}, and {@code cause} for {@code Crypto} alone.
+     *
+     * @param record the record
+     */
+    record ErrorRecord(Outcome.Failed record) implements Undecodable {}
   }
 
   /** A statement's fields, in the schema's order. */
@@ -532,7 +555,9 @@ public final class ProvedCall {
 
   /**
    * The statement of a call: its program's id, its data's and bindings' digests, its gas limit, and its run's gas used
-   * and outcome, under schedule 1. Evaluation runs on {@code backends}.
+   * and outcome, under schedule 1. Evaluation runs on {@code backends}. Each argument is checked for null first, in
+   * O(1) and in parameter order, then the gas limit's range, then the bindings' entries for null and for a name given
+   * twice, before anything is copied, encoded or hashed.
    *
    * @param backends the evaluator's backends
    * @param program the program
@@ -548,8 +573,16 @@ public final class ProvedCall {
     Map<String, ? extends Value> env,
     BigInteger gasLimit
   ) {
-    return Args.of(0, BACKENDS, backends).and(1, PROGRAM, program).and(2, VALUE, data).and(3, MAP, env).entries(3, MAP, env).and(4, INTEGER, gasLimit)
-      .then(NoStatement.TypeMismatch::new, () -> Proved.statement(backends.jlvm, Jlvm.scala(program), Wrap.scala(data), Jlvm.bindings(env), gasLimit, ProvedCall::digest));
+    return Args.of(0, BACKENDS, backends).and(1, PROGRAM, program).and(2, VALUE, data).and(3, MAP, env).and(4, INTEGER, gasLimit)
+      .then(
+        NoStatement.TypeMismatch::new,
+        () -> Proved.gasLimit(gasLimit).<Result<Statement, NoStatement>>map(Result::err).orElseGet(
+          () -> Args.present().entries(3, MAP, env).then(
+            NoStatement.TypeMismatch::new,
+            () -> Proved.statement(backends.jlvm, Jlvm.scala(program), Wrap.scala(data), Jlvm.bindings(env), gasLimit, ProvedCall::digest)
+          )
+        )
+      );
   }
 
   /**
@@ -564,7 +597,9 @@ public final class ProvedCall {
 
   /**
    * Checks that a proof's public values are a call's statement, after Groth16 verification has accepted the proof of
-   * them under the guest's key. The gas limit is read first, then the public values decoded; then {@code language},
+   * them under the guest's key. Each argument is checked for null first, in O(1) and in parameter order, then the gas
+   * limit's range, then the bindings' entries for null and for a name given twice; then the public values are decoded;
+   * then {@code language},
    * {@code schedule}, {@code gasLimit}, {@code program}, {@code input} and {@code bindings} are compared, before the
    * call runs; then {@code gasUsed} and {@code outcome}. The first that differs is refused.
    *
@@ -588,12 +623,16 @@ public final class ProvedCall {
       .and(1, PROGRAM, program)
       .and(2, VALUE, data)
       .and(3, MAP, env)
-      .entries(3, MAP, env)
       .and(4, INTEGER, gasLimit)
       .and(5, BYTES, publicValues)
       .then(
         Refusal.TypeMismatch::new,
-        () -> Proved.checkStatement(backends.jlvm, Jlvm.scala(program), Wrap.scala(data), Jlvm.bindings(env), gasLimit, publicValues, ProvedCall::digest)
+        () -> Proved.gasLimit(gasLimit).<Result<Statement, Refusal>>map(n -> Result.err(new Refusal.NoStatement(n))).orElseGet(
+          () -> Args.present().entries(3, MAP, env).then(
+            Refusal.TypeMismatch::new,
+            () -> Proved.checkStatement(backends.jlvm, Jlvm.scala(program), Wrap.scala(data), Jlvm.bindings(env), gasLimit, publicValues, ProvedCall::digest)
+          )
+        )
       );
   }
 }

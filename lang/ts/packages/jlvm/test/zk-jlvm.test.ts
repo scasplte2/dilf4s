@@ -131,9 +131,13 @@ describe("zk_jlvm_v2.json", { timeout: 120_000 }, () => {
     const c = call(first);
     const pv = bytes(first.publicValues);
     // the gas limit, a caller's 64-bit unsigned integer, before the public values are read
-    expect(statement({ ...c, gasLimit: -1 })).toEqual({ ok: false, error: { kind: "GasLimit", requested: -1n } });
-    expect(statement({ ...c, gasLimit: MAX_PROVED_GAS_LIMIT + 1n })).toEqual({ ok: false, error: { kind: "GasLimit", requested: MAX_PROVED_GAS_LIMIT + 1n } });
-    expect(checkStatement({ ...c, gasLimit: MAX_PROVED_GAS_LIMIT + 1n }, new Uint8Array([0xff]))).toEqual({ ok: false, error: { kind: "NoStatement", cause: { kind: "GasLimit", requested: MAX_PROVED_GAS_LIMIT + 1n } } });
+    // named by its sign and its magnitude's bit length, never its digits
+    expect(statement({ ...c, gasLimit: -1 })).toEqual({ ok: false, error: { kind: "GasLimit", negative: true, bits: 1 } });
+    expect(statement({ ...c, gasLimit: MAX_PROVED_GAS_LIMIT + 1n })).toEqual({ ok: false, error: { kind: "GasLimit", negative: false, bits: 65 } });
+    expect(statement({ ...c, gasLimit: 1n << 4096n })).toEqual({ ok: false, error: { kind: "GasLimit", negative: false, bits: 4097 } });
+    expect(checkStatement({ ...c, gasLimit: MAX_PROVED_GAS_LIMIT + 1n }, new Uint8Array([0xff]))).toEqual({ ok: false, error: { kind: "NoStatement", cause: { kind: "GasLimit", negative: false, bits: 65 } } });
+    // the public values' type before the gas limit's range
+    expect(checkStatement({ ...c, gasLimit: MAX_PROVED_GAS_LIMIT + 1n }, [0xff] as unknown as Uint8Array)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: 1 } } });
     // 2^64 - 1 is a limit: the guest reads it, and it is `Limit`, with no gas used, whatever the program
     const over = expectOk(statement({ ...c, gasLimit: MAX_PROVED_GAS_LIMIT }), "a statement");
     expect([over.outcome, over.gasLimit, over.gasUsed]).toEqual([{ error: "Limit" }, MAX_PROVED_GAS_LIMIT, 0n]);
@@ -142,8 +146,34 @@ describe("zk_jlvm_v2.json", { timeout: 120_000 }, () => {
     const surrogate = "\ud800";
     const env = expectOk(Bindings.of([[surrogate, Value.null]]), "bindings");
     expect(statement({ ...c, env })).toEqual({ ok: false, error: { kind: "BindingName", name: Preview.of(surrogate), cause: { kind: "UnpairedSurrogate" } } });
+    // of two names that are not text, the first in code-point order, a lone surrogate its own code point
+    const two = expectOk(Bindings.of([[`\ue000${surrogate}`, Value.null], [surrogate, Value.null]]), "two names");
+    expect(statement({ ...c, env: two })).toEqual({ ok: false, error: { kind: "BindingName", name: Preview.of(surrogate), cause: { kind: "UnpairedSurrogate" } } });
+    // a value whose commitment passes the ceiling, refused where its digest is computed; every binding's before any is hashed
+    const heavy = Array.from({ length: 40 }).reduce<Value>((v) => expectOk(Value.array([v, v]), "array"), Value.null);
+    const ceiling = { kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES };
+    expect(statement({ ...c, data: heavy })).toEqual({ ok: false, error: { kind: "Input", cause: ceiling } });
+    expect(checkStatement({ ...c, data: heavy }, pv)).toEqual({ ok: false, error: { kind: "NoStatement", cause: { kind: "Input", cause: ceiling } } });
+    const heavyBinding = expectOk(Bindings.of([["a", Value.null], ["x", heavy]]), "bindings");
+    expect(statement({ ...c, env: heavyBinding })).toEqual({ ok: false, error: { kind: "BindingValue", name: Preview.of("x"), cause: ceiling } });
     expect(checkStatement(c, new Uint8Array([...pv, 0]))).toEqual({ ok: false, error: { kind: "PublicValues", cause: { kind: "Cbor", cause: { kind: "TrailingBytes", offset: BigInt(pv.length) } } } });
     expect(checkStatement(c, new Uint8Array([0xf6]))).toEqual({ ok: false, error: { kind: "PublicValues", cause: { kind: "Statement", cause: { path: [], reason: { kind: "ExpectedType", expected: ["map"], actual: "null" } } } } });
+  });
+
+  it("public values whose outcome is no error's record are refused, even in their canonical encoding", () => {
+    const first = file.calls[0] ?? expect.unreachable("a call");
+    const s = expectOk(decodeStatement(bytes(first.publicValues)), "the statement");
+    const hash = { hash: "InvalidLength" } as const;
+    const impossible: readonly models.zkJlvm.ZkJlvmError[] = [{ error: "Type" }, { error: "Limit", op: "var" }, { error: "Arity", op: "var", cause: hash }, { error: "OutOfGas", cause: hash }];
+    for (const record of impossible) {
+      const pv = encoded({ ...s, outcome: record });
+      expect(decodeStatement(pv)).toEqual({ ok: false, error: { kind: "ErrorRecord", record } });
+      expect(checkStatement(call(first), pv)).toEqual({ ok: false, error: { kind: "PublicValues", cause: { kind: "ErrorRecord", record } } });
+    }
+    for (const record of [{ error: "Crypto", op: "var", cause: hash }, { error: "Limit" }] as const) {
+      const changed = { ...s, outcome: record };
+      expect(decodeStatement(encoded(changed))).toEqual({ ok: true, value: changed });
+    }
   });
 
   it("an argument not of its type is a TypeMismatch, before anything is read", () => {

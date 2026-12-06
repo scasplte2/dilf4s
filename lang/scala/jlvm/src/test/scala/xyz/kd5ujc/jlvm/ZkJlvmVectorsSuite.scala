@@ -7,11 +7,13 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, DecodeFailure, DecodeReason, Preview, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, DecodeReason, Preview, ValueKind}
 import xyz.kd5ujc.core.hash.DomainTag
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, CryptoReason, TypeReason}
 import xyz.kd5ujc.jlvm.ProvedCall.{Field, Mismatch, NoStatement, Refusal, Undecodable}
+import xyz.kd5ujc.models.hash_errors.HashErrorKind
+import xyz.kd5ujc.models.jlvm_errors.{JlvmErrorKind, JlvmSite}
 import xyz.kd5ujc.models.{zk_jlvm => zk}
 
 import io.circe.syntax._
@@ -252,12 +254,16 @@ object ZkJlvmVectorsSuite extends IOSuite {
         val trailing = file.calls.head.publicValues :+ 0.toByte
         val max = ProvedCall.MaxGasLimit
         val over = right(ProvedCall.statement(jlvm, c.copy(gasLimit = max)))
+        val heavy = (1 to 40).foldLeft[CanonicalValue](CNull)((v, _) => right(CanonicalValue.array(Vector(v, v))))
+        val ceiling = Cbor.TooLarge(Cbor.MaxEncodedBytes)
         Vector(
           // the gas limit, a caller's 64-bit unsigned integer, before the public values are read
-          expect.same(Left(NoStatement.GasLimit(-1)), ProvedCall.statement(jlvm, c.copy(gasLimit = -1))),
-          expect.same(Left(NoStatement.GasLimit(max + 1)), ProvedCall.statement(jlvm, c.copy(gasLimit = max + 1))),
+          // named by its sign and its magnitude's bit length, never its digits
+          expect.same(Left(NoStatement.GasLimit(true, 1)), ProvedCall.statement(jlvm, c.copy(gasLimit = -1))),
+          expect.same(Left(NoStatement.GasLimit(false, 65)), ProvedCall.statement(jlvm, c.copy(gasLimit = max + 1))),
+          expect.same(Left(NoStatement.GasLimit(false, 4097)), ProvedCall.statement(jlvm, c.copy(gasLimit = BigInt(1) << 4096))),
           expect.same(
-            Left(Refusal.NoStatement(NoStatement.GasLimit(max + 1))),
+            Left(Refusal.NoStatement(NoStatement.GasLimit(false, 65))),
             ProvedCall.checkStatement(jlvm, c.copy(gasLimit = max + 1), ByteVector(0xff))
           ),
           // 2^64 - 1 is a limit: the guest reads it, and it is `Limit`, with no gas used, whatever the program
@@ -268,6 +274,21 @@ object ZkJlvmVectorsSuite extends IOSuite {
           expect.same(
             Left(NoStatement.BindingName(Preview.of(surrogate), CanonicalError.UnpairedSurrogate)),
             ProvedCall.statement(jlvm, c.copy(env = c.env + (surrogate -> CNull)))
+          ),
+          // of two names that are not text, the first in code-point order, a lone surrogate its own code point
+          expect.same(
+            Left(NoStatement.BindingName(Preview.of(surrogate), CanonicalError.UnpairedSurrogate)),
+            ProvedCall.statement(jlvm, c.copy(env = c.env + (surrogate -> CNull) + (("\ue000" + surrogate) -> CNull)))
+          ),
+          // a value whose commitment passes the ceiling, refused where its digest is computed
+          expect.same(Left(NoStatement.Input(ceiling)), ProvedCall.statement(jlvm, c.copy(data = heavy))),
+          expect.same(
+            Left(Refusal.NoStatement(NoStatement.Input(ceiling))),
+            ProvedCall.checkStatement(jlvm, c.copy(data = heavy), file.calls.head.publicValues)
+          ),
+          expect.same(
+            Left(NoStatement.BindingValue(Preview.of("x"), ceiling)),
+            ProvedCall.statement(jlvm, c.copy(env = c.env + ("x" -> heavy)))
           ),
           expect.same(
             Left(Refusal.PublicValues(Undecodable.Cbor(CanonicalError.TrailingBytes(file.calls.head.publicValues.size)))),
@@ -282,6 +303,32 @@ object ZkJlvmVectorsSuite extends IOSuite {
             ProvedCall.checkStatement(jlvm, c, ByteVector(0xf6))
           )
         ).reduce(_ and _)
+      }
+  }
+
+  test("public values whose outcome is no error's record are refused, even in their canonical encoding") {
+    case (jlvm, file) =>
+      IO {
+        val row = file.calls.head
+        val s = right(ProvedCall.decodeStatement(row.publicValues))
+        val hash = Some(zk.ZkJlvmHashCause(HashErrorKind.InvalidLength))
+        val impossible = Vector(
+          zk.ZkJlvmError(JlvmErrorKind.Type, None, None),
+          zk.ZkJlvmError(JlvmErrorKind.Limit, Some(JlvmSite.Var), None),
+          zk.ZkJlvmError(JlvmErrorKind.Arity, Some(JlvmSite.Var), hash),
+          zk.ZkJlvmError(JlvmErrorKind.OutOfGas, None, hash)
+        )
+        val possible = Vector(zk.ZkJlvmError(JlvmErrorKind.Crypto, Some(JlvmSite.Var), hash), zk.ZkJlvmError(JlvmErrorKind.Limit, None, None))
+        val refused = impossible.map { record =>
+          val bytes = right(ProvedCall.publicValues(s.copy(outcome = record)))
+          expect.same(Left(Undecodable.ErrorRecord(record)), ProvedCall.decodeStatement(bytes))
+            .and(expect.same(Left(Refusal.PublicValues(Undecodable.ErrorRecord(record))), ProvedCall.checkStatement(jlvm, call(row), bytes)))
+        }
+        val decoded = possible.map { record =>
+          val changed = s.copy(outcome = record)
+          expect.same(Right(changed), ProvedCall.decodeStatement(right(ProvedCall.publicValues(changed))))
+        }
+        (refused ++ decoded).reduce(_ and _)
       }
   }
 

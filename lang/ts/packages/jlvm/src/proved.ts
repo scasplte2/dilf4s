@@ -6,7 +6,7 @@
  * result's value commitment (`merkle.md` section 2), each within the encoding ceiling.
  */
 import { cbor, hashCommitment, isValue, models, Preview, Value, type CanonicalError, type DecodeFailure, type EncodeError, type HostType, type Result, type TooLarge, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, digestOf, isRevokedProxy, ownBytes, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, commitmentFitsOf, digestOf, isBytes, isRevokedProxy, magnitudeBitsOf, ownBytes, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 import { isProgram, type Program, VERSION } from "./ast.js";
 import { bindingEntries, Bindings, isBindings } from "./bindings.js";
@@ -43,8 +43,8 @@ export type Statement = models.zkJlvm.ZkJlvmStatement;
 
 /** Why a call has no statement: a gas limit the guest cannot read, or a digest past the encoding ceiling. */
 export type NoStatement =
-  /** The gas limit is not a 64-bit unsigned integer. */
-  | { readonly kind: "GasLimit"; readonly requested: bigint }
+  /** The gas limit is not a 64-bit unsigned integer: its sign and its magnitude's bit length, never its digits. */
+  | { readonly kind: "GasLimit"; readonly negative: boolean; readonly bits: number }
   /** The program's identity: its canonical encoding passes the ceiling (`Limit` `ProgramEncoding`). */
   | { readonly kind: "Program"; readonly cause: JlvmError }
   /** The input data's commitment passes the ceiling. */
@@ -65,7 +65,12 @@ export type Undecodable =
   /** The decoded statement cannot be encoded again. */
   | { readonly kind: "Encode"; readonly cause: CanonicalError | EncodeError }
   /** They are not the decoded statement's canonical encoding. */
-  | { readonly kind: "NotCanonical" };
+  | { readonly kind: "NotCanonical" }
+  /**
+   * Their outcome is no error's record: `op` is present exactly for the kinds `Type`, `Arity`, `Arithmetic`, `Domain`
+   * and `Crypto`, and `cause` for `Crypto` alone (`zk-jlvm.md` section 2).
+   */
+  | { readonly kind: "ErrorRecord"; readonly record: models.zkJlvm.ZkJlvmError };
 
 /** A field of a statement, by the key the schema gives it; `version` is not one, as another version does not decode. */
 export type StatementField = "language" | "schedule" | "program" | "input" | "bindings" | "gasLimit" | "gasUsed" | "outcome";
@@ -134,7 +139,7 @@ function read(call: ProvedCall, position: number): Out<Read, TypeMismatch | NoSt
   if (env !== undefined && !isBindings(env)) return notA("bindings", position);
   if (typeof limit !== "bigint" && (typeof limit !== "number" || !Number.isInteger(limit))) return notA("wholeNumber", position);
   const gasLimit = BigInt(limit);
-  if (gasLimit < 0n || gasLimit > MAX_PROVED_GAS_LIMIT) return { ok: false, error: { kind: "GasLimit", requested: gasLimit } };
+  if (gasLimit < 0n || gasLimit > MAX_PROVED_GAS_LIMIT) return { ok: false, error: { kind: "GasLimit", negative: gasLimit < 0n, bits: magnitudeBitsOf(gasLimit) } };
   return ok({ program, data, env: env ?? Bindings.none, gasLimit, given: limit });
 }
 
@@ -160,8 +165,9 @@ function inputDigest(data: Value): Out<Uint8Array, NoStatement | TypeMismatch> {
 
 /**
  * The host bindings' digest: `BINDINGS_TAG` over each binding's `BINDING_TAG` digest of `cbor(name) || commit(value)`,
- * in name order (the bindings' code-point order, which is UTF-8 byte order). Every name is read as text within the
- * ceiling first, in that order, then each binding's commitment, streamed into its digest.
+ * in name order (the bindings' code-point order, which is UTF-8 byte order; a lone surrogate ranks as its own code
+ * point). Every name is read as text within the ceiling first, in that order, then every binding's commitment checked
+ * against the ceiling, before any is hashed; each is then streamed into its digest.
  */
 function bindingsDigest(env: Bindings): Out<Uint8Array, NoStatement | TypeMismatch> {
   const entries = bindingEntries(env);
@@ -171,6 +177,10 @@ function bindingsDigest(env: Bindings): Out<Uint8Array, NoStatement | TypeMismat
     const encoded = text.ok ? cbor.encode(text.value) : text;
     if (!encoded.ok) return { ok: false, error: { kind: "BindingName", name: Preview.of(name), cause: encoded.error } };
     names.push(encoded.value);
+  }
+  for (const [name, value] of entries) {
+    const fits = commitmentFitsOf(value);
+    if (!fits.ok) return { ok: false, error: { kind: "BindingValue", name: Preview.of(name), cause: fits.error } };
   }
   const each: Uint8Array[] = [];
   for (const [i, [name, value]] of entries.entries()) {
@@ -269,6 +279,23 @@ export function publicValues(s: Statement): Result<Uint8Array, CanonicalError | 
   return v.ok ? cbor.encode(v.value) : v;
 }
 
+/** Whether `e` is a record an error has: `op` exactly for the kinds with a site, and `cause` for `Crypto` alone. */
+function isErrorRecord(e: models.zkJlvm.ZkJlvmError): boolean {
+  switch (e.error) {
+    case "Type":
+    case "Arity":
+    case "Arithmetic":
+    case "Domain":
+      return e.op !== undefined && e.cause === undefined;
+    case "Crypto":
+      return e.op !== undefined;
+    case "Malformed":
+    case "Limit":
+    case "OutOfGas":
+      return e.op === undefined && e.cause === undefined;
+  }
+}
+
 /** `bytes`, already the caller's own, decoded as a statement. */
 function decodeOwn(bytes: Uint8Array): Out<Statement, Undecodable> {
   const value = cbor.decode(bytes);
@@ -279,12 +306,15 @@ function decodeOwn(bytes: Uint8Array): Out<Statement, Undecodable> {
   const again = publicValues(s.value);
   if (!again.ok) return { ok: false, error: { kind: "Encode", cause: again.error } };
   const same = again.value.length === bytes.length && again.value.every((b, i) => b === bytes[i]);
-  return same ? s : { ok: false, error: { kind: "NotCanonical" } };
+  if (!same) return { ok: false, error: { kind: "NotCanonical" } };
+  const o = s.value.outcome;
+  return "result" in o || isErrorRecord(o) ? s : { ok: false, error: { kind: "ErrorRecord", record: o } };
 }
 
 /**
  * Public values decoded as a statement: canonical CBOR of exactly one `zk-jlvm-statement`, nothing before or after,
- * that re-encodes to themselves. What is not a `Uint8Array` is a `TypeMismatch`; the bytes are read once.
+ * that re-encodes to themselves, and whose outcome, if an error's, is a record an error has. What is not a
+ * `Uint8Array` is a `TypeMismatch`; the bytes are read once.
  */
 export function decodeStatement(bytes: Uint8Array): Result<Statement, Undecodable | TypeMismatch> {
   const own = ownBytes(bytes, UNBOUNDED);
@@ -321,7 +351,8 @@ const noStatement = <T>(r: Out<T, NoStatement | TypeMismatch>): Out<T, Statement
 /**
  * Checks that `publicValues` are the statement of `call` (`zk-jlvm.md` section 3), after `groth16_verify` has accepted
  * a proof of them under the guest's key: the statement they decode to, or the first refusal, in this order. The
- * arguments' types first (`TypeMismatch`), then the call's gas limit, then the public values decoded. The fields the
+ * arguments' types first (`TypeMismatch`, in O(1)), then the call's gas limit, then the public values read (copied only
+ * when their memory could change) and decoded. The fields the
  * call alone gives are compared next, before it runs, the cheapest first: `language`, `schedule`, `gasLimit`, then the
  * digests `program`, `input` and `bindings`. The call then runs, and `gasUsed` and `outcome` are compared. A field that
  * differs is a `Mismatch` with the call's value and the committed one; a call with no statement is `NoStatement`,
@@ -330,9 +361,10 @@ const noStatement = <T>(r: Out<T, NoStatement | TypeMismatch>): Out<T, Statement
 export function checkStatement(call: ProvedCall, publicValues: Uint8Array): Result<Statement, StatementRefusal | TypeMismatch> {
   const c = read(call, 0);
   if (!c.ok && c.error.kind === "TypeMismatch") return { ok: false, error: c.error };
+  if (!isBytes(publicValues)) return notA("bytes", 1);
+  if (!c.ok) return noStatement(c);
   const own = ownBytes(publicValues, UNBOUNDED);
   if (!(own instanceof Uint8Array)) return notA("bytes", 1);
-  if (!c.ok) return noStatement(c);
   const s = decodeOwn(own);
   if (!s.ok) return { ok: false, error: { kind: "PublicValues", cause: s.error } };
   const committed = s.value;
