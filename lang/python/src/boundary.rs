@@ -228,6 +228,7 @@ modules! {
     JlvmConstruct => "dilf4s.errors.jlvm_construct",
     JlvmLimitReason => "dilf4s.errors.jlvm_limit_reason",
     JlvmWarning => "dilf4s.errors.jlvm_warning",
+    ProvedTypes => "dilf4s._proved_types",
 }
 
 static OK: PyOnceLock<Py<PyType>> = PyOnceLock::new();

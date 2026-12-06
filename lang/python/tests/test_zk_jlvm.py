@@ -1,0 +1,297 @@
+"""`shared/vectors/zk_jlvm_v2.json` (docs/specs/zk-jlvm.md) through `dilf4s.jlvm`, as the reference's
+`ZkJlvmVectorsSuite` runs it: each call's statement is the file's, `check_statement` accepts each call's public values
+and refuses each field changed, naming it, in its order, and a call the guest cannot read, or public values that are not
+a statement, are refused with their typed case."""
+
+from dataclasses import dataclass
+from typing import Final, assert_never
+
+from dilf4s import Err, Ok, Result, Value, jlvm
+from dilf4s._proved_types import (
+    BindingsMismatch,
+    Failed,
+    GasLimitMismatch,
+    GasLimitOutOfRange,
+    GasUsedMismatch,
+    Groth16Cause,
+    HashCause,
+    InputMismatch,
+    LanguageMismatch,
+    MerkleCause,
+    NoStatementRefused,
+    NotCbor,
+    NotStatement,
+    OutcomeMismatch,
+    PoseidonCause,
+    PoseidonMerkleCause,
+    ProgramMismatch,
+    PublicValuesRefused,
+    Returned,
+    ScheduleMismatch,
+    SigmaCause,
+    SigningCause,
+    StatementCause,
+    StatementMismatch,
+    TrieCause,
+    VrfCause,
+    ZkCause,
+)
+from dilf4s.core import TypeMismatch, cbor_decode, cbor_encode
+from dilf4s.errors import canonical, decode_reason, decode_refusal
+from dilf4s.jlvm import (
+    MAX_PROVED_GAS_LIMIT,
+    Mismatch,
+    NoStatement,
+    Statement,
+    StatementField,
+    StatementOutcome,
+    StatementRefusal,
+)
+
+from .support import Json, load, ok
+
+FILE: Final = load("zk_jlvm_v2.json")
+
+CALLS: Final = (
+    "contract multisig_wallet: 2 of 3 owners sign",
+    "contract multisig_wallet: an unrecoverable signature is an error",
+    "contract erc721: mint with too little gas",
+    "contract threshold_treasury: 2 of 3 sign",
+    "contract vesting: release at 1333",
+    "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)",
+    "metakit JsonLogicSpec: division by zero should throw error for integer division",
+    "metakit gas vector 203",
+)
+
+FIELDS: Final[tuple[StatementField, ...]] = (
+    "language",
+    "schedule",
+    "program",
+    "input",
+    "bindings",
+    "gasLimit",
+    "gasUsed",
+    "outcome",
+)
+CHECK_ORDER: Final[tuple[StatementField, ...]] = (
+    "language",
+    "schedule",
+    "gasLimit",
+    "program",
+    "input",
+    "bindings",
+    "gasUsed",
+    "outcome",
+)
+"""The order `check_statement` compares the fields in: those the call alone gives, the cheapest first, then its run's."""
+
+
+@dataclass(frozen=True)
+class Call:
+    """A row's call, read from its texts."""
+
+    name: str
+    program: jlvm.Program
+    data: Value
+    bindings: dict[str, Value]
+    gas_limit: int
+
+
+def call(row: Json) -> Call:
+    name = row["name"]
+    env = {k: ok(jlvm.parse_value(v), k) for k, v in (row.get("env") or {}).items()}
+    return Call(
+        name, ok(jlvm.parse(row["program"]), name), ok(jlvm.parse_value(row["data"]), name), env, row["gasLimit"]
+    )
+
+
+def statement_of(c: Call, gas_limit: int | None = None) -> Result[Statement, NoStatement | TypeMismatch]:
+    return jlvm.statement(c.program, c.data, c.bindings, c.gas_limit if gas_limit is None else gas_limit)
+
+
+def check(
+    c: Call, public_values: bytes, gas_limit: int | None = None
+) -> Result[Statement, StatementRefusal | TypeMismatch]:
+    limit = c.gas_limit if gas_limit is None else gas_limit
+    return jlvm.check_statement(c.program, c.data, public_values, c.bindings, limit)
+
+
+def cause_view(cause: StatementCause) -> Json:
+    """A committed cause as the file writes it: its family's key and its kind."""
+    match cause:
+        case SigningCause(signing=k):
+            return {"signing": k}
+        case SigmaCause(sigma=k):
+            return {"sigma": k}
+        case ZkCause(zk=k):
+            return {"zk": k}
+        case Groth16Cause(groth16=k):
+            return {"groth16": k}
+        case VrfCause(vrf=k):
+            return {"vrf": k}
+        case HashCause(hash=k):
+            return {"hash": k}
+        case MerkleCause(merkle=k):
+            return {"merkle": k}
+        case TrieCause(trie=k):
+            return {"trie": k}
+        case PoseidonCause(poseidon=k):
+            return {"poseidon": k}
+        case PoseidonMerkleCause(poseidon_merkle=k):
+            return {"poseidonMerkle": k}
+        case _:
+            assert_never(cause)
+
+
+def outcome_view(o: StatementOutcome) -> Json:
+    """The outcome as the file writes it."""
+    match o:
+        case Returned(result=r):
+            return {"result": r.hex()}
+        case Failed(error=e, op=op, cause=cause):
+            view: dict[str, Json] = {"error": e}
+            if op is not None:
+                view["op"] = op
+            if cause is not None:
+                view["cause"] = cause_view(cause)
+            return view
+        case _:
+            assert_never(o)
+
+
+def view(s: Statement) -> Json:
+    return {
+        "language": s.language,
+        "schedule": s.schedule,
+        "program": s.program.hex(),
+        "input": s.input.hex(),
+        "bindings": s.bindings.hex(),
+        "gasLimit": s.gas_limit,
+        "gasUsed": s.gas_used,
+        "outcome": outcome_view(s.outcome),
+    }
+
+
+def test_each_statement_is_its_calls_and_the_public_values_decode_to_it() -> None:
+    assert tuple(r["name"] for r in FILE["calls"]) == CALLS
+    for row in FILE["calls"]:
+        c = call(row)
+        s = ok(statement_of(c), c.name)
+        assert view(s) == row["statement"], c.name
+        assert jlvm.decode_statement(bytes.fromhex(row["publicValues"])) == Ok(s), f"{c.name}: the public values"
+
+
+def flipped(b: bytes) -> bytes:
+    return bytes([b[0] ^ 1]) + b[1:]
+
+
+def mutated(pv: dict[str, Value], f: StatementField) -> dict[str, Value]:
+    """`f` of the public values changed: an integer's low bit flipped, a digest's first byte's, an outcome made another."""
+    old = pv[f]
+    match f:
+        case "language" | "schedule" | "gasLimit" | "gasUsed":
+            n = old.as_int()
+            assert n is not None
+            new = ok(Value.int(n ^ 1), f)
+        case "program" | "input" | "bindings":
+            b = old.as_bytes()
+            assert b is not None
+            new = ok(Value.bytes(flipped(b)), f)
+        case "outcome":
+            result = old.get("result")
+            digest = flipped(result.as_bytes() or b"") if result is not None else bytes(32)
+            new = ok(Value.map({"result": ok(Value.bytes(digest), f)}), f)
+        case _:
+            assert_never(f)
+    return {**pv, f: new}
+
+
+def encoded(pv: dict[str, Value]) -> bytes:
+    return ok(cbor_encode(ok(Value.map(pv), "statement")), "encode")
+
+
+def mismatch(s: Statement, c: Statement, f: StatementField) -> Mismatch:
+    match f:
+        case "language":
+            return LanguageMismatch(s.language, c.language)
+        case "schedule":
+            return ScheduleMismatch(s.schedule, c.schedule)
+        case "program":
+            return ProgramMismatch(s.program, c.program)
+        case "input":
+            return InputMismatch(s.input, c.input)
+        case "bindings":
+            return BindingsMismatch(s.bindings, c.bindings)
+        case "gasLimit":
+            return GasLimitMismatch(s.gas_limit, c.gas_limit)
+        case "gasUsed":
+            return GasUsedMismatch(s.gas_used, c.gas_used)
+        case "outcome":
+            return OutcomeMismatch(s.outcome, c.outcome)
+        case _:
+            assert_never(f)
+
+
+def fields_of(public_values: bytes) -> dict[str, Value]:
+    m = ok(cbor_decode(public_values), "decode").as_map()
+    assert m is not None
+    return m
+
+
+def test_check_statement_accepts_each_calls_public_values_and_refuses_each_field_changed() -> None:
+    refused = 0
+    for row in FILE["calls"]:
+        c = call(row)
+        pv = bytes.fromhex(row["publicValues"])
+        s = ok(jlvm.decode_statement(pv), c.name)
+        assert check(c, pv) == Ok(s), f"{c.name}: accepted"
+        for f in FIELDS:
+            changed = encoded(mutated(fields_of(pv), f))
+            committed = ok(jlvm.decode_statement(changed), f)
+            assert check(c, changed) == Err(StatementMismatch(mismatch(s, committed, f))), f"{c.name}: {f} changed"
+            refused += 1
+    assert refused == 64, "8 calls, each with its 8 fields changed in turn"
+
+
+def test_check_statement_refuses_the_first_field_in_its_order_that_differs() -> None:
+    assert sorted(CHECK_ORDER) == sorted(FIELDS)
+    for row in FILE["calls"]:
+        c = call(row)
+        pv = bytes.fromhex(row["publicValues"])
+        s = ok(jlvm.decode_statement(pv), c.name)
+        for k, first in enumerate(CHECK_ORDER):
+            fields = fields_of(pv)
+            for f in CHECK_ORDER[k:]:
+                fields = mutated(fields, f)
+            changed = encoded(fields)
+            committed = ok(jlvm.decode_statement(changed), first)
+            assert check(c, changed) == Err(StatementMismatch(mismatch(s, committed, first))), f"{c.name}: from {first}"
+
+
+def test_a_call_the_guest_cannot_read_or_public_values_that_are_not_a_statement_are_refused() -> None:
+    row = FILE["calls"][0]
+    c = call(row)
+    pv = bytes.fromhex(row["publicValues"])
+    over = MAX_PROVED_GAS_LIMIT + 1
+    # the gas limit, a caller's 64-bit unsigned integer, before the public values are read
+    assert statement_of(c, gas_limit=-1) == Err(GasLimitOutOfRange(-1))
+    assert statement_of(c, gas_limit=over) == Err(GasLimitOutOfRange(over))
+    assert check(c, b"\xff", gas_limit=over) == Err(NoStatementRefused(GasLimitOutOfRange(over)))
+    # 2**64 - 1 is a limit: the guest reads it, and it is Limit, with no gas used, whatever the program
+    limited = ok(statement_of(c, gas_limit=MAX_PROVED_GAS_LIMIT), "2**64 - 1")
+    assert (limited.outcome, limited.gas_limit, limited.gas_used) == (
+        Failed("Limit", None, None),
+        MAX_PROVED_GAS_LIMIT,
+        0,
+    )
+    limited_fields = {
+        **fields_of(pv),
+        "gasLimit": ok(Value.int(MAX_PROVED_GAS_LIMIT), "limit"),
+        "gasUsed": ok(Value.int(0), "used"),
+        "outcome": ok(Value.map({"error": ok(Value.text("Limit"), "Limit")}), "outcome"),
+    }
+    assert check(c, encoded(limited_fields), gas_limit=MAX_PROVED_GAS_LIMIT) == Ok(limited)
+    assert check(c, pv + b"\x00") == Err(PublicValuesRefused(NotCbor(canonical.TrailingBytes(len(pv)))))
+    assert check(c, b"\xf6") == Err(
+        PublicValuesRefused(NotStatement(decode_refusal.Decode(decode_reason.ExpectedType(("map",), "null"), (), 0)))
+    )

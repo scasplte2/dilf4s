@@ -9,6 +9,10 @@ schedule; an evaluation reports the gas it used whether it succeeded or failed::
             outcome = jlvm.evaluate(program, data)
 
 Evaluation releases the GIL, so contracts run on other threads in parallel.
+
+A proved call (docs/specs/zk-jlvm.md): `statement` computes what the SP1 guest commits for a call, and
+`check_statement` checks a proof's public values against a call, after Groth16 verification of the proof under the
+guest's key (`dilf4s.proofs`, or the JLVM's `groth16_verify`) has accepted them.
 """
 
 from typing import Final
@@ -16,13 +20,25 @@ from typing import Final
 from dilf4s import _native
 from dilf4s._jlvm_types import Outcome
 from dilf4s._native import Compiled, Program
+from dilf4s._native import jlvm_check_statement as check_statement
 from dilf4s._native import jlvm_compile as compile  # noqa: A004 - the Rust SDK's name
 from dilf4s._native import jlvm_decode as decode
+from dilf4s._native import jlvm_decode_statement as decode_statement
 from dilf4s._native import jlvm_evaluate as evaluate
 from dilf4s._native import jlvm_from_canonical as from_canonical
 from dilf4s._native import jlvm_parse as parse
 from dilf4s._native import jlvm_parse_value as parse_value
 from dilf4s._native import jlvm_render as render
+from dilf4s._native import jlvm_statement as statement
+from dilf4s._proved_types import (
+    Mismatch,
+    NoStatement,
+    Statement,
+    StatementField,
+    StatementOutcome,
+    StatementRefusal,
+    Undecodable,
+)
 from dilf4s.errors.jlvm import JlvmError, JlvmErrorKind, JlvmSite
 from dilf4s.errors.jlvm_crypto_cause import JlvmCryptoCause
 from dilf4s.errors.jlvm_warning import AmbiguousPath, JlvmWarning, JlvmWarningKind
@@ -40,12 +56,32 @@ MAX_WARNINGS: Final[int] = _native.JLVM_MAX_WARNINGS
 PROGRAM_TAG: Final[str] = _native.JLVM_PROGRAM_TAG
 """The domain tag of a program's identity."""
 
+INPUT_TAG: Final[str] = _native.JLVM_INPUT_TAG
+"""The domain tag of a proved call's data digest."""
+
+BINDING_TAG: Final[str] = _native.JLVM_BINDING_TAG
+"""The domain tag of each of a proved call's binding digests."""
+
+BINDINGS_TAG: Final[str] = _native.JLVM_BINDINGS_TAG
+"""The domain tag of a proved call's bindings digest."""
+
+RESULT_TAG: Final[str] = _native.JLVM_RESULT_TAG
+"""The domain tag of a proved call's result digest."""
+
+MAX_PROVED_GAS_LIMIT: Final[int] = 2**64 - 1
+"""The largest gas limit the guest reads: a proved call's is from 0 to it."""
+
 __all__ = [
+    "BINDINGS_TAG",
+    "BINDING_TAG",
     "DEFAULT_GAS_LIMIT",
     "GAS_SCHEDULE",
+    "INPUT_TAG",
     "MAX_GAS_LIMIT",
+    "MAX_PROVED_GAS_LIMIT",
     "MAX_WARNINGS",
     "PROGRAM_TAG",
+    "RESULT_TAG",
     "VERSION",
     "AmbiguousPath",
     "Compiled",
@@ -55,13 +91,23 @@ __all__ = [
     "JlvmSite",
     "JlvmWarning",
     "JlvmWarningKind",
+    "Mismatch",
+    "NoStatement",
     "Outcome",
     "Program",
+    "Statement",
+    "StatementField",
+    "StatementOutcome",
+    "StatementRefusal",
+    "Undecodable",
+    "check_statement",
     "compile",
     "decode",
+    "decode_statement",
     "evaluate",
     "from_canonical",
     "parse",
     "parse_value",
     "render",
+    "statement",
 ]
