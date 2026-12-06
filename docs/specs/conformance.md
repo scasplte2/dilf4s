@@ -112,8 +112,10 @@ A refusal costs no more than the spec says, whatever the input:
   refused first, and a source a secret's getter revoked is refused before the weight. A call of the right types then
   copies the secrets, checks the source again, and decodes the form. A fixed-seed call plans (§7, step 1) next and
   copies the message and the seed only once the secrets satisfy the proposition. A drawing call copies the message,
-  calls the source, and then plans, as Rust's `prove` draws before it plans. So a refused call copies neither the
-  message nor the seed.
+  calls the source, and then plans, as Rust's `prove` draws before it plans. So a call refused before the message is
+  copied (for a type, the form's decoding or weight, or, in a fixed-seed call, secrets that do not satisfy the
+  proposition) copies neither the message nor the seed; a drawing call whose secrets do not satisfy the proposition is
+  refused after its message is copied and its seed drawn.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.

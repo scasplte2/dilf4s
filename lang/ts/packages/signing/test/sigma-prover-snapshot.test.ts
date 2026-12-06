@@ -78,28 +78,42 @@ describe("the prover hashes one snapshot of the message", () => {
 
 describe("what the prover copies, and when", () => {
   const DRAW = Symbol("the source called");
+  /** What the source last gave. */
+  let lastGiven: Uint8Array | undefined = undefined;
   const source = (n: number): Uint8Array => {
     hook.events.push(DRAW);
-    return new Uint8Array(n).fill(9);
+    lastGiven = new Uint8Array(n).fill(9);
+    return lastGiven;
   };
   const noKey = expectOk(MapValue.of([["type", text("dlog")]]), "a dlog without its key");
   // a dlog weighs 15 plus its key's length: one over the bound
   const heavy = expectOk(MapValue.of([["type", text("dlog")], ["pk", bytes(new Uint8Array(Number(sigma.MAX_WEIGHT) - 14).fill(2))]]), "a heavy dlog");
   const unsatisfied = { ok: false, error: { kind: "UnsatisfiedProposition" } };
+  const undecodable = { ok: false, error: { kind: "InvalidProposition", error: { kind: "InvalidProposition", reason: { kind: "Fields", proposition: "dlog", count: 1 } } } };
+  const overweight = { ok: false, error: { kind: "InvalidProposition", error: { kind: "InvalidProposition", reason: { kind: "Weight", max: Number(sigma.MAX_WEIGHT) } } } };
   /** Whether `x` was given to core's copy, and how often. */
   const copies = (x: unknown): number => hook.events.filter((e) => e === x).length;
 
   it.each([
     ["proveWithSeed, secrets that satisfy nothing", () => sigma.proveWithSeed(proposition, [], message, seed), unsatisfied],
-    ["proveValueWithSeed, a form that does not decode", () => sigma.proveValueWithSeed(noKey, secrets, message, seed), "InvalidProposition"],
-    ["proveValueWithSeed, a form over the weight bound", () => sigma.proveValueWithSeed(heavy, secrets, message, seed), "InvalidProposition"],
-    ["proveValue, a form that does not decode", () => sigma.proveValue(noKey, secrets, message, source), "InvalidProposition"],
-    ["proveValue, a form over the weight bound", () => sigma.proveValue(heavy, secrets, message, source), "InvalidProposition"],
+    ["proveValueWithSeed, a form that does not decode", () => sigma.proveValueWithSeed(noKey, secrets, message, seed), undecodable],
+    ["proveValueWithSeed, a form over the weight bound", () => sigma.proveValueWithSeed(heavy, secrets, message, seed), overweight],
+    ["proveValue, a form that does not decode", () => sigma.proveValue(noKey, secrets, message, source), undecodable],
+    ["proveValue, a form over the weight bound", () => sigma.proveValue(heavy, secrets, message, source), overweight],
   ] as const)("%s: refused, the message and the seed never copied, nothing drawn", (name, call, refusal) => {
-    const r = call();
-    if (typeof refusal === "string") expect(r.ok ? undefined : r.error.kind, name).toBe(refusal);
-    else expect(r, name).toStrictEqual(refusal);
+    expect(call(), name).toStrictEqual(refusal);
     expect([copies(message), copies(seed), copies(DRAW)], "the message, the seed, draws").toEqual([0, 0, 0]);
+  });
+
+  it.each([
+    ["prove", () => sigma.prove(proposition, [], message, source)],
+    ["proveValue", () => sigma.proveValue(form, [], message, source)],
+  ] as const)("%s, secrets that satisfy nothing: refused after the message is copied and the seed drawn and copied, as Rust draws before it plans", (name, call) => {
+    lastGiven = undefined;
+    expect(call(), name).toStrictEqual(unsatisfied);
+    const given = lastGiven;
+    expect(given, "the source called").toBeDefined();
+    expect(hook.events.filter((e) => e === message || e === DRAW || e === given), "the message copied, the draw, the seed copied").toEqual([message, DRAW, given]);
   });
 
   it("prove, a source a secret's getter revokes: refused, the message never copied, nothing drawn", () => {
