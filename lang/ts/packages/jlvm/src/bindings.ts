@@ -47,6 +47,7 @@ function sorted(kept: (readonly [string, Value])[]): Result<Bindings, BindingsEr
 // set once, by the static block
 let isBindingsOf!: (x: object) => boolean;
 let make!: (entries: readonly (readonly [string, Value])[]) => Bindings;
+let entriesOf!: (b: Bindings) => readonly (readonly [string, Value])[];
 
 /**
  * Names bound to values, null included, sorted by code point and found by binary search: names are compared, never
@@ -65,6 +66,7 @@ export class Bindings {
   static {
     isBindingsOf = (x) => #made in x && x.#made;
     make = (entries) => new Bindings(KEY, entries);
+    entriesOf = (b) => b.#entries;
   }
 
   /** No bindings. */
@@ -147,3 +149,9 @@ Object.freeze(Bindings.prototype);
 export function isBindings(x: unknown): x is Bindings {
   return typeof x === "object" && x !== null && isBindingsOf(x);
 }
+
+/**
+ * The entries of bindings {@link Bindings.of} made, sorted by code point (UTF-8 byte order): a proved call's bindings
+ * digest reads them in that order (`proved.ts`). For this package's own use; the package does not export it.
+ */
+export const bindingEntries = (b: Bindings): readonly (readonly [string, Value])[] => entriesOf(b);

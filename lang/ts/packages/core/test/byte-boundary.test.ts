@@ -19,6 +19,7 @@ const UNBOUNDED_ALLOWED: Readonly<Record<string, { readonly uses: number; readon
   "core/src/hex.ts": { uses: 1, reason: "toHex renders bytes of any length" },
   "core/src/utf8.ts": { uses: 1, reason: "decodeUtf8 decodes text of any length" },
   "core/src/commitment.ts": { uses: 1, reason: "a commitment prefix is the caller's own bytes, hashed before the value" },
+  "jlvm/src/proved.ts": { uses: 2, reason: "a proof's public values, decoded as exactly one statement: whatever follows one is TrailingBytes" },
   "proofs/src/check.ts": {
     uses: 1,
     reason: "bytesArg, for bytes with no bound of their own: an RFC 6962 leaf(data), a Merkle node's digests and a trie leaf's or branch's digests (hashed as given, as before)",

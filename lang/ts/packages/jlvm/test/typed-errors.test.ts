@@ -50,7 +50,7 @@ const REASON_TYPES = ["ArgumentCount", "ArithmeticReason", "CallName", "Construc
 
 describe("the JLVM's errors are typed", () => {
   it("reads exactly the package's source files", () => {
-    expect(FILES).toEqual(["ast.ts", "bindings.ts", "crypto.ts", "error.ts", "gas.ts", "index.ts", "io-charges.ts", "machine.ts", "node.ts", "op.ts", "ops.ts", "radix.ts", "ratio.ts", "render.ts", "surface.ts", "values.ts"]);
+    expect(FILES).toEqual(["ast.ts", "bindings.ts", "crypto.ts", "error.ts", "gas.ts", "index.ts", "io-charges.ts", "machine.ts", "node.ts", "op.ts", "ops.ts", "proved.ts", "radix.ts", "ratio.ts", "render.ts", "surface.ts", "values.ts"]);
   });
 
   it("never throws", () => {
