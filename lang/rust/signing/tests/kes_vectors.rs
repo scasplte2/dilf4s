@@ -66,9 +66,15 @@ fn kes_outcome(e: &KesError) -> KesOutcome {
     KesOutcome::KesFailure(KesFailure { error: e.clone() })
 }
 
+/// The outcome of a key operation: a refusal is the scheme's own, as no input reaches a leaf signer's (a zero nonce),
+/// which no vector can record.
 #[cfg(feature = "sign")]
-fn outcome<T>(r: Result<T, KesError>) -> KesOutcome {
-    r.map_or_else(|e| kes_outcome(&e), |_| KesOutcome::Accepted)
+fn outcome<T, E: Into<dilf4s_signing::kes::KesRefusal>>(r: Result<T, E>) -> KesOutcome {
+    match r.map_err(Into::into) {
+        Ok(_) => KesOutcome::Accepted,
+        Err(dilf4s_signing::kes::KesRefusal::Kes(e)) => kes_outcome(&e),
+        Err(dilf4s_signing::kes::KesRefusal::Leaf(e)) => panic!("no vector reaches a leaf signer's refusal: {e:?}"),
+    }
 }
 
 /// What a `refusals` row's call gives, or `None` for a key operation without the `sign` feature.
@@ -100,7 +106,7 @@ fn keyed(kes: &Kes, check: KesCheck, seed: &[u8], key: &[u8], period: i64) -> Op
         (Kes::Sum(k), _) => outcome(k.load(key, period).and_then(|key| k.evolve(&key))),
         (Kes::Product(k), KesCheck::Generate) => outcome(k.generate(seed)),
         (Kes::Product(k), KesCheck::Load) => outcome(k.load(key, period)),
-        (Kes::Product(k), _) => outcome(k.load(key, period).and_then(|key| k.evolve(&key))),
+        (Kes::Product(k), _) => outcome(k.load(key, period).map_err(Into::into).and_then(|key| k.evolve(&key))),
         (Kes::Cardano(k), KesCheck::Generate) => outcome(k.generate(seed)),
         (Kes::Cardano(k), KesCheck::Load) => outcome(k.load(key, period)),
         (Kes::Cardano(k), _) => outcome(k.load(key, period).and_then(|key| k.evolve(&key))),
@@ -250,7 +256,10 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                         key = k.evolve(&key).unwrap();
                     }
                 }
-                assert_eq!(k.evolve(&key).unwrap_err(), KesError::Exhausted { period: u64::try_from(last).unwrap() });
+                assert_eq!(
+                    k.evolve(&key).unwrap_err(),
+                    dilf4s_signing::kes::KesRefusal::Kes(KesError::Exhausted { period: u64::try_from(last).unwrap() })
+                );
             }
             Kes::Cardano(k) => {
                 let mut key = k.generate(&seed).unwrap();
@@ -258,9 +267,14 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                 for p in &vector.periods {
                     assert_eq!(signed(key.period()), p.period);
                     assert_eq!(hex::encode(&key.to_bytes()), p.key, "cardano key at {}", p.period);
-                    assert_eq!(hex::encode(&k.sign(&key, &message)), p.signature, "cardano sig at {}", p.period);
+                    assert_eq!(
+                        hex::encode(&k.sign(&key, &message).unwrap()),
+                        p.signature,
+                        "cardano sig at {}",
+                        p.period
+                    );
                     let loaded = k.load(&bytes(&p.key), p.period).unwrap();
-                    assert_eq!(hex::encode(&k.sign(&loaded, &message)), p.signature);
+                    assert_eq!(hex::encode(&k.sign(&loaded, &message).unwrap()), p.signature);
                     if p.period != last {
                         assert!(k.load(&bytes(&p.key), p.period + 1).is_err(), "loads only at its period");
                         key = k.evolve(&key).unwrap();

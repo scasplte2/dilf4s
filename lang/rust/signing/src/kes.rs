@@ -2,7 +2,8 @@
 //! of output ([`KesSum`], [`KesProduct`]), and Cardano's `SumKES Blake2b_256` ([`CardanoSumKes`]).
 //!
 //! Verification returns `bool`; malformed sizes and out-of-range periods are [`KesError`]s. Key generation,
-//! evolution, signing and loading need the `sign` feature.
+//! evolution, signing and loading need the `sign` feature; an operation that signs with a leaf refuses as
+//! `KesRefusal` (the scheme's own refusal, or the leaf signer's).
 
 use alloc::vec::Vec;
 
@@ -354,7 +355,7 @@ fn cardano_verify(vk: &[u8], d: u32, period: u64, message: &[u8], signature: &[u
 }
 
 #[cfg(feature = "sign")]
-pub use signing::{CardanoKey, ProductKey, SumKey};
+pub use signing::{CardanoKey, KesRefusal, ProductKey, SumKey};
 
 #[cfg(feature = "sign")]
 mod signing {
@@ -370,9 +371,48 @@ mod signing {
         malformed, period_in, tagged,
     };
     use crate::ed25519;
-    use crate::error::{KesError, KesInconsistency, KesKeyPart, KesSubject, KesTree};
+    use crate::error::{CryptoError, KesError, KesInconsistency, KesKeyPart, KesSubject, KesTree};
 
     const ZERO32: [u8; 32] = [0; 32];
+
+    /// The refusal of a KES operation that signs with a leaf (signing; a product's generation and evolution, which
+    /// certify a sub tree): the scheme's own, or a leaf signer's. A leaf is an Ed25519 key, whose one refusal is
+    /// `InvalidKey` of reason `ZeroNonce` (a nonce of zero, whose signature would give the leaf key away), which no
+    /// input is known to reach.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum KesRefusal {
+        /// The scheme's own refusal.
+        Kes(KesError),
+        /// The refusal of a leaf's Ed25519 signer.
+        Leaf(CryptoError),
+    }
+
+    impl From<KesError> for KesRefusal {
+        fn from(e: KesError) -> Self {
+            Self::Kes(e)
+        }
+    }
+
+    impl fmt::Display for KesRefusal {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::Kes(e) => fmt::Display::fmt(e, f),
+                Self::Leaf(e) => fmt::Display::fmt(e, f),
+            }
+        }
+    }
+
+    impl core::error::Error for KesRefusal {
+        fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+            match self {
+                Self::Kes(e) => Some(e),
+                Self::Leaf(e) => Some(e),
+            }
+        }
+    }
+
+    /// A leaf's signer: Ed25519 by the leaf's seed ([`leaf_sign`]), or, in a test, one whose nonce is zero.
+    type LeafSigner = fn(&[u8; 32], &[u8]) -> Result<[u8; 64], CryptoError>;
 
     const fn inconsistent(reason: KesInconsistency) -> KesError {
         KesError::InconsistentKey { reason }
@@ -397,8 +437,18 @@ mod signing {
         ed25519::SigningKey::from_bytes(seed).map_or([0; 32], |sk| *sk.verifying_key().as_bytes())
     }
 
-    fn leaf_sign(seed: &[u8; 32], message: &[u8]) -> [u8; 64] {
-        ed25519::SigningKey::from_bytes(seed).map_or([0; 64], |sk| *sk.sign(message).as_bytes())
+    /// Ed25519's signature by a leaf's seed (any 32 bytes are a seed), or its refusal of a zero nonce.
+    fn leaf_sign(seed: &[u8; 32], message: &[u8]) -> Result<[u8; 64], CryptoError> {
+        leaf_sign_with(crate::util::sha512, seed, message)
+    }
+
+    /// [`leaf_sign`] with `nonce_hash` in SHA-512's place for the nonce: the seam a test makes give zero.
+    fn leaf_sign_with(
+        nonce_hash: ed25519::NonceHash,
+        seed: &[u8; 32],
+        message: &[u8],
+    ) -> Result<[u8; 64], CryptoError> {
+        ed25519::SigningKey::from_bytes(seed)?.sign_with(nonce_hash, message).map(|s| *s.as_bytes())
     }
 
     /// A sum-tree signing key: the active subtree, the right subtree's seed while it is pending, and both roots. A
@@ -500,17 +550,39 @@ mod signing {
         }
     }
 
-    /// `vk || sig || witnesses (bottom-up)`, or `None` if the active leaf is erased.
-    fn sign_tree(t: &Tree, d: u32, period: u64, message: &[u8]) -> Option<Vec<u8>> {
+    /// `vk || sig || witnesses (bottom-up)`, `None` if the active leaf is erased, or the leaf signer's refusal.
+    fn sign_tree(
+        leaf: LeafSigner,
+        t: &Tree,
+        d: u32,
+        period: u64,
+        message: &[u8],
+    ) -> Result<Option<Vec<u8>>, CryptoError> {
         match t {
-            Tree::Leaf { seed, vk } => seed.as_ref().map(|s| crate::util::concat(&[vk, &leaf_sign(s, message)])),
+            Tree::Leaf { seed, vk } => {
+                seed.as_ref().map(|s| leaf(s, message).map(|sig| crate::util::concat(&[vk, &sig]))).transpose()
+            }
             Tree::Node { active, left, right, .. } => {
                 let h = half(d);
-                let mut sig = sign_tree(active, d.saturating_sub(1), period.checked_rem(h).unwrap_or(0), message)?;
-                sig.extend_from_slice(if period < h { right } else { left });
-                Some(sig)
+                let signed = sign_tree(leaf, active, d.saturating_sub(1), period.checked_rem(h).unwrap_or(0), message)?;
+                Ok(signed.map(|mut sig| {
+                    sig.extend_from_slice(if period < h { right } else { left });
+                    sig
+                }))
             }
         }
+    }
+
+    /// [`sign_tree`]'s signature, its leaf signer's refusal, or `erased` if the active leaf is erased.
+    fn signed_by(
+        leaf: LeafSigner,
+        t: &Tree,
+        d: u32,
+        period: u64,
+        message: &[u8],
+        erased: KesTree,
+    ) -> Result<Vec<u8>, KesRefusal> {
+        sign_tree(leaf, t, d, period, message).map_err(KesRefusal::Leaf)?.ok_or(KesRefusal::Kes(erased_leaf(erased)))
     }
 
     /// Leaf: `seed (zeros once erased) || vk`; node: `active || rightSeed (zeros once used) || left || right`.
@@ -595,9 +667,14 @@ mod signing {
             self.ops.root(&key.tree)
         }
 
-        /// The signature on `message` at the key's period.
-        pub fn sign(&self, key: &SumKey, message: &[u8]) -> Result<Vec<u8>, KesError> {
-            sign_tree(&key.tree, self.height, key.period, message).ok_or(erased_leaf(KesTree::Sum))
+        /// The signature on `message` at the key's period; an erased leaf is `InconsistentKey`, and a zero nonce
+        /// the leaf's refusal.
+        pub fn sign(&self, key: &SumKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
+            self.sign_with(leaf_sign, key, message)
+        }
+
+        fn sign_with(self, leaf: LeafSigner, key: &SumKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
+            signed_by(leaf, &key.tree, self.height, key.period, message, KesTree::Sum)
         }
 
         /// The key for the next period; the last period is `Exhausted`.
@@ -647,16 +724,16 @@ mod signing {
         /// super leaf.
         fn certify(
             &self,
+            leaf: LeafSigner,
             super_tree: &Tree,
             super_period: u64,
             chain_seed: &[u8; 32],
             period: u64,
-        ) -> Result<ProductKey, KesError> {
+        ) -> Result<ProductKey, KesRefusal> {
             let (sub_seed, next) = self.ops.expand(chain_seed);
             let sub = self.ops.generate(&sub_seed, self.sub_height);
-            let sig =
-                sign_tree(super_tree, self.super_height, super_period, &self.ops.product_message(&self.ops.root(&sub)))
-                    .ok_or(erased_leaf(KesTree::Super))?;
+            let message = self.ops.product_message(&self.ops.root(&sub));
+            let sig = signed_by(leaf, super_tree, self.super_height, super_period, &message, KesTree::Super)?;
             Ok(ProductKey {
                 super_tree: erase_active_leaf(super_tree),
                 sub_tree: sub,
@@ -666,10 +743,14 @@ mod signing {
             })
         }
 
-        /// The period-0 key for a 32-byte seed.
-        pub fn generate(&self, seed: &[u8]) -> Result<ProductKey, KesError> {
+        /// The period-0 key for a 32-byte seed; the super leaf's refusal of a zero nonce is the leaf's.
+        pub fn generate(&self, seed: &[u8]) -> Result<ProductKey, KesRefusal> {
+            self.generate_with(leaf_sign, seed)
+        }
+
+        fn generate_with(&self, leaf: LeafSigner, seed: &[u8]) -> Result<ProductKey, KesRefusal> {
             let (super_seed, chain) = self.ops.expand(&*seed32(seed)?);
-            self.certify(&self.ops.generate(&super_seed, self.super_height), 0, &chain, 0)
+            self.certify(leaf, &self.ops.generate(&super_seed, self.super_height), 0, &chain, 0)
         }
 
         /// The key's encoding: `super tree || sub tree || chain seed || superSig`.
@@ -687,16 +768,25 @@ mod signing {
             self.ops.root(&key.super_tree)
         }
 
-        /// `superSig || subRoot || subSig`.
-        pub fn sign(&self, key: &ProductKey, message: &[u8]) -> Result<Vec<u8>, KesError> {
+        /// `superSig || subRoot || subSig`; an erased leaf is `InconsistentKey`, and a zero nonce the leaf's
+        /// refusal.
+        pub fn sign(&self, key: &ProductKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
+            self.sign_with(leaf_sign, key, message)
+        }
+
+        fn sign_with(&self, leaf: LeafSigner, key: &ProductKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
             let t_sub = key.period.checked_rem(self.sub_periods()).unwrap_or(0);
-            let sub = sign_tree(&key.sub_tree, self.sub_height, t_sub, message).ok_or(erased_leaf(KesTree::Sub))?;
+            let sub = signed_by(leaf, &key.sub_tree, self.sub_height, t_sub, message, KesTree::Sub)?;
             Ok(super::super::util::concat(&[&key.super_sig, &self.ops.root(&key.sub_tree), &sub]))
         }
 
         /// The key for the next period: the sub tree evolves, or at its end the super tree evolves and certifies the
-        /// next sub tree.
-        pub fn evolve(&self, key: &ProductKey) -> Result<ProductKey, KesError> {
+        /// next sub tree, whose super leaf's refusal of a zero nonce is the leaf's.
+        pub fn evolve(&self, key: &ProductKey) -> Result<ProductKey, KesRefusal> {
+            self.evolve_with(leaf_sign, key)
+        }
+
+        fn evolve_with(&self, leaf: LeafSigner, key: &ProductKey) -> Result<ProductKey, KesRefusal> {
             let t_sup = key.period.checked_shr(self.sub_height).unwrap_or(0);
             let t_sub = key.period.checked_rem(self.sub_periods()).unwrap_or(0);
             let next = key.period.saturating_add(1);
@@ -708,7 +798,7 @@ mod signing {
                     .ops
                     .evolve(&key.super_tree, self.super_height, t_sup)
                     .map_err(|e| rewrite_exhausted(e, key.period))?;
-                self.certify(&sup, t_sup.saturating_add(1), &key.next_seed, next)
+                self.certify(leaf, &sup, t_sup.saturating_add(1), &key.next_seed, next)
             }
         }
 
@@ -739,7 +829,7 @@ mod signing {
         }
 
         /// The key at `target` (at or after the key's period), evolving one period at a time.
-        pub fn evolve_to(&self, key: &ProductKey, target: i64) -> Result<ProductKey, KesError> {
+        pub fn evolve_to(&self, key: &ProductKey, target: i64) -> Result<ProductKey, KesRefusal> {
             let target = period_in(target, key.period, self.total_periods())?;
             let mut k = key.clone();
             while k.period < target {
@@ -810,18 +900,20 @@ mod signing {
         }
     }
 
-    fn cardano_sign(sk: &[u8], d: u32, t: u64, message: &[u8]) -> Vec<u8> {
+    fn cardano_sign(leaf: LeafSigner, sk: &[u8], d: u32, t: u64, message: &[u8]) -> Result<Vec<u8>, CryptoError> {
         match d.checked_sub(1) {
-            None => sk.try_into().map_or_else(|_| Vec::new(), |seed: [u8; 32]| leaf_sign(&seed, message).to_vec()),
+            None => sk
+                .try_into()
+                .map_or_else(|_| Ok(Vec::new()), |seed: [u8; 32]| leaf(&seed, message).map(|sig| sig.to_vec())),
             Some(d1) => {
                 let Some((inner, _, vk0, vk1)) = parts(sk, d1) else {
-                    return Vec::new();
+                    return Ok(Vec::new());
                 };
                 let h = half(d);
-                let mut sig = cardano_sign(inner, d1, if t < h { t } else { t.wrapping_sub(h) }, message);
+                let mut sig = cardano_sign(leaf, inner, d1, if t < h { t } else { t.wrapping_sub(h) }, message)?;
                 sig.extend_from_slice(vk0);
                 sig.extend_from_slice(vk1);
-                sig
+                Ok(sig)
             }
         }
     }
@@ -892,9 +984,13 @@ mod signing {
             cardano_vk(&key.tree, self.depth)
         }
 
-        /// The signature at the key's period.
-        pub fn sign(&self, key: &CardanoKey, message: &[u8]) -> Vec<u8> {
-            cardano_sign(&key.tree, self.depth, key.period, message)
+        /// The signature at the key's period; a zero nonce is the leaf's refusal.
+        pub fn sign(&self, key: &CardanoKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
+            self.sign_with(leaf_sign, key, message)
+        }
+
+        fn sign_with(self, leaf: LeafSigner, key: &CardanoKey, message: &[u8]) -> Result<Vec<u8>, KesRefusal> {
+            cardano_sign(leaf, &key.tree, self.depth, key.period, message).map_err(KesRefusal::Leaf)
         }
 
         /// The key for the next period (`updateKES`); the last period is `Exhausted`.
@@ -918,5 +1014,56 @@ mod signing {
     #[allow(dead_code, reason = "keeps the zeroize import used in every configuration")]
     fn _zeroize(mut b: [u8; 32]) {
         b.zeroize();
+    }
+
+    /// Each composition gives its leaf's refusal of a zero nonce, exactly, wherever it signs with a leaf: through the
+    /// leaf-signer seam, a leaf whose nonce hash is zero (the Ed25519 signer's own seam).
+    #[cfg(test)]
+    mod zero_nonce {
+        #![allow(clippy::unwrap_used, reason = "tests")]
+
+        use dilf4s_core::hash::HashAlgorithm;
+
+        use super::{CardanoSumKes, CryptoError, KesProduct, KesRefusal, KesSum, leaf_sign, leaf_sign_with};
+        use crate::util::zero_nonce::{REFUSAL, zero};
+
+        /// A leaf whose nonce is zero.
+        fn zero_leaf(seed: &[u8; 32], message: &[u8]) -> Result<[u8; 64], CryptoError> {
+            leaf_sign_with(zero, seed, message)
+        }
+
+        const LEAF: KesRefusal = KesRefusal::Leaf(REFUSAL);
+
+        #[test]
+        fn a_sum_signature_gives_its_leaf_s_refusal() {
+            let kes = KesSum::new(HashAlgorithm::Sha256, 2).unwrap();
+            let key = kes.generate(&[3; 32]).unwrap();
+            assert_eq!(kes.sign_with(zero_leaf, &key, b"m"), Err(LEAF));
+            assert_eq!(kes.sign_with(leaf_sign, &key, b"m"), kes.sign(&key, b"m"), "the seam with the leaf's signer");
+        }
+
+        #[test]
+        fn a_product_s_generation_signature_and_certifying_evolution_give_their_leaf_s_refusal() {
+            let kes = KesProduct::new(HashAlgorithm::Sha256, 1, 1).unwrap();
+            // generation certifies the first sub tree with the super tree's first leaf
+            assert_eq!(kes.generate_with(zero_leaf, &[3; 32]).map(|k| k.period()), Err(LEAF));
+            let key = kes.generate(&[3; 32]).unwrap();
+            assert_eq!(kes.sign_with(zero_leaf, &key, b"m"), Err(LEAF));
+            assert_eq!(kes.sign_with(leaf_sign, &key, b"m"), kes.sign(&key, b"m"), "the seam with the leaf's signer");
+            // within a sub tree, evolving signs nothing
+            let next = kes.evolve_with(zero_leaf, &key).unwrap();
+            assert_eq!(next.period(), 1);
+            // at the sub tree's end, the super tree evolves and certifies the next sub tree
+            assert_eq!(kes.evolve_with(zero_leaf, &next).map(|k| k.period()), Err(LEAF));
+            assert_eq!(kes.evolve(&next).map(|k| k.period()), Ok(2));
+        }
+
+        #[test]
+        fn a_cardano_signature_gives_its_leaf_s_refusal() {
+            let kes = CardanoSumKes::new(2).unwrap();
+            let key = kes.generate(&[3; 32]).unwrap();
+            assert_eq!(kes.sign_with(zero_leaf, &key, b"m"), Err(LEAF));
+            assert_eq!(kes.sign_with(leaf_sign, &key, b"m"), kes.sign(&key, b"m"), "the seam with the leaf's signer");
+        }
     }
 }

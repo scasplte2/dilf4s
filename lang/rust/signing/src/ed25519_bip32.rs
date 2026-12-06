@@ -10,9 +10,9 @@ use curve25519_dalek::scalar::Scalar;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::ed25519::{Signature, VerifyingKey, sign_expanded};
+use crate::ed25519::{NonceHash, Signature, VerifyingKey, sign_expanded};
 use crate::error::{CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
-use crate::util::{exact, halves, invalid_key};
+use crate::util::{exact, halves, invalid_key, sha512};
 
 /// Signing key length (`kL || kR`).
 pub const SIGNING_KEY_LENGTH: usize = 64;
@@ -66,11 +66,16 @@ impl SigningKey {
         VerifyingKey::from_point(EdwardsPoint::mul_base(&self.scalar()))
     }
 
-    /// `r = SHA-512(kR || M) mod L`, `R = [r]B`, `S = (r + SHA-512(R || A || M) kL) mod L`.
-    pub fn sign(&self, message: &[u8]) -> Signature {
-        let s = self.scalar();
-        let a = EdwardsPoint::mul_base(&s).compress().to_bytes();
-        Signature::from_array(sign_expanded(&s, &self.kr, &a, message))
+    /// `r = SHA-512(kR || M) mod L`, `R = [r]B`, `S = (r + SHA-512(R || A || M) kL) mod L`. A nonce of zero, which
+    /// no input is known to reach, is refused (`InvalidKey` of reason `ZeroNonce`) before anything is multiplied: its
+    /// signature would give the key away.
+    pub fn sign(&self, message: &[u8]) -> Result<Signature, CryptoError> {
+        self.sign_with(sha512, message)
+    }
+
+    /// [`Self::sign`] with `nonce_hash` in SHA-512's place for the nonce: the seam a test makes give zero.
+    fn sign_with(&self, nonce_hash: NonceHash, message: &[u8]) -> Result<Signature, CryptoError> {
+        sign_expanded(nonce_hash, &self.scalar(), &self.kr, message).map(Signature::from_array)
     }
 }
 
@@ -87,3 +92,32 @@ impl PartialEq for SigningKey {
 }
 
 impl Eq for SigningKey {}
+
+#[cfg(test)]
+mod zero_nonce {
+    #![allow(clippy::unwrap_used, reason = "tests")]
+
+    use super::SigningKey;
+    use crate::ed25519::NonceHash;
+    use crate::util::sha512;
+    use crate::util::zero_nonce::{REFUSAL, order, zero};
+
+    fn key() -> SigningKey {
+        SigningKey::from_bytes(&[0x10; 64]).unwrap()
+    }
+
+    /// `r = H(kR || M) mod L` of zero is refused, exactly, before anything is multiplied (`sign_expanded`).
+    #[test]
+    fn a_nonce_reducing_to_zero_is_refused_typed() {
+        let hashes: [NonceHash; 2] = [zero, order];
+        for hash in hashes {
+            assert_eq!(key().sign_with(hash, b"a nonce of zero"), Err(REFUSAL));
+        }
+    }
+
+    /// With SHA-512, the seam is the public signer, byte for byte.
+    #[test]
+    fn the_seam_with_sha512_is_the_signer() {
+        assert_eq!(key().sign_with(sha512, b"m"), key().sign(b"m"));
+    }
+}
