@@ -119,48 +119,49 @@ object CryptoEncodingReason {
     def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.Recovery
   }
 
-  lazy val codec: Codec[CryptoEncodingReason] = Codec(
-    {
-      case a: CryptoEncodingReason.Width =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Width"),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case CryptoEncodingReason.ScalarRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ScalarRange")
-        ))
-      case CryptoEncodingReason.HighS =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HighS")
-        ))
-      case CryptoEncodingReason.NotAPoint =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotAPoint")
-        ))
-      case CryptoEncodingReason.Identity =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Identity")
-        ))
-      case CryptoEncodingReason.NotInGroup =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotInGroup")
-        ))
-      case CryptoEncodingReason.EmptyAggregate =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EmptyAggregate")
-        ))
-      case CryptoEncodingReason.InvalidDst =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidDst")
-        ))
-      case a: CryptoEncodingReason.Recovery =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Recovery"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverError.codec), a.error)
-        ))
-    },
+  lazy val codec: Codec[CryptoEncodingReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: CryptoEncodingReason.Width =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Width", inner),
+            Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case CryptoEncodingReason.ScalarRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ScalarRange", inner)
+          ))
+        case CryptoEncodingReason.HighS =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HighS", inner)
+          ))
+        case CryptoEncodingReason.NotAPoint =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotAPoint", inner)
+          ))
+        case CryptoEncodingReason.Identity =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Identity", inner)
+          ))
+        case CryptoEncodingReason.NotInGroup =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotInGroup", inner)
+          ))
+        case CryptoEncodingReason.EmptyAggregate =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EmptyAggregate", inner)
+          ))
+        case CryptoEncodingReason.InvalidDst =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidDst", inner)
+          ))
+        case a: CryptoEncodingReason.Recovery =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Recovery", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverError.codec), a.error, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[CryptoEncodingReason](
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind", "expected", "actual")) { fields$ =>
           for {
@@ -261,25 +262,26 @@ object CryptoError {
     def kind: CryptoErrorKind = CryptoErrorKind.BackendFailure
   }
 
-  lazy val codec: Codec[CryptoError] = Codec(
-    {
-      case a: CryptoError.InvalidEncoding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidEncoding"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoSubject.codec), a.subject),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoEncodingReason.codec), a.reason)
-        ))
-      case a: CryptoError.InvalidKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidKey"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoKeyReason.codec), a.reason)
-        ))
-      case a: CryptoError.BackendFailure =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BackendFailure"),
-          Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoBackendOperation.codec), a.operation)
-        ))
-    },
+  lazy val codec: Codec[CryptoError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: CryptoError.InvalidEncoding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidEncoding", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoSubject.codec), a.subject, inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoEncodingReason.codec), a.reason, inner)
+          ))
+        case a: CryptoError.InvalidKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidKey", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoKeyReason.codec), a.reason, inner)
+          ))
+        case a: CryptoError.BackendFailure =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BackendFailure", inner),
+            Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoBackendOperation.codec), a.operation, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[CryptoError](
       "InvalidEncoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoError](Set("kind", "subject", "reason")) { fields$ =>
           for {
@@ -422,56 +424,57 @@ object CryptoKeyReason {
     def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.Recovery
   }
 
-  lazy val codec: Codec[CryptoKeyReason] = Codec(
-    {
-      case a: CryptoKeyReason.ScalarRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ScalarRange"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case CryptoKeyReason.Ed25519Bip32Scalar =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Ed25519Bip32Scalar")
-        ))
-      case a: CryptoKeyReason.NotCompressed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotCompressed"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case a: CryptoKeyReason.NotAPoint =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotAPoint"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case a: CryptoKeyReason.NotInGroup =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotInGroup"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case a: CryptoKeyReason.Identity =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Identity"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case a: CryptoKeyReason.Eip2333SeedLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Eip2333SeedLength"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case CryptoKeyReason.Eip2333Index =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Eip2333Index")
-        ))
-      case CryptoKeyReason.ZeroNonce =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ZeroNonce")
-        ))
-      case a: CryptoKeyReason.Recovery =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Recovery"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverError.codec), a.error)
-        ))
-    },
+  lazy val codec: Codec[CryptoKeyReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: CryptoKeyReason.ScalarRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ScalarRange", inner),
+            Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme, inner)
+          ))
+        case CryptoKeyReason.Ed25519Bip32Scalar =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Ed25519Bip32Scalar", inner)
+          ))
+        case a: CryptoKeyReason.NotCompressed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotCompressed", inner),
+            Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme, inner)
+          ))
+        case a: CryptoKeyReason.NotAPoint =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotAPoint", inner),
+            Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme, inner)
+          ))
+        case a: CryptoKeyReason.NotInGroup =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotInGroup", inner),
+            Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme, inner)
+          ))
+        case a: CryptoKeyReason.Identity =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Identity", inner),
+            Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme, inner)
+          ))
+        case a: CryptoKeyReason.Eip2333SeedLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Eip2333SeedLength", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case CryptoKeyReason.Eip2333Index =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Eip2333Index", inner)
+          ))
+        case CryptoKeyReason.ZeroNonce =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ZeroNonce", inner)
+          ))
+        case a: CryptoKeyReason.Recovery =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Recovery", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverError.codec), a.error, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[CryptoKeyReason](
       "ScalarRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
           for {
@@ -625,56 +628,57 @@ object CryptoSubject {
     def kind: CryptoSubjectKind = CryptoSubjectKind.EcrecoverSignature
   }
 
-  lazy val codec: Codec[CryptoSubject] = Codec(
-    {
-      case a: CryptoSubject.SigningKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SigningKey"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case a: CryptoSubject.VerifyingKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VerifyingKey"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case a: CryptoSubject.Signature =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Signature"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case CryptoSubject.Bip340Message =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Bip340Message")
-        ))
-      case CryptoSubject.Bip340AuxiliaryRandomness =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Bip340AuxiliaryRandomness")
-        ))
-      case CryptoSubject.NonceRandomness =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NonceRandomness")
-        ))
-      case CryptoSubject.RistrettoSeed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RistrettoSeed")
-        ))
-      case CryptoSubject.BlsAggregate =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BlsAggregate")
-        ))
-      case CryptoSubject.HashToCurveDst =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HashToCurveDst")
-        ))
-      case CryptoSubject.EcrecoverDigest =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EcrecoverDigest")
-        ))
-      case CryptoSubject.EcrecoverSignature =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EcrecoverSignature")
-        ))
-    },
+  lazy val codec: Codec[CryptoSubject] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: CryptoSubject.SigningKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SigningKey", inner),
+            Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme, inner)
+          ))
+        case a: CryptoSubject.VerifyingKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VerifyingKey", inner),
+            Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme, inner)
+          ))
+        case a: CryptoSubject.Signature =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Signature", inner),
+            Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme, inner)
+          ))
+        case CryptoSubject.Bip340Message =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Bip340Message", inner)
+          ))
+        case CryptoSubject.Bip340AuxiliaryRandomness =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Bip340AuxiliaryRandomness", inner)
+          ))
+        case CryptoSubject.NonceRandomness =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NonceRandomness", inner)
+          ))
+        case CryptoSubject.RistrettoSeed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RistrettoSeed", inner)
+          ))
+        case CryptoSubject.BlsAggregate =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BlsAggregate", inner)
+          ))
+        case CryptoSubject.HashToCurveDst =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HashToCurveDst", inner)
+          ))
+        case CryptoSubject.EcrecoverDigest =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EcrecoverDigest", inner)
+          ))
+        case CryptoSubject.EcrecoverSignature =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EcrecoverSignature", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[CryptoSubject](
       "SigningKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind", "scheme")) { fields$ =>
           for {
@@ -821,53 +825,54 @@ object DerivationReason {
     def kind: DerivationReasonKind = DerivationReasonKind.Crypto
   }
 
-  lazy val codec: Codec[DerivationReason] = Codec(
-    {
-      case DerivationReason.IndexRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "IndexRange")
-        ))
-      case a: DerivationReason.SeedLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SeedLength"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: DerivationReason.RootLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RootLength"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: DerivationReason.ChainCodeLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ChainCodeLength"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case DerivationReason.HardenedOnly =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HardenedOnly")
-        ))
-      case DerivationReason.PrivateKeyRequired =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PrivateKeyRequired")
-        ))
-      case DerivationReason.NonCanonicalPoint =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NonCanonicalPoint")
-        ))
-      case DerivationReason.TweakRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TweakRange")
-        ))
-      case DerivationReason.ZeroKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ZeroKey")
-        ))
-      case a: DerivationReason.Crypto =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Crypto"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec), a.error)
-        ))
-    },
+  lazy val codec: Codec[DerivationReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case DerivationReason.IndexRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "IndexRange", inner)
+          ))
+        case a: DerivationReason.SeedLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SeedLength", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: DerivationReason.RootLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RootLength", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: DerivationReason.ChainCodeLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ChainCodeLength", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case DerivationReason.HardenedOnly =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HardenedOnly", inner)
+          ))
+        case DerivationReason.PrivateKeyRequired =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PrivateKeyRequired", inner)
+          ))
+        case DerivationReason.NonCanonicalPoint =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NonCanonicalPoint", inner)
+          ))
+        case DerivationReason.TweakRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TweakRange", inner)
+          ))
+        case DerivationReason.ZeroKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ZeroKey", inner)
+          ))
+        case a: DerivationReason.Crypto =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Crypto", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec), a.error, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[DerivationReason](
       "IndexRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind")) { _ => scala.util.Right(DerivationReason.IndexRange) },
       "SeedLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind", "actual")) { fields$ =>
@@ -982,29 +987,30 @@ object EcrecoverError {
     def kind: EcrecoverErrorKind = EcrecoverErrorKind.InvalidPublicKey
   }
 
-  lazy val codec: Codec[EcrecoverError] = Codec(
-    {
-      case a: EcrecoverError.DigestLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "DigestLength"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: EcrecoverError.SignatureLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SignatureLength"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: EcrecoverError.InvalidRecoveryId =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidRecoveryId"),
-          Codec.field("actual", Codec.intIn(0, 255), a.actual)
-        ))
-      case a: EcrecoverError.InvalidPublicKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidPublicKey"),
-          Codec.field("fault", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverKeyFault.codec), a.fault)
-        ))
-    },
+  lazy val codec: Codec[EcrecoverError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: EcrecoverError.DigestLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "DigestLength", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: EcrecoverError.SignatureLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SignatureLength", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: EcrecoverError.InvalidRecoveryId =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidRecoveryId", inner),
+            Codec.field("actual", Codec.intIn(0, 255), a.actual, inner)
+          ))
+        case a: EcrecoverError.InvalidPublicKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidPublicKey", inner),
+            Codec.field("fault", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverKeyFault.codec), a.fault, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[EcrecoverError](
       "DigestLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverError](Set("kind", "actual")) { fields$ =>
           for {
@@ -1095,24 +1101,25 @@ object EcrecoverKeyFault {
     def kind: EcrecoverKeyFaultKind = EcrecoverKeyFaultKind.NotOnCurve
   }
 
-  lazy val codec: Codec[EcrecoverKeyFault] = Codec(
-    {
-      case a: EcrecoverKeyFault.Length =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Length"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: EcrecoverKeyFault.Prefix =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Prefix"),
-          Codec.field("actual", Codec.intIn(0, 255), a.actual),
-          Codec.field("length", Codec.longIn(0L, 9007199254740991L), a.length)
-        ))
-      case EcrecoverKeyFault.NotOnCurve =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotOnCurve")
-        ))
-    },
+  lazy val codec: Codec[EcrecoverKeyFault] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: EcrecoverKeyFault.Length =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Length", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: EcrecoverKeyFault.Prefix =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Prefix", inner),
+            Codec.field("actual", Codec.intIn(0, 255), a.actual, inner),
+            Codec.field("length", Codec.longIn(0L, 9007199254740991L), a.length, inner)
+          ))
+        case EcrecoverKeyFault.NotOnCurve =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotOnCurve", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[EcrecoverKeyFault](
       "Length" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverKeyFault](Set("kind", "actual")) { fields$ =>
           for {
@@ -1224,28 +1231,29 @@ object Groth16Error {
     def kind: Groth16ErrorKind = Groth16ErrorKind.Rejected
   }
 
-  lazy val codec: Codec[Groth16Error] = Codec(
-    {
-      case a: Groth16Error.Malformed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Malformed"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16MalformedReason.codec), a.reason)
-        ))
-      case a: Groth16Error.InvalidProof =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidProof"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16InvalidReason.codec), a.reason)
-        ))
-      case Groth16Error.PairingCheckFailed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PairingCheckFailed")
-        ))
-      case a: Groth16Error.Rejected =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Rejected"),
-          Codec.field("framing", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Framing.codec), a.framing)
-        ))
-    },
+  lazy val codec: Codec[Groth16Error] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: Groth16Error.Malformed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Malformed", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16MalformedReason.codec), a.reason, inner)
+          ))
+        case a: Groth16Error.InvalidProof =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidProof", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16InvalidReason.codec), a.reason, inner)
+          ))
+        case Groth16Error.PairingCheckFailed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PairingCheckFailed", inner)
+          ))
+        case a: Groth16Error.Rejected =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Rejected", inner),
+            Codec.field("framing", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Framing.codec), a.framing, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[Groth16Error](
       "Malformed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16Error](Set("kind", "reason")) { fields$ =>
           for {
@@ -1354,24 +1362,25 @@ object Groth16InvalidReason {
     def kind: Groth16InvalidReasonKind = Groth16InvalidReasonKind.Curve
   }
 
-  lazy val codec: Codec[Groth16InvalidReason] = Codec(
-    {
-      case a: Groth16InvalidReason.Identity =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Identity"),
-          Codec.field("point", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16ProofPoint.codec), a.point)
-        ))
-      case a: Groth16InvalidReason.InputNotInField =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InputNotInField"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case a: Groth16InvalidReason.Curve =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Curve"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkPointReason.codec), a.reason)
-        ))
-    },
+  lazy val codec: Codec[Groth16InvalidReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: Groth16InvalidReason.Identity =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Identity", inner),
+            Codec.field("point", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16ProofPoint.codec), a.point, inner)
+          ))
+        case a: Groth16InvalidReason.InputNotInField =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InputNotInField", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case a: Groth16InvalidReason.Curve =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Curve", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkPointReason.codec), a.reason, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[Groth16InvalidReason](
       "Identity" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16InvalidReason](Set("kind", "point")) { fields$ =>
           for {
@@ -1508,43 +1517,44 @@ object Groth16MalformedReason {
     def kind: Groth16MalformedReasonKind = Groth16MalformedReasonKind.Curve
   }
 
-  lazy val codec: Codec[Groth16MalformedReason] = Codec(
-    {
-      case a: Groth16MalformedReason.Width =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Width"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Subject.codec), a.subject),
-          Codec.optionalField("index", Codec.longIn(0L, 9007199254740991L), a.index),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case Groth16MalformedReason.EmptyIc =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EmptyIc")
-        ))
-      case a: Groth16MalformedReason.KeyIdentity =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "KeyIdentity"),
-          Codec.field("point", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16KeyPoint.codec), a.point),
-          Codec.optionalField("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case a: Groth16MalformedReason.NonCanonical =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NonCanonical"),
-          Codec.field("coordinate", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Coordinate.codec), a.coordinate)
-        ))
-      case a: Groth16MalformedReason.InputCount =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InputCount"),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
-        ))
-      case a: Groth16MalformedReason.Curve =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Curve"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkMalformedReason.codec), a.reason)
-        ))
-    },
+  lazy val codec: Codec[Groth16MalformedReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: Groth16MalformedReason.Width =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Width", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Subject.codec), a.subject, inner),
+            Codec.optionalField("index", Codec.longIn(0L, 9007199254740991L), a.index, inner),
+            Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case Groth16MalformedReason.EmptyIc =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EmptyIc", inner)
+          ))
+        case a: Groth16MalformedReason.KeyIdentity =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "KeyIdentity", inner),
+            Codec.field("point", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16KeyPoint.codec), a.point, inner),
+            Codec.optionalField("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case a: Groth16MalformedReason.NonCanonical =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NonCanonical", inner),
+            Codec.field("coordinate", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Coordinate.codec), a.coordinate, inner)
+          ))
+        case a: Groth16MalformedReason.InputCount =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InputCount", inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner)
+          ))
+        case a: Groth16MalformedReason.Curve =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Curve", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkMalformedReason.codec), a.reason, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[Groth16MalformedReason](
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[Groth16MalformedReason](Set("kind", "subject", "index", "expected", "actual")) { fields$ =>
           for {
@@ -1711,32 +1721,33 @@ object GroupDecodeReason {
     def kind: GroupDecodeReasonKind = GroupDecodeReasonKind.NonCanonicalEncoding
   }
 
-  lazy val codec: Codec[GroupDecodeReason] = Codec(
-    {
-      case a: GroupDecodeReason.Width =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Width"),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: GroupDecodeReason.InvalidPrefix =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidPrefix"),
-          Codec.field("actual", Codec.intIn(0, 255), a.actual)
-        ))
-      case GroupDecodeReason.CoordinateRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "CoordinateRange")
-        ))
-      case GroupDecodeReason.NotOnCurve =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotOnCurve")
-        ))
-      case GroupDecodeReason.NonCanonicalEncoding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NonCanonicalEncoding")
-        ))
-    },
+  lazy val codec: Codec[GroupDecodeReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: GroupDecodeReason.Width =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Width", inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: GroupDecodeReason.InvalidPrefix =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidPrefix", inner),
+            Codec.field("actual", Codec.intIn(0, 255), a.actual, inner)
+          ))
+        case GroupDecodeReason.CoordinateRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "CoordinateRange", inner)
+          ))
+        case GroupDecodeReason.NotOnCurve =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotOnCurve", inner)
+          ))
+        case GroupDecodeReason.NonCanonicalEncoding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NonCanonicalEncoding", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[GroupDecodeReason](
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[GroupDecodeReason](Set("kind", "expected", "actual")) { fields$ =>
           for {
@@ -1836,31 +1847,32 @@ object KesError {
     def kind: KesErrorKind = KesErrorKind.InconsistentKey
   }
 
-  lazy val codec: Codec[KesError] = Codec(
-    {
-      case a: KesError.Malformed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Malformed"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesMalformedReason.codec), a.reason)
-        ))
-      case a: KesError.PeriodOutOfRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PeriodOutOfRange"),
-          Codec.field("period", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.period),
-          Codec.field("first", Codec.longIn(0L, 9007199254740991L), a.first),
-          Codec.field("total", Codec.longIn(0L, 9007199254740991L), a.total)
-        ))
-      case a: KesError.Exhausted =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Exhausted"),
-          Codec.field("period", Codec.longIn(0L, 9007199254740991L), a.period)
-        ))
-      case a: KesError.InconsistentKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InconsistentKey"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesInconsistency.codec), a.reason)
-        ))
-    },
+  lazy val codec: Codec[KesError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: KesError.Malformed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Malformed", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesMalformedReason.codec), a.reason, inner)
+          ))
+        case a: KesError.PeriodOutOfRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PeriodOutOfRange", inner),
+            Codec.field("period", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.period, inner),
+            Codec.field("first", Codec.longIn(0L, 9007199254740991L), a.first, inner),
+            Codec.field("total", Codec.longIn(0L, 9007199254740991L), a.total, inner)
+          ))
+        case a: KesError.Exhausted =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Exhausted", inner),
+            Codec.field("period", Codec.longIn(0L, 9007199254740991L), a.period, inner)
+          ))
+        case a: KesError.InconsistentKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InconsistentKey", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesInconsistency.codec), a.reason, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[KesError](
       "Malformed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KesError](Set("kind", "reason")) { fields$ =>
           for {
@@ -1991,48 +2003,49 @@ object KesInconsistency {
     def kind: KesInconsistencyKind = KesInconsistencyKind.Truncated
   }
 
-  lazy val codec: Codec[KesInconsistency] = Codec(
-    {
-      case a: KesInconsistency.RightSeed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RightSeed"),
-          Codec.field("height", Codec.intIn(0, 255), a.height)
-        ))
-      case a: KesInconsistency.RightSeedState =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RightSeedState"),
-          Codec.field("period", Codec.longIn(0L, 9007199254740991L), a.period),
-          Codec.field("height", Codec.intIn(0, 255), a.height)
-        ))
-      case a: KesInconsistency.ActiveSubtree =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ActiveSubtree"),
-          Codec.field("height", Codec.intIn(0, 255), a.height)
-        ))
-      case KesInconsistency.LeafKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "LeafKey")
-        ))
-      case a: KesInconsistency.LeafNotErased =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "LeafNotErased"),
-          Codec.field("tree", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesTree.codec), a.tree)
-        ))
-      case a: KesInconsistency.ErasedLeaf =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ErasedLeaf"),
-          Codec.field("tree", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesTree.codec), a.tree)
-        ))
-      case KesInconsistency.UncertifiedSubtree =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UncertifiedSubtree")
-        ))
-      case a: KesInconsistency.Truncated =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Truncated"),
-          Codec.field("part", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesKeyPart.codec), a.part)
-        ))
-    },
+  lazy val codec: Codec[KesInconsistency] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: KesInconsistency.RightSeed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RightSeed", inner),
+            Codec.field("height", Codec.intIn(0, 255), a.height, inner)
+          ))
+        case a: KesInconsistency.RightSeedState =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RightSeedState", inner),
+            Codec.field("period", Codec.longIn(0L, 9007199254740991L), a.period, inner),
+            Codec.field("height", Codec.intIn(0, 255), a.height, inner)
+          ))
+        case a: KesInconsistency.ActiveSubtree =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ActiveSubtree", inner),
+            Codec.field("height", Codec.intIn(0, 255), a.height, inner)
+          ))
+        case KesInconsistency.LeafKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "LeafKey", inner)
+          ))
+        case a: KesInconsistency.LeafNotErased =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "LeafNotErased", inner),
+            Codec.field("tree", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesTree.codec), a.tree, inner)
+          ))
+        case a: KesInconsistency.ErasedLeaf =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ErasedLeaf", inner),
+            Codec.field("tree", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesTree.codec), a.tree, inner)
+          ))
+        case KesInconsistency.UncertifiedSubtree =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UncertifiedSubtree", inner)
+          ))
+        case a: KesInconsistency.Truncated =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Truncated", inner),
+            Codec.field("part", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesKeyPart.codec), a.part, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[KesInconsistency](
       "RightSeed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KesInconsistency](Set("kind", "height")) { fields$ =>
           for {
@@ -2190,41 +2203,42 @@ object KesMalformedReason {
     def kind: KesMalformedReasonKind = KesMalformedReasonKind.HashOutput
   }
 
-  lazy val codec: Codec[KesMalformedReason] = Codec(
-    {
-      case a: KesMalformedReason.Width =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Width"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesSubject.codec), a.subject),
-          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: KesMalformedReason.Depth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Depth"),
-          Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual),
-          Codec.field("max", Codec.intIn(0, 255), a.max)
-        ))
-      case a: KesMalformedReason.Height =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Height"),
-          Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual),
-          Codec.field("max", Codec.intIn(0, 255), a.max)
-        ))
-      case a: KesMalformedReason.Heights =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Heights"),
-          Codec.field("superHeight", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.superHeight),
-          Codec.field("subHeight", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.subHeight),
-          Codec.field("max", Codec.intIn(0, 255), a.max)
-        ))
-      case a: KesMalformedReason.HashOutput =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HashOutput"),
-          Codec.field("outputSize", Codec.longIn(0L, 9007199254740991L), a.outputSize),
-          Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum)
-        ))
-    },
+  lazy val codec: Codec[KesMalformedReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: KesMalformedReason.Width =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Width", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.KesSubject.codec), a.subject, inner),
+            Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: KesMalformedReason.Depth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Depth", inner),
+            Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual, inner),
+            Codec.field("max", Codec.intIn(0, 255), a.max, inner)
+          ))
+        case a: KesMalformedReason.Height =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Height", inner),
+            Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual, inner),
+            Codec.field("max", Codec.intIn(0, 255), a.max, inner)
+          ))
+        case a: KesMalformedReason.Heights =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Heights", inner),
+            Codec.field("superHeight", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.superHeight, inner),
+            Codec.field("subHeight", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.subHeight, inner),
+            Codec.field("max", Codec.intIn(0, 255), a.max, inner)
+          ))
+        case a: KesMalformedReason.HashOutput =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HashOutput", inner),
+            Codec.field("outputSize", Codec.longIn(0L, 9007199254740991L), a.outputSize, inner),
+            Codec.field("minimum", Codec.longIn(0L, 9007199254740991L), a.minimum, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[KesMalformedReason](
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KesMalformedReason](Set("kind", "subject", "expected", "actual")) { fields$ =>
           for {
@@ -2407,42 +2421,43 @@ object KeyError {
     def kind: KeyErrorKind = KeyErrorKind.InvalidPath
   }
 
-  lazy val codec: Codec[KeyError] = Codec(
-    {
-      case a: KeyError.InvalidEntropy =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidEntropy"),
-          Codec.optionalField("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: KeyError.InvalidMnemonic =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidMnemonic"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.MnemonicReason.codec), a.reason)
-        ))
-      case a: KeyError.InvalidWordList =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidWordList"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.WordListReason.codec), a.reason),
-          Codec.optionalField("separator", Codec.preview, a.separator)
-        ))
-      case a: KeyError.InvalidPassphrase =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidPassphrase"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.PassphraseReason.codec), a.reason)
-        ))
-      case a: KeyError.InvalidDerivation =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidDerivation"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.DerivationReason.codec), a.reason)
-        ))
-      case a: KeyError.InvalidPath =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidPath"),
-          Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.crypto_errors.PathRefusal.codec), a.refusal),
-          Codec.optionalField("segment", Codec.longIn(0L, 9007199254740991L), a.segment),
-          Codec.optionalField("digits", Codec.longIn(0L, 9007199254740991L), a.digits)
-        ))
-    },
+  lazy val codec: Codec[KeyError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: KeyError.InvalidEntropy =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidEntropy", inner),
+            Codec.optionalField("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: KeyError.InvalidMnemonic =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidMnemonic", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.MnemonicReason.codec), a.reason, inner)
+          ))
+        case a: KeyError.InvalidWordList =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidWordList", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.WordListReason.codec), a.reason, inner),
+            Codec.optionalField("separator", Codec.preview, a.separator, inner)
+          ))
+        case a: KeyError.InvalidPassphrase =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidPassphrase", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.PassphraseReason.codec), a.reason, inner)
+          ))
+        case a: KeyError.InvalidDerivation =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidDerivation", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.DerivationReason.codec), a.reason, inner)
+          ))
+        case a: KeyError.InvalidPath =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidPath", inner),
+            Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.crypto_errors.PathRefusal.codec), a.refusal, inner),
+            Codec.optionalField("segment", Codec.longIn(0L, 9007199254740991L), a.segment, inner),
+            Codec.optionalField("digits", Codec.longIn(0L, 9007199254740991L), a.digits, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[KeyError](
       "InvalidEntropy" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KeyError](Set("kind", "actual")) { fields$ =>
           for {
@@ -2557,31 +2572,32 @@ object MnemonicReason {
     def kind: MnemonicReasonKind = MnemonicReasonKind.Checksum
   }
 
-  lazy val codec: Codec[MnemonicReason] = Codec(
-    {
-      case MnemonicReason.UnassignedCodePoint =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnassignedCodePoint")
-        ))
-      case MnemonicReason.RuntimeUnicode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RuntimeUnicode")
-        ))
-      case a: MnemonicReason.WordCount =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "WordCount"),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
-        ))
-      case a: MnemonicReason.UnknownWord =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnknownWord"),
-          Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word)
-        ))
-      case MnemonicReason.Checksum =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Checksum")
-        ))
-    },
+  lazy val codec: Codec[MnemonicReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case MnemonicReason.UnassignedCodePoint =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnassignedCodePoint", inner)
+          ))
+        case MnemonicReason.RuntimeUnicode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RuntimeUnicode", inner)
+          ))
+        case a: MnemonicReason.WordCount =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "WordCount", inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner)
+          ))
+        case a: MnemonicReason.UnknownWord =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnknownWord", inner),
+            Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word, inner)
+          ))
+        case MnemonicReason.Checksum =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Checksum", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MnemonicReason](
       "UnassignedCodePoint" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind")) { _ => scala.util.Right(MnemonicReason.UnassignedCodePoint) },
       "RuntimeUnicode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind")) { _ => scala.util.Right(MnemonicReason.RuntimeUnicode) },
@@ -2734,30 +2750,31 @@ object SigmaError {
     def kind: SigmaErrorKind = SigmaErrorKind.ResponseOutOfRange
   }
 
-  lazy val codec: Codec[SigmaError] = Codec(
-    {
-      case a: SigmaError.InvalidProposition =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidProposition"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPropositionReason.codec), a.reason)
-        ))
-      case a: SigmaError.InvalidPoint =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidPoint"),
-          Codec.field("role", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPointRole.codec), a.role),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.GroupDecodeReason.codec), a.reason)
-        ))
-      case a: SigmaError.ProofLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ProofLength"),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case SigmaError.ResponseOutOfRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ResponseOutOfRange")
-        ))
-    },
+  lazy val codec: Codec[SigmaError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: SigmaError.InvalidProposition =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidProposition", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPropositionReason.codec), a.reason, inner)
+          ))
+        case a: SigmaError.InvalidPoint =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidPoint", inner),
+            Codec.field("role", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPointRole.codec), a.role, inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.GroupDecodeReason.codec), a.reason, inner)
+          ))
+        case a: SigmaError.ProofLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ProofLength", inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case SigmaError.ResponseOutOfRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ResponseOutOfRange", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[SigmaError](
       "InvalidProposition" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaError](Set("kind", "reason")) { fields$ =>
           for {
@@ -2946,72 +2963,73 @@ object SigmaPropositionReason {
     def kind: SigmaPropositionReasonKind = SigmaPropositionReasonKind.Fields
   }
 
-  lazy val codec: Codec[SigmaPropositionReason] = Codec(
-    {
-      case a: SigmaPropositionReason.Identity =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Identity"),
-          Codec.field("role", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPointRole.codec), a.role)
-        ))
-      case a: SigmaPropositionReason.Depth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Depth"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: SigmaPropositionReason.Leaves =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Leaves"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: SigmaPropositionReason.Threshold =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Threshold"),
-          Codec.field("k", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.k),
-          Codec.field("children", Codec.longIn(0L, 9007199254740991L), a.children)
-        ))
-      case SigmaPropositionReason.EmptyChildren =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EmptyChildren")
-        ))
-      case a: SigmaPropositionReason.Children =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Children"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: SigmaPropositionReason.Weight =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Weight"),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: SigmaPropositionReason.PointBytes =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PointBytes"),
-          Codec.field("role", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPointRole.codec), a.role),
-          Codec.optionalField("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual)
-        ))
-      case SigmaPropositionReason.ChildrenArray =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ChildrenArray")
-        ))
-      case SigmaPropositionReason.ThresholdInteger =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ThresholdInteger")
-        ))
-      case SigmaPropositionReason.UnknownType =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnknownType")
-        ))
-      case SigmaPropositionReason.ExpectedObject =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ExpectedObject")
-        ))
-      case a: SigmaPropositionReason.Fields =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Fields"),
-          Codec.field("proposition", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPropositionType.codec), a.proposition),
-          Codec.field("count", Codec.longIn(0L, 9007199254740991L), a.count)
-        ))
-    },
+  lazy val codec: Codec[SigmaPropositionReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: SigmaPropositionReason.Identity =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Identity", inner),
+            Codec.field("role", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPointRole.codec), a.role, inner)
+          ))
+        case a: SigmaPropositionReason.Depth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Depth", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: SigmaPropositionReason.Leaves =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Leaves", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: SigmaPropositionReason.Threshold =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Threshold", inner),
+            Codec.field("k", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.k, inner),
+            Codec.field("children", Codec.longIn(0L, 9007199254740991L), a.children, inner)
+          ))
+        case SigmaPropositionReason.EmptyChildren =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EmptyChildren", inner)
+          ))
+        case a: SigmaPropositionReason.Children =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Children", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: SigmaPropositionReason.Weight =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Weight", inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: SigmaPropositionReason.PointBytes =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PointBytes", inner),
+            Codec.field("role", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPointRole.codec), a.role, inner),
+            Codec.optionalField("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.ValueKind.codec), a.actual, inner)
+          ))
+        case SigmaPropositionReason.ChildrenArray =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ChildrenArray", inner)
+          ))
+        case SigmaPropositionReason.ThresholdInteger =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ThresholdInteger", inner)
+          ))
+        case SigmaPropositionReason.UnknownType =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnknownType", inner)
+          ))
+        case SigmaPropositionReason.ExpectedObject =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ExpectedObject", inner)
+          ))
+        case a: SigmaPropositionReason.Fields =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Fields", inner),
+            Codec.field("proposition", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaPropositionType.codec), a.proposition, inner),
+            Codec.field("count", Codec.longIn(0L, 9007199254740991L), a.count, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[SigmaPropositionReason](
       "Identity" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaPropositionReason](Set("kind", "role")) { fields$ =>
           for {
@@ -3212,52 +3230,53 @@ object SigmaProverError {
     def kind: SigmaProverErrorKind = SigmaProverErrorKind.InvalidRealChildCount
   }
 
-  lazy val codec: Codec[SigmaProverError] = Codec(
-    {
-      case a: SigmaProverError.InvalidProposition =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidProposition"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaError.codec), a.error)
-        ))
-      case a: SigmaProverError.InvalidChildren =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidChildren"),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
-          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
-        ))
-      case SigmaProverError.UnsatisfiedProposition =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnsatisfiedProposition")
-        ))
-      case a: SigmaProverError.InvalidChallengeLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidChallengeLength"),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: SigmaProverError.MissingWitness =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingWitness"),
-          Codec.field("path", Codec.vector(Codec.intIn(0, 254), 0, Some(63)), a.path)
-        ))
-      case a: SigmaProverError.ExpectedRealNode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ExpectedRealNode"),
-          Codec.field("path", Codec.vector(Codec.intIn(0, 254), 0, Some(63)), a.path)
-        ))
-      case a: SigmaProverError.UnexpectedRealChild =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnexpectedRealChild"),
-          Codec.field("index", Codec.intIn(0, 254), a.index)
-        ))
-      case a: SigmaProverError.InvalidRealChildCount =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidRealChildCount"),
-          Codec.field("path", Codec.vector(Codec.intIn(0, 254), 0, Some(63)), a.path),
-          Codec.field("expected", Codec.intIn(0, 255), a.expected),
-          Codec.field("actual", Codec.intIn(0, 255), a.actual)
-        ))
-    },
+  lazy val codec: Codec[SigmaProverError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: SigmaProverError.InvalidProposition =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidProposition", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaError.codec), a.error, inner)
+          ))
+        case a: SigmaProverError.InvalidChildren =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidChildren", inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner),
+            Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit, inner)
+          ))
+        case SigmaProverError.UnsatisfiedProposition =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnsatisfiedProposition", inner)
+          ))
+        case a: SigmaProverError.InvalidChallengeLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidChallengeLength", inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: SigmaProverError.MissingWitness =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingWitness", inner),
+            Codec.field("path", Codec.vector(Codec.intIn(0, 254), 0, Some(63)), a.path, inner)
+          ))
+        case a: SigmaProverError.ExpectedRealNode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ExpectedRealNode", inner),
+            Codec.field("path", Codec.vector(Codec.intIn(0, 254), 0, Some(63)), a.path, inner)
+          ))
+        case a: SigmaProverError.UnexpectedRealChild =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnexpectedRealChild", inner),
+            Codec.field("index", Codec.intIn(0, 254), a.index, inner)
+          ))
+        case a: SigmaProverError.InvalidRealChildCount =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidRealChildCount", inner),
+            Codec.field("path", Codec.vector(Codec.intIn(0, 254), 0, Some(63)), a.path, inner),
+            Codec.field("expected", Codec.intIn(0, 255), a.expected, inner),
+            Codec.field("actual", Codec.intIn(0, 255), a.actual, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[SigmaProverError](
       "InvalidProposition" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SigmaProverError](Set("kind", "error")) { fields$ =>
           for {
@@ -3435,45 +3454,46 @@ object VrfError {
     def kind: VrfErrorKind = VrfErrorKind.HashToCurveFailed
   }
 
-  lazy val codec: Codec[VrfError] = Codec(
-    {
-      case a: VrfError.Malformed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Malformed"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfSubject.codec), a.subject),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case VrfError.InvalidPublicKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidPublicKey")
-        ))
-      case VrfError.SmallOrderPublicKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SmallOrderPublicKey")
-        ))
-      case VrfError.InvalidGamma =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidGamma")
-        ))
-      case VrfError.NonCanonicalScalar =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NonCanonicalScalar")
-        ))
-      case VrfError.ChallengeMismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ChallengeMismatch")
-        ))
-      case VrfError.KeyMismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "KeyMismatch")
-        ))
-      case a: VrfError.HashToCurveFailed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HashToCurveFailed"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfHashToCurveReason.codec), a.reason)
-        ))
-    },
+  lazy val codec: Codec[VrfError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: VrfError.Malformed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Malformed", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfSubject.codec), a.subject, inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case VrfError.InvalidPublicKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidPublicKey", inner)
+          ))
+        case VrfError.SmallOrderPublicKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SmallOrderPublicKey", inner)
+          ))
+        case VrfError.InvalidGamma =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidGamma", inner)
+          ))
+        case VrfError.NonCanonicalScalar =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NonCanonicalScalar", inner)
+          ))
+        case VrfError.ChallengeMismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ChallengeMismatch", inner)
+          ))
+        case VrfError.KeyMismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "KeyMismatch", inner)
+          ))
+        case a: VrfError.HashToCurveFailed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HashToCurveFailed", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfHashToCurveReason.codec), a.reason, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VrfError](
       "Malformed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VrfError](Set("kind", "subject", "expected", "actual")) { fields$ =>
           for {
@@ -3640,36 +3660,37 @@ object WordListReason {
     def kind: WordListReasonKind = WordListReasonKind.MissingResource
   }
 
-  lazy val codec: Codec[WordListReason] = Codec(
-    {
-      case WordListReason.Separator =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Separator")
-        ))
-      case a: WordListReason.Count =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Count"),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual)
-        ))
-      case a: WordListReason.UnassignedCodePoint =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnassignedCodePoint"),
-          Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word)
-        ))
-      case a: WordListReason.RuntimeUnicode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RuntimeUnicode"),
-          Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word)
-        ))
-      case WordListReason.InvalidWords =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidWords")
-        ))
-      case WordListReason.MissingResource =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingResource")
-        ))
-    },
+  lazy val codec: Codec[WordListReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case WordListReason.Separator =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Separator", inner)
+          ))
+        case a: WordListReason.Count =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Count", inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner)
+          ))
+        case a: WordListReason.UnassignedCodePoint =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnassignedCodePoint", inner),
+            Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word, inner)
+          ))
+        case a: WordListReason.RuntimeUnicode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RuntimeUnicode", inner),
+            Codec.field("word", Codec.longIn(0L, 9007199254740991L), a.word, inner)
+          ))
+        case WordListReason.InvalidWords =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidWords", inner)
+          ))
+        case WordListReason.MissingResource =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingResource", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[WordListReason](
       "Separator" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind")) { _ => scala.util.Right(WordListReason.Separator) },
       "Count" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "actual")) { fields$ =>
@@ -3807,19 +3828,20 @@ object ZkError {
     def kind: ZkErrorKind = ZkErrorKind.InvalidPoint
   }
 
-  lazy val codec: Codec[ZkError] = Codec(
-    {
-      case a: ZkError.Malformed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Malformed"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkMalformedReason.codec), a.reason)
-        ))
-      case a: ZkError.InvalidPoint =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidPoint"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkPointReason.codec), a.reason)
-        ))
-    },
+  lazy val codec: Codec[ZkError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: ZkError.Malformed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Malformed", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkMalformedReason.codec), a.reason, inner)
+          ))
+        case a: ZkError.InvalidPoint =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidPoint", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkPointReason.codec), a.reason, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[ZkError](
       "Malformed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[ZkError](Set("kind", "reason")) { fields$ =>
           for {
@@ -3944,39 +3966,40 @@ object ZkMalformedReason {
     def kind: ZkMalformedReasonKind = ZkMalformedReasonKind.BackendFailure
   }
 
-  lazy val codec: Codec[ZkMalformedReason] = Codec(
-    {
-      case a: ZkMalformedReason.Width =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Width"),
-          Codec.field("encoding", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkEncoding.codec), a.encoding),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: ZkMalformedReason.PairingInputWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PairingInputWidth"),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: ZkMalformedReason.NonCanonical =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NonCanonical"),
-          Codec.field("coordinate", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkCoordinate.codec), a.coordinate)
-        ))
-      case a: ZkMalformedReason.Backend =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Backend"),
-          Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkOperation.codec), a.operation),
-          Codec.field("status", Codec.intIn(-2147483648, 2147483647), a.status),
-          Codec.field("inputWidth", Codec.longIn(0L, 9223372036854775807L), a.inputWidth)
-        ))
-      case a: ZkMalformedReason.BackendFailure =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BackendFailure"),
-          Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkOperation.codec), a.operation),
-          Codec.field("inputWidth", Codec.longIn(0L, 9223372036854775807L), a.inputWidth)
-        ))
-    },
+  lazy val codec: Codec[ZkMalformedReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: ZkMalformedReason.Width =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Width", inner),
+            Codec.field("encoding", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkEncoding.codec), a.encoding, inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: ZkMalformedReason.PairingInputWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PairingInputWidth", inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: ZkMalformedReason.NonCanonical =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NonCanonical", inner),
+            Codec.field("coordinate", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkCoordinate.codec), a.coordinate, inner)
+          ))
+        case a: ZkMalformedReason.Backend =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Backend", inner),
+            Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkOperation.codec), a.operation, inner),
+            Codec.field("status", Codec.intIn(-2147483648, 2147483647), a.status, inner),
+            Codec.field("inputWidth", Codec.longIn(0L, 9223372036854775807L), a.inputWidth, inner)
+          ))
+        case a: ZkMalformedReason.BackendFailure =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BackendFailure", inner),
+            Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkOperation.codec), a.operation, inner),
+            Codec.field("inputWidth", Codec.longIn(0L, 9223372036854775807L), a.inputWidth, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[ZkMalformedReason](
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[ZkMalformedReason](Set("kind", "encoding", "expected", "actual")) { fields$ =>
           for {
@@ -4100,25 +4123,26 @@ object ZkPointReason {
     def kind: ZkPointReasonKind = ZkPointReasonKind.Backend
   }
 
-  lazy val codec: Codec[ZkPointReason] = Codec(
-    {
-      case a: ZkPointReason.NotOnCurve =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotOnCurve"),
-          Codec.field("group", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkGroup.codec), a.group)
-        ))
-      case ZkPointReason.NotInSubgroup =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotInSubgroup")
-        ))
-      case a: ZkPointReason.Backend =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Backend"),
-          Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkOperation.codec), a.operation),
-          Codec.field("status", Codec.intIn(-2147483648, 2147483647), a.status),
-          Codec.field("inputWidth", Codec.longIn(0L, 9223372036854775807L), a.inputWidth)
-        ))
-    },
+  lazy val codec: Codec[ZkPointReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: ZkPointReason.NotOnCurve =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotOnCurve", inner),
+            Codec.field("group", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkGroup.codec), a.group, inner)
+          ))
+        case ZkPointReason.NotInSubgroup =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotInSubgroup", inner)
+          ))
+        case a: ZkPointReason.Backend =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Backend", inner),
+            Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkOperation.codec), a.operation, inner),
+            Codec.field("status", Codec.intIn(-2147483648, 2147483647), a.status, inner),
+            Codec.field("inputWidth", Codec.longIn(0L, 9223372036854775807L), a.inputWidth, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[ZkPointReason](
       "NotOnCurve" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[ZkPointReason](Set("kind", "group")) { fields$ =>
           for {

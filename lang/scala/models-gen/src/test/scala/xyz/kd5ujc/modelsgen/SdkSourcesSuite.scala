@@ -179,6 +179,41 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("pub y: F,")), "an acyclic field is held by value"))
   }
 
+  pureTest("Rust walks a model that holds itself with stacks of its own, and derives the rest") {
+    val out = rust("e = a / b\na = { \"x\": e, \"y\": [* e] }\nb = { \"z\": uint }\nf = { \"w\": uint }\n")
+    val walked =
+      List("impl Clone for E {", "impl PartialEq for E {", "impl Eq for E {}", "impl core::fmt::Debug for E {", "impl Drop for E {")
+    expect(out.exists(s => walked.forall(s.contains)), out.map(identity).fixtureAt("the generated sources"))
+      .and(expect(out.exists(!_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub enum E")), "the choice derives none of them"))
+      .and(expect(out.exists(_.contains("fn leaf() -> Self {\n        Self::B(B { z: 0 })\n    }")), "its leaf holds none of it"))
+      .and(expect(out.exists(_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct A {")), "an alternative derives them"))
+      .and(expect(out.exists(_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct F {")), "an acyclic record too"))
+      .and(expect(out.exists(s => !s.contains("impl Drop for A") && !s.contains("impl Drop for F")), "and has no walks"))
+  }
+
+  pureTest("Rust refuses a cycle its walks cannot keep a stack of, as typed refusals") {
+    def refused(rule: String, why: ProfileRefusal) =
+      Left(GenError.Unsupported(rule, UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Rust, why))))
+    expect
+      .same(
+        refused("t:a", ProfileRefusal.RecursionThroughSeveral(Vector(QName("t", "a"), QName("t", "b")))),
+        rust("a = { ? \"b\": b }\nb = { ? \"a\": a }\n")
+      )
+      .and(
+        expect.same(
+          refused("t:a", ProfileRefusal.RecursionThroughSeveral(Vector(QName("t", "a"), QName("t", "b"), QName("t", "u")))),
+          rust("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
+        )
+      )
+      .and(expect.same(refused("t:n", ProfileRefusal.RecursionWithoutLeaf(QName("t", "n"))), rust("n = { \"next\": n }\n")))
+      .and(
+        expect.same(
+          refused("t:e", ProfileRefusal.RecursionWithoutLeaf(QName("t", "e"))),
+          rust("e = a / b\na = { \"x\": e }\nb = { \"y\": e }\n")
+        )
+      )
+  }
+
   pureTest("names that collide in one language are errors there") {
     val clash = gen("r = { \"aB\": uint, \"a_b\": uint }\n")
     expect(clash.swap.exists { case GenError.NameClash(_, _, _) => true; case _ => false }, "aB and a_b are both a_b in Rust")
@@ -669,11 +704,12 @@ object SdkSourcesSuite extends SimpleIOSuite {
         expect(
           scala.exists(
             _.contains(
-              "  lazy val codec: Codec[E] = Codec(\n    {\n      case a: E.Bad =>\n        Codec.record(List(\n" +
-              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n" +
-              "          Codec.field(\"what\", Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex), a.what),\n" +
-              "          Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count)\n        ))\n      case E.Gone =>\n" +
-              "        Codec.record(List(\n          Codec.field(\"kind\", Codec.text, \"Gone\")\n        ))"
+              "  lazy val codec: Codec[E] = Codec.leveled(\n    (value, level) =>\n      value match {\n        case a: E.Bad =>\n" +
+              "          Codec.record(level)(inner => List(\n" +
+              "            Codec.field(\"kind\", Codec.text, \"Bad\", inner),\n" +
+              "            Codec.field(\"what\", Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex), a.what, inner),\n" +
+              "            Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count, inner)\n          ))\n        case E.Gone =>\n" +
+              "          Codec.record(level)(inner => List(\n            Codec.field(\"kind\", Codec.text, \"Gone\", inner)\n          ))"
             )
           ),
           "the Scala encoder: the kind, then the fields"
@@ -864,7 +900,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       )
       .and(expect(rust.exists(s => !s.contains("pub struct Preview")), "no Rust Preview type"))
       .and(expect(rust.exists(_.contains("                c::field(\"name\", &c::Previewed, a0, inner)?,\n")), "the Rust preview codec"))
-      .and(expect(scala.exists(_.contains("Codec.field(\"name\", Codec.preview, a.name)")), "the Scala preview codec"))
+      .and(expect(scala.exists(_.contains("Codec.field(\"name\", Codec.preview, a.name, inner)")), "the Scala preview codec"))
       .and(expect(ts.exists(_.contains("name: c.required(\"name\", c.preview)")), "the TypeScript preview codec"))
       .and(
         expect(

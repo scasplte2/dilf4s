@@ -202,6 +202,15 @@ enum ProfileRefusal {
   case LineWidth(name: String, columns: Int, width: Int)
   case ForLanguage(language: Language, reason: ProfileRefusal)
 
+  /**
+   * A cycle of rules whose records hold more than one of them (`rules`): a recursive model's walks keep a stack of the
+   * one rule every record of its cycle holds.
+   */
+  case RecursionThroughSeveral(rules: Vector[QName])
+
+  /** A recursive rule no value of which holds none of itself: nothing a walk could leave where it takes a child. */
+  case RecursionWithoutLeaf(rule: QName)
+
   def message: String = this match {
     case ConstantInField(q)    => s"constant ${q.name} in field position (a constant is a value: name it in a range or size bound)"
     case ErrorFamilyInField(q) => s"error family ${q.name} in field position (only a vector schema, *-vectors, holds an error)"
@@ -250,6 +259,9 @@ enum ProfileRefusal {
     case ImportCycle(modules)            => s"an import cycle ${modules.mkString(" -> ")}"
     case LineWidth(name, columns, width) => s"$name takes a line of $columns columns, beyond the formatter's $width (name it shorter)"
     case ForLanguage(language, reason)   => s"${reason.message} ($language)"
+    case RecursionThroughSeveral(rules) =>
+      s"a cycle whose records hold ${rules.map(_.name).mkString(", ")} (a recursive model's walks keep a stack of one rule)"
+    case RecursionWithoutLeaf(q) => s"recursive rule ${q.name} with no value that holds none of itself"
   }
 
 }

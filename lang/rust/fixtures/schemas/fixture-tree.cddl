@@ -1,0 +1,31 @@
+; Emitter fixture (not a dilf4s format): models that hold themselves, in each place a field can hold one. Their walks
+; (Clone, PartialEq, Debug and Drop) keep stacks of their own, so a caller can build one as deep as it likes.
+
+; A record that holds itself: optionally, in an array of arrays, and as a map's values.
+node = {
+  "label": text,
+  "weight": uint,
+  ? "next": node,
+  "rows": rows,
+  "named": named,
+}
+
+rows = [* row]
+
+row = [* node]
+
+named = { * text => row }
+
+; A choice that holds itself through its records: by value, through an alias, optionally; beside a record that holds
+; none, a text and a choice of texts.
+tree = branch / maybe / bare / "empty" / mark
+
+branch = { "left": tree, "right": forest }
+
+forest = [* tree]
+
+maybe = { ? "inner": tree, "tag": uint }
+
+bare = { "size": uint }
+
+mark = "red" / "blue"

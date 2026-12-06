@@ -136,22 +136,72 @@ fn encoding_a_model_nested_past_the_depth_limit_is_a_typed_error() {
     for _ in 0..20_000 {
         expr = JlvmExpr::JlvmVarAt(JlvmVarAt { path: Box::new(expr), default: None });
     }
-    // run on a thread with a known, modest stack, as a caller's might be
-    let kind = std::thread::Builder::new()
+    // run on a thread with a known, modest stack, as a caller's might be; the model drops there, as deep as it is
+    let refusal = std::thread::Builder::new()
         .stack_size(1 << 20)
-        .spawn(move || {
-            let kind = expr.to_value().err().map(|e| e.kind());
-            // drop the chain one level at a time
-            let mut next = Some(expr);
-            while let Some(JlvmExpr::JlvmVarAt(at)) = next {
-                next = Some(*at.path);
-            }
-            kind
+        .spawn(move || expr.to_value().err())
+        .expect("a thread")
+        .join()
+        .expect("no stack overflow");
+    assert_eq!(refusal, Some(dilf4s_core::error::CanonicalError::DepthExceeded { limit: 256 }));
+}
+
+/// A caller builds a `JlvmExpr` as deep as it likes: one 20,000 deep is cloned, compared, formatted and dropped on a
+/// modest stack, each walk keeping its own (conformance.md section 4).
+#[test]
+fn a_model_nested_past_the_depth_limit_is_cloned_compared_formatted_and_dropped() {
+    use jlvm::{JlvmExpr, JlvmLit, JlvmNull, JlvmVarAt};
+    fn chain(n: usize, bottom: JlvmExpr) -> JlvmExpr {
+        (0..n).fold(bottom, |e, _| JlvmExpr::JlvmVarAt(JlvmVarAt { path: Box::new(e), default: None }))
+    }
+    let outcome = std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(|| {
+            let deep = chain(20_000, JlvmExpr::JlvmNull(JlvmNull));
+            let copy = deep.clone();
+            let other = chain(20_000, JlvmExpr::JlvmLit(JlvmLit { lit: Value::Bool(true) }));
+            let shown = format!("{deep:?}");
+            let pretty = format!("{deep:#?}");
+            (copy == deep, other == deep, shown, pretty.lines().count())
         })
         .expect("a thread")
         .join()
         .expect("no stack overflow");
-    assert_eq!(kind, Some(dilf4s_core::error::CanonicalErrorKind::DepthExceeded));
+    let (equal, unequal, shown, pretty_lines) = outcome;
+    assert!(equal, "a clone equals its original");
+    assert!(!unequal, "chains that differ at the bottom differ");
+    // 16 levels shown, as derived `Debug` shows them, and the 17th elided
+    let level = "JlvmVarAt(JlvmVarAt { path: ";
+    assert_eq!(shown, format!("{}…{}", level.repeat(16), ", default: None })".repeat(16)));
+    assert_eq!(pretty_lines, 16 * 5 + 1, "each level adds five lines in the alternate form, then `…`");
+}
+
+#[test]
+fn a_sigma_proposition_nested_past_the_depth_limit_is_cloned_compared_formatted_and_dropped() {
+    use sigma_vectors::{SigmaProposition, SigmaType};
+    fn node(kind: SigmaType, children: Option<Vec<SigmaProposition>>) -> SigmaProposition {
+        SigmaProposition { r#type: kind, pk: None, g: None, h: None, u: None, v: None, k: None, children }
+    }
+    fn chain(n: usize, bottom: SigmaProposition) -> SigmaProposition {
+        (0..n).fold(bottom, |p, _| node(SigmaType::And, Some(vec![p])))
+    }
+    let outcome = std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(|| {
+            let deep = chain(20_000, node(SigmaType::Dlog, None));
+            let copy = deep.clone();
+            // the deepest node holds no children, against an empty list of them
+            let other = chain(20_000, node(SigmaType::Dlog, Some(Vec::new())));
+            (copy == deep, other == deep, format!("{deep:?}"))
+        })
+        .expect("a thread")
+        .join()
+        .expect("no stack overflow");
+    let (equal, unequal, shown) = outcome;
+    assert!(equal, "a clone equals its original");
+    assert!(!unequal, "chains that differ at the bottom differ");
+    let level = "SigmaProposition { type: And, pk: None, g: None, h: None, u: None, v: None, k: None, children: Some([";
+    assert_eq!(shown, format!("{}…{}", level.repeat(16), "]) }".repeat(16)));
 }
 
 #[test]

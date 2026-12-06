@@ -55,7 +55,9 @@ impl c::Model for JlvmArray {
 }
 
 /// `jlvm-expr` (`shared/schemas/jlvm.cddl`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq`, `Debug` and `Drop` keep their own
+/// stacks (conformance.md section 4).
 pub enum JlvmExpr {
     /// A [`JlvmNull`].
     JlvmNull(JlvmNull),
@@ -99,6 +101,175 @@ impl c::Model for JlvmExpr {
             5 => <JlvmSpread as c::Model>::from_value(value).map(Self::JlvmSpread),
             6 => <JlvmArray as c::Model>::from_value(value).map(Self::JlvmArray),
             _ => <JlvmMap as c::Model>::from_value(value).map(Self::JlvmMap),
+        }
+    }
+}
+
+impl JlvmExpr {
+    /// A `JlvmExpr` that holds none: what a walk puts where one is still to come, or was taken.
+    fn leaf() -> Self {
+        Self::JlvmNull(JlvmNull)
+    }
+
+    /// This node, each `JlvmExpr` it holds a [`Self::leaf`].
+    fn shell(&self) -> Self {
+        match self {
+            Self::JlvmNull(a) => Self::JlvmNull(a.clone()),
+            Self::JlvmLit(a) => Self::JlvmLit(a.clone()),
+            Self::JlvmVar(a) => Self::JlvmVar(a.clone()),
+            Self::JlvmVarAt(a) => Self::JlvmVarAt(JlvmVarAt { path: Box::new(Self::leaf()), default: a.default.clone() }),
+            Self::JlvmApply(a) => Self::JlvmApply(JlvmApply { op: a.op, args: a.args.iter().map(|_| Self::leaf()).collect() }),
+            Self::JlvmSpread(a) => Self::JlvmSpread(JlvmSpread { spread: a.spread, arg: Box::new(Self::leaf()) }),
+            Self::JlvmArray(a) => Self::JlvmArray(JlvmArray { arr: a.arr.iter().map(|_| Self::leaf()).collect() }),
+            Self::JlvmMap(a) => Self::JlvmMap(JlvmMap { map: a.map.keys().map(|k0| (k0.clone(), Self::leaf())).collect() }),
+        }
+    }
+
+    /// Each `JlvmExpr` this shell of `from` holds, with the one `from` holds in its place.
+    fn pair<'a, 'b>(&'a mut self, from: &'b Self, out: &mut Vec<(&'a mut Self, &'b Self)>) {
+        match (self, from) {
+            (Self::JlvmVarAt(a), Self::JlvmVarAt(b)) => {
+                out.push((&mut a.path, &b.path));
+            }
+            (Self::JlvmApply(a), Self::JlvmApply(b)) => {
+                out.extend(a.args.iter_mut().zip(&b.args));
+            }
+            (Self::JlvmSpread(a), Self::JlvmSpread(b)) => {
+                out.push((&mut a.arg, &b.arg));
+            }
+            (Self::JlvmArray(a), Self::JlvmArray(b)) => {
+                out.extend(a.arr.iter_mut().zip(&b.arr));
+            }
+            (Self::JlvmMap(a), Self::JlvmMap(b)) => {
+                out.extend(a.map.values_mut().zip(b.map.values()));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether this node and `other` agree but for the `JlvmExpr`s they hold, each pushed with its counterpart.
+    fn matched<'a>(&'a self, other: &'a Self, out: &mut Vec<(&'a Self, &'a Self)>) -> bool {
+        match (self, other) {
+            (Self::JlvmNull(a), Self::JlvmNull(b)) => a == b,
+            (Self::JlvmLit(a), Self::JlvmLit(b)) => a == b,
+            (Self::JlvmVar(a), Self::JlvmVar(b)) => a == b,
+            (Self::JlvmVarAt(a), Self::JlvmVarAt(b)) => {
+                out.push((&a.path, &b.path));
+                a.default == b.default
+            }
+            (Self::JlvmApply(a), Self::JlvmApply(b)) => {
+                out.extend(a.args.iter().zip(&b.args));
+                a.op == b.op && a.args.len() == b.args.len()
+            }
+            (Self::JlvmSpread(a), Self::JlvmSpread(b)) => {
+                out.push((&a.arg, &b.arg));
+                a.spread == b.spread
+            }
+            (Self::JlvmArray(a), Self::JlvmArray(b)) => {
+                out.extend(a.arr.iter().zip(&b.arr));
+                a.arr.len() == b.arr.len()
+            }
+            (Self::JlvmMap(a), Self::JlvmMap(b)) => {
+                out.extend(a.map.values().zip(b.map.values()));
+                a.map.len() == b.map.len() && a.map.keys().eq(b.map.keys())
+            }
+            _ => false,
+        }
+    }
+
+    /// Moves the `JlvmExpr`s this node holds to `out`, a [`Self::leaf`] left where one was boxed.
+    fn surrender(&mut self, out: &mut Vec<Self>) {
+        match self {
+            Self::JlvmVarAt(a) => {
+                out.push(core::mem::replace(&mut a.path, Self::leaf()));
+            }
+            Self::JlvmApply(a) => {
+                out.append(&mut a.args);
+            }
+            Self::JlvmSpread(a) => {
+                out.push(core::mem::replace(&mut a.arg, Self::leaf()));
+            }
+            Self::JlvmArray(a) => {
+                out.append(&mut a.arr);
+            }
+            Self::JlvmMap(a) => {
+                out.extend(core::mem::take(&mut a.map).into_values());
+            }
+            _ => {}
+        }
+    }
+
+    /// This node as a derived `Debug` shows it, `depth` levels into what is formatted: `…` past [`c::DEBUG_DEPTH`].
+    fn shown(&self, depth: usize, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if depth >= c::DEBUG_DEPTH {
+            return f.write_str("…");
+        }
+        let d = depth.saturating_add(1);
+        match self {
+            Self::JlvmNull(a) => f.debug_tuple("JlvmNull").field(a).finish(),
+            Self::JlvmLit(a) => f.debug_tuple("JlvmLit").field(a).finish(),
+            Self::JlvmVar(a) => f.debug_tuple("JlvmVar").field(a).finish(),
+            Self::JlvmVarAt(a) => f.debug_tuple("JlvmVarAt").field(&core::fmt::from_fn(move |f| f.debug_struct("JlvmVarAt")
+                .field("path", &core::fmt::from_fn(move |f| a.path.shown(d, f)))
+                .field("default", &a.default)
+                .finish())).finish(),
+            Self::JlvmApply(a) => f.debug_tuple("JlvmApply").field(&core::fmt::from_fn(move |f| f.debug_struct("JlvmApply")
+                .field("op", &a.op)
+                .field("args", &core::fmt::from_fn(move |f| f.debug_list().entries(a.args.iter().map(|v0| core::fmt::from_fn(move |f| v0.shown(d, f)))).finish()))
+                .finish())).finish(),
+            Self::JlvmSpread(a) => f.debug_tuple("JlvmSpread").field(&core::fmt::from_fn(move |f| f.debug_struct("JlvmSpread")
+                .field("spread", &a.spread)
+                .field("arg", &core::fmt::from_fn(move |f| a.arg.shown(d, f)))
+                .finish())).finish(),
+            Self::JlvmArray(a) => f.debug_tuple("JlvmArray").field(&core::fmt::from_fn(move |f| f.debug_struct("JlvmArray")
+                .field("arr", &core::fmt::from_fn(move |f| f.debug_list().entries(a.arr.iter().map(|v0| core::fmt::from_fn(move |f| v0.shown(d, f)))).finish()))
+                .finish())).finish(),
+            Self::JlvmMap(a) => f.debug_tuple("JlvmMap").field(&core::fmt::from_fn(move |f| f.debug_struct("JlvmMap")
+                .field("map", &core::fmt::from_fn(move |f| f.debug_map().entries(a.map.iter().map(|(k0, v0)| (k0, core::fmt::from_fn(move |f| v0.shown(d, f))))).finish()))
+                .finish())).finish(),
+        }
+    }
+}
+
+impl Clone for JlvmExpr {
+    fn clone(&self) -> Self {
+        let mut copy = self.shell();
+        let mut work = Vec::new();
+        copy.pair(self, &mut work);
+        while let Some((to, from)) = work.pop() {
+            *to = from.shell();
+            to.pair(from, &mut work);
+        }
+        copy
+    }
+}
+
+impl PartialEq for JlvmExpr {
+    fn eq(&self, other: &Self) -> bool {
+        let mut work = Vec::from([(self, other)]);
+        while let Some((a, b)) = work.pop() {
+            if !a.matched(b, &mut work) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+impl Eq for JlvmExpr {}
+
+impl core::fmt::Debug for JlvmExpr {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.shown(0, f)
+    }
+}
+
+impl Drop for JlvmExpr {
+    fn drop(&mut self) {
+        let mut work = Vec::new();
+        self.surrender(&mut work);
+        while let Some(mut next) = work.pop() {
+            next.surrender(&mut work);
         }
     }
 }

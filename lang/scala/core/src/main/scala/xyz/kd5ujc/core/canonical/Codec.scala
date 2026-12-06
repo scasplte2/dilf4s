@@ -1,5 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
+import cats.Eval
+import cats.data.EitherT
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
@@ -12,31 +14,83 @@ import scodec.bits.ByteVector
  * the decoder would reject, so a schema-described type can never encode to bytes outside its schema. This is the
  * runtime of the code generated from the CDDL schemas in `shared/schemas`.
  *
- * `encoding` writes a value once the codec's misuse is refused: [[encode]], the only way to encode outside this package,
- * refuses it first, however the codec was built. A plain class, built by [[Codec.apply]]: no product element, extractor
- * or copy exposes `encoding`.
+ * `encoding` writes a value at a nesting level once the codec's misuse is refused: [[encode]] and [[encodeAt]], the only
+ * ways to encode outside this package, refuse it first, however the codec was built. A plain class, built by
+ * [[Codec.apply]] or [[Codec.leveled]]: no product element, extractor or copy exposes `encoding`.
  */
 final class Codec[A] private (
-  private[canonical] val encoding: A => Either[CanonicalError, CanonicalValue],
+  private[canonical] val encoding: (A, Codec.Level) => Codec.Encoded,
   val decoder:                     CanonicalDecoder[A]
 ) {
 
   /** The codec's misuse, known from how it was built ([[CanonicalDecoder.misuse]]): both directions refuse it first. */
   def misuse: Option[CodecMisuse] = decoder.misuse
 
-  /** `a` in the canonical data model, the codec's misuse refused first. */
-  def encode(a: A): Either[CanonicalError, CanonicalValue] = misuse.fold(encoding(a))(m => Codec.mismatch(SchemaReason.Misuse(m)).asLeft)
+  /** `a` in the canonical data model, the codec's misuse refused first: [[encodeAt]] at the root, run. */
+  def encode(a: A): Either[CanonicalError, CanonicalValue] = encodeAt(a, Codec.Level.Root).value.value
+
+  /**
+   * The encoding of a value at nesting level `level`, the codec's misuse refused first, to run ([[Codec.Encoded]]): a
+   * container refuses to open past [[CanonicalValue.MaxDepth]] before it encodes a child ([[Codec.nested]]), so a model
+   * nested past it, however deep a caller built it, is `DepthExceeded`, and its children are encoded as the encoding
+   * runs, never on the host's stack (conformance.md section 4). A codec built with [[Codec.apply]] takes no level.
+   */
+  def encodeAt(a: A, level: Codec.Level): Codec.Encoded =
+    misuse match {
+      case None    => EitherT(Eval.defer(encoding(a, level).value))
+      case Some(m) => EitherT.leftT(Codec.mismatch(SchemaReason.Misuse(m)))
+    }
 
   def canonical: Canonical[A] = Canonical.instance(encode)
 
-  def imap[B](to: A => B)(from: B => A): Codec[B] = Codec(b => encoding(from(b)), decoder.map(to))
+  def imap[B](to: A => B)(from: B => A): Codec[B] = Codec.leveled((b, level) => encoding(from(b), level), decoder.map(to))
 }
 
 object Codec {
 
-  /** The codec of `encoding` and `decoder`: its [[Codec.encode]] refuses the decoder's misuse before `encoding` runs. */
+  /**
+   * The codec of `encoding` and `decoder`: its [[Codec.encode]] refuses the decoder's misuse before `encoding` runs.
+   * `encoding` takes no level: a scalar's, or one that encodes a value whole. A codec of a type that holds its own kind
+   * is built with [[leveled]], so its children are encoded one level down.
+   */
   def apply[A](encoding: A => Either[CanonicalError, CanonicalValue], decoder: CanonicalDecoder[A]): Codec[A] =
+    new Codec((a, _) => EitherT.fromEither(encoding(a)), decoder)
+
+  /** [[apply]], with an `encoding` given the value's nesting level, which it passes on, through [[nested]], to its children. */
+  def leveled[A](encoding: (A, Level) => Encoded, decoder: CanonicalDecoder[A]): Codec[A] =
     new Codec(encoding, decoder)
+
+  /**
+   * An encoding, run on a stack of its own ([[cats.Eval]]): a container's children are encoded as it runs, each when it
+   * is reached, never as the container's encoding is built, so a model holding itself takes no host stack per level.
+   */
+  type Encoded = EitherT[Eval, CanonicalError, CanonicalValue]
+
+  /** One entry of a record's map, as [[Encoded]]: absent (`None`) for an absent optional field. */
+  type Entry = EitherT[Eval, CanonicalError, Option[(String, CanonicalValue)]]
+
+  /**
+   * A value's nesting level as it is encoded: the root's, or one inside a container that fits ([[nested]]). Opaque, so
+   * no caller can start an encoding below the root and nest past the limit unchecked.
+   */
+  opaque type Level = Int
+
+  object Level {
+
+    /** The root's level, 0. */
+    val Root: Level = 0
+  }
+
+  /**
+   * The level inside a container at `level`, if a container fits there: `DepthExceeded` at
+   * [[CanonicalValue.MaxDepth]], before the container encodes any child (Rust's `nested`, Go's `Nested`).
+   */
+  def nested(level: Level): Either[CanonicalError, Level] =
+    Either.cond(level < CanonicalValue.MaxDepth, level + 1, CanonicalError.DepthExceeded(CanonicalValue.MaxDepth))
+
+  /** [[nested]], then `inside` at the level inside: what a container encodes once it fits. */
+  private def inside[B](level: Level)(encode: Level => EitherT[Eval, CanonicalError, B]): EitherT[Eval, CanonicalError, B] =
+    EitherT.fromEither[Eval](nested(level)).flatMap(encode)
 
   private[canonical] def mismatch(reason: SchemaReason): CanonicalError = CanonicalError.TypeMismatch(reason)
 
@@ -63,7 +117,10 @@ object Codec {
    */
   def defer[A](codec: => Codec[A]): Codec[A] = {
     lazy val c = codec
-    Codec(a => c.encoding(a), CanonicalDecoder.carrying(List(c.decoder))((v: CanonicalValue) => c.decoder.decodeUnchecked(v)))
+    leveled(
+      (a, level) => c.encoding(a, level),
+      CanonicalDecoder.carrying(List(c.decoder))((v: CanonicalValue) => c.decoder.decodeUnchecked(v))
+    )
   }
 
   val bool: Codec[Boolean] = Codec(b => CBool(b).asRight, CanonicalDecoder.bool)
@@ -182,8 +239,11 @@ object Codec {
    * [[Preview.of]] could have built it ([[Preview.decoded]]), its length at most [[Preview.MaxDecodedLength]].
    */
   val preview: Codec[Preview] =
-    Codec(
-      p => record(List(field("head", text, p.head), field("length", longIn(0L, Preview.MaxDecodedLength), p.length))),
+    leveled(
+      (p, level) =>
+        record(level)(inner =>
+          List(field("head", text, p.head, inner), field("length", longIn(0L, Preview.MaxDecodedLength), p.length, inner))
+        ),
       CanonicalDecoder.record(Set("head", "length")) { f =>
         for {
           head   <- f.required("head")(using CanonicalDecoder.text)
@@ -198,8 +258,9 @@ object Codec {
    * ordered, never hashed: decoded, in the order of the map it is read from; to encode, in any order (the encoding sorts them).
    */
   def textMap[A](value: Codec[A]): Codec[CanonicalEntries[A]] =
-    Codec(
-      m => m.toList.traverse { case (k, v) => value.encoding(v).map(k -> _) }.flatMap(CanonicalValue.map),
+    leveled(
+      (m, level) =>
+        inside(level)(inner => m.toList.traverse { case (k, v) => value.encodeAt(v, inner).map(k -> _) }).subflatMap(CanonicalValue.map),
       CanonicalDecoder.carrying(List(value.decoder)) {
         case CMap(entries) =>
           entries.toList.traverse { case (k, v) => value.decoder.decodeUnchecked(v).leftMap(_.atKey(k)).map(k -> _) }
@@ -208,27 +269,47 @@ object Codec {
       }
     )
 
-  /** A homogeneous array of `min` to `max` elements: bounds other than [[CanonicalDecoder.sizeBounds]]'s, or a misused element, are its misuse. */
+  /**
+   * A homogeneous array of `min` to `max` elements: bounds other than [[CanonicalDecoder.sizeBounds]]'s, or a misused
+   * element, are its misuse. Its level is checked before its length, as Rust and Go check them.
+   */
   def vector[A](element: Codec[A], min: Int, max: Option[Int]): Codec[Vector[A]] =
     if (!CanonicalDecoder.sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse
     else
-      Codec(
-        xs =>
-          if (xs.size < min || max.exists(xs.size > _)) mismatch(SchemaReason.ArrayLength(xs.size.toLong, min, max)).asLeft
-          else xs.traverse(element.encoding).flatMap(CanonicalValue.array),
+      leveled(
+        (xs, level) =>
+          inside(level) { inner =>
+            if (xs.size < min || max.exists(xs.size > _)) EitherT.leftT(mismatch(SchemaReason.ArrayLength(xs.size.toLong, min, max)))
+            else xs.traverse(element.encodeAt(_, inner)).subflatMap(CanonicalValue.array)
+          },
         CanonicalDecoder.vector(min, max)(using element.decoder)
       )
 
-  /** One map entry of an encoded record; `None` (an absent optional field) is omitted, never written as null. */
-  def field[A](key: String, codec: Codec[A], value: A): Either[CanonicalError, Option[(String, CanonicalValue)]] =
-    codec.encode(value).map(v => Some(key -> v))
+  /**
+   * One map entry of an encoded record, its value at `level` (the record's [[nested]] level); `None` (an absent optional
+   * field) is omitted, never written as null.
+   */
+  def field[A](key: String, codec: Codec[A], value: A, level: Level): Entry =
+    codec.encodeAt(value, level).map(v => Some(key -> v))
 
   /** [[field]], if present; a misused codec is refused first, so an absent field never hides it. */
-  def optionalField[A](key: String, codec: Codec[A], value: Option[A]): Either[CanonicalError, Option[(String, CanonicalValue)]] =
-    codec.misuse.fold(value.flatTraverse(field(key, codec, _)))(m => mismatch(SchemaReason.Misuse(m)).asLeft)
+  def optionalField[A](
+    key:   String,
+    codec: Codec[A],
+    value: Option[A],
+    level: Level
+  ): Entry =
+    codec.misuse match {
+      case None    => value.fold[Entry](EitherT.rightT(None))(field(key, codec, _, level))
+      case Some(m) => EitherT.leftT(mismatch(SchemaReason.Misuse(m)))
+    }
 
-  def record(fields: List[Either[CanonicalError, Option[(String, CanonicalValue)]]]): Either[CanonicalError, CanonicalValue] =
-    fields.sequence.flatMap(fs => CanonicalValue.map(fs.flatten))
+  /**
+   * The map of a record at `level`: [[nested]] first, so a record past the depth limit is refused before `fields`
+   * encodes any entry, each at the level inside it.
+   */
+  def record(level: Level)(fields: Level => List[Entry]): Encoded =
+    inside(level)(inner => fields(inner).sequence).subflatMap(fs => CanonicalValue.map(fs.flatten))
 
   /**
    * The alternative of a record choice whose key set fits `value`: every required key present and no key outside the

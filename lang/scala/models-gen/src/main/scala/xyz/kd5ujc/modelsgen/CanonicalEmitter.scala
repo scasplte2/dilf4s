@@ -97,7 +97,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       val n = typeName(rule)
       val params = fs.map(f => s"${f.name}: ${if (f.optional) s"Option[${f.tpe}]" else f.tpe}").mkString(", ")
       val enc = fs
-        .map(f => s"""        Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", ${f.codec}, a.${f.name})""")
+        .map(f => s"""        Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", ${f.codec}, a.${f.name}, inner)""")
         .mkString(",\n")
       val keys = fs.map(f => s""""${f.key}"""").mkString(", ")
       val dec = fs
@@ -109,9 +109,9 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       s"""${recordDoc(rule, profiled, fs)}final case class $n($params)
          |
          |object $n {
-         |  lazy val codec: Codec[$n] = Codec(
-         |    ${if (fs.isEmpty) "_" else "a"} =>
-         |      Codec.record(List(
+         |  lazy val codec: Codec[$n] = Codec.leveled(
+         |    (${if (fs.isEmpty) "_" else "a"}, level) =>
+         |      Codec.record(level)(${if (fs.isEmpty) "_" else "inner"} => List(
          |$enc
          |      )),
          |    CanonicalDecoder.record(Set($keys)) { ${if (fs.isEmpty) "_" else "fields$"} =>
@@ -159,8 +159,8 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
         def full(q: QName): String = s"$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
         val names = ks.map(a => full(a.rule)) ++ choices.map(c => full(c.rule))
         val literalType = Option.when(texts.nonEmpty)(s"$n.Literal")
-        val enc = (names.map(t => s"      case a: $t => $t.codec.encode(a)") ++
-          literalType.map(_ => "      case a: Literal => Codec.text.encode(a.wire)"))
+        val enc = (names.map(t => s"        case a: $t => $t.codec.encodeAt(a, level)") ++
+          literalType.map(_ => "        case a: Literal => Codec.text.encodeAt(a.wire, level)"))
           .mkString("\n")
         val members = literalMembers.map(m => m.text -> s"$n.${m.name}") ++ choices.flatMap { c =>
           c.texts.zip(c.names).map((t, m) => t -> s"${full(c.rule)}.$m")
@@ -182,10 +182,11 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
         s"""${doc(rule)}type $n = ${(names ++ literalType).mkString(" | ")}
          |
          |object $n {$literalCases$values
-         |  lazy val codec: Codec[$n] = Codec(
-         |    {
+         |  lazy val codec: Codec[$n] = Codec.leveled(
+         |    (value, level) =>
+         |      value match {
          |$enc
-         |    },
+         |      },
          |    (v: CanonicalValue) =>
          |      Codec.selectAlternative[$n](v, List(
          |$sel
@@ -224,12 +225,14 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       }
       val encodes = withFields.map {
         case (c, fs) =>
-          val kind = s"""          Codec.field("kind", Codec.text, ${literal(c.kind)})"""
+          val kind = s"""            Codec.field("kind", Codec.text, ${literal(c.kind)}, inner)"""
           val entries =
-            kind +: fs.map(f => s"""          Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", ${f.codec}, a.${f.name})""")
+            kind +: fs.map(f =>
+              s"""            Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", ${f.codec}, a.${f.name}, inner)"""
+            )
           // kinds named through the family, so a kind named like a core type is never taken for an import of it
           val pattern = if (fs.isEmpty) s"$n.${c.kind}" else s"a: $n.${c.kind}"
-          s"      case $pattern =>\n        Codec.record(List(\n${entries.mkString(",\n")}\n        ))"
+          s"        case $pattern =>\n          Codec.record(level)(inner => List(\n${entries.mkString(",\n")}\n          ))"
       }
       val decodes = withFields.map {
         case (c, fs) =>
@@ -271,10 +274,11 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
          |object $n {
          |${members.mkString("\n\n")}
          |
-         |  lazy val codec: Codec[$n] = Codec(
-         |    {
+         |  lazy val codec: Codec[$n] = Codec.leveled(
+         |    (value, level) =>
+         |      value match {
          |${encodes.mkString("\n")}
-         |    },
+         |      },
          |    $Core.CanonicalDecoder.family[$n](
          |${decodes.mkString(",\n")}
          |    )
