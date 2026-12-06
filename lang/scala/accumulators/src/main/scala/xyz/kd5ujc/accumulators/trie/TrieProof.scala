@@ -574,12 +574,19 @@ object TrieProofs {
   )
 
   /**
+   * The proof value within `ProofInput.MaxProofWeight`, read from its cached weight: the first step of [[decode]], whose
+   * refusal (`Encoding`, `ProofWeight`) it gives. A binding runs it once the caller's own arguments have passed, before
+   * it copies a key.
+   */
+  def boundedProof(value: CanonicalValue): Either[TrieError, CanonicalValue] =
+    ProofInput.bounded(value)(limit => TrieError.Encoding(TrieError.EncodingReason.ProofWeight(limit)))
+
+  /**
    * The generated decoder checks each record's shape; this rebuilds the tree and checks the structure. A proof heavier
-   * than `ProofInput.MaxProofWeight` is `Encoding`, refused before it is decoded.
+   * than `ProofInput.MaxProofWeight` is `Encoding` ([[boundedProof]]), refused before it is decoded.
    */
   def decode[H: Hasher](value: CanonicalValue): Either[TrieError, TrieProof[H]] =
-    ProofInput
-      .bounded(value)(limit => TrieError.Encoding(TrieError.EncodingReason.ProofWeight(limit)))
+    boundedProof(value)
       .flatMap(W.TrieProof.codec.decoder.decode(_).leftMap(e => TrieError.Encoding(TrieError.EncodingReason.Decode(e))))
       .flatMap {
         case rs if rs.isEmpty => TrieProof[H](None).asRight

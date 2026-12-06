@@ -959,9 +959,12 @@ fn claims<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<Claim<'py>>, Fa
 }
 
 /// Each claim checked by its measured key ([`trie::check_measured_claims`]: its value, then its key's length, in order,
-/// then the values' weight together), before any key is copied.
-fn check_claims<'py>(py: Python<'py>, m: KeyMode, es: &[Claim<'py>]) -> Result<(), Fail<'py>> {
-    trie::check_measured_claims(m, es.iter().map(|(_, n, v)| (*n, v))).map_err(trie_err(py))
+/// then the values' weight together), then the proof's weight ([`trie::check_proof_weight`], its decoding's first
+/// step), before any key is copied.
+fn check_claims<'py>(py: Python<'py>, m: KeyMode, es: &[Claim<'py>], proof: &Value) -> Result<(), Fail<'py>> {
+    trie::check_measured_claims(m, es.iter().map(|(_, n, v)| (*n, v)))
+        .and_then(|()| trie::check_proof_weight(proof))
+        .map_err(trie_err(py))
 }
 
 /// The keys of `claims` (the argument at `place`), read through `reads`.
@@ -1012,9 +1015,11 @@ fn trie_verify(
         let (width, key_len) = (bytes_len(root, at(2))?, bytes_len(key, at(3))?);
         let v = if claimed.is_none() { Value::Null } else { value(claimed, at(4))? };
         let p = value(proof, at(5))?;
-        // every argument's type, then the root's width, the key's length and the claim's weight, before a buffer is copied
+        // every argument's type, then the root's width, the key's length, the claim's weight and the proof's weight,
+        // before a buffer is copied
         with_hasher!(alg, H => trie_root_fits::<H>(width))
             .and_then(|()| trie::check_measured_key(m, key_len, &v))
+            .and_then(|()| trie::check_proof_weight(&p))
             .map_err(trie_err(py))?;
         let mut reads = Reads::default();
         let (r, k) = (reads.read(root, at(2))?, reads.read(key, at(3))?);
@@ -1042,9 +1047,9 @@ fn trie_prefix_verify(
         let (width, _) = (bytes_len(root, at(2))?, bytes_len(prefix, at(3))?);
         let es = claims(entries, at(4))?;
         let p = value(proof, at(5))?;
-        // every argument's type, then the root's width and the claims, before a buffer is copied
+        // every argument's type, then the root's width, the claims and the proof's weight, before a buffer is copied
         with_hasher!(alg, H => trie_root_fits::<H>(width)).map_err(trie_err(py))?;
-        check_claims(py, m, &es)?;
+        check_claims(py, m, &es, &p)?;
         // one snapshot of each buffer, however often the call names it: the root and keys now, the prefix only to list
         let mut reads = Reads::default();
         let r = reads.read(root, at(2))?;
@@ -1087,9 +1092,9 @@ fn trie_range_verify(
         }
         let es = claims(entries, at(5))?;
         let p = value(proof, at(6))?;
-        // every argument's type, then the root's width and the claims, before a buffer is copied
+        // every argument's type, then the root's width, the claims and the proof's weight, before a buffer is copied
         with_hasher!(alg, H => trie_root_fits::<H>(width)).map_err(trie_err(py))?;
-        check_claims(py, m, &es)?;
+        check_claims(py, m, &es, &p)?;
         // one snapshot of each buffer, however often the call names it: the root and keys now, the bounds only to list
         let mut reads = Reads::default();
         let r = reads.read(root, at(2))?;

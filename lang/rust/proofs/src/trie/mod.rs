@@ -22,7 +22,7 @@ pub use jlvm::{
     ListingClaims, VerifiedListing, check_measured_claims, check_measured_key, root_of, trie_prefix_verify,
     trie_range_verify, trie_verify,
 };
-pub use proof::{Listing, TrieProof, VerifiedProof};
+pub use proof::{Listing, TrieProof, VerifiedProof, check_proof_weight};
 
 /// The value tag.
 pub const VALUE_TAG: &str = "dilf4s/trie/value/v1";

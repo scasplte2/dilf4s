@@ -103,13 +103,14 @@ A refusal costs no more than the spec says, whatever the input:
   sibling count in `Poseidon.verifyInclusion` and `verifyAbsence` (`Depth`, `DepthMismatch`) the depth in `treeRoot`,
   and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the root's width in `Trie.verifyPrefix` and `verifyRange`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
-  `Trie.verify`, `verifyPrefix` and `verifyRange` check the key and its claim's weight, or each claim in order (its
-  value, then its key against the mode) and then the claims' weight together, before copying any key, and copy the
-  prefix or bounds only to list a verified proof.
+  `Trie.verify` checks the key and its claim's weight, then the proof's weight, before copying the key.
+  `verifyPrefix` and `verifyRange` check each claim as they fetch it (its value, then its key against the mode) and
+  copy its key from that one read, so each key is the one its entry returned; then the claims' weight together and the
+  proof's weight. All three copy the prefix or bounds only to list a verified proof.
 - The Python binding's `trie_verify`, `trie_prefix_verify` and `trie_range_verify` check every argument's type, then
   the root's width and, by measured lengths, the key and its claim's weight, or each claim in order (its value, then
-  its key's length) and the claims' weight together, before copying a `bytearray` or `memoryview`. Each buffer is
-  read once per call, and the prefix or bounds only to list a verified proof.
+  its key's length) and the claims' weight together, then the proof's weight, before copying a `bytearray` or
+  `memoryview`. Each buffer is read once per call, and the prefix or bounds only to list a verified proof.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.

@@ -9,7 +9,9 @@ A filter has `m` bits and `k` hash functions:
 - `k` is in `1..32`;
 - the 2048-bit, 4-hash ledger filter is the default.
 
-**Indices.** For an item `x`, let `d = taggedHash_H("dilf4s/bloom/v1", x)` (`canonical-encoding.md` §4). Then:
+**Indices.** For an item `x`, let `d = taggedHash_H("dilf4s/bloom/v1", x)` (`canonical-encoding.md` §4), where `H`
+is SHA-256: `bloom_v1.json`'s indices are its, the Rust, TypeScript and Go filters take no other hash, and the
+reference's filter, generic over its hasher, conforms when it uses SHA-256. Then:
 
 - `h1` = the first 8 bytes of `d`, big-endian unsigned;
 - `h2` = the next 8 bytes, big-endian unsigned, with the lowest bit set;

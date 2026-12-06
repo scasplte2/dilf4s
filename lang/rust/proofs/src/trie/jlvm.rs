@@ -7,9 +7,9 @@
 //! Cheap checks first (docs/specs/conformance.md, decoding order): each caller argument's own shape, in parameter
 //! order, before the proof is decoded or anything is hashed. The root's width comes first (`Encoding`, naming the
 //! root), then the key or the claimed entries (`InvalidKey`, `Encoding` for a null value), then the claimed values'
-//! weight together (`TooLarge`, bounded by [`crate::MAX_PROOF_WEIGHT`]); then the proof's decoding, bounded by the same
-//! weight (`Encoding`); then its structure and root. So the work is bounded whatever the arguments share
-//! (docs/specs/conformance.md section 5).
+//! weight together (`TooLarge`, bounded by [`crate::MAX_PROOF_WEIGHT`]); then the proof's decoding, its weight
+//! ([`super::check_proof_weight`], `Encoding`) first; then its structure and root. So the work is bounded whatever the
+//! arguments share (docs/specs/conformance.md section 5), and no key is copied before the proof has decoded.
 
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
@@ -94,9 +94,9 @@ pub fn trie_verify<H: Hasher>(
 ) -> Result<bool, TrieError> {
     let r = root_of::<H>(root_bytes)?;
     check_measured_key(mode, key.len(), value)?;
-    // the key's length passed above: its bits are its path
-    let path = Bits::from_bytes(key);
     let p = TrieProof::<H>::from_value(proof)?;
+    // the key's length passed above, and the proof has decoded: its bits are its path
+    let path = Bits::from_bytes(key);
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
     match v.lookup_bits(&path) {
         Lookup::Present(h) => Ok(*value != Value::Null && hashing.value_of(value) == h),

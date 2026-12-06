@@ -108,8 +108,8 @@ is version 1. `vectors-v2.md` says what version 2 changes, file by file.
 | `params` (16), `decodings` (24): each `BloomError` whole, in `bloom.md`'s order; an accepted decoding re-encodes to its bytes | gated. Coverage: `lang/scala/core/t/bloom/BloomVectors.scala:297` | gated, `rs/core/tests/bloom.rs:132`, `:145`. Coverage: `:195` | gated, `ts/core/test/bloom.test.ts:77`, `:86`. Coverage: `:125` |
 
 Go runs every section the same way (`lang/go/core/bloom/bloom_test.go:107` to `:287`, coverage at `:251`). The vectors
-hash with SHA-256, the only hash the Rust, TypeScript and Go filters take; the reference's filter is generic over its
-hasher (`bloom.md`'s `H`).
+hash with SHA-256, which `bloom.md` fixes as its `H` and the only hash the Rust, TypeScript and Go filters take; the
+reference's filter is generic over its hasher and conforms with SHA-256.
 
 ### `canonical_encoding_v2.json` (`canonical-encoding.md`, `conformance.md` §6)
 
@@ -240,8 +240,8 @@ coverage: `lang/scala/crypto/t/CryptoRefusalCoverageSuite.scala:195`.
 | Section | Scala | Rust | TS |
 |---|---|---|---|
 | `emptyRoot`, `nodeHashes` | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:322` | gated, `rs/proofs/tests/trie.rs:71` | gated, `ts/proofs/test/trie.test.ts:25`, `:29` |
-| `fixtures` (7): entries, root, proof records, lookups, prefix and range listings | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:322` | gated, `rs/proofs/tests/trie.rs:84`; tampered proofs at `:506`. Guest: none (only JLVM `trie_*` cases) | gated, `ts/proofs/test/trie.test.ts:42` to `:87`; roots are built from the fixtures' value hashes; Rust checks each raw value against its recorded hash (`rs/proofs/tests/trie.rs:91`), and Scala recomputes each hash from the raw value when it regenerates the fixtures (`lang/scala/accumulators/t/trie/TrieVectors.scala:61`) |
-| `malformed` (18): each `TrieError` whole | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:326`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:174` | gated, `rs/proofs/tests/trie.rs:723` | gated, `ts/proofs/test/trie.test.ts:324` |
+| `fixtures` (7): entries, root, proof records, lookups, prefix and range listings | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:322` | gated, `rs/proofs/tests/trie.rs:124`; tampered proofs at `:634`. Guest: none (only JLVM `trie_*` cases) | gated, `ts/proofs/test/trie.test.ts:42` to `:87`; roots are built from the fixtures' value hashes; Rust checks each raw value against its recorded hash (`rs/proofs/tests/trie.rs:91`), and Scala recomputes each hash from the raw value when it regenerates the fixtures (`lang/scala/accumulators/t/trie/TrieVectors.scala:61`) |
+| `malformed` (18): each `TrieError` whole | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:326`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:174` | gated, `rs/proofs/tests/trie.rs:768` | gated, `ts/proofs/test/trie.test.ts:324` |
 
 ### `versioned_trie_v2.json` (`versioned-trie.md`)
 
@@ -462,9 +462,9 @@ reference alone `MissingResource`; no row holds either.
 | §1 Modes | `lang/scala/accumulators/m/trie/TrieModel.scala:14` (`KeyMode`), `:48`, `:55` | `rs/proofs/src/trie/mod.rs:66`, `:74` | `ts/proofs/src/trie.ts:93`, `:101` |
 | §2, §3 Building and roots | `lang/scala/accumulators/m/trie/Trie.scala:49` (`putCanonical`), `:106` | `rs/proofs/src/trie/build.rs:19` (root from entries) | `ts/proofs/src/trie.ts:1115` (`trieRoot`) |
 | §4 Producing proofs | `lang/scala/accumulators/m/trie/Trie.scala:69`, `lang/scala/accumulators/m/trie/TrieProof.scala:246` | missing | missing (**GAP-8**) |
-| §4 Verification, lookup, prefix, range, linear listing checks | `lang/scala/accumulators/m/trie/TrieProof.scala:457`, `:45`, `:200`, `:203` | `rs/proofs/src/trie/proof.rs:202`, `:346`, `:515`, `:541` | `ts/proofs/src/trie.ts:648`, `:748`, `:786`, `:796` |
+| §4 Verification, lookup, prefix, range, linear listing checks | `lang/scala/accumulators/m/trie/TrieProof.scala:457`, `:45`, `:200`, `:203` | `rs/proofs/src/trie/proof.rs:273`, `:419`, `:582`, `:608` | `ts/proofs/src/trie.ts:724`, `:824`, `:862`, `:872` |
 | JLVM forms (`trie_verify`, `trie_prefix_verify`, `trie_range_verify`) | `lang/scala/accumulators/m/trie/TrieProof.scala:370`, `:414`, `:436` (the JLVM's own at `lang/scala/jlvm/m/ProofOps.scala:213`, `:259`, `:276`; the Java binding's `Trie.verifyRange`, `lang/java/src/main/java/xyz/kd5ujc/dilf4s/Trie.java:312`, bridges `verifyRangeClaims` at `lang/java/src/main/scala/xyz/kd5ujc/dilf4s/internal/Proofs.scala:565`) | `rs/proofs/src/trie/jlvm.rs:87`, `:165`, `:179` | `ts/proofs/src/trie.ts:952`, `:1042`, `:1069` |
-| §5 Proof codec; no emitted proof over `MaxProofWeight` | `lang/scala/accumulators/m/trie/TrieProof.scala:509`, `:580` | `rs/proofs/src/trie/proof.rs:130`, `:238` | `ts/proofs/src/trie.ts:435`, `:459` |
+| §5 Proof codec; no emitted proof over `MaxProofWeight` | `lang/scala/accumulators/m/trie/TrieProof.scala:509`, `:588` | `rs/proofs/src/trie/proof.rs:140`, `:248` | `ts/proofs/src/trie.ts:435`, `:459` |
 | §6 Node store | `lang/scala/accumulators/m/trie/TrieStore.scala:94` | n/a | n/a |
 
 Typed reasons reconciled on 2026-12-03 (lane L3; every SDK now gives the same reason, `proofs-errors.cddl`):
