@@ -263,16 +263,16 @@ function check(root: Expr): JlvmError | undefined {
 
 // ---- the depth of the rendered surface (Parser.surfaceDepth)
 
-/** A literal value's nesting, counting only non-empty arrays and maps (as the canonical JSON parser counts a rendered value). */
+/** A literal value's nesting, counting every array and map, an empty one as 1 (as the canonical JSON parser counts a rendered value). */
 function valueDepth(root: Value): number {
   let deepest = 0;
   const todo: (readonly [Value, number])[] = [[root, 0]];
   for (let top = todo.pop(); top !== undefined; top = todo.pop()) {
     const [x, above] = top;
-    if (x.kind === "array" && x.length > 0) {
+    if (x.kind === "array") {
       deepest = Math.max(deepest, above + 1);
       for (const c of x.items) todo.push([c, above + 1]);
-    } else if (x.kind === "map" && x.size > 0) {
+    } else if (x.kind === "map") {
       deepest = Math.max(deepest, above + 1);
       for (const [, c] of x.entries()) todo.push([c, above + 1]);
     }
@@ -319,7 +319,8 @@ function surfaceDepth(root: Expr): number {
         const pairs = bindings === undefined ? undefined : view(bindings);
         if (v.op === "let" && v.args.length === 2 && pairs?.t === "arr" && body !== undefined) {
           todo.push([body, l + 2]);
-          own = l + 2;
+          // the pairs array, even when empty
+          own = l + 3;
           for (const pair of pairs.items) {
             const nx = view(pair);
             const [name, x] = nx.t === "arr" ? nx.items : [];
@@ -333,7 +334,7 @@ function surfaceDepth(root: Expr): number {
           }
         } else {
           for (const a of v.args) todo.push([a, l + 2]);
-          own = v.args.length === 0 ? l + 1 : l + 2;
+          own = l + 2;
         }
         break;
       }
@@ -343,8 +344,7 @@ function surfaceDepth(root: Expr): number {
         break;
       case "arr": {
         const [first, ...rest] = v.items;
-        if (first === undefined) own = l;
-        else if (isCallText(first)) {
+        if (first !== undefined && isCallText(first)) {
           for (const x of rest) todo.push([x, l + 1]);
           own = l + 2;
         } else {
@@ -356,8 +356,7 @@ function surfaceDepth(root: Expr): number {
       case "map": {
         const fs = [...v.fields.entries()];
         const [only] = fs;
-        if (fs.length === 0) own = l;
-        else if (fs.length === 1 && only !== undefined && !only[0].startsWith("_")) {
+        if (fs.length === 1 && only !== undefined && !only[0].startsWith("_")) {
           todo.push([only[1], l + 2]);
           own = l + 2;
         } else {

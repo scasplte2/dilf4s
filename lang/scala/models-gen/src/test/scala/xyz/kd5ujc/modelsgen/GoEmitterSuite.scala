@@ -95,6 +95,14 @@ object GoEmitterSuite extends SimpleIOSuite {
   private def go(cddl: String, module: String = "t"): Either[GenError, String] =
     gen(module -> cddl).map(_.getOrElse(GoEmitter.pathOf(module), ""))
 
+  /** Go's source of `cddl` from its emitter alone, for a schema another language's emitter refuses. */
+  private def goOnly(cddl: String, module: String = "t"): Either[GenError, String] =
+    CddlParser
+      .parse(cddl)
+      .leftMap(GenError.Parse(module, _))
+      .flatMap(f => new Profile(Schema.build(Vector(module -> Vector(f)))).module(module))
+      .flatMap(models => new GoEmitter(models.toMap).module(module).map(_._2))
+
   pureTest("a record is a struct of exported fields; a literal field is left out, an optional one is an Optional") {
     val out = go("r = { \"version\": 1, \"content-hash\": bytes, ? \"note\": text, \"n\": uint .le 255 }\n")
     expect(
@@ -269,7 +277,8 @@ object GoEmitterSuite extends SimpleIOSuite {
   }
 
   pureTest("a field holding its own record by value is a pointer; one held through an interface or slice is not") {
-    val out = go("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
+    // a value cycle through three rules, which Rust's walks refuse (`ProfileRefusal.RecursionThroughSeveral`)
+    val out = goOnly("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
     expect(out.exists(_.contains("\tB *B\n")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("\tA core.Optional[*A]\n")), "an optional pointer"))
       .and(expect(out.exists(_.contains("\tU U\n")), "a choice is an interface"))
@@ -310,7 +319,11 @@ object GoEmitterSuite extends SimpleIOSuite {
               UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Go, ProfileRefusal.ImportCycle(Vector("a", "b", "a"))))
             )
           ),
-          gen("a" -> ";# import b as b\nr = { \"x\": b.s }\n", "b" -> ";# import a as a\ns = { ? \"y\": a.r }\n")
+          // modules that import each other, though no value holds itself (Rust refuses a value cycle through two records)
+          gen(
+            "a" -> ";# import b as b\nr = { \"x\": b.s }\nq = { \"w\": uint }\n",
+            "b" -> ";# import a as a\ns = { \"y\": uint }\nt = { \"z\": a.q }\n"
+          )
         )
       )
       .and(

@@ -74,44 +74,45 @@ object BloomError {
     def kind: BloomErrorKind = BloomErrorKind.InvalidShape
   }
 
-  lazy val codec: Codec[BloomError] = Codec(
-    {
-      case a: BloomError.InvalidBits =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidBits"),
-          Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual),
-          Codec.field("minimum", Codec.intIn(0, 2147483647), a.minimum),
-          Codec.field("maximum", Codec.intIn(0, 2147483647), a.maximum)
-        ))
-      case a: BloomError.InvalidHashes =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidHashes"),
-          Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual),
-          Codec.field("maximum", Codec.intIn(0, 2147483647), a.maximum)
-        ))
-      case a: BloomError.Mismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Mismatch"),
-          Codec.field("leftBits", Codec.intIn(0, 2147483647), a.leftBits),
-          Codec.field("leftHashes", Codec.intIn(0, 2147483647), a.leftHashes),
-          Codec.field("rightBits", Codec.intIn(0, 2147483647), a.rightBits),
-          Codec.field("rightHashes", Codec.intIn(0, 2147483647), a.rightHashes)
-        ))
-      case a: BloomError.ByteLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ByteLength"),
-          Codec.field("expected", Codec.intIn(0, 2147483647), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case BloomError.InvalidFields =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidFields")
-        ))
-      case BloomError.InvalidShape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidShape")
-        ))
-    },
+  lazy val codec: Codec[BloomError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: BloomError.InvalidBits =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidBits", inner),
+            Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual, inner),
+            Codec.field("minimum", Codec.intIn(0, 2147483647), a.minimum, inner),
+            Codec.field("maximum", Codec.intIn(0, 2147483647), a.maximum, inner)
+          ))
+        case a: BloomError.InvalidHashes =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidHashes", inner),
+            Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual, inner),
+            Codec.field("maximum", Codec.intIn(0, 2147483647), a.maximum, inner)
+          ))
+        case a: BloomError.Mismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Mismatch", inner),
+            Codec.field("leftBits", Codec.intIn(0, 2147483647), a.leftBits, inner),
+            Codec.field("leftHashes", Codec.intIn(0, 2147483647), a.leftHashes, inner),
+            Codec.field("rightBits", Codec.intIn(0, 2147483647), a.rightBits, inner),
+            Codec.field("rightHashes", Codec.intIn(0, 2147483647), a.rightHashes, inner)
+          ))
+        case a: BloomError.ByteLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ByteLength", inner),
+            Codec.field("expected", Codec.intIn(0, 2147483647), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case BloomError.InvalidFields =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidFields", inner)
+          ))
+        case BloomError.InvalidShape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidShape", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[BloomError](
       "InvalidBits" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[BloomError](Set("kind", "actual", "minimum", "maximum")) { fields$ =>
           for {

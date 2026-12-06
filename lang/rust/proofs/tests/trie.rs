@@ -220,8 +220,8 @@ fn fixtures() {
             })
         );
     }
-    assert_eq!((v.fixtures.len(), proved), (7, 7), "fixtures, each proof produced byte for byte");
-    eprintln!("trie: {} fixtures, {lookups} lookups, {prefixes} prefix and {ranges} range listings", v.fixtures.len());
+    assert_eq!((v.fixtures.len(), proved), (8, 8), "fixtures, each proof produced byte for byte");
+    assert_eq!((lookups, prefixes, ranges), (29, 2, 18), "lookups, prefix listings and range listings");
 }
 
 /// The proof the prover makes of `f`'s queries over `f`'s entries, as CBOR hex.

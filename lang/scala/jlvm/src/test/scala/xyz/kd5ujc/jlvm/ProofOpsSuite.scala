@@ -351,9 +351,15 @@ object ProofOpsSuite extends IOSuite {
         ("variable-3-range", "ff", NotCovered),
         ("variable-3-everything", "", Present),
         ("variable-3-everything", "616263", Present),
-        ("variable-3-everything", "6164", Absent)
+        ("variable-3-everything", "6164", Absent),
+        // the twin of a node on a walk stays a stub: 8001 is not covered, though 0001 is present
+        ("fixed-2-twins", "0001", Present),
+        ("fixed-2-twins", "8001", NotCovered),
+        ("fixed-2-twins", "8000", Present),
+        ("fixed-2-twins", "0000", NotCovered),
+        ("fixed-2-twins", "4000", Absent)
       )
-      expect.same(7, fixtures(f).size).and(expect.same(pinned, outcomes)) |+| rows.foldMap {
+      expect.same(8, fixtures(f).size).and(expect.same(pinned, outcomes)) |+| rows.foldMap {
         case ((_, md, root, proof, vs), l) =>
           val run = (v: CanonicalValue) => call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex(l.key)), v, proof)
           l.result match {
@@ -411,7 +417,7 @@ object ProofOpsSuite extends IOSuite {
         get(fx.hcursor.downField("proof").downField("rangeListings").as[List[Json]])
           .map(l => get(TrieRangeListing.codec.decoder.decode(get(CanonicalJson.parse(l.noSpaces)))).result)
       }
-      expect.same(15, results.size).and(expect.same(3, results.count(_ == TrieRangeResult.NotCovered))) |+| fixtures(f).foldMap { fx =>
+      expect.same(18, results.size).and(expect.same(4, results.count(_ == TrieRangeResult.NotCovered))) |+| fixtures(f).foldMap { fx =>
         val c = fx.hcursor
         val (md, root, proof) = (mode(get(c.downField("mode").as[Json])), rootOf(fx), proofOf(fx))
         val vs = values(fx)

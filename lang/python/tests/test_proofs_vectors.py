@@ -544,7 +544,7 @@ def test_merkle_paths_break_rfc_9162_by_their_reasons() -> None:
 
 TRIE: Final = load("trie_v2.json")
 # the fixtures whose proofs hold a stub that a range row reaches
-STUBBED_FIXTURES: Final = ["fixed-2-range", "variable-3-range"]
+STUBBED_FIXTURES: Final = ["fixed-2-range", "variable-3-range", "fixed-2-twins"]
 T: Final = ok(TrieHashing.of("SHA-256"), "trie hashing")
 
 
@@ -662,6 +662,7 @@ def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
         "fixed-2-range",
         "variable-3-range",
         "variable-3-everything",
+        "fixed-2-twins",
     ]
     queries = {"lookups": 0, "prefixListings": 0, "rangeListings": 0}
     for f in TRIE["fixtures"]:
@@ -688,7 +689,7 @@ def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
                 listed = ok(checked.range(start, until), "range")
                 assert listed == expected, f"{f['name']}: range from {start.hex()}, turn {turn}"
             assert ok(checked.encode(), "encode") == proof, f"{f['name']}: encode, turn {turn}"
-    assert queries == {"lookups": 24, "prefixListings": 2, "rangeListings": 15}
+    assert queries == {"lookups": 29, "prefixListings": 2, "rangeListings": 18}
 
 
 def bounds_of(row: Json) -> tuple[bytes, bytes | None]:
@@ -727,8 +728,8 @@ def test_trie_prove_gives_every_fixtures_proof() -> None:
         for start, until in ranges:
             assert not isinstance(ok(checked.range(start, until), "range"), NotCovered), f"{name}: covers the range"
         proved += 1
-    assert proved == 7, "every fixture"
-    assert queries == {"keys": 5, "prefixes": 2, "ranges": 6}, "every query of the fixtures"
+    assert proved == 8, "every fixture"
+    assert queries == {"keys": 6, "prefixes": 2, "ranges": 7}, "every query of the fixtures"
 
 
 def test_trie_prove_without_queries_and_of_the_empty_trie() -> None:

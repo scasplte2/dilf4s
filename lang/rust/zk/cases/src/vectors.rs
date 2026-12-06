@@ -760,7 +760,7 @@ fn root_op(program: &str) -> Result<Option<JlvmOp>, VectorError> {
     let form =
         dilf4s_jlvm::parse(program).and_then(|p| p.canonical()).map_err(|e| VectorError::Program(Box::new(e)))?;
     let program = JlvmProgram::from_value(&form).map_err(|e| VectorError::ProgramForm(Box::new(e)))?;
-    Ok(match program.expr {
+    Ok(match &program.expr {
         JlvmExpr::JlvmApply(a) => Some(a.op),
         JlvmExpr::JlvmSpread(s) => Some(s.spread),
         _ => None,

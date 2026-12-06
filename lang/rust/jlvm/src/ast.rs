@@ -274,19 +274,19 @@ fn check(root: &Expr) -> Result<(), JlvmError> {
 
 // ---- the depth of the rendered surface (Parser.surfaceDepth)
 
-/// A literal value's nesting, counting only non-empty arrays and maps (as the canonical JSON parser counts a rendered
-/// value). An explicit stack.
+/// A literal value's nesting, counting every array and map, an empty one as 1 (as the canonical JSON parser counts a
+/// rendered value). An explicit stack.
 fn value_depth(v: &Value) -> u64 {
     let mut deepest = 0u64;
     let mut todo: Vec<(&Value, u64)> = alloc::vec![(v, 0)];
     while let Some((x, above)) = todo.pop() {
         match x {
-            Value::Array(a) if !a.items().is_empty() => {
+            Value::Array(a) => {
                 let here = above.saturating_add(1);
                 deepest = deepest.max(here);
                 todo.extend(a.items().iter().map(|c| (c, here)));
             }
-            Value::Map(m) if !m.is_empty() => {
+            Value::Map(m) => {
                 let here = above.saturating_add(1);
                 deepest = deepest.max(here);
                 todo.extend(m.values().map(|c| (c, here)));
@@ -345,7 +345,8 @@ fn surface_depth(root: &Expr) -> u64 {
                     _ => (&[][..], e),
                 };
                 todo.push((body, plus(l, 2)));
-                let mut own = plus(l, 2);
+                // the pairs array, even when empty
+                let mut own = plus(l, 3);
                 for pair in pairs {
                     match pair {
                         Expr::Arr(nx) if matches!(nx.as_slice(), [Expr::Lit(Value::Text(_)), _]) => {
@@ -364,7 +365,7 @@ fn surface_depth(root: &Expr) -> u64 {
             }
             Expr::Apply(_, args) => {
                 todo.extend(args.iter().map(|a| (a, plus(l, 2))));
-                if args.is_empty() { plus(l, 1) } else { plus(l, 2) }
+                plus(l, 2)
             }
             Expr::Spread(_, a) => {
                 todo.push((a, plus(l, 1)));
@@ -375,8 +376,7 @@ fn surface_depth(root: &Expr) -> u64 {
                     todo.extend(rest.iter().map(|x| (x, plus(l, 1))));
                     plus(l, 2)
                 }
-                None => l,
-                Some(_) => {
+                _ => {
                     todo.extend(items.iter().map(|x| (x, plus(l, 1))));
                     plus(l, 1)
                 }
@@ -386,7 +386,6 @@ fn surface_depth(root: &Expr) -> u64 {
                     todo.push((x, plus(l, 2)));
                     plus(l, 2)
                 }
-                [] => l,
                 fs => {
                     todo.extend(fs.iter().map(|(_, x)| (x, plus(l, 1))));
                     plus(l, 1)

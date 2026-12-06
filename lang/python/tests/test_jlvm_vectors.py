@@ -129,7 +129,7 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3490
+    assert n == len(VECTORS["cases"]) == 3498
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
@@ -143,8 +143,8 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2331, f"{len(cases)} case error rows"
-    assert len(decodings) == 16, f"{len(decodings)} decoding error rows"
+    assert len(cases) == 2333, f"{len(cases)} case error rows"
+    assert len(decodings) == 18, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
     families = {e.cause.kind for e in cases if isinstance(e, jlvm_errors.Crypto) and e.cause is not None}
@@ -180,16 +180,22 @@ MAX_CANONICAL_WEIGHT: Final[int] = 1 << 24
 def test_every_canonical_form_is_read_as_its_row_says() -> None:
     """`decodings` (jlvm.md section 1): a form built with shared parts, read by `from_canonical`, and by `decode`.
     Every form but the two too heavy to write out is read from its CBOR alike; those two are refused from their
-    weight, before anything reads them."""
+    weight, before anything reads them. Each form that reads as a program renders exactly, those at the depth bound
+    included: its rendering parses back to it."""
     rows = VECTORS["decodings"]
-    assert len(rows) == 18, f"{len(rows)} decodings rows"
+    assert len(rows) == 22, f"{len(rows)} decodings rows"
     unwritten: list[tuple[str, Recorded]] = []
     written = 0
+    rendered: list[str] = []
     for row in rows:
         form = built(row["form"])
         want = recorded(row["outcome"])
         read = from_canonical(form)
         assert read_as(read) == want, f"{row['name']}: read {read!r}"
+        if isinstance(read, Ok):
+            surface = ok(render(read.value), f"{row['name']}: renders")
+            assert ok(parse(surface), f"{row['name']}: its rendering parses") == read.value, row["name"]
+            rendered.append(row["name"])
         if form.weight <= 1 << 20:
             decoded = decode(ok(cbor_encode(form), "encode"))
             assert read_as(decoded) == want, f"{row['name']}, from its CBOR: read {decoded!r}"
@@ -201,7 +207,13 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
         ("an overweight form that is not a map is Limit, before its shape is read", overweight),
         ("an overweight map with a wrong version is Limit, before its version is read", overweight),
     ], "the forms too heavy to write out as CBOR, each refused from its weight"
-    assert written == 16, f"{written} decodings rows also read from their CBOR"
+    assert written == 20, f"{written} decodings rows also read from their CBOR"
+    assert rendered == [
+        "a program of shared parts reads as itself",
+        "a null var default reads as none: the canonical form drops null",
+        "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+        "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+    ], "the forms that read as programs, each rendered and read back"
 
 
 @cache
@@ -210,7 +222,7 @@ def vector_programs() -> tuple[Program, ...]:
     refused ones exactly `jlvm_parse_refusals_v2.tsv`'s (each its row's whole error), then each alias row's two texts."""
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v2.tsv").read_text().splitlines())
     assert len(expected) == 74, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3490
+    assert len(VECTORS["cases"]) == 3498
     assert len(VECTORS["aliases"]) == 4
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
@@ -220,7 +232,7 @@ def vector_programs() -> tuple[Program, ...]:
             assert Err(r.error) == recorded(c["outcome"]), f"{c['name']}: the parse refusal is its row's whole error"
     accepted = [r.value for _, r in parsed_cases if isinstance(r, Ok)]
     accepted += [ok(parse(t), a["alias"]) for a in VECTORS["aliases"] for t in (a["program"], a["own"])]
-    assert len(accepted) == 3424, "programs including aliases"
+    assert len(accepted) == 3432, "programs including aliases"
     return tuple(accepted)
 
 
@@ -235,7 +247,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3424, f"{programs} programs round-trip"
+    assert programs == 3432, f"{programs} programs round-trip"
 
 
 def test_every_vector_program_reads_back_from_its_rendering() -> None:
@@ -250,7 +262,7 @@ def test_every_vector_program_reads_back_from_its_rendering() -> None:
         assert ok(back.encode(), surface[:80]) == ok(p.encode(), repr(p)), f"{surface[:80]}: the same encoding"
         assert render(back) == Ok(surface), f"{surface[:80]}: rendering is a fixed point"
         rendered += 1
-    assert rendered == 3424, "programs rendered, aliases included"
+    assert rendered == 3432, "programs rendered, aliases included"
 
 
 RENDERINGS: Final = (
@@ -313,6 +325,9 @@ def test_a_literal_with_no_surface_form_is_refused_by_its_reason() -> None:
     # a computed path's literal is rendered before its default
     assert render(program_of({"path": {"lit": hex_text}, "default": third})) == hex_surface, "the path first"
     assert render(program_of({"path": {"lit": third}, "default": hex_text})) == rendering, "the path first"
+    # and an expression's: a program's literals are rendered, and refused, in its order
+    assert render(program_of({"path": {"arr": [{"lit": hex_text}]}, "default": third})) == hex_surface, "path first"
+    assert render(program_of({"path": {"arr": [{"lit": third}]}, "default": hex_text})) == rendering, "path first"
     # a program, and nothing else, compiled programs included
     p = ok(parse('{"+": [1, 2]}'), "program")
     assert render(untyped(ok(p.canonical(), "form"))) == type_mismatch(argument("program", 0)), "its canonical form"

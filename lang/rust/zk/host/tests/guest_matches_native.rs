@@ -583,7 +583,7 @@ fn every_operation_runs_in_the_guest() {
 #[test]
 fn the_jlvm_sample_is_exact() {
     let sample = vectors::jlvm(real_inputs).unwrap();
-    assert_eq!(sample.rows.len(), 757, "the JLVM rows the guest runs");
+    assert_eq!(sample.rows.len(), 759, "the JLVM rows the guest runs");
 }
 
 /// A value that does not encode crosses SP1's public values with its codec's refusal whole, as that refusal's own

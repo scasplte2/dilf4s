@@ -4,8 +4,10 @@ import cats.Show
 
 import scala.collection.immutable.TreeMap
 
+import xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable
+import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, NotJson, Preview}
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.test.{fixture, fixtureAt}
@@ -380,6 +382,21 @@ object ParserSuite extends SimpleIOSuite with Checkers {
       )
   }
 
+  pureTest("a computed var's path is rendered, and refused, before its default: in the program's order (jlvm.md section 1)") {
+    val hexText = CanonicalValue.text("0xab").fixture
+    val third = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fixture).fixture
+    val unrendered: Either[JlvmError, Unit] =
+      Left(Malformed(MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(NotJson.NonTerminatingRational)))))
+    def refusal(path: Expr, default: CanonicalValue) = Program.from(Expr.VarAt(path, Some(default))).flatMap(Parser.render).map(_ => ())
+    expect
+      .same(Left(Malformed(MalformedReason.HexTextSurface)), refusal(Expr.Lit(hexText), third))
+      .and(expect.same(unrendered, JsonSurface.render(third).map(_ => ())))
+      .and(expect.same(unrendered, refusal(Expr.Lit(third), hexText)))
+      // a path that is an expression: its literals before the default's
+      .and(expect.same(Left(Malformed(MalformedReason.HexTextSurface)), refusal(Expr.Arr(Vector(Expr.Lit(hexText))), third)))
+      .and(expect.same(unrendered, refusal(Expr.Arr(Vector(Expr.Lit(third))), hexText)))
+  }
+
   // ---- identity: distinct behaviour never shares an encoding
 
   pureTest("a var ref must be what its text reads back as: segments the text cannot spell are rejected") {
@@ -444,14 +461,14 @@ object ParserSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Right(src), prog.flatMap(Parser.render)))
   }
 
-  /** Non-empty arrays and objects nested, as the canonical JSON parser counts them. */
+  /** Arrays and objects nested, empty ones included, as the canonical JSON parser counts them. */
   private def textNesting(text: String): Int = nesting(io.circe.parser.parse(text).fixture)
 
   private def nesting(j: Json): Int =
     j.arrayOrObject(
       0,
-      a => if (a.isEmpty) 0 else 1 + a.foldLeft(0)((d, x) => math.max(d, nesting(x))),
-      o => if (o.isEmpty) 0 else 1 + o.values.foldLeft(0)((d, x) => math.max(d, nesting(x)))
+      a => 1 + a.foldLeft(0)((d, x) => math.max(d, nesting(x))),
+      o => 1 + o.values.foldLeft(0)((d, x) => math.max(d, nesting(x)))
     )
 
   private val structured: Gen[CanonicalValue] =
@@ -468,7 +485,11 @@ object ParserSuite extends SimpleIOSuite with Checkers {
         case (q, d) => Expr.Var(VarRef.parse(q).fixture, Some(d))
       },
       structured.map(Expr.Lit(_)),
-      Gen.const(int(1))
+      Gen.const(int(1)),
+      // empty containers of the program's own structure: each a level of the rendered text
+      Gen.const(Expr.Arr(Vector.empty)),
+      Gen.const(Expr.Obj(TreeMap.empty)),
+      Gen.const(Expr.Apply(Op.Add, Vector.empty))
     )
 
   /** Deep chains of every wrapper, so the bound is reached through each kind of nesting. */
@@ -479,6 +500,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
           Gen.const(Expr.VarAt(e, None)),
           Gen.oneOf(structured, Gen.const(CInt(0))).map(d => Expr.VarAt(e, Some(d))),
           Gen.const(Expr.Apply(Op.Not, Vector(e))),
+          Gen.const(Expr.Apply(Op.Let, Vector(Expr.Arr(Vector.empty), e))),
           Gen.const(Expr.Arr(Vector(e))),
           Gen.const(Expr.Obj(TreeMap("k" -> e))),
           Gen.const(Expr.Obj(TreeMap("_k" -> e))),
