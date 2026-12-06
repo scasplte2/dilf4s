@@ -16,7 +16,7 @@ use super::trie_map::TrieMap;
 use super::wire::Delta;
 use super::{
     Head, MAX_CHUNK_ENTRIES, StateKey, VersionKey, VersionedTrie, VersionedTrieError, VtMalformedReason,
-    VtRootComponent, check_value, mismatch, trusted, version_hex,
+    VtRootComponent, check_value, mismatch, sized_head, trusted, version_hex,
 };
 
 /// A replica of a versioned trie.
@@ -47,6 +47,8 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
     where
         K: Clone,
     {
+        // the trusted head's roots measured before it is copied into the head chunk
+        sized_head(&trusted)?;
         let chunks = core::iter::once(SnapshotChunk::Head(trusted.clone()))
             .chain(snapshot.entries.chunks(MAX_CHUNK_ENTRIES).map(|c| SnapshotChunk::State(c.to_vec())))
             .chain(snapshot.history.chunks(MAX_CHUNK_ENTRIES).map(|c| SnapshotChunk::History(c.to_vec())));

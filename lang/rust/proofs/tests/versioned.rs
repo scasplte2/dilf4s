@@ -129,7 +129,13 @@ fn head_kat() {
     assert_eq!(d(&k.root), d(&v.root));
 }
 
-/// SHA-256 as a caller may wrap it, with an output of any width: its digests' width is not its type's.
+std::thread_local! {
+    /// The bytes this thread's [`AnyWidth`] has absorbed, so a test can tell whether a check hashed a caller's root.
+    static ABSORBED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// SHA-256 as a caller may wrap it, with an output of any width: its digests' width is not its type's. It counts the
+/// bytes it absorbs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AnyWidth {}
 
@@ -144,6 +150,7 @@ impl Hasher for AnyWidth {
     }
 
     fn absorb(state: &mut Self::State, data: &[u8]) {
+        ABSORBED.set(ABSORBED.get() + data.len() as u64);
         Sha256::absorb(state, data);
     }
 
@@ -185,6 +192,221 @@ fn a_head_whose_root_is_not_its_algorithms_width_is_refused_as_decoding_refuses_
     // at the algorithm's width, the generated encoder's value
     let fits = head(1, &root, &root);
     assert_eq!(vt.encode_head(&fits), Ok(vt.head_to_wire(&fits).unwrap().to_value().unwrap()));
+}
+
+/// A check of a caller's trusted root.
+type Check<'a> = Box<dyn Fn(&Digest<AnyWidth>) -> Result<(), VersionedTrieError> + 'a>;
+
+/// `f`'s result, and the bytes [`AnyWidth`] absorbed while it ran.
+fn absorbing<T>(f: impl FnOnce() -> T) -> (T, u64) {
+    let before = ABSORBED.get();
+    let r = f();
+    (r, ABSORBED.get() - before)
+}
+
+/// Every root a caller gives (a trusted root, a head's, a claimed or answered state root, a snapshot's, a delta's) is
+/// measured before it is hashed, compared or copied, as TypeScript measures it: one of another width than its
+/// algorithm's, which a caller's hasher can give, is `Malformed` `InvalidDigest` naming it, in the check's order (a
+/// head's version key first, then its state root, then its history root; a trusted root before the version asked),
+/// except where it is only an answer or a claim the replica recomputes, which it then never matches. A 16 MiB root is
+/// never hashed: each refusal absorbs less than a mebibyte.
+#[test]
+fn a_caller_root_of_another_width_is_refused_before_it_is_hashed_compared_or_copied() {
+    let (v, _) = setup();
+    let vt = VersionedTrie::<U64Key, AnyWidth>::new(U64Key::new(u8::try_from(v.width).unwrap()).unwrap()).unwrap();
+    let digest = |text: &str| Digest::<AnyWidth>::from_slice(&bytes(text)).unwrap();
+    let root = digest(&v.root);
+    let wide = Digest::<AnyWidth>::from_output(vec![0; 1 << 24]);
+    let narrow = Digest::<AnyWidth>::from_output(vec![0; 31]);
+    let refused = |subject, actual| VersionedTrieError::Malformed {
+        reason: VtMalformedReason::InvalidDigest {
+            subject,
+            error: HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual },
+        },
+    };
+    let small = |what: &str, absorbed: u64| assert!(absorbed < 1 << 20, "{what}: {absorbed} bytes hashed");
+    let trusted = Head {
+        version: v.head.version,
+        state_root: digest(&v.head.state_root),
+        history_root: digest(&v.head.history_root),
+    };
+    let unkeyed = MAX_VERSION + 1;
+    let no_key = vt.vkey(&unkeyed).unwrap_err();
+    let with = |state: &Digest<AnyWidth>, history: &Digest<AnyWidth>| Head {
+        version: trusted.version,
+        state_root: state.clone(),
+        history_root: history.clone(),
+    };
+
+    // a head's root: its version's key, then its state root, then its history root
+    let (r, n) = absorbing(|| vt.root(&with(&wide, &wide)));
+    assert_eq!(r, Err(refused(VtDigestSubject::StateRoot, 1 << 24)));
+    small("root, a wide state root", n);
+    assert_eq!(vt.root(&with(&root, &wide)), Err(refused(VtDigestSubject::HistoryRoot, 1 << 24)));
+    assert_eq!(vt.root(&with(&narrow, &root)), Err(refused(VtDigestSubject::StateRoot, 31)));
+    assert_eq!(vt.root(&Head { version: unkeyed, ..with(&wide, &wide) }), Err(no_key.clone()));
+    assert_eq!(vt.root(&trusted), Ok(root.clone()), "at the algorithm's width");
+
+    // every verifier: the trusted root first, before the version asked and the proof
+    let of = |kind: VtKind, answered: bool| {
+        let p = v
+            .proofs
+            .iter()
+            .find(|p| p.kind == kind && p.answer.as_ref().is_some_and(|a| a.state_root.is_some()) == answered)
+            .unwrap();
+        (p, vt.decode_proof(&value(&p.cbor)).unwrap())
+    };
+    let (_, head_proof) = of(VtKind::Head, false);
+    let (asked, asked_proof) = of(VtKind::Version, true);
+    let (as_of, as_of_proof) = of(VtKind::AsOf, true);
+    let (listed, listed_proof) = of(VtKind::Versions, false);
+    let wide_root = refused(VtDigestSubject::Root, 1 << 24);
+    // each with what it gives at the algorithm's width: a version asked is unkeyed
+    let checks: Vec<(&str, Check<'_>, Result<(), VersionedTrieError>)> = vec![
+        ("verify_head", Box::new(|r| vt.verify_head(r, &head_proof).map(drop)), Ok(())),
+        (
+            "verify_state",
+            Box::new(|r| vt.verify_state(r, &head_proof).map(drop)),
+            Err(malformed(VtMalformedReason::MissingProof { part: VtProofPart::State })),
+        ),
+        ("verify_version", Box::new(|r| vt.verify_version(r, &asked_proof, &unkeyed).map(drop)), Err(no_key.clone())),
+        (
+            "verify_historical_key",
+            Box::new(|r| vt.verify_historical_key(r, &asked_proof, &unkeyed).map(drop)),
+            Err(no_key.clone()),
+        ),
+        (
+            "verify_versions",
+            Box::new(|r| vt.verify_versions(r, &listed_proof, &unkeyed, None, &[]).map(drop)),
+            Err(no_key.clone()),
+        ),
+        ("verify_as_of", Box::new(|r| vt.verify_as_of(r, &as_of_proof, &unkeyed).map(drop)), Err(no_key.clone())),
+    ];
+    for (name, check, sized) in &checks {
+        let (r, n) = absorbing(|| check(&wide));
+        assert_eq!(r, Err(wide_root.clone()), "{name}: the trusted root before the version asked");
+        small(name, n);
+        assert_eq!(check(&narrow), Err(refused(VtDigestSubject::Root, 31)), "{name}");
+        assert_eq!(&check(&root), sized, "{name}: at the algorithm's width");
+    }
+
+    // a proof's head, bound: its roots measured before the head is hashed
+    let mut wide_head = head_proof.clone();
+    wide_head.head.history_root = wide.clone();
+    let (r, n) = absorbing(|| vt.verify_head(&root, &wide_head));
+    assert_eq!(r.map(drop), Err(refused(VtDigestSubject::HistoryRoot, 1 << 24)));
+    small("a bound head's history root", n);
+    wide_head.head.version = unkeyed;
+    assert_eq!(vt.verify_head(&root, &wide_head).map(drop), Err(no_key.clone()), "its version's key first");
+
+    // a committed version's answered state root: measured before it is hashed or returned
+    let at = asked.at.unwrap();
+    assert!(vt.verify_version(&root, &asked_proof, &at).unwrap().is_some(), "{}: committed", asked.name);
+    let mut wide_answer = asked_proof.clone();
+    wide_answer.at.as_mut().unwrap().state_root = Some(wide.clone());
+    let (r, n) = absorbing(|| vt.verify_version(&root, &wide_answer, &at));
+    assert_eq!(r, Err(refused(VtDigestSubject::StateRoot, 1 << 24)));
+    small("an answered state root", n);
+    assert_eq!(
+        vt.verify_historical_key(&root, &wide_answer, &at).map(drop),
+        Err(refused(VtDigestSubject::StateRoot, 1 << 24))
+    );
+
+    // an as-of answer of another width is never the history's
+    let target = as_of.at.unwrap();
+    assert!(vt.verify_as_of(&root, &as_of_proof, &target).unwrap().is_some(), "{}: answered", as_of.name);
+    let mut wide_as_of = as_of_proof.clone();
+    wide_as_of.at.as_mut().unwrap().state_root = Some(wide.clone());
+    let (r, n) = absorbing(|| vt.verify_as_of(&root, &wide_as_of, &target));
+    let wrong = malformed(VtMalformedReason::WrongAsOfHistory { target: version_hex(&vt.vkey(&target).unwrap()) });
+    assert_eq!(r, Err(wrong));
+    small("an as-of answer", n);
+
+    // a claimed version's state root, after its version's key and before the proof is bound
+    let from = listed.at.unwrap();
+    let other = vt.hashing().empty();
+    let (r, n) = absorbing(|| {
+        vt.verify_versions(&other, &listed_proof, &from, None, &[(from, root.clone()), (from, wide.clone())])
+    });
+    assert_eq!(r, Err(refused(VtDigestSubject::StateRoot, 1 << 24)), "a claim before the proof is bound");
+    small("a claimed state root", n);
+    let claims = [(unkeyed, wide.clone())];
+    assert_eq!(
+        vt.verify_versions(&other, &listed_proof, &from, None, &claims),
+        Err(no_key.clone()),
+        "the claim's key first"
+    );
+
+    // a snapshot's trusted head, before it is kept or copied
+    let wide_trusted = with(&root, &wide);
+    let wide_history = refused(VtDigestSubject::HistoryRoot, 1 << 24);
+    assert_eq!(vt.snapshot_reader(wide_trusted.clone(), any()).map(drop), Err(wide_history.clone()));
+    assert_eq!(
+        vt.snapshot_reader(with(&wide, &wide), any()).map(drop),
+        Err(refused(VtDigestSubject::StateRoot, 1 << 24))
+    );
+    let chunks: Vec<SnapshotChunk<u64, AnyWidth>> =
+        v.snapshot.chunks.iter().map(|c| vt.decode_chunk(&bytes(c)).unwrap()).collect();
+    let snapshot_refusal = |r: Result<Replica<U64Key, AnyWidth>, SnapshotError>| r.map(drop).unwrap_err();
+    assert_eq!(
+        snapshot_refusal(vt.read_snapshot(wide_trusted.clone(), any(), chunks.clone())),
+        SnapshotError::Refused(wide_history.clone())
+    );
+    let whole_snapshot = Snapshot { head: wide_trusted.clone(), entries: Vec::new(), history: Vec::new() };
+    let (r, n) =
+        absorbing(|| snapshot_refusal(Replica::from_snapshot(&vt, wide_trusted.clone(), any(), &whole_snapshot)));
+    assert_eq!(r, SnapshotError::Refused(wide_history.clone()));
+    small("a snapshot's trusted head", n);
+
+    // the same-head check: the chunk's version key, the trusted one's, then the chunk's roots
+    let mut reader = vt.snapshot_reader(trusted.clone(), any()).unwrap();
+    assert_eq!(
+        reader.feed(SnapshotChunk::Head(wide_trusted.clone())),
+        Err(SnapshotError::Refused(wide_history.clone()))
+    );
+    let unkeyed_head = Head { version: unkeyed, ..wide_trusted.clone() };
+    assert_eq!(reader.feed(SnapshotChunk::Head(unkeyed_head)), Err(SnapshotError::Refused(no_key.clone())));
+    reader.feed(chunks[0].clone()).unwrap();
+    for c in chunks.iter().skip(1).take_while(|c| matches!(c, SnapshotChunk::State(_))) {
+        reader.feed(c.clone()).unwrap();
+    }
+    // a history chunk's state roots, after its count and item total and before any version is encoded
+    let (r, n) = absorbing(|| reader.feed(SnapshotChunk::History(vec![(unkeyed, root.clone()), (1, wide.clone())])));
+    assert_eq!(r, Err(SnapshotError::Refused(refused(VtDigestSubject::StateRoot, 1 << 24))));
+    small("a history chunk's state root", n);
+    assert_eq!(
+        reader.feed(SnapshotChunk::History(Vec::new())),
+        Err(snapshot(VtSnapshotRefusal::ChunkSize {
+            part: VtSnapshotPart::History,
+            actual: 0,
+            maximum: MAX_CHUNK_ENTRIES as u64,
+        })),
+        "its count first"
+    );
+
+    // a delta: its parent's roots before its root is computed; a head root of another width matches no recomputed root,
+    // named by its width and never hex-encoded
+    let mut replica = Replica::empty(vt.clone());
+    let first = vt.decode_delta(&value(&v.commits[0].delta)).unwrap();
+    let mut wide_state = first.clone();
+    wide_state.head.state_root = wide.clone();
+    let (r, n) = absorbing(|| replica.apply_delta(&wide_state));
+    let computed = hex::encode(&bytes(&v.commits[0].state_root));
+    assert_eq!(
+        r,
+        Err(VersionedTrieError::RootMismatch {
+            component: VtRootComponent::State,
+            expected: Some(TrustedRoot::Width { bytes: 1 << 24 }),
+            computed: Some(computed),
+        })
+    );
+    small("a delta's state root", n);
+    replica.apply_delta(&first).unwrap();
+    let mut second = vt.decode_delta(&value(&v.commits[1].delta)).unwrap();
+    second.parent.as_mut().unwrap().state_root = wide.clone();
+    let (r, n) = absorbing(|| replica.apply_delta(&second));
+    assert_eq!(r, Err(refused(VtDigestSubject::StateRoot, 1 << 24)), "a delta's parent");
+    small("a delta's parent", n);
 }
 
 #[test]
@@ -443,7 +665,7 @@ fn snapshot_restores_the_root() {
         snapshot(VtSnapshotRefusal::MissingInitialHead)
     );
     // a null value, an empty chunk
-    let mut reader = vt.snapshot_reader(trusted.clone(), any());
+    let mut reader = vt.snapshot_reader(trusted.clone(), any()).unwrap();
     reader.feed(chunks[0].clone()).unwrap();
     assert_eq!(
         reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])),
@@ -475,7 +697,7 @@ fn snapshot_restores_the_root() {
     if let SnapshotChunk::State(es) = &mut forged_chunks[first_state] {
         es[0].1 = Value::int(12345);
     }
-    let mut reader = vt.snapshot_reader(trusted.clone(), any());
+    let mut reader = vt.snapshot_reader(trusted.clone(), any()).unwrap();
     for c in forged_chunks {
         reader.feed(c).unwrap();
     }
@@ -547,7 +769,7 @@ fn snapshot_budget() {
     // a budget the state fills exactly: the first history chunk is refused, and the reader keeps what it had
     let first_history = chunks.iter().position(|c| matches!(c, SnapshotChunk::History(_))).unwrap();
     let state_items: u64 = charges[..first_history].iter().map(|c| c.0).sum();
-    let mut reader = vt.snapshot_reader(trusted.clone(), budget(state_items, bytes));
+    let mut reader = vt.snapshot_reader(trusted.clone(), budget(state_items, bytes)).unwrap();
     for c in &chunks[..first_history] {
         reader.feed(c.clone()).unwrap();
     }
@@ -571,13 +793,13 @@ fn snapshot_budget() {
     );
 
     // order within a chunk: the item total before its other rules, and they before the byte total
-    let mut reader = vt.snapshot_reader(trusted.clone(), budget(0, 0));
+    let mut reader = vt.snapshot_reader(trusted.clone(), budget(0, 0)).unwrap();
     reader.feed(chunks[0].clone()).unwrap();
     assert_eq!(
         reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])).unwrap_err(),
         SnapshotError::OverBudget { resource: SnapshotResource::Items, limit: 0, reached: 1 }
     );
-    let mut reader = vt.snapshot_reader(trusted.clone(), budget(items, 0));
+    let mut reader = vt.snapshot_reader(trusted.clone(), budget(items, 0)).unwrap();
     reader.feed(chunks[0].clone()).unwrap();
     assert_eq!(
         reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])),
@@ -625,7 +847,8 @@ fn snapshot_budget_rows() {
         v.snapshot.chunks.iter().map(|c| vt.decode_chunk(&bytes(c)).unwrap()).collect();
     assert_eq!(v.snapshot.budgets.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), BUDGET_ROWS, "the rows");
     for row in &v.snapshot.budgets {
-        let mut reader = vt.snapshot_reader(trusted.clone(), SnapshotBudget::new(row.items, row.bytes).unwrap());
+        let mut reader =
+            vt.snapshot_reader(trusted.clone(), SnapshotBudget::new(row.items, row.bytes).unwrap()).unwrap();
         let refused = chunks.iter().enumerate().find_map(|(i, c)| reader.feed(c.clone()).err().map(|e| (i, e)));
         let outcome = match refused {
             None => match reader.finish() {
@@ -1191,7 +1414,7 @@ fn snapshot_ordering_names_full_version_keys() {
         b[usize::from(w) - 1] = 2;
         let root = vt.hashing().empty();
         let head = Head { version: b.clone(), state_root: root.clone(), history_root: root.clone() };
-        let mut reader = vt.snapshot_reader(head.clone(), any());
+        let mut reader = vt.snapshot_reader(head.clone(), any()).unwrap();
         reader.feed(SnapshotChunk::Head(head)).unwrap();
         let e = reader.feed(SnapshotChunk::History(vec![(b.clone(), root.clone()), (a.clone(), root)])).unwrap_err();
         assert_eq!(

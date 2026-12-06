@@ -13,8 +13,8 @@ use dilf4s_core::value::Value;
 
 use super::{
     Head, MAX_CHUNK_BYTES, MAX_CHUNK_ENTRIES, MAX_VALUE_BYTES, Replica, StateKey, VersionKey, VersionedTrie,
-    VersionedTrieError, VtLimitSubject, VtMalformedReason, VtSnapshotPart, VtSnapshotRefusal, check_value, undecodable,
-    version_hex,
+    VersionedTrieError, VtDigestSubject, VtLimitSubject, VtMalformedReason, VtSnapshotPart, VtSnapshotRefusal,
+    check_value, sized_head, sized_root, undecodable, version_hex,
 };
 
 /// One chunk of a snapshot stream.
@@ -257,9 +257,15 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         })
     }
 
-    /// A reader of a snapshot of `trusted`, within `budget`.
-    pub fn snapshot_reader(&self, trusted: Head<K::Version, H>, budget: SnapshotBudget) -> SnapshotReader<'_, K, H> {
-        SnapshotReader {
+    /// A reader of a snapshot of `trusted`, within `budget`. The reader keeps the trusted head only with roots of the
+    /// algorithm's width: one of another width is `Malformed` `InvalidDigest`.
+    pub fn snapshot_reader(
+        &self,
+        trusted: Head<K::Version, H>,
+        budget: SnapshotBudget,
+    ) -> Result<SnapshotReader<'_, K, H>, VersionedTrieError> {
+        sized_head(&trusted)?;
+        Ok(SnapshotReader {
             vt: self,
             trusted,
             budget,
@@ -270,7 +276,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
             last_version: None,
             entries: Vec::new(),
             history: Vec::new(),
-        }
+        })
     }
 
     /// Reads a whole chunk sequence against a trusted head, taking each chunk only once the one before it is checked:
@@ -284,7 +290,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
     where
         K: Clone,
     {
-        let mut reader = self.snapshot_reader(trusted, budget);
+        let mut reader = self.snapshot_reader(trusted, budget)?;
         for c in chunks {
             reader.feed(c)?;
         }
@@ -293,11 +299,18 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
 }
 
 impl<K: VersionKey, H: Hasher> SnapshotReader<'_, K, H> {
-    /// Checks and takes the next chunk: its item count, the item total, its other rules, then the byte total.
+    /// Checks and takes the next chunk: its item count, the item total, its other rules, then the byte total. A head
+    /// is the trusted one when their versions' keys and their roots are the same: its version's key, the trusted
+    /// version's key, then its roots' widths are checked first; a history chunk's state roots' widths are checked
+    /// after its item total, before any version is encoded.
     pub fn feed(&mut self, chunk: SnapshotChunk<K::Version, H>) -> Result<(), SnapshotError> {
         match (self.stage, chunk) {
             (Stage::Head, SnapshotChunk::Head(head)) => {
-                if head == self.trusted {
+                let k = self.vt.vkey(&head.version)?;
+                let trusted = self.vt.vkey(&self.trusted.version)?;
+                let (s, h) = sized_head(&head)?;
+                if k == trusted && s == self.trusted.state_root.as_bytes() && h == self.trusted.history_root.as_bytes()
+                {
                     self.stage = Stage::State;
                     Ok(())
                 } else {
@@ -336,6 +349,10 @@ impl<K: VersionKey, H: Hasher> SnapshotReader<'_, K, H> {
             (_, SnapshotChunk::History(vs)) => {
                 sized(vs.len(), VtSnapshotPart::History)?;
                 let items = charge(SnapshotResource::Items, self.items, len64(vs.len()), self.budget.items)?;
+                // every state root of the algorithm's width, as decoding gives them, before any version is encoded
+                for (_, s) in &vs {
+                    sized_root(VtDigestSubject::StateRoot, s)?;
+                }
                 let keys = vs.iter().map(|(u, _)| self.vt.vkey(u)).collect::<Result<Vec<_>, _>>()?;
                 let hk = self.vt.vkey(&self.trusted.version)?;
                 increasing(self.last_version.as_ref(), &keys, versions_out_of_order)?;
