@@ -35,6 +35,15 @@ object TrieVectors {
       case (k, i) => k -> ByteVector(s"value-$i".getBytes(UTF_8))
     }
 
+  /**
+   * Two subtrees that are identical, hashes included: the keys under `0` and under `1` hold the same values, so a proof
+   * that expands by hash rather than by position would expand the twin of every node a walk reaches (trie.md §4).
+   */
+  private val twinEntries: List[(ByteVector, ByteVector)] =
+    List(hex"0000" -> "twin-0", hex"0001" -> "twin-1", hex"8000" -> "twin-0", hex"8001" -> "twin-1").map {
+      case (k, v) => k -> ByteVector(v.getBytes(UTF_8))
+    }
+
   private def lookupJson(l: Lookup[Sha256]): Json = l match {
     case Lookup.Present(v) => Json.obj("present" -> v.hex.asJson)
     case Lookup.Absent     => "absent".asJson
@@ -305,6 +314,18 @@ object TrieVectors {
           List(hex"", hex"616263", hex"6164"),
           ranges = List(hex"" -> None),
           rangeProbes = List(hex"6100" -> Some(hex"62"), hex"ff" -> None, hex"ff00" -> None)
+        ),
+        // Identical sibling subtrees. A proof expands the nodes its walks reach, by position, so the twin of a node on a
+        // walk stays a stub: 0000 and 8001 are not covered, though their twins 8000 and 0001 are expanded.
+        fixture(
+          "fixed-2-twins",
+          fixed2,
+          twinEntries,
+          List(hex"0001"),
+          Nil,
+          List(hex"0001", hex"8001", hex"8000", hex"0000", hex"4000"),
+          ranges = List(hex"8000" -> Some(hex"8001")),
+          rangeProbes = List(hex"0001" -> Some(hex"8000"), hex"0000" -> Some(hex"0001"))
         )
       ).asJson,
       "malformed" -> malformed.asJson

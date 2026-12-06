@@ -17,6 +17,9 @@ pub use crate::error::{
 };
 use crate::error::{DecodeRefusal, HostType, ProfilePattern, bound, ceilinged, size};
 pub use crate::preview::Preview;
+/// How many levels of a recursive model [`core::fmt::Debug`] shows, as of a [`Value`]: the generated walks elide deeper
+/// ones as `…`, so formatting recurses at most this deep.
+pub use crate::value::DEBUG_DEPTH;
 pub use crate::value::Value;
 use crate::value::{MAX_DEPTH, Map, magnitude_bits};
 use crate::{cbor, json};

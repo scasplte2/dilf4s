@@ -6,11 +6,11 @@ import xyz.kd5ujc.core.canonical.{Canonical, CanonicalDecoder, CanonicalEntries,
 final case class JlvmApply(op: JlvmOp, args: Vector[JlvmExpr])
 
 object JlvmApply {
-  lazy val codec: Codec[JlvmApply] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("op", Codec.defer(JlvmOp.codec), a.op),
-        Codec.field("args", Codec.vector(Codec.defer(JlvmExpr.codec), 0, None), a.args)
+  lazy val codec: Codec[JlvmApply] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("op", Codec.defer(JlvmOp.codec), a.op, inner),
+        Codec.field("args", Codec.vector(Codec.defer(JlvmExpr.codec), 0, None), a.args, inner)
       )),
     CanonicalDecoder.record(Set("op", "args")) { fields$ =>
       for {
@@ -26,10 +26,10 @@ object JlvmApply {
 final case class JlvmArray(arr: Vector[JlvmExpr])
 
 object JlvmArray {
-  lazy val codec: Codec[JlvmArray] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("arr", Codec.vector(Codec.defer(JlvmExpr.codec), 0, None), a.arr)
+  lazy val codec: Codec[JlvmArray] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("arr", Codec.vector(Codec.defer(JlvmExpr.codec), 0, None), a.arr, inner)
       )),
     CanonicalDecoder.record(Set("arr")) { fields$ =>
       for {
@@ -44,17 +44,18 @@ object JlvmArray {
 type JlvmExpr = xyz.kd5ujc.models.jlvm.JlvmNull | xyz.kd5ujc.models.jlvm.JlvmLit | xyz.kd5ujc.models.jlvm.JlvmVar | xyz.kd5ujc.models.jlvm.JlvmVarAt | xyz.kd5ujc.models.jlvm.JlvmApply | xyz.kd5ujc.models.jlvm.JlvmSpread | xyz.kd5ujc.models.jlvm.JlvmArray | xyz.kd5ujc.models.jlvm.JlvmMap
 
 object JlvmExpr {
-  lazy val codec: Codec[JlvmExpr] = Codec(
-    {
-      case a: xyz.kd5ujc.models.jlvm.JlvmNull => xyz.kd5ujc.models.jlvm.JlvmNull.codec.encode(a)
-      case a: xyz.kd5ujc.models.jlvm.JlvmLit => xyz.kd5ujc.models.jlvm.JlvmLit.codec.encode(a)
-      case a: xyz.kd5ujc.models.jlvm.JlvmVar => xyz.kd5ujc.models.jlvm.JlvmVar.codec.encode(a)
-      case a: xyz.kd5ujc.models.jlvm.JlvmVarAt => xyz.kd5ujc.models.jlvm.JlvmVarAt.codec.encode(a)
-      case a: xyz.kd5ujc.models.jlvm.JlvmApply => xyz.kd5ujc.models.jlvm.JlvmApply.codec.encode(a)
-      case a: xyz.kd5ujc.models.jlvm.JlvmSpread => xyz.kd5ujc.models.jlvm.JlvmSpread.codec.encode(a)
-      case a: xyz.kd5ujc.models.jlvm.JlvmArray => xyz.kd5ujc.models.jlvm.JlvmArray.codec.encode(a)
-      case a: xyz.kd5ujc.models.jlvm.JlvmMap => xyz.kd5ujc.models.jlvm.JlvmMap.codec.encode(a)
-    },
+  lazy val codec: Codec[JlvmExpr] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: xyz.kd5ujc.models.jlvm.JlvmNull => xyz.kd5ujc.models.jlvm.JlvmNull.codec.encodeAt(a, level)
+        case a: xyz.kd5ujc.models.jlvm.JlvmLit => xyz.kd5ujc.models.jlvm.JlvmLit.codec.encodeAt(a, level)
+        case a: xyz.kd5ujc.models.jlvm.JlvmVar => xyz.kd5ujc.models.jlvm.JlvmVar.codec.encodeAt(a, level)
+        case a: xyz.kd5ujc.models.jlvm.JlvmVarAt => xyz.kd5ujc.models.jlvm.JlvmVarAt.codec.encodeAt(a, level)
+        case a: xyz.kd5ujc.models.jlvm.JlvmApply => xyz.kd5ujc.models.jlvm.JlvmApply.codec.encodeAt(a, level)
+        case a: xyz.kd5ujc.models.jlvm.JlvmSpread => xyz.kd5ujc.models.jlvm.JlvmSpread.codec.encodeAt(a, level)
+        case a: xyz.kd5ujc.models.jlvm.JlvmArray => xyz.kd5ujc.models.jlvm.JlvmArray.codec.encodeAt(a, level)
+        case a: xyz.kd5ujc.models.jlvm.JlvmMap => xyz.kd5ujc.models.jlvm.JlvmMap.codec.encodeAt(a, level)
+      },
     (v: CanonicalValue) =>
       Codec.selectAlternative[JlvmExpr](v, List(
         (Set(), Set(), xyz.kd5ujc.models.jlvm.JlvmNull.codec.decoder.map(x => x: JlvmExpr)),
@@ -78,10 +79,10 @@ object JlvmFields {
 final case class JlvmLit(lit: CanonicalValue)
 
 object JlvmLit {
-  lazy val codec: Codec[JlvmLit] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("lit", Codec.any, a.lit)
+  lazy val codec: Codec[JlvmLit] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("lit", Codec.any, a.lit, inner)
       )),
     CanonicalDecoder.record(Set("lit")) { fields$ =>
       for {
@@ -96,10 +97,10 @@ object JlvmLit {
 final case class JlvmMap(map: JlvmFields)
 
 object JlvmMap {
-  lazy val codec: Codec[JlvmMap] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("map", Codec.defer(JlvmFields.codec), a.map)
+  lazy val codec: Codec[JlvmMap] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("map", Codec.defer(JlvmFields.codec), a.map, inner)
       )),
     CanonicalDecoder.record(Set("map")) { fields$ =>
       for {
@@ -115,9 +116,9 @@ object JlvmMap {
 final case class JlvmNull()
 
 object JlvmNull {
-  lazy val codec: Codec[JlvmNull] = Codec(
-    _ =>
-      Codec.record(List(
+  lazy val codec: Codec[JlvmNull] = Codec.leveled(
+    (_, level) =>
+      Codec.record(level)(_ => List(
 
       )),
     CanonicalDecoder.record(Set()) { _ =>
@@ -343,11 +344,11 @@ object JlvmOp {
 final case class JlvmProgram(jlvm: 1, expr: JlvmExpr)
 
 object JlvmProgram {
-  lazy val codec: Codec[JlvmProgram] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("jlvm", Codec.literalInt[1](1), a.jlvm),
-        Codec.field("expr", Codec.defer(JlvmExpr.codec), a.expr)
+  lazy val codec: Codec[JlvmProgram] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("jlvm", Codec.literalInt[1](1), a.jlvm, inner),
+        Codec.field("expr", Codec.defer(JlvmExpr.codec), a.expr, inner)
       )),
     CanonicalDecoder.record(Set("jlvm", "expr")) { fields$ =>
       for {
@@ -368,11 +369,11 @@ object JlvmProgram {
 final case class JlvmSpread(spread: JlvmOp, arg: JlvmExpr)
 
 object JlvmSpread {
-  lazy val codec: Codec[JlvmSpread] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("spread", Codec.defer(JlvmOp.codec), a.spread),
-        Codec.field("arg", Codec.defer(JlvmExpr.codec), a.arg)
+  lazy val codec: Codec[JlvmSpread] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("spread", Codec.defer(JlvmOp.codec), a.spread, inner),
+        Codec.field("arg", Codec.defer(JlvmExpr.codec), a.arg, inner)
       )),
     CanonicalDecoder.record(Set("spread", "arg")) { fields$ =>
       for {
@@ -389,11 +390,11 @@ object JlvmSpread {
 final case class JlvmVar(`var`: String, default: Option[CanonicalValue])
 
 object JlvmVar {
-  lazy val codec: Codec[JlvmVar] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("var", Codec.text, a.`var`),
-        Codec.optionalField("default", Codec.any, a.default)
+  lazy val codec: Codec[JlvmVar] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("var", Codec.text, a.`var`, inner),
+        Codec.optionalField("default", Codec.any, a.default, inner)
       )),
     CanonicalDecoder.record(Set("var", "default")) { fields$ =>
       for {
@@ -410,11 +411,11 @@ object JlvmVar {
 final case class JlvmVarAt(path: JlvmExpr, default: Option[CanonicalValue])
 
 object JlvmVarAt {
-  lazy val codec: Codec[JlvmVarAt] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("path", Codec.defer(JlvmExpr.codec), a.path),
-        Codec.optionalField("default", Codec.any, a.default)
+  lazy val codec: Codec[JlvmVarAt] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("path", Codec.defer(JlvmExpr.codec), a.path, inner),
+        Codec.optionalField("default", Codec.any, a.default, inner)
       )),
     CanonicalDecoder.record(Set("path", "default")) { fields$ =>
       for {

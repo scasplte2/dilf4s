@@ -70,7 +70,9 @@ Some names read like operations but are not, and are parse errors whose message 
 expression. It is exact: parsing the rendered text gives the same program. A literal holding `0x`-hex text, or a
 non-terminating rational, has no surface form and is an error. The value is rendered first and then searched for hex
 text, so a value with both is refused for its rendering (`Malformed` `Render`), and only a value that renders is
-refused for its hex text (`HexTextSurface`).
+refused for its hex text (`HexTextSurface`). A program's literals and defaults are rendered, and refused, in the order
+its text writes them: of several with no surface form, the first in the text is refused, so a computed `var`'s path
+(and every literal in it) comes before its default.
 
 **Canonical form and identity.**
 - A program is the tagged syntax tree of `shared/schemas/jlvm.cddl`, not its JSON text.
@@ -83,9 +85,9 @@ refused for its hex text (`HexTextSurface`).
   - no default is null. Canonical maps drop null, so a null default would encode as no default, which differs for
     an unbound name (§4.1). The parser reads `{"var": [p, null]}` as no default.
 - **Depth.** A program's canonical form must fit the value depth bound of `canonical-encoding.md`, 256 levels, and
-  so must the JSON text `Parser.render` writes for it, as `CanonicalJson.parse` counts depth. So every program has an
-  identity and an exact rendering. An operation takes two levels (its map and its argument array), so at most 127
-  operations nest, and fewer around deep literals and defaults.
+  so must the JSON text `Parser.render` writes for it, as `CanonicalJson.parse` counts depth: every array and object,
+  an empty one included. So every program has an identity and an exact rendering. An operation takes two levels (its
+  map and its argument array), so at most 127 operations nest, and fewer around deep literals and defaults.
   - Text, structure or canonical form too deep is `Limit`, however the bound is reached.
   - metakit counted evaluated nodes at run time, so an untaken deep branch never counted. Here the program is bounded
     before it runs (§8 #22).

@@ -55,35 +55,36 @@ object MerkleDigestSubject {
     def kind: MerkleDigestSubjectKind = MerkleDigestSubjectKind.NewRoot
   }
 
-  lazy val codec: Codec[MerkleDigestSubject] = Codec(
-    {
-      case a: MerkleDigestSubject.Path =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Path"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case a: MerkleDigestSubject.LeafHashes =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "LeafHashes"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case MerkleDigestSubject.LeafHash =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "LeafHash")
-        ))
-      case MerkleDigestSubject.Root =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Root")
-        ))
-      case MerkleDigestSubject.OldRoot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "OldRoot")
-        ))
-      case MerkleDigestSubject.NewRoot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NewRoot")
-        ))
-    },
+  lazy val codec: Codec[MerkleDigestSubject] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: MerkleDigestSubject.Path =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Path", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case a: MerkleDigestSubject.LeafHashes =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "LeafHashes", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case MerkleDigestSubject.LeafHash =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "LeafHash", inner)
+          ))
+        case MerkleDigestSubject.Root =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Root", inner)
+          ))
+        case MerkleDigestSubject.OldRoot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "OldRoot", inner)
+          ))
+        case MerkleDigestSubject.NewRoot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NewRoot", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleDigestSubject](
       "Path" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleDigestSubject](Set("kind", "index")) { fields$ =>
           for {
@@ -183,32 +184,33 @@ object MerkleEncodingReason {
     def kind: MerkleEncodingReasonKind = MerkleEncodingReasonKind.HeadSize
   }
 
-  lazy val codec: Codec[MerkleEncodingReason] = Codec(
-    {
-      case a: MerkleEncodingReason.Value =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Value"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
-        ))
-      case a: MerkleEncodingReason.InvalidDigest =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidDigest"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleDigestSubject.codec), a.subject),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
-        ))
-      case a: MerkleEncodingReason.HeadShape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HeadShape"),
-          Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec), a.head)
-        ))
-      case a: MerkleEncodingReason.HeadSize =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HeadSize"),
-          Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec), a.head),
-          Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits)
-        ))
-    },
+  lazy val codec: Codec[MerkleEncodingReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: MerkleEncodingReason.Value =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Value", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause, inner)
+          ))
+        case a: MerkleEncodingReason.InvalidDigest =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidDigest", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleDigestSubject.codec), a.subject, inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error, inner)
+          ))
+        case a: MerkleEncodingReason.HeadShape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HeadShape", inner),
+            Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec), a.head, inner)
+          ))
+        case a: MerkleEncodingReason.HeadSize =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HeadSize", inner),
+            Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec), a.head, inner),
+            Codec.field("negative", Codec.bool, a.negative, inner),
+            Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleEncodingReason](
       "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleEncodingReason](Set("kind", "cause")) { fields$ =>
           for {
@@ -335,42 +337,43 @@ object MerkleError {
     def kind: MerkleErrorKind = MerkleErrorKind.TooLarge
   }
 
-  lazy val codec: Codec[MerkleError] = Codec(
-    {
-      case a: MerkleError.IndexOutOfRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "IndexOutOfRange"),
-          Codec.field("index", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.index),
-          Codec.field("size", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.size)
-        ))
-      case a: MerkleError.InvalidSizes =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidSizes"),
-          Codec.field("oldSize", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.oldSize),
-          Codec.field("newSize", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.newSize)
-        ))
-      case a: MerkleError.InvalidProof =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidProof"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofReason.codec), a.reason)
-        ))
-      case a: MerkleError.RootMismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RootMismatch"),
-          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected),
-          Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed)
-        ))
-      case a: MerkleError.Encoding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Encoding"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleEncodingReason.codec), a.reason)
-        ))
-      case a: MerkleError.TooLarge =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TooLarge"),
-          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
-        ))
-    },
+  lazy val codec: Codec[MerkleError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: MerkleError.IndexOutOfRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "IndexOutOfRange", inner),
+            Codec.field("index", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.index, inner),
+            Codec.field("size", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.size, inner)
+          ))
+        case a: MerkleError.InvalidSizes =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidSizes", inner),
+            Codec.field("oldSize", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.oldSize, inner),
+            Codec.field("newSize", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.newSize, inner)
+          ))
+        case a: MerkleError.InvalidProof =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidProof", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofReason.codec), a.reason, inner)
+          ))
+        case a: MerkleError.RootMismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RootMismatch", inner),
+            Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected, inner),
+            Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed, inner)
+          ))
+        case a: MerkleError.Encoding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Encoding", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleEncodingReason.codec), a.reason, inner)
+          ))
+        case a: MerkleError.TooLarge =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TooLarge", inner),
+            Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleError](
       "IndexOutOfRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleError](Set("kind", "index", "size")) { fields$ =>
           for {
@@ -539,31 +542,32 @@ object MerkleProofReason {
     def kind: MerkleProofReasonKind = MerkleProofReasonKind.EmptyPath
   }
 
-  lazy val codec: Codec[MerkleProofReason] = Codec(
-    {
-      case a: MerkleProofReason.PathTooShort =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PathTooShort"),
-          Codec.field("proof", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofForm.codec), a.proof)
-        ))
-      case a: MerkleProofReason.PathTooLong =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "PathTooLong"),
-          Codec.field("proof", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofForm.codec), a.proof)
-        ))
-      case MerkleProofReason.EmptyOldTree =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EmptyOldTree")
-        ))
-      case MerkleProofReason.EqualSizes =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EqualSizes")
-        ))
-      case MerkleProofReason.EmptyPath =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EmptyPath")
-        ))
-    },
+  lazy val codec: Codec[MerkleProofReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: MerkleProofReason.PathTooShort =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PathTooShort", inner),
+            Codec.field("proof", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofForm.codec), a.proof, inner)
+          ))
+        case a: MerkleProofReason.PathTooLong =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "PathTooLong", inner),
+            Codec.field("proof", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofForm.codec), a.proof, inner)
+          ))
+        case MerkleProofReason.EmptyOldTree =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EmptyOldTree", inner)
+          ))
+        case MerkleProofReason.EqualSizes =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EqualSizes", inner)
+          ))
+        case MerkleProofReason.EmptyPath =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EmptyPath", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleProofReason](
       "PathTooShort" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleProofReason](Set("kind", "proof")) { fields$ =>
           for {
@@ -649,27 +653,28 @@ object PoseidonElementSubject {
     def kind: PoseidonElementSubjectKind = PoseidonElementSubjectKind.Entry
   }
 
-  lazy val codec: Codec[PoseidonElementSubject] = Codec(
-    {
-      case a: PoseidonElementSubject.Sibling =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Sibling"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-      case PoseidonElementSubject.Leaf =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Leaf")
-        ))
-      case PoseidonElementSubject.Root =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Root")
-        ))
-      case a: PoseidonElementSubject.Entry =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Entry"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-    },
+  lazy val codec: Codec[PoseidonElementSubject] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: PoseidonElementSubject.Sibling =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Sibling", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+        case PoseidonElementSubject.Leaf =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Leaf", inner)
+          ))
+        case PoseidonElementSubject.Root =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Root", inner)
+          ))
+        case a: PoseidonElementSubject.Entry =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Entry", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonElementSubject](
       "Sibling" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonElementSubject](Set("kind", "index")) { fields$ =>
           for {
@@ -743,20 +748,21 @@ object PoseidonEncodingReason {
     def kind: PoseidonEncodingReasonKind = PoseidonEncodingReasonKind.Element
   }
 
-  lazy val codec: Codec[PoseidonEncodingReason] = Codec(
-    {
-      case a: PoseidonEncodingReason.Value =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Value"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
-        ))
-      case a: PoseidonEncodingReason.Element =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Element"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonElementSubject.codec), a.subject),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec), a.error)
-        ))
-    },
+  lazy val codec: Codec[PoseidonEncodingReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: PoseidonEncodingReason.Value =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Value", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause, inner)
+          ))
+        case a: PoseidonEncodingReason.Element =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Element", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonElementSubject.codec), a.subject, inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec), a.error, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonEncodingReason](
       "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonEncodingReason](Set("kind", "cause")) { fields$ =>
           for {
@@ -829,21 +835,22 @@ object PoseidonError {
     def kind: PoseidonErrorKind = PoseidonErrorKind.NonCanonical
   }
 
-  lazy val codec: Codec[PoseidonError] = Codec(
-    {
-      case a: PoseidonError.InputCount =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InputCount"),
-          Codec.field("count", Codec.longIn(0L, 9007199254740991L), a.count),
-          Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max)
-        ))
-      case a: PoseidonError.NonCanonical =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NonCanonical"),
-          Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits)
-        ))
-    },
+  lazy val codec: Codec[PoseidonError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: PoseidonError.InputCount =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InputCount", inner),
+            Codec.field("count", Codec.longIn(0L, 9007199254740991L), a.count, inner),
+            Codec.field("max", Codec.longIn(0L, 9007199254740991L), a.max, inner)
+          ))
+        case a: PoseidonError.NonCanonical =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NonCanonical", inner),
+            Codec.field("negative", Codec.bool, a.negative, inner),
+            Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonError](
       "InputCount" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonError](Set("kind", "count", "max")) { fields$ =>
           for {
@@ -952,38 +959,39 @@ object PoseidonMerkleError {
     def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.DepthMismatch
   }
 
-  lazy val codec: Codec[PoseidonMerkleError] = Codec(
-    {
-      case a: PoseidonMerkleError.Position =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Position"),
-          Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("positionBits", Codec.longIn(0L, 9007199254740991L), a.positionBits),
-          Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth)
-        ))
-      case a: PoseidonMerkleError.Depth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Depth"),
-          Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("depthBits", Codec.longIn(0L, 9007199254740991L), a.depthBits)
-        ))
-      case a: PoseidonMerkleError.OccupiedPosition =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "OccupiedPosition"),
-          Codec.field("positionBits", Codec.longIn(0L, 9007199254740991L), a.positionBits)
-        ))
-      case a: PoseidonMerkleError.Encoding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Encoding"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonEncodingReason.codec), a.reason)
-        ))
-      case a: PoseidonMerkleError.DepthMismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "DepthMismatch"),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-    },
+  lazy val codec: Codec[PoseidonMerkleError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: PoseidonMerkleError.Position =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Position", inner),
+            Codec.field("negative", Codec.bool, a.negative, inner),
+            Codec.field("positionBits", Codec.longIn(0L, 9007199254740991L), a.positionBits, inner),
+            Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth, inner)
+          ))
+        case a: PoseidonMerkleError.Depth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Depth", inner),
+            Codec.field("negative", Codec.bool, a.negative, inner),
+            Codec.field("depthBits", Codec.longIn(0L, 9007199254740991L), a.depthBits, inner)
+          ))
+        case a: PoseidonMerkleError.OccupiedPosition =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "OccupiedPosition", inner),
+            Codec.field("positionBits", Codec.longIn(0L, 9007199254740991L), a.positionBits, inner)
+          ))
+        case a: PoseidonMerkleError.Encoding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Encoding", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonEncodingReason.codec), a.reason, inner)
+          ))
+        case a: PoseidonMerkleError.DepthMismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "DepthMismatch", inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonMerkleError](
       "Position" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "negative", "positionBits", "depth")) { fields$ =>
           for {
@@ -1082,24 +1090,25 @@ object TrieDigestSubject {
     def kind: TrieDigestSubjectKind = TrieDigestSubjectKind.ValueHash
   }
 
-  lazy val codec: Codec[TrieDigestSubject] = Codec(
-    {
-      case TrieDigestSubject.Root =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Root")
-        ))
-      case a: TrieDigestSubject.Record =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Record"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index),
-          Codec.field("field", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieRecordField.codec), a.field)
-        ))
-      case a: TrieDigestSubject.ValueHash =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ValueHash"),
-          Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index)
-        ))
-    },
+  lazy val codec: Codec[TrieDigestSubject] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case TrieDigestSubject.Root =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Root", inner)
+          ))
+        case a: TrieDigestSubject.Record =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Record", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner),
+            Codec.field("field", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieRecordField.codec), a.field, inner)
+          ))
+        case a: TrieDigestSubject.ValueHash =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ValueHash", inner),
+            Codec.field("index", Codec.longIn(0L, 9007199254740991L), a.index, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieDigestSubject](
       "Root" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieDigestSubject](Set("kind")) { _ => scala.util.Right(TrieDigestSubject.Root) },
       "Record" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieDigestSubject](Set("kind", "index", "field")) { fields$ =>
@@ -1216,50 +1225,51 @@ object TrieEncodingReason {
     def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.ModeShape
   }
 
-  lazy val codec: Codec[TrieEncodingReason] = Codec(
-    {
-      case a: TrieEncodingReason.Value =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Value"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
-        ))
-      case a: TrieEncodingReason.InvalidDigest =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidDigest"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieDigestSubject.codec), a.subject),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
-        ))
-      case a: TrieEncodingReason.SegmentLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SegmentLength"),
-          Codec.field("bits", Codec.uint, a.bits),
-          Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes)
-        ))
-      case TrieEncodingReason.SegmentPadding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SegmentPadding")
-        ))
-      case TrieEncodingReason.BranchChildren =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BranchChildren")
-        ))
-      case TrieEncodingReason.UnfinishedBranches =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnfinishedBranches")
-        ))
-      case TrieEncodingReason.TrailingRecords =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TrailingRecords")
-        ))
-      case TrieEncodingReason.NullEntryValue =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NullEntryValue")
-        ))
-      case TrieEncodingReason.ModeShape =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ModeShape")
-        ))
-    },
+  lazy val codec: Codec[TrieEncodingReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: TrieEncodingReason.Value =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Value", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause, inner)
+          ))
+        case a: TrieEncodingReason.InvalidDigest =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidDigest", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieDigestSubject.codec), a.subject, inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error, inner)
+          ))
+        case a: TrieEncodingReason.SegmentLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SegmentLength", inner),
+            Codec.field("bits", Codec.uint, a.bits, inner),
+            Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes, inner)
+          ))
+        case TrieEncodingReason.SegmentPadding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SegmentPadding", inner)
+          ))
+        case TrieEncodingReason.BranchChildren =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BranchChildren", inner)
+          ))
+        case TrieEncodingReason.UnfinishedBranches =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnfinishedBranches", inner)
+          ))
+        case TrieEncodingReason.TrailingRecords =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TrailingRecords", inner)
+          ))
+        case TrieEncodingReason.NullEntryValue =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NullEntryValue", inner)
+          ))
+        case TrieEncodingReason.ModeShape =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ModeShape", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieEncodingReason](
       "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind", "cause")) { fields$ =>
           for {
@@ -1408,50 +1418,51 @@ object TrieError {
     def kind: TrieErrorKind = TrieErrorKind.TooLarge
   }
 
-  lazy val codec: Codec[TrieError] = Codec(
-    {
-      case a: TrieError.InvalidKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidKey"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyReason.codec), a.reason)
-        ))
-      case a: TrieError.MissingNode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingNode"),
-          Codec.field("hash", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.hash)
-        ))
-      case a: TrieError.InvalidNode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidNode"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieNodeReason.codec), a.reason)
-        ))
-      case a: TrieError.InvalidProof =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidProof"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieProofReason.codec), a.reason)
-        ))
-      case a: TrieError.RootMismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RootMismatch"),
-          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected),
-          Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed)
-        ))
-      case a: TrieError.Encoding =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Encoding"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieEncodingReason.codec), a.reason)
-        ))
-      case a: TrieError.NotCovered =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotCovered"),
-          Codec.field("query", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieQuery.codec), a.query)
-        ))
-      case a: TrieError.TooLarge =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TooLarge"),
-          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
-        ))
-    },
+  lazy val codec: Codec[TrieError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: TrieError.InvalidKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidKey", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyReason.codec), a.reason, inner)
+          ))
+        case a: TrieError.MissingNode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingNode", inner),
+            Codec.field("hash", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.hash, inner)
+          ))
+        case a: TrieError.InvalidNode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidNode", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieNodeReason.codec), a.reason, inner)
+          ))
+        case a: TrieError.InvalidProof =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidProof", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieProofReason.codec), a.reason, inner)
+          ))
+        case a: TrieError.RootMismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RootMismatch", inner),
+            Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected, inner),
+            Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed, inner)
+          ))
+        case a: TrieError.Encoding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Encoding", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieEncodingReason.codec), a.reason, inner)
+          ))
+        case a: TrieError.NotCovered =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotCovered", inner),
+            Codec.field("query", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieQuery.codec), a.query, inner)
+          ))
+        case a: TrieError.TooLarge =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TooLarge", inner),
+            Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieError](
       "InvalidKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "reason")) { fields$ =>
           for {
@@ -1558,19 +1569,20 @@ object TrieKeyMode {
     def kind: TrieKeyModeKind = TrieKeyModeKind.Variable
   }
 
-  lazy val codec: Codec[TrieKeyMode] = Codec(
-    {
-      case a: TrieKeyMode.Fixed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Fixed"),
-          Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes)
-        ))
-      case a: TrieKeyMode.Variable =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Variable"),
-          Codec.field("maxBytes", Codec.longIn(0L, 9007199254740991L), a.maxBytes)
-        ))
-    },
+  lazy val codec: Codec[TrieKeyMode] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: TrieKeyMode.Fixed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Fixed", inner),
+            Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes, inner)
+          ))
+        case a: TrieKeyMode.Variable =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Variable", inner),
+            Codec.field("maxBytes", Codec.longIn(0L, 9007199254740991L), a.maxBytes, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieKeyMode](
       "Fixed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyMode](Set("kind", "bytes")) { fields$ =>
           for {
@@ -1674,41 +1686,42 @@ object TrieKeyReason {
     def kind: TrieKeyReasonKind = TrieKeyReasonKind.KeyOrder
   }
 
-  lazy val codec: Codec[TrieKeyReason] = Codec(
-    {
-      case a: TrieKeyReason.FixedLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "FixedLength"),
-          Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: TrieKeyReason.VariableLength =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VariableLength"),
-          Codec.field("maxBytes", Codec.longIn(0L, 9007199254740991L), a.maxBytes),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: TrieKeyReason.FixedWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "FixedWidth"),
-          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
-        ))
-      case a: TrieKeyReason.VariableWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VariableWidth"),
-          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
-        ))
-      case a: TrieKeyReason.StoreMode =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "StoreMode"),
-          Codec.field("store", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.store),
-          Codec.field("trie", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.trie)
-        ))
-      case TrieKeyReason.KeyOrder =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "KeyOrder")
-        ))
-    },
+  lazy val codec: Codec[TrieKeyReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: TrieKeyReason.FixedLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "FixedLength", inner),
+            Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: TrieKeyReason.VariableLength =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VariableLength", inner),
+            Codec.field("maxBytes", Codec.longIn(0L, 9007199254740991L), a.maxBytes, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: TrieKeyReason.FixedWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "FixedWidth", inner),
+            Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum, inner)
+          ))
+        case a: TrieKeyReason.VariableWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VariableWidth", inner),
+            Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum, inner)
+          ))
+        case a: TrieKeyReason.StoreMode =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "StoreMode", inner),
+            Codec.field("store", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.store, inner),
+            Codec.field("trie", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.trie, inner)
+          ))
+        case TrieKeyReason.KeyOrder =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "KeyOrder", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieKeyReason](
       "FixedLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieKeyReason](Set("kind", "bytes", "actual")) { fields$ =>
           for {
@@ -1852,35 +1865,36 @@ object TrieProofReason {
     def kind: TrieProofReasonKind = TrieProofReasonKind.IncompleteListing
   }
 
-  lazy val codec: Codec[TrieProofReason] = Codec(
-    {
-      case a: TrieProofReason.LeafEnd =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "LeafEnd"),
-          Codec.field("bit", Codec.uint, a.bit),
-          Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
-        ))
-      case TrieProofReason.BranchChildren =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BranchChildren")
-        ))
-      case a: TrieProofReason.BranchValue =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BranchValue"),
-          Codec.field("bit", Codec.uint, a.bit),
-          Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
-        ))
-      case a: TrieProofReason.BranchDepth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "BranchDepth"),
-          Codec.field("bit", Codec.uint, a.bit),
-          Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
-        ))
-      case TrieProofReason.IncompleteListing =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "IncompleteListing")
-        ))
-    },
+  lazy val codec: Codec[TrieProofReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: TrieProofReason.LeafEnd =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "LeafEnd", inner),
+            Codec.field("bit", Codec.uint, a.bit, inner),
+            Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode, inner)
+          ))
+        case TrieProofReason.BranchChildren =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BranchChildren", inner)
+          ))
+        case a: TrieProofReason.BranchValue =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BranchValue", inner),
+            Codec.field("bit", Codec.uint, a.bit, inner),
+            Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode, inner)
+          ))
+        case a: TrieProofReason.BranchDepth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "BranchDepth", inner),
+            Codec.field("bit", Codec.uint, a.bit, inner),
+            Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode, inner)
+          ))
+        case TrieProofReason.IncompleteListing =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "IncompleteListing", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieProofReason](
       "LeafEnd" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind", "bit", "mode")) { fields$ =>
           for {
@@ -2009,19 +2023,20 @@ object TrustedRoot {
     def kind: TrustedRootKind = TrustedRootKind.Width
   }
 
-  lazy val codec: Codec[TrustedRoot] = Codec(
-    {
-      case a: TrustedRoot.Digest =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Digest"),
-          Codec.field("hex", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.hex)
-        ))
-      case a: TrustedRoot.Width =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Width"),
-          Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes)
-        ))
-    },
+  lazy val codec: Codec[TrustedRoot] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: TrustedRoot.Digest =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Digest", inner),
+            Codec.field("hex", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.hex, inner)
+          ))
+        case a: TrustedRoot.Width =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Width", inner),
+            Codec.field("bytes", Codec.longIn(0L, 9007199254740991L), a.bytes, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrustedRoot](
       "Digest" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrustedRoot](Set("kind", "hex")) { fields$ =>
           for {
@@ -2157,38 +2172,39 @@ object VersionRefusal {
     def kind: VersionRefusalKind = VersionRefusalKind.CallerKey
   }
 
-  lazy val codec: Codec[VersionRefusal] = Codec(
-    {
-      case a: VersionRefusal.Width =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Width"),
-          Codec.field("format", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyFormat.codec), a.format),
-          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
-        ))
-      case a: VersionRefusal.EncodedWidth =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EncodedWidth"),
-          Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected),
-          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
-        ))
-      case a: VersionRefusal.ValueRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ValueRange"),
-          Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits),
-          Codec.field("maximum", Codec.uint, a.maximum)
-        ))
-      case a: VersionRefusal.EncodedRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "EncodedRange"),
-          Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits),
-          Codec.field("maximum", Codec.uint, a.maximum)
-        ))
-      case VersionRefusal.CallerKey =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "CallerKey")
-        ))
-    },
+  lazy val codec: Codec[VersionRefusal] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: VersionRefusal.Width =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Width", inner),
+            Codec.field("format", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyFormat.codec), a.format, inner),
+            Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum, inner)
+          ))
+        case a: VersionRefusal.EncodedWidth =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EncodedWidth", inner),
+            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
+            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+          ))
+        case a: VersionRefusal.ValueRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ValueRange", inner),
+            Codec.field("negative", Codec.bool, a.negative, inner),
+            Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits, inner),
+            Codec.field("maximum", Codec.uint, a.maximum, inner)
+          ))
+        case a: VersionRefusal.EncodedRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "EncodedRange", inner),
+            Codec.field("bits", Codec.longIn(0L, 9007199254740991L), a.bits, inner),
+            Codec.field("maximum", Codec.uint, a.maximum, inner)
+          ))
+        case VersionRefusal.CallerKey =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "CallerKey", inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VersionRefusal](
       "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionRefusal](Set("kind", "format", "maximum")) { fields$ =>
           for {
@@ -2402,90 +2418,91 @@ object VersionedTrieError {
     def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.Trie
   }
 
-  lazy val codec: Codec[VersionedTrieError] = Codec(
-    {
-      case a: VersionedTrieError.Key =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Key"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.codec_errors.StateKeyError.codec), a.error)
-        ))
-      case a: VersionedTrieError.InvalidVersion =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidVersion"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionRefusal.codec), a.reason)
-        ))
-      case VersionedTrieError.Empty =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Empty")
-        ))
-      case a: VersionedTrieError.VersionNotIncreasing =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VersionNotIncreasing"),
-          Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.head),
-          Codec.field("next", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.next)
-        ))
-      case a: VersionedTrieError.VersionConflict =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VersionConflict"),
-          Codec.optionalField("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.expected),
-          Codec.optionalField("actual", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.actual)
-        ))
-      case a: VersionedTrieError.CommitRewrite =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "CommitRewrite"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-      case a: VersionedTrieError.NotRetained =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotRetained"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-      case a: VersionedTrieError.UnknownVersion =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UnknownVersion"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-      case a: VersionedTrieError.RootMismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RootMismatch"),
-          Codec.field("component", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtRootComponent.codec), a.component),
-          Codec.optionalField("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrustedRoot.codec), a.expected),
-          Codec.optionalField("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed)
-        ))
-      case a: VersionedTrieError.NotCovered =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NotCovered"),
-          Codec.field("query", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtProofQuery.codec), a.query)
-        ))
-      case a: VersionedTrieError.Malformed =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Malformed"),
-          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtMalformedReason.codec), a.reason)
-        ))
-      case a: VersionedTrieError.TooLarge =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TooLarge"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec), a.subject),
-          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
-        ))
-      case a: VersionedTrieError.TooDeep =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TooDeep"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec), a.subject),
-          Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth),
-          Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit)
-        ))
-      case a: VersionedTrieError.Store =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Store"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.store_errors.StoreError.codec), a.error)
-        ))
-      case a: VersionedTrieError.Trie =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Trie"),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec), a.error)
-        ))
-    },
+  lazy val codec: Codec[VersionedTrieError] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: VersionedTrieError.Key =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Key", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.codec_errors.StateKeyError.codec), a.error, inner)
+          ))
+        case a: VersionedTrieError.InvalidVersion =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidVersion", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionRefusal.codec), a.reason, inner)
+          ))
+        case VersionedTrieError.Empty =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Empty", inner)
+          ))
+        case a: VersionedTrieError.VersionNotIncreasing =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VersionNotIncreasing", inner),
+            Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.head, inner),
+            Codec.field("next", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.next, inner)
+          ))
+        case a: VersionedTrieError.VersionConflict =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VersionConflict", inner),
+            Codec.optionalField("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.expected, inner),
+            Codec.optionalField("actual", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.actual, inner)
+          ))
+        case a: VersionedTrieError.CommitRewrite =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "CommitRewrite", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+        case a: VersionedTrieError.NotRetained =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotRetained", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+        case a: VersionedTrieError.UnknownVersion =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UnknownVersion", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+        case a: VersionedTrieError.RootMismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RootMismatch", inner),
+            Codec.field("component", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtRootComponent.codec), a.component, inner),
+            Codec.optionalField("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrustedRoot.codec), a.expected, inner),
+            Codec.optionalField("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed, inner)
+          ))
+        case a: VersionedTrieError.NotCovered =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NotCovered", inner),
+            Codec.field("query", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtProofQuery.codec), a.query, inner)
+          ))
+        case a: VersionedTrieError.Malformed =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Malformed", inner),
+            Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtMalformedReason.codec), a.reason, inner)
+          ))
+        case a: VersionedTrieError.TooLarge =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TooLarge", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec), a.subject, inner),
+            Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit, inner)
+          ))
+        case a: VersionedTrieError.TooDeep =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TooDeep", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec), a.subject, inner),
+            Codec.field("depth", Codec.longIn(0L, 9007199254740991L), a.depth, inner),
+            Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit, inner)
+          ))
+        case a: VersionedTrieError.Store =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Store", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.store_errors.StoreError.codec), a.error, inner)
+          ))
+        case a: VersionedTrieError.Trie =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Trie", inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec), a.error, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VersionedTrieError](
       "Key" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "error")) { fields$ =>
           for {
@@ -2685,35 +2702,36 @@ object VtLimitSubject {
     def kind: VtLimitSubjectKind = VtLimitSubjectKind.SnapshotTotal
   }
 
-  lazy val codec: Codec[VtLimitSubject] = Codec(
-    {
-      case VtLimitSubject.Proof =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Proof")
-        ))
-      case VtLimitSubject.Delta =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Delta")
-        ))
-      case VtLimitSubject.SnapshotChunk =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SnapshotChunk")
-        ))
-      case VtLimitSubject.ValueCommitment =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ValueCommitment")
-        ))
-      case a: VtLimitSubject.StateValue =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "StateValue"),
-          Codec.field("key", Codec.preview, a.key)
-        ))
-      case a: VtLimitSubject.SnapshotTotal =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "SnapshotTotal"),
-          Codec.field("resource", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotResource.codec), a.resource)
-        ))
-    },
+  lazy val codec: Codec[VtLimitSubject] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case VtLimitSubject.Proof =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Proof", inner)
+          ))
+        case VtLimitSubject.Delta =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Delta", inner)
+          ))
+        case VtLimitSubject.SnapshotChunk =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SnapshotChunk", inner)
+          ))
+        case VtLimitSubject.ValueCommitment =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ValueCommitment", inner)
+          ))
+        case a: VtLimitSubject.StateValue =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "StateValue", inner),
+            Codec.field("key", Codec.preview, a.key, inner)
+          ))
+        case a: VtLimitSubject.SnapshotTotal =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "SnapshotTotal", inner),
+            Codec.field("resource", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotResource.codec), a.resource, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VtLimitSubject](
       "Proof" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtLimitSubject](Set("kind")) { _ => scala.util.Right(VtLimitSubject.Proof) },
       "Delta" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtLimitSubject](Set("kind")) { _ => scala.util.Right(VtLimitSubject.Delta) },
@@ -2914,96 +2932,97 @@ object VtMalformedReason {
     def kind: VtMalformedReasonKind = VtMalformedReasonKind.Snapshot
   }
 
-  lazy val codec: Codec[VtMalformedReason] = Codec(
-    {
-      case a: VtMalformedReason.Value =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Value"),
-          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
-        ))
-      case a: VtMalformedReason.InvalidDigest =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidDigest"),
-          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtDigestSubject.codec), a.subject),
-          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
-        ))
-      case a: VtMalformedReason.MissingProof =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingProof"),
-          Codec.field("part", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtProofPart.codec), a.part)
-        ))
-      case a: VtMalformedReason.WrongTopSlot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "WrongTopSlot"),
-          Codec.field("slot", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtTopSlot.codec), a.slot)
-        ))
-      case VtMalformedReason.MissingVersion =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingVersion")
-        ))
-      case VtMalformedReason.InvalidHeadHistory =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "InvalidHeadHistory")
-        ))
-      case VtMalformedReason.HistoricalProofForCurrent =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HistoricalProofForCurrent")
-        ))
-      case VtMalformedReason.MissingAsOfStateRoot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingAsOfStateRoot")
-        ))
-      case VtMalformedReason.WriteRemoveOverlap =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "WriteRemoveOverlap")
-        ))
-      case VtMalformedReason.DuplicateWrite =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "DuplicateWrite")
-        ))
-      case a: VtMalformedReason.VersionMismatch =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VersionMismatch"),
-          Codec.field("actual", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.actual),
-          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.expected)
-        ))
-      case a: VtMalformedReason.WrongHistoricalStateRoot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "WrongHistoricalStateRoot"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-      case a: VtMalformedReason.CommittedVersionClaimedAbsent =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "CommittedVersionClaimedAbsent"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-      case a: VtMalformedReason.AbsentVersionClaimedPresent =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "AbsentVersionClaimedPresent"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-      case a: VtMalformedReason.AnswerAfterTarget =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "AnswerAfterTarget"),
-          Codec.field("answer", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.answer),
-          Codec.field("target", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.target)
-        ))
-      case a: VtMalformedReason.WrongAsOfHistory =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "WrongAsOfHistory"),
-          Codec.field("target", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.target)
-        ))
-      case a: VtMalformedReason.NullUpsert =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NullUpsert"),
-          Codec.field("key", Codec.preview, a.key)
-        ))
-      case a: VtMalformedReason.Snapshot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Snapshot"),
-          Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotRefusal.codec), a.refusal)
-        ))
-    },
+  lazy val codec: Codec[VtMalformedReason] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: VtMalformedReason.Value =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Value", inner),
+            Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause, inner)
+          ))
+        case a: VtMalformedReason.InvalidDigest =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidDigest", inner),
+            Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtDigestSubject.codec), a.subject, inner),
+            Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error, inner)
+          ))
+        case a: VtMalformedReason.MissingProof =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingProof", inner),
+            Codec.field("part", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtProofPart.codec), a.part, inner)
+          ))
+        case a: VtMalformedReason.WrongTopSlot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "WrongTopSlot", inner),
+            Codec.field("slot", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtTopSlot.codec), a.slot, inner)
+          ))
+        case VtMalformedReason.MissingVersion =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingVersion", inner)
+          ))
+        case VtMalformedReason.InvalidHeadHistory =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "InvalidHeadHistory", inner)
+          ))
+        case VtMalformedReason.HistoricalProofForCurrent =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HistoricalProofForCurrent", inner)
+          ))
+        case VtMalformedReason.MissingAsOfStateRoot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingAsOfStateRoot", inner)
+          ))
+        case VtMalformedReason.WriteRemoveOverlap =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "WriteRemoveOverlap", inner)
+          ))
+        case VtMalformedReason.DuplicateWrite =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "DuplicateWrite", inner)
+          ))
+        case a: VtMalformedReason.VersionMismatch =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VersionMismatch", inner),
+            Codec.field("actual", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.actual, inner),
+            Codec.field("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.expected, inner)
+          ))
+        case a: VtMalformedReason.WrongHistoricalStateRoot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "WrongHistoricalStateRoot", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+        case a: VtMalformedReason.CommittedVersionClaimedAbsent =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "CommittedVersionClaimedAbsent", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+        case a: VtMalformedReason.AbsentVersionClaimedPresent =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "AbsentVersionClaimedPresent", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+        case a: VtMalformedReason.AnswerAfterTarget =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "AnswerAfterTarget", inner),
+            Codec.field("answer", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.answer, inner),
+            Codec.field("target", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.target, inner)
+          ))
+        case a: VtMalformedReason.WrongAsOfHistory =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "WrongAsOfHistory", inner),
+            Codec.field("target", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.target, inner)
+          ))
+        case a: VtMalformedReason.NullUpsert =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NullUpsert", inner),
+            Codec.field("key", Codec.preview, a.key, inner)
+          ))
+        case a: VtMalformedReason.Snapshot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Snapshot", inner),
+            Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotRefusal.codec), a.refusal, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VtMalformedReason](
       "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "cause")) { fields$ =>
           for {
@@ -3224,50 +3243,51 @@ object VtProofQuery {
     def kind: VtProofQueryKind = VtProofQueryKind.HistoryThrough
   }
 
-  lazy val codec: Codec[VtProofQuery] = Codec(
-    {
-      case a: VtProofQuery.Key =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Key"),
-          Codec.field("key", Codec.preview, a.key)
-        ))
-      case a: VtProofQuery.Namespace =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Namespace"),
-          Codec.field("namespace", Codec.preview, a.namespace)
-        ))
-      case a: VtProofQuery.StateRange =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "StateRange"),
-          Codec.field("from", Codec.preview, a.from),
-          Codec.optionalField("until", Codec.preview, a.until)
-        ))
-      case a: VtProofQuery.TopSlot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "TopSlot"),
-          Codec.field("slot", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtTopSlot.codec), a.slot)
-        ))
-      case a: VtProofQuery.Version =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Version"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-      case VtProofQuery.HistoryFromHead =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HistoryFromHead")
-        ))
-      case a: VtProofQuery.Versions =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Versions"),
-          Codec.field("from", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.from),
-          Codec.optionalField("until", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.until)
-        ))
-      case a: VtProofQuery.HistoryThrough =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "HistoryThrough"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-    },
+  lazy val codec: Codec[VtProofQuery] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case a: VtProofQuery.Key =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Key", inner),
+            Codec.field("key", Codec.preview, a.key, inner)
+          ))
+        case a: VtProofQuery.Namespace =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Namespace", inner),
+            Codec.field("namespace", Codec.preview, a.namespace, inner)
+          ))
+        case a: VtProofQuery.StateRange =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "StateRange", inner),
+            Codec.field("from", Codec.preview, a.from, inner),
+            Codec.optionalField("until", Codec.preview, a.until, inner)
+          ))
+        case a: VtProofQuery.TopSlot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "TopSlot", inner),
+            Codec.field("slot", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtTopSlot.codec), a.slot, inner)
+          ))
+        case a: VtProofQuery.Version =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Version", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+        case VtProofQuery.HistoryFromHead =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HistoryFromHead", inner)
+          ))
+        case a: VtProofQuery.Versions =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Versions", inner),
+            Codec.field("from", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.from, inner),
+            Codec.optionalField("until", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.until, inner)
+          ))
+        case a: VtProofQuery.HistoryThrough =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "HistoryThrough", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VtProofQuery](
       "Key" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtProofQuery](Set("kind", "key")) { fields$ =>
           for {
@@ -3485,66 +3505,67 @@ object VtSnapshotRefusal {
     def kind: VtSnapshotRefusalKind = VtSnapshotRefusalKind.VersionAfterHead
   }
 
-  lazy val codec: Codec[VtSnapshotRefusal] = Codec(
-    {
-      case VtSnapshotRefusal.UntrustedHead =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "UntrustedHead")
-        ))
-      case VtSnapshotRefusal.MissingInitialHead =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "MissingInitialHead")
-        ))
-      case VtSnapshotRefusal.RepeatedHead =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "RepeatedHead")
-        ))
-      case VtSnapshotRefusal.AfterHeadVersion =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "AfterHeadVersion")
-        ))
-      case VtSnapshotRefusal.StateAfterHistory =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "StateAfterHistory")
-        ))
-      case VtSnapshotRefusal.WrongHeadStateRoot =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "WrongHeadStateRoot")
-        ))
-      case VtSnapshotRefusal.IncompleteHistory =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "IncompleteHistory")
-        ))
-      case a: VtSnapshotRefusal.ChunkSize =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "ChunkSize"),
-          Codec.field("part", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotPart.codec), a.part),
-          Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual),
-          Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum)
-        ))
-      case a: VtSnapshotRefusal.NullValue =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "NullValue"),
-          Codec.field("key", Codec.preview, a.key)
-        ))
-      case a: VtSnapshotRefusal.KeysOutOfOrder =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "KeysOutOfOrder"),
-          Codec.field("previous", Codec.preview, a.previous),
-          Codec.field("next", Codec.preview, a.next)
-        ))
-      case a: VtSnapshotRefusal.VersionsOutOfOrder =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VersionsOutOfOrder"),
-          Codec.field("previous", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.previous),
-          Codec.field("next", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.next)
-        ))
-      case a: VtSnapshotRefusal.VersionAfterHead =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "VersionAfterHead"),
-          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
-        ))
-    },
+  lazy val codec: Codec[VtSnapshotRefusal] = Codec.leveled(
+    (value, level) =>
+      value match {
+        case VtSnapshotRefusal.UntrustedHead =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "UntrustedHead", inner)
+          ))
+        case VtSnapshotRefusal.MissingInitialHead =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "MissingInitialHead", inner)
+          ))
+        case VtSnapshotRefusal.RepeatedHead =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "RepeatedHead", inner)
+          ))
+        case VtSnapshotRefusal.AfterHeadVersion =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "AfterHeadVersion", inner)
+          ))
+        case VtSnapshotRefusal.StateAfterHistory =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "StateAfterHistory", inner)
+          ))
+        case VtSnapshotRefusal.WrongHeadStateRoot =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "WrongHeadStateRoot", inner)
+          ))
+        case VtSnapshotRefusal.IncompleteHistory =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "IncompleteHistory", inner)
+          ))
+        case a: VtSnapshotRefusal.ChunkSize =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ChunkSize", inner),
+            Codec.field("part", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotPart.codec), a.part, inner),
+            Codec.field("actual", Codec.longIn(0L, 9007199254740991L), a.actual, inner),
+            Codec.field("maximum", Codec.longIn(0L, 9007199254740991L), a.maximum, inner)
+          ))
+        case a: VtSnapshotRefusal.NullValue =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "NullValue", inner),
+            Codec.field("key", Codec.preview, a.key, inner)
+          ))
+        case a: VtSnapshotRefusal.KeysOutOfOrder =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "KeysOutOfOrder", inner),
+            Codec.field("previous", Codec.preview, a.previous, inner),
+            Codec.field("next", Codec.preview, a.next, inner)
+          ))
+        case a: VtSnapshotRefusal.VersionsOutOfOrder =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VersionsOutOfOrder", inner),
+            Codec.field("previous", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.previous, inner),
+            Codec.field("next", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.next, inner)
+          ))
+        case a: VtSnapshotRefusal.VersionAfterHead =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "VersionAfterHead", inner),
+            Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version, inner)
+          ))
+      },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VtSnapshotRefusal](
       "UntrustedHead" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.UntrustedHead) },
       "MissingInitialHead" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtSnapshotRefusal](Set("kind")) { _ => scala.util.Right(VtSnapshotRefusal.MissingInitialHead) },

@@ -28,7 +28,7 @@ use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{cbor, hex, json};
 use dilf4s_jlvm::{
     Compiled, Config, ErrorSite as _, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorView, MAX_CANONICAL_WEIGHT,
-    Native, Op, OpClass, Outcome, Site, Value, decode, from_canonical, parse, parse_value,
+    Native, Op, OpClass, Outcome, Site, Value, decode, from_canonical, parse, parse_value, render,
 };
 
 fn load() -> JlvmVectors {
@@ -152,7 +152,7 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
 #[test]
 fn conformance_vectors() {
     let vectors = load();
-    assert_eq!(vectors.cases.len(), 3490, "conformance corpus");
+    assert_eq!(vectors.cases.len(), 3498, "conformance corpus");
     // the operation sweep, by its typed field: each of the 94 operations on no arguments, and on 1 to 3 copies of a
     // sample of each of the 8 kinds
     let sweeps: Vec<&JlvmSweep> = vectors.cases.iter().filter_map(|c| c.sweep.as_ref()).collect();
@@ -227,8 +227,8 @@ fn error_rows(vectors: &JlvmVectors) -> (ErrorRows<'_>, ErrorRows<'_>) {
 fn every_jlvm_error_kind_has_a_row() {
     let vectors = load();
     let (cases, decodings) = error_rows(&vectors);
-    assert_eq!(cases.len(), 2331, "case error rows");
-    assert_eq!(decodings.len(), 16, "decoding error rows");
+    assert_eq!(cases.len(), 2333, "case error rows");
+    assert_eq!(decodings.len(), 18, "decoding error rows");
     for k in JlvmErrorKind::ALL {
         assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v2.json row has error {k:?}");
     }
@@ -262,17 +262,25 @@ fn read_as(r: Result<dilf4s_jlvm::Program, JlvmError>) -> Seen {
 /// Each canonical-form row (`decodings`, jlvm.md section 1, "Reading a canonical form"), a form built with shared
 /// parts, is read by `from_canonical` as the row says: the program's canonical CBOR, or the whole error the normative
 /// order of the refusals gives. Every form but the two too heavy to write out is read from its CBOR by `decode` alike;
-/// those two are refused from their weight, before anything reads them.
+/// those two are refused from their weight, before anything reads them. Each form that reads as a program renders
+/// exactly, those at the depth bound included: its rendering parses back to it.
 #[test]
 fn every_canonical_form_is_read_as_its_row_says() {
     let vectors = load();
-    assert_eq!(vectors.decodings.len(), 18, "decodings rows");
+    assert_eq!(vectors.decodings.len(), 22, "decodings rows");
     let mut unwritten = Vec::new();
     let mut written = 0usize;
+    let mut rendered = Vec::new();
     for row in &vectors.decodings {
         let form = built(&row.form);
         let want = recorded(&row.outcome);
         assert_eq!(read_as(from_canonical(&form)), want, "{}", row.name);
+        if let Ok(program) = from_canonical(&form) {
+            let surface = render(&program).unwrap_or_else(|e| panic!("{}: renders: {e}", row.name));
+            let back = parse(&surface).unwrap_or_else(|e| panic!("{}: its rendering parses: {e}", row.name));
+            assert_eq!(back, program, "{}: its rendering reads back as itself", row.name);
+            rendered.push(row.name.as_str());
+        }
         if form.weight() <= 1 << 20 {
             assert_eq!(read_as(decode(&cbor::encode(&form).unwrap())), want, "{}, from its CBOR", row.name);
             written += 1;
@@ -291,7 +299,17 @@ fn every_canonical_form_is_read_as_its_row_says() {
         ],
         "the forms too heavy to write out as CBOR, each refused from its weight"
     );
-    assert_eq!(written, 16, "decodings rows also read from their CBOR");
+    assert_eq!(written, 20, "decodings rows also read from their CBOR");
+    assert_eq!(
+        rendered,
+        [
+            "a program of shared parts reads as itself",
+            "a null var default reads as none: the canonical form drops null",
+            "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+            "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+        ],
+        "the forms that read as programs, each rendered and read back"
+    );
 }
 
 /// Every program the vectors hold (each case that parses, and each alias row's two texts) round-trips through its

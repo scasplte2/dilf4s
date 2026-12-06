@@ -7,12 +7,12 @@ import xyz.kd5ujc.core.canonical.{Canonical, CanonicalDecoder, Codec}
 final case class MerkleConsistency(old: TreeIndex, `new`: TreeIndex, path: Vector[ByteVector])
 
 object MerkleConsistency {
-  lazy val codec: Codec[MerkleConsistency] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("old", Codec.defer(TreeIndex.codec), a.old),
-        Codec.field("new", Codec.defer(TreeIndex.codec), a.`new`),
-        Codec.field("path", Codec.vector(Codec.bytes, 0, None), a.path)
+  lazy val codec: Codec[MerkleConsistency] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("old", Codec.defer(TreeIndex.codec), a.old, inner),
+        Codec.field("new", Codec.defer(TreeIndex.codec), a.`new`, inner),
+        Codec.field("path", Codec.vector(Codec.bytes, 0, None), a.path, inner)
       )),
     CanonicalDecoder.record(Set("old", "new", "path")) { fields$ =>
       for {
@@ -29,12 +29,12 @@ object MerkleConsistency {
 final case class MerkleInclusion(index: TreeIndex, size: TreeIndex, path: Vector[ByteVector])
 
 object MerkleInclusion {
-  lazy val codec: Codec[MerkleInclusion] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("index", Codec.defer(TreeIndex.codec), a.index),
-        Codec.field("size", Codec.defer(TreeIndex.codec), a.size),
-        Codec.field("path", Codec.vector(Codec.bytes, 0, None), a.path)
+  lazy val codec: Codec[MerkleInclusion] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("index", Codec.defer(TreeIndex.codec), a.index, inner),
+        Codec.field("size", Codec.defer(TreeIndex.codec), a.size, inner),
+        Codec.field("path", Codec.vector(Codec.bytes, 0, None), a.path, inner)
       )),
     CanonicalDecoder.record(Set("index", "size", "path")) { fields$ =>
       for {
@@ -55,11 +55,11 @@ object MerkleInclusion {
 final case class MerkleLogState(size: TreeIndex, generation: TreeIndex)
 
 object MerkleLogState {
-  lazy val codec: Codec[MerkleLogState] = Codec(
-    a =>
-      Codec.record(List(
-        Codec.field("size", Codec.defer(TreeIndex.codec), a.size),
-        Codec.field("generation", Codec.defer(TreeIndex.codec), a.generation)
+  lazy val codec: Codec[MerkleLogState] = Codec.leveled(
+    (a, level) =>
+      Codec.record(level)(inner => List(
+        Codec.field("size", Codec.defer(TreeIndex.codec), a.size, inner),
+        Codec.field("generation", Codec.defer(TreeIndex.codec), a.generation, inner)
       )),
     CanonicalDecoder.record(Set("size", "generation")) { fields$ =>
       for {

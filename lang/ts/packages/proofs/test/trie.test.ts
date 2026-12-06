@@ -50,6 +50,19 @@ describe("trie_v2.json", () => {
     expect(hexOf(expectOk(T.branchHash(bs, bytes(branch.valueHash), bytes(branch.left), undefined), "branchHash"))).toBe(branch.hash);
   });
 
+  it("the fixtures", () => {
+    expect(vectors.fixtures.map((f) => f.name)).toEqual([
+      "fixed-2",
+      "fixed-2-prefix",
+      "variable-3",
+      "variable-3-prefix",
+      "fixed-2-range",
+      "variable-3-range",
+      "variable-3-everything",
+      "fixed-2-twins",
+    ]);
+  });
+
   describe.each(vectors.fixtures.map((f) => [f.name, f] as const))("%s", (_, f) => {
     const mode = modeOf(f.mode);
     const root = bytes(f.root);

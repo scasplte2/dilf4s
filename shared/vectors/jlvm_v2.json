@@ -69835,6 +69835,132 @@
       ]
     },
     {
+      "name" : "dilf4s trie_verify: fixed-2-twins, absent 4000",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2},\"a1\":\"0x38c6b0e3460a02964102d1b28e7e56ce104c122ae93ae6d25962bbc2ed5a8659\",\"a2\":\"0x4000\",\"a4\":[{\"c\":3,\"s\":{\"b\":\"0x\",\"n\":0}},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"h\":\"0x739f6c2d60c59bc8691a1e5d1d813cbe887ca93444e76e10fec56b55686eef14\"},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x2804e1afe0c66fea929f144a9f410e32dc7fdd15b43c7458cf0e23b8427fb6dc\"},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x310e4846b2691177397c195a56f31573bbbf6f68d905d2f112718a3c0bc2a8f6\"},{\"h\":\"0x5c55d032a05aeba27f1e276d9cdbd3814deff1aa7c204361b4bd92e2b6984f1d\"}]}",
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 4635,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s trie_verify: fixed-2-twins, absent 4000, another value",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2},\"a1\":\"0x38c6b0e3460a02964102d1b28e7e56ce104c122ae93ae6d25962bbc2ed5a8659\",\"a2\":\"0x4000\",\"a3\":\"0x01\",\"a4\":[{\"c\":3,\"s\":{\"b\":\"0x\",\"n\":0}},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"h\":\"0x739f6c2d60c59bc8691a1e5d1d813cbe887ca93444e76e10fec56b55686eef14\"},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x2804e1afe0c66fea929f144a9f410e32dc7fdd15b43c7458cf0e23b8427fb6dc\"},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x310e4846b2691177397c195a56f31573bbbf6f68d905d2f112718a3c0bc2a8f6\"},{\"h\":\"0x5c55d032a05aeba27f1e276d9cdbd3814deff1aa7c204361b4bd92e2b6984f1d\"}]}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 4650,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s trie_verify: fixed-2-twins, notCovered 8001",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2},\"a1\":\"0x38c6b0e3460a02964102d1b28e7e56ce104c122ae93ae6d25962bbc2ed5a8659\",\"a2\":\"0x8001\",\"a4\":[{\"c\":3,\"s\":{\"b\":\"0x\",\"n\":0}},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"h\":\"0x739f6c2d60c59bc8691a1e5d1d813cbe887ca93444e76e10fec56b55686eef14\"},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x2804e1afe0c66fea929f144a9f410e32dc7fdd15b43c7458cf0e23b8427fb6dc\"},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x310e4846b2691177397c195a56f31573bbbf6f68d905d2f112718a3c0bc2a8f6\"},{\"h\":\"0x5c55d032a05aeba27f1e276d9cdbd3814deff1aa7c204361b4bd92e2b6984f1d\"}]}",
+      "outcome" : {
+        "error" : {
+          "cause" : {
+            "error" : {
+              "kind" : "NotCovered",
+              "query" : "key"
+            },
+            "kind" : "Trie"
+          },
+          "kind" : "Crypto",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "Refused",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 4635,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s trie_verify: fixed-2-twins, notCovered 8001, another value",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2},\"a1\":\"0x38c6b0e3460a02964102d1b28e7e56ce104c122ae93ae6d25962bbc2ed5a8659\",\"a2\":\"0x8001\",\"a3\":\"0x01\",\"a4\":[{\"c\":3,\"s\":{\"b\":\"0x\",\"n\":0}},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"h\":\"0x739f6c2d60c59bc8691a1e5d1d813cbe887ca93444e76e10fec56b55686eef14\"},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x2804e1afe0c66fea929f144a9f410e32dc7fdd15b43c7458cf0e23b8427fb6dc\"},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x310e4846b2691177397c195a56f31573bbbf6f68d905d2f112718a3c0bc2a8f6\"},{\"h\":\"0x5c55d032a05aeba27f1e276d9cdbd3814deff1aa7c204361b4bd92e2b6984f1d\"}]}",
+      "outcome" : {
+        "error" : {
+          "cause" : {
+            "error" : {
+              "kind" : "NotCovered",
+              "query" : "key"
+            },
+            "kind" : "Trie"
+          },
+          "kind" : "Crypto",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "Refused",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 4650,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s trie_verify: fixed-2-twins, present 0001",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2},\"a1\":\"0x38c6b0e3460a02964102d1b28e7e56ce104c122ae93ae6d25962bbc2ed5a8659\",\"a2\":\"0x0001\",\"a3\":\"0x7477696e2d31\",\"a4\":[{\"c\":3,\"s\":{\"b\":\"0x\",\"n\":0}},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"h\":\"0x739f6c2d60c59bc8691a1e5d1d813cbe887ca93444e76e10fec56b55686eef14\"},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x2804e1afe0c66fea929f144a9f410e32dc7fdd15b43c7458cf0e23b8427fb6dc\"},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x310e4846b2691177397c195a56f31573bbbf6f68d905d2f112718a3c0bc2a8f6\"},{\"h\":\"0x5c55d032a05aeba27f1e276d9cdbd3814deff1aa7c204361b4bd92e2b6984f1d\"}]}",
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 4725,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s trie_verify: fixed-2-twins, present 0001, another value",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2},\"a1\":\"0x38c6b0e3460a02964102d1b28e7e56ce104c122ae93ae6d25962bbc2ed5a8659\",\"a2\":\"0x0001\",\"a3\":\"0x01\",\"a4\":[{\"c\":3,\"s\":{\"b\":\"0x\",\"n\":0}},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"h\":\"0x739f6c2d60c59bc8691a1e5d1d813cbe887ca93444e76e10fec56b55686eef14\"},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x2804e1afe0c66fea929f144a9f410e32dc7fdd15b43c7458cf0e23b8427fb6dc\"},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x310e4846b2691177397c195a56f31573bbbf6f68d905d2f112718a3c0bc2a8f6\"},{\"h\":\"0x5c55d032a05aeba27f1e276d9cdbd3814deff1aa7c204361b4bd92e2b6984f1d\"}]}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 4650,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s trie_range_verify: fixed-2-twins, range from 8000",
+      "program" : "{\"trie_range_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"},{\"var\":\"a5\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2},\"a1\":\"0x38c6b0e3460a02964102d1b28e7e56ce104c122ae93ae6d25962bbc2ed5a8659\",\"a2\":\"0x8000\",\"a3\":\"0x8001\",\"a4\":[[\"0x8000\",\"0x7477696e2d30\"]],\"a5\":[{\"c\":3,\"s\":{\"b\":\"0x\",\"n\":0}},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"h\":\"0x739f6c2d60c59bc8691a1e5d1d813cbe887ca93444e76e10fec56b55686eef14\"},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x2804e1afe0c66fea929f144a9f410e32dc7fdd15b43c7458cf0e23b8427fb6dc\"},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x310e4846b2691177397c195a56f31573bbbf6f68d905d2f112718a3c0bc2a8f6\"},{\"h\":\"0x5c55d032a05aeba27f1e276d9cdbd3814deff1aa7c204361b4bd92e2b6984f1d\"}]}",
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 24949,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s trie_range_verify: fixed-2-twins, range from 8000, an entry left out",
+      "program" : "{\"trie_range_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"},{\"var\":\"a5\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2},\"a1\":\"0x38c6b0e3460a02964102d1b28e7e56ce104c122ae93ae6d25962bbc2ed5a8659\",\"a2\":\"0x8000\",\"a3\":\"0x8001\",\"a4\":[],\"a5\":[{\"c\":3,\"s\":{\"b\":\"0x\",\"n\":0}},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"h\":\"0x739f6c2d60c59bc8691a1e5d1d813cbe887ca93444e76e10fec56b55686eef14\"},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x2804e1afe0c66fea929f144a9f410e32dc7fdd15b43c7458cf0e23b8427fb6dc\"},{\"c\":3,\"s\":{\"b\":\"0x0000\",\"n\":14}},{\"s\":{\"b\":\"0x\",\"n\":0},\"v\":\"0x310e4846b2691177397c195a56f31573bbbf6f68d905d2f112718a3c0bc2a8f6\"},{\"h\":\"0x5c55d032a05aeba27f1e276d9cdbd3814deff1aa7c204361b4bd92e2b6984f1d\"}]}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 24762,
+      "warnings" : [
+      ]
+    },
+    {
       "name" : "dilf4s sigma_verify: 256 children, child 0 off the curve: the width is checked before the children are decoded",
       "program" : "{\"sigma_verify\":[{\"type\":\"and\",\"children\":[{\"var\":\"bad\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"},{\"var\":\"good\"}]},{\"var\":\"proof\"},{\"var\":\"message\"}]}",
       "data" : "{\"bad\":{\"pk\":\"0x020000000000000000000000000000000000000000000000000000000000000005\",\"type\":\"dlog\"},\"good\":{\"pk\":\"0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"type\":\"dlog\"},\"message\":\"0x00\",\"proof\":\"0x00\"}",
@@ -74861,6 +74987,96 @@
           {
             "template" : "816124",
             "times" : 254
+          },
+          {
+            "template" : "a26465787072a26376617261616764656661756c746124646a6c766d01",
+            "times" : 1
+          }
+        ]
+      },
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "actual" : 257,
+            "kind" : "SurfaceDepth",
+            "max" : 256
+          }
+        }
+      }
+    },
+    {
+      "name" : "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+      "form" : {
+        "leaf" : "80",
+        "steps" : [
+          {
+            "template" : "816124",
+            "times" : 252
+          },
+          {
+            "template" : "a26465787072a26376617261616764656661756c746124646a6c766d01",
+            "times" : 1
+          }
+        ]
+      },
+      "outcome" : {
+        "cbor" : "a26465787072a26376617261616764656661756c7481818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818180646a6c766d01"
+      }
+    },
+    {
+      "name" : "a var default 254 arrays deep, an empty one innermost, is Limit SurfaceDepth: an empty array is a level",
+      "form" : {
+        "leaf" : "80",
+        "steps" : [
+          {
+            "template" : "816124",
+            "times" : 253
+          },
+          {
+            "template" : "a26465787072a26376617261616764656661756c746124646a6c766d01",
+            "times" : 1
+          }
+        ]
+      },
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "actual" : 257,
+            "kind" : "SurfaceDepth",
+            "max" : 256
+          }
+        }
+      }
+    },
+    {
+      "name" : "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+      "form" : {
+        "leaf" : "a0",
+        "steps" : [
+          {
+            "template" : "a1616b6124",
+            "times" : 252
+          },
+          {
+            "template" : "a26465787072a26376617261616764656661756c746124646a6c766d01",
+            "times" : 1
+          }
+        ]
+      },
+      "outcome" : {
+        "cbor" : "a26465787072a26376617261616764656661756c74a1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba1616ba0646a6c766d01"
+      }
+    },
+    {
+      "name" : "a var default 254 maps deep, an empty one innermost, is Limit SurfaceDepth: an empty map is a level",
+      "form" : {
+        "leaf" : "a0",
+        "steps" : [
+          {
+            "template" : "a1616b6124",
+            "times" : 253
           },
           {
             "template" : "a26465787072a26376617261616764656661756c746124646a6c766d01",

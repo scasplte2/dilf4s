@@ -8,7 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable
 import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, NotJson, Preview, WireProjection}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalJson, CanonicalValue, DecodeFailure, DecodeReason, NotJson, Preview, WireProjection}
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
@@ -234,6 +234,22 @@ object JlvmVectors {
       BuiltValues.of(surface("""{"jlvm": 1, "expr": {"var": "a", "default": null}}""")),
       "a var default 254 arrays deep is Limit SurfaceDepth: the surface quotes it a level deeper than the canonical form" ->
       BuiltValues.of(surface("1")).wrap(surface("""["$"]"""), 254).wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}""")),
+      // an empty array or map is a level, as the canonical JSON parser counts it: the deepest default that renders, at
+      // the bound, and one level deeper
+      "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself" ->
+      BuiltValues.of(surface("[]")).wrap(surface("""["$"]"""), 252).wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}""")),
+      "a var default 254 arrays deep, an empty one innermost, is Limit SurfaceDepth: an empty array is a level" ->
+      BuiltValues.of(surface("[]")).wrap(surface("""["$"]"""), 253).wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}""")),
+      "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself" ->
+      BuiltValues
+        .of(surface("{}"))
+        .wrap(surface("""{"k": "$"}"""), 252)
+        .wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}""")),
+      "a var default 254 maps deep, an empty one innermost, is Limit SurfaceDepth: an empty map is a level" ->
+      BuiltValues
+        .of(surface("{}"))
+        .wrap(surface("""{"k": "$"}"""), 253)
+        .wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}""")),
       "two var paths that do not parse are refused for the first, reading the form left to right" ->
       BuiltValues.of(surface("""{"jlvm": 1, "expr": {"arr": [{"var": "a..b"}, {"var": "$"}]}}""")),
       "a var path that does not parse before a node of no program's shape is refused for the shape: shapes come before paths" ->
@@ -346,7 +362,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3490, in.cases.size))
+        }.and(expect.same(3498, in.cases.size))
       }
   }
 
@@ -679,6 +695,35 @@ object JlvmVectorsSuite extends IOSuite {
       }
   }
 
+  test("every canonical form that reads as a program renders exactly, at the depth bound too (jlvm.md section 1)") {
+    case (_, _) =>
+      IO {
+        val read = JlvmVectors.decodingForms.flatMap {
+          case (name, b) => Parser.fromCanonical(BuiltValues.build(b).fixtureAt(name)).toOption.map(name -> _)
+        }
+        val trips = read.map {
+          case (name, p) =>
+            val text = Parser.render(p)
+            (name, text.flatMap(Parser.parse).map(_ == p), text.map(t => CanonicalJson.parse(t).isRight))
+        }
+        expect
+          .same(
+            List(
+              "a program of shared parts reads as itself",
+              "a null var default reads as none: the canonical form drops null",
+              "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+              "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself"
+            ),
+            read.map(_._1)
+          )
+          .and(trips.foldMap {
+            case (name, same, parses) =>
+              expect(parses == Right(true), s"$name: its rendering parses, $parses")
+                .and(expect(same == Right(true), s"$name: its rendering reads back as itself, $same"))
+          })
+      }
+  }
+
   test("a canonical form is refused in the normative order: weight, shape, var paths, size (jlvm.md section 1)") {
     case (_, _) =>
       IO {
@@ -709,6 +754,11 @@ object JlvmVectorsSuite extends IOSuite {
             Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadArgumentList(Op.Add))),
             Right(()),
             // 254 arrays, the default's quoting array and the var's map: the surface is 257 deep
+            Left(JlvmError.Limit(JlvmError.LimitReason.SurfaceDepth(257, Program.MaxSurfaceDepth))),
+            // 253 arrays or maps, the innermost empty, render 256 deep; 254 of them 257
+            Right(()),
+            Left(JlvmError.Limit(JlvmError.LimitReason.SurfaceDepth(257, Program.MaxSurfaceDepth))),
+            Right(()),
             Left(JlvmError.Limit(JlvmError.LimitReason.SurfaceDepth(257, Program.MaxSurfaceDepth))),
             Left(JlvmError.Malformed(JlvmError.MalformedReason.VarPath(JlvmError.PathRefusal.EmptyPathSegment(Preview.of("a..b"))))),
             Left(

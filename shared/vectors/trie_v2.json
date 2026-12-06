@@ -810,6 +810,108 @@
           }
         ]
       }
+    },
+    {
+      "name" : "fixed-2-twins",
+      "mode" : {
+        "fixed" : 2
+      },
+      "entries" : [
+        {
+          "key" : "0000",
+          "value" : "7477696e2d30",
+          "valueHash" : "d8f9638b2a8d9dd0ed55ead4b8ddec92abc6690d2a1847b156558de25c9d4ff2"
+        },
+        {
+          "key" : "0001",
+          "value" : "7477696e2d31",
+          "valueHash" : "dcb5c81a9a0bb921cf6c4d7e8aee0f8eb62ecbcb562a20879ee86a3ee81901ef"
+        },
+        {
+          "key" : "8000",
+          "value" : "7477696e2d30",
+          "valueHash" : "d8f9638b2a8d9dd0ed55ead4b8ddec92abc6690d2a1847b156558de25c9d4ff2"
+        },
+        {
+          "key" : "8001",
+          "value" : "7477696e2d31",
+          "valueHash" : "dcb5c81a9a0bb921cf6c4d7e8aee0f8eb62ecbcb562a20879ee86a3ee81901ef"
+        }
+      ],
+      "root" : "a60314964f9980dd732d1c8189d7a9a5e511886f7fcdcb46d7eea057c18848d8",
+      "proof" : {
+        "keys" : [
+          "0001"
+        ],
+        "prefixes" : [
+        ],
+        "ranges" : [
+          {
+            "from" : "8000",
+            "until" : "8001"
+          }
+        ],
+        "cbor" : "87a26163036173a2616240616e00a26163036173a26162420000616e0ea161685820e42585886326e39b56c85d1ffc8320b93f153445f826ece03d0a9c18bd9975caa26173a2616240616e0061765820dcb5c81a9a0bb921cf6c4d7e8aee0f8eb62ecbcb562a20879ee86a3ee81901efa26163036173a26162420000616e0ea26173a2616240616e0061765820d8f9638b2a8d9dd0ed55ead4b8ddec92abc6690d2a1847b156558de25c9d4ff2a161685820afcae51119ccbd904c95bd63de6c32173eabd40b73519c889d452a8d8f1c4cc9",
+        "lookups" : [
+          {
+            "key" : "0001",
+            "result" : {
+              "present" : "dcb5c81a9a0bb921cf6c4d7e8aee0f8eb62ecbcb562a20879ee86a3ee81901ef"
+            }
+          },
+          {
+            "key" : "8001",
+            "result" : "notCovered"
+          },
+          {
+            "key" : "8000",
+            "result" : {
+              "present" : "d8f9638b2a8d9dd0ed55ead4b8ddec92abc6690d2a1847b156558de25c9d4ff2"
+            }
+          },
+          {
+            "key" : "0000",
+            "result" : "notCovered"
+          },
+          {
+            "key" : "4000",
+            "result" : "absent"
+          }
+        ],
+        "prefixListings" : [
+        ],
+        "rangeListings" : [
+          {
+            "from" : "8000",
+            "until" : "8001",
+            "result" : {
+              "entries" : [
+                {
+                  "key" : "8000",
+                  "valueHash" : "d8f9638b2a8d9dd0ed55ead4b8ddec92abc6690d2a1847b156558de25c9d4ff2"
+                }
+              ]
+            }
+          },
+          {
+            "from" : "0001",
+            "until" : "8000",
+            "result" : {
+              "entries" : [
+                {
+                  "key" : "0001",
+                  "valueHash" : "dcb5c81a9a0bb921cf6c4d7e8aee0f8eb62ecbcb562a20879ee86a3ee81901ef"
+                }
+              ]
+            }
+          },
+          {
+            "from" : "0000",
+            "until" : "0001",
+            "result" : "notCovered"
+          }
+        ]
+      }
     }
   ],
   "malformed" : [
