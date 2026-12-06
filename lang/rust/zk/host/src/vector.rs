@@ -134,8 +134,8 @@ pub enum VectorError {
         /// The row.
         row: String,
     },
-    /// The file has no canonical value.
-    Encode(CanonicalError),
+    /// The file has no canonical value (outside its schema, or past the encoding budget).
+    Encode(ToCborError),
     /// The file's value has no JSON rendering within the bound.
     Render(RenderError),
 }
@@ -179,7 +179,8 @@ impl core::error::Error for VectorError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Read { cause, .. } => Some(cause),
-            Self::Json { cause, .. } | Self::ValueCbor { cause, .. } | Self::Encode(cause) => Some(cause),
+            Self::Json { cause, .. } | Self::ValueCbor { cause, .. } => Some(cause),
+            Self::Encode(cause) => Some(cause),
             Self::PublicValues { cause, .. } => Some(cause),
             Self::Schema { cause, .. } => Some(cause.as_ref()),
             Self::NotACall { cause, .. } => Some(cause.as_ref()),
