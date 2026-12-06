@@ -70,7 +70,8 @@ pub fn preview(text: &str) -> Result<(), Broken> {
 /// `canonical_key_order(a, b)` is the order of the keys' canonical encodings, bytewise (RFC 8949 section 4.2.1), which
 /// is the order a map's keys are encoded in and the decoder checks.
 pub fn key_order(a: &str, b: &str) -> Result<(), Broken> {
-    let encoded: Ordering = cbor::encode(&Value::text(a)).cmp(&cbor::encode(&Value::text(b)));
+    let key = |k: &str| cbor::encode(&Value::text(k)).ok();
+    let encoded: Ordering = key(a).cmp(&key(b));
     holds(canonical_key_order(a, b) == encoded, Broken::KeyOrder)
 }
 

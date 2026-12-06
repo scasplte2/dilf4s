@@ -226,9 +226,19 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         }
     }
 
-    /// The hash a trie commits for a value: `valueHash(commit(v))`.
-    pub fn value_hash(&self, value: &Value) -> Digest<H> {
+    /// The hash a trie commits for a value: `valueHash(commit(v))`; a commitment past the encoding ceiling is
+    /// [`TooLarge`](dilf4s_core::cbor::TooLarge), never a digest.
+    pub fn value_hash(&self, value: &Value) -> Result<Digest<H>, dilf4s_core::cbor::TooLarge> {
         self.hashing.value_of(value)
+    }
+
+    /// [`Self::value_hash`] of a state value [`check_value`] holds (within [`MAX_VALUE_BYTES`], so far within the
+    /// ceiling): past the ceiling, the refusal [`check_value`] gives a value past [`MAX_VALUE_BYTES`].
+    pub(crate) fn state_value_hash(&self, key: &StateKey, value: &Value) -> Result<Digest<H>, VersionedTrieError> {
+        self.value_hash(value).map_err(|_| VersionedTrieError::TooLarge {
+            subject: VtLimitSubject::StateValue { key: key.preview() },
+            limit: MAX_VALUE_BYTES,
+        })
     }
 
     /// The hash a trie commits for a byte string (top slots and history entries): `valueHash(0x00 || b)`, which is

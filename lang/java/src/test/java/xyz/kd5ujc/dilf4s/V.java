@@ -238,8 +238,12 @@ final class V {
   private static final Value HOLE = textValue("$");
 
   static Value built(Value recipe) {
-    final Value.Map r = map(recipe);
-    final Value leaf = cbor(str(r, "leaf"));
+    return built(map(recipe), "leaf");
+  }
+
+  /** The value a row holds as a leaf at {@code leafKey} and optional {@code steps}, built with shared parts. */
+  static Value built(Value.Map r, String leafKey) {
+    final Value leaf = cbor(str(r, leafKey));
     final List<Value.Map> steps = opt(r, "steps").map(V::items).orElse(List.of()).stream().map(V::map).toList();
     return steps.stream().reduce(leaf, (v, step) -> step(v, step), (a, b) -> b);
   }

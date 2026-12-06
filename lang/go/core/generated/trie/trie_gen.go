@@ -225,12 +225,12 @@ type TrieProof = []TrieRecord
 
 // EncodeTrieProof is the canonical value of x, encoded at at.
 func EncodeTrieProof(x TrieProof, at core.Encoding) (core.Value, error) {
-	return core.VecOf[TrieRecord]{Lo: 0, Hi: -1, Enc: EncodeTrieRecord, Dec: DecodeTrieRecord}.Encode(x, at)
+	return core.VecOf[TrieRecord]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRecord, Dec: DecodeTrieRecord}.Encode(x, at)
 }
 
 // DecodeTrieProof is the TrieProof of v.
 func DecodeTrieProof(v core.Value) (TrieProof, error) {
-	return core.VecOf[TrieRecord]{Lo: 0, Hi: -1, Enc: EncodeTrieRecord, Dec: DecodeTrieRecord}.Decode(v)
+	return core.VecOf[TrieRecord]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRecord, Dec: DecodeTrieRecord}.Decode(v)
 }
 
 // TrieRecord is `trie-record` (shared/schemas/trie.cddl): a choice of TrieStub, TrieLeaf and TrieBranch, each held by value (a pointer to one is no alternative).

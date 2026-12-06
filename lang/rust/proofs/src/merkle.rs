@@ -12,6 +12,7 @@
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
+use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::codec::{Model, ModelError};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::limits::MERKLE_MAX_TREE_INDEX as MAX_TREE_INDEX;
@@ -48,8 +49,9 @@ const fn is_invalid(e: &MerkleError) -> bool {
 pub trait MerkleHashing<H: Hasher> {
     /// What a leaf is: a canonical value for the tagged profile, raw bytes for RFC 6962.
     type Leaf: ?Sized;
-    /// The hash of a leaf.
-    fn leaf_hash(&self, leaf: &Self::Leaf) -> Digest<H>;
+    /// The hash of a leaf: [`TooLarge`] for a canonical value whose commitment is past the encoding ceiling
+    /// (`cbor::MAX_ENCODED_BYTES`), never a digest. Raw bytes, already held whole, always hash.
+    fn leaf_hash(&self, leaf: &Self::Leaf) -> Result<Digest<H>, TooLarge>;
     /// A leaf's weight as a claim ([`Value::weight`]; raw bytes weigh one more than their length), which a verifier
     /// bounds by [`crate::MAX_PROOF_WEIGHT`] before hashing it.
     fn leaf_weight(&self, leaf: &Self::Leaf) -> u64;
@@ -89,7 +91,7 @@ impl<H: Hasher> MerkleHashing<H> for Tagged<H> {
     type Leaf = Value;
 
     /// `leafHash(commit(v))`: O([`Value::weight`]), which the JLVM prices before calling (jlvm.md section 7).
-    fn leaf_hash(&self, leaf: &Value) -> Digest<H> {
+    fn leaf_hash(&self, leaf: &Value) -> Result<Digest<H>, TooLarge> {
         self.leaf.commitment(leaf)
     }
 
@@ -131,8 +133,8 @@ impl<H: Hasher> Rfc6962<H> {
 impl<H: Hasher> MerkleHashing<H> for Rfc6962<H> {
     type Leaf = [u8];
 
-    fn leaf_hash(&self, leaf: &[u8]) -> Digest<H> {
-        Digest::from_output(H::hash_parts(&[&[0x00], leaf]))
+    fn leaf_hash(&self, leaf: &[u8]) -> Result<Digest<H>, TooLarge> {
+        Ok(Digest::from_output(H::hash_parts(&[&[0x00], leaf])))
     }
 
     fn leaf_weight(&self, leaf: &[u8]) -> u64 {
@@ -494,7 +496,9 @@ pub fn merkle_verify<H: Hasher, M: MerkleHashing<H>>(
     if p.size != head.size {
         return Ok(false);
     }
-    verify_inclusion(profile, &head.root, &profile.leaf_hash(leaf), &p)
+    // within MAX_PROOF_WEIGHT, a commitment is far within the ceiling (each unit of weight is at most 32 bytes)
+    let leaf_hash = profile.leaf_hash(leaf).map_err(|_| MerkleError::TooLarge { limit: crate::MAX_PROOF_WEIGHT })?;
+    verify_inclusion(profile, &head.root, &leaf_hash, &p)
 }
 
 /// `merkle_consistency_verify [oldHead, newHead, proof]`: the new tree extends the old one. Sizes that differ from

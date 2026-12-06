@@ -1194,6 +1194,11 @@ pub enum LimitReason {
     CanonicalDepth(u64),
     /// A form heavier than any program's.
     CanonicalWeight(u64),
+    /// A program whose canonical encoding is past the encoding ceiling.
+    ProgramEncoding {
+        /// The encoder's refusal, which holds the ceiling.
+        cause: TooLarge,
+    },
 }
 
 impl LimitReason {
@@ -1213,13 +1218,14 @@ impl LimitReason {
             Self::ProgramDepth(max) => W::ProgramDepth { max: *max },
             Self::CanonicalDepth(max) => W::CanonicalDepth { max: *max },
             Self::CanonicalWeight(max) => W::CanonicalWeight { max: *max },
+            Self::ProgramEncoding { cause } => W::ProgramEncoding { max: size(cause.limit) },
         }
     }
 
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Canonical { cause, .. } => Some(cause),
-            Self::ValueEncoding { cause, .. } => Some(cause),
+            Self::ValueEncoding { cause, .. } | Self::ProgramEncoding { cause } => Some(cause),
             Self::NumberBits { .. }
             | Self::ValueWeight { .. }
             | Self::DedupElements { .. }
@@ -1253,6 +1259,7 @@ impl fmt::Display for LimitReason {
                 write!(f, "the program nests deeper than its canonical form allows ({n} levels)")
             }
             Self::CanonicalWeight(n) => write!(f, "the form weighs more than any program's, {n}"),
+            Self::ProgramEncoding { cause } => write!(f, "the program's encoding: {cause}"),
         }
     }
 }

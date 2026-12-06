@@ -1,4 +1,5 @@
 import { bitLengthOf } from "./bigint.js";
+import { CANONICAL_MAX_ENCODED_BYTES } from "./generated/limits.js";
 import { isArrayGuarded, isRevokedProxy, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
 import { isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
@@ -284,7 +285,7 @@ const MISUSE: Readonly<Record<CodecMisuse, string>> = {
 const bound = (b: IntegerBound | undefined): string =>
   b === undefined ? "" : b.kind === "Exact" ? b.value.toString() : `${b.negative ? "-" : ""}<${b.bits.toString()}-bit integer>`;
 
-const upTo = (n: bigint | undefined): string => (n === undefined ? "" : n.toString());
+const upTo = (n: number | undefined): string => (n === undefined ? "" : n.toString());
 
 /** A refused integer as a message names it: by its sign and its magnitude's bit length, never its digits. */
 const integer = (negative: boolean, bits: number): string => `${negative ? "a negative" : "an"} integer of ${bits.toString()} bits`;
@@ -534,10 +535,12 @@ const JSON_KINDS = membersOf({ null: true, boolean: true, number: true, string: 
 /** A size: a safe integer from 0. */
 const isSize = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 /**
- * A 64-bit size: a bigint from 0 to 2^63 - 1, a field a caller's own 64-bit value can reach (a size bound, a byte limit,
- * a length or offset in bytes; conformance.md section 6, "The integer rule").
+ * A 64-bit size: a bigint from 0 to 2^63 - 1, a field a caller's own 64-bit value can reach (a length or offset in
+ * bytes; conformance.md section 6, "The integer rule").
  */
 const isWideSize = (x: unknown): x is bigint => typeof x === "bigint" && x >= 0n && x <= 9223372036854775807n;
+/** A size bound: a whole number from 0 to the encoding ceiling, the most any size bound is (conformance.md section 6). */
+const isSizeBound = (x: unknown): x is number => isSize(x) && x <= CANONICAL_MAX_ENCODED_BYTES;
 const member = (x: unknown, of: readonly string[]): x is string => typeof x === "string" && of.includes(x);
 
 /** `x`'s field `k`, read once, guarded: a getter or Proxy trap run by an earlier read may have revoked `x`. */
@@ -564,8 +567,8 @@ const isInt32 = (x: unknown): x is number => typeof x === "number" && Number.isS
 /** A field that is a size, or `undefined`. */
 const sizeOf = (x: unknown): number | undefined => (isSize(x) ? x : undefined);
 
-/** A field that is a 64-bit size, or `undefined`. */
-const wideSizeOf = (x: unknown): bigint | undefined => (isWideSize(x) ? x : undefined);
+/** A field that is a size bound, or `undefined`. */
+const sizeBoundOf = (x: unknown): number | undefined => (isSizeBound(x) ? x : undefined);
 
 /**
  * An integer bound, as a fresh copy, or `undefined` for anything else: an `Exact` end from -2^128 to 2^128 - 1, or a
@@ -735,17 +738,17 @@ const JSON_DECODER_PATH: Readonly<Record<JsonDecoderPathKind, (x: object) => Jso
 
 /**
  * The size fields of a length reason: `actual` (a byte string's, a 64-bit size; a text's or an array's, a size), then
- * the bounds `lower` and an optional `upper` (64-bit sizes), each read before the next.
+ * the bounds `lower` and an optional `upper` (size bounds, never past the encoding ceiling), each read before the next.
  */
 function lengthFields<A extends number | bigint>(
   x: object,
   isActual: (v: unknown) => v is A,
-): { readonly actual: A; readonly lower: bigint; readonly upper?: bigint } | undefined {
+): { readonly actual: A; readonly lower: number; readonly upper?: number } | undefined {
   const actual = field(x, "actual");
   if (!isActual(actual)) return undefined;
   const lower = field(x, "lower");
-  if (!isWideSize(lower)) return undefined;
-  const upper = optionalField(x, "upper", wideSizeOf);
+  if (!isSizeBound(lower)) return undefined;
+  const upper = optionalField(x, "upper", sizeBoundOf);
   if (upper === null) return undefined;
   return { actual, lower, ...(upper === undefined ? {} : { upper }) };
 }

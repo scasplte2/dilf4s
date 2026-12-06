@@ -19,6 +19,22 @@ export const CanonicalAlgorithm: c.Codec<CanonicalAlgorithm> = c.record<Canonica
 });
 
 /**
+ * `canonical-built-wrap` (`shared/schemas/canonical-vectors.cddl`).
+ *
+ * A step of a built value (refusal-vectors.cddl's built-wrap): replaces, "times" times over, every text "$" in the
+ * canonical value "template" by the value so far.
+ */
+export interface CanonicalBuiltWrap {
+  readonly template: Hex;
+  readonly times: bigint;
+}
+
+export const CanonicalBuiltWrap: c.Codec<CanonicalBuiltWrap> = c.record<CanonicalBuiltWrap>({
+  template: c.required("template", c.defer(() => Hex)),
+  times: c.required("times", c.uint),
+});
+
+/**
  * `canonical-cbor-rejection` (`shared/schemas/canonical-vectors.cddl`).
  *
  * A refusal: the whole error (conformance.md section 2).
@@ -157,14 +173,20 @@ export const CanonicalJsonRejected: c.Codec<CanonicalJsonRejected> = c.record<Ca
 /**
  * `canonical-limit-case` (`shared/schemas/canonical-vectors.cddl`).
  *
- * A budgeted call (sections 2 and 3): cbor.encodeWithin ("cbor") or json.renderWithin ("json") of "value" (its
- * canonical CBOR) within "maxBytes". "output" is its result, exactly when it is accepted: the encoding's hex, or the
- * JSON text.
+ * A budgeted call (sections 2, 3 and 4) of "value" within "maxBytes": cbor.encodeWithin ("cbor"), json.renderWithin
+ * ("json"), or the content hash within a limit under "contentHashTag" and "contentHashAlgorithm" ("contentHash", the
+ * encoding counted against the limit). merkle-vectors.cddl's commitment-limit is the value commitment's. "value" is
+ * canonical CBOR; with "steps", it is the leaf a value is built from with shared parts, as refusal-vectors.cddl's
+ * built-value is, so a value past a ceiling fits in the file: a loader builds it with sharing and never encodes it whole.
+ * A limit past a ceiling (conformance.md section 4) is applied as it, and a form without a limit (cbor.encode, the
+ * content hash, and a render without a limit where an SDK has one) gives the outcome at the ceiling. "output" is the
+ * result, exactly when it is accepted: the encoding's hex, the JSON text, or the digest's hex.
  */
 export interface CanonicalLimitCase {
   readonly name: string;
   readonly encoding: CanonicalLimitEncoding;
   readonly value: Hex;
+  readonly steps?: readonly CanonicalBuiltWrap[];
   readonly maxBytes: bigint;
   readonly outcome: CanonicalLimitOutcome;
   readonly output?: string;
@@ -174,6 +196,7 @@ export const CanonicalLimitCase: c.Codec<CanonicalLimitCase> = c.record<Canonica
   name: c.required("name", c.text),
   encoding: c.required("encoding", c.defer(() => CanonicalLimitEncoding)),
   value: c.required("value", c.defer(() => Hex)),
+  steps: c.optional("steps", c.vector(c.defer(() => CanonicalBuiltWrap), 0, null)),
   maxBytes: c.required("maxBytes", c.uint),
   outcome: c.required("outcome", c.defer(() => CanonicalLimitOutcome)),
   output: c.optional("output", c.text),
@@ -189,14 +212,14 @@ export const CanonicalLimitEncodeRefusal: c.Codec<CanonicalLimitEncodeRefusal> =
 });
 
 /** `canonical-limit-encoding` (`shared/schemas/canonical-vectors.cddl`). */
-export type CanonicalLimitEncoding = "cbor" | "json";
+export type CanonicalLimitEncoding = "cbor" | "json" | "contentHash";
 
-export const CanonicalLimitEncoding: c.Codec<CanonicalLimitEncoding> = c.union<CanonicalLimitEncoding>("CanonicalLimitEncoding", [], ["cbor", "json"]);
+export const CanonicalLimitEncoding: c.Codec<CanonicalLimitEncoding> = c.union<CanonicalLimitEncoding>("CanonicalLimitEncoding", [], ["cbor", "json", "contentHash"]);
 
 /**
  * `canonical-limit-outcome` (`shared/schemas/canonical-vectors.cddl`).
  *
- * "accepted", or the whole refusal: cbor.encodeWithin's error for "cbor", json.renderWithin's for "json".
+ * "accepted", or the whole refusal: the encoder's error for "cbor" and "contentHash", json.renderWithin's for "json".
  */
 export type CanonicalLimitOutcome = CanonicalLimitEncodeRefusal | CanonicalLimitRenderRefusal | "accepted";
 

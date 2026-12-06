@@ -90,7 +90,7 @@ func EncodeDiagnosticVectors(x DiagnosticVectors, at core.Encoding) (core.Value,
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[DiagnosticPreview]{Lo: 0, Hi: -1, Enc: EncodeDiagnosticPreview, Dec: DecodeDiagnosticPreview}.Encode(x.Previews, inner)
+	f2, err := core.VecOf[DiagnosticPreview]{Lo: 0, Hi: core.None[int](), Enc: EncodeDiagnosticPreview, Dec: DecodeDiagnosticPreview}.Encode(x.Previews, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -109,7 +109,7 @@ func DecodeDiagnosticVectors(v core.Value) (DiagnosticVectors, error) {
 	if _, err := core.Required(f, "version", core.LiteralInt(1)); err != nil {
 		return DiagnosticVectors{}, err
 	}
-	f2, err := core.Required(f, "previews", core.VecOf[DiagnosticPreview]{Lo: 0, Hi: -1, Enc: EncodeDiagnosticPreview, Dec: DecodeDiagnosticPreview}.Decode)
+	f2, err := core.Required(f, "previews", core.VecOf[DiagnosticPreview]{Lo: 0, Hi: core.None[int](), Enc: EncodeDiagnosticPreview, Dec: DecodeDiagnosticPreview}.Decode)
 	if err != nil {
 		return DiagnosticVectors{}, err
 	}

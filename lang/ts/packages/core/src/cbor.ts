@@ -2,6 +2,7 @@
 import { byteLimit, checkedLimit, Meter, tooLarge } from "./budget.js";
 import { isLocalBuffer, plainBytes } from "./bytes.js";
 import { argumentType, type CanonicalError, type EncodeError, type NonCanonicalReason, type TooLarge, type TypeMismatch, type UnsupportedItem } from "./error.js";
+import { CANONICAL_MAX_ENCODED_BYTES } from "./generated/limits.js";
 import { toHexOf } from "./hex.js";
 import { err, ok, type Result } from "./result.js";
 import { compareBytes, utf8Text } from "./utf8.js";
@@ -296,7 +297,7 @@ function write(out: Out, value: Value): boolean {
  * typed refusal, never an allocation failure (below it, memory may still run out: that is the host's, as for any
  * allocation).
  */
-export const MAX_ENCODED_BYTES = 2 ** 31 - 9;
+export const MAX_ENCODED_BYTES: number = CANONICAL_MAX_ENCODED_BYTES;
 
 /**
  * Why a value was not encoded (`encode-error` of `shared/schemas/codec-errors.cddl`): its encoding is longer than the

@@ -99,32 +99,62 @@ public class CanonicalVectorsTest {
 
   @Test
   void limits() {
-    assertEquals(9L, rows(vectors, "limits").stream().filter(r -> encoding(r) == Labels.LimitEncoding.CBOR).count(), "CBOR measurement rows");
-    check("limits", 19, r -> () -> {
-      final Value v = cbor(str(r, "value"));
+    final java.util.Map<Labels.LimitEncoding, Long> byEncoding = rows(vectors, "limits").stream()
+      .collect(java.util.stream.Collectors.groupingBy(CanonicalVectorsTest::encoding, () -> new java.util.EnumMap<>(Labels.LimitEncoding.class), java.util.stream.Collectors.counting()));
+    assertEquals(java.util.Map.of(Labels.LimitEncoding.CBOR, 11L, Labels.LimitEncoding.JSON, 12L, Labels.LimitEncoding.CONTENT_HASH, 5L), byEncoding, "rows by encoding");
+    check("limits", 28, r -> () -> {
+      final String name = str(r, "name");
+      final Value v = built(r, "value");
       final long max = num(r, "maxBytes");
+      // a limit past the ceiling is the ceiling: the form without a limit gives the same outcome
+      final boolean past = max >= Cbor.MAX_ENCODED_BYTES;
       final Value outcome = get(r, "outcome");
-      final boolean asCbor = switch (encoding(r)) {
-        case CBOR -> true;
-        case JSON -> false;
-      };
-      if (outcome instanceof Value.Text t && label(Accepted.values(), t.value()) == Accepted.ACCEPTED) {
-        final String out = asCbor ? hex(ok(Cbor.encodeWithin(v, max), str(r, "name"))) : ok(Json.renderWithin(v, max), str(r, "name"));
-        assertEquals(str(r, "output"), out, str(r, "name"));
-        if (asCbor) {
-          assertEquals(str(r, "output").length() / 2L, ok(Cbor.encodedLengthWithin(v, max), str(r, "name")), str(r, "name") + ": measured length");
+      final boolean accepted = outcome instanceof Value.Text t && label(Accepted.values(), t.value()) == Accepted.ACCEPTED;
+      switch (encoding(r)) {
+        case CBOR -> {
+          final Result<byte[], EncodeError> within = Cbor.encodeWithin(v, max);
+          final Result<Long, EncodeError> measured = Cbor.encodedLengthWithin(v, max);
+          if (accepted) {
+            assertEquals(str(r, "output"), hex(ok(within, name)), name);
+            assertEquals(str(r, "output").length() / 2L, ok(measured, name), name + ": measured length");
+          } else {
+            final EncodeError refused = err(within, name);
+            assertEquals(get(map(outcome), "encodeError"), ErrorWire.encode(refused), name);
+            assertEquals(refused, err(measured, name), name + ": measured refusal");
+          }
+          if (past) assertEquals(outcomeOf(within), outcomeOf(Cbor.encode(v)), name + ": without a limit");
         }
-      } else {
-        final Value.Map refused = map(outcome);
-        if (asCbor) {
-          final EncodeError within = err(Cbor.encodeWithin(v, max), str(r, "name"));
-          assertEquals(get(refused, "encodeError"), ErrorWire.encode(within), str(r, "name"));
-          assertEquals(within, err(Cbor.encodedLengthWithin(v, max), str(r, "name")), str(r, "name") + ": measured refusal");
-        } else {
-          assertEquals(get(refused, "renderError"), ErrorWire.render(err(Json.renderWithin(v, max), str(r, "name"))), str(r, "name"));
+        case CONTENT_HASH -> {
+          final Result<Hashing.Digest, EncodeError> within = Hashing.contentHashWithin(contentAlgorithm, contentTag, v, max);
+          if (accepted) {
+            assertEquals(str(r, "output"), ok(within, name).hex(), name);
+          } else {
+            assertEquals(get(map(outcome), "encodeError"), ErrorWire.encode(err(within, name)), name);
+          }
+          if (past) assertEquals(outcomeOf(within), outcomeOf(Hashing.contentHash(contentAlgorithm, contentTag, v)), name + ": without a limit");
+        }
+        case JSON -> {
+          final Result<String, RenderError> within = Json.renderWithin(v, max);
+          if (accepted) {
+            assertEquals(str(r, "output"), ok(within, name), name);
+          } else {
+            assertEquals(get(map(outcome), "renderError"), ErrorWire.render(err(within, name)), name);
+          }
         }
       }
     });
+  }
+
+  /** An outcome as compared: an accepted encoding or digest as hex, or the refusal itself. */
+  private static Object outcomeOf(Result<?, EncodeError> r) {
+    return switch (r) {
+      case Result.Ok<?, EncodeError> o -> switch (o.value()) {
+        case byte[] b -> hex(b);
+        case Hashing.Digest d -> d.hex();
+        default -> fail("no outcome for " + o.value());
+      };
+      case Result.Err<?, EncodeError> e -> e.error();
+    };
   }
 
   @Test

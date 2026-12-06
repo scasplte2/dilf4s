@@ -14,14 +14,15 @@
 mod common;
 
 use common::{bytes, load};
+use dilf4s_core::built::{Step, build};
 use dilf4s_core::codec::Codec;
-use dilf4s_core::commitment::{value_commitment, value_commitment_into};
+use dilf4s_core::commitment::{value_commitment, value_commitment_into, value_commitment_within};
 use dilf4s_core::generated::canonical_vectors::{
     CanonicalJsonCase, CanonicalLimitEncodeRefusal, CanonicalLimitEncoding, CanonicalLimitOutcome,
     CanonicalLimitRenderRefusal, CanonicalVectors, HashOutcome,
 };
 use dilf4s_core::generated::codec_errors::{CanonicalErrorKind, EncodeError};
-use dilf4s_core::generated::merkle_vectors::MerkleVectors;
+use dilf4s_core::generated::merkle_vectors::{MerkleCommitmentOutcome, MerkleCommitmentRefusal, MerkleVectors};
 use dilf4s_core::generated::versioned_trie::STATE_KEY;
 use dilf4s_core::generated::versioned_trie_vectors::{VersionedTrieVectors, VtSchemaOutcome, VtSchemaRefusal};
 use dilf4s_core::hash::{
@@ -77,7 +78,7 @@ fn run<T>(cases: &[T], check: impl Fn(&T) -> Result<(), Miss>) -> usize {
 
 /// The content hash the old way, as the oracle of the streamed one: the whole encoding built, then hashed.
 fn buffered(algorithm: HashAlgorithm, tag: &DomainTag, value: &dilf4s_core::Value) -> Vec<u8> {
-    algorithm.tagged_hash(tag, &cbor::encode(value))
+    algorithm.tagged_hash(tag, &cbor::encode(value).unwrap())
 }
 
 fn same(what: &'static str, case: &str, expected: &str, actual: &str) -> Result<(), Miss> {
@@ -97,8 +98,13 @@ fn json_cases() {
     let n = run(&v.json, |case| match case {
         CanonicalJsonCase::CanonicalJsonAccepted(c) => {
             let value = json::parse(&c.json).map_err(|e| miss(&c.json, "parses", "a value", e))?;
-            same("cbor", &c.json, &c.cbor, &hex::encode(&cbor::encode(&value)))?;
-            same("content hash", &c.json, &c.content_hash, &hex::encode(&algorithm.content_hash(&tag, &value)))?;
+            same("cbor", &c.json, &c.cbor, &hex::encode(&cbor::encode(&value).unwrap()))?;
+            same(
+                "content hash",
+                &c.json,
+                &c.content_hash,
+                &hex::encode(&algorithm.content_hash(&tag, &value).unwrap()),
+            )?;
             same("buffered content hash", &c.json, &c.content_hash, &hex::encode(&buffered(algorithm, &tag, &value)))?;
             same(
                 "render",
@@ -107,7 +113,7 @@ fn json_cases() {
                 &json::render_within(&value, usize::MAX).map_err(|e| miss(&c.json, "renders", "a rendering", e))?,
             )?;
             let decoded = cbor::decode(&bytes(&c.cbor)).map_err(|e| miss(&c.json, "CBOR decodes", "a value", e))?;
-            same("decode then encode", &c.json, &c.cbor, &hex::encode(&cbor::encode(&decoded)))
+            same("decode then encode", &c.json, &c.cbor, &hex::encode(&cbor::encode(&decoded).unwrap()))
         }
         CanonicalJsonCase::CanonicalJsonRejected(c) => refused(&c.json, &c.error, json::parse(&c.json).err().as_ref()),
     });
@@ -121,8 +127,8 @@ fn model_cases() {
     let (v, tag, algorithm) = vectors();
     let n = run(&v.model, |c| {
         let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| miss(&c.value, "CBOR decodes", "a value", e))?;
-        same("cbor", &c.value, &c.cbor, &hex::encode(&cbor::encode(&value)))?;
-        same("content hash", &c.value, &c.content_hash, &hex::encode(&algorithm.content_hash(&tag, &value)))?;
+        same("cbor", &c.value, &c.cbor, &hex::encode(&cbor::encode(&value).unwrap()))?;
+        same("content hash", &c.value, &c.content_hash, &hex::encode(&algorithm.content_hash(&tag, &value).unwrap()))?;
         same("buffered content hash", &c.value, &c.content_hash, &hex::encode(&buffered(algorithm, &tag, &value)))
     });
     eprintln!("model: {n} cases");
@@ -139,53 +145,86 @@ fn render_rejections() {
     eprintln!("renderRejections: {n} cases");
 }
 
-/// The budgeted calls (canonical-encoding.md sections 2 and 3): `encode_within` or `render_within` of each value at
-/// each row's limit gives the row's outcome, its whole refusal, and the row's output exactly when it is accepted.
-/// CBOR length measurement must give the exact same refusal or the accepted output's length.
+/// A limit row's value: its leaf, then each wrap, built with shared parts (a value past the ceiling is a few nodes).
+fn limit_value(name: &str, leaf: &str, wraps: Option<&[(String, u64)]>) -> Result<dilf4s_core::Value, Miss> {
+    let templates: Vec<(Vec<u8>, u64)> = wraps.unwrap_or_default().iter().map(|(t, n)| (bytes(t), *n)).collect();
+    let steps: Vec<Step<'_>> = templates.iter().map(|(t, n)| Step::Wrap { template: t, times: *n }).collect();
+    build(&bytes(leaf), &steps).map_err(|e| miss(name, "builds", "a value", e))
+}
+
+/// A limit row's outcome under an encoder: accepted with its output, or its whole refusal.
+fn encoded(r: Result<Vec<u8>, cbor::TooLarge>) -> (CanonicalLimitOutcome, Option<String>) {
+    match r {
+        Ok(b) => (CanonicalLimitOutcome::Accepted, Some(hex::encode(&b))),
+        Err(e) => (
+            CanonicalLimitOutcome::CanonicalLimitEncodeRefusal(CanonicalLimitEncodeRefusal {
+                encode_error: EncodeError::from(e),
+            }),
+            None,
+        ),
+    }
+}
+
+/// The budgeted calls (canonical-encoding.md sections 2, 3 and 4): `encode_within`, `render_within` or
+/// `content_hash_within` of each value at each row's limit gives the row's outcome, its whole refusal, and the row's
+/// output exactly when it is accepted; where the limit is past the ceiling, so does the form without a limit. CBOR
+/// length measurement must give the exact same refusal or the accepted output's length.
 #[test]
 fn limits() {
-    let (v, _, _) = vectors();
+    let (v, tag, algorithm) = vectors();
+    let count = |e: CanonicalLimitEncoding| v.limits.iter().filter(|c| c.encoding == e).count();
     assert_eq!(
-        v.limits.iter().filter(|c| c.encoding == CanonicalLimitEncoding::Cbor).count(),
-        9,
-        "CBOR measurement rows"
+        (
+            count(CanonicalLimitEncoding::Cbor),
+            count(CanonicalLimitEncoding::Json),
+            count(CanonicalLimitEncoding::ContentHash)
+        ),
+        (11, 12, 5),
+        "CBOR, JSON and content hash rows"
     );
     let n = run(&v.limits, |c| {
-        let value = cbor::decode(&bytes(&c.value)).map_err(|e| miss(&c.name, "CBOR decodes", "a value", e))?;
+        let wraps: Option<Vec<(String, u64)>> =
+            c.steps.as_ref().map(|s| s.iter().map(|w| (w.template.clone(), w.times)).collect());
+        let value = limit_value(&c.name, &c.value, wraps.as_deref())?;
         let max = usize::try_from(c.max_bytes).map_err(|e| miss(&c.name, "maxBytes", c.max_bytes, e))?;
-        let (outcome, output) = match c.encoding {
+        let past = max >= cbor::MAX_ENCODED_BYTES;
+        let (result, unbudgeted) = match c.encoding {
             CanonicalLimitEncoding::Cbor => {
-                let encoded = cbor::encode_within(&value, max);
+                let encoded_within = cbor::encode_within(&value, max);
                 let measured = cbor::encoded_len_within(&value, max);
-                let expected = encoded.as_ref().map(Vec::len).map_err(|e| *e);
+                let expected = encoded_within.as_ref().map(Vec::len).map_err(|e| *e);
                 if measured != expected {
                     return Err(miss(&c.name, "measured length", expected, measured));
                 }
-                match encoded {
-                    Ok(b) => (CanonicalLimitOutcome::Accepted, Some(hex::encode(&b))),
-                    Err(e) => (
-                        CanonicalLimitOutcome::CanonicalLimitEncodeRefusal(CanonicalLimitEncodeRefusal {
-                            encode_error: EncodeError::from(e),
+                (encoded(encoded_within), past.then(|| encoded(cbor::encode(&value))))
+            }
+            CanonicalLimitEncoding::ContentHash => (
+                encoded(algorithm.content_hash_within(&tag, &value, max)),
+                past.then(|| encoded(algorithm.content_hash(&tag, &value))),
+            ),
+            CanonicalLimitEncoding::Json => {
+                let rendered = |r: Result<String, json::RenderError>| match r {
+                    Ok(text) => (CanonicalLimitOutcome::Accepted, Some(text)),
+                    Err(render_error) => (
+                        CanonicalLimitOutcome::CanonicalLimitRenderRefusal(CanonicalLimitRenderRefusal {
+                            render_error,
                         }),
                         None,
                     ),
-                }
+                };
+                (rendered(json::render_within(&value, max)), None)
             }
-            CanonicalLimitEncoding::Json => match json::render_within(&value, max) {
-                Ok(text) => (CanonicalLimitOutcome::Accepted, Some(text)),
-                Err(render_error) => (
-                    CanonicalLimitOutcome::CanonicalLimitRenderRefusal(CanonicalLimitRenderRefusal { render_error }),
-                    None,
-                ),
-            },
         };
-        if outcome == c.outcome && output == c.output {
-            Ok(())
-        } else {
-            Err(miss(&c.name, "outcome and output", (c.outcome.clone(), c.output.clone()), (outcome, output)))
+        let expected = (c.outcome.clone(), c.output.clone());
+        if result != expected {
+            return Err(miss(&c.name, "outcome and output", expected, result));
+        }
+        match unbudgeted {
+            Some(u) if u != expected => Err(miss(&c.name, "the form without a limit", expected, u)),
+            _ => Ok(()),
         }
     });
-    assert_eq!(n, 19, "limits cases");
+    assert_eq!(n, 28, "limits cases");
     eprintln!("limits: {n} cases");
 }
 
@@ -400,12 +439,40 @@ fn value_commitments() {
     let leaf = DomainTag::new("dilf4s/merkle/leaf/v1").expect("leaf tag");
     let n = run(&m.value_commitments, |c| {
         let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| miss(&c.cbor, "CBOR decodes", "a value", e))?;
-        let commitment = value_commitment(&value);
+        let commitment = value_commitment(&value).map_err(|e| miss(&c.cbor, "commits", "a commitment", e))?;
         same("commitment", &c.cbor, &c.commitment, &hex::encode(&commitment))?;
         same("leaf hash", &c.cbor, &c.leaf_hash, &hex::encode(&HashAlgorithm::Sha256.tagged_hash(&leaf, &commitment)))?;
         let mut streamed = TaggedHash::<Sha256>::new(leaf.clone()).start();
-        value_commitment_into(&mut streamed, &value);
+        value_commitment_into(&mut streamed, &value).map_err(|e| miss(&c.cbor, "streams", "a commitment", e))?;
         same("streamed leaf hash", &c.cbor, &c.leaf_hash, &hex::encode(streamed.finish().as_bytes()))
     });
     eprintln!("valueCommitments: {n} cases");
+    // the commitment within a limit (merkle.md section 2): its tag and a byte string's raw bytes, or any other value's
+    // encoding, counted; where the limit is past the ceiling, the commitment without a limit gives the same outcome
+    let limited = run(&m.commitment_limits, |c| {
+        let wraps: Option<Vec<(String, u64)>> =
+            c.steps.as_ref().map(|s| s.iter().map(|w| (w.template.clone(), w.times)).collect());
+        let value = limit_value(&c.name, &c.value, wraps.as_deref())?;
+        let max = usize::try_from(c.max_bytes).map_err(|e| miss(&c.name, "maxBytes", c.max_bytes, e))?;
+        let outcome = |r: Result<Vec<u8>, cbor::TooLarge>| match r {
+            Ok(b) => (MerkleCommitmentOutcome::Accepted, Some(hex::encode(&b))),
+            Err(e) => (
+                MerkleCommitmentOutcome::MerkleCommitmentRefusal(MerkleCommitmentRefusal {
+                    encode_error: EncodeError::from(e),
+                }),
+                None,
+            ),
+        };
+        let expected = (c.outcome.clone(), c.commitment.clone());
+        let within = outcome(value_commitment_within(&value, max));
+        if within != expected {
+            return Err(miss(&c.name, "outcome and commitment", expected, within));
+        }
+        let whole = (max >= cbor::MAX_ENCODED_BYTES).then(|| outcome(value_commitment(&value)));
+        match whole {
+            Some(u) if u != expected => Err(miss(&c.name, "the commitment without a limit", expected, u)),
+            _ => Ok(()),
+        }
+    });
+    assert_eq!(limited, 8, "commitmentLimits cases");
 }

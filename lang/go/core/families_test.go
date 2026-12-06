@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 	"reflect"
 	"slices"
@@ -123,24 +124,24 @@ func TestAFamilyArrayIsBounded(t *testing.T) {
 	for i := range nine {
 		nine[i] = core.ValueKindNull
 	}
-	nineKinds := core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonArrayLength{Actual: 9, Lower: 1, Upper: core.Some(uint64(8))}}
+	nineKinds := core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonArrayLength{Actual: 9, Lower: 1, Upper: core.Some(uint32(8))}}
 	if _, err := core.EncodeDecodeReason(core.DecodeReasonExpectedType{Expected: nine, Actual: core.ValueKindInt}, core.Encoding{}); err != error(nineKinds) {
 		t.Errorf("nine kinds encode: %#v", err)
 	}
 	_, err := core.DecodeDecodeReason(mustJSON(t, `{"kind":"ExpectedType","actual":"int","expected":[]}`))
-	expectRefusal(t, "no kinds", err, keys("expected"), core.DecodeReasonArrayLength{Actual: 0, Lower: 1, Upper: core.Some(uint64(8))})
+	expectRefusal(t, "no kinds", err, keys("expected"), core.DecodeReasonArrayLength{Actual: 0, Lower: 1, Upper: core.Some(uint32(8))})
 	seventeen := make([]core.PathSegment, 17)
 	for i := range seventeen {
 		seventeen[i] = core.PathSegmentIndex{Index: uint64(i)}
 	}
 	deep := core.DecodeRefusalDecode{Reason: core.DecodeReasonOverWeight{Limit: 1}, Path: seventeen, Depth: 17}
-	seventeenSegments := core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonArrayLength{Actual: 17, Lower: 0, Upper: core.Some(uint64(16))}}
+	seventeenSegments := core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonArrayLength{Actual: 17, Lower: 0, Upper: core.Some(uint32(16))}}
 	if _, err := core.EncodeDecodeRefusal(deep, core.Encoding{}); err != error(seventeenSegments) {
 		t.Errorf("a path of 17 segments encodes: %#v", err)
 	}
 	segments := strings.Repeat(`{"kind":"Index","index":0},`, 17)
 	_, err = core.DecodeDecodeRefusal(mustJSON(t, `{"kind":"Decode","depth":17,"reason":{"kind":"OverWeight","limit":1},"path":[`+segments[:len(segments)-1]+`]}`))
-	expectRefusal(t, "a path of 17 segments", err, keys("path"), core.DecodeReasonArrayLength{Actual: 17, Lower: 0, Upper: core.Some(uint64(16))})
+	expectRefusal(t, "a path of 17 segments", err, keys("path"), core.DecodeReasonArrayLength{Actual: 17, Lower: 0, Upper: core.Some(uint32(16))})
 }
 
 // A family's kind is checked before anything else of its map, cheapest first: a map, "kind" present, a text, one of
@@ -354,9 +355,9 @@ func TestAReasonRendersItsMessage(t *testing.T) {
 		{core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindMap, core.ValueKindText}, Actual: core.ValueKindInt}, "<root>: expected map or text, got int"},
 		{core.DecodeReasonIntegerRange{Bits: 9, Lower: exact(0), Upper: exact(255)}, "<root>: an integer of 9 bits outside 0..255"},
 		{core.DecodeReasonIntegerRange{Negative: true, Bits: 300, Upper: core.Some[core.IntegerBound](core.IntegerBoundWide{Negative: true, Bits: 200})}, "<root>: a negative integer of 300 bits outside ..-<200-bit integer>"},
-		{core.DecodeReasonByteLength{Actual: 3, Lower: 4, Upper: core.Some(uint64(4))}, "<root>: byte string of 3 bytes, expected 4"},
+		{core.DecodeReasonByteLength{Actual: 3, Lower: 4, Upper: core.Some(uint32(4))}, "<root>: byte string of 3 bytes, expected 4"},
 		{core.DecodeReasonTextLength{Actual: 3, Lower: 4}, "<root>: text of 3 UTF-8 bytes, expected 4.."},
-		{core.DecodeReasonArrayLength{Actual: 3, Lower: 0, Upper: core.Some(uint64(2))}, "<root>: array of 3 elements, expected 0..2"},
+		{core.DecodeReasonArrayLength{Actual: 3, Lower: 0, Upper: core.Some(uint32(2))}, "<root>: array of 3 elements, expected 0..2"},
 		{core.DecodeReasonMissingKey{Key: core.PreviewOf("x")}, `<root>: missing required key "x"`},
 		{core.DecodeReasonUnknownKeys{Count: 2, First: core.PreviewOf("a")}, `<root>: 2 unknown keys, the first "a" (UTF-8 length 1)`},
 		{core.DecodeReasonIntegerLiteral{Expected: core.IntegerBoundExact{Value: core.IntOf(1)}, ActualBits: 3}, "<root>: expected 1, got an integer of 3 bits"},
@@ -515,12 +516,12 @@ func TestAPathIsTyped(t *testing.T) {
 	if key.Error() != "[3]: the value weighs over 1" || index.Error() != key.Error() {
 		t.Errorf("rendered: %q and %q", key.Error(), index.Error())
 	}
-	_, err := core.VecOf[uint64]{Lo: 0, Hi: -1, Dec: core.DecodeUint}.Decode(mustJSON(t, `[1,"x"]`))
+	_, err := core.VecOf[uint64]{Lo: 0, Hi: core.None[int](), Dec: core.DecodeUint}.Decode(mustJSON(t, `[1,"x"]`))
 	text := core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindInt}, Actual: core.ValueKindText}
 	expectRefusal(t, "an array's element", err, []core.PathSegment{core.PathSegmentIndex{Index: 1}}, text)
 	_, err = core.TextMapCodec[uint64]{Dec: core.DecodeUint}.Decode(mustJSON(t, `{"[1]":"x"}`))
 	expectRefusal(t, "a map's member", err, keys("[1]"), text)
-	_, err = core.VecOf[core.TextMap[uint64]]{Lo: 0, Hi: -1, Dec: core.TextMapCodec[uint64]{Dec: core.DecodeUint}.Decode}.Decode(mustJSON(t, `[{"a":1},{"b":"x"}]`))
+	_, err = core.VecOf[core.TextMap[uint64]]{Lo: 0, Hi: core.None[int](), Dec: core.TextMapCodec[uint64]{Dec: core.DecodeUint}.Decode}.Decode(mustJSON(t, `[{"a":1},{"b":"x"}]`))
 	expectRefusal(t, "a member of an element", err, []core.PathSegment{core.PathSegmentIndex{Index: 1}, core.PathSegmentKey{Key: core.PreviewOf("b")}}, text)
 }
 
@@ -624,21 +625,30 @@ func TestAnEncoderRefusesWithTheDecodersPayload(t *testing.T) {
 			encode(core.EncodeNint(core.IntOf(0), core.Encoding{})), func() error { _, err := core.DecodeNint(core.Int64(0)); return err }(),
 			core.SchemaReasonIntegerRange{Bits: 0, Lower: nintLower, Upper: exact(-1)}, core.DecodeReasonIntegerRange{Bits: 0, Lower: nintLower, Upper: exact(-1)}},
 		{"a byte string past its size",
-			encode(core.SizedBytes{Lo: 2, Hi: 4}.Encode(make([]byte, 5), core.Encoding{})), func() error { _, err := core.SizedBytes{Lo: 2, Hi: 4}.Decode(core.Bytes(make([]byte, 5))); return err }(),
-			core.SchemaReasonByteLength{Actual: 5, Lower: 2, Upper: core.Some(uint64(4))}, core.DecodeReasonByteLength{Actual: 5, Lower: 2, Upper: core.Some(uint64(4))}},
-		{"a byte string below an unbounded size",
-			encode(core.SizedBytes{Lo: 2, Hi: -1}.Encode(make([]byte, 1), core.Encoding{})), func() error { _, err := core.SizedBytes{Lo: 2, Hi: -1}.Decode(core.Bytes(make([]byte, 1))); return err }(),
-			core.SchemaReasonByteLength{Actual: 1, Lower: 2}, core.DecodeReasonByteLength{Actual: 1, Lower: 2}},
-		{"a text past its size",
-			encode(core.SizedText{Lo: 1, Hi: 3}.Encode("abcd", core.Encoding{})), func() error { _, err := core.SizedText{Lo: 1, Hi: 3}.Decode(mustJSON(t, `"abcd"`)); return err }(),
-			core.SchemaReasonTextLength{Actual: 4, Lower: 1, Upper: core.Some(uint64(3))}, core.DecodeReasonTextLength{Actual: 4, Lower: 1, Upper: core.Some(uint64(3))}},
-		{"an array past its size",
-			encode(core.VecOf[uint64]{Lo: 1, Hi: 2, Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode([]uint64{1, 2, 3}, core.Encoding{})),
-			func() error {
-				_, err := core.VecOf[uint64]{Lo: 1, Hi: 2, Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode(mustJSON(t, `[1,2,3]`))
+			encode(core.SizedBytes{Lo: 2, Hi: core.Some(4)}.Encode(make([]byte, 5), core.Encoding{})), func() error {
+				_, err := core.SizedBytes{Lo: 2, Hi: core.Some(4)}.Decode(core.Bytes(make([]byte, 5)))
 				return err
 			}(),
-			core.SchemaReasonArrayLength{Actual: 3, Lower: 1, Upper: core.Some(uint64(2))}, core.DecodeReasonArrayLength{Actual: 3, Lower: 1, Upper: core.Some(uint64(2))}},
+			core.SchemaReasonByteLength{Actual: 5, Lower: 2, Upper: core.Some(uint32(4))}, core.DecodeReasonByteLength{Actual: 5, Lower: 2, Upper: core.Some(uint32(4))}},
+		{"a byte string below an unbounded size",
+			encode(core.SizedBytes{Lo: 2, Hi: core.None[int]()}.Encode(make([]byte, 1), core.Encoding{})), func() error {
+				_, err := core.SizedBytes{Lo: 2, Hi: core.None[int]()}.Decode(core.Bytes(make([]byte, 1)))
+				return err
+			}(),
+			core.SchemaReasonByteLength{Actual: 1, Lower: 2}, core.DecodeReasonByteLength{Actual: 1, Lower: 2}},
+		{"a text past its size",
+			encode(core.SizedText{Lo: 1, Hi: core.Some(3)}.Encode("abcd", core.Encoding{})), func() error {
+				_, err := core.SizedText{Lo: 1, Hi: core.Some(3)}.Decode(mustJSON(t, `"abcd"`))
+				return err
+			}(),
+			core.SchemaReasonTextLength{Actual: 4, Lower: 1, Upper: core.Some(uint32(3))}, core.DecodeReasonTextLength{Actual: 4, Lower: 1, Upper: core.Some(uint32(3))}},
+		{"an array past its size",
+			encode(core.VecOf[uint64]{Lo: 1, Hi: core.Some(2), Enc: core.EncodeUint, Dec: core.DecodeUint}.Encode([]uint64{1, 2, 3}, core.Encoding{})),
+			func() error {
+				_, err := core.VecOf[uint64]{Lo: 1, Hi: core.Some(2), Enc: core.EncodeUint, Dec: core.DecodeUint}.Decode(mustJSON(t, `[1,2,3]`))
+				return err
+			}(),
+			core.SchemaReasonArrayLength{Actual: 3, Lower: 1, Upper: core.Some(uint32(2))}, core.DecodeReasonArrayLength{Actual: 3, Lower: 1, Upper: core.Some(uint32(2))}},
 		{"a text outside its pattern",
 			encode(core.Matching{Pattern: core.PatternHex}.Encode("0A", core.Encoding{})), func() error {
 				_, err := core.Matching{Pattern: core.PatternHex}.Decode(mustJSON(t, `"0A"`))
@@ -690,10 +700,10 @@ func TestAnEncoderRefusesWithTheDecodersPayload(t *testing.T) {
 
 // A sized pattern (`(text .size (lo..hi)) .regexp`) checks the size before the pattern, decoding and encoding alike.
 func TestASizedPatternChecksItsSizeFirst(t *testing.T) {
-	codec := core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 4}
+	codec := core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: core.Some(4)}
 	long, _ := core.Text("zzzzzz")
 	_, err := codec.Decode(long)
-	expectRefusal(t, "a long text that does not match", err, keys(), core.DecodeReasonTextLength{Actual: 6, Lower: 0, Upper: core.Some[uint64](4)})
+	expectRefusal(t, "a long text that does not match", err, keys(), core.DecodeReasonTextLength{Actual: 6, Lower: 0, Upper: core.Some[uint32](4)})
 	odd, _ := core.Text("abc")
 	_, err = codec.Decode(odd)
 	expectRefusal(t, "a short text that does not match", err, keys(), core.DecodeReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("abc")})
@@ -753,5 +763,65 @@ func TestARefusedIntegerIsNamedByItsSignAndMagnitudesBitLength(t *testing.T) {
 	_, err := only5.Decode(core.Int64(-1 << 62))
 	if got := err.Error(); got != "<root>: a negative integer of 63 bits outside 5..5" {
 		t.Errorf("message %q", got)
+	}
+}
+
+// A size bound is 0 <= Lo <= Hi <= MaxEncodedBytes (conformance.md section 6): any other, a negative one included, is
+// the codec's misuse (schemaSizeBounds), refused before any value is read, in each sized codec; 0 and the ceiling are
+// bounds, reported exactly.
+func TestSizeBoundsPastTheCeilingOrOutOfOrderAreTheCodecsMisuse(t *testing.T) {
+	ceiling := core.MaxEncodedBytes
+	encoding := core.CanonicalError(core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonMisuse{Misuse: core.CodecMisuseSchemaSizeBounds}})
+	decoding := error(core.Failure(core.DecodeReasonMisuse{Misuse: core.CodecMisuseSchemaSizeBounds}))
+	refuse := func(core.Value) (core.Value, error) { return core.Value{}, nil }
+	type bounds struct {
+		lo int
+		hi core.Optional[int]
+	}
+	misused := []bounds{
+		{ceiling + 1, core.None[int]()},
+		{0, core.Some(ceiling + 1)},
+		{2, core.Some(1)},
+		{ceiling + 1, core.Some(ceiling)},
+		{-1, core.None[int]()},
+		{0, core.Some(-1)},
+		{-2, core.Some(-1)},
+	}
+	for _, b := range misused {
+		at := fmt.Sprintf("%d..%v", b.lo, b.hi)
+		check := func(what string, err, want error) {
+			t.Helper()
+			if !reflect.DeepEqual(err, want) {
+				t.Errorf("%s %s: %#v, want %#v", what, at, err, want)
+			}
+		}
+		_, err := core.SizedBytes{Lo: b.lo, Hi: b.hi}.Encode(nil, core.Encoding{})
+		check("bytes encoded", err, encoding)
+		_, err = core.SizedBytes{Lo: b.lo, Hi: b.hi}.Decode(core.Null())
+		check("bytes decoded, before the value", err, decoding)
+		_, err = core.SizedText{Lo: b.lo, Hi: b.hi}.Encode("", core.Encoding{})
+		check("text encoded", err, encoding)
+		_, err = core.SizedText{Lo: b.lo, Hi: b.hi}.Decode(core.Null())
+		check("text decoded, before the value", err, decoding)
+		_, err = core.SizedMatching{Pattern: core.PatternHex, Lo: b.lo, Hi: b.hi}.Encode("", core.Encoding{})
+		check("matching encoded", err, encoding)
+		_, err = core.SizedMatching{Pattern: core.PatternHex, Lo: b.lo, Hi: b.hi}.Decode(core.Null())
+		check("matching decoded, before the value", err, decoding)
+		_, err = core.VecOf[core.Value]{Lo: b.lo, Hi: b.hi, Enc: core.EncodeAny, Dec: refuse}.Encode(nil, core.Encoding{})
+		check("array encoded", err, encoding)
+		_, err = core.VecOf[core.Value]{Lo: b.lo, Hi: b.hi, Enc: core.EncodeAny, Dec: refuse}.Decode(core.Null())
+		check("array decoded, before the value", err, decoding)
+	}
+	bound := uint32(ceiling)
+	if got, err := (core.SizedBytes{Lo: 0, Hi: core.Some(0)}).Decode(core.Bytes(nil)); err != nil || len(got) != 0 {
+		t.Errorf("0..0: %v, %v", got, err)
+	}
+	_, err := core.SizedBytes{Lo: ceiling, Hi: core.Some(ceiling)}.Decode(core.Bytes(nil))
+	if want := error(core.Failure(core.DecodeReasonByteLength{Actual: 0, Lower: bound, Upper: core.Some(bound)})); !reflect.DeepEqual(err, want) {
+		t.Errorf("the ceiling is a bound: %#v, want %#v", err, want)
+	}
+	_, err = core.SizedText{Lo: ceiling, Hi: core.None[int]()}.Encode("", core.Encoding{})
+	if want := core.CanonicalError(core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonTextLength{Actual: 0, Lower: bound}}); !reflect.DeepEqual(err, want) {
+		t.Errorf("the ceiling is a lower bound: %#v, want %#v", err, want)
 	}
 }

@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use dilf4s_core::codec::MAX_WIRE_PATH;
-use dilf4s_core::codec::Model as _;
+use dilf4s_core::codec::{Model as _, ToCborError};
 use dilf4s_core::generated::codec_errors::{DecodeReason, IntegerBound, NotJson, PathSegment, SchemaReason, ValueKind};
 use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::{
@@ -35,8 +35,8 @@ use dilf4s_core::{BigInt, CanonicalError, DecodeFailure};
 use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, MalformedReason};
 use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId, VectorError};
 use dilf4s_zk_cases::{
-    Body, Case, Failure, Family, Informative, JlvmRefusal, Output, Refusal, Request, Response, Unwired, Warning, Wire,
-    run,
+    Body, Case, Failure, Family, Informative, JlvmRefusal, Output, Refusal, Request, Response, Unwired, UnwiredCause,
+    Warning, Wire, run,
 };
 use dilf4s_zk_host::execute;
 use sp1_core_executor::SyscallCode;
@@ -600,7 +600,8 @@ fn an_unencodable_value_crosses_the_boundary_with_its_cause() {
         upper: Some(IntegerBound::Exact { value: BigInt::from(bound - 1) }),
     };
     assert_eq!(unencodable.family(), Family::Canonical, "the value's family");
-    assert_eq!(unencodable.cause(), &CanonicalError::TypeMismatch { reason: range }, "the codec's refusal");
+    let cause = CanonicalError::TypeMismatch { reason: range };
+    assert_eq!(unencodable.cause(), &ToCborError::Canonical(cause.clone()), "the codec's refusal");
     let sent = Unwired::of(&unencodable).unwrap_or_else(|u| panic!("a codec's refusal encodes: {u}"));
     let mut values = SP1PublicValues::new();
     values.write(&Response { zkvm: true, body: Body::Run(Err(sent.clone())) });
@@ -608,7 +609,10 @@ fn an_unencodable_value_crosses_the_boundary_with_its_cause() {
     let Body::Run(Err(read)) = read.body else { panic!("the refusal, read back: {:?}", read.body) };
     assert_eq!(read, sent, "the refusal, read back");
     assert_eq!(read.family, Family::Canonical, "its family");
-    assert_eq!(read.cause.decode().as_ref(), Ok(unencodable.cause()), "its cause, decoded whole");
+    let UnwiredCause::Canonical(wired) = &read.cause else {
+        panic!("the codec's refusal, in its family: {:?}", read.cause)
+    };
+    assert_eq!(wired.decode(), Ok(cause), "its cause, decoded whole");
 }
 
 #[test]

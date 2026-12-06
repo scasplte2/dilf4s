@@ -45,7 +45,12 @@ fn claimed<H: Hasher>(
         mode.check_key(k)?;
     }
     within(entries.iter().map(|(_, v)| v.weight()))?;
-    Ok(entries.iter().map(|(k, v)| (k.to_vec(), hashing.value_of(v))).collect())
+    // within MAX_PROOF_WEIGHT, each commitment is far within the ceiling
+    entries
+        .iter()
+        .map(|(k, v)| hashing.value_of(v).map(|h| (k.to_vec(), h)))
+        .collect::<Result<_, _>>()
+        .map_err(|_| TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT })
 }
 
 /// A listing's verdict, or `NotCovered` naming the query it was asked.
@@ -69,7 +74,8 @@ pub fn trie_verify<H: Hasher>(
     let p = TrieProof::<H>::from_value(proof)?;
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
     match v.lookup_bits(&path) {
-        Lookup::Present(h) => Ok(*value != Value::Null && hashing.value_of(value) == h),
+        Lookup::Present(h) => Ok(*value != Value::Null
+            && hashing.value_of(value).map_err(|_| TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT })? == h),
         Lookup::Absent => Ok(*value == Value::Null),
         Lookup::NotCovered => Err(TrieError::NotCovered { query: TrieQuery::Key }),
     }

@@ -20,6 +20,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.Groth16Error;
 import xyz.kd5ujc.dilf4s.error.MerkleError;
 import xyz.kd5ujc.dilf4s.error.PoseidonMerkleError;
@@ -63,6 +64,24 @@ public class ProofVectorsTest {
         final Value v = cbor(str(c, "cbor"));
         same(hexAt(c, "commitment"), ok(ValueCommitment.bytes(v), "commitment"), "commitment of " + str(c, "cbor"));
         same(hexAt(c, "leafHash"), ok(Merkle.valueLeafHash(SHA256, v), "value leaf"), "leaf hash of " + str(c, "cbor"));
+      }),
+      Stream.<Executable>of(() -> assertEquals(8, rows(m, "commitmentLimits").size(), "commitment limit rows")),
+      rows(m, "commitmentLimits").stream().map(c -> (Executable) () -> {
+        // the tag byte and a byte string's raw bytes, or any other value's encoding, count against the limit
+        final String name = str(c, "name");
+        final Value v = built(c, "value");
+        final long max = num(c, "maxBytes");
+        final Result<byte[], EncodeError> within = ValueCommitment.bytesWithin(v, max);
+        if (c.get("commitment").isPresent()) {
+          same(hexAt(c, "commitment"), ok(within, name), name);
+        } else {
+          assertEquals(get(map(get(c, "outcome")), "encodeError"), ErrorWire.encode(err(within, name)), name);
+        }
+        if (max >= Cbor.MAX_ENCODED_BYTES) {
+          final Result<byte[], EncodeError> whole = ValueCommitment.bytes(v);
+          assertEquals(within instanceof Result.Ok<byte[], EncodeError> limited ? hex(limited.value()) : err(within, name),
+            whole instanceof Result.Ok<byte[], EncodeError> unlimited ? hex(unlimited.value()) : err(whole, name), name + ": without a limit");
+        }
       }),
       Stream.<Executable>of(() -> assertEquals(13, rows(m, "malformed").size(), "malformed rows")),
       rows(m, "malformed").stream().map(x -> (Executable) () -> {

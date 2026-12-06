@@ -13,12 +13,12 @@ type DigestHex = string
 
 // EncodeDigestHex is the canonical value of x, encoded at at.
 func EncodeDigestHex(x DigestHex, at Encoding) (Value, error) {
-	return SizedMatching{Pattern: PatternHex, Lo: 0, Hi: 128}.Encode(x, at)
+	return SizedMatching{Pattern: PatternHex, Lo: 0, Hi: Some(128)}.Encode(x, at)
 }
 
 // DecodeDigestHex is the DigestHex of v.
 func DecodeDigestHex(v Value) (DigestHex, error) {
-	return SizedMatching{Pattern: PatternHex, Lo: 0, Hi: 128}.Decode(v)
+	return SizedMatching{Pattern: PatternHex, Lo: 0, Hi: Some(128)}.Decode(v)
 }
 
 // ExpansionRefusal is `expansion-refusal` (shared/schemas/hash-errors.cddl).

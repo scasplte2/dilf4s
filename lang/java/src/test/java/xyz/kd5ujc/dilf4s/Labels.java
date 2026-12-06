@@ -266,7 +266,8 @@ final class Labels {
   /** A {@code limits} row's encoding in {@code canonical_encoding_v2.json}. */
   enum LimitEncoding implements V.Wire {
     CBOR("cbor"),
-    JSON("json");
+    JSON("json"),
+    CONTENT_HASH("contentHash");
 
     private final String wire;
 

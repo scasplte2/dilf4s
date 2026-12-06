@@ -257,6 +257,49 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(expect.same(Right(CanonicalValue.CBytes(ByteVector.empty)), Codec.sizedBytes(0L, Some(0L)).encode(ByteVector.empty)))
   }
 
+  pureTest("a size bound past the ceiling or below its lower bound is the codec's misuse; 0 and the ceiling are bounds") {
+    import scodec.bits.ByteVector
+    val ceiling = Cbor.MaxEncodedBytes
+    val decoded = Left(DecodeFailure(Nil, DecodeReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)))
+    val encoded = Left(CanonicalError.TypeMismatch(SchemaReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)))
+    val value = CanonicalValue.CNull
+    val misused = List[(Int, Option[Int])](
+      (ceiling + 1, None),
+      (0, Some(ceiling + 1)),
+      (2, Some(1)),
+      (ceiling + 1, Some(ceiling)),
+      (-2, Some(-1))
+    )
+    val each = misused.map { case (lo, hi) =>
+      expect
+        .same(decoded, Codec.sizedBytes(lo.toLong, hi.map(_.toLong)).decoder.decode(value))
+        .and(expect.same(encoded, Codec.sizedBytes(lo.toLong, hi.map(_.toLong)).encode(ByteVector.empty)))
+        .and(expect.same(decoded, Codec.sizedText(lo, hi).decoder.decode(value)))
+        .and(expect.same(encoded, Codec.sizedText(lo, hi).encode("")))
+        .and(expect.same(decoded, Codec.sizedMatching(TextPattern.Hex, lo, hi).decoder.decode(value)))
+        .and(expect.same(encoded, Codec.sizedMatching(TextPattern.Hex, lo, hi).encode("")))
+        .and(expect.same(decoded, Codec.vector(Codec.int, lo, hi).decoder.decode(value)))
+        .and(expect.same(encoded, Codec.vector(Codec.int, lo, hi).encode(Vector.empty)))
+    }
+    // a 64-bit bound past the ceiling is the same misuse
+    val wide = expect
+      .same(decoded, Codec.sizedBytes(Long.MaxValue, None).decoder.decode(value))
+      .and(expect.same(decoded, Codec.sizedBytes(0L, Some(ceiling.toLong + 1)).decoder.decode(value)))
+    val bounds = expect
+      .same(
+        Left(DecodeFailure(Nil, DecodeReason.ByteLength(0L, ceiling, Some(ceiling)))),
+        Codec.sizedBytes(ceiling.toLong, Some(ceiling.toLong)).decoder.decode(CanonicalValue.CBytes(ByteVector.empty))
+      )
+      .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.TextLength(0L, ceiling, None))), Codec.sizedText(ceiling, None).encode("")))
+      .and(
+        expect.same(
+          Left(DecodeFailure(Nil, DecodeReason.ArrayLength(0, 1, Some(ceiling)))),
+          Codec.vector(Codec.int, 1, Some(ceiling)).decoder.decode(CanonicalValue.array(Vector.empty).fixture)
+        )
+      )
+    each.foldLeft(wide.and(bounds))(_ and _)
+  }
+
   pureTest("a wide end is wider than 128 bits on the wire too") {
     val at128 = map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(false), "bits" -> int(128))
     val at129 = map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(false), "bits" -> int(129))
@@ -288,10 +331,8 @@ object FamilyCodecSuite extends SimpleIOSuite {
     val families = Vector(
       holds(wire.BuildError.codec, wire.BuildError.TooManyCopies(BigInt(P), BigInt(P))),
       holds(wire.CanonicalError.codec, wire.CanonicalError.UnexpectedEnd(P)),
-      holds(wire.DecodeReason.codec, wire.DecodeReason.ByteLength(P, P, Some(Long.MaxValue))),
-      holds(wire.EncodeError.codec, wire.EncodeError.TooLarge(P)),
-      holds(wire.RenderError.codec, wire.RenderError.TooLarge(P)),
-      holds(wire.SchemaReason.codec, wire.SchemaReason.ArrayLength(P, P, Some(Long.MaxValue))),
+      holds(wire.DecodeReason.codec, wire.DecodeReason.ByteLength(P, 0, Some(Cbor.MaxEncodedBytes))),
+      holds(wire.SchemaReason.codec, wire.SchemaReason.ArrayLength(P, 0, Some(Cbor.MaxEncodedBytes))),
       holds(h.HashError.codec, h.HashError.InvalidLength(h.HashAlgorithm.Sha256, 32L, P)),
       holds(b.BloomError.codec, b.BloomError.ByteLength(16, P)),
       holds(c.CryptoEncodingReason.codec, c.CryptoEncodingReason.Width(P, P + 1)),
@@ -321,7 +362,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
       holds(s.StoreError.codec, s.StoreError.NotFound(P, Preview.of("00"))),
       holds(j.JlvmCryptoReason.codec, j.JlvmCryptoReason.ByteWidth(j.JlvmRole.Argument, 32L, P))
     )
-    expect.same(34, families.size).and(families.reduce(_ and _))
+    expect.same(32, families.size).and(families.reduce(_ and _))
   }
 
   pureTest("the integer rule: a 64-bit field refuses 2^63 and a bounded size 2^53, typed, both ways, never wrapped") {
@@ -356,7 +397,26 @@ object FamilyCodecSuite extends SimpleIOSuite {
           wire.DecodeReason.codec.decoder.decode(map("kind" -> txt("ArrayLength"), "actual" -> int(BigInt(P)), "lower" -> int(0)))
         )
       )
-      .and(expect.same(Left(mismatch(false, 54, MaxSafe)), wire.DecodeReason.codec.encode(wire.DecodeReason.ArrayLength(P, 0L, None))))
+      .and(expect.same(Left(mismatch(false, 54, MaxSafe)), wire.DecodeReason.codec.encode(wire.DecodeReason.ArrayLength(P, 0, None))))
+  }
+
+  pureTest("the integer rule: a size bound and a byte limit hold their ceiling and refuse one past it, typed, both ways") {
+    def range(bits: Int, upper: BigInt) =
+      DecodeReason.IntegerRange(false, bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(upper)))
+    def mismatch(bits: Int, upper: BigInt) = CanonicalError.TypeMismatch(SchemaReason.IntegerRange(false, bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(upper))))
+    val at = (k: String) => List(PathSegment.Key(Preview.of(k)))
+    val encoding = BigInt(Cbor.MaxEncodedBytes)
+    val rendering = BigInt(CanonicalJson.MaxRenderBytes)
+    val tooLarge = (limit: BigInt) => map("kind" -> txt("TooLarge"), "limit" -> int(limit))
+    val byteLength = (lower: BigInt) => map("kind" -> txt("ByteLength"), "actual" -> int(0), "lower" -> int(lower))
+    holds(wire.EncodeError.codec, wire.EncodeError.TooLarge(Cbor.MaxEncodedBytes))
+      .and(holds(wire.RenderError.codec, wire.RenderError.TooLarge(CanonicalJson.MaxRenderBytes)))
+      .and(holds(wire.SchemaReason.codec, wire.SchemaReason.TextLength(0L, Cbor.MaxEncodedBytes, Some(Cbor.MaxEncodedBytes))))
+      .and(expect.same(Left(DecodeFailure(at("limit"), range(31, encoding))), wire.EncodeError.codec.decoder.decode(tooLarge(encoding + 1))))
+      .and(expect.same(Left(DecodeFailure(at("limit"), range(29, rendering))), wire.RenderError.codec.decoder.decode(tooLarge(rendering + 1))))
+      .and(expect.same(Left(DecodeFailure(at("lower"), range(31, encoding))), wire.DecodeReason.codec.decoder.decode(byteLength(encoding + 1))))
+      .and(expect.same(Left(mismatch(31, encoding)), wire.EncodeError.codec.encode(wire.EncodeError.TooLarge(Int.MaxValue))))
+      .and(expect.same(Left(mismatch(29, rendering)), wire.RenderError.codec.encode(wire.RenderError.TooLarge(CanonicalJson.MaxRenderBytes + 1))))
   }
 
   /** A closed native type of the test's own, projected case by case: no case falls into another's projection. */

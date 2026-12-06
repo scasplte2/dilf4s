@@ -842,9 +842,10 @@ func DecodeCanonicalErrorKind(v Value) (CanonicalErrorKind, error) {
 // CodecMisuse is `codec-misuse` (shared/schemas/codec-errors.cddl).
 //
 // A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
-// ("schemaNames") and a family or an enumeration of no cases ("schemaCases") are one in every SDK that can be given
-// them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do not
-// rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+// ("schemaNames"), a family or an enumeration of no cases ("schemaCases"), and size bounds other than 0 <= lo <= hi <=
+// limits.canonical-max-encoded-bytes ("schemaSizeBounds", conformance.md section 6) are one in every SDK that can be
+// given them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do
+// not rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
 // or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
 // decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
 // is not a result; a codec that is not one; a codec referring to itself without reading or writing a container; a codec
@@ -994,14 +995,15 @@ func (e DecodeReasonIntegerRange) Error() string {
 
 // A byte string outside the schema's size.
 type DecodeReasonByteLength struct {
-	// Its length in bytes.
+	// Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a caller's bytes,
+	// which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading them.
 	Actual uint64
 
 	// The least length.
-	Lower uint64
+	Lower uint32
 
 	// The greatest length, if bounded.
-	Upper Optional[uint64]
+	Upper Optional[uint32]
 }
 
 // Kind is DecodeReasonKindByteLength.
@@ -1022,10 +1024,10 @@ type DecodeReasonTextLength struct {
 	Actual uint64
 
 	// The least length.
-	Lower uint64
+	Lower uint32
 
 	// The greatest length, if bounded.
-	Upper Optional[uint64]
+	Upper Optional[uint32]
 }
 
 // Kind is DecodeReasonKindTextLength.
@@ -1046,10 +1048,10 @@ type DecodeReasonArrayLength struct {
 	Actual uint64
 
 	// The least number.
-	Lower uint64
+	Lower uint32
 
 	// The greatest number, if bounded.
-	Upper Optional[uint64]
+	Upper Optional[uint32]
 }
 
 // Kind is DecodeReasonKindArrayLength.
@@ -1314,7 +1316,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := VecOf[ValueKind]{Lo: 1, Hi: 8, Enc: EncodeValueKind, Dec: DecodeValueKind}.Encode(e.Expected, inner)
+		f1, err := VecOf[ValueKind]{Lo: 1, Hi: Some(8), Enc: EncodeValueKind, Dec: DecodeValueKind}.Encode(e.Expected, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1354,11 +1356,11 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		f2, err := Uint32In{Lo: 0, Hi: 2147483639}.Encode(e.Lower, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1372,11 +1374,11 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		f2, err := Uint32In{Lo: 0, Hi: 2147483639}.Encode(e.Lower, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1390,11 +1392,11 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		f2, err := Uint32In{Lo: 0, Hi: 2147483639}.Encode(e.Lower, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1563,7 +1565,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", VecOf[ValueKind]{Lo: 1, Hi: 8, Enc: EncodeValueKind, Dec: DecodeValueKind}.Decode)
+		f0, err := Required(f, "expected", VecOf[ValueKind]{Lo: 1, Hi: Some(8), Enc: EncodeValueKind, Dec: DecodeValueKind}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1603,11 +1605,11 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1621,11 +1623,11 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1639,11 +1641,11 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -1957,7 +1959,7 @@ func EncodeDecodeRefusal(x DecodeRefusal, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := VecOf[PathSegment]{Lo: 0, Hi: 16, Enc: EncodePathSegment, Dec: DecodePathSegment}.Encode(e.Path, inner)
+		f2, err := VecOf[PathSegment]{Lo: 0, Hi: Some(16), Enc: EncodePathSegment, Dec: DecodePathSegment}.Encode(e.Path, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1996,7 +1998,7 @@ func DecodeDecodeRefusal(v Value) (DecodeRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "path", VecOf[PathSegment]{Lo: 0, Hi: 16, Enc: EncodePathSegment, Dec: DecodePathSegment}.Decode)
+		f1, err := Required(f, "path", VecOf[PathSegment]{Lo: 0, Hi: Some(16), Enc: EncodePathSegment, Dec: DecodePathSegment}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2054,8 +2056,8 @@ type EncodeError interface {
 
 // The encoding is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
 type EncodeErrorTooLarge struct {
-	// The limit, in bytes.
-	Limit uint64
+	// The limit, in bytes: never past the encoding ceiling, which a caller's larger limit is applied as.
+	Limit uint32
 }
 
 // Kind is EncodeErrorKindTooLarge.
@@ -2101,7 +2103,7 @@ func EncodeEncodeError(x EncodeError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := Uint32In{Lo: 0, Hi: 2147483639}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -2132,7 +2134,7 @@ func DecodeEncodeError(v Value) (EncodeError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "limit", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -2737,7 +2739,7 @@ func EncodeJsonDecoderPath(x JsonDecoderPath, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := VecOf[PathSegment]{Lo: 0, Hi: 16, Enc: EncodePathSegment, Dec: DecodePathSegment}.Encode(e.Segments, inner)
+		f1, err := VecOf[PathSegment]{Lo: 0, Hi: Some(16), Enc: EncodePathSegment, Dec: DecodePathSegment}.Encode(e.Segments, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -2767,7 +2769,7 @@ func DecodeJsonDecoderPath(v Value) (JsonDecoderPath, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "segments", VecOf[PathSegment]{Lo: 0, Hi: 16, Enc: EncodePathSegment, Dec: DecodePathSegment}.Decode)
+		f0, err := Required(f, "segments", VecOf[PathSegment]{Lo: 0, Hi: Some(16), Enc: EncodePathSegment, Dec: DecodePathSegment}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -3884,8 +3886,8 @@ func (e RenderErrorCanonical) Error() string {
 
 // The JSON is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
 type RenderErrorTooLarge struct {
-	// The limit, in UTF-8 bytes.
-	Limit uint64
+	// The limit, in UTF-8 bytes: never past the rendering ceiling, which a caller's larger limit is applied as.
+	Limit uint32
 }
 
 // Kind is RenderErrorKindTooLarge.
@@ -3923,7 +3925,7 @@ func EncodeRenderError(x RenderError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		f1, err := Uint32In{Lo: 0, Hi: 536870888}.Encode(e.Limit, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -3954,7 +3956,7 @@ func DecodeRenderError(v Value) (RenderError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "limit", Uint32In{Lo: 0, Hi: 536870888}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4080,14 +4082,15 @@ func (e SchemaReasonIntegerRange) Error() string {
 
 // A byte string outside the schema's size.
 type SchemaReasonByteLength struct {
-	// Its length in bytes.
+	// Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a caller's bytes,
+	// which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading them.
 	Actual uint64
 
 	// The least length.
-	Lower uint64
+	Lower uint32
 
 	// The greatest length, if bounded.
-	Upper Optional[uint64]
+	Upper Optional[uint32]
 }
 
 // Kind is SchemaReasonKindByteLength.
@@ -4108,10 +4111,10 @@ type SchemaReasonTextLength struct {
 	Actual uint64
 
 	// The least length.
-	Lower uint64
+	Lower uint32
 
 	// The greatest length, if bounded.
-	Upper Optional[uint64]
+	Upper Optional[uint32]
 }
 
 // Kind is SchemaReasonKindTextLength.
@@ -4128,15 +4131,16 @@ func (e SchemaReasonTextLength) Error() string {
 
 // An array outside the schema's size.
 type SchemaReasonArrayLength struct {
-	// Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have
-	// any length in no memory.
+	// Its number of elements: 64-bit, past the ceiling the bounds are held to, since an array of a zero-sized type (Rust
+	// `Vec<()>`, Go `[]struct{}`) may have any length in no memory, and its length is checked against the bounds before
+	// any element is encoded.
 	Actual uint64
 
 	// The least number.
-	Lower uint64
+	Lower uint32
 
 	// The greatest number, if bounded.
-	Upper Optional[uint64]
+	Upper Optional[uint32]
 }
 
 // Kind is SchemaReasonKindArrayLength.
@@ -4434,11 +4438,11 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		f2, err := Uint32In{Lo: 0, Hi: 2147483639}.Encode(e.Lower, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4452,11 +4456,11 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		f2, err := Uint32In{Lo: 0, Hi: 2147483639}.Encode(e.Lower, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4470,11 +4474,11 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		f2, err := Uint32In{Lo: 0, Hi: 2147483639}.Encode(e.Lower, inner)
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
 		if err != nil {
 			return Value{}, err
 		}
@@ -4683,11 +4687,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4701,11 +4705,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -4719,11 +4723,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
 		if err != nil {
 			return nil, err
 		}

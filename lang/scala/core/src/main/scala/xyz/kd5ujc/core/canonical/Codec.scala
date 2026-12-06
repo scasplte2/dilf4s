@@ -21,7 +21,7 @@ object Codec {
 
   private def mismatch(reason: SchemaReason): CanonicalError = CanonicalError.TypeMismatch(reason)
 
-  /** An encoder's refusal of its own size bounds, a negative one ([[CanonicalDecoder.sizeBounds]]). */
+  /** An encoder's refusal of its own size bounds ([[CanonicalDecoder.sizeBounds]]). */
   private val boundsMisuse: CanonicalError = mismatch(SchemaReason.Misuse(CodecMisuse.SchemaSizeBounds))
 
   /** Any canonical value, unchanged (CDDL `any`). */
@@ -92,7 +92,7 @@ object Codec {
     Codec(
       b =>
         if (!CanonicalDecoder.sizeBounds(lo, hi)) boundsMisuse.asLeft
-        else Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteLength(b.size, lo, hi))),
+        else Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteLength(b.size, lo.toInt, hi.map(_.toInt)))),
       CanonicalDecoder.sizedBytes(lo, hi)
     )
 
@@ -104,7 +104,7 @@ object Codec {
         else
           CanonicalValue.text(s).flatMap { t =>
             val n = Utf16.utf8Length(s)
-            Either.cond(n >= lo && hi.forall(n <= _), t, mismatch(SchemaReason.TextLength(n, lo.toLong, hi.map(_.toLong))))
+            Either.cond(n >= lo && hi.forall(n <= _), t, mismatch(SchemaReason.TextLength(n, lo, hi)))
           },
       CanonicalDecoder.sizedText(lo, hi)
     )
@@ -179,7 +179,7 @@ object Codec {
       xs =>
         if (!CanonicalDecoder.sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse.asLeft
         else if (xs.size < min || max.exists(xs.size > _))
-          mismatch(SchemaReason.ArrayLength(xs.size.toLong, min.toLong, max.map(_.toLong))).asLeft
+          mismatch(SchemaReason.ArrayLength(xs.size.toLong, min, max)).asLeft
         else xs.traverse(element.encode).flatMap(CanonicalValue.array),
       CanonicalDecoder.vector(min, max)(using element.decoder)
     )

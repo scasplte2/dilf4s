@@ -795,15 +795,22 @@ def test_a_built_value_asks_for_no_more_than_the_platform_holds() -> None:
     assert ok(core.build_value(null, [("wrap", pair, 40)]), "2**40 nulls").weight == 2**41 - 1
 
 
-def test_a_budget_past_the_wire_limit_is_refused_at_that_limit() -> None:
-    """A limit past 2**63 - 1, the largest a refusal holds, is applied as that one: no encoding is longer."""
+def test_a_budget_past_the_ceiling_is_refused_at_the_ceiling() -> None:
+    """A limit past the encoding ceiling (2**31 - 9) or the rendering ceiling (2**29 - 24) is applied as it, in every
+    form, and so is each form without a limit: no encoding or rendering is longer, and no digest is given past it."""
     pair = bytes.fromhex("8261246124")
     saturated = ok(core.build_value(bytes.fromhex("f6"), [("wrap", pair, 70)]), "2**70 nulls")
-    ceiling = 2**63 - 1
-    assert saturated.weight == ceiling
-    assert core.cbor_encoded_length_within(saturated, 2**64 - 1) == Err(encode.TooLarge(limit=ceiling))
-    assert core.cbor_encode_within(saturated, 2**64 - 1) == Err(encode.TooLarge(limit=ceiling))
-    assert core.json_render(saturated, 2**64 - 1) == Err(render.TooLarge(limit=ceiling))
+    assert saturated.weight == 2**63 - 1
+    encoding, rendering = 2**31 - 9, 2**29 - 24
+    refused = Err(encode.TooLarge(limit=encoding))
+    assert core.cbor_encoded_length_within(saturated, 2**64 - 1) == refused
+    assert core.cbor_encode_within(saturated, 2**64 - 1) == refused
+    assert core.cbor_encode(saturated) == refused, "the encoding without a limit"
+    assert core.value_commitment(saturated) == refused, "the commitment without a limit"
+    assert core.value_commitment_within(saturated, 2**64 - 1) == refused
+    assert core.content_hash("SHA-256", "dilf4s/test/ceiling/v1", saturated) == refused, "the content hash"
+    assert core.content_hash_within("SHA-256", "dilf4s/test/ceiling/v1", saturated, 2**64 - 1) == refused
+    assert core.json_render(saturated, 2**64 - 1) == Err(render.TooLarge(limit=rendering))
     assert core.cbor_encode_within(saturated, 5) == Err(encode.TooLarge(limit=5)), "a lower limit as given"
 
 

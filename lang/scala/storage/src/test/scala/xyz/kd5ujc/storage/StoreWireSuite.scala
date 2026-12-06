@@ -97,7 +97,7 @@ object StoreWireSuite extends FunSuite {
       EncodingReason.Canonical(trailing)               -> wire.StoreEncodingReason.Value(canonicalValue),
       EncodingReason.Decode(missing)                   -> wire.StoreEncodingReason.Value(missingValue),
       EncodingReason.Hash(short)                       -> wire.StoreEncodingReason.Hash(short),
-      EncodingReason.EncodedSize(Cbor.TooLarge(1024L)) -> wire.StoreEncodingReason.EncodedSize(1024L),
+      EncodingReason.EncodedSize(Cbor.TooLarge(1024)) -> wire.StoreEncodingReason.EncodedSize(1024L),
       EncodingReason.StateKey(StateKeyError.InvalidSegment(key, 1L)) -> wire.StoreEncodingReason.StateKey(
         StateKeyError.InvalidSegment(key, 1L)
       ),

@@ -126,7 +126,7 @@ object JsonRenderSuite extends SimpleIOSuite with Checkers {
       val bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length.toLong
       expect
         .same(Right(text), CanonicalJson.renderWithin(v, bytes))
-        .and(expect.same(Left(RenderError.TooLarge(bytes - 1)), CanonicalJson.renderWithin(v, bytes - 1)))
+        .and(expect.same(Left(RenderError.TooLarge((bytes - 1).toInt)), CanonicalJson.renderWithin(v, bytes - 1)))
     }
   }
 
@@ -135,16 +135,16 @@ object JsonRenderSuite extends SimpleIOSuite with Checkers {
     val dag = get(BuiltValues.build(BuiltValues.of(CInt(1)).wrap(BuiltValues.Pair, 70)))
     expect
       .same(Weight.Max, dag.weight)
-      .and(expect.same(Left(RenderError.TooLarge(1000L)), counted(dag, 1000L)))
-      .and(expect.same(Left(RenderError.TooLarge(1000L)), CanonicalJson.renderWithin(dag, 1000L)))
+      .and(expect.same(Left(RenderError.TooLarge(1000)), counted(dag, 1000L)))
+      .and(expect.same(Left(RenderError.TooLarge(1000)), CanonicalJson.renderWithin(dag, 1000L)))
       .and(
         expect.same(
           Left(RenderError.TooLarge(CanonicalJson.MaxRenderBytes)),
           CanonicalJson.render(dag)
         )
       )
-      .and(expect.same(Left(RenderError.TooLarge(10L)), counted(wide, 10L)))
-      .and(expect.same(Left(RenderError.TooLarge(0L)), CanonicalJson.renderWithin(CNull, -1L)))
+      .and(expect.same(Left(RenderError.TooLarge(10)), counted(wide, 10L)))
+      .and(expect.same(Left(RenderError.TooLarge(0)), CanonicalJson.renderWithin(CNull, -1L)))
       .and(expect.same(Right("null"), CanonicalJson.renderWithin(CNull, Long.MaxValue)))
   }
 
@@ -152,6 +152,6 @@ object JsonRenderSuite extends SimpleIOSuite with Checkers {
     val withBytes = get(CanonicalValue.array(Vector(get(CanonicalValue.text("x" * 50)), CBytes(scodec.bits.ByteVector(1)))))
     expect
       .same(Left(RenderError.Canonical(NotJsonRepresentable(NotJson.Bytes))), CanonicalJson.renderWithin(withBytes, 1000L))
-      .and(expect.same(Left(RenderError.TooLarge(20L)), CanonicalJson.renderWithin(withBytes, 20L)))
+      .and(expect.same(Left(RenderError.TooLarge(20)), CanonicalJson.renderWithin(withBytes, 20L)))
   }
 }

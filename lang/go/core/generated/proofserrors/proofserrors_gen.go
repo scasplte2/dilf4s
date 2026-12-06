@@ -4047,12 +4047,12 @@ type VersionKeyHex = string
 
 // EncodeVersionKeyHex is the canonical value of x, encoded at at.
 func EncodeVersionKeyHex(x VersionKeyHex, at core.Encoding) (core.Value, error) {
-	return core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 2048}.Encode(x, at)
+	return core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: core.Some(2048)}.Encode(x, at)
 }
 
 // DecodeVersionKeyHex is the VersionKeyHex of v.
 func DecodeVersionKeyHex(v core.Value) (VersionKeyHex, error) {
-	return core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 2048}.Decode(v)
+	return core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: core.Some(2048)}.Decode(v)
 }
 
 // VersionRefusal is `version-refusal` (shared/schemas/proofs-errors.cddl): an error family, by kind (VersionRefusalKind).

@@ -29,14 +29,14 @@ fn tag() -> DomainTag {
 /// commitment's plain hash.
 fn check<H: Hasher>(name: &str, value: &Value) {
     let t = TaggedHash::<H>::new(tag());
-    let encoded = cbor::encode(value);
-    assert_eq!(t.content(value), t.hash(&encoded), "{name}: content hash under {}", H::NAME);
-    let commitment = value_commitment(value);
+    let encoded = cbor::encode(value).unwrap();
+    assert_eq!(t.content(value), Ok(t.hash(&encoded)), "{name}: content hash under {}", H::NAME);
+    let commitment = value_commitment(value).unwrap();
     let mut streamed = t.start();
-    value_commitment_into(&mut streamed, value);
+    assert_eq!(value_commitment_into(&mut streamed, value), Ok(()), "{name}: within the ceiling");
     assert_eq!(streamed.finish(), t.hash(&commitment), "{name}: commitment hash under {}", H::NAME);
     let mut plain = Hashing::<H>::new();
-    plain.update_value(value);
+    assert_eq!(plain.update_value(value), Ok(()), "{name}: within the ceiling");
     assert_eq!(plain.finish().as_bytes(), H::hash_parts(&[&encoded]).as_ref(), "{name}: plain hash under {}", H::NAME);
 }
 
@@ -51,7 +51,7 @@ fn check_all(name: &str, value: &Value) {
     for a in HashAlgorithm::ALL {
         assert_eq!(
             a.content_hash(&tag(), value),
-            a.tagged_hash(&tag(), &cbor::encode(value)),
+            Ok(a.tagged_hash(&tag(), &cbor::encode(value).unwrap())),
             "{name}: content_hash under {}",
             a.name()
         );

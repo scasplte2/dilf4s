@@ -12,7 +12,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use dilf4s_core::Value;
-use dilf4s_core::error::HostType;
+use dilf4s_core::cbor::TooLarge;
+use dilf4s_core::error::{EncodeError, HostType};
 use dilf4s_core::hash::{Digest, HashAlgorithm, HashError, Hasher};
 use dilf4s_proofs::versioned::{
     BytesKey, Delta, Head, Replica, SnapshotBudget, SnapshotChunk, SnapshotError, SnapshotReader, SnapshotResource,
@@ -232,7 +233,7 @@ trait Vt: Send + Sync {
     fn version(&self, v: &Asked) -> R<Ver>;
     /// A claimed state root's width, `actual` bytes, before the root is read.
     fn check_state_root(&self, actual: usize) -> R<()>;
-    fn value_hash(&self, v: &Value) -> Vec<u8>;
+    fn value_hash(&self, v: &Value) -> Result<Vec<u8>, TooLarge>;
     fn bytes_hash(&self, b: &[u8]) -> Vec<u8>;
     fn decode_head(&self, v: &Value) -> R<HeadN>;
     fn encode_head(&self, h: &HeadN) -> R<Value>;
@@ -475,8 +476,8 @@ where
         Err(VtFail::from(VersionedTrieError::from(reason)))
     }
 
-    fn value_hash(&self, v: &Value) -> Vec<u8> {
-        self.0.value_hash(v).as_bytes().to_vec()
+    fn value_hash(&self, v: &Value) -> Result<Vec<u8>, TooLarge> {
+        self.0.value_hash(v).map(|d| d.as_bytes().to_vec())
     }
 
     fn bytes_hash(&self, b: &[u8]) -> Vec<u8> {
@@ -827,7 +828,8 @@ impl PyVersionedTrie {
         let py = value.py();
         call(py, || {
             let v = crate::boundary::value(value, at(0))?;
-            Ok(py_bytes(py, &py.detach(|| self.vt.value_hash(&v))))
+            let h = py.detach(|| self.vt.value_hash(&v));
+            Ok(py_bytes(py, &h.map_err(|e| EncodeError::from(e).refuse(py))?))
         })
     }
 

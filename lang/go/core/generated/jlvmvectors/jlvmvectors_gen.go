@@ -108,7 +108,7 @@ func EncodeBuiltValue(x BuiltValue, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Steps, inner, core.VecOf[BuiltStep]{Lo: 0, Hi: -1, Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Encode)
+	f1, err := core.EncodeOptional(x.Steps, inner, core.VecOf[BuiltStep]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -125,7 +125,7 @@ func DecodeBuiltValue(v core.Value) (BuiltValue, error) {
 	if err != nil {
 		return BuiltValue{}, err
 	}
-	f1, err := core.OptionalField(f, "steps", core.VecOf[BuiltStep]{Lo: 0, Hi: -1, Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Decode)
+	f1, err := core.OptionalField(f, "steps", core.VecOf[BuiltStep]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Decode)
 	if err != nil {
 		return BuiltValue{}, err
 	}
@@ -355,7 +355,7 @@ func EncodeJlvmCase(x JlvmCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: -1, Enc: jlvmerrors.EncodeJlvmWarning, Dec: jlvmerrors.DecodeJlvmWarning}.Encode(x.Warnings, inner)
+	f9, err := core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: core.None[int](), Enc: jlvmerrors.EncodeJlvmWarning, Dec: jlvmerrors.DecodeJlvmWarning}.Encode(x.Warnings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -404,7 +404,7 @@ func DecodeJlvmCase(v core.Value) (JlvmCase, error) {
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f9, err := core.Required(f, "warnings", core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: -1, Enc: jlvmerrors.EncodeJlvmWarning, Dec: jlvmerrors.DecodeJlvmWarning}.Decode)
+	f9, err := core.Required(f, "warnings", core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: core.None[int](), Enc: jlvmerrors.EncodeJlvmWarning, Dec: jlvmerrors.DecodeJlvmWarning}.Decode)
 	if err != nil {
 		return JlvmCase{}, err
 	}
@@ -757,15 +757,15 @@ func EncodeJlvmVectors(x JlvmVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[JlvmCase]{Lo: 0, Hi: -1, Enc: EncodeJlvmCase, Dec: DecodeJlvmCase}.Encode(x.Cases, inner)
+	f6, err := core.VecOf[JlvmCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmCase, Dec: DecodeJlvmCase}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[JlvmAlias]{Lo: 0, Hi: -1, Enc: EncodeJlvmAlias, Dec: DecodeJlvmAlias}.Encode(x.Aliases, inner)
+	f7, err := core.VecOf[JlvmAlias]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmAlias, Dec: DecodeJlvmAlias}.Encode(x.Aliases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[JlvmDecoding]{Lo: 0, Hi: -1, Enc: EncodeJlvmDecoding, Dec: DecodeJlvmDecoding}.Encode(x.Decodings, inner)
+	f8, err := core.VecOf[JlvmDecoding]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmDecoding, Dec: DecodeJlvmDecoding}.Encode(x.Decodings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -798,15 +798,15 @@ func DecodeJlvmVectors(v core.Value) (JlvmVectors, error) {
 	if err != nil {
 		return JlvmVectors{}, err
 	}
-	f6, err := core.Required(f, "cases", core.VecOf[JlvmCase]{Lo: 0, Hi: -1, Enc: EncodeJlvmCase, Dec: DecodeJlvmCase}.Decode)
+	f6, err := core.Required(f, "cases", core.VecOf[JlvmCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmCase, Dec: DecodeJlvmCase}.Decode)
 	if err != nil {
 		return JlvmVectors{}, err
 	}
-	f7, err := core.Required(f, "aliases", core.VecOf[JlvmAlias]{Lo: 0, Hi: -1, Enc: EncodeJlvmAlias, Dec: DecodeJlvmAlias}.Decode)
+	f7, err := core.Required(f, "aliases", core.VecOf[JlvmAlias]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmAlias, Dec: DecodeJlvmAlias}.Decode)
 	if err != nil {
 		return JlvmVectors{}, err
 	}
-	f8, err := core.Required(f, "decodings", core.VecOf[JlvmDecoding]{Lo: 0, Hi: -1, Enc: EncodeJlvmDecoding, Dec: DecodeJlvmDecoding}.Decode)
+	f8, err := core.Required(f, "decodings", core.VecOf[JlvmDecoding]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmDecoding, Dec: DecodeJlvmDecoding}.Decode)
 	if err != nil {
 		return JlvmVectors{}, err
 	}

@@ -212,15 +212,16 @@ func showEnd(b IntegerBound) string {
 }
 
 // showSize is a size bound as a message shows it: lo..hi (hi empty when unbounded), or one size when they are equal.
-func showSize(lo uint64, hi Optional[uint64]) string {
+func showSize(lo uint32, hi Optional[uint32]) string {
 	h, ok := hi.Get()
+	low := strconv.FormatUint(uint64(lo), 10)
 	switch {
 	case !ok:
-		return strconv.FormatUint(lo, 10) + ".."
+		return low + ".."
 	case h == lo:
-		return strconv.FormatUint(lo, 10)
+		return low
 	}
-	return strconv.FormatUint(lo, 10) + ".." + strconv.FormatUint(h, 10)
+	return low + ".." + strconv.FormatUint(uint64(h), 10)
 }
 
 // quoted is a schema text (a key, a literal) as a message quotes it: a Go string literal, then "…" when truncated.
@@ -258,7 +259,7 @@ func (t TooLarge) Error() string { return "the encoding is over " + strconv.Itoa
 
 // EncodeError is t as the wire holds it: encode-error's TooLarge.
 func (t TooLarge) EncodeError() EncodeError {
-	return EncodeErrorTooLarge{Limit: uint64(max(t.Limit, 0))}
+	return EncodeErrorTooLarge{Limit: bound(t.Limit)}
 }
 
 // typeMismatch is a value outside its schema, or an argument outside its type, for reason.
@@ -266,10 +267,10 @@ func typeMismatch(reason SchemaReason) CanonicalError {
 	return CanonicalErrorTypeMismatch{Reason: reason}
 }
 
-// MaxEncodedBytes is the longest encoding this SDK builds: 2^31 - 9 bytes, the reference's and the TypeScript SDK's
-// ceiling (the JVM's largest array). Encode is EncodeWithin at it, and the content hash and value commitments refuse
-// past it as TooLarge, so the Go SDK refuses exactly what the reference refuses (docs/specs/conformance.md section 4).
-const MaxEncodedBytes = 1<<31 - 9
+// MaxEncodedBytes is the longest encoding every SDK builds: 2^31 - 9 bytes (limits.cddl's canonical-max-encoded-bytes,
+// the JVM's largest array). Encode is EncodeWithin at it, and the content hash and value commitments refuse past it as
+// TooLarge, as every SDK does (docs/specs/conformance.md section 4).
+const MaxEncodedBytes = CanonicalMaxEncodedBytes
 
 // integer is a refused integer as a message names it: by its sign and its magnitude's bit length, never its digits.
 func integer(negative bool, bits uint64) string {

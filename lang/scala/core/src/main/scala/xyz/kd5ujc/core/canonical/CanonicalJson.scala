@@ -268,12 +268,13 @@ object CanonicalJson {
   // ------------------------------------------------------------------ render (display view)
 
   /**
-   * The longest JSON [[render]] writes, in UTF-8 bytes: 2^29 - 24, the TypeScript SDK's ceiling too. Each UTF-16 unit
-   * of the text is at least one UTF-8 byte; the builder may hold twice the text's units (it doubles as it grows) at two
-   * bytes each once a unit past Latin-1 arrives, so it never asks for more than about 2^31 - 92 bytes, within the JVM's
-   * largest array: rendering never throws for want of an array that size.
+   * The longest JSON [[render]] writes, in UTF-8 bytes: 2^29 - 24 (`canonical-max-render-bytes`), the rendering ceiling
+   * of every SDK (docs/specs/conformance.md §4). Each UTF-16 unit of the text is at least one UTF-8 byte; the builder may
+   * hold twice the text's units (it doubles as it grows) at two bytes each once a unit past Latin-1 arrives, so it never
+   * asks for more than about 2^31 - 92 bytes, within the JVM's largest array: rendering never throws for want of an
+   * array that size.
    */
-  val MaxRenderBytes: Long = (1L << 29) - 24
+  val MaxRenderBytes: Int = xyz.kd5ujc.models.limits.CanonicalMaxRenderBytes
 
   /** Why a value was not rendered within a limit: JSON cannot represent it, or its JSON is longer than the limit. */
   sealed trait RenderError extends Product with Serializable
@@ -284,7 +285,7 @@ object CanonicalJson {
     final case class Canonical(error: CanonicalError) extends RenderError
 
     /** The JSON is longer than `limit` UTF-8 bytes (docs/specs/conformance.md §4: the limit alone, nothing measured). */
-    final case class TooLarge(limit: Long) extends RenderError
+    final case class TooLarge(limit: Int) extends RenderError
   }
 
   /**
@@ -317,8 +318,8 @@ object CanonicalJson {
     write(List(Pending.Node(value)), Written(new java.lang.StringBuilder, 0L, budget(maxBytes)), hexBytes = true)(using TextSink.builder)
       .map(_.toString)
 
-  /** A caller's limit as it is applied: from 0 to [[MaxRenderBytes]]. */
-  private def budget(maxBytes: Long): Long = maxBytes.max(0L).min(MaxRenderBytes)
+  /** A caller's limit as it is applied: from 0 to [[MaxRenderBytes]], which an `Int` holds. */
+  private def budget(maxBytes: Long): Int = maxBytes.max(0L).min(MaxRenderBytes).toInt
 
   /**
    * Where rendered text goes, as a state `S` threaded through every write, as [[ByteSink]] is for bytes: the renderer
@@ -348,7 +349,7 @@ object CanonicalJson {
   }
 
   /** The sink's state, the UTF-8 bytes written to it, and the limit. */
-  final private case class Written[S](s: S, used: Long, max: Long) {
+  final private case class Written[S](s: S, used: Long, max: Int) {
     def left: Long = max - used
     def refused: RenderError = RenderError.TooLarge(max)
 

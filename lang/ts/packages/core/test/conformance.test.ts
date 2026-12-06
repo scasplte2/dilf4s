@@ -1,7 +1,32 @@
 
 import { describe, expect, it, test } from "vitest";
 
-import { cbor, type CanonicalError, contentHash, digest, digestFromHex, DomainTag, expandMessageXmd, type ExpansionRefusal, fromHex, type HashAlgorithm, type HashError, type HashErrorKind, json, models, parseHashAlgorithm, type Result, taggedHash, type TypeMismatch, Value, valueCommitment } from "../src/index.js";
+import {
+  ArrayValue,
+  cbor,
+  type CanonicalError,
+  contentHash,
+  digest,
+  digestFromHex,
+  DomainTag,
+  expandMessageXmd,
+  type ExpansionRefusal,
+  fromHex,
+  type HashAlgorithm,
+  type HashError,
+  type HashErrorKind,
+  json,
+  MapValue,
+  models,
+  parseHashAlgorithm,
+  type Result,
+  TaggedHash,
+  taggedHash,
+  type TypeMismatch,
+  Value,
+  valueCommitment,
+  valueCommitmentWithin,
+} from "../src/index.js";
 import { expectOk, loadVectors, hexOf } from "./vectors.js";
 
 const vectors = loadVectors("canonical_encoding_v2.json", models.canonicalVectors.CanonicalVectors);
@@ -21,7 +46,7 @@ describe("canonical_encoding_v2.json", () => {
     expect(accepted, "JSON accepted").toHaveLength(71);
     expect(vectors.cborRejections, "CBOR refusals").toHaveLength(62);
     expect(vectors.renderRejections, "render refusals").toHaveLength(3);
-    expect(vectors.limits, "limit rows").toHaveLength(19);
+    expect(vectors.limits, "limit rows").toHaveLength(28);
   });
 
   it.each(accepted.map((c) => [c.json.slice(0, 60), c] as const))("JSON %s encodes, hashes and renders as the reference does", (_, c) => {
@@ -56,25 +81,44 @@ describe("canonical_encoding_v2.json", () => {
     expect(hexOf(expectOk(contentHash(contentAlgorithm, tag, value), "encodes"))).toBe(c.contentHash);
   });
 
-  test("the byte-limit corpus contains exactly 19 rows, including nine CBOR measurements", () => {
-    expect(vectors.limits).toHaveLength(19);
-    expect(vectors.limits.filter((c) => c.encoding === "cbor")).toHaveLength(9);
+  test("the byte-limit corpus contains exactly 28 rows: 11 CBOR, 12 JSON and 5 content hash", () => {
+    expect(vectors.limits).toHaveLength(28);
+    const by = (e: models.canonicalVectors.CanonicalLimitEncoding): number => vectors.limits.filter((c) => c.encoding === e).length;
+    expect([by("cbor"), by("json"), by("contentHash")]).toStrictEqual([11, 12, 5]);
   });
 
+  const contentHashing = expectOk(TaggedHash.of(contentAlgorithm, tag), "the content hash's tagged hash");
+
   it.each(vectors.limits.map((c) => [`${c.name} within ${c.maxBytes.toString()}`, c] as const))("%s: the reference's outcome", (_, c) => {
-    const v = expectOk(cbor.decode(bytes(c.value)), "decodes");
+    const v = builtFrom(c.value, c.steps);
     const max = Number(c.maxBytes);
-    // the whole refusal, as the row holds it: cbor.encodeWithin's EncodeError, or json.renderWithin's RenderError
-    if (c.encoding === "cbor") {
-      const e = cbor.encodeWithin(v, max);
-      expect(e.ok ? "accepted" : { encodeError: e.error }).toEqual(c.outcome);
-      expect(e.ok ? hexOf(e.value) : undefined).toBe(c.output);
-      const measured = cbor.encodedLengthWithin(v, max);
-      expect(measured).toStrictEqual(e.ok ? { ok: true, value: e.value.length } : e);
-    } else {
-      const r = json.renderWithin(v, max);
-      expect(r.ok ? "accepted" : { renderError: r.error }).toEqual(c.outcome);
-      expect(r.ok ? r.value : undefined).toBe(c.output);
+    // a limit past the ceiling is the ceiling: the form without a limit gives the same outcome
+    const past = c.maxBytes >= BigInt(cbor.MAX_ENCODED_BYTES);
+    // the whole refusal, as the row holds it: cbor.encodeWithin's or contentWithin's EncodeError, or
+    // json.renderWithin's RenderError
+    switch (c.encoding) {
+      case "cbor": {
+        const e = cbor.encodeWithin(v, max);
+        expect(e.ok ? "accepted" : { encodeError: e.error }).toEqual(c.outcome);
+        expect(e.ok ? hexOf(e.value) : undefined).toBe(c.output);
+        const measured = cbor.encodedLengthWithin(v, max);
+        expect(measured).toStrictEqual(e.ok ? { ok: true, value: e.value.length } : e);
+        if (past) expect(cbor.encode(v), "without a limit").toStrictEqual(e);
+        break;
+      }
+      case "contentHash": {
+        const h = contentHashing.contentWithin(v, max);
+        expect(h.ok ? "accepted" : { encodeError: h.error }).toEqual(c.outcome);
+        expect(h.ok ? hexOf(h.value) : undefined).toBe(c.output);
+        if (past) expect(contentHash(contentAlgorithm, tag, v), "without a limit").toStrictEqual(h);
+        break;
+      }
+      case "json": {
+        const r = json.renderWithin(v, max);
+        expect(r.ok ? "accepted" : { renderError: r.error }).toEqual(c.outcome);
+        expect(r.ok ? r.value : undefined).toBe(c.output);
+        break;
+      }
     }
   });
 
@@ -187,6 +231,21 @@ describe("versioned_trie_v2.json state keys", () => {
   });
 });
 
+describe("merkle_v2.json commitment limits", () => {
+  test("exactly 8 rows", () => {
+    expect(merkle.commitmentLimits).toHaveLength(8);
+  });
+
+  it.each(merkle.commitmentLimits.map((c) => [`${c.name} within ${c.maxBytes.toString()}`, c] as const))("%s: the reference's outcome", (_, c) => {
+    const v = builtFrom(c.value, c.steps);
+    // the tag byte and a byte string's raw bytes, or any other value's encoding, count against the limit
+    const r = valueCommitmentWithin(v, Number(c.maxBytes));
+    expect(r.ok ? "accepted" : { encodeError: r.error }).toEqual(c.outcome);
+    expect(r.ok ? hexOf(r.value) : undefined).toBe(c.commitment);
+    if (c.maxBytes >= BigInt(cbor.MAX_ENCODED_BYTES)) expect(valueCommitment(v), "without a limit").toStrictEqual(r);
+  });
+});
+
 describe("merkle_v2.json value commitments", () => {
   const leafTag = expectOk(DomainTag.of("dilf4s/merkle/leaf/v1"), "leaf tag");
   it.each(merkle.valueCommitments.map((c) => [c.cbor, c] as const))("value %s commits as the reference does", (_, c) => {
@@ -196,3 +255,31 @@ describe("merkle_v2.json value commitments", () => {
     expect(hexOf(taggedHash("SHA-256", leafTag, commitment)), "leaf hash").toBe(c.leafHash);
   });
 });
+
+/** `inner` in place of each text "$" of `template`: one wrap of a built value, the inner value shared, never copied. */
+function substitute(template: Value, inner: Value): Value {
+  switch (template.kind) {
+    case "text":
+      return template.value === "$" ? inner : template;
+    case "array":
+      return expectOk(ArrayValue.of(template.items.map((x) => substitute(x, inner))), "a template array");
+    case "map":
+      return expectOk(MapValue.of(template.entries().map(([k, x]) => [k, substitute(x, inner)] as const)), "a template map");
+    case "null":
+    case "bool":
+    case "int":
+    case "rational":
+    case "bytes":
+      return template;
+  }
+}
+
+/** A limit row's value: its leaf (canonical CBOR), then each wrap, built with shared parts. */
+function builtFrom(leaf: string, steps: readonly { readonly template: string; readonly times: bigint }[] | undefined): Value {
+  let v = expectOk(cbor.decode(bytes(leaf)), "the leaf decodes");
+  for (const step of steps ?? []) {
+    const t = expectOk(cbor.decode(bytes(step.template)), "the template decodes");
+    for (let i = 0n; i < step.times; i++) v = substitute(t, v);
+  }
+  return v;
+}

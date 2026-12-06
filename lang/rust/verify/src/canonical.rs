@@ -7,9 +7,9 @@ use dilf4s_core::{MAX_DEPTH, Value};
 
 use crate::{Broken, holds};
 
-/// A byte limit as a refusal holds it: `usize` is at most 64 bits on every supported target.
-fn wide(n: usize) -> u64 {
-    u64::try_from(n).unwrap_or(u64::MAX)
+/// A rendering limit as a refusal holds it: as applied, at most the rendering ceiling (conformance.md section 4).
+fn wide(n: usize) -> u32 {
+    u32::try_from(n.min(json::MAX_RENDER_BYTES)).unwrap_or(u32::MAX)
 }
 
 // Values are compared by their canonical encodings, which are their identity (canonical-encoding.md section 2), and
@@ -28,7 +28,7 @@ fn weighs_at_most(value: &Value, len: usize) -> bool {
 pub fn cbor_decode(bytes: &[u8]) -> Result<(), Broken> {
     let Ok(value) = cbor::decode(bytes) else { return Ok(()) };
     let len = bytes.len();
-    holds(cbor::encode(&value) == bytes, Broken::CborRoundTrip)?;
+    holds(cbor::encode(&value).is_ok_and(|e| e == bytes), Broken::CborRoundTrip)?;
     holds(weighs_at_most(&value, len), Broken::CborWeight)?;
     holds(cbor::encoded_len_within(&value, len) == Ok(len), Broken::CborWithin)?;
     holds(cbor::encode_within(&value, len).as_deref() == Ok(bytes), Broken::CborWithin)?;
@@ -43,7 +43,7 @@ pub fn cbor_depth_limit(bytes: &[u8], max_depth: usize) -> Result<(), Broken> {
     let limited = cbor::decode_with_limit(bytes, max_depth);
     let within = cbor::decode(bytes).is_ok_and(|v| v.depth() <= max_depth.min(MAX_DEPTH));
     holds(limited.is_ok() == within, Broken::CborDepthLimit)?;
-    limited.map_or(Ok(()), |v| holds(cbor::encode(&v) == bytes, Broken::CborDepthLimit))
+    limited.map_or(Ok(()), |v| holds(cbor::encode(&v).is_ok_and(|e| e == bytes), Broken::CborDepthLimit))
 }
 
 /// `json::parse_with_max_scale(text, max_scale)`. When it parses a value:
@@ -55,7 +55,7 @@ pub fn json_parse(text: &str, max_scale: u32) -> Result<(), Broken> {
     let Ok(value) = json::parse_with_max_scale(text, max_scale) else { return Ok(()) };
     let rendered = json::render_within(&value, usize::MAX).map_err(|_| Broken::JsonRoundTrip)?;
     let reparsed = json::parse_with_max_scale(&rendered, max_scale).map_err(|_| Broken::JsonRoundTrip)?;
-    holds(cbor::encode(&reparsed) == cbor::encode(&value), Broken::JsonRoundTrip)?;
+    holds(cbor::encode(&reparsed).is_ok_and(|r| cbor::encode(&value).is_ok_and(|v| v == r)), Broken::JsonRoundTrip)?;
     holds(weighs_at_most(&value, rendered.len()), Broken::JsonWithin)?;
     // every rendering is at least a byte long
     let short = rendered.len().checked_sub(1).ok_or(Broken::JsonWithin)?;
@@ -80,7 +80,9 @@ pub fn json_render(bytes: &[u8], max: usize) -> Result<(), Broken> {
     };
     holds(agrees, Broken::JsonBudget)?;
     match full {
-        Ok(f) => holds(json::parse(&f).is_ok_and(|v| cbor::encode(&v) == bytes), Broken::JsonRoundTrip),
+        Ok(f) => {
+            holds(json::parse(&f).is_ok_and(|v| cbor::encode(&v).is_ok_and(|e| e == bytes)), Broken::JsonRoundTrip)
+        }
         Err(_) => Ok(()),
     }
 }

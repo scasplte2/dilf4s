@@ -152,7 +152,7 @@ fn proofs() {
                 for l in p.listings.iter().flatten() {
                     let ns = StateNamespace::parse(&l.namespace).unwrap();
                     let expected: Vec<(StateKey, Digest<H>)> =
-                        l.entries.iter().map(|e| (key(&e.key), vt.value_hash(&value(&e.value)))).collect();
+                        l.entries.iter().map(|e| (key(&e.key), vt.value_hash(&value(&e.value)).unwrap())).collect();
                     assert_eq!(state.namespace(&ns).unwrap(), expected, "{}: {}", p.name, l.namespace);
                 }
                 // a state proof is not a head proof, nor about a version
@@ -244,8 +244,11 @@ fn deltas_replay_through_a_replica() {
     for c in &v.commits {
         let delta = vt.decode_delta(&value(&c.delta)).unwrap();
         assert_eq!(delta.head.version, c.version);
-        let upserts: Vec<(String, String)> =
-            delta.upserts.iter().map(|(k, x)| (k.to_string(), dilf4s_core::hex::encode(&cbor::encode(x)))).collect();
+        let upserts: Vec<(String, String)> = delta
+            .upserts
+            .iter()
+            .map(|(k, x)| (k.to_string(), dilf4s_core::hex::encode(&cbor::encode(x).unwrap())))
+            .collect();
         let expected: Vec<(String, String)> = c.upserts.iter().map(|e| (e.key.clone(), e.value.clone())).collect();
         assert_eq!(upserts, expected, "version {}", c.version);
         assert_eq!(delta.removes.iter().map(ToString::to_string).collect::<Vec<_>>(), c.removes);
@@ -305,9 +308,10 @@ fn whole(trusted: &Head<u64, H>, chunks: &[SnapshotChunk<u64, H>]) -> Snapshot<u
 fn charge(vt: &Vt, chunk: &SnapshotChunk<u64, H>) -> (u64, u64) {
     match chunk {
         SnapshotChunk::Head(_) => (0, 0),
-        SnapshotChunk::State(es) => {
-            (es.len() as u64, es.iter().map(|(k, v)| (k.as_bytes().len() + cbor::encode(v).len()) as u64).sum())
-        }
+        SnapshotChunk::State(es) => (
+            es.len() as u64,
+            es.iter().map(|(k, v)| (k.as_bytes().len() + cbor::encode(v).unwrap().len()) as u64).sum(),
+        ),
         SnapshotChunk::History(vs) => {
             (vs.len() as u64, vs.iter().map(|(u, s)| (vt.vkey(u).unwrap().len() + s.as_bytes().len()) as u64).sum())
         }

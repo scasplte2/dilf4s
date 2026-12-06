@@ -64,7 +64,7 @@ impl<H: Hasher> VerifiedState<'_, H> {
         Ok(match (stored, claimed) {
             (None, None) => true,
             (None, Some(_)) | (Some(_), None) => false,
-            (Some(h), Some(v)) => check_value(key, v).is_ok() && self.hashing.value_of(v) == h,
+            (Some(h), Some(v)) => check_value(key, v).is_ok() && self.hashing.value_of(v).is_ok_and(|d| d == h),
         })
     }
 

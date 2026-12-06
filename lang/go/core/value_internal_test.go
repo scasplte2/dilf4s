@@ -355,7 +355,7 @@ func TestStreamingMatchesTheBuiltEncoding(t *testing.T) {
 // any length in no memory, and its slots are never made past the budget.
 func TestAnArrayIsRefusedByItsLengthBeforeItsSlots(t *testing.T) {
 	empty := func(struct{}, Encoding) (Value, error) { return Bool(true), nil }
-	vec := VecOf[struct{}]{Lo: 0, Hi: -1, Enc: empty}
+	vec := VecOf[struct{}]{Lo: 0, Hi: None[int](), Enc: empty}
 	for _, at := range []Encoding{EncodingWithin(1), EncodingWithin(1000), {}} {
 		var tooLarge TooLarge
 		if _, err := vec.Encode(make([]struct{}, math.MaxInt), at); !errors.As(err, &tooLarge) {
@@ -394,7 +394,7 @@ func refusedAtTheFirst[T any](t *testing.T, n int, bound uint64) {
 	}
 	nullMap := must(t)(mapOfSorted(keys, make([]Value, n)))
 	var vecErr, mapErr error
-	if used := allocatedBy(func() { _, vecErr = (VecOf[T]{Lo: 0, Hi: -1, Dec: refuse}).Decode(nulls) }); used > bound {
+	if used := allocatedBy(func() { _, vecErr = (VecOf[T]{Lo: 0, Hi: None[int](), Dec: refuse}).Decode(nulls) }); used > bound {
 		t.Errorf("an array refused at its first element allocated %d bytes", used)
 	}
 	if used := allocatedBy(func() { _, mapErr = (TextMapCodec[T]{Dec: refuse}).Decode(nullMap) }); used > bound {
@@ -428,10 +428,10 @@ func TestADecodedContainerGrowsAsItsElementsDecode(t *testing.T) {
 	}
 	// what does decode is all there
 	two := must(t)(Array(Bytes(make([]byte, 1<<16)), Bytes(append(make([]byte, 1<<16-1), 7))))
-	if got, err := (VecOf[wide]{Lo: 0, Hi: -1, Dec: dec}).Decode(two); err != nil || len(got) != 2 || got[1][1<<16-1] != 7 {
+	if got, err := (VecOf[wide]{Lo: 0, Hi: None[int](), Dec: dec}).Decode(two); err != nil || len(got) != 2 || got[1][1<<16-1] != 7 {
 		t.Errorf("decoded: %d elements, %v", len(got), err)
 	}
-	if got, err := (VecOf[wide]{Lo: 0, Hi: -1, Dec: dec}).Decode(must(t)(Array())); err != nil || got == nil || len(got) != 0 {
+	if got, err := (VecOf[wide]{Lo: 0, Hi: None[int](), Dec: dec}).Decode(must(t)(Array())); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("an empty array: %v, %v", got == nil, err)
 	}
 }
@@ -483,7 +483,7 @@ func TestATextIsRefusedByItsLengthBeforeItIsChecked(t *testing.T) {
 	key := strings.Repeat("a/", 8<<20) + "a"
 	encoders := map[string]func(string, Encoding) (Value, error){
 		"text":      EncodeText,
-		"sized":     SizedText{Lo: 0, Hi: -1}.Encode,
+		"sized":     SizedText{Lo: 0, Hi: None[int]()}.Encode,
 		"state key": Matching{Pattern: PatternStateKey}.Encode,
 	}
 	for name, enc := range encoders {
@@ -541,7 +541,7 @@ func TestAnEncodingIsChargedWhatItsValueWeighs(t *testing.T) {
 	if _, err := maps.Encode(m, EncodingWithin(4)); !errors.As(err, new(TooLarge)) {
 		t.Errorf("a map dropping a null, past its weight: %v", err)
 	}
-	nulls := VecOf[Value]{Lo: 0, Hi: -1, Enc: EncodeAny}
+	nulls := VecOf[Value]{Lo: 0, Hi: None[int](), Enc: EncodeAny}
 	if v, err := nulls.Encode([]Value{Null(), Null()}, EncodingWithin(3)); err != nil || v.Weight() != 3 {
 		t.Errorf("an array keeping two nulls, within its weight: %v", err)
 	}
@@ -570,7 +570,7 @@ func TestWhatAMapDropsIsBoundedApart(t *testing.T) {
 		}
 		return out
 	}
-	vec := VecOf[TextMap[Value]]{Lo: 0, Hi: -1, Enc: TextMapCodec[Value]{Enc: EncodeAny}.Encode}
+	vec := VecOf[TextMap[Value]]{Lo: 0, Hi: None[int](), Enc: TextMapCodec[Value]{Enc: EncodeAny}.Encode}
 	if v, err := vec.Encode(shared(2730), Encoding{}); err != nil || v.Weight() != 1+2730 {
 		t.Errorf("2730 maps of nulls: %v", err)
 	}

@@ -31,7 +31,7 @@ enum DecodeReason {
 
   /** An integer outside the range, by its sign and [[MagnitudeBits]]. */
   case IntegerRange(negative: Boolean, bits: Int, lower: Option[IntegerBound], upper: Option[IntegerBound])
-  case ByteLength(actual: Long, lower: Long, upper: Option[Long])
+  case ByteLength(actual: Long, lower: Int, upper: Option[Int])
   case TextLength(actual: Long, lower: Int, upper: Option[Int])
   case ArrayLength(actual: Int, lower: Int, upper: Option[Int])
   case MissingKey(key: Preview)

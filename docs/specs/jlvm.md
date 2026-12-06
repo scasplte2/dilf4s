@@ -846,7 +846,7 @@ a 4096-bit rational result.
   checked after the size charge and the kind checks, before any key is built, and the rates cover an array at that
   bound.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
-  past 2^31 - 9 bytes (the reference's encoding ceiling, `conformance.md` §4): on every backend, a collection whose
+  past 2^31 - 9 bytes (the encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys
   its second array whole, then its first only up to the first element missing from the second. `jlvm_v2.json` pins
   both, past the ceiling.
@@ -901,7 +901,7 @@ Schedule v2 adds five rates, each charged before the work it pays for, from a si
   literal, before it is converted.
 - **Result bytes.** `resultByte` per byte of the result's canonical encoding, after the result is computed and before
   it is returned; a failed evaluation pays none. Its length is checked against `p = ⌊left / resultByte⌋`, the bytes the
-  gas left pays for, and against 2^31 − 9 bytes (the reference's encoding ceiling, `conformance.md` §4), a cap this
+  gas left pays for, and against 2^31 − 9 bytes (the encoding ceiling, `conformance.md` §4), a cap this
   charge applies whatever a host's encoder can write. The work of that check is bounded by the smaller of the two:
   a weight over it is refused from the cached weight, and otherwise the length is measured in work linear in the
   weight (no encoding is shorter than its value's weight), so a shared structure is paid as the encoding it expands

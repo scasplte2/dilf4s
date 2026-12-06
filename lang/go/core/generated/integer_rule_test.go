@@ -53,10 +53,8 @@ func TestTheIntegerRuleA64BitFieldHolds2To53(t *testing.T) {
 	families := []string{
 		holdsExactly(t, core.BuildError(core.BuildErrorTooManyCopies{Copies: p53, Limit: p53}), core.EncodeBuildError, core.DecodeBuildError),
 		holdsExactly(t, core.CanonicalError(core.CanonicalErrorUnexpectedEnd{Offset: p53}), core.EncodeCanonicalError, core.DecodeCanonicalError),
-		holdsExactly(t, core.DecodeReason(core.DecodeReasonByteLength{Actual: p53, Lower: p53, Upper: core.Some(uint64(math.MaxInt64))}), core.EncodeDecodeReason, core.DecodeDecodeReason),
-		holdsExactly(t, core.EncodeError(core.EncodeErrorTooLarge{Limit: p53}), core.EncodeEncodeError, core.DecodeEncodeError),
-		holdsExactly(t, core.RenderError(core.RenderErrorTooLarge{Limit: p53}), core.EncodeRenderError, core.DecodeRenderError),
-		holdsExactly(t, core.SchemaReason(core.SchemaReasonArrayLength{Actual: p53, Lower: p53, Upper: core.Some(uint64(math.MaxInt64))}), core.EncodeSchemaReason, core.DecodeSchemaReason),
+		holdsExactly(t, core.DecodeReason(core.DecodeReasonByteLength{Actual: p53, Lower: 0, Upper: core.Some(uint32(core.MaxEncodedBytes))}), core.EncodeDecodeReason, core.DecodeDecodeReason),
+		holdsExactly(t, core.SchemaReason(core.SchemaReasonArrayLength{Actual: p53, Lower: 0, Upper: core.Some(uint32(core.MaxEncodedBytes))}), core.EncodeSchemaReason, core.DecodeSchemaReason),
 		holdsExactly(t, core.HashError(core.HashErrorInvalidLength{Algorithm: core.HashAlgorithmSha256, Expected: 32, Actual: p53}), core.EncodeHashError, core.DecodeHashError),
 		holdsExactly(t, bloomerrors.BloomError(bloomerrors.BloomErrorByteLength{Expected: 16, Actual: p53}), bloomerrors.EncodeBloomError, bloomerrors.DecodeBloomError),
 		holdsExactly(t, cryptoerrors.CryptoEncodingReason(cryptoerrors.CryptoEncodingReasonWidth{Expected: p53, Actual: p53 + 1}), cryptoerrors.EncodeCryptoEncodingReason, cryptoerrors.DecodeCryptoEncodingReason),
@@ -86,8 +84,8 @@ func TestTheIntegerRuleA64BitFieldHolds2To53(t *testing.T) {
 		holdsExactly(t, storeerrors.StoreError(storeerrors.StoreErrorNotFound{KeyBytes: p53, Prefix: core.PreviewOf("00")}), storeerrors.EncodeStoreError, storeerrors.DecodeStoreError),
 		holdsExactly(t, jlvmerrors.JlvmCryptoReason(jlvmerrors.JlvmCryptoReasonByteWidth{Role: jlvmerrors.JlvmRoleArgument{}, Expected: 32, Actual: p53}), jlvmerrors.EncodeJlvmCryptoReason, jlvmerrors.DecodeJlvmCryptoReason),
 	}
-	if len(families) != 34 {
-		t.Errorf("%d families with a 64-bit field, want 34", len(families))
+	if len(families) != 32 {
+		t.Errorf("%d families with a 64-bit field, want 32", len(families))
 	}
 }
 
@@ -146,6 +144,25 @@ func TestTheIntegerRuleRefusesPastEachRange(t *testing.T) {
 	encodeRefusal(t, "2^53 decoded array length encoded", err, 54, p53-1)
 }
 
+// A size bound and a byte limit hold their ceiling (limits.cddl) and refuse one past it, both ways, typed: a bound is
+// within the encoding ceiling, a rendering's limit within the rendering ceiling.
+func TestTheIntegerRuleBoundsSizesAndLimitsByTheCeiling(t *testing.T) {
+	const encoding, rendering = uint64(core.MaxEncodedBytes), uint64(core.MaxRenderBytes)
+	holdsExactly(t, core.EncodeError(core.EncodeErrorTooLarge{Limit: uint32(encoding)}), core.EncodeEncodeError, core.DecodeEncodeError)
+	holdsExactly(t, core.RenderError(core.RenderErrorTooLarge{Limit: uint32(rendering)}), core.EncodeRenderError, core.DecodeRenderError)
+	holdsExactly(t, core.SchemaReason(core.SchemaReasonTextLength{Actual: 0, Lower: uint32(encoding), Upper: core.Some(uint32(encoding))}), core.EncodeSchemaReason, core.DecodeSchemaReason)
+	_, err := core.FromJSON(`{"kind":"TooLarge","limit":2147483640}`, core.DecodeEncodeError)
+	ruleRefusal(t, "an encoding limit one past the ceiling", err, "limit", 31, encoding)
+	_, err = core.FromJSON(`{"kind":"TooLarge","limit":536870889}`, core.DecodeRenderError)
+	ruleRefusal(t, "a rendering limit one past the ceiling", err, "limit", 29, rendering)
+	_, err = core.FromJSON(`{"kind":"ByteLength","actual":0,"lower":2147483640}`, core.DecodeDecodeReason)
+	ruleRefusal(t, "a lower bound one past the ceiling", err, "lower", 31, encoding)
+	_, err = core.EncodeEncodeError(core.EncodeErrorTooLarge{Limit: uint32(encoding) + 1}, core.Encoding{})
+	encodeRefusal(t, "an encoding limit one past the ceiling, encoded", err, 31, encoding)
+	_, err = core.EncodeRenderError(core.RenderErrorTooLarge{Limit: uint32(rendering) + 1}, core.Encoding{})
+	encodeRefusal(t, "a rendering limit one past the ceiling, encoded", err, 29, rendering)
+}
+
 // An array of a zero-sized type takes no memory, so a caller's may have any length an int holds: its refusal holds that
 // length exactly (schema-reason's ArrayLength is 64-bit).
 func TestAnArrayOfAZeroSizedTypeIsReportedAtAnyLength(t *testing.T) {
@@ -155,13 +172,13 @@ func TestAnArrayOfAZeroSizedTypeIsReportedAtAnyLength(t *testing.T) {
 	length := p53
 	unit := core.VecOf[struct{}]{
 		Lo:  0,
-		Hi:  1,
+		Hi:  core.Some(1),
 		Enc: func(struct{}, core.Encoding) (core.Value, error) { return core.Null(), nil },
 		Dec: func(core.Value) (struct{}, error) { return struct{}{}, nil },
 	}
 	_, err := unit.Encode(make([]struct{}, int(length)), core.Encoding{})
 	want := core.CanonicalError(core.CanonicalErrorTypeMismatch{
-		Reason: core.SchemaReasonArrayLength{Actual: p53, Lower: 0, Upper: core.Some(uint64(1))},
+		Reason: core.SchemaReasonArrayLength{Actual: p53, Lower: 0, Upper: core.Some(uint32(1))},
 	})
 	if !reflect.DeepEqual(err, want) {
 		t.Fatalf("an array of 2^53 zero-sized elements: %#v, want %#v", err, want)

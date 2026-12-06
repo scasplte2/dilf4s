@@ -157,11 +157,11 @@ final class GoEmitter(
           }
           .asRight
       case FieldType.SizedBytes(lo, hi) if lo == hi => Go(s"[$lo]byte", s"encodeBytes$lo", s"decodeBytes$lo").asRight
-      case FieldType.SizedBytes(lo, hi)             => codec("[]byte", s"${c("SizedBytes")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
-      case FieldType.SizedText(lo, hi)              => codec("string", s"${c("SizedText")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
+      case FieldType.SizedBytes(lo, hi)             => codec("[]byte", s"${c("SizedBytes")}{Lo: $lo, Hi: ${bound(upTo(hi), c)}}").asRight
+      case FieldType.SizedText(lo, hi)              => codec("string", s"${c("SizedText")}{Lo: $lo, Hi: ${bound(upTo(hi), c)}}").asRight
       case FieldType.Matching(p, None)              => codec("string", s"${c("Matching")}{Pattern: ${c(patternName(p))}}").asRight
       case FieldType.Matching(p, Some((lo, hi))) =>
-        codec("string", s"${c("SizedMatching")}{Pattern: ${c(patternName(p))}, Lo: $lo, Hi: ${bound(hi)}}").asRight
+        codec("string", s"${c("SizedMatching")}{Pattern: ${c(patternName(p))}, Lo: $lo, Hi: ${bound(upTo(hi), c)}}").asRight
       case FieldType.LitInt(_) | FieldType.LitText(_) => Go("", "", "", Storage.Literal).asRight
       // an error's field: the core's Preview, decoded only as PreviewOf could have built it
       case FieldType.Preview => Go(c("Preview"), c("EncodePreview"), c("DecodePreview")).asRight
@@ -177,7 +177,7 @@ final class GoEmitter(
         }
       case FieldType.Vec(e, min, max) =>
         go(rule, e, resolving, from).flatMap(element(rule, _)).map { v =>
-          codec(s"[]${v.tpe}", s"${c("VecOf")}[${v.tpe}]{Lo: $min, Hi: ${max.getOrElse(-1)}, Enc: ${v.enc}, Dec: ${v.dec}}")
+          codec(s"[]${v.tpe}", s"${c("VecOf")}[${v.tpe}]{Lo: $min, Hi: ${bound(max, c)}, Enc: ${v.enc}, Dec: ${v.dec}}")
         }
     }
   }
@@ -1148,5 +1148,9 @@ object GoEmitter {
     s"""$tpe{Negative: ${n.signum < 0}, Magnitude: "$magnitude"}"""
   }
 
-  def bound(hi: Int): String = if (hi == Int.MaxValue) "-1" else hi.toString
+  /** A size bound's upper end, the profile's `Int.MaxValue` when it has none. */
+  def upTo(hi: Int): Option[Int] = Option.when(hi != Int.MaxValue)(hi)
+
+  /** A size bound's upper end as the runtime's `Optional[int]`, absent when unbounded, its names qualified by `c`. */
+  def bound(hi: Option[Int], c: String => String): String = hi.fold(s"${c("None")}[int]()")(h => s"${c("Some")}($h)")
 }

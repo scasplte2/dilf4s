@@ -96,17 +96,23 @@ object CanonicalDecoder {
   def longIn(lo: Long, hi: Long): CanonicalDecoder[Long] = intRange(Some(BigInt(lo)), Some(BigInt(hi))).map(_.toLong)
 
   /**
-   * Whether `lo` and `hi` are sizes a refusal holds (`uint`): a negative bound is the codec's own misuse,
-   * `schemaSizeBounds`, refused before any value is read (conformance.md section 6).
+   * Whether `lo` and `hi` are a schema's size bounds: 0 <= `lo` <= `hi` <= [[Cbor.MaxEncodedBytes]] (`hi` unbounded
+   * when absent, `lo` then at most the ceiling). Any other is the codec's own misuse, `schemaSizeBounds`, refused before
+   * any value is read, as in every SDK (conformance.md section 6).
    */
-  private[canonical] def sizeBounds(lo: Long, hi: Option[Long]): Boolean = lo >= 0 && hi.forall(_ >= 0)
+  private[canonical] def sizeBounds(lo: Long, hi: Option[Long]): Boolean =
+    lo >= 0 && lo <= hi.getOrElse(Cbor.MaxEncodedBytes.toLong) && hi.forall(_ <= Cbor.MaxEncodedBytes)
 
   /** The refusal of a codec's own size bounds ([[sizeBounds]]), whatever value it is given. */
   private def boundsMisuse[A]: CanonicalDecoder[A] = _ => fail(DecodeReason.Misuse(CodecMisuse.SchemaSizeBounds))
 
+  /**
+   * A byte string of `lo` to `hi` bytes (`hi` unbounded when absent). Bounds other than [[sizeBounds]]'s are the
+   * codec's misuse; within them, each is at most [[Cbor.MaxEncodedBytes]], an `Int`.
+   */
   def sizedBytes(lo: Long, hi: Option[Long]): CanonicalDecoder[ByteVector] =
     if (!sizeBounds(lo, hi)) boundsMisuse
-    else bytes.emap(b => Either.cond(b.size >= lo && hi.forall(b.size <= _), b, DecodeReason.ByteLength(b.size, lo, hi)))
+    else bytes.emap(b => Either.cond(b.size >= lo && hi.forall(b.size <= _), b, DecodeReason.ByteLength(b.size, lo.toInt, hi.map(_.toInt))))
 
   /** Text whose UTF-8 encoding is `lo` to `hi` bytes long (RFC 8610 `.size` on a text string counts bytes). */
   def sizedText(lo: Int, hi: Option[Int]): CanonicalDecoder[String] =

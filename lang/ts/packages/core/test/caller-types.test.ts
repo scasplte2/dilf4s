@@ -374,7 +374,7 @@ describe("bytes are read through the array's own slots, never its overridable pr
       const v = expectOk(Value.bytes(liar), "a lying length");
       expect([...v.bytes], `liar ${i.toString()}`).toEqual([1, 2]);
       expect(v.length).toBe(2);
-      expect(codec.sizedBytes(32, 32).encode(liar), `liar ${i.toString()}`).toStrictEqual(mismatch({ kind: "ByteLength", actual: 2n, lower: 32n, upper: 32n }));
+      expect(codec.sizedBytes(32, 32).encode(liar), `liar ${i.toString()}`).toStrictEqual(mismatch({ kind: "ByteLength", actual: 2n, lower: 32, upper: 32 }));
     }
     const record = codec.record<{ readonly a: Uint8Array }>({ a: codec.required("a", codec.sizedBytes(1, 1)) });
     for (const [i, liar] of liars([0x41, 0x07]).entries()) {
@@ -457,7 +457,7 @@ describe("the encoding and commitment entry points refuse what is not a value, o
       expect(valueCommitmentWithin(v, bad(limit)), label(limit)).toStrictEqual(notALimit);
       expect(valueCommitmentWithin(b, bad(limit)), label(limit)).toStrictEqual(notALimit);
     }
-    expect(cbor.encodeWithin(v, Number.NaN)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 0n } });
+    expect(cbor.encodeWithin(v, Number.NaN)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 0 } });
     expect(expectOk(cbor.encodedLengthWithin(v, Number.POSITIVE_INFINITY), "the largest limit")).toBe(1);
   });
 
@@ -745,8 +745,13 @@ describe("forged previews and schema arguments of the wrong type", () => {
 
   it("a codec built from bounds of the wrong type refuses every value, both ways", () => {
     const sizes = encodeMisused("schemaSizeBounds");
-    // not numbers, not whole, negative, past 2^53 - 1, or an upper bound below the lower one
-    const wrong = [["1", null], [Number.NaN, null], [0, "5"], [0, Number.NaN], [0n, null], [0.5, null], [0, 2.5], [-1, null], [0, -1], [2, 1], [0, Number.POSITIVE_INFINITY], [2 ** 53, null]] as const;
+    // not numbers, not whole, negative, past the encoding ceiling (2^31 - 9; conformance.md section 6), or an upper
+    // bound below the lower one
+    const ceiling = cbor.MAX_ENCODED_BYTES;
+    const wrong = [
+      ["1", null], [Number.NaN, null], [0, "5"], [0, Number.NaN], [0n, null], [0.5, null], [0, 2.5], [-1, null], [0, -1], [-2, -1], [2, 1],
+      [0, Number.POSITIVE_INFINITY], [2 ** 53, null], [ceiling + 1, null], [0, ceiling + 1], [ceiling + 1, ceiling],
+    ] as const;
     for (const [lo, hi] of wrong) {
       const at = `${String(lo)}..${String(hi)}`;
       const v = codec.vector(codec.uint, bad(lo), bad(hi));
@@ -756,7 +761,16 @@ describe("forged previews and schema arguments of the wrong type", () => {
       expect(codec.sizedBytes(bad(lo), bad(hi)).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes")), at).toEqual(misused("schemaSizeBounds"));
       expect(codec.sizedText(bad(lo), bad(hi)).encode("a"), at).toStrictEqual(sizes);
       expect(codec.sizedText(bad(lo), bad(hi)).decode(expectOk(Value.text("a"), "text")), at).toEqual(misused("schemaSizeBounds"));
+      expect(codec.sizedMatching("([0-9a-f]{2})*", bad(lo), bad(hi)).encode("ab"), at).toStrictEqual(sizes);
+      expect(codec.sizedMatching("([0-9a-f]{2})*", bad(lo), bad(hi)).decode(expectOk(Value.text("ab"), "text")), at).toEqual(misused("schemaSizeBounds"));
     }
+    // 0 and the ceiling are bounds, reported exactly
+    expect(codec.sizedBytes(0, 0).decode(expectOk(Value.bytes(new Uint8Array()), "bytes"))).toEqual({ ok: true, value: new Uint8Array() });
+    expect(codec.sizedBytes(ceiling, ceiling).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes"))).toEqual({
+      ok: false,
+      error: { path: [], reason: { kind: "ByteLength", actual: 1n, lower: ceiling, upper: ceiling } },
+    });
+    expect(codec.sizedText(ceiling, null).encode("a")).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "TextLength", actual: 1, lower: ceiling } } });
     // a range of sizes: equal ends, and none above
     expect(codec.vector(codec.uint, 1, 1).decode(expectOk(Value.array([int(1n)]), "array"))).toEqual({ ok: true, value: [1n] });
     expect(codec.sizedBytes(0, null).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes")).ok).toBe(true);

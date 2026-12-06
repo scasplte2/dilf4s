@@ -46,18 +46,19 @@ object Cbor {
   // ------------------------------------------------------------------ encoding
 
   /**
-   * The longest encoding [[encode]] builds, in bytes: 2^31 - 9, the JVM's largest array (`Int.MaxValue - 8`, the
-   * length the JDK's own growable arrays stop at), and the TypeScript SDK's ceiling too (`cbor.MAX_ENCODED_BYTES`). A
-   * longer encoding is refused as [[TooLarge]], never an exception for want of an array (below it, memory may still
-   * run out: that is the host's, as for any allocation).
+   * The longest encoding [[encode]] builds, in bytes: 2^31 - 9 (`canonical-max-encoded-bytes`), the codec ceiling of
+   * every SDK (docs/specs/conformance.md §4), the JVM's largest array (`Int.MaxValue - 8`, the length the JDK's own
+   * growable arrays stop at). A longer encoding is refused as [[TooLarge]], never an exception for want of an array
+   * (below it, memory may still run out: that is the host's, as for any allocation).
    */
-  val MaxEncodedBytes: Long = Int.MaxValue.toLong - 8
+  val MaxEncodedBytes: Int = xyz.kd5ujc.models.limits.CanonicalMaxEncodedBytes
 
   /**
-   * A value whose canonical encoding is longer than a limit: the limit only, never how far past it the encoding goes
-   * (docs/specs/conformance.md §3, the byte budgets' `TooLarge`).
+   * A value whose canonical encoding is longer than a limit: the limit as applied ([[budget]], at most
+   * [[MaxEncodedBytes]]), never how far past it the encoding goes (docs/specs/conformance.md §3, the byte budgets'
+   * `TooLarge`).
    */
-  final case class TooLarge(limit: Long)
+  final case class TooLarge(limit: Int)
 
   /**
    * No canonical encoding is longer than this many bytes per unit of its value's weight: a head is at most 9 bytes for
@@ -113,8 +114,8 @@ object Cbor {
     if (value.weight <= max / EncodingPerWeight) ().asRight else encodedLengthWithin(value, max).void
   }
 
-  /** A caller's limit as it is applied: from 0 to [[MaxEncodedBytes]]. */
-  private def budget(maxBytes: Long): Long = maxBytes.max(0L).min(MaxEncodedBytes)
+  /** A caller's limit as it is applied: from 0 to [[MaxEncodedBytes]], which an `Int` holds. */
+  private[kd5ujc] def budget(maxBytes: Long): Int = maxBytes.max(0L).min(MaxEncodedBytes).toInt
 
   /**
    * The encoding of `value`, not yet built: [[sourceWithin]] at [[MaxEncodedBytes]], the ceiling [[encode]] builds

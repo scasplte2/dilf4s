@@ -1,17 +1,20 @@
 """`canonical_encoding_v2.json` and `diagnostics_v1.json` through the Python API."""
 
 import re
-from typing import Final, get_args
+from enum import Enum
+from typing import Final, Literal, assert_never, get_args
 
 from dilf4s import Err, Ok
 from dilf4s.core import (
     HASH_ALGORITHMS,
     Value,
+    build_value,
     cbor_decode,
     cbor_encode,
     cbor_encode_within,
     cbor_encoded_length_within,
     content_hash,
+    content_hash_within,
     digest,
     digest_from_hex,
     domain_tag,
@@ -68,11 +71,39 @@ def test_render_rejections() -> None:
     assert failures(V["renderRejections"], check) == 3
 
 
-def limited(c: Json) -> Ok[object] | Err[object]:
-    """A `limits` row's outcome: its output, or its whole refusal (`encode` for CBOR, `render` for JSON)."""
+class LimitEncoding(Enum):
+    """A `limits` row's encoding (canonical-vectors.cddl's canonical-limit-encoding), parsed once from its text."""
+
+    CBOR = "cbor"
+    JSON = "json"
+    CONTENT_HASH = "contentHash"
+
+
+#: The encoding and rendering ceilings (limits.cddl), which a larger limit is applied as.
+MAX_ENCODED_BYTES: Final = 2**31 - 9
+MAX_RENDER_BYTES: Final = 2**29 - 24
+
+
+def limit_value(c: Json) -> Value:
+    """A limit row's value: its leaf, then each wrap, built with shared parts."""
+    wraps: tuple[tuple[Literal["wrap"], bytes, int], ...] = tuple(
+        ("wrap", bytes.fromhex(w["template"]), w["times"]) for w in c.get("steps", [])
+    )
+    return ok(build_value(bytes.fromhex(c["value"]), wraps), c["name"])
+
+
+def limited(c: Json, encoding: LimitEncoding) -> Ok[object] | Err[object]:
+    """A `limits` row's outcome: its output, or its whole refusal (`encode` for CBOR and the content hash, `render`
+    for JSON)."""
     match c["outcome"]:
         case "accepted":
-            return Ok(bytes.fromhex(c["output"]) if c["encoding"] == "cbor" else c["output"])
+            match encoding:
+                case LimitEncoding.CBOR | LimitEncoding.CONTENT_HASH:
+                    return Ok(bytes.fromhex(c["output"]))
+                case LimitEncoding.JSON:
+                    return Ok(c["output"])
+                case _:
+                    assert_never(encoding)
         case {"encodeError": e}:
             return Err(wire(encode.EncodeError, e))
         case {"renderError": e}:
@@ -82,22 +113,41 @@ def limited(c: Json) -> Ok[object] | Err[object]:
 
 
 def test_limits() -> None:
-    """Encoding/rendering and CBOR length measurement match each row's exact outcome and output."""
-    assert sum(c["encoding"] == "cbor" for c in V["limits"]) == 9
+    """Encoding, rendering, the content hash and CBOR length measurement match each row's exact outcome and output;
+    where the limit is past the ceiling, so does the form without a limit."""
+    encodings = [LimitEncoding(c["encoding"]) for c in V["limits"]]
+    assert [encodings.count(e) for e in LimitEncoding] == [11, 12, 5], "CBOR, JSON and content hash rows"
 
     def check(c: Json) -> Mismatch | None:
-        v: Value = ok(cbor_decode(bytes.fromhex(c["value"])), c["name"])
-        if c["encoding"] == "cbor":
-            r: Ok[object] | Err[object] = cbor_encode_within(v, c["maxBytes"])
-            measured = cbor_encoded_length_within(v, c["maxBytes"])
-            length = Ok(len(r.value)) if isinstance(r, Ok) and isinstance(r.value, bytes) else r
-            if (unmeasured := differs(c["name"], "measured length", length, measured)) is not None:
-                return unmeasured
-        else:
-            r = json_render(v, c["maxBytes"])
-        return differs(c["name"], "outcome", limited(c), r)
+        v = limit_value(c)
+        encoding = LimitEncoding(c["encoding"])
+        unbudgeted: Ok[object] | Err[object] | None = None
+        match encoding:
+            case LimitEncoding.CBOR:
+                r: Ok[object] | Err[object] = cbor_encode_within(v, c["maxBytes"])
+                measured = cbor_encoded_length_within(v, c["maxBytes"])
+                length = Ok(len(r.value)) if isinstance(r, Ok) and isinstance(r.value, bytes) else r
+                if (unmeasured := differs(c["name"], "measured length", length, measured)) is not None:
+                    return unmeasured
+                if c["maxBytes"] >= MAX_ENCODED_BYTES:
+                    unbudgeted = cbor_encode(v)
+            case LimitEncoding.JSON:
+                r = json_render(v, c["maxBytes"])
+            case LimitEncoding.CONTENT_HASH:
+                r = content_hash_within(V["contentHashAlgorithm"], V["contentHashTag"], v, c["maxBytes"])
+                if c["maxBytes"] >= MAX_ENCODED_BYTES:
+                    unbudgeted = content_hash(V["contentHashAlgorithm"], V["contentHashTag"], v)
+            case _:
+                assert_never(encoding)
+        expected = limited(c, encoding)
+        if (
+            unbudgeted is not None
+            and (whole := differs(c["name"], "without a limit", expected, unbudgeted)) is not None
+        ):
+            return whole
+        return differs(c["name"], "outcome", expected, r)
 
-    assert failures(V["limits"], check) == 19
+    assert failures(V["limits"], check) == 28
 
 
 def test_cbor_rejections() -> None:

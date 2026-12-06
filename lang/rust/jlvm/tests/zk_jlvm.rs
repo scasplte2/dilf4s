@@ -43,7 +43,7 @@ fn digest(tag: &str, parts: impl FnOnce(&mut dilf4s_core::hash::Hashing<Sha256>)
 }
 
 fn commitment_digest(tag: &str, v: &Value) -> String {
-    digest(tag, |h| value_commitment_into(h, v))
+    digest(tag, |h| value_commitment_into(h, v).unwrap())
 }
 
 /// The statement's error record (zk-jlvm.md): the kind, the `op` and a `Crypto` error's cause by its family and kind;
@@ -86,8 +86,8 @@ fn statement(jlvm: &Jlvm<Native>, call: &ZkJlvmCall) -> ZkJlvmStatementHex {
     let bindings = digest("dilf4s/zk/jlvm/bindings/v1", |all| {
         for (name, value) in &env {
             let e = digest("dilf4s/zk/jlvm/binding/v1", |h| {
-                h.update(&cbor::encode(&Value::text(name.as_str())));
-                value_commitment_into(h, value);
+                h.update(&cbor::encode(&Value::text(name.as_str())).unwrap());
+                value_commitment_into(h, value).unwrap();
             });
             all.update(&hex::decode(&e).unwrap());
         }
@@ -139,7 +139,7 @@ fn each_statement_is_its_calls_and_the_public_values_are_its_encoding() {
         let public = hex::decode(&c.public_values).unwrap();
         let decoded = ZkJlvmStatement::from_value(&cbor::decode(&public).unwrap()).unwrap();
         assert_eq!(as_hex(&decoded), c.statement, "{}: the public values decode to the statement", c.name);
-        assert_eq!(cbor::encode(&decoded.to_value().unwrap()), public, "{}: canonical, once", c.name);
+        assert_eq!(cbor::encode(&decoded.to_value().unwrap()).unwrap(), public, "{}: canonical, once", c.name);
     }
 }
 

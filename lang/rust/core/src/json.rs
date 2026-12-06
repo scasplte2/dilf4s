@@ -426,7 +426,12 @@ fn object(entries: Vec<(Wtf8, Value)>) -> Result<Map, CanonicalError> {
 /// JSON is longer than the limit (`TooLarge`: the limit alone, nothing measured).
 pub use crate::error::RenderError;
 
-/// Compact JSON with object members in code-point order of their names, if it is at most `max_bytes` long in UTF-8.
+/// The longest JSON rendering, 2^29 - 24 UTF-8 bytes (`canonical-max-render-bytes`, conformance.md section 4), in every
+/// SDK: a caller's larger limit is applied as it.
+pub const MAX_RENDER_BYTES: usize = crate::generated::limits::as_usize::CANONICAL_MAX_RENDER_BYTES;
+
+/// Compact JSON with object members in code-point order of their names, if it is at most `max_bytes` long in UTF-8 (a
+/// limit past [`MAX_RENDER_BYTES`] is the ceiling).
 /// Fails for bytes, non-terminating rationals and over-long numbers, and with `TooLarge` at the first part found past
 /// the limit, whichever comes first. Never recursive: its explicit stack holds at most [`MAX_DEPTH`] open containers.
 ///
@@ -437,7 +442,7 @@ pub use crate::error::RenderError;
 /// ([`Map::code_point_entries`](crate::Map::code_point_entries)), and only an object that fits is opened. There is no
 /// render without a limit.
 pub fn render_within(value: &Value, max_bytes: usize) -> Result<String, RenderError> {
-    let mut out = Budget { out: String::new(), used: 0, max: crate::cbor::applied(max_bytes) };
+    let mut out = Budget { out: String::new(), used: 0, max: max_bytes.min(MAX_RENDER_BYTES) };
     write_json(&mut out, value)?;
     Ok(out.out)
 }
@@ -462,7 +467,7 @@ struct Budget<O> {
 
 impl<O: TextOut> Budget<O> {
     fn refused(&self) -> RenderError {
-        RenderError::TooLarge { limit: crate::error::size(self.max) }
+        RenderError::TooLarge { limit: crate::error::ceilinged(self.max) }
     }
 
     fn left(&self) -> usize {

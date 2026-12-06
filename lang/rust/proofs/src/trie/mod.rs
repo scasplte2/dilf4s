@@ -299,7 +299,8 @@ impl<H: Hasher> TrieHashing<H> {
 
     /// `valueHash(commit(v))`: the hash a trie commits for a canonical value, as a JLVM program claims it.
     /// O([`Value::weight`]), which the JLVM prices before calling (jlvm.md section 7).
-    pub fn value_of(&self, value: &Value) -> Digest<H> {
+    /// A commitment past the encoding ceiling is [`TooLarge`](dilf4s_core::cbor::TooLarge), never a digest.
+    pub fn value_of(&self, value: &Value) -> Result<Digest<H>, dilf4s_core::cbor::TooLarge> {
         self.value.commitment(value)
     }
 

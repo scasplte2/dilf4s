@@ -324,6 +324,9 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val cases = Vector(
       xFamily("uint / tstr .size -1") ->
       position(RT.Choice(Vector(uint, RT.Unsupported(UnsupportedFeature.SizeBound(Ast.Ty.Literal(Ast.Lit.IntL(-1))))))),
+      // one past the codec ceiling, 2^31 - 9: no SDK's codec holds the bound (conformance.md section 6)
+      xFamily("uint / tstr .size 2147483640") ->
+      position(RT.Choice(Vector(uint, RT.Unsupported(UnsupportedFeature.SizeBound(Ast.Ty.Literal(Ast.Lit.IntL(2147483640))))))),
       xFamily("uint / bool .regexp \"0|[1-9][0-9]*\"") ->
       position(RT.Choice(Vector(uint, RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Regexp))))),
       xFamily("uint / bool")      -> position(RT.Choice(Vector(uint, RT.Prim(PrimKind.Bool)))),
@@ -341,7 +344,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val failure = CddlParser.parse(unparsed).swap.toOption
     def parse(e: Either[GenError, ?]) = e.swap.toOption.collect { case GenError.Parse(m, f) => (m, f) }
     cases.foldMap { case (cddl, expected) => refusedEverywhere(cddl, expected) }
-      .and(expect.same(10, cases.size))
+      .and(expect.same(11, cases.size))
       .and(
         expect.same(
           Some((4, 31, "}) .regexp \"0|[1-9][0-9]*\"", unparsed.indexOf("}) .regexp"))),

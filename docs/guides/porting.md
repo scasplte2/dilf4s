@@ -326,7 +326,7 @@ Pin exact versions in `go.mod`, and check the rows named here before you trust a
 - **Vectors.** Every vector file runs through the **Python** API, loaded with the binding's own canonical JSON parser
   and the generated Python vector types. That tests the binding layer itself, not only Rust.
 - **Inheritance.** Python inherits Rust's gaps (`parity.md`): no sigma prover, no Merkle or trie proof producers, no
-  Poseidon builder, no JLVM render, no encoding ceiling. Close them in Rust, not in Python.
+  Poseidon builder, no JLVM render. Close them in Rust, not in Python.
 - **CI.** A `python` job filtered on `lang/python/**`, `lang/rust/**`, `shared/**` and `ci.yml`. It runs:
   - the pinned Rust toolchain;
   - `cargo fmt` and `clippy` on the binding crate;

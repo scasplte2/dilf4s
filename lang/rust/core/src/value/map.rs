@@ -407,8 +407,20 @@ pub struct MapShape {
 }
 
 impl MapShape {
-    /// The shape of `keys` (in the order their values will be given): [`CanonicalError::DuplicateKey`] if a key repeats.
+    /// The shape of `keys` (in the order their values will be given): [`CanonicalError::DuplicateKey`] if a key repeats,
+    /// after [`CanonicalError::TypeMismatch`] (`ArrayLength`, from 0 to the ceiling) for more keys than a map within the
+    /// codec ceiling holds ([`crate::cbor::MAX_ENCODED_BYTES`]: each key is at least a byte), so that a shape's number
+    /// of keys is a size bound its refusals hold.
     pub fn new(keys: Vec<Text>) -> Result<Self, CanonicalError> {
+        if keys.len() > crate::cbor::MAX_ENCODED_BYTES {
+            return Err(CanonicalError::TypeMismatch {
+                reason: crate::error::SchemaReason::ArrayLength {
+                    actual: crate::error::size(keys.len()),
+                    lower: 0,
+                    upper: Some(crate::error::ceilinged(crate::cbor::MAX_ENCODED_BYTES)),
+                },
+            });
+        }
         let mut order: Vec<usize> = (0..keys.len()).collect();
         let key = |i: &usize| keys.get(*i).map_or("", Text::as_str);
         order.sort_by(|a, b| canonical_key_order(key(a), key(b)));
@@ -439,7 +451,7 @@ impl MapShape {
     /// exactly the number of keys) if the number of values is not the number of keys. O(n), and no key is compared or copied.
     pub fn map(&self, values: &[Value]) -> Result<Map, CanonicalError> {
         if values.len() != self.keys.len() {
-            let keys = crate::error::size(self.keys.len());
+            let keys = crate::error::ceilinged(self.keys.len());
             return Err(CanonicalError::TypeMismatch {
                 reason: crate::error::SchemaReason::ArrayLength {
                     actual: crate::error::size(values.len()),

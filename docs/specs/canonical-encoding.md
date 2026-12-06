@@ -278,13 +278,16 @@ Further rules:
   each kind and each pair of faults that an order could otherwise answer differently.
 - **Encoding within a limit.** `encodeWithin(v, maxBytes)` is the encoding when it is at most `maxBytes` bytes long,
   and otherwise refuses with `TooLarge` and the limit as applied (`conformance.md` §3, §4): a negative limit is 0, and
-  a limit past an implementation ceiling is that ceiling. Nothing past the limit is written first. No encoding is
-  shorter than its value's weight (`jlvm.md` §2), so a weight over the limit is refused at once, in O(1); otherwise the
-  work is O(min(weight, limit)). `encodedLengthWithin` measures the same length, with the same refusal, without
-  encoding. An SDK that builds an encoding in one array encodes within its ceiling, and its `encode` is
-  `encodeWithin` at it: 2^31 - 9 bytes (`MaxEncodedBytes`, the JVM's largest array) in the reference and the
-  TypeScript SDK (`conformance.md` §4). `canonical_encoding_v2.json`'s `limits` pin an encoding at its length and one
-  byte under it, refused from the weight and refused as measured.
+  a limit past the encoding ceiling is the ceiling. Nothing past the limit is written first. No encoding is shorter
+  than its value's weight (`jlvm.md` §2), so a weight over the limit is refused at once, in O(1); otherwise the work is
+  O(min(weight, limit)). `encodedLengthWithin` measures the same length, with the same refusal, without encoding.
+- **The encoding ceiling.** No encoding is longer than 2^31 - 9 bytes (`MaxEncodedBytes`,
+  `limits.canonical-max-encoded-bytes`; the JVM's largest array, `Int.MaxValue - 8`), in every SDK: `encode` is
+  `encodeWithin` at it, and so is every form without a caller's limit (the content hash, §4; a value commitment,
+  `merkle.md` §2; a statement's digests, `zk-jlvm.md`), which refuses past it as `TooLarge` with the ceiling as its
+  limit, never a digest. `canonical_encoding_v2.json`'s `limits` pin an encoding at its length and one byte under it,
+  refused from the weight and refused as measured; a limit past the ceiling (2^40), applied as it; and a value past it,
+  built with shared parts (2^31 nulls), refused at the ceiling from its weight, as `encode` refuses it.
 
 ## 3. JSON mapping
 
@@ -359,13 +362,15 @@ Converting back to JSON (for display only) works as follows:
 - Bytes can't be written as JSON, and conversion fails.
 - **Rendering within a limit.** `renderWithin(v, maxBytes)` is the rendering when it is at most `maxBytes` UTF-8 bytes
   long. It writes once, in order, and refuses at the first fault it meets: a part that would pass the limit is
-  `TooLarge` with the limit as applied (a negative limit is 0, and none is above `MaxRenderBytes`), and what JSON cannot
-  write is its `CanonicalError` kind (`NotJsonRepresentable`), so `[1, h'01']` is `TooLarge` within 4 bytes and
-  `NotJsonRepresentable` within 5. A rendering is never shorter than its value's weight, so a part whose weight is over
-  what is left is refused at once. `MaxRenderBytes` is 2^29 - 24 bytes: V8's longest string is 2^29 - 24 UTF-16
-  units, and a rendering has no more units than UTF-8 bytes. The reference's `render` is `renderWithin` at it
-  (`conformance.md` §4). `canonical_encoding_v2.json`'s `limits` pin a rendering at its length and one byte under it,
-  an escaped text, and both orders of the first fault.
+  `TooLarge` with the limit as applied (a negative limit is 0, and a limit past the rendering ceiling is the ceiling),
+  and what JSON cannot write is its `CanonicalError` kind (`NotJsonRepresentable`), so `[1, h'01']` is `TooLarge`
+  within 4 bytes and `NotJsonRepresentable` within 5. A rendering is never shorter than its value's weight, so a part
+  whose weight is over what is left is refused at once.
+- **The rendering ceiling.** No rendering is longer than 2^29 - 24 UTF-8 bytes (`MaxRenderBytes`,
+  `limits.canonical-max-render-bytes`), in every SDK: V8's longest string is 2^29 - 24 UTF-16 units, and a rendering
+  has no more units than UTF-8 bytes. A `render` without a caller's limit is `renderWithin` at it.
+  `canonical_encoding_v2.json`'s `limits` pin a rendering at its length and one byte under it, an escaped text, both
+  orders of the first fault, a limit past the ceiling applied as it, and a value past it refused at the ceiling.
 
 ## 4. Tagged hashing
 
@@ -380,8 +385,10 @@ contentHash_H(tag, value) = taggedHash_H(tag, encode(value))
   plain digest and tagged hashes for each.
 - `tag` is a domain tag matching `^[a-z0-9]+(/[a-z0-9][a-z0-9._-]*)*/v[0-9]+$`, for example `dilf4s/mpt/leaf/v1`.
 - `encode(value)` is streamed into the hash as it is written, never built whole, and it is bounded as a built
-  encoding is: an SDK with an encoding ceiling refuses a content hash past it as `TooLarge` (§2, `conformance.md` §4),
-  before the hash absorbs a byte.
+  encoding is: a content hash past the encoding ceiling is `TooLarge` (§2), before the hash absorbs a byte. Within a
+  caller's limit (`contentWithin`), the limit is applied as an encoding's is (§2), and a refused value is never hashed,
+  not even in part. `canonical_encoding_v2.json`'s `limits` (encoding `contentHash`) pin it one byte under an
+  encoding's length, at it and one over, a limit past the ceiling and a value past it.
 
 Every structure and message type has its own tag, so a digest produced in one context can never be valid in another. The tag ends with a version, so a format change takes a new tag rather than silently changing bytes.
 

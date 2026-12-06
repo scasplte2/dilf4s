@@ -304,7 +304,7 @@ export class TrieHashing {
       const c = h.#value.commitment(value);
       if (c.ok) return c;
       // the value is checked first, so the commitment can only be too large, its limit this SDK's ceiling (a number)
-      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: Number(c.error.limit) } : valueRefusal({ kind: "Canonical", cause: c.error }));
+      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : valueRefusal({ kind: "Canonical", cause: c.error }));
     };
     internals.bytesHash = (h, b) => h.#value.hashParts([Uint8Array.of(BYTES_TAG), b]);
     internals.leafBits = (h, segment, valueHash) =>

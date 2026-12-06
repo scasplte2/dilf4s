@@ -32,6 +32,35 @@ impl c::Model for CanonicalAlgorithm {
     }
 }
 
+/// `canonical-built-wrap` (`shared/schemas/canonical-vectors.cddl`).
+///
+/// A step of a built value (refusal-vectors.cddl's built-wrap): replaces, "times" times over, every text "$" in the
+/// canonical value "template" by the value so far.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalBuiltWrap {
+    /// The `template` entry.
+    pub template: Hex,
+    /// The `times` entry.
+    pub times: u64,
+}
+
+impl c::Model for CanonicalBuiltWrap {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("template", &HEX, &self.template, inner)?,
+            c::field("times", &c::UINT, &self.times, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["template", "times"])?;
+        let f0 = fields.required("template", &HEX)?;
+        let f1 = fields.required("times", &c::UINT)?;
+        Ok(Self { template: f0, times: f1 })
+    }
+}
+
 /// `canonical-cbor-rejection` (`shared/schemas/canonical-vectors.cddl`).
 ///
 /// A refusal: the whole error (conformance.md section 2).
@@ -298,9 +327,14 @@ impl c::Model for CanonicalJsonRejected {
 
 /// `canonical-limit-case` (`shared/schemas/canonical-vectors.cddl`).
 ///
-/// A budgeted call (sections 2 and 3): cbor.encodeWithin ("cbor") or json.renderWithin ("json") of "value" (its
-/// canonical CBOR) within "maxBytes". "output" is its result, exactly when it is accepted: the encoding's hex, or the
-/// JSON text.
+/// A budgeted call (sections 2, 3 and 4) of "value" within "maxBytes": cbor.encodeWithin ("cbor"), json.renderWithin
+/// ("json"), or the content hash within a limit under "contentHashTag" and "contentHashAlgorithm" ("contentHash", the
+/// encoding counted against the limit). merkle-vectors.cddl's commitment-limit is the value commitment's. "value" is
+/// canonical CBOR; with "steps", it is the leaf a value is built from with shared parts, as refusal-vectors.cddl's
+/// built-value is, so a value past a ceiling fits in the file: a loader builds it with sharing and never encodes it whole.
+/// A limit past a ceiling (conformance.md section 4) is applied as it, and a form without a limit (cbor.encode, the
+/// content hash, and a render without a limit where an SDK has one) gives the outcome at the ceiling. "output" is the
+/// result, exactly when it is accepted: the encoding's hex, the JSON text, or the digest's hex.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalLimitCase {
     /// The `name` entry.
@@ -309,6 +343,8 @@ pub struct CanonicalLimitCase {
     pub encoding: CanonicalLimitEncoding,
     /// The `value` entry.
     pub value: Hex,
+    /// The `steps` entry.
+    pub steps: Option<Vec<CanonicalBuiltWrap>>,
     /// The `maxBytes` entry.
     pub max_bytes: u64,
     /// The `outcome` entry.
@@ -324,6 +360,7 @@ impl c::Model for CanonicalLimitCase {
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("encoding", &c::ModelOf::<CanonicalLimitEncoding>::NEW, &self.encoding, inner)?,
             c::field("value", &HEX, &self.value, inner)?,
+            c::optional_field("steps", &c::VecOf { element: c::ModelOf::<CanonicalBuiltWrap>::NEW, min: 0, max: None }, self.steps.as_ref(), inner)?,
             c::field("maxBytes", &c::UINT, &self.max_bytes, inner)?,
             c::field("outcome", &c::ModelOf::<CanonicalLimitOutcome>::NEW, &self.outcome, inner)?,
             c::optional_field("output", &c::Text, self.output.as_ref(), inner)?,
@@ -331,14 +368,15 @@ impl c::Model for CanonicalLimitCase {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["name", "encoding", "value", "maxBytes", "outcome", "output"])?;
+        let fields = c::Fields::of(value, &["name", "encoding", "value", "steps", "maxBytes", "outcome", "output"])?;
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("encoding", &c::ModelOf::<CanonicalLimitEncoding>::NEW)?;
         let f2 = fields.required("value", &HEX)?;
-        let f3 = fields.required("maxBytes", &c::UINT)?;
-        let f4 = fields.required("outcome", &c::ModelOf::<CanonicalLimitOutcome>::NEW)?;
-        let f5 = fields.optional("output", &c::Text)?;
-        Ok(Self { name: f0, encoding: f1, value: f2, max_bytes: f3, outcome: f4, output: f5 })
+        let f3 = fields.optional("steps", &c::VecOf { element: c::ModelOf::<CanonicalBuiltWrap>::NEW, min: 0, max: None })?;
+        let f4 = fields.required("maxBytes", &c::UINT)?;
+        let f5 = fields.required("outcome", &c::ModelOf::<CanonicalLimitOutcome>::NEW)?;
+        let f6 = fields.optional("output", &c::Text)?;
+        Ok(Self { name: f0, encoding: f1, value: f2, steps: f3, max_bytes: f4, outcome: f5, output: f6 })
     }
 }
 
@@ -371,6 +409,8 @@ pub enum CanonicalLimitEncoding {
     Cbor,
     /// The text `json`.
     Json,
+    /// The text `contentHash`.
+    ContentHash,
 }
 
 impl c::Model for CanonicalLimitEncoding {
@@ -378,26 +418,29 @@ impl c::Model for CanonicalLimitEncoding {
         match self {
             Self::Cbor => Ok(c::Value::text("cbor")),
             Self::Json => Ok(c::Value::text("json")),
+            Self::ContentHash => Ok(c::Value::text("contentHash")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["cbor", "json"])? {
+        match c::select_alternative(value, &[], &["cbor", "json", "contentHash"])? {
             0 => Ok(Self::Cbor),
-            _ => Ok(Self::Json),
+            1 => Ok(Self::Json),
+            _ => Ok(Self::ContentHash),
         }
     }
 }
 
 impl CanonicalLimitEncoding {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 2] = [Self::Cbor, Self::Json];
+    pub const ALL: [Self; 3] = [Self::Cbor, Self::Json, Self::ContentHash];
 
     /// This alternative's position in [`Self::ALL`].
     pub const fn index(self) -> usize {
         match self {
             Self::Cbor => 0,
             Self::Json => 1,
+            Self::ContentHash => 2,
         }
     }
 }
@@ -407,13 +450,14 @@ impl core::fmt::Display for CanonicalLimitEncoding {
         match self {
             Self::Cbor => f.write_str("cbor"),
             Self::Json => f.write_str("json"),
+            Self::ContentHash => f.write_str("contentHash"),
         }
     }
 }
 
 /// `canonical-limit-outcome` (`shared/schemas/canonical-vectors.cddl`).
 ///
-/// "accepted", or the whole refusal: cbor.encodeWithin's error for "cbor", json.renderWithin's for "json".
+/// "accepted", or the whole refusal: the encoder's error for "cbor" and "contentHash", json.renderWithin's for "json".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CanonicalLimitOutcome {
     /// A [`CanonicalLimitEncodeRefusal`].

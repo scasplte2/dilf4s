@@ -18,7 +18,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use dilf4s_core::codec::Model as _;
-use dilf4s_core::error::HostType;
+use dilf4s_core::error::{EncodeError, HostType};
 use dilf4s_core::hash::{Digest, HashAlgorithm, HashError, Hasher};
 use dilf4s_core::{BigInt, Value};
 use dilf4s_proofs::Bits;
@@ -238,11 +238,14 @@ impl PyMerkleHashing {
             let h = match self.profile {
                 Profile::Tagged => {
                     let v = value(leaf, at(0))?;
-                    with_hasher!(self.alg, H => py.detach(|| Tagged::<H>::new().leaf_hash(&v).as_bytes().to_vec()))
+                    let h = with_hasher!(self.alg, H => py.detach(|| Tagged::<H>::new().leaf_hash(&v).map(|d| d.as_bytes().to_vec())));
+                    h.map_err(|e| EncodeError::from(e).refuse(py))?
                 }
                 Profile::Rfc6962 => {
                     let b = bytes(leaf, at(0))?;
-                    with_hasher!(self.alg, H => Rfc6962::<H>::new().leaf_hash(&b).as_bytes().to_vec())
+                    let h =
+                        with_hasher!(self.alg, H => Rfc6962::<H>::new().leaf_hash(&b).map(|d| d.as_bytes().to_vec()));
+                    h.map_err(|e| EncodeError::from(e).refuse(py))?
                 }
             };
             Ok(py_bytes(py, &h))
@@ -776,10 +779,8 @@ impl PyTrieHashing {
         let py = value.py();
         call(py, || {
             let v = crate::boundary::value(value, at(0))?;
-            Ok(py_bytes(
-                py,
-                &with_hasher!(self.alg, H => py.detach(|| TrieHashing::<H>::new().value_of(&v).as_bytes().to_vec())),
-            ))
+            let h = with_hasher!(self.alg, H => py.detach(|| TrieHashing::<H>::new().value_of(&v).map(|d| d.as_bytes().to_vec())));
+            Ok(py_bytes(py, &h.map_err(|e| EncodeError::from(e).refuse(py))?))
         })
     }
 
