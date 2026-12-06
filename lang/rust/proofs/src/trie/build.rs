@@ -83,7 +83,8 @@ pub(crate) fn fold<'e, H: Hasher, T>(
     results.pop().map(Some).ok_or_else(missing)
 }
 
-/// The root of the trie holding `entries` (later duplicates win), each key checked against `mode`.
+/// The root of the trie holding `entries` (later duplicates win), each key checked against `mode` in order before any is
+/// copied.
 pub fn root_from_entries<'a, H: Hasher + 'a>(
     hashing: &TrieHashing<H>,
     mode: KeyMode,
@@ -92,14 +93,16 @@ pub fn root_from_entries<'a, H: Hasher + 'a>(
     root_from_sorted(hashing, mode, &sorted(mode, entries)?)
 }
 
-/// `entries` by key (later duplicates win), each key checked against `mode` in order.
+/// `entries` by key (later duplicates win), each key checked against `mode` in order by its length, before any is
+/// copied or compared.
 pub(crate) fn sorted<'a, H: Hasher + 'a>(
     mode: KeyMode,
     entries: impl IntoIterator<Item = (&'a [u8], Digest<H>)>,
 ) -> Result<BTreeMap<Vec<u8>, Digest<H>>, TrieError> {
+    let checked =
+        entries.into_iter().map(|(k, v)| mode.check_key(k).map(|()| (k, v))).collect::<Result<Vec<_>, _>>()?;
     let mut sorted: BTreeMap<Vec<u8>, Digest<H>> = BTreeMap::new();
-    for (k, v) in entries {
-        mode.check_key(k)?;
+    for (k, v) in checked {
         sorted.insert(k.to_vec(), v);
     }
     Ok(sorted)

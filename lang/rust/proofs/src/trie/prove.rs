@@ -40,8 +40,8 @@ pub struct Trie<H: Hasher> {
 }
 
 impl<H: Hasher> Trie<H> {
-    /// The trie holding `entries` (later duplicates win), each key checked against `mode` in order (`InvalidKey`), as
-    /// [`super::root_from_entries`] checks them.
+    /// The trie holding `entries` (later duplicates win), each key checked against `mode` in order (`InvalidKey`) before
+    /// any is copied, as [`super::root_from_entries`] checks them.
     pub fn from_entries<'a>(
         hashing: &TrieHashing<H>,
         mode: KeyMode,

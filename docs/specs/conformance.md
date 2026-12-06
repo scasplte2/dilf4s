@@ -138,7 +138,10 @@ A refusal costs no more than the spec says, whatever the input:
   in the Java binding's order and with its refusals; only then is each buffer copied, once, and the trie built and
   proved. `poseidon_tree_root` checks the depth's range (`Depth`), then every entry's type (a pair of `int`s,
   `positionedLeaf`), then every leaf, then each position by its sign and bit length (one outside the tree is refused
-  before it is read whole), in the Java binding's order and with its refusals, before anything is hashed.
+  before it is converted to an integer of unbounded width), in the Java binding's order and with its refusals, before
+  anything is hashed. Each list's elements are checked as each is taken, none past the first refused. The proof
+  constructors `InclusionProof.of` and `ConsistencyProof.of` measure their path the same way (each element's type,
+  then the first width), then check the index against the size or the sizes' order, before they copy it.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.

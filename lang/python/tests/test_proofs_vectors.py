@@ -336,12 +336,20 @@ def test_merkle_digest_lists_keep_exact_refusals_after_an_invalid_width() -> Non
     for name, refused, _, position in readers([bad, object()]):
         assert refused == mismatch(argument("bytes", position, 1)), name
     for tail in (bytearray(valid), memoryview(valid)):
-        for name, refused, named, _ in readers([bad, tail]):
-            assert refused == width_at(named, 0, 1), (name, type(tail).__name__)
+        for name, refused, subject, _ in readers([bad, tail]):
+            assert refused == width_at(subject, 0, 1), (name, type(tail).__name__)
     released = memoryview(valid)
     released.release()
     for name, refused, _, position in readers([bad, released]):
         assert refused == mismatch(argument("bytes", position, 1)), f"{name}: a released memoryview is no bytes"
+    # the constructors measure their path, then check the index or sizes, and only then copy it
+    path: list[bytes | bytearray | memoryview] = [valid, memoryview(valid), bytearray(valid)]
+    assert InclusionProof.of(TAGGED, 2, 1, path) == Err(merkle_errors.IndexOutOfRange(index=2, size=1))
+    assert ConsistencyProof.of(TAGGED, 2, 1, path) == Err(merkle_errors.InvalidSizes(old_size=2, new_size=1))
+    assert InclusionProof.of(TAGGED, 2, 1, [*path, bad]) == width_at(path_element, 3, 1), "a width before the index"
+    assert ConsistencyProof.of(TAGGED, 2, 1, [*path, bad]) == width_at(path_element, 3, 1), "a width before the sizes"
+    copied = ok(InclusionProof.of(TAGGED, 0, 1, path), "a path of each bytes type")
+    assert copied.path == (valid,) * 3, "each element copied as its bytes"
 
 
 def test_value_commitments_hash_as_the_leaf_of_a_value() -> None:
