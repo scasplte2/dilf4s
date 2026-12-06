@@ -11,7 +11,7 @@ import { blake2b } from "@noble/hashes/blake2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { keccak_256, sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
 
-import { bytesLength, copyBytes, onePassView, ownCopy, UNBOUNDED } from "./bytes.js";
+import { bytesLength, onePassView, ownCopy, UNBOUNDED } from "./bytes.js";
 
 /**
  * Data to hash, through {@link onePassView}: it has no length bound of its own, so it is not copied whole; {@link absorb}
@@ -195,8 +195,10 @@ export interface Hashing {
    * Absorbs `data` (read through a plain view of its memory); what is not a `Uint8Array` is a `TypeMismatch`, unread, and
    * so is data detached while it is absorbed (by caller code a replaced method of the hash runs), which leaves what was
    * absorbed before it as it was. An update that such caller code makes on this stream while one of its updates runs
-   * takes a copy of its data at once and is absorbed, in the order made, right after the update it overlaps (whether
-   * that one is absorbed or refused): neither is lost, and neither is interleaved with the other's pieces.
+   * takes one snapshot of its data at once and is absorbed, in the order made, right after the update it overlaps
+   * (whether that one is absorbed or refused, and even when caller code throws out of it or out of another such
+   * update; the exception that surfaces is then the last one thrown): none is lost, nor interleaved with another's
+   * pieces.
    */
   update(data: Uint8Array): Result<Hashing, TypeMismatch>;
   /** The digest of everything absorbed so far: it may be read again, and absorbing may go on after it. */
@@ -227,26 +229,43 @@ class CheckedHashing implements Hashing {
   /** {@link Hashing.update}: the data checked and read through a plain view; a stream not made here is a `TypeMismatch`. */
   update(data: Uint8Array): Result<Hashing, TypeMismatch> {
     if (!HASHING.has(this)) return err(receiverType("hashing"));
-    const view = dataOf(data);
-    if (view === undefined) return err(argumentType("bytes", 0));
     const running = this.#overlapping;
     if (running !== undefined) {
-      // made while an update of this stream runs (by caller code a replaced method of the hash runs): its data is read
-      // now, once, and absorbed when that update ends, which would otherwise keep its own state over this one's
-      running.push(copyBytes(view));
+      // made while an update of this stream runs (by caller code a replaced method of the hash runs): one snapshot of
+      // its data, taken now, absorbed when that update ends, which would otherwise keep its own state over this one's
+      const own = ownCopy(data, UNBOUNDED);
+      if (own === undefined || typeof own === "number") return err(argumentType("bytes", 0));
+      running.push(own);
       return ok(this);
     }
+    const view = dataOf(data);
+    if (view === undefined) return err(argumentType("bytes", 0));
     const overlapping: Uint8Array[] = [];
     this.#overlapping = overlapping;
     try {
       return this.#absorb(view, view.length) ? ok(this) : err(argumentType("bytes", 0));
     } finally {
-      // the updates made meanwhile, in order, even when caller code threw out of this one (its exception propagates)
+      // the updates made meanwhile, in order, even when caller code threw out of this one
       try {
-        for (let next = overlapping.shift(); next !== undefined; next = overlapping.shift()) this.#absorb(next, next.length);
+        this.#drain(overlapping);
       } finally {
         this.#overlapping = undefined;
       }
+    }
+  }
+
+  /**
+   * Absorbs the snapshots in `queue`, in order, each even when caller code throws out of one before it: the loop goes
+   * on past a throw in a `finally`, so each throw adds a frame. The exception that surfaces is the last one thrown, as
+   * when open iterators are closed (keeping the first would need a catch clause, which this SDK does not use).
+   */
+  #drain(queue: Uint8Array[]): void {
+    let whole = false;
+    try {
+      for (let next = queue.shift(); next !== undefined; next = queue.shift()) this.#absorb(next, next.length);
+      whole = true;
+    } finally {
+      if (!whole) this.#drain(queue);
     }
   }
 

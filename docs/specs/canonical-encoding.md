@@ -150,8 +150,9 @@ hash's tag, is hashed) and between two pieces: the data's length is taken with t
 and read again from its internal slot before each piece, so data detached meanwhile is refused as a `TypeMismatch` of
 its argument, never read past its end or hashed short or as empty (a `Hashing` keeps what it had absorbed before it).
 A piece that code detaches is replaced, never written to again. An update that code makes on a `Hashing` while one of
-its updates runs has its data copied then, and is absorbed right after that update, whether that one is absorbed or
-refused: neither is lost, nor interleaved with the other's pieces. A test scans the sources of every package, and fails on a planted violation: no
+its updates runs has its data copied then (one snapshot), and is absorbed right after that update, whether that one
+is absorbed or refused, and even when that code throws out of it or out of another such update (the exception that
+surfaces is then the last one thrown): none is lost, nor interleaved with another's pieces. A test scans the sources of every package, and fails on a planted violation: no
 public-facing code reads caller bytes around the boundary, and each in-place reader is on an allowlist, by file, with
 what reads it once.
 

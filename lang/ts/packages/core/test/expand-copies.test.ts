@@ -1,13 +1,15 @@
 /**
- * expandMessageXmd checks every argument in O(1), from internal lengths, before it reads either array: the byte
- * boundary's two readers (`ownCopy` for the DST, `onePassView` for the message) record each argument they are given, so
- * a test counts the reads of one caller buffer exactly.
+ * The byte boundary's two readers (`ownCopy`, a snapshot, and `onePassView`, a view read once) record each argument
+ * they are given, so a test counts the reads of one caller buffer exactly: expandMessageXmd checks every argument in
+ * O(1), from internal lengths, before it reads either array, and an update made on a stream while another runs takes
+ * one snapshot of its data.
  */
+import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it, vi } from "vitest";
 
-import { expandMessageXmd } from "../src/index.js";
+import { expandMessageXmd, startHash } from "../src/index.js";
 
-const { taken } = vi.hoisted(() => ({ taken: [] as unknown[] }));
+const { taken, viewed } = vi.hoisted(() => ({ taken: [] as unknown[], viewed: [] as unknown[] }));
 
 vi.mock(import("../src/bytes.js"), async (original) => {
   const m = await original();
@@ -19,6 +21,7 @@ vi.mock(import("../src/bytes.js"), async (original) => {
     },
     onePassView: (x: unknown, max: number) => {
       taken.push(x);
+      viewed.push(x);
       return m.onePassView(x, max);
     },
   };
@@ -57,5 +60,41 @@ describe("expandMessageXmd reads neither array before every check has passed", (
     const { result, reads } = readsOf([message, dst], () => expandMessageXmd("SHA-256", message, dst, 32));
     expect(result.ok, "expanded").toBe(true);
     expect(reads, "each read once").toEqual([1, 1]);
+  });
+});
+
+describe("an update made on a stream while one of its updates runs", () => {
+  it("takes one snapshot of its data, never a view and then a copy of it", () => {
+    // as a caller can: noble's SHA-256 prototype given an update that makes another on the stream, once
+    const proto = Object.getPrototypeOf(sha256.create()) as { update: (x: Uint8Array) => unknown };
+    const original = proto.update;
+    const s = startHash("SHA-256");
+    if (!s.ok) throw new Error("a hash", { cause: s.error });
+    const shared = new Uint8Array(new SharedArrayBuffer(3));
+    shared.set([1, 2, 3]);
+    const made: unknown[] = [];
+    let once = true;
+    Object.defineProperty(proto, "update", {
+      configurable: true,
+      writable: true,
+      value: function (this: unknown, x: Uint8Array): unknown {
+        const r: unknown = Reflect.apply(original, this, [x]);
+        if (once) {
+          once = false;
+          made.push(s.value.update(shared));
+        }
+        return r;
+      },
+    });
+    taken.length = 0;
+    viewed.length = 0;
+    const outer = s.value.update(Uint8Array.of(9));
+    Reflect.deleteProperty(proto, "update");
+    expect(Object.getPrototypeOf(sha256.create()) === proto && sha256.create().update === original, "noble's update restored").toBe(true);
+    expect(outer, "the update: absorbed").toStrictEqual({ ok: true, value: s.value });
+    expect(made, "the update made meanwhile: absorbed").toStrictEqual([{ ok: true, value: s.value }]);
+    expect(taken.filter((x) => x === shared).length, "its shared memory read once").toBe(1);
+    expect(viewed.filter((x) => x === shared).length, "through a snapshot, never a view").toBe(0);
+    expect(s.value.digest(), "both, in order").toEqual(sha256(Uint8Array.of(9, 1, 2, 3)));
   });
 });

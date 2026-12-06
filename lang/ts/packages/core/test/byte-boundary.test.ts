@@ -16,7 +16,10 @@ import { describe, expect, it } from "vitest";
 
 /** Every explicit `UNBOUNDED` in the scanned code, by file: how many, and why the field has no bound. */
 const UNBOUNDED_ALLOWED: Readonly<Record<string, { readonly uses: number; readonly reason: string }>> = {
-  "core/src/hash.ts": { uses: 2, reason: "data to hash (digest, hashParts, update, TaggedHash.hash, expandMessageXmd's message) and a DST, which RFC 9380 hashes past 255 bytes" },
+  "core/src/hash.ts": {
+    uses: 3,
+    reason: "data to hash (digest, hashParts, update, TaggedHash.hash, expandMessageXmd's message), the snapshot of an update made on a stream while one of its updates runs, and a DST, which RFC 9380 hashes past 255 bytes",
+  },
   "core/src/hex.ts": { uses: 1, reason: "toHex renders bytes of any length" },
   "core/src/utf8.ts": { uses: 1, reason: "decodeUtf8 decodes text of any length" },
   "core/src/commitment.ts": { uses: 1, reason: "a commitment prefix is the caller's own bytes, hashed before the value" },

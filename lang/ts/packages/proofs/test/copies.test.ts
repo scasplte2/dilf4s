@@ -72,6 +72,9 @@ describe("SP1: publicValues is copied only once every check it cannot change has
       ["a nonce not in Fr", () => sp1.verifyWith(vk, key, values, patched(framed, 68, be32(R))), { kind: "InvalidProof", reason: { kind: "InputNotInField", index: 4 } }],
       ["a programVKey not in Fr", () => sp1.verifyWith(vk, be32(R), values, framed), { kind: "InvalidProof", reason: { kind: "InputNotInField", index: 0 } }],
       ["a key of one input", () => sp1.verifyWith(oneInput, key, values, framed), { kind: "Malformed", reason: { kind: "InputCount", expected: 1, actual: 5 } }],
+      ["A off the curve", () => sp1.verifyWith(vk, key, values, patched(framed, 100 + 32, be32(3n))), { kind: "InvalidProof", reason: { kind: "Curve", reason: { kind: "NotOnCurve", group: "g1" } } }],
+      ["B not canonical", () => sp1.verifyWith(vk, key, values, patched(framed, 100 + 64, be32(P))), { kind: "Malformed", reason: { kind: "Curve", reason: { kind: "NonCanonical", coordinate: "g2XImag" } } }],
+      ["C not canonical", () => sp1.verifyWith(vk, key, values, patched(framed, 100 + 192, be32(P))), { kind: "Malformed", reason: { kind: "Curve", reason: { kind: "NonCanonical", coordinate: "g1X" } } }],
       ["the selector, under the built key", () => sp1.verify(key, values, patched(framed, 0, new Uint8Array(4))), rejected("selector")],
     ] as const) {
       const { result, copies } = copiesOf(values, run);
@@ -144,11 +147,19 @@ describe("a node's or branch's digests are copied only once every argument's typ
     expect(left.copies, "neither the value hash nor the right copied").toBe(0);
   });
 
-  it("all of their types right: each digest copied once", () => {
-    const [a, b] = [new Uint8Array(32).fill(7), new Uint8Array(32).fill(8)];
+  it("all of their types right: each digest copied once, and hashed", () => {
+    const [a, b, c] = [new Uint8Array(32).fill(7), new Uint8Array(32).fill(8), new Uint8Array(32).fill(9)];
     for (const [name, h] of [["tagged", tagged], ["rfc", rfc]] as const) {
+      const expected = expectOk(h.node(a.slice(), b.slice()), `${name}: a node of copies`);
+      expect(copiesOf(a, () => h.node(a, b)).result, `${name}: the node`).toStrictEqual({ ok: true, value: expected });
       expect(copiesOf(a, () => h.node(a, b)).copies, `${name}: the left copied once`).toBe(1);
+      expect(copiesOf(b, () => h.node(a, b)).copies, `${name}: the right copied once`).toBe(1);
     }
-    expect(copiesOf(a, () => T.branchHash(segment, a, undefined, b)).copies, "the value hash copied once").toBe(1);
+    const expected = expectOk(T.branchHash(segment, a.slice(), b.slice(), c.slice()), "a branch of copies");
+    for (const [name, d] of [["the value hash", a], ["the left", b], ["the right", c]] as const) {
+      const { result, copies } = copiesOf(d, () => T.branchHash(segment, a, b, c));
+      expect(result, `${name}: the branch hash`).toStrictEqual({ ok: true, value: expected });
+      expect(copies, `${name}: copied once`).toBe(1);
+    }
   });
 });

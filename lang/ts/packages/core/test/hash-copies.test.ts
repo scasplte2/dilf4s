@@ -301,6 +301,49 @@ describe("a Hashing stream updated by caller code while one of its updates runs"
     expect(s.digest(), "absorbed at once").toEqual(sha256(joined([prior, inner, Uint8Array.of(5)])));
   });
 
+  it("absorbs every update made meanwhile when caller code throws out of absorbing one of them: the last exception thrown surfaces", () => {
+    /** The exception `f` throws, itself. */
+    const thrownBy = (f: () => unknown): unknown => {
+      try {
+        f();
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    };
+    const [a, b] = [Uint8Array.of(0xa1, 0xa1), Uint8Array.of(0xb2)];
+    const isA = (x: Uint8Array): boolean => x.length === 2 && x[0] === 0xa1;
+    for (const outerThrows of [false, true]) {
+      const s = stream();
+      const [fromOuter, fromA] = [new Error("the outer update's"), new Error("a's absorption")];
+      const made: unknown[] = [];
+      let outerSeen = false;
+      between.run = (x) => {
+        if (!outerSeen && x.length === 1 << 16) {
+          outerSeen = true;
+          made.push(s.update(a), s.update(b));
+          if (outerThrows) throw fromOuter;
+          return;
+        }
+        if (isA(x)) throw fromA;
+      };
+      const escaped = thrownBy(() => s.update(data));
+      between.run = undefined;
+      const name = outerThrows ? "the outer update and a's absorption both throw" : "a's absorption throws";
+      expect(escaped, `${name}: the last exception thrown surfaces, itself`).toBe(fromA);
+      expect(made, `${name}: both updates made meanwhile acknowledged`).toStrictEqual([
+        { ok: true, value: s },
+        { ok: true, value: s },
+      ]);
+      // a's one piece reached the hash before its caller code threw; the outer's three-piece copy was dropped when its
+      // caller code threw, and kept when it did not
+      const expected = outerThrows ? [prior, a, b] : [prior, data, a, b];
+      expect(s.digest(), `${name}: b absorbed after a, nothing lost`).toEqual(sha256(joined(expected)));
+      expect(s.update(Uint8Array.of(5)), `${name}: a later update`).toStrictEqual({ ok: true, value: s });
+      expect(s.digest(), `${name}: absorbed at once`).toEqual(sha256(joined([...expected, Uint8Array.of(5)])));
+    }
+  });
+
   it("absorbs updates made while the updates made meanwhile are absorbed, in the order made", () => {
     const s = stream();
     const [second, third] = [Uint8Array.of(2), Uint8Array.of(3)];

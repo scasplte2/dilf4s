@@ -1103,7 +1103,9 @@ mod signing {
                 let key = own.generate(&[7; 32]).unwrap();
                 assert_eq!(other.verifying_key(&key), own.verifying_key(&key), "verifying key under {other:?}");
                 assert_eq!(*other.key_bytes(&key), *own.key_bytes(&key), "key bytes under {other:?}");
-                assert_eq!(other.sign(&key, b"m"), own.sign(&key, b"m"), "signature under {other:?}");
+                let signature = other.sign(&key, b"m").unwrap();
+                assert_eq!(Ok(&signature), own.sign(&key, b"m").as_ref(), "signature under {other:?}");
+                assert_eq!(own.verify(&own.verifying_key(&key), 0, b"m", &signature), Ok(true), "verified: {other:?}");
                 let next = other.evolve(&key).unwrap();
                 assert_eq!(*own.key_bytes(&next), *own.key_bytes(&own.evolve(&key).unwrap()), "evolve under {other:?}");
                 assert_eq!(other.evolve(&next).map(|k| k.period()), Err(super::KesError::Exhausted { period: 1 }));
@@ -1122,10 +1124,20 @@ mod signing {
                 let key = own.generate(&[7; 32]).unwrap();
                 assert_eq!(other.verifying_key(&key), own.verifying_key(&key), "verifying key under {other:?}");
                 assert_eq!(*other.key_bytes(&key), *own.key_bytes(&key), "key bytes under {other:?}");
-                assert_eq!(other.sign(&key, b"m"), own.sign(&key, b"m"), "signature under {other:?}");
+                let vk = own.verifying_key(&key);
+                let signature = other.sign(&key, b"m").unwrap();
+                assert_eq!(Ok(&signature), own.sign(&key, b"m").as_ref(), "signature under {other:?}");
+                assert_eq!(own.verify(&vk, 0, b"m", &signature), Ok(true), "verified: {other:?}");
+                // within the sub tree, then across it: the super tree certifying the next sub tree
+                let next = other.evolve(&key).unwrap();
+                assert_eq!(*own.key_bytes(&next), *own.key_bytes(&own.evolve(&key).unwrap()), "evolve under {other:?}");
+                let crossed = other.evolve(&next).unwrap();
+                assert_eq!(*own.key_bytes(&crossed), *own.key_bytes(&own.evolve(&next).unwrap()), "across: {other:?}");
                 let last = other.evolve_to(&key, 3).unwrap();
                 assert_eq!(*own.key_bytes(&last), *own.key_bytes(&own.evolve_to(&key, 3).unwrap()), "under {other:?}");
-                assert_eq!(other.sign(&last, b"m"), own.sign(&last, b"m"), "last signature under {other:?}");
+                let signature = other.sign(&last, b"m").unwrap();
+                assert_eq!(Ok(&signature), own.sign(&last, b"m").as_ref(), "last signature under {other:?}");
+                assert_eq!(own.verify(&vk, 3, b"m", &signature), Ok(true), "the last verified: {other:?}");
             }
         }
 
