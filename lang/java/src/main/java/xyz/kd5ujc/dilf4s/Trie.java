@@ -94,7 +94,8 @@ public final class Trie {
 
   /**
    * The root of the trie holding {@code entries}, each a key and its value's hash; a repeated key keeps its last
-   * value's hash.
+   * value's hash. The list and each entry's parts are read once, and the arrays are checked and copied as
+   * {@link #prove} checks and copies them.
    *
    * @param algorithm the hash
    * @param mode the key mode
@@ -114,12 +115,14 @@ public final class Trie {
    * (inclusive) and an upper bound (exclusive), or empty for none, as {@link Verified#range} takes them. Keys are
    * checked against the mode; prefixes and bounds are bit strings of any length, never checked. The empty trie's proof
    * is empty, whatever it is asked. Each list, and each entry's parts, are read once, in parameter order, and
-   * everything read is checked before any of it is copied or hashed. The refusals, first found first: a null argument,
-   * then a null element (or a null in one) of {@code entries}, {@code keys}, {@code prefixes}, {@code ranges}, in that
-   * order ({@code TypeMismatch}); a value hash of another width than the digest's ({@code Encoding}, naming
-   * {@code ValueHash} of its entry's index); an entry's key the mode does not accept ({@code InvalidKey}); a key in
-   * {@code keys} it does not accept ({@code InvalidKey}); and a proof heavier than the proof bound, which no verifier
-   * would decode ({@code TooLarge}). Each list is refused at its first fault.
+   * everything read is checked before any of it is copied or hashed. The arrays stay the caller's until the call
+   * returns: they are checked and copied once every list is read, so an array the caller's own code changes while the
+   * lists are read (a list's or an entry's getter) is taken as it stands then. The refusals, first found first: a null
+   * argument, then a null element (or a null in one) of {@code entries}, {@code keys}, {@code prefixes},
+   * {@code ranges}, in that order ({@code TypeMismatch}); a value hash of another width than the digest's
+   * ({@code Encoding}, naming {@code ValueHash} of its entry's index); an entry's key the mode does not accept
+   * ({@code InvalidKey}); a key in {@code keys} it does not accept ({@code InvalidKey}); and a proof heavier than the
+   * proof bound, which no verifier would decode ({@code TooLarge}). Each list is refused at its first fault.
    *
    * @param algorithm the hash
    * @param mode the key mode

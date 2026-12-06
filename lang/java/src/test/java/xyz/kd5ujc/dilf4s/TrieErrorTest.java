@@ -591,4 +591,38 @@ final class TrieErrorTest {
     assertEquals(List.of(List.of(1, 1), List.of(1, 1)), partReads(refusedParts), "each entry's key and value read once before the refusal");
     assertEquals(List.of(List.of(1, 1), List.of(1, 1)), List.of(counts(refusedEntries.fetches), counts(badKeys.fetches)), "each element fetched once before the refusal");
   }
+
+  /**
+   * The arrays a call is given stay the caller's until it returns: each is checked, then copied, once every list has
+   * been read, so an array the caller's own code changes while the lists are read is taken as it stands then. Here one
+   * array is both entries' key, rewritten as each entry is fetched: the trie holds its last key alone.
+   */
+  @Test
+  void proveAndRootTakeEachArrayAsItStandsOnceTheListsAreRead() {
+    final Trie.KeyMode mode = ok(Trie.fixed(1), "fixed");
+    final byte[] h = ok(Trie.valueHash(SHA256, Value.integer(1)), "value hash");
+    final List<Map.Entry<byte[], byte[]>> settled = List.of(Map.entry(new byte[] {1}, h));
+    final List<byte[]> keys = List.of(new byte[] {0}, new byte[] {1});
+    final byte[] root = ok(Trie.root(SHA256, mode, settled), "the root of the last key alone");
+    final Value proof = ok(Trie.prove(SHA256, mode, settled, keys, List.of(), List.of()), "the proof of the last key alone");
+    same(root, ok(Trie.root(SHA256, mode, rewritten(h)), "the root of one rewritten array"), "the root");
+    assertEquals(proof, ok(Trie.prove(SHA256, mode, rewritten(h), keys, List.of(), List.of()), "the proof of one rewritten array"), "the proof");
+  }
+
+  /** Two entries whose key is one array, holding 0 when the first is fetched and 1 when the second is. */
+  private static List<Map.Entry<byte[], byte[]>> rewritten(byte[] h) {
+    final byte[] key = new byte[1];
+    return new AbstractList<>() {
+      @Override
+      public Map.Entry<byte[], byte[]> get(int index) {
+        key[0] = (byte) index;
+        return Map.entry(key, h);
+      }
+
+      @Override
+      public int size() {
+        return 2;
+      }
+    };
+  }
 }

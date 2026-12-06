@@ -1153,6 +1153,14 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Given<'py> {
 }
 
 impl<'py> Given<'py> {
+    /// How many items, none read: [`count`] of what was given, else none.
+    fn count(&self, place: At) -> Result<usize, Fail<'py>> {
+        match self {
+            Self::Absent => Ok(0),
+            Self::Arg(obj) => count(obj, place),
+        }
+    }
+
     /// The items, none read: [`items`] of what was given, else none.
     fn items(self, place: At) -> Result<Vec<Bound<'py, PyAny>>, Fail<'py>> {
         match self {
@@ -1225,7 +1233,12 @@ fn trie_prove<'py>(
     call(py, || {
         let alg = trie_hashing_of(hashing, at(0))?;
         let m = mode_of(mode, at(1))?;
-        // every argument's own type before any list's elements, then each list's elements, in position order
+        // every argument's own type, in O(1) each, before any list's items are taken; then each list's elements, in
+        // position order
+        count(entries, at(2))?;
+        keys.count(at(3))?;
+        prefixes.count(at(4))?;
+        ranges.count(at(5))?;
         let (es, ks) = (items(entries, at(2))?, keys.items(at(3))?);
         let (xs, rs) = (prefixes.items(at(4))?, ranges.items(at(5))?);
         let es = hash_entries_of(&es, at(2))?;
@@ -1873,8 +1886,8 @@ fn poseidon_zero_hashes(depth: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 /// tuple, `array`); then the depth's range, as the verifiers read theirs (`Depth` outside `1..=MAX_DEPTH`); then every
 /// entry's type (a pair of ints, else a `TypeMismatch`, `positionedLeaf`, at its place); then every leaf as a field
 /// element (`Encoding`, `Element` naming the entry, with Poseidon's `NonCanonical`), then each position against
-/// `2**depth` (`Position`, by its sign and bit length, a wide one never converted), each in order, as the reference's
-/// binding reads its entries' leaves and then inserts them. The tree is built with the GIL released.
+/// `2**depth` (`Position`, by its sign and bit length, one outside refused before it is read whole), each in order, as
+/// the reference's binding reads its entries' leaves and then inserts them. The tree is built with the GIL released.
 #[pyfunction]
 fn poseidon_tree_root(depth: &Bound<'_, PyAny>, entries: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = depth.py();
@@ -1882,8 +1895,9 @@ fn poseidon_tree_root(depth: &Bound<'_, PyAny>, entries: &Bound<'_, PyAny>) -> P
         if !is_int(depth) {
             return Err(at(0).refused(HostType::Integer));
         }
-        let es = items(entries, at(1))?;
+        count(entries, at(1))?;
         let d = pmt_depth(depth, at(0))?;
+        let es = items(entries, at(1))?;
         let es = es
             .iter()
             .enumerate()
@@ -1911,7 +1925,7 @@ fn poseidon_tree_root(depth: &Bound<'_, PyAny>, entries: &Bound<'_, PyAny>) -> P
             .iter()
             .enumerate()
             .map(|(i, [p, _])| {
-                // by the sign and bit length first: a position wider than the depth is never converted
+                // by the sign and bit length first: a position outside the tree is refused before it is read whole
                 let place = at(1).element(i);
                 let (negative, bits) = match u64_or_extent(p, place)? {
                     Ok(n) => (false, u64::from(u64::BITS.saturating_sub(n.leading_zeros()))),

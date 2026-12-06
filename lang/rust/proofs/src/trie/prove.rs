@@ -86,19 +86,24 @@ impl<H: Hasher> Trie<H> {
     }
 
     /// The partial trie answering `keys`, `prefixes` and `ranges` (`[from, until)`, no `until` unbounded), as Scala's
-    /// `Trie.prove` takes them. Each key is checked against the mode first, in order (`InvalidKey`); prefixes and bounds
-    /// are bit strings, never checked. A proof heavier than [`crate::MAX_PROOF_WEIGHT`], which every verifier would
-    /// refuse, is never made: `TooLarge`. The proof of the empty trie is empty, whatever the queries.
+    /// `Trie.prove` takes them. Each key is checked against the mode first, in order, by its length alone (`InvalidKey`);
+    /// prefixes and bounds are bit strings, never checked. A proof heavier than [`crate::MAX_PROOF_WEIGHT`], which every
+    /// verifier would refuse, is never made: `TooLarge`. The proof of the empty trie is empty, whatever the queries, and
+    /// is made without reading one. Each query's path is made when its walk runs and dropped after it, so a proof holds
+    /// one query's path at a time.
     pub fn prove(
         &self,
         keys: &[&[u8]],
         prefixes: &[&[u8]],
         ranges: &[(&[u8], Option<&[u8]>)],
     ) -> Result<TrieProof<H>, TrieError> {
-        let paths = keys.iter().map(|k| self.mode.path(k)).collect::<Result<Vec<_>, _>>()?;
+        keys.iter().try_for_each(|k| self.mode.check_key(k))?;
+        if self.is_empty() {
+            return TrieProof::from_records(&[]);
+        }
         let mut open = vec![false; self.nodes.len()];
-        for path in &paths {
-            self.open_key(&mut open, path);
+        for key in keys {
+            self.open_key(&mut open, &Bits::from_bytes(key));
         }
         for prefix in prefixes {
             self.open_prefix(&mut open, &Bits::from_bytes(prefix));

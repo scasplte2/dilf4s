@@ -299,19 +299,26 @@ def test_merkle_digest_lists_keep_exact_refusals_after_an_invalid_width() -> Non
     valid = bytes(32)
     bad = b"x"
 
-    def readers(digests: object) -> tuple[tuple[str, object, Literal["leaf", "path"], int], ...]:
-        """Each reader's refusal of `digests`, what it names a digest, and its argument's position."""
+    type Subject = Callable[[int], merkle_subject.MerkleDigestSubject]
+
+    def leaf_hash(index: int) -> merkle_subject.MerkleDigestSubject:
+        return merkle_subject.LeafHashes(index=index)
+
+    def path_element(index: int) -> merkle_subject.MerkleDigestSubject:
+        return merkle_subject.Path(index=index)
+
+    def readers(digests: object) -> tuple[tuple[str, object, Subject, int], ...]:
+        """Each reader's refusal of `digests`, the subject it names a digest by, and its argument's position."""
         return (
-            ("merkle_root", merkle_root(TAGGED, untyped(digests)), "leaf", 1),
-            ("merkle_inclusion_proof", merkle_inclusion_proof(TAGGED, untyped(digests), 0), "leaf", 1),
-            ("merkle_consistency_proof", merkle_consistency_proof(TAGGED, untyped(digests), 0), "leaf", 1),
-            ("InclusionProof.of", InclusionProof.of(TAGGED, 0, 1, untyped(digests)), "path", 3),
-            ("ConsistencyProof.of", ConsistencyProof.of(TAGGED, 0, 1, untyped(digests)), "path", 3),
+            ("merkle_root", merkle_root(TAGGED, untyped(digests)), leaf_hash, 1),
+            ("merkle_inclusion_proof", merkle_inclusion_proof(TAGGED, untyped(digests), 0), leaf_hash, 1),
+            ("merkle_consistency_proof", merkle_consistency_proof(TAGGED, untyped(digests), 0), leaf_hash, 1),
+            ("InclusionProof.of", InclusionProof.of(TAGGED, 0, 1, untyped(digests)), path_element, 3),
+            ("ConsistencyProof.of", ConsistencyProof.of(TAGGED, 0, 1, untyped(digests)), path_element, 3),
         )
 
-    def width_at(named: Literal["leaf", "path"], index: int, actual: int) -> Err[merkle_errors.Encoding]:
-        subject = merkle_subject.LeafHashes(index=index) if named == "leaf" else merkle_subject.Path(index=index)
-        return Err(merkle_digest(subject, actual))
+    def width_at(subject: Subject, index: int, actual: int) -> Err[merkle_errors.Encoding]:
+        return Err(merkle_digest(subject(index), actual))
 
     cases = (
         ([bad], 0, 1),
@@ -323,8 +330,8 @@ def test_merkle_digest_lists_keep_exact_refusals_after_an_invalid_width() -> Non
         ([bytearray(valid), bytearray(31)], 1, 31),
     )
     for digests, index, actual in cases:
-        for name, refused, named, _ in readers(digests):
-            assert refused == width_at(named, index, actual), (name, index, actual)
+        for name, refused, subject, _ in readers(digests):
+            assert refused == width_at(subject, index, actual), (name, index, actual)
     # Boundary type errors still take precedence, including after an invalid-width digest: the list's element 1
     for name, refused, _, position in readers([bad, object()]):
         assert refused == mismatch(argument("bytes", position, 1)), name
@@ -920,7 +927,12 @@ def test_poseidon_tree_root_refuses_the_depth_then_each_entry() -> None:
     zeros = ok(poseidon_zero_hashes(4), "zeros")
     assert poseidon_tree_root(4, []) == Ok(zeros[4]), "the empty tree's root is the top zero hash"
     assert poseidon_tree_root(4, [(3, 5), (3, 0)]) == Ok(zeros[4]), "a later 0 empties a position"
-    assert isinstance(poseidon_tree_root(256, [(2**256 - 1, 1)]), Ok), "the deepest tree's last position"
+    # the deepest tree's last position: every sibling on its path is a zero subtree on its left
+    deepest = ok(poseidon_zero_hashes(256), "the deepest tree's zeros")
+    last = 1
+    for level in range(256):
+        last = ok(poseidon_compress(deepest[level], last), "compress")
+    assert poseidon_tree_root(256, [(2**256 - 1, 1)]) == Ok(last), "the deepest tree's last position"
     # each argument's own type, in order, before the depth's range
     assert poseidon_tree_root(untyped("4"), []) == mismatch(argument("integer", 0)), "the depth: an int"
     assert poseidon_tree_root(untyped(4.0), []) == mismatch(argument("integer", 0)), "nor a float"
@@ -940,14 +952,14 @@ def test_poseidon_tree_root_refuses_the_depth_then_each_entry() -> None:
     every_type_first = untyped([(16, FR_MODULUS), (-1, 1), (0,)])
     assert poseidon_tree_root(4, every_type_first) == mismatch(argument("positionedLeaf", 1, 2)), "types first"
 
-    # a position by its sign and bit length, a wide one never converted: the first refused, in order
+    # a position by its sign and bit length, one past 64 bits refused before it is converted: the first, in order
     def position(negative: bool, bits: int, depth: int = 4) -> Err[pmt_errors.PoseidonMerkleError]:
         return Err(pmt_errors.Position(negative=negative, position_bits=bits, depth=depth))
 
     assert poseidon_tree_root(4, [(16, 1)]) == position(False, 5), "2**depth"
     assert poseidon_tree_root(4, [(-1, 1)]) == position(True, 1), "negative"
     assert poseidon_tree_root(4, [(-(2**100), 1)]) == position(True, 101), "wide and negative"
-    assert poseidon_tree_root(4, [(2**100_000, 1)]) == position(False, 100_001), "never converted"
+    assert poseidon_tree_root(4, [(2**100_000, 1)]) == position(False, 100_001), "refused before it is converted"
     assert poseidon_tree_root(64, [(2**64, 1)]) == position(False, 65, 64), "past what a u64 holds"
     assert poseidon_tree_root(256, [(2**256, 1)]) == position(False, 257, 256), "past the deepest tree"
     assert poseidon_tree_root(4, [(3, 1), (17, 1), (-1, 1)]) == position(False, 5), "the first refused, in order"

@@ -109,7 +109,9 @@ A refusal costs no more than the spec says, whatever the input:
   and nothing past it is read. Then, on the arrays as read and before any is copied or hashed: each value hash's
   width (`Encoding`, naming `ValueHash` of its index), then each entry's key against the mode (`InvalidKey`), then
   `prove`'s `keys` against it (`InvalidKey`), each in order; prefixes and bounds are bit strings, never refused. Only
-  then are the arrays copied, the trie built and the proof made, one over `MaxProofWeight` being `TooLarge` (§5).
+  then are the arrays copied, the trie built and the proof made, one over `MaxProofWeight` being `TooLarge` (§5). The
+  arrays stay the caller's until the call returns: one the caller's own code changes while the lists are read is
+  checked and copied as it stands once they are.
   `Poseidon.treeRoot` checks its entries list for null, then the depth (`Depth`), then each entry, its position and
   its leaf for null (`TypeMismatch`, `positionedLeaf`), then every leaf as a field element (`Encoding`, `Element`
   naming the entry, retaining Poseidon's `NonCanonical`), then each position against `2^depth` (`Position`) as it
@@ -135,8 +137,8 @@ A refusal costs no more than the spec says, whatever the input:
   and bytes or `None`), then, by measured lengths, each value hash's width, each entry's key and `trie_prove`'s keys,
   in the Java binding's order and with its refusals; only then is each buffer copied, once, and the trie built and
   proved. `poseidon_tree_root` checks the depth's range (`Depth`), then every entry's type (a pair of `int`s,
-  `positionedLeaf`), then every leaf, then each position by its sign and bit length (a wider one is never converted),
-  in the Java binding's order and with its refusals, before anything is hashed.
+  `positionedLeaf`), then every leaf, then each position by its sign and bit length (one outside the tree is refused
+  before it is read whole), in the Java binding's order and with its refusals, before anything is hashed.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.

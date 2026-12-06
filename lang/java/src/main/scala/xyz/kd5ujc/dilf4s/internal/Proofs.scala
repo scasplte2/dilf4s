@@ -445,8 +445,10 @@ object Proofs {
   /**
    * Each element of the caller's list, read once, in order, and taken apart by `parts`, which reads each of its parts
    * once: the first element that is null, or of which `parts` finds a part null, is `HostNull` of `element` at
-   * `position` and its index, and nothing past it is read. What is read is never read again, so no caller code runs
-   * between a check of it and its copy.
+   * `position` and its index, and nothing past it is read. What is read is never read again, so each reference is
+   * the one the caller returned. The arrays are the caller's, not copies: the checks and the copies that follow run
+   * once every list is read, with none of the caller's code run between them, so an array the caller's code changes
+   * while the lists are read (a later element's getter writing an earlier element's array) is taken as it stands then.
    */
   private def captured[A, B](as: java.util.List[A], element: HostType, position: Int)(
     parts: A => Option[B]
