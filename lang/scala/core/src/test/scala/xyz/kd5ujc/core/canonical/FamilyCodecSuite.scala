@@ -235,6 +235,21 @@ object FamilyCodecSuite extends SimpleIOSuite {
     }
   }
 
+  pureTest("a choice's misuse is a decoder's built from it, refused before any value is read, so no empty array hides it") {
+    val names = Left(DecodeFailure(Nil, DecodeReason.Misuse(wire.CodecMisuse.SchemaNames)))
+    val bounds = Left(DecodeFailure(Nil, DecodeReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)))
+    val nothing = Codec.choice[Int](Nil)
+    // a misused alternative is the choice's misuse, after its own: a choice of nothing is refused first
+    val misusedAlternative = Codec.choice[Int](List((Set("a"), Set("a"), CanonicalDecoder.misused[Int](wire.CodecMisuse.SchemaSizeBounds))))
+    val empty = CanonicalValue.array(Vector()).fixture
+    expect
+      .same(Some(wire.CodecMisuse.SchemaNames), nothing.misuse)
+      .and(expect.same(Some(wire.CodecMisuse.SchemaSizeBounds), misusedAlternative.misuse))
+      .and(expect.same(names, CanonicalDecoder.vector(0, None)(using nothing).decode(empty)))
+      .and(expect.same(bounds, CanonicalDecoder.vector(0, None)(using misusedAlternative).decode(empty)))
+      .and(expect.same(bounds, misusedAlternative.decode(map("a" -> int(1)))))
+  }
+
   pureTest("a negative size bound, which no refusal holds, is the codec's misuse, refused before any value is read") {
     import scodec.bits.ByteVector
     val decoded = Left(DecodeFailure(Nil, DecodeReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)))

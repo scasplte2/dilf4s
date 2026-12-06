@@ -109,10 +109,10 @@ object Codec {
   /**
    * A codec misused as `how`, from how it was built: it refuses every value, both ways, before reading it. A codec built
    * from a misused part ([[vector]], [[textMap]], [[sizedMatching]], [[Codec.imap]], [[CanonicalDecoder.family]], a
-   * [[defer]]red reference, found when the codec is first used) is misused as it is, so no empty array or map hides
-   * it; a record's field ([[optionalField]], [[CanonicalDecoder.Fields]]) and a choice's alternative
-   * ([[selectAlternative]]) are built as it is encoded or decoded, and their misuse is refused before the field or
-   * alternative is looked up.
+   * [[defer]]red reference, a decoder's [[choice]] of a misused alternative, found when the codec is first used) is
+   * misused as it is, so no empty array or map hides it; a record's field ([[optionalField]],
+   * [[CanonicalDecoder.Fields]]) is built as it is encoded or decoded, and its misuse is refused before the field is
+   * looked up.
    */
   def misused[A](how: CodecMisuse): Codec[A] =
     Codec(_ => mismatch(SchemaReason.Misuse(how)).asLeft, CanonicalDecoder.misused(how))
@@ -275,9 +275,7 @@ object Codec {
         inside(level)(inner => m.toList.traverse { case (k, v) => value.deferred(v, inner).map(k -> _) }).subflatMap(CanonicalValue.map),
       CanonicalDecoder.carrying(List(value.decoder)) {
         case CMap(entries) =>
-          CanonicalDecoder
-            .each(entries.toVector) { case ((k, v), _) => value.decoder.decodeUnchecked(v).leftMap(_.atKey(k)).map(k -> _) }
-            .map(CanonicalEntries.insertedLike(entries, _))
+          CanonicalDecoder.entries(entries)((k, v) => value.decoder.decodeUnchecked(v).leftMap(_.atKey(k)))
         case other => CanonicalDecoder.failed(DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.of(other))))
       }
     )
@@ -329,8 +327,10 @@ object Codec {
    * required key present and no key outside the alternative, or the text alternative a text names. The generator only
    * accepts choices where at most one alternative can fit. A value of a kind the choice has no alternative of is
    * `ExpectedType` with the kinds it has (a map when it has records, a text when it has texts), the same in every SDK.
-   * The alternatives are listed on first use, once construction is over (a choice of records that hold it), and the
-   * one chosen is read as a step of the decoding's own stack ([[CanonicalDecoder.Decoded]]).
+   * A choice of nothing (`SchemaNames`), or of a misused alternative, is the codec's own fault: its misuse, refused before
+   * any value is read, by it and by a decoder built from it ([[CanonicalDecoder.misuse]]), as an empty array of it
+   * refuses it. The alternatives are listed on first use, once construction is over (a choice of records that hold it),
+   * and the one chosen is read as a step of the decoding's own stack ([[CanonicalDecoder.Decoded]]).
    */
   def choice[A](
     alternatives: => List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
@@ -338,7 +338,9 @@ object Codec {
   ): CanonicalDecoder[A] = {
     lazy val records = alternatives
     lazy val named = texts
-    CanonicalDecoder.stepped(selected(_, records, named))
+    CanonicalDecoder.carrying(records.map(_._3), Option.when(records.isEmpty && named.isEmpty)(CodecMisuse.SchemaNames))(
+      chosen(_, records, named)
+    )
   }
 
   /** The alternative of `value` among `alternatives` and `texts` ([[choice]]), decoded. */
@@ -348,27 +350,15 @@ object Codec {
     texts:        List[(String, A)] = Nil
   ): Either[DecodeFailure, A] = choice(alternatives, texts).decode(value)
 
-  /** [[choice]]'s step: its misuse first, then the alternative `value` names. */
-  private def selected[A](
+  /** [[choice]]'s step, its misuse refused: the alternative `value` names, read unchecked. */
+  private def chosen[A](
     value:        CanonicalValue,
     alternatives: List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
     texts:        List[(String, A)]
   ): CanonicalDecoder.Decoded[A] = {
     val expected = Vector(ValueKind.Map).filter(_ => alternatives.nonEmpty) ++ Vector(ValueKind.Text).filter(_ => texts.nonEmpty)
-    def wrongKind[B](other: CanonicalValue): CanonicalDecoder.Decoded[B] =
+    def wrongKind(other: CanonicalValue): CanonicalDecoder.Decoded[A] =
       CanonicalDecoder.failed(DecodeFailure(Nil, DecodeReason.ExpectedType(expected, ValueKind.of(other))))
-    // a choice of nothing, or of a misused alternative, is the codec's own fault, refused before the value is read
-    val misuse = Option.when(expected.isEmpty)(CodecMisuse.SchemaNames).orElse(alternatives.iterator.flatMap(_._3.misuse).nextOption())
-    misuse.fold(chosen(value, alternatives, texts, wrongKind[A]))(m => CanonicalDecoder.failed(DecodeFailure(Nil, DecodeReason.Misuse(m))))
-  }
-
-  /** [[selected]] of a choice none misused. */
-  private def chosen[A](
-    value:        CanonicalValue,
-    alternatives: List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
-    texts:        List[(String, A)],
-    wrongKind:    CanonicalValue => CanonicalDecoder.Decoded[A]
-  ): CanonicalDecoder.Decoded[A] =
     CanonicalDecoder.keysOf(value) match {
       case Some(_) if alternatives.isEmpty => wrongKind(value)
       case None =>
@@ -385,6 +375,7 @@ object Codec {
         alternatives.collectFirst {
           case (required, all, d) if required.forall(k => keys.contains(k)) && keys.iterator.forall(CanonicalKeys.within(keys, all)) => d
         }
-          .fold(CanonicalDecoder.failed[A](DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size))))(_.decoding(value))
+          .fold(CanonicalDecoder.failed[A](DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size))))(_.decodeUnchecked(value))
     }
+  }
 }

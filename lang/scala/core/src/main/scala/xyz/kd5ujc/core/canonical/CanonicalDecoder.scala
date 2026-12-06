@@ -122,8 +122,21 @@ object CanonicalDecoder {
    * Each of `xs` through `f`, in order, stopping at the first refusal: a step at a time, each read only once the one
    * before it is, so a refusal reads nothing after it and a long array takes no host stack.
    */
-  private[canonical] def each[X, B](xs: Vector[X])(f: (X, Int) => Decoded[B]): Decoded[Vector[B]] =
-    xs.iterator.zipWithIndex.foldLeft(decoded(Vector.empty[B])) { case (done, (x, i)) => done.flatMap(bs => f(x, i).map(bs :+ _)) }
+  private[canonical] def each[X, B](xs: Vector[X])(f: (X, Int) => Decoded[B]): Decoded[Vector[B]] = {
+    def from(i: Int, done: Vector[B]): Decoded[Vector[B]] =
+      if (i == xs.size) decoded(done) else f(xs(i), i).flatMap(b => from(i + 1, done :+ b))
+    deferred(from(0, Vector.empty))
+  }
+
+  /**
+   * Each of `m`'s values through `f` under its key, in `m`'s order, stopping at the first refusal, as [[each]]: the
+   * entries are taken one at a time, so a refusal takes none after it.
+   */
+  private[canonical] def entries[X, B](m: CanonicalEntries[X])(f: (String, X) => Decoded[B]): Decoded[CanonicalEntries[B]] = {
+    def from(rest: LazyList[(String, X)], done: Vector[(String, B)]): Decoded[Vector[(String, B)]] =
+      rest.headOption.fold(decoded(done))((k, x) => f(k, x).flatMap(b => from(rest.drop(1), done :+ (k -> b))))
+    deferred(from(LazyList.from(m.iterator), Vector.empty)).map(CanonicalEntries.insertedLike(m, _))
+  }
 
   private def expected[A](what: ValueKind, v: CanonicalValue): Either[DecodeFailure, A] =
     fail(DecodeReason.ExpectedType(Vector(what), ValueKind.of(v)))
@@ -178,11 +191,15 @@ object CanonicalDecoder {
   }
 
   /**
-   * `read`, built from `from` (asked for only when its misuse is): it refuses the misuse they reach before it reads a
-   * value, and `read` reads them unchecked ([[CanonicalDecoder.decodeUnchecked]]), as a step of its own stack.
+   * `read`, built from `from` (asked for only when its misuse is): it refuses its `own` misuse, then the misuse they
+   * reach, before it reads a value, and `read` reads them unchecked ([[CanonicalDecoder.decodeUnchecked]]), as a step of
+   * its own stack.
    */
-  private[canonical] def carrying[A](from: => List[CanonicalDecoder[?]])(read: CanonicalValue => Decoded[A]): CanonicalDecoder[A] =
+  private[canonical] def carrying[A](from: => List[CanonicalDecoder[?]], own: => Option[CodecMisuse] = None)(
+    read: CanonicalValue => Decoded[A]
+  ): CanonicalDecoder[A] =
     new CanonicalDecoder[A] {
+      override protected[canonical] def ownMisuse: Option[CodecMisuse] = own
       override protected[canonical] def parts: List[CanonicalDecoder[?]] = from
       override protected[canonical] def decodeUnchecked(value: CanonicalValue): Decoded[A] = deferred(read(value))
       override protected[canonical] def decoding(value: CanonicalValue): Decoded[A] =

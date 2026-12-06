@@ -6,6 +6,9 @@ import xyz.kd5ujc.core.canonical.{CanonicalEntries, Walks}
 import xyz.kd5ujc.fixtures.fixture_tree.{Bare, Branch, Mark, Maybe, Node, Tree}
 import xyz.kd5ujc.test.fixture
 import xyz.kd5ujc.test.stack.StackProbe
+import xyz.kd5ujc.walkfixtures.walk_branch.{Branch => Bough, Walks => Steps}
+import xyz.kd5ujc.walkfixtures.walk_deep.{Deep => Held}
+import xyz.kd5ujc.walkfixtures.walk_tree.{Leaf, Tree => Grove}
 
 import weaver.{Expectations, SimpleIOSuite}
 
@@ -101,5 +104,36 @@ object RecursiveFixturesStackSuite extends SimpleIOSuite {
     expect
       .same(Right(Right(tree)), Tree.codec.encode(tree).map(Tree.codec.decoder.decode))
       .and(expect.same(Right(Right(top)), Node.codec.encode(top).map(Node.codec.decoder.decode)))
+  }
+
+  /**
+   * A `Held` that holds `d` under the 32 maps of its field, one entry each, built by `make`: built untyped, as no fold
+   * types 32 levels of maps, and given the field's type, `U`, which `make` names.
+   */
+  private def over[U](make: (BigInt, U) => Held)(d: Held): Held =
+    make(BigInt(0), (1 to 32).foldLeft[Any](d)((held, _) => CanonicalEntries.from(List("k" -> held)).fixture).asInstanceOf[U])
+
+  test("a record held under 32 maps at each level is compared, hashed and rendered on a stack of its own") {
+    // a rendering of 16 levels takes 512 maps; each is a step of the walk's stack, not a frame of the host's
+    def deeps(label: Int) = (1 to 2000).foldLeft(Held(BigInt(label), CanonicalEntries.empty))((d, _) => over(Held.apply)(d))
+    StackProbe.fits("2,000 records under 64,000 maps")(walked("under maps", deeps(1), deeps(1), deeps(2), "Deep", 1))(identity)
+  }
+
+  test("a choice whose records hold it from another module, beside texts named as the walks' names, walks 20,000 deep") {
+    def branch(kids:   Vector[Grove], first: Option[Grove]): Grove = Bough(kids, first, Steps(BigInt(0)))
+    def groves(bottom: Grove) = (1 to Deep).foldLeft(bottom)((t, _) => branch(Vector(Grove.Walks, t), Some(Grove.Iterator)))
+    StackProbe.fits("20,000 deep")(walked("from another module", groves(Grove.None), groves(Grove.None), groves(Grove.Some), "Branch", 3))(
+      identity
+    )
+  }
+
+  pureTest("a choice of texts named as the walks' names, and a rule named as their runtime, compare and render as derived") {
+    val grove = Bough(Vector(Grove.Walks, Grove.Some, Grove.None, Grove.Iterator, Leaf(BigInt(1))), Some(Leaf(BigInt(2))), Steps(BigInt(3)))
+    expect
+      .same("Branch(Vector(Walks, Some, None, Iterator, Leaf(1)),Some(Leaf(2)),Walks(3))", grove.toString)
+      .and(expect(grove == grove.copy(), "a copy is equal"))
+      .and(expect(grove != grove.copy(steps = Steps(BigInt(4))), "another rule's field"))
+      .and(expect(grove != grove.copy(kids = grove.kids.updated(0, Grove.Some)), "another text held"))
+      .and(expect.same(Right(Right(grove)), Grove.codec.encode(grove).map(Grove.codec.decoder.decode)))
   }
 }

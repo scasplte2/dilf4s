@@ -132,4 +132,56 @@ object ModelWalksStackSuite extends SimpleIOSuite {
       .same(open * (Walks.Depth - 1) + "JlvmNull()" + close * (Walks.Depth - 1), arrays(Walks.Depth - 1))
       .and(expect.same(elided(open, close), arrays(Walks.Depth)))
   }
+
+  pureTest("a field a caller left null compares, hashes and renders as the derived methods take it") {
+    // no literal null: a caller's null, from Java or a cast
+    val nil: JlvmExpr = Option.empty[JlvmExpr].orNull
+    val nils: Vector[JlvmExpr] = Option.empty[Vector[JlvmExpr]].orNull
+    val noDefault: Option[CanonicalValue] = Option.empty[Option[CanonicalValue]].orNull
+    val noEntries = Option.empty[AnyRef].orNull.asInstanceOf[CanonicalEntries[JlvmExpr]]
+    val noChildren: Option[Vector[SigmaProposition]] = Option.empty[Option[Vector[SigmaProposition]]].orNull
+    val nullHeld = CanonicalEntries.from(List("a" -> nil)).fixture
+    val sigma = SigmaProposition(SigmaType.And, None, None, None, None, None, None, noChildren)
+    val sigmaNil = sigma.copy(children = Some(Vector(Option.empty[SigmaProposition].orNull)))
+    val nodes = List[Product](
+      JlvmArray(nils),
+      JlvmApply(JlvmOp.Add, Vector(nil, JlvmNull())),
+      JlvmVarAt(nil, None),
+      JlvmVarAt(JlvmNull(), noDefault),
+      JlvmMap(noEntries),
+      JlvmMap(nullHeld),
+      JlvmSpread(JlvmOp.Cat, JlvmArray(Vector(nil))),
+      sigma,
+      sigmaNil
+    )
+    // each against itself built anew, and against the node it would be with the null filled
+    val pairs: List[(String, AnyRef, AnyRef, Boolean)] = List(
+      ("an array left null and an empty one", JlvmArray(nils), JlvmArray(Vector()), false),
+      ("two arrays left null", JlvmArray(nils), JlvmArray(nils), true),
+      ("a node held null and one held", JlvmApply(JlvmOp.Add, Vector(nil)), JlvmApply(JlvmOp.Add, Vector(JlvmNull())), false),
+      ("two nodes held null", JlvmApply(JlvmOp.Add, Vector(nil)), JlvmApply(JlvmOp.Add, Vector(nil)), true),
+      ("a path left null and one held", JlvmVarAt(nil, None), JlvmVarAt(JlvmNull(), None), false),
+      ("a default left null and none", JlvmVarAt(JlvmNull(), noDefault), JlvmVarAt(JlvmNull(), None), false),
+      ("two defaults left null", JlvmVarAt(JlvmNull(), noDefault), JlvmVarAt(JlvmNull(), noDefault), true),
+      ("a map left null and an empty one", JlvmMap(noEntries), JlvmMap(CanonicalEntries.empty), false),
+      ("a value held null and one held", JlvmMap(nullHeld), JlvmMap(CanonicalEntries.from(List("a" -> JlvmNull())).fixture), false),
+      ("two values held null", JlvmMap(nullHeld), JlvmMap(CanonicalEntries.from(List("a" -> nil)).fixture), true),
+      ("children left null and none", sigma, sigma.copy(children = None), false),
+      ("a child held null and one held", sigmaNil, sigma.copy(children = Some(Vector(sigma.copy(children = None)))), false)
+    )
+    nodes
+      .foldMap(n => expect.same(MurmurHash3.caseClassHash(n), n.hashCode).and(expect.same(ScalaRunTime._toString(n), n.toString)))
+      .and(expect.same("JlvmApply(+,Vector(null, JlvmNull()))", nodes(1).toString))
+      .and(expect.same("JlvmMap(TreeMap(a -> null))", nodes(5).toString))
+      .and(pairs.foldMap {
+        case (what, a, b, equal) =>
+          expect(a.equals(b) == equal, s"$what: equal is $equal").and(expect(b.equals(a) == equal, s"$what: and the other way"))
+      })
+  }
+
+  pureTest("equality ends at the first pair of held nodes that differ, taking no pair after it") {
+    // a node that holds pairs without end, the first of which differ: a walk that took them all first would never end
+    val endless = Walks.same[String]("root", "other root")((a, _) => Option.when(a == "root")(Iterator.continually("x" -> "y")))
+    expect(!endless, "the first pair differs")
+  }
 }

@@ -22,9 +22,14 @@ object CodecStackSuite extends SimpleIOSuite {
 
   private val refused = Left(CanonicalError.DepthExceeded(CanonicalValue.MaxDepth))
 
-  /** `n` nodes, each holding the one below it, over `{}`; a map's entries can be refused, so its chain is an `Either`. */
-  private def chain(n: Int)(node: JlvmExpr => Either[CanonicalError, JlvmExpr]): Either[CanonicalError, JlvmExpr] =
-    (1 to n).foldLeft((JlvmNull(): JlvmExpr).asRight[CanonicalError])((below, _) => below.flatMap(node))
+  /**
+   * `n` nodes, each holding the one below it, over `bottom` (`{}` unless given); a map's entries can be refused, so its
+   * chain is an `Either`.
+   */
+  private def chain(n: Int, bottom: JlvmExpr = JlvmNull())(
+    node: JlvmExpr => Either[CanonicalError, JlvmExpr]
+  ): Either[CanonicalError, JlvmExpr] =
+    (1 to n).foldLeft(bottom.asRight[CanonicalError])((below, _) => below.flatMap(node))
 
   private val record: JlvmExpr => Either[CanonicalError, JlvmExpr] = e => JlvmVarAt(e, None).asRight
   private val array: JlvmExpr => Either[CanonicalError, JlvmExpr] = e => JlvmArray(Vector(e)).asRight
@@ -76,20 +81,22 @@ object CodecStackSuite extends SimpleIOSuite {
   }
 
   test("a model at the bound decodes: through a record, an array and a map") {
-    // 255 records around a JlvmNull, the deepest value the encoder writes, and the deepest arrays and maps of text keys
-    val bounds =
-      List((record, CanonicalValue.MaxDepth - 1), (array, CanonicalValue.MaxDepth / 2 - 1), (map, CanonicalValue.MaxDepth / 2 - 1))
+    // 255 records around a JlvmNull, and 127 arrays around an empty one and maps around an empty one (a record and its
+    // array or map are two levels): each the deepest value the encoder writes
+    val half = CanonicalValue.MaxDepth / 2 - 1
+    val bounds = List(
+      (record, CanonicalValue.MaxDepth - 1, JlvmNull()),
+      (array, half, JlvmArray(Vector())),
+      (map, half, JlvmMap(CanonicalEntries.empty))
+    )
     StackProbe.fits("the bound") {
       bounds.map {
-        case (node, n) =>
-          chain(n)(node).flatMap(e => JlvmExpr.codec.encode(e).map(v => (v.depth, JlvmExpr.codec.decoder.decode(v), e)))
+        case (node, n, bottom) =>
+          chain(n, bottom)(node).flatMap(e => JlvmExpr.codec.encode(e).map(v => (v.depth, JlvmExpr.codec.decoder.decode(v), e)))
       }
     } { rs =>
       expect
-        .same(
-          List(Right(CanonicalValue.MaxDepth), Right(CanonicalValue.MaxDepth - 1), Right(CanonicalValue.MaxDepth - 1)),
-          rs.map(_.map(_._1))
-        )
+        .same(List.fill(3)(Right(CanonicalValue.MaxDepth)), rs.map(_.map(_._1)))
         .and(
           rs.foldMap(
             _.fold(e => failure(s"the model at the bound is encoded: $e"), (_, decoded, model) => expect.same(Right(model), decoded))
@@ -111,13 +118,11 @@ object CodecStackSuite extends SimpleIOSuite {
   }
 
   test("a SigmaProposition at the bound decodes") {
-    // a proposition is a map and its children an array: 127 around a leaf are 255 levels
-    val leaf = SigmaProposition(SigmaType.Dlog, Some("0x02"), None, None, None, None, None, None)
-    val deep = (1 to CanonicalValue.MaxDepth / 2 - 1).foldLeft(leaf)((p, _) =>
-      leaf.copy(`type` = SigmaType.And, pk = None, children = Some(Vector(p)))
-    )
+    // a proposition is a map and its children an array: 127 around one of no children are 256 levels
+    val empty = SigmaProposition(SigmaType.And, None, None, None, None, None, None, Some(Vector()))
+    val deep = (1 to CanonicalValue.MaxDepth / 2 - 1).foldLeft(empty)((p, _) => empty.copy(children = Some(Vector(p))))
     StackProbe.fits("the bound")(SigmaProposition.codec.encode(deep).map(v => (v.depth, SigmaProposition.codec.decoder.decode(v)))) { r =>
-      expect.same(Right((CanonicalValue.MaxDepth - 1, Right(deep))), r)
+      expect.same(Right((CanonicalValue.MaxDepth, Right(deep))), r)
     }
   }
 

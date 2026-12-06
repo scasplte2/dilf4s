@@ -344,27 +344,31 @@ object CanonicalEmitterSuite extends FunSuite {
     expect
       .same(Right(List("A")), out.map("final case class (\\w+)\\([^)]*\\) \\{".r.findAllMatchIn(_).map(_.group(1)).toList))
       .and(expect.same(Right(1), out.map("override def equals".r.findAllIn(_).size)))
-      .and(expect(out.exists(_.contains("      case b: A => E.same(this, b)\n")), "its equality is the pivot's"))
-      .and(expect(out.exists(_.contains("  override def hashCode: Int = E.hashed(this)\n")), "its hash"))
-      .and(expect(out.exists(_.contains("  override def toString: String = E.rendered(this)\n")), "its rendering"))
+      .and(expect(out.exists(_.contains("      case b: A => p.t.E.same(this, b)\n")), "its equality is the pivot's, named in full"))
+      .and(expect(out.exists(_.contains("  override def hashCode: Int = p.t.E.hashed(this)\n")), "its hash"))
+      .and(expect(out.exists(_.contains("  override def toString: String = p.t.E.rendered(this)\n")), "its rendering"))
       .and(expect(out.exists(_.contains("final case class B(z: BigInt)\n")), "an alternative that holds none derives them"))
       .and(expect(out.exists(_.contains("final case class F(w: BigInt)\n")), "an acyclic record too"))
-      .and(expect.same(Right(List("E")), out.map("private\\[t\\] def same\\(a: (\\w+),".r.findAllMatchIn(_).map(_.group(1)).toList)))
+      // visible to every generated module, whose records a choice may hold
+      .and(expect.same(Right(List("E")), out.map("private\\[p\\] def same\\(a: (\\w+),".r.findAllMatchIn(_).map(_.group(1)).toList)))
   }
 
-  test("Scala's equality checks a node's fields and shape, the cheap first, before it pushes the nodes it holds") {
-    val out = gen("n = { \"label\": text, \"w\": uint, ? \"next\": n, \"kids\": [* n], \"v\": any }\n")
+  test("Scala's equality checks a node's fields and shape, the cheap first, before it takes the nodes it holds") {
+    // a uint is a caller's BigInt, of any size until it is encoded: compared with the contents, after every length
+    val out = gen("n = { \"label\": text, \"w\": uint, \"i\": 0..255, ? \"next\": n, \"kids\": [* n], \"v\": any }\n")
+    val w = "xyz.kd5ujc.core.canonical.Walks"
     val matched =
-      """    Option.when(
-        |      a.label.length == b.label.length &&
-        |        a.w == b.w &&
-        |        a.next.isDefined == b.next.isDefined &&
-        |        a.kids.size == b.kids.size &&
+      s"""    scala.Option.when(
+        |      $w.size(a.label) == $w.size(b.label) &&
+        |        a.i == b.i &&
+        |        $w.presence(a.next) == $w.presence(b.next) &&
+        |        $w.size(a.kids) == $w.size(b.kids) &&
         |        a.label == b.label &&
+        |        a.w == b.w &&
         |        a.v == b.v
         |    )(
-        |      a.next.iterator.zip(b.next) ++
-        |      a.kids.iterator.zip(b.kids)
+        |      $w.both(a.next, b.next) ++
+        |      $w.zipped(a.kids, b.kids)
         |    )
         |""".stripMargin
     expect(out.exists(_.contains(matched)), out.fold(_.toString, identity))
@@ -388,5 +392,20 @@ object CanonicalEmitterSuite extends FunSuite {
           gen("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
         )
       )
+  }
+
+  test("Scala refuses an alias that reaches itself through aliases alone, which names no type, as Rust and Go do") {
+    def refused(rule: String, alias: String) =
+      Left(
+        GenError.Unsupported(
+          rule,
+          UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Scala, ProfileRefusal.AliasCycle(QName("t", alias))))
+        )
+      )
+    expect
+      .same(refused("t:b", "a"), gen("a = [* b]\nb = [* a]\n"))
+      .and(expect.same(refused("t:b", "a"), gen("a = { * text => b }\nb = [* a]\nr = { \"a\": a }\n")))
+      // a record between them breaks the cycle: each alias names a type
+      .and(expect(gen("a = [* b]\nb = [* r]\nr = { \"a\": a }\n").isRight, "an alias cycle through a record is generated"))
   }
 }
