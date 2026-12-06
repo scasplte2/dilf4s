@@ -28,7 +28,10 @@ const revokedHere = (x: object): boolean => !attempt("arrayIsArray", Array.isArr
 /** `x`'s prototype, as `Object.getPrototypeOf` gives it (a Proxy's trap, caller code, may answer). */
 const prototypeOf = (x: object): object | null => Object.getPrototypeOf(x) as object | null;
 
-/** The most prototypes a guard walks: past it (a chain only a Proxy's trap can make), no further link is asked. */
+/**
+ * The most prototypes a guard walks: an object whose chain goes past it (far past any a program builds by design, and
+ * endless when a Proxy's trap makes it so) is refused, since a link past it, never asked, may be revoked.
+ */
 const MAX_PROTOTYPES = 4096;
 
 /**
@@ -37,8 +40,9 @@ const MAX_PROTOTYPES = 4096;
  * read, so such an object is refused as a `TypeMismatch` instead of throwing from the engine (a read of a property `x`
  * lacks asks its prototypes, and throws at a revoked one though no caller code runs). The prototypes are walked as
  * `Object.getPrototypeOf` gives them, up to `Object.prototype` (whose own is fixed), and asked again once the walk is
- * done: a Proxy's `getPrototypeOf` trap, caller code the walk runs, may revoke a link already passed. O(1) for an
- * object whose prototype is `Object.prototype` or `null`, and otherwise its chain's length.
+ * done: a Proxy's `getPrototypeOf` trap, caller code the walk runs, may revoke a link already passed. A chain longer
+ * than {@link MAX_PROTOTYPES} is answered `true` as well, unwalked past it: refused, never taken as safe. O(1) for an
+ * object whose prototype is `Object.prototype` or `null`, and otherwise its chain's length, at most that bound.
  */
 export function isRevokedProxy(x: unknown): boolean {
   if ((typeof x !== "object" || x === null) && typeof x !== "function") return false;
@@ -46,11 +50,14 @@ export function isRevokedProxy(x: unknown): boolean {
   const above = prototypeOf(x);
   if (above === null || above === Object.prototype) return revokedHere(x);
   const chain: object[] = [x];
-  for (let p: object | null = above; p !== null && p !== Object.prototype && chain.length < MAX_PROTOTYPES; p = prototypeOf(p)) {
+  let p: object | null = above;
+  for (; p !== null && p !== Object.prototype && chain.length < MAX_PROTOTYPES; p = prototypeOf(p)) {
     if (revokedHere(p)) return true;
     chain.push(p);
   }
-  return chain.some(revokedHere);
+  // a link the walk stopped short of, never asked
+  const unfinished = p !== null && p !== Object.prototype;
+  return unfinished || chain.some(revokedHere);
 }
 
 /**

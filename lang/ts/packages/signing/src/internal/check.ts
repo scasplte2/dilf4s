@@ -32,7 +32,7 @@ export const viewOf = (x: unknown): Uint8Array | undefined => messageBytes(x);
  * `SharedArrayBuffer`, told apart by the engine's brand check, never by a prototype), a resizable buffer or another
  * realm's is copied once here; this realm's own unshared, fixed `ArrayBuffer` is read in place, and each signer reads
  * it once (noble's ECDSA hashes it first) or copies it before its first read (noble's BIP-340 and Ed25519, and this
- * package's Ed25519), since a blinded multiplication between two reads may ask the host's generator, which caller code
+ * package's Ed25519 and ristretto255), since a blinded multiplication between two reads may ask the host's generator, which caller code
  * can replace.
  */
 export function signedOf(x: unknown): Uint8Array | undefined {

@@ -6,10 +6,10 @@
 import { PassThrough, Writable } from "node:stream";
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
 
-import { admitted, createServer, UnreadableMessage } from "../src/index.js";
+import { admitted, createServer, TransportError, UnreadableMessage } from "../src/index.js";
 import { MAX_MESSAGE_VALUES, withinBound } from "../src/admission.js";
 import type { StdioTransport } from "../src/stdio.js";
 import { settle } from "./support.js";
@@ -40,6 +40,20 @@ function stallable(): { readonly out: Writable; readonly lines: () => readonly s
 const ticks = async (n: number): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
 };
+
+/** An inner transport that keeps what it is asked to send, for a test to drive by its `onmessage`. */
+function recording(): { readonly inner: StdioTransport; readonly replies: unknown[] } {
+  const replies: unknown[] = [];
+  const inner: StdioTransport = {
+    start: () => Promise.resolve(),
+    send: (message) => {
+      replies.push(message);
+      return Promise.resolve();
+    },
+    close: () => Promise.resolve(),
+  };
+  return { inner, replies };
+}
 
 const request = (id: number): string => `${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "jlvm_ops", arguments: {} } })}\n`;
 
@@ -230,6 +244,57 @@ describe("admission", { timeout: 60_000 }, () => {
     await settle(() => replies.length >= 1);
     expect(replies, "the next request answered").toStrictEqual([{ jsonrpc: "2.0", id: 7, result: {} }]);
     expect(reported.map((e) => e instanceof UnreadableMessage), "the unreadable one reported").toEqual([true]);
+    await made.value.close();
+  });
+
+  it("asks the bound of a message as it arrives, before its snapshot: 4000 shared rows are refused, nothing expanded", async () => {
+    const { inner, replies } = recording();
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    const delivered: unknown[] = [];
+    outer.onmessage = (m) => delivered.push(m);
+    await outer.start();
+    const row = Array.from({ length: 4000 }, () => 0);
+    let snapshotted = false;
+    // a toJSON the snapshot would run, not a field the bound counts: past the bound, it never runs
+    const params = Object.defineProperty({ rows: Array.from({ length: 4000 }, () => row) }, "toJSON", {
+      enumerable: false,
+      value: () => {
+        snapshotted = true;
+        return {};
+      },
+    });
+    inner.onmessage?.({ jsonrpc: "2.0", id: 5, method: "tools/call", params } as unknown as JSONRPCMessage);
+    inner.onmessage?.({ jsonrpc: "2.0", method: "notifications/progress", params } as unknown as JSONRPCMessage);
+    await settle(() => replies.length >= 1);
+    expect(replies, "the request answered TooManyValues, by its id").toStrictEqual([{ jsonrpc: "2.0", id: 5, error: { code: -32600, message: `the request holds more than ${MAX_MESSAGE_VALUES.toString()} JSON values` } }]);
+    expect(delivered, "nothing passed on: the notification dropped").toEqual([]);
+    expect(snapshotted, "no snapshot taken of either").toBe(false);
+  });
+
+  it("validates each snapshot before admitting it: one the SDK could not dispatch is answered or reported, and the server goes on", async () => {
+    const { inner, replies } = recording();
+    const made = createServer();
+    if (!made.ok) throw new Error("a server");
+    const reported: Error[] = [];
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    await made.value.connect(outer);
+    outer.onerror = (e) => reported.push(e);
+    // params whose inherited toJSON gives null: a message as it arrives, none as its snapshot is
+    const nulled = (): object => Object.create({ toJSON: () => null }) as object;
+    inner.onmessage?.({ jsonrpc: "2.0", id: 8, method: "ping", params: nulled() } as unknown as JSONRPCMessage);
+    inner.onmessage?.({ jsonrpc: "2.0", method: "notifications/initialized", params: nulled() } as unknown as JSONRPCMessage);
+    inner.onmessage?.({ jsonrpc: "2.0", id: 9, method: "ping" });
+    await settle(() => replies.length >= 2);
+    expect(replies, "the invalid one answered Invalid Request by its id, then the next").toStrictEqual([
+      { jsonrpc: "2.0", id: 8, error: { code: -32600, message: "the request is not a valid JSON-RPC message" } },
+      { jsonrpc: "2.0", id: 9, result: {} },
+    ]);
+    const notification = reported[0];
+    expect(reported, "the notification alone reported").toHaveLength(1);
+    expect(notification instanceof TransportError ? notification.fault.kind : undefined, "as the transport's NotJsonRpc").toBe("NotJsonRpc");
+    const refusal = JSONRPCMessageSchema.safeParse({ jsonrpc: "2.0", method: "notifications/initialized", params: null }).error;
+    expect(notification instanceof TransportError && notification.fault.kind === "NotJsonRpc" ? notification.fault.cause.issues : undefined, "the schema's refusal of its snapshot, kept").toEqual(refusal?.issues);
+    expect(notification?.cause, "the Error's cause: that refusal").toBe(notification instanceof TransportError && notification.fault.kind === "NotJsonRpc" ? notification.fault.cause : "none");
     await made.value.close();
   });
 });

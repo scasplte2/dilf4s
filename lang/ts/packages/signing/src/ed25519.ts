@@ -2,7 +2,7 @@
 import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { ed25519 as noble } from "@noble/curves/ed25519.js";
 
-import { invalidKey, signatureSubject, signingKeySubject, verifyingKeySubject, type ZeroNonce } from "./errors.js";
+import { invalidKey, signatureSubject, signingKeySubject, verifyingKeySubject, ZERO_NONCE, type ZeroNonce } from "./errors.js";
 import type { Signature, SigningKey, VerifyingKey } from "./keys.js";
 import { equal, leToBig } from "./internal/bytes.js";
 import {
@@ -147,8 +147,6 @@ export const validKL = (kL: Uint8Array): boolean => kL.length === 32 && ((kL[0] 
 
 /** `A = [kL mod L]B`. */
 export const extendedPublicKey = (kL: Uint8Array): Uint8Array => mulBase(leToBig(kL)).toBytes();
-
-const ZERO_NONCE: Err<ZeroNonce> = Object.freeze(err(Object.freeze({ kind: "InvalidKey" as const, reason: Object.freeze({ kind: "ZeroNonce" as const }) })));
 
 /**
  * `r = SHA-512(prefix || M) mod L`, `R = [r]B`, `A = [a]B`, `S = r + SHA-512(R || A || M) a mod L`, for a secret

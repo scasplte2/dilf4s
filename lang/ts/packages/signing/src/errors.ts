@@ -3,7 +3,7 @@
  * `kind`, its kinds the Scala reference's cases, which the conformance vectors use. A kind added to the schema is a
  * member here.
  */
-import type { models, Thrown } from "@kd5ujc/dilf4s-core";
+import { err, type Err, type models, type Thrown } from "@kd5ujc/dilf4s-core";
 
 /**
  * A key or signature its scheme does not accept: what the bytes were read as (`subject`) and the first rule they break
@@ -44,11 +44,14 @@ export type EcdsaSignerFailure = Extract<CryptoError, { readonly kind: "BackendF
 };
 
 /**
- * An Ed25519 signer's refusal of a nonce of zero (`r = SHA-512(prefix || M) mod L = 0`, which no input is known to
- * reach): the signature it would make, the identity as `R` and `S = k a`, gives the secret scalar away to anyone, so
- * none is made. The wire's `InvalidKey` of reason `ZeroNonce`, as BIP-340's; nothing was thrown, so it keeps no cause.
+ * An Ed25519 or ristretto255 signer's refusal of a nonce of zero (Ed25519's `r = SHA-512(prefix || M) mod L`,
+ * ristretto255's `k = Hn(randomness || sk || M)`, which no input is known to reach): the signature it would make, the
+ * identity as `R` and the challenge times the secret scalar as `S`, gives that scalar away to anyone, so none is made. The wire's `InvalidKey` of reason `ZeroNonce`, as BIP-340's; nothing was thrown, so it keeps no cause.
  */
 export type ZeroNonce = Extract<CryptoError, { readonly kind: "InvalidKey" }> & { readonly reason: { readonly kind: "ZeroNonce" } };
+
+/** The {@link ZeroNonce} refusal, one frozen value for every signer that makes it. */
+export const ZERO_NONCE: Err<ZeroNonce> = Object.freeze(err(Object.freeze({ kind: "InvalidKey" as const, reason: Object.freeze({ kind: "ZeroNonce" as const }) })));
 
 /** A `CryptoError` of kind `InvalidEncoding`. */
 export type InvalidEncoding = Extract<CryptoError, { readonly kind: "InvalidEncoding" }>;

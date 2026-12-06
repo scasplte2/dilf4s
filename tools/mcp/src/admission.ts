@@ -13,21 +13,27 @@
  *
  * A message holding more than {@link MAX_MESSAGE_VALUES} JSON values never reaches the SDK: its validation reports every
  * issue it finds, so a short message of many wrong values (an `initialize` with 25,000 nulls) would make a reply of
- * megabytes, or a string past the engine's limit. Such a request is answered with a short error, in its turn; such a
- * notification is dropped. No tool's arguments come near the bound (each text argument is one value). A request the
- * stdio transport could not validate ({@link InvalidRequest}, given to `oninvalid`) is answered the same way, in its turn.
+ * megabytes, or a string past the engine's limit. The bound is asked first, of the message as it arrives, before
+ * anything expands it: a value reached twice (one row shared by 4,000 others) counts each time, as its text would repeat
+ * it. Such a request is answered with a short error, in its turn; such a notification, or a message no reply can name,
+ * is dropped. No tool's arguments come near the bound (each text argument is one value). A request the stdio transport
+ * could not validate (its `InvalidRequest`, given to `oninvalid`) is answered the same way, in its turn.
  *
  * What is passed on is each message's JSON snapshot, taken as it arrives (`boundary.ts`): nothing the SDK reads of it can
- * run caller code or meet a Proxy revoked meanwhile. A message with no JSON form is answered the same way when it names a
- * request, by the id read of it as it arrived, and otherwise reported ({@link UnreadableMessage}), what was thrown kept.
+ * run caller code or meet a Proxy revoked meanwhile. The snapshot is bounded and validated again (a getter or `toJSON`
+ * gave it), since the SDK answers no message it cannot dispatch, and a request it left unanswered would hold admission
+ * forever: one that is no valid message is answered the same way when it names a request, and otherwise reported as the
+ * transport's `NotJsonRpc`. A message with no JSON form is answered the same way when it names a request, by the id
+ * read of it as it arrived, and otherwise reported ({@link UnreadableMessage}), what was thrown kept. Work that caller
+ * code does as it is read (a getter or `toJSON` that builds a large value) is its own.
  */
 import { map, type Thrown } from "@kd5ujc/dilf4s-core";
 import { isArrayGuarded, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import type { TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { JSONRPCMessage, MessageExtraInfo, RequestId } from "@modelcontextprotocol/sdk/types.js";
+import { JSONRPCMessageSchema, type JSONRPCMessage, type MessageExtraInfo, type RequestId } from "@modelcontextprotocol/sdk/types.js";
 
 import { elementsOf, jsonSnapshot, ownFields, type NoJsonSnapshot } from "./boundary.js";
-import type { InvalidRequest, NotAMessage, StdioTransport } from "./stdio.js";
+import { TransportError, type NotAMessage, type StdioTransport } from "./stdio.js";
 
 /** The input's flow control: a readable stream's. */
 export interface Flow {
@@ -45,16 +51,19 @@ const has = (m: unknown, key: string): boolean => typeof m === "object" && m !==
 /** Message `m`'s `key`, read once, guarded as {@link has} asks. */
 const fieldOf = (m: unknown, key: string): unknown => (typeof m === "object" && m !== null ? readGuarded(m, key) : undefined);
 
-const isRequest = (m: JSONRPCMessage): boolean => has(m, "method") && has(m, "id");
+const isRequest = (m: unknown): boolean => has(m, "method") && has(m, "id");
 
 /** The id of request `m`, read once, guarded; none where it is one no reply can name. */
-function idOf(m: JSONRPCMessage): RequestId | undefined {
+function idOf(m: unknown): RequestId | undefined {
   const id = fieldOf(m, "id");
   return typeof id === "string" || typeof id === "number" ? id : undefined;
 }
 
+/** What becomes of a message past the bound that names no request: nothing, as for a notification. */
+const dropped = (): void => undefined;
+
 const isReply = (m: JSONRPCMessage): boolean => has(m, "id") && (has(m, "result") || has(m, "error"));
-const isCancellation = (m: JSONRPCMessage): boolean => !has(m, "id") && fieldOf(m, "method") === "notifications/cancelled";
+const isCancellation = (m: unknown): boolean => !has(m, "id") && fieldOf(m, "method") === "notifications/cancelled";
 
 /** The most JSON values (each object, array, member and element) a message may hold for the SDK to validate it. */
 export const MAX_MESSAGE_VALUES = 4096;
@@ -83,8 +92,9 @@ export function withinBound(m: unknown): boolean {
 }
 
 /**
- * Why admission answers a request itself, with `Invalid Request`: it is not a valid JSON-RPC message (the schema's
- * refusal kept), it holds more than `max` JSON values, or it has no JSON form (what was thrown, if anything, kept).
+ * Why admission answers a request itself, with `Invalid Request`: it is not a valid JSON-RPC message, as the transport
+ * read it or as its snapshot is (the schema's refusal kept), it holds more than `max` JSON values, or it has no JSON
+ * form (what was thrown, if anything, kept).
  */
 export type AdmissionRefusal =
   | { readonly kind: "NotAMessage"; readonly cause: NotAMessage }
@@ -148,22 +158,15 @@ function describeRefusal(refusal: AdmissionRefusal): string {
 const invalid = (id: RequestId, refusal: AdmissionRefusal): JSONRPCMessage => ({ jsonrpc: "2.0", id, error: { code: -32600, message: describeRefusal(refusal) } });
 
 /**
- * What waits to be admitted: a message the transport passed on, as its JSON snapshot taken as it arrived (`boundary.ts`)
- * and classified once (whether it is a request, its id, and whether it is within the bound), so what is passed on is
- * that snapshot, which nothing can change or revoke while it waits; a request the transport could not validate; or a
- * request with no JSON form, by the id read of it as it arrived.
+ * What waits to be admitted: a message the transport passed on, as its JSON snapshot taken as it arrived (`boundary.ts`),
+ * within the bound and valid, classified once (whether it is a request), so what is passed on is that snapshot, which
+ * nothing can change or revoke while it waits; or a request admission answers itself, by its id, and why.
  */
 type Arrival =
-  | {
-      readonly kind: "Message";
-      readonly message: JSONRPCMessage;
-      readonly extra: MessageExtraInfo | undefined;
-      readonly request: boolean;
-      readonly id: RequestId | undefined;
-      readonly within: boolean;
-    }
-  | { readonly kind: "Invalid"; readonly request: InvalidRequest }
-  | { readonly kind: "Unreadable"; readonly id: RequestId; readonly reason: NoJsonSnapshot };
+  | { readonly kind: "Message"; readonly message: JSONRPCMessage; readonly extra: MessageExtraInfo | undefined; readonly request: boolean }
+  | { readonly kind: "Refused"; readonly id: RequestId; readonly refusal: AdmissionRefusal };
+
+const TOO_MANY: AdmissionRefusal = Object.freeze({ kind: "TooManyValues", max: MAX_MESSAGE_VALUES });
 
 /** `inner`, admitting one request at a time and pausing `input` while any waits. */
 export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
@@ -172,29 +175,34 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
   const outer: StdioTransport = {
     start: () => {
       inner.onmessage = (given, extra) => {
-        const snapshot = jsonSnapshot(given);
-        if (!snapshot.ok) {
-          // answered by the id read of it, guarded, if it names a request; else reported, what was thrown kept
-          const id = isRequest(given) ? idOf(given) : undefined;
-          if (id === undefined) outer.onerror?.(new UnreadableMessage(snapshot.error));
-          else {
-            waiting.push({ kind: "Unreadable", id, reason: snapshot.error });
-            pump();
-          }
+        // the bound first, guarded, before anything expands what arrived; past it, a request is answered by the id read
+        // of it, and anything else dropped
+        if (!withinBound(given)) {
+          refuse(given, TOO_MANY, dropped);
           return;
         }
-        // JSON data of what the transport passed on as a message: the SDK validates it as one
-        const message = snapshot.value as JSONRPCMessage;
-        if (isCancellation(message)) return;
-        const request = isRequest(message);
-        const within = withinBound(message);
-        // a notification past the bound is dropped as it arrives
-        if (!within && !request) return;
-        waiting.push({ kind: "Message", message, extra, request, id: request ? idOf(message) : undefined, within });
+        const snapshot = jsonSnapshot(given);
+        if (!snapshot.ok) {
+          refuse(given, { kind: "Unreadable", reason: snapshot.error }, () => outer.onerror?.(new UnreadableMessage(snapshot.error)));
+          return;
+        }
+        // JSON data, bounded and validated as the SDK will need it, each id read of the data itself
+        const data = snapshot.value;
+        if (isCancellation(data)) return;
+        if (!withinBound(data)) {
+          refuse(data, TOO_MANY, dropped);
+          return;
+        }
+        const valid = JSONRPCMessageSchema.safeParse(data);
+        if (!valid.success) {
+          refuse(data, { kind: "NotAMessage", cause: valid.error }, () => outer.onerror?.(new TransportError({ kind: "NotJsonRpc", cause: valid.error })));
+          return;
+        }
+        waiting.push({ kind: "Message", message: valid.data, extra, request: isRequest(valid.data) });
         pump();
       };
       inner.oninvalid = (request) => {
-        waiting.push({ kind: "Invalid", request });
+        waiting.push({ kind: "Refused", id: request.id, refusal: { kind: "NotAMessage", cause: request.cause } });
         pump();
       };
       inner.onerror = (e) => outer.onerror?.(e);
@@ -218,25 +226,31 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
     for (let next = waiting[0]; next !== undefined && !answering; next = waiting[0]) {
       waiting.shift();
       switch (next.kind) {
-        case "Invalid":
+        case "Refused":
           answering = true;
-          answer(next.request.id, { kind: "NotAMessage", cause: next.request.cause });
+          answer(next.id, next.refusal);
           break;
-        case "Unreadable":
-          answering = true;
-          answer(next.id, { kind: "Unreadable", reason: next.reason });
-          break;
-        case "Message": {
+        case "Message":
           answering = next.request;
-          // a notification past the bound was dropped as it arrived: one here is a request
-          if (next.id !== undefined && !next.within) answer(next.id, { kind: "TooManyValues", max: MAX_MESSAGE_VALUES });
-          else outer.onmessage?.(next.message, next.extra);
+          outer.onmessage?.(next.message, next.extra);
           break;
-        }
       }
     }
     if (waiting.length > 0) input.pause();
     else input.resume();
+  }
+  /**
+   * Queues `refusal` as the answer to `m`, by the id read of it, guarded, when it names a request; else `unanswerable`
+   * is what becomes of it.
+   */
+  function refuse(m: unknown, refusal: AdmissionRefusal, unanswerable: () => void): void {
+    const id = isRequest(m) ? idOf(m) : undefined;
+    if (id === undefined) {
+      unanswerable();
+      return;
+    }
+    waiting.push({ kind: "Refused", id, refusal });
+    pump();
   }
   /** Answers request `id` with `Invalid Request`; a reply that could not be sent is reported, the rejection its cause. */
   function answer(id: RequestId, refusal: AdmissionRefusal): void {

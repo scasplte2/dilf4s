@@ -86,9 +86,11 @@ function describeFault(fault: TransportFault): string {
 
 /**
  * What the transport reads: a readable stream's events (Node's `Readable` is one). Its `error` event is reported as its
- * own while the transport is open and, once `close` has destroyed it, until the error that destroying it gave (an
- * `errored` it did not have before) is reported, or it closes; a destroying still under way (not yet `closed`) is
- * waited for the same way.
+ * own while the transport is open and, once `close` has destroyed it, until the error it has (`errored`, given before
+ * the close or by destroying it) has reached the transport's listener, or it closes; a destroying still under way (not
+ * yet `closed`) is waited for the same way. A Node stream emits `error` at most once, and sets `errored` and `closed`
+ * before the events it has queued: so an error not yet heard at the close, though `errored` is already set, is still
+ * to come.
  */
 export interface Input {
   readonly errored: Error | null;
@@ -157,8 +159,10 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   let pending = 0;
   let awaiting = false;
   let silent = false;
-  // the input's error listener, kept after close while destroying it may still report (Input)
+  // the input's error listener, kept after close while the input may still report (Input), and whether it has heard
+  // the input's error
   let inputAwaiting = false;
+  let inputErrorHeard = false;
   const transport: StdioTransport = {
     start: () => {
       input.on("data", onData);
@@ -204,10 +208,10 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       closed = true;
       input.off("data", onData);
       input.off("end", onEnd);
-      // listened to while destroying it may still report: an error it gives now is the input's own
-      const erroredBefore = hasErrored(input);
+      // listened to while it may still report: an error it has, given before now (perhaps still queued) or by
+      // destroying it, until the listener has heard it, and a destroying under way until it closes
       input.destroy();
-      inputAwaiting = !erroredBefore && (hasErrored(input) || !isClosed(input));
+      inputAwaiting = (hasErrored(input) && !inputErrorHeard) || !isClosed(input);
       releaseInput();
       line = new Uint8Array(0);
       held = 0;
@@ -217,6 +221,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     },
   };
   function onInputError(e: Error): void {
+    inputErrorHeard = true;
     inputAwaiting = false;
     transport.onerror?.(e);
     releaseInput();

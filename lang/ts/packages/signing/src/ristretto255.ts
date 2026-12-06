@@ -8,7 +8,7 @@ import { ristretto255 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 
-import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject } from "./errors.js";
+import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject, ZERO_NONCE, type ZeroNonce } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { freshBytes, signedOf } from "./internal/check.js";
 import { concat, leToBig, mod } from "./internal/bytes.js";
@@ -103,13 +103,22 @@ const codec = Object.freeze<SchemeCodec<typeof NAME>>({
 /** The public key of a secret scalar's bytes. */
 const publicOf = (sk: Uint8Array): Uint8Array => mulBase(leToBig(sk)).toBytes();
 
-/** A signature by the secret `sk` over a message read once, with 32 bytes of nonce randomness, all owned and checked. */
-function signWith(sk: Uint8Array, message: Uint8Array, randomness: Uint8Array): Signature<typeof NAME> {
+/**
+ * A signature by the secret `sk` over `message`, with 32 bytes of nonce randomness, the key and randomness owned and
+ * checked. The message is copied once, before anything else, and both hashes read the copy: the multiplications may
+ * ask the host's generator to blind them, which caller code can replace, and two messages under one nonce give the key
+ * away. A nonce of zero is refused ({@link ZeroNonce}) before anything is multiplied: its signature would give the key
+ * away too, and this scheme's own decoder refuses its `R`, the identity.
+ */
+function signWith(sk: Uint8Array, message: Uint8Array, randomness: Uint8Array): Result<Signature<typeof NAME>, ZeroNonce> {
+  // its internal slots copied, never through an iterator or a method caller code can replace
+  const m = new Uint8Array(message);
+  const k = hashToScalar(HN, randomness, sk, m);
+  if (k === 0n) return ZERO_NONCE;
   const x = leToBig(sk);
-  const k = hashToScalar(HN, randomness, sk, message);
   const r = mulBase(k).toBytes();
-  const c = hashToScalar(H2, r, publicOf(sk), message);
-  return signatureOf(NAME, concat(r, scalarBytes(k + c * x)));
+  const c = hashToScalar(H2, r, publicOf(sk), m);
+  return ok(signatureOf(NAME, concat(r, scalarBytes(k + c * x))));
 }
 
 /** The refusals of `sign`'s arguments: the key (0), the message (1) and the nonce randomness (2). */
@@ -138,17 +147,18 @@ const freshRandomness = (): Uint8Array | Err<TypeMismatch> => freshBytes(32, 2);
 /**
  * A signature by `key` over `message` with the nonce randomness `randomness` reads from `given`, each checked in turn:
  * the key must be the scheme's (a copy of its bytes read), the message bytes (nothing read), then the randomness; only
- * then is the message copied, once. The functions are the module's own, made once: a passing check allocates the three
- * copies and no wrapper or closure.
+ * then is the message taken through core's byte boundary (`signedOf`), and `signWith` copies it before its first read.
+ * The functions are the module's own, made once: a passing check allocates those copies and no wrapper or closure, and
+ * a nonce of zero is refused ({@link ZeroNonce}).
  */
-function signChecked<E>(key: unknown, message: unknown, given: unknown, randomness: (x: unknown) => Uint8Array | Err<E>): Result<Signature<typeof NAME>, TypeMismatch | E> {
+function signChecked<E>(key: unknown, message: unknown, given: unknown, randomness: (x: unknown) => Uint8Array | Err<E>): Result<Signature<typeof NAME>, TypeMismatch | ZeroNonce | E> {
   const k = ownSigningKey(key, NAME);
   if (k === undefined) return NOT_A_KEY;
   if (bytesLength(message) === undefined) return NOT_A_MESSAGE;
   const r = randomness(given);
   if (!(r instanceof Uint8Array)) return r;
   const m = signedOf(message);
-  return m === undefined ? NOT_A_MESSAGE : ok(signWith(k, m, r));
+  return m === undefined ? NOT_A_MESSAGE : signWith(k, m, r);
 }
 
 const verify = (kb: Uint8Array, message: Uint8Array, sb: Uint8Array): boolean => {
@@ -164,14 +174,15 @@ export interface Ristretto255Scheme extends SchemeCodec<typeof NAME>, Verifier<t
   /**
    * `k = Hn(randomness || sk || message)`: caller-supplied 32 bytes of nonce randomness (known answers, external RNGs).
    * Repeating them for another message no longer forces a repeated nonce, but they should still be fresh for each
-   * signature.
+   * signature. A nonce of zero, which no input is known to reach, is refused ({@link ZeroNonce}).
    */
   readonly sign: (key: SigningKey<typeof NAME>, message: Uint8Array, randomness: Uint8Array) => Result<Signature<typeof NAME>, CryptoRefusal>;
   /**
    * With fresh randomness from the host (`@noble/hashes` `randomBytes`); a host with none is the `TypeMismatch` of the
-   * randomness `sign` takes (argument 2), what was thrown kept (core's `thrownCause`).
+   * randomness `sign` takes (argument 2), what was thrown kept (core's `thrownCause`); a nonce of zero is refused, as
+   * by `sign`.
    */
-  readonly signRandom: (key: SigningKey<typeof NAME>, message: Uint8Array) => Result<Signature<typeof NAME>, TypeMismatch>;
+  readonly signRandom: (key: SigningKey<typeof NAME>, message: Uint8Array) => Result<Signature<typeof NAME>, TypeMismatch | ZeroNonce>;
 }
 
 export const ristretto255Schnorr: Ristretto255Scheme = Object.freeze({
