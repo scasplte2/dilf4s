@@ -205,8 +205,18 @@ export function snapshotRefusal(given: unknown): CanonicalError | undefined {
   return snapshot === undefined || typeof given !== "object" || given === null ? undefined : keeping(given, deepFrozen(snapshot));
 }
 
+/**
+ * {@link snapshotRefusal} for what a typed encoder may refuse: a canonical refusal, or a value past the encode's weight
+ * budget, `TooLarge`, its limit a size bound (0 to the encoding ceiling). The kind is read once, then that kind's
+ * fields.
+ */
+export function snapshotEncodeRefusal(given: unknown): CanonicalError | TooLarge | undefined {
+  const snapshot = readFamily(given, ENCODE_REFUSAL);
+  return snapshot === undefined || typeof given !== "object" || given === null ? undefined : keeping(given, deepFrozen(snapshot));
+}
+
 /** `snapshot`, with `given` kept beside it: the refusal `given` kept, when it is a snapshot of this package's. */
-function keeping<E extends CanonicalError>(given: object, snapshot: E): E {
+function keeping<E extends CanonicalError | TooLarge>(given: object, snapshot: E): E {
   givenRefusals.set(snapshot, givenRefusals.get(given) ?? given);
   return snapshot;
 }
@@ -227,7 +237,7 @@ export function keepGiven<E extends CanonicalError>(from: CanonicalError, to: E)
  * for every other refusal (anything else, a JavaScript caller's primitive included). Found by `e`'s identity: no
  * property of it is read. Nothing reads it but the caller.
  */
-export const givenRefusal = (e: CanonicalError): object | undefined => givenRefusals.get(e);
+export const givenRefusal = (e: CanonicalError | TooLarge): object | undefined => givenRefusals.get(e);
 
 /** `failure` at `path`: its reason, and its retained cause when this package retained one. Internal to this package. */
 export function placed(failure: DecodeFailure, path: readonly PathSegment[]): DecodeFailure {
@@ -874,6 +884,7 @@ export const readSchemaReason = (x: unknown): SchemaReason | undefined => readFa
  */
 export const readCanonicalError = (x: unknown): CanonicalError | undefined => readFamily(x, CANONICAL_ERROR);
 
+
 /**
  * A canonical refusal (`canonical-error`): each kind with its fields, read into a snapshot in the schema's order and
  * each of its type before the next is read (closed choices from their lists, previews as a codec writes them, nested
@@ -934,6 +945,20 @@ const CANONICAL_ERROR: Readonly<Record<CanonicalErrorKind, (x: object) => Canoni
     return item === undefined ? undefined : { kind: "Unsupported", offset, item };
   },
   InvalidUtf8: withOffset("InvalidUtf8"),
+});
+
+/**
+ * A typed encoder's refusal: a canonical refusal's kinds, and `TooLarge` with a size bound as its limit (`0` to the
+ * encoding ceiling, which no budget as applied passes).
+ */
+const ENCODE_REFUSAL: Readonly<Record<CanonicalErrorKind | "TooLarge", (x: object) => CanonicalError | TooLarge | undefined>> = Object.freeze<
+  Record<CanonicalErrorKind | "TooLarge", (x: object) => CanonicalError | TooLarge | undefined>
+>({
+  ...CANONICAL_ERROR,
+  TooLarge: (x: object) => {
+    const limit = field(x, "limit");
+    return isSizeBound(limit) ? { kind: "TooLarge", limit } : undefined;
+  },
 });
 
 /** A value-kind array of 1 to 8 members, read by index (its length once), as a fresh copy. */

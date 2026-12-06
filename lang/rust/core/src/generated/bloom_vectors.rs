@@ -21,9 +21,9 @@ pub struct BloomCombination {
 }
 
 impl c::Model for BloomCombination {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("left", &HEX, &self.left, inner)?,
             c::field("right", &HEX, &self.right, inner)?,
@@ -51,10 +51,10 @@ pub enum BloomCombinationOutcome {
 }
 
 impl c::Model for BloomCombinationOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::BloomCombined(a) => c::Model::to_value_at(a, depth),
-            Self::BloomRefused(a) => c::Model::to_value_at(a, depth),
+            Self::BloomCombined(a) => c::Model::to_value_at(a, at),
+            Self::BloomRefused(a) => c::Model::to_value_at(a, at),
         }
     }
 
@@ -76,9 +76,9 @@ pub struct BloomCombined {
 }
 
 impl c::Model for BloomCombined {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("union", &HEX, &self.union, inner)?,
             c::field("intersect", &HEX, &self.intersect, inner)?,
         ])
@@ -108,9 +108,9 @@ pub struct BloomDecoding {
 }
 
 impl c::Model for BloomDecoding {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("cbor", &HEX, &self.cbor, inner)?,
             c::field("outcome", &c::ModelOf::<BloomOutcome>::NEW, &self.outcome, inner)?,
@@ -155,9 +155,9 @@ pub struct BloomFilterCase {
 }
 
 impl c::Model for BloomFilterCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("m", &c::UINT, &self.m, inner)?,
             c::field("k", &c::UINT, &self.k, inner)?,
@@ -204,9 +204,9 @@ pub struct BloomIndices {
 }
 
 impl c::Model for BloomIndices {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("m", &c::UINT, &self.m, inner)?,
             c::field("k", &c::UINT, &self.k, inner)?,
             c::field("item", &HEX, &self.item, inner)?,
@@ -236,9 +236,9 @@ pub struct BloomItemQuery {
 }
 
 impl c::Model for BloomItemQuery {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("item", &HEX, &self.item, inner)?,
             c::field("contains", &c::Bool, &self.contains, inner)?,
         ])
@@ -262,10 +262,10 @@ pub enum BloomOutcome {
 }
 
 impl c::Model for BloomOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::BloomRefused(a) => c::Model::to_value_at(a, depth),
-            Self::Accepted => Ok(c::Value::text("accepted")),
+            Self::BloomRefused(a) => c::Model::to_value_at(a, at),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
         }
     }
 
@@ -296,9 +296,9 @@ pub struct BloomParamsCase {
 }
 
 impl c::Model for BloomParamsCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("m", &c::I32In { lo: -2_147_483_648, hi: 2_147_483_647 }, &self.m, inner)?,
             c::field("k", &c::I32In { lo: -2_147_483_648, hi: 2_147_483_647 }, &self.k, inner)?,
             c::field("outcome", &c::ModelOf::<BloomOutcome>::NEW, &self.outcome, inner)?,
@@ -322,9 +322,9 @@ pub struct BloomRefused {
 }
 
 impl c::Model for BloomRefused {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("error", &c::ModelOf::<super::bloom_errors::BloomError>::NEW, &self.error, inner)?,
         ])
     }
@@ -346,9 +346,9 @@ pub struct BloomValueQuery {
 }
 
 impl c::Model for BloomValueQuery {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("value", &HEX, &self.value, inner)?,
             c::field("contains", &c::Bool, &self.contains, inner)?,
         ])
@@ -378,9 +378,9 @@ pub struct BloomVectors {
 }
 
 impl c::Model for BloomVectors {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("spec", &c::LiteralText("docs/specs/bloom.md"), &(), inner)?,
             c::field("version", &c::LiteralInt(1), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,

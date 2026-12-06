@@ -49,6 +49,9 @@ describe("versioned_trie_v2.json", () => {
     expect(hexOf(expectOk(versionKey.encode(h.version), "vkey"))).toBe(h.vkey);
     expect([hexOf(finalHead.stateRoot), hexOf(finalHead.historyRoot)]).toEqual([h.stateRoot, h.historyRoot]);
     expect(hexOf(expectOk(cbor.encode(expectOk(vt.encodeHead(finalHead), "encodes")), "encodes"))).toBe(h.cbor);
+    // built from its bounded parts, the head is the generated encoder's value
+    const generated = models.versionedTrie.VersionedTrieHead.encode({ v: expectOk(versionKey.encode(h.version), "vkey"), s: finalHead.stateRoot, h: finalHead.historyRoot });
+    expect(expectOk(cbor.encode(expectOk(vt.encodeHead(finalHead), "encodes")), "encodes")).toStrictEqual(expectOk(cbor.encode(expectOk(generated, "the generated encoder")), "its encoding"));
     expect(hexOf(expectOk(vt.root(finalHead), "root"))).toBe(h.root);
     expect(h.root).toBe(vectors.root);
   });

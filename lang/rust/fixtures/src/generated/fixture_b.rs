@@ -14,9 +14,9 @@ pub struct Holder {
 }
 
 impl c::Model for Holder {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("r", &ITEMS_AGAIN, &self.r, inner)?,
             c::field("s", &super::fixture_a::ITEMS, &self.s, inner)?,
             c::optional_field("t", &c::ModelOf::<super::fixture_a::Item>::NEW, self.t.as_ref(), inner)?,

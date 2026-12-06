@@ -35,7 +35,7 @@ use dilf4s_core::generated::versioned_trie_vectors::{
     VtStateKeyOutcome, VtStateKeyRefusal, VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase,
     VtVersionKeyOutcome, VtVersionNotIncreasing,
 };
-use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
+use dilf4s_core::hash::{Digest, HashAlgorithm, HashError, Hasher, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_core::{Preview, hex};
 use dilf4s_proofs::trie::{TrieError, TrieProof};
@@ -43,8 +43,8 @@ use dilf4s_proofs::versioned::{
     BytesKey, Head, MAX_CHUNK_BYTES, MAX_CHUNK_ENTRIES, Replica, Snapshot, SnapshotBudget, SnapshotBudgetOutOfRange,
     SnapshotChunk, SnapshotError, SnapshotResource, StateKey, StateKeyError, StateKeyErrorKind, StateNamespace,
     TrustedRoot, U64Key, VersionKey, VersionKeyFormat, VersionRefusal, VersionedTrie, VersionedTrieError,
-    VersionedTrieProof, VtLimitSubject, VtMalformedReason, VtProofPart, VtProofQuery, VtRootComponent, VtSnapshotPart,
-    VtSnapshotRefusal, version_hex,
+    VersionedTrieProof, VtDigestSubject, VtLimitSubject, VtMalformedReason, VtProofPart, VtProofQuery, VtRootComponent,
+    VtSnapshotPart, VtSnapshotRefusal, version_hex,
 };
 
 type H = Sha256;
@@ -123,7 +123,68 @@ fn head_kat() {
     assert_eq!(dilf4s_core::hex::encode(&vt.vkey(&k.version).unwrap()), k.vkey);
     assert_eq!(vt.root(&head).unwrap(), d(&k.root));
     assert_eq!(dilf4s_core::hex::encode(&vt.head_to_wire(&head).unwrap().to_cbor().unwrap()), k.cbor);
+    // built from its bounded parts, the head is the generated encoder's value
+    assert_eq!(vt.encode_head(&head), Ok(vt.head_to_wire(&head).unwrap().to_value().unwrap()));
+    assert_eq!(dilf4s_core::hex::encode(&dilf4s_core::cbor::encode(&vt.encode_head(&head).unwrap()).unwrap()), k.cbor);
     assert_eq!(d(&k.root), d(&v.root));
+}
+
+/// SHA-256 as a caller may wrap it, with an output of any width: its digests' width is not its type's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AnyWidth {}
+
+impl Hasher for AnyWidth {
+    const ALGORITHM: HashAlgorithm = HashAlgorithm::Sha256;
+    const OUTPUT_SIZE: usize = 32;
+    type Output = Vec<u8>;
+    type State = <Sha256 as Hasher>::State;
+
+    fn start() -> Self::State {
+        Sha256::start()
+    }
+
+    fn absorb(state: &mut Self::State, data: &[u8]) {
+        Sha256::absorb(state, data);
+    }
+
+    fn finish(state: Self::State) -> Vec<u8> {
+        Sha256::finish(state).to_vec()
+    }
+
+    fn output_from_slice(bytes: &[u8]) -> Option<Vec<u8>> {
+        (bytes.len() == Self::OUTPUT_SIZE).then(|| bytes.to_vec())
+    }
+}
+
+/// A head is encoded from its bounded parts, so a root of another width than its algorithm's, which a caller's hasher
+/// can give, is refused as decoding refuses it: the version's key first, then the state root, then the history root,
+/// before either is copied.
+#[test]
+fn a_head_whose_root_is_not_its_algorithms_width_is_refused_as_decoding_refuses_it() {
+    let vt = VersionedTrie::<U64Key, AnyWidth>::new(U64Key::new(1).unwrap()).unwrap();
+    let root = Digest::<AnyWidth>::of(b"root");
+    let wide = Digest::<AnyWidth>::from_output(vec![0; 1 << 24]);
+    let narrow = Digest::<AnyWidth>::from_output(vec![0; 31]);
+    let malformed = |subject, actual| VersionedTrieError::Malformed {
+        reason: VtMalformedReason::InvalidDigest {
+            subject,
+            error: HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual },
+        },
+    };
+    let head = |version, state_root: &Digest<AnyWidth>, history_root: &Digest<AnyWidth>| Head {
+        version,
+        state_root: state_root.clone(),
+        history_root: history_root.clone(),
+    };
+    let wide_history = head(1, &root, &wide);
+    assert_eq!(vt.encode_head(&wide_history), Err(malformed(VtDigestSubject::HistoryRoot, 1 << 24)));
+    assert_eq!(vt.head_to_wire(&wide_history), Err(malformed(VtDigestSubject::HistoryRoot, 1 << 24)));
+    assert_eq!(vt.encode_head(&head(1, &narrow, &wide)), Err(malformed(VtDigestSubject::StateRoot, 31)));
+    let unkeyed = invalid(VersionRefusal::ValueRange { negative: false, bits: 9, maximum: 255 });
+    assert_eq!(vt.encode_head(&head(256, &narrow, &wide)), Err(unkeyed));
+    // at the algorithm's width, the generated encoder's value
+    let fits = head(1, &root, &root);
+    assert_eq!(vt.encode_head(&fits), Ok(vt.head_to_wire(&fits).unwrap().to_value().unwrap()));
 }
 
 #[test]

@@ -33,9 +33,9 @@ pub struct SigmaCase {
 }
 
 impl c::Model for SigmaCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("kind", &c::ModelOf::<SigmaKind>::NEW, &self.kind, inner)?,
             c::field("proposition", &c::ModelOf::<SigmaProposition>::NEW, &self.proposition, inner)?,
@@ -77,14 +77,14 @@ pub enum SigmaKind {
 }
 
 impl c::Model for SigmaKind {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Valid => Ok(c::Value::text("valid")),
-            Self::OtherMessage => Ok(c::Value::text("other-message")),
-            Self::FlippedResponse => Ok(c::Value::text("flipped-response")),
-            Self::FlippedChallenge => Ok(c::Value::text("flipped-challenge")),
-            Self::TrailingByte => Ok(c::Value::text("trailing-byte")),
-            Self::Truncated => Ok(c::Value::text("truncated")),
+            Self::Valid => at.leaf(c::Value::text("valid")),
+            Self::OtherMessage => at.leaf(c::Value::text("other-message")),
+            Self::FlippedResponse => at.leaf(c::Value::text("flipped-response")),
+            Self::FlippedChallenge => at.leaf(c::Value::text("flipped-challenge")),
+            Self::TrailingByte => at.leaf(c::Value::text("trailing-byte")),
+            Self::Truncated => at.leaf(c::Value::text("truncated")),
         }
     }
 
@@ -157,9 +157,9 @@ pub struct SigmaProposition {
 }
 
 impl c::Model for SigmaProposition {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("type", &c::ModelOf::<SigmaType>::NEW, &self.r#type, inner)?,
             c::optional_field("pk", &HEX0X, self.pk.as_ref(), inner)?,
             c::optional_field("g", &HEX0X, self.g.as_ref(), inner)?,
@@ -294,13 +294,13 @@ pub enum SigmaType {
 }
 
 impl c::Model for SigmaType {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Dlog => Ok(c::Value::text("dlog")),
-            Self::Dhtuple => Ok(c::Value::text("dhtuple")),
-            Self::And => Ok(c::Value::text("and")),
-            Self::Or => Ok(c::Value::text("or")),
-            Self::Threshold => Ok(c::Value::text("threshold")),
+            Self::Dlog => at.leaf(c::Value::text("dlog")),
+            Self::Dhtuple => at.leaf(c::Value::text("dhtuple")),
+            Self::And => at.leaf(c::Value::text("and")),
+            Self::Or => at.leaf(c::Value::text("or")),
+            Self::Threshold => at.leaf(c::Value::text("threshold")),
         }
     }
 
@@ -353,9 +353,9 @@ pub struct SigmaVectors {
 }
 
 impl c::Model for SigmaVectors {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("spec", &c::LiteralText("docs/specs/sigma.md"), &(), inner)?,
             c::field("version", &c::LiteralInt(1), &(), inner)?,
             c::field("source", &c::Text, &self.source, inner)?,

@@ -43,8 +43,8 @@ use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
     Answer, At, Fail, Held, Module, Reads, at, bigint, bytes, bytes_len, call, count, each_item, i64_saturating_arg,
-    instance, is_int, items, items_within, py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg,
-    usize_arg, value,
+    instance, is_int, items_within, py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg,
+    value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -1095,16 +1095,16 @@ fn hash_entries<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<HashEntry
 /// A claim as read: its key (checked to be bytes, not yet copied), the key's measured length, and its value.
 type Claim<'py> = (Bound<'py, PyAny>, usize, Value);
 
-/// `(key, value)` claims (a list or tuple of pairs of bytes and a `Value`, the argument at `place`): each key checked
-/// to be bytes and measured, not yet copied (it is read through [`Reads`]), each value read. A claim that is not such a
-/// pair is refused by its place among them (`keyValue`).
+/// `(key, value)` claims (a list or tuple of pairs of bytes and a `Value`, the argument at `place`): each claim checked
+/// as it is taken ([`each_item`]), none taken past one refused; each key checked to be bytes and measured, not yet
+/// copied (it is read through [`Reads`]), each value read. A claim that is not such a pair is refused by its place
+/// among them (`keyValue`).
 fn claims<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<Claim<'py>>, Fail<'py>> {
-    items(obj, place)?
-        .iter()
+    each_item(obj, place)?
         .enumerate()
         .map(|(i, e)| {
             let entry = place.element(i);
-            let [k, v] = tuple_of::<2>(e, HostType::KeyValue, entry)?;
+            let [k, v] = tuple_of::<2>(&e, HostType::KeyValue, entry)?;
             let not_entry = |f| Fail::refused_as(f, entry, HostType::KeyValue);
             let n = bytes_len(&k, entry).map_err(not_entry)?;
             Ok((k, n, value(&v, entry).map_err(not_entry)?))
@@ -1209,6 +1209,25 @@ fn measured<'py>(
     place: At,
 ) -> Result<Vec<(Bound<'py, PyAny>, usize)>, Fail<'py>> {
     items.enumerate().map(|(i, b)| bytes_len(&b, place.element(i)).map(|n| (b, n))).collect()
+}
+
+/// Byte strings a call holds, each with its measured length.
+type Measured<'py> = Vec<(Bound<'py, PyAny>, usize)>;
+
+/// [`measured`], keeping only the first `keep`: every element checked to be bytes and measured as it is taken, and
+/// counted, so a list longer than the caller's other arguments allow holds nothing in proportion to its length.
+fn measured_within<'py>(
+    items: impl Iterator<Item = Bound<'py, PyAny>>,
+    place: At,
+    keep: usize,
+) -> Result<(Measured<'py>, usize), Fail<'py>> {
+    items.enumerate().try_fold((Vec::new(), 0), |(mut held, _), (i, b)| {
+        let n = bytes_len(&b, place.element(i))?;
+        if held.len() < keep {
+            held.push((b, n));
+        }
+        Ok((held, i.saturating_add(1)))
+    })
 }
 
 /// The byte strings `bs` (the argument at `place`), read through `reads`.
@@ -2015,15 +2034,14 @@ fn bn254_mul(point: &Bound<'_, PyAny>, scalar: &Bound<'_, PyAny>) -> PyResult<Py
 fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = pairs.py();
     call(py, || {
-        // each pair checked in order and measured, none copied; every width before any is read (zk.md section 1);
-        // then read once each (shared buffers once in all). One that is not a pair of bytes is refused by its place
-        // among them (`pointPair`)
-        let parts = items(pairs, at(0))?
-            .iter()
+        // each pair checked as it is taken and measured, none copied, none taken past one refused; every width before
+        // any is read (zk.md section 1); then read once each (shared buffers once in all). One that is not a pair of
+        // bytes is refused by its place among them (`pointPair`)
+        let parts = each_item(pairs, at(0))?
             .enumerate()
             .map(|(i, p)| {
                 let pair = at(0).element(i);
-                let [a, b] = tuple_of::<2>(p, HostType::PointPair, pair)?;
+                let [a, b] = tuple_of::<2>(&p, HostType::PointPair, pair)?;
                 let not_pair = |f| Fail::refused_as(f, pair, HostType::PointPair);
                 let widths = (bytes_len(&a, pair).map_err(not_pair)?, bytes_len(&b, pair).map_err(not_pair)?);
                 Ok(([a, b], widths))
@@ -2045,6 +2063,25 @@ fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 #[pyclass(frozen, module = "dilf4s._native", name = "Groth16VerifyingKey")]
 pub(crate) struct PyGroth16Key(groth16::VerifyingKey);
 
+/// `Malformed`: `subject` (the IC point or input at `index`) is `actual` bytes wide, not `N`.
+fn width_refusal<const N: usize>(
+    py: Python<'_>,
+    subject: Groth16Subject,
+    index: Option<usize>,
+    actual: usize,
+) -> Fail<'_> {
+    let width = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    Groth16Error::Malformed {
+        reason: Groth16MalformedReason::Width {
+            subject,
+            index: index.map(width),
+            expected: width(N),
+            actual: width(actual),
+        },
+    }
+    .refuse(py)
+}
+
 /// `obj`'s `N` bytes (the argument at `place`), or `Malformed`: `subject` (the IC point or input at `index`) is another
 /// width.
 fn fixed<'py, const N: usize>(
@@ -2054,21 +2091,26 @@ fn fixed<'py, const N: usize>(
     index: Option<usize>,
 ) -> Result<[u8; N], Fail<'py>> {
     let py = obj.py();
-    let width = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-    let refusal = |n: usize| {
-        let index = index.map(width);
-        Groth16Error::Malformed {
-            reason: Groth16MalformedReason::Width { subject, index, expected: width(N), actual: width(n) },
-        }
-        .refuse(py)
-    };
     // measured first: a buffer of another width is refused by its length, never copied
     let n = bytes_len(obj, place)?;
     if n != N {
-        return Err(refusal(n));
+        return Err(width_refusal::<N>(py, subject, index, n));
     }
     let b = bytes(obj, place)?;
-    <[u8; N]>::try_from(b.as_ref()).map_err(|_| refusal(b.len()))
+    <[u8; N]>::try_from(b.as_ref()).map_err(|_| width_refusal::<N>(py, subject, index, b.len()))
+}
+
+/// The buffers [`measured`] took, each length against `N`, in order (`Malformed` `Width` of `subject` at its index),
+/// before any is copied.
+fn of_width<'py, const N: usize>(
+    py: Python<'py>,
+    held: Vec<(Bound<'py, PyAny>, usize)>,
+    subject: Groth16Subject,
+) -> Result<Vec<Bound<'py, PyAny>>, Fail<'py>> {
+    match held.iter().enumerate().find(|(_, (_, n))| *n != N) {
+        Some((i, (_, n))) => Err(width_refusal::<N>(py, subject, Some(i), *n)),
+        None => Ok(held.into_iter().map(|(e, _)| e).collect()),
+    }
 }
 
 #[pymethods]
@@ -2085,6 +2127,11 @@ impl PyGroth16Key {
     ) -> PyResult<Py<PyAny>> {
         let py = alpha.py();
         call(py, || {
+            // every argument's host type first, each IC point's among them, then the widths in argument order
+            for (p, i) in [(alpha, 0), (beta, 1), (gamma, 2), (delta, 3)] {
+                bytes_len(p, at(i))?;
+            }
+            let ic = measured(each_item(ic, at(4))?, at(4))?;
             let a = fixed::<64>(alpha, at(0), Groth16Subject::Alpha, None)?;
             let (b, g, d) = (
                 fixed::<128>(beta, at(1), Groth16Subject::Beta, None)?,
@@ -2094,7 +2141,7 @@ impl PyGroth16Key {
             // each distinct IC point read once, in the order first met; Rust refuses the header, then the first point
             // that fails, and a repeat of a point that passes passes, so the key of the distinct points refuses as the
             // full key would, and only a key that passes is built from every reference
-            let objs = items(ic, at(4))?;
+            let objs = of_width::<64>(py, ic, Groth16Subject::Ic)?;
             let mut first_at: BTreeMap<usize, usize> = BTreeMap::new();
             let mut distinct: Vec<[u8; 64]> = Vec::new();
             let mut positions: Vec<usize> = Vec::with_capacity(objs.len());
@@ -2157,11 +2204,12 @@ fn groth16_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>, inputs: &Bou
     let py = key.py();
     call(py, || {
         let k = &key.cast::<PyGroth16Key>().map_err(|_| at(0).refused(HostType::Groth16VerifyingKey))?.get().0;
-        // both arguments' types first; then zk.md section 2's order: the proof's width (measured, so a refusal copies
-        // nothing) and its own checks, the inputs' number (refused by the count, before any input is read), then each
-        // input's width, before Rust reads them
+        // every argument's host type first, each input's among them (none copied, none kept past the key's number);
+        // then zk.md section 2's order: the proof's width (measured, so a refusal copies nothing) and its own checks,
+        // the inputs' number, then each input's width, before Rust reads them
         bytes_len(proof, at(1))?;
-        let (n, m) = (k.public_inputs(), count(inputs, at(2))?);
+        let n = k.public_inputs();
+        let (held, m) = measured_within(each_item(inputs, at(2))?, at(2), n)?;
         let p = fixed::<{ groth16::PROOF_BYTES }>(proof, at(1), Groth16Subject::Proof, None)?;
         groth16::check_proof(&p).map_err(groth16_err(py))?;
         if m != n {
@@ -2171,7 +2219,7 @@ fn groth16_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>, inputs: &Bou
             }
             .refuse(py));
         }
-        let words = items(inputs, at(2))?
+        let words = of_width::<32>(py, held, Groth16Subject::Input)?
             .iter()
             .enumerate()
             .map(|(i, w)| fixed::<32>(w, at(2).element(i), Groth16Subject::Input, Some(i)))

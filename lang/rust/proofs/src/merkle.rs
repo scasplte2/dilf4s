@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use core::marker::PhantomData;
 
 use dilf4s_core::cbor::TooLarge;
-use dilf4s_core::codec::{Model, ModelError};
+use dilf4s_core::codec::{DEFAULT_ENCODING_WEIGHT, Model, ModelError, ToCborError};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::limits::MERKLE_MAX_TREE_INDEX as MAX_TREE_INDEX;
 use dilf4s_core::generated::merkle::{MerkleConsistency, MerkleInclusion};
@@ -150,6 +150,29 @@ impl<H: Hasher> MerkleHashing<H> for Rfc6962<H> {
     }
 }
 
+/// An encoder's refusal: past its weight budget is `TooLarge`, its limit the budget as applied; outside the schema is
+/// `Encoding`, as [`undecodable`].
+fn unencodable(e: ToCborError) -> MerkleError {
+    match e {
+        ToCborError::Canonical(e) => undecodable(ModelError::Canonical(e)),
+        ToCborError::TooLarge(t) => MerkleError::TooLarge { limit: u64::try_from(t.limit).unwrap_or(u64::MAX) },
+    }
+}
+
+/// `Ok` if a proof's record with an empty path (`shell`, encoded) and `len` digests of `H` in its path (each a byte
+/// string: one node and its bytes) weigh no more than the encoding budget, else the refusal encoding the whole proof
+/// would give (`TooLarge`, [`DEFAULT_ENCODING_WEIGHT`]), before any digest is copied for it.
+fn path_fits<H: Hasher>(shell: Result<Value, ToCborError>, len: usize) -> Result<(), MerkleError> {
+    let digest = u64::try_from(H::OUTPUT_SIZE).unwrap_or(u64::MAX).saturating_add(1);
+    let path = u64::try_from(len).unwrap_or(u64::MAX).saturating_mul(digest);
+    let weight = shell.map_err(unencodable)?.weight().saturating_add(path);
+    if weight > DEFAULT_ENCODING_WEIGHT {
+        Err(MerkleError::TooLarge { limit: DEFAULT_ENCODING_WEIGHT })
+    } else {
+        Ok(())
+    }
+}
+
 /// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
 fn undecodable(e: ModelError) -> MerkleError {
     MerkleEncodingReason::from(DecodeRefusal::from(e)).into()
@@ -194,13 +217,9 @@ impl<H: Hasher> InclusionProof<H> {
 
     /// The canonical `merkle-inclusion` value.
     pub fn to_value(&self) -> Result<Value, MerkleError> {
-        MerkleInclusion {
-            index: self.index,
-            size: self.size,
-            path: self.path.iter().map(|d| d.as_bytes().to_vec()).collect(),
-        }
-        .to_value()
-        .map_err(|e| undecodable(ModelError::Canonical(e)))
+        let record = |path| MerkleInclusion { index: self.index, size: self.size, path };
+        path_fits::<H>(record(Vec::new()).to_value(), self.path.len())?;
+        record(self.path.iter().map(|d| d.as_bytes().to_vec()).collect()).to_value().map_err(unencodable)
     }
 
     /// The leaf index.
@@ -249,13 +268,9 @@ impl<H: Hasher> ConsistencyProof<H> {
 
     /// The canonical `merkle-consistency` value.
     pub fn to_value(&self) -> Result<Value, MerkleError> {
-        MerkleConsistency {
-            old: self.old_size,
-            new: self.new_size,
-            path: self.path.iter().map(|d| d.as_bytes().to_vec()).collect(),
-        }
-        .to_value()
-        .map_err(|e| undecodable(ModelError::Canonical(e)))
+        let record = |path| MerkleConsistency { old: self.old_size, new: self.new_size, path };
+        path_fits::<H>(record(Vec::new()).to_value(), self.path.len())?;
+        record(self.path.iter().map(|d| d.as_bytes().to_vec()).collect()).to_value().map_err(unencodable)
     }
 
     /// The old size.

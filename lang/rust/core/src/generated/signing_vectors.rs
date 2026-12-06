@@ -24,9 +24,9 @@ pub struct Bip32PublicDerivation {
 }
 
 impl c::Model for Bip32PublicDerivation {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("parentPath", &c::Text, &self.parent_path, inner)?,
             c::field("parentVerifyingKey", &HEX, &self.parent_verifying_key, inner)?,
             c::field("parentChainCode", &HEX, &self.parent_chain_code, inner)?,
@@ -66,9 +66,9 @@ pub struct Bip32Vector {
 }
 
 impl c::Model for Bip32Vector {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("seed", &HEX, &self.seed, inner)?,
             c::field("path", &c::Text, &self.path, inner)?,
             c::field("master", &c::ModelOf::<ExtendedKey>::NEW, &self.master, inner)?,
@@ -104,9 +104,9 @@ pub struct Bip39Vector {
 }
 
 impl c::Model for Bip39Vector {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("entropy", &HEX, &self.entropy, inner)?,
             c::field("mnemonic", &c::Text, &self.mnemonic, inner)?,
             c::field("passphrase", &c::Text, &self.passphrase, inner)?,
@@ -138,9 +138,9 @@ pub struct BlsPopVector {
 }
 
 impl c::Model for BlsPopVector {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("signingKey", &HEX, &self.signing_key, inner)?,
             c::field("verifyingKey", &HEX, &self.verifying_key, inner)?,
             c::field("proof", &HEX, &self.proof, inner)?,
@@ -166,9 +166,9 @@ pub struct CryptoRefusal {
 }
 
 impl c::Model for CryptoRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, &self.error, inner)?,
         ])
     }
@@ -190,9 +190,9 @@ pub struct EcrecoverAddress {
 }
 
 impl c::Model for EcrecoverAddress {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("address", &HEX, &self.address, inner)?,
         ])
     }
@@ -214,10 +214,10 @@ pub enum EcrecoverKeyResult {
 }
 
 impl c::Model for EcrecoverKeyResult {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::EcrecoverAddress(a) => c::Model::to_value_at(a, depth),
-            Self::CryptoRefusal(a) => c::Model::to_value_at(a, depth),
+            Self::EcrecoverAddress(a) => c::Model::to_value_at(a, at),
+            Self::CryptoRefusal(a) => c::Model::to_value_at(a, at),
         }
     }
 
@@ -244,9 +244,9 @@ pub struct EcrecoverPublicKey {
 }
 
 impl c::Model for EcrecoverPublicKey {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("publicKey", &HEX, &self.public_key, inner)?,
             c::field("result", &c::ModelOf::<EcrecoverKeyResult>::NEW, &self.result, inner)?,
@@ -274,11 +274,11 @@ pub enum EcrecoverRecovered {
 }
 
 impl c::Model for EcrecoverRecovered {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::EcrecoverAddress(a) => c::Model::to_value_at(a, depth),
-            Self::CryptoRefusal(a) => c::Model::to_value_at(a, depth),
-            Self::NoKey => Ok(c::Value::text("noKey")),
+            Self::EcrecoverAddress(a) => c::Model::to_value_at(a, at),
+            Self::CryptoRefusal(a) => c::Model::to_value_at(a, at),
+            Self::NoKey => at.leaf(c::Value::text("noKey")),
         }
     }
 
@@ -315,9 +315,9 @@ pub struct EcrecoverRecovery {
 }
 
 impl c::Model for EcrecoverRecovery {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("digest", &HEX, &self.digest, inner)?,
             c::field("signature", &HEX, &self.signature, inner)?,
@@ -349,9 +349,9 @@ pub struct EcrecoverVectors {
 }
 
 impl c::Model for EcrecoverVectors {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("recoveries", &c::VecOf { element: c::ModelOf::<EcrecoverRecovery>::NEW, min: 0, max: None }, &self.recoveries, inner)?,
             c::field("publicKeys", &c::VecOf { element: c::ModelOf::<EcrecoverPublicKey>::NEW, min: 0, max: None }, &self.public_keys, inner)?,
         ])
@@ -382,9 +382,9 @@ pub struct Eip2333Case {
 }
 
 impl c::Model for Eip2333Case {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("seed", &HEX, &self.seed, inner)?,
             c::field("masterKey", &HEX, &self.master_key, inner)?,
             c::field("childIndex", &c::U32In { lo: 0, hi: 4_294_967_295 }, &self.child_index, inner)?,
@@ -420,9 +420,9 @@ pub struct Eip2333ChildRefusal {
 }
 
 impl c::Model for Eip2333ChildRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("parentKey", &HEX, &self.parent_key, inner)?,
             c::field("childIndex", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, &self.child_index, inner)?,
@@ -454,9 +454,9 @@ pub struct Eip2333MasterRefusal {
 }
 
 impl c::Model for Eip2333MasterRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("seed", &HEX, &self.seed, inner)?,
             c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, &self.error, inner)?,
@@ -487,9 +487,9 @@ pub struct Eip2333Vectors {
 }
 
 impl c::Model for Eip2333Vectors {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("cases", &c::VecOf { element: c::ModelOf::<Eip2333Case>::NEW, min: 0, max: None }, &self.cases, inner)?,
             c::field("masterRefusals", &c::VecOf { element: c::ModelOf::<Eip2333MasterRefusal>::NEW, min: 0, max: None }, &self.master_refusals, inner)?,
             c::field("childRefusals", &c::VecOf { element: c::ModelOf::<Eip2333ChildRefusal>::NEW, min: 0, max: None }, &self.child_refusals, inner)?,
@@ -515,9 +515,9 @@ pub struct ExtendedKey {
 }
 
 impl c::Model for ExtendedKey {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("key", &HEX, &self.key, inner)?,
             c::field("chainCode", &HEX, &self.chain_code, inner)?,
         ])
@@ -563,9 +563,9 @@ pub struct IcarusVector {
 }
 
 impl c::Model for IcarusVector {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("entropy", &HEX, &self.entropy, inner)?,
             c::field("passphrase", &c::Text, &self.passphrase, inner)?,
             c::field("root", &c::ModelOf::<ExtendedKey>::NEW, &self.root, inner)?,
@@ -617,16 +617,16 @@ pub enum KeyCheck {
 }
 
 impl c::Model for KeyCheck {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Bip39Entropy => Ok(c::Value::text("bip39-entropy")),
-            Self::Bip39Phrase => Ok(c::Value::text("bip39-phrase")),
-            Self::Bip39Seed => Ok(c::Value::text("bip39-seed")),
-            Self::WordList => Ok(c::Value::text("word-list")),
-            Self::Slip10 => Ok(c::Value::text("slip10")),
-            Self::Bip32 => Ok(c::Value::text("bip32")),
-            Self::Bip32Public => Ok(c::Value::text("bip32-public")),
-            Self::IcarusPublic => Ok(c::Value::text("icarus-public")),
+            Self::Bip39Entropy => at.leaf(c::Value::text("bip39-entropy")),
+            Self::Bip39Phrase => at.leaf(c::Value::text("bip39-phrase")),
+            Self::Bip39Seed => at.leaf(c::Value::text("bip39-seed")),
+            Self::WordList => at.leaf(c::Value::text("word-list")),
+            Self::Slip10 => at.leaf(c::Value::text("slip10")),
+            Self::Bip32 => at.leaf(c::Value::text("bip32")),
+            Self::Bip32Public => at.leaf(c::Value::text("bip32-public")),
+            Self::IcarusPublic => at.leaf(c::Value::text("icarus-public")),
         }
     }
 
@@ -699,9 +699,9 @@ pub struct KeyDecodingCase {
 }
 
 impl c::Model for KeyDecodingCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("scheme", &c::Text, &self.scheme, inner)?,
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("part", &c::ModelOf::<KeyPart>::NEW, &self.part, inner)?,
@@ -731,10 +731,10 @@ pub enum KeyDecodingResult {
 }
 
 impl c::Model for KeyDecodingResult {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::CryptoRefusal(a) => c::Model::to_value_at(a, depth),
-            Self::Accepted => Ok(c::Value::text("accepted")),
+            Self::CryptoRefusal(a) => c::Model::to_value_at(a, at),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
         }
     }
 
@@ -761,10 +761,10 @@ pub enum KeyPart {
 }
 
 impl c::Model for KeyPart {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::SigningKey => Ok(c::Value::text("signingKey")),
-            Self::VerifyingKey => Ok(c::Value::text("verifyingKey")),
+            Self::SigningKey => at.leaf(c::Value::text("signingKey")),
+            Self::VerifyingKey => at.leaf(c::Value::text("verifyingKey")),
         }
     }
 
@@ -833,9 +833,9 @@ pub struct KeyRefusal {
 }
 
 impl c::Model for KeyRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("check", &c::ModelOf::<KeyCheck>::NEW, &self.check, inner)?,
             c::optional_field("entropy", &HEX, self.entropy.as_ref(), inner)?,
@@ -877,9 +877,9 @@ pub struct KeyRefusalError {
 }
 
 impl c::Model for KeyRefusalError {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("error", &c::ModelOf::<super::crypto_errors::KeyError>::NEW, &self.error, inner)?,
         ])
     }
@@ -903,9 +903,9 @@ pub struct PathCase {
 }
 
 impl c::Model for PathCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("path", &c::Text, &self.path, inner)?,
             c::field("result", &c::ModelOf::<PathResult>::NEW, &self.result, inner)?,
         ])
@@ -927,9 +927,9 @@ pub struct PathIndices {
 }
 
 impl c::Model for PathIndices {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("indices", &c::VecOf { element: c::UINT, min: 0, max: None }, &self.indices, inner)?,
         ])
     }
@@ -954,10 +954,10 @@ pub enum PathResult {
 }
 
 impl c::Model for PathResult {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::PathIndices(a) => c::Model::to_value_at(a, depth),
-            Self::KeyRefusalError(a) => c::Model::to_value_at(a, depth),
+            Self::PathIndices(a) => c::Model::to_value_at(a, at),
+            Self::KeyRefusalError(a) => c::Model::to_value_at(a, at),
         }
     }
 
@@ -979,9 +979,9 @@ pub struct SignedMessage {
 }
 
 impl c::Model for SignedMessage {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("message", &HEX, &self.message, inner)?,
             c::field("signature", &HEX, &self.signature, inner)?,
         ])
@@ -1009,9 +1009,9 @@ pub struct SigningKey {
 }
 
 impl c::Model for SigningKey {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("seed", &HEX, &self.seed, inner)?,
             c::field("signingKey", &HEX, &self.signing_key, inner)?,
             c::field("verifyingKey", &HEX, &self.verifying_key, inner)?,
@@ -1039,9 +1039,9 @@ pub struct SigningScheme {
 }
 
 impl c::Model for SigningScheme {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("scheme", &c::Text, &self.scheme, inner)?,
             c::field("keys", &c::VecOf { element: c::ModelOf::<SigningKey>::NEW, min: 0, max: None }, &self.keys, inner)?,
         ])
@@ -1087,9 +1087,9 @@ pub struct SigningVectors {
 }
 
 impl c::Model for SigningVectors {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("spec", &c::LiteralText("docs/specs/signing.md"), &(), inner)?,
             c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("randomness", &HEX, &self.randomness, inner)?,
@@ -1143,9 +1143,9 @@ pub struct Slip10Vector {
 }
 
 impl c::Model for Slip10Vector {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("seed", &HEX, &self.seed, inner)?,
             c::field("path", &c::Text, &self.path, inner)?,
             c::field("master", &c::ModelOf::<ExtendedKey>::NEW, &self.master, inner)?,
@@ -1188,9 +1188,9 @@ pub struct VerificationCase {
 }
 
 impl c::Model for VerificationCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("scheme", &c::Text, &self.scheme, inner)?,
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("verifyingKey", &HEX, &self.verifying_key, inner)?,
@@ -1226,11 +1226,11 @@ pub enum VerificationPart {
 }
 
 impl c::Model for VerificationPart {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::VerifyingKey => Ok(c::Value::text("verifyingKey")),
-            Self::Message => Ok(c::Value::text("message")),
-            Self::Signature => Ok(c::Value::text("signature")),
+            Self::VerifyingKey => at.leaf(c::Value::text("verifyingKey")),
+            Self::Message => at.leaf(c::Value::text("message")),
+            Self::Signature => at.leaf(c::Value::text("signature")),
         }
     }
 
@@ -1277,9 +1277,9 @@ pub struct VerificationRefusal {
 }
 
 impl c::Model for VerificationRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("part", &c::ModelOf::<VerificationPart>::NEW, &self.part, inner)?,
             c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, &self.error, inner)?,
         ])
@@ -1305,11 +1305,11 @@ pub enum VerificationResult {
 }
 
 impl c::Model for VerificationResult {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::VerificationRefusal(a) => c::Model::to_value_at(a, depth),
-            Self::Valid => Ok(c::Value::text("valid")),
-            Self::Invalid => Ok(c::Value::text("invalid")),
+            Self::VerificationRefusal(a) => c::Model::to_value_at(a, at),
+            Self::Valid => at.leaf(c::Value::text("valid")),
+            Self::Invalid => at.leaf(c::Value::text("invalid")),
         }
     }
 

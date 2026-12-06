@@ -333,11 +333,11 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     Some(new JPoseidonMerkle.Encoding(new JPoseidonMerkle.EncodingReason.Element(subject, new JPoseidon.NonCanonical(negative, bits))))
 
   pureTest("a refusal of the first element of a caller's list reads nothing past it") {
-    expect
-      .same(
-        merkleDigest(new JMerkle.DigestSubject.LeafHashes(0), 31L),
-        err(Proofs.merkleRoot(true, Algorithm.SHA_256, onlyFirst(new Array[Byte](31))))
-      )
+    // a Merkle producer reads every leaf hash's host type before any width (conformance.md section 5): its first
+    // element's refusal that stops the read is a null
+    val notBytes: JMerkle =
+      new JMerkle.TypeMismatch(new JSchemaReason.ArgumentType(JHostType.BYTES, 2L, java.util.OptionalLong.of(0L)))
+    expect.same(Some(notBytes), err(Proofs.merkleRoot(true, Algorithm.SHA_256, 2, onlyFirst[Array[Byte]](null))))
   }
 
   pureTest("the trie builders read each list once, in parameter order: a null element stops the read there") {
@@ -495,7 +495,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       .and(
         expect.same(
           merkleDigest(new JMerkle.DigestSubject.LeafHashes(1), 31L),
-          err(Proofs.merkleRoot(true, Algorithm.SHA_256, List(new Array[Byte](32), new Array[Byte](31)).asJava))
+          err(Proofs.merkleRoot(true, Algorithm.SHA_256, 2, List(new Array[Byte](32), new Array[Byte](31)).asJava))
         )
       )
   }

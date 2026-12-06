@@ -14,9 +14,9 @@ pub struct Bare {
 }
 
 impl c::Model for Bare {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("size", &c::UINT, &self.size, inner)?,
         ])
     }
@@ -38,9 +38,9 @@ pub struct Branch {
 }
 
 impl c::Model for Branch {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("left", &c::Boxed(c::ModelOf::<Tree>::NEW), &self.left, inner)?,
             c::field("right", &FOREST, &self.right, inner)?,
         ])
@@ -96,10 +96,10 @@ pub enum Mark {
 }
 
 impl c::Model for Mark {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Red => Ok(c::Value::text("red")),
-            Self::Blue => Ok(c::Value::text("blue")),
+            Self::Red => at.leaf(c::Value::text("red")),
+            Self::Blue => at.leaf(c::Value::text("blue")),
         }
     }
 
@@ -143,9 +143,9 @@ pub struct Maybe {
 }
 
 impl c::Model for Maybe {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::optional_field("inner", &c::Boxed(c::ModelOf::<Tree>::NEW), self.inner.as_ref(), inner)?,
             c::field("tag", &c::UINT, &self.tag, inner)?,
         ])
@@ -185,9 +185,9 @@ pub struct Node {
 }
 
 impl c::Model for Node {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("label", &c::Text, &self.label, inner)?,
             c::field("weight", &c::UINT, &self.weight, inner)?,
             c::optional_field("next", &c::Boxed(c::ModelOf::<Node>::NEW), self.next.as_ref(), inner)?,
@@ -342,13 +342,13 @@ pub enum Tree {
 }
 
 impl c::Model for Tree {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Branch(a) => c::Model::to_value_at(a, depth),
-            Self::Maybe(a) => c::Model::to_value_at(a, depth),
-            Self::Bare(a) => c::Model::to_value_at(a, depth),
-            Self::Empty => Ok(c::Value::text("empty")),
-            Self::Mark(a) => c::Model::to_value_at(a, depth),
+            Self::Branch(a) => c::Model::to_value_at(a, at),
+            Self::Maybe(a) => c::Model::to_value_at(a, at),
+            Self::Bare(a) => c::Model::to_value_at(a, at),
+            Self::Empty => at.leaf(c::Value::text("empty")),
+            Self::Mark(a) => c::Model::to_value_at(a, at),
         }
     }
 

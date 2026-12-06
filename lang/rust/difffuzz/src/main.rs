@@ -21,7 +21,7 @@ use std::io::{BufRead, Write};
 use std::process::ExitCode;
 
 use dilf4s_core::built::{self, BuildError, Step};
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ToCborError};
 use dilf4s_core::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmError as VectorError, JlvmOutcome, JlvmValue};
 use dilf4s_core::hash::HashError;
 use dilf4s_core::json::RenderError;
@@ -85,6 +85,8 @@ enum Fault {
     Recipe { binding: String, cause: BuildError },
     /// The record's value could not be built.
     Record(CanonicalError),
+    /// The outcome's value could not be built.
+    Outcome(ToCborError),
     /// The record could not be rendered.
     Render(RenderError),
     /// The result's encoding passes the encoding ceiling.
@@ -112,6 +114,7 @@ impl core::fmt::Display for Fault {
             Self::RecipeHex { binding, cause } => write!(f, "built {binding}: {cause}"),
             Self::Recipe { binding, cause } => write!(f, "built {binding}: recipe: {cause}"),
             Self::Record(e) => write!(f, "the record: {e}"),
+            Self::Outcome(e) => write!(f, "the outcome: {e}"),
             Self::Render(e) => write!(f, "rendering the record: {e}"),
             Self::Encode(e) => write!(f, "encoding the result: {e}"),
             Self::Read(e) => write!(f, "reading: {e}"),
@@ -124,6 +127,7 @@ impl core::error::Error for Fault {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Json(e) | Self::Record(e) => Some(e),
+            Self::Outcome(e) => Some(e),
             Self::Hex(_, e) | Self::RecipeHex { cause: e, .. } => Some(e),
             Self::Utf8(_, e) => Some(e),
             Self::BuiltShape { cause, .. } => Some(cause.as_ref()),
@@ -296,7 +300,7 @@ fn record(name: &str, form: Option<String>, o: &Outcome) -> Result<String, Fault
         .map_err(Fault::Record)?;
     let mut fields = vec![
         ("name".to_owned(), Value::text(name)),
-        ("outcome".to_owned(), outcome.to_value().map_err(Fault::Record)?),
+        ("outcome".to_owned(), outcome.to_value().map_err(Fault::Outcome)?),
         ("gasUsed".to_owned(), Value::int(o.gas_used.value())),
         ("warnings".to_owned(), Value::array(warnings).map_err(Fault::Record)?),
     ];

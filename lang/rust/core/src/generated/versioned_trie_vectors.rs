@@ -40,9 +40,9 @@ pub struct VersionedTrieVectors {
 }
 
 impl c::Model for VersionedTrieVectors {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("spec", &c::LiteralText("docs/specs/versioned-trie.md"), &(), inner)?,
             c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
@@ -92,10 +92,10 @@ pub enum VtBudgetOutcome {
 }
 
 impl c::Model for VtBudgetOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::VtOverBudget(a) => c::Model::to_value_at(a, depth),
-            Self::Accepted => Ok(c::Value::text("accepted")),
+            Self::VtOverBudget(a) => c::Model::to_value_at(a, at),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
         }
     }
 
@@ -124,9 +124,9 @@ pub struct VtClaim {
 }
 
 impl c::Model for VtClaim {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("key", &c::Text, &self.key, inner)?,
             c::optional_field("value", &HEX, self.value.as_ref(), inner)?,
         ])
@@ -160,9 +160,9 @@ pub struct VtCommit {
 }
 
 impl c::Model for VtCommit {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("version", &c::UINT, &self.version, inner)?,
             c::field("upserts", &c::VecOf { element: c::ModelOf::<VtEntry>::NEW, min: 0, max: None }, &self.upserts, inner)?,
             c::field("removes", &c::VecOf { element: c::Text, min: 0, max: None }, &self.removes, inner)?,
@@ -196,9 +196,9 @@ pub struct VtEntry {
 }
 
 impl c::Model for VtEntry {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("key", &c::Text, &self.key, inner)?,
             c::field("value", &HEX, &self.value, inner)?,
         ])
@@ -232,9 +232,9 @@ pub struct VtHeadKat {
 }
 
 impl c::Model for VtHeadKat {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("version", &c::UINT, &self.version, inner)?,
             c::field("vkey", &HEX, &self.vkey, inner)?,
             c::field("stateRoot", &HEX, &self.state_root, inner)?,
@@ -266,9 +266,9 @@ pub struct VtInvalidVersion {
 }
 
 impl c::Model for VtInvalidVersion {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("kind", &c::LiteralText("InvalidVersion"), &(), inner)?,
             c::field("reason", &c::ModelOf::<super::proofs_errors::VersionRefusal>::NEW, &self.reason, inner)?,
         ])
@@ -300,14 +300,14 @@ pub enum VtKind {
 }
 
 impl c::Model for VtKind {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::State => Ok(c::Value::text("state")),
-            Self::Historical => Ok(c::Value::text("historical")),
-            Self::Version => Ok(c::Value::text("version")),
-            Self::AsOf => Ok(c::Value::text("asOf")),
-            Self::Head => Ok(c::Value::text("head")),
-            Self::Versions => Ok(c::Value::text("versions")),
+            Self::State => at.leaf(c::Value::text("state")),
+            Self::Historical => at.leaf(c::Value::text("historical")),
+            Self::Version => at.leaf(c::Value::text("version")),
+            Self::AsOf => at.leaf(c::Value::text("asOf")),
+            Self::Head => at.leaf(c::Value::text("head")),
+            Self::Versions => at.leaf(c::Value::text("versions")),
         }
     }
 
@@ -363,9 +363,9 @@ pub struct VtListing {
 }
 
 impl c::Model for VtListing {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("namespace", &c::Text, &self.namespace, inner)?,
             c::field("entries", &c::VecOf { element: c::ModelOf::<VtEntry>::NEW, min: 0, max: None }, &self.entries, inner)?,
         ])
@@ -391,9 +391,9 @@ pub struct VtNamespace {
 }
 
 impl c::Model for VtNamespace {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("namespace", &c::Text, &self.namespace, inner)?,
             c::field("outcome", &c::ModelOf::<VtStateKeyOutcome>::NEW, &self.outcome, inner)?,
         ])
@@ -423,9 +423,9 @@ pub struct VtOverBudget {
 }
 
 impl c::Model for VtOverBudget {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("chunk", &c::UINT, &self.chunk, inner)?,
             c::field("error", &c::ModelOf::<super::proofs_errors::VersionedTrieError>::NEW, &self.error, inner)?,
             c::field("reached", &c::UINT, &self.reached, inner)?,
@@ -468,9 +468,9 @@ pub struct VtProof {
 }
 
 impl c::Model for VtProof {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("kind", &c::ModelOf::<VtKind>::NEW, &self.kind, inner)?,
             c::optional_field("at", &c::UINT, self.at.as_ref(), inner)?,
@@ -508,10 +508,10 @@ pub enum VtSchemaOutcome {
 }
 
 impl c::Model for VtSchemaOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::VtSchemaRefusal(a) => c::Model::to_value_at(a, depth),
-            Self::Accepted => Ok(c::Value::text("accepted")),
+            Self::VtSchemaRefusal(a) => c::Model::to_value_at(a, at),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
         }
     }
 
@@ -536,9 +536,9 @@ pub struct VtSchemaRefusal {
 }
 
 impl c::Model for VtSchemaRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, &self.error, inner)?,
         ])
     }
@@ -566,9 +566,9 @@ pub struct VtSnapshot {
 }
 
 impl c::Model for VtSnapshot {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("chunkEntries", &c::UINT, &self.chunk_entries, inner)?,
             c::field("chunks", &c::VecOf { element: HEX, min: 1, max: None }, &self.chunks, inner)?,
             c::field("budgets", &c::VecOf { element: c::ModelOf::<VtSnapshotBudget>::NEW, min: 1, max: None }, &self.budgets, inner)?,
@@ -602,9 +602,9 @@ pub struct VtSnapshotBudget {
 }
 
 impl c::Model for VtSnapshotBudget {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("items", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, &self.items, inner)?,
             c::field("bytes", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, &self.bytes, inner)?,
@@ -638,9 +638,9 @@ pub struct VtStateKey {
 }
 
 impl c::Model for VtStateKey {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("key", &c::Text, &self.key, inner)?,
             c::field("schema", &c::ModelOf::<VtSchemaOutcome>::NEW, &self.schema, inner)?,
             c::field("outcome", &c::ModelOf::<VtStateKeyOutcome>::NEW, &self.outcome, inner)?,
@@ -668,9 +668,9 @@ pub struct VtStateKeyBytes {
 }
 
 impl c::Model for VtStateKeyBytes {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("bytes", &HEX, &self.bytes, inner)?,
             c::field("outcome", &c::ModelOf::<VtStateKeyOutcome>::NEW, &self.outcome, inner)?,
         ])
@@ -696,10 +696,10 @@ pub enum VtStateKeyOutcome {
 }
 
 impl c::Model for VtStateKeyOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::VtStateKeyRefusal(a) => c::Model::to_value_at(a, depth),
-            Self::Accepted => Ok(c::Value::text("accepted")),
+            Self::VtStateKeyRefusal(a) => c::Model::to_value_at(a, at),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
         }
     }
 
@@ -724,9 +724,9 @@ pub struct VtStateKeyRefusal {
 }
 
 impl c::Model for VtStateKeyRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("error", &c::ModelOf::<super::codec_errors::StateKeyError>::NEW, &self.error, inner)?,
         ])
     }
@@ -748,9 +748,9 @@ pub struct VtUnknownVersion {
 }
 
 impl c::Model for VtUnknownVersion {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("kind", &c::LiteralText("UnknownVersion"), &(), inner)?,
             c::field("version", &super::proofs_errors::VERSION_KEY_HEX, &self.version, inner)?,
         ])
@@ -776,9 +776,9 @@ pub struct VtVersion {
 }
 
 impl c::Model for VtVersion {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::optional_field("version", &c::UINT, self.version.as_ref(), inner)?,
             c::optional_field("stateRoot", &HEX, self.state_root.as_ref(), inner)?,
         ])
@@ -802,10 +802,10 @@ pub enum VtVersionCheck {
 }
 
 impl c::Model for VtVersionCheck {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Replica => Ok(c::Value::text("replica")),
-            Self::Historical => Ok(c::Value::text("historical")),
+            Self::Replica => at.leaf(c::Value::text("replica")),
+            Self::Historical => at.leaf(c::Value::text("historical")),
         }
     }
 
@@ -851,11 +851,11 @@ pub enum VtVersionError {
 }
 
 impl c::Model for VtVersionError {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::VtVersionNotIncreasing(a) => c::Model::to_value_at(a, depth),
-            Self::VtUnknownVersion(a) => c::Model::to_value_at(a, depth),
-            Self::VtInvalidVersion(a) => c::Model::to_value_at(a, depth),
+            Self::VtVersionNotIncreasing(a) => c::Model::to_value_at(a, at),
+            Self::VtUnknownVersion(a) => c::Model::to_value_at(a, at),
+            Self::VtInvalidVersion(a) => c::Model::to_value_at(a, at),
         }
     }
 
@@ -899,9 +899,9 @@ pub struct VtVersionErrorCase {
 }
 
 impl c::Model for VtVersionErrorCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("width", &c::UINT, &self.width, inner)?,
             c::field("check", &c::ModelOf::<VtVersionCheck>::NEW, &self.check, inner)?,
@@ -945,9 +945,9 @@ pub struct VtVersionKey {
 }
 
 impl c::Model for VtVersionKey {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("version", &c::UINT, &self.version, inner)?,
             c::field("key", &HEX, &self.key, inner)?,
             c::field("outcome", &c::ModelOf::<VtVersionKeyOutcome>::NEW, &self.outcome, inner)?,
@@ -973,10 +973,10 @@ pub enum VtVersionKeyOutcome {
 }
 
 impl c::Model for VtVersionKeyOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::VtInvalidVersion(a) => c::Model::to_value_at(a, depth),
-            Self::Accepted => Ok(c::Value::text("accepted")),
+            Self::VtInvalidVersion(a) => c::Model::to_value_at(a, at),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
         }
     }
 
@@ -1005,9 +1005,9 @@ pub struct VtVersionNotIncreasing {
 }
 
 impl c::Model for VtVersionNotIncreasing {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("kind", &c::LiteralText("VersionNotIncreasing"), &(), inner)?,
             c::field("head", &super::proofs_errors::VERSION_KEY_HEX, &self.head, inner)?,
             c::field("next", &super::proofs_errors::VERSION_KEY_HEX, &self.next, inner)?,

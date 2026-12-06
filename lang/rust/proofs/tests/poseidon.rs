@@ -341,6 +341,7 @@ fn merkle_vectors() {
         let siblings: Vec<Fr> = p.siblings.iter().map(|s| fr(s)).collect();
         let proof = PoseidonMerkleProof::new(position.clone(), siblings).unwrap();
         let value = proof.to_value().unwrap();
+        assert_eq!(value, generated(&proof), "the generated encoder's value");
         assert_eq!(PoseidonMerkleProof::from_value(&value).unwrap(), proof);
         if let Some(leaf) = leaves.get(&position) {
             assert_eq!(verify_inclusion(*leaf, &proof, root, depth), Ok(true), "position {position}");
@@ -497,4 +498,32 @@ fn a_refused_position_is_shown_by_its_size_never_its_digits() {
     let e = PoseidonMerkleProof::new(BigUint::from(1u8) << 1_000_000u32, Vec::new()).unwrap_err();
     assert_eq!(e.to_string(), "Position (negative: false, positionBits: 1000001, depth: 0)");
     assert_eq!(format!("{e:?}"), "Position { negative: false, position_bits: 1000001, depth: 0 }");
+}
+
+/// The proof's value as the generated `poseidon-merkle-proof` encoder builds it.
+fn generated(proof: &PoseidonMerkleProof) -> Value {
+    use dilf4s_core::codec::Model;
+    dilf4s_core::generated::poseidon::PoseidonMerkleProof {
+        position: BigInt::from(proof.position().clone()),
+        siblings: proof.siblings().iter().map(|s| fr_to_int(*s)).collect(),
+    }
+    .to_value()
+    .unwrap()
+}
+
+/// A proof is built from its parts, which its type bounds, with no weight budget to refuse it: the widest the type
+/// allows (`MAX_DEPTH` siblings, each the largest field element, and the last position) is the generated encoder's value,
+/// and so is the narrowest.
+#[test]
+fn a_proof_is_the_generated_encoders_value_at_every_size_its_type_allows() {
+    let largest = fr_from_int(&BigInt::from(r() - 1u32)).unwrap();
+    let last = (BigUint::from(1u32) << MAX_DEPTH) - 1u32;
+    for proof in [
+        PoseidonMerkleProof::new(last, vec![largest; MAX_DEPTH]).unwrap(),
+        PoseidonMerkleProof::new(BigUint::from(0u32), Vec::new()).unwrap(),
+    ] {
+        let value = proof.to_value().unwrap();
+        assert_eq!(value, generated(&proof), "depth {}", proof.depth());
+        assert_eq!(PoseidonMerkleProof::from_value(&value), Ok(proof));
+    }
 }

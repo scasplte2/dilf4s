@@ -102,7 +102,7 @@ func DecodeBuildError(v Value) (BuildError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "cause", DecodeCanonicalError)
+		f0, err := Required(f, "cause", CanonicalErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -112,17 +112,33 @@ func DecodeBuildError(v Value) (BuildError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "copies", Uint64In{Lo: 0, Hi: 18446744073709551615}.Decode)
+		f0, err := Required(f, "copies", Uint64In{Lo: 0, Hi: 18446744073709551615})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 18446744073709551615}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 18446744073709551615})
 		if err != nil {
 			return nil, err
 		}
 		return BuildErrorTooManyCopies{Copies: f0, Limit: f1}, nil
 	}
 }
+
+// BuildErrorCodec is BuildError's codec (EncodeBuildError, DecodeBuildError), as composites and entry points take it.
+type BuildErrorCodec struct{ NoMisuse }
+
+// Encode is EncodeBuildError.
+func (BuildErrorCodec) Encode(x BuildError, at Encoding) (Value, error) {
+	return EncodeBuildError(x, at)
+}
+
+// Decode is DecodeBuildError.
+func (BuildErrorCodec) Decode(v Value) (BuildError, error) {
+	return DecodeBuildError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuildErrorCodec) IsNil() bool { return c == nil }
 
 // BuildErrorKind is `build-error-kind` (shared/schemas/codec-errors.cddl).
 type BuildErrorKind string
@@ -156,6 +172,22 @@ func EncodeBuildErrorKind(x BuildErrorKind, at Encoding) (Value, error) {
 func DecodeBuildErrorKind(v Value) (BuildErrorKind, error) {
 	return DecodeTextChoice(v, BuildErrorKind.Valid)
 }
+
+// BuildErrorKindCodec is BuildErrorKind's codec (EncodeBuildErrorKind, DecodeBuildErrorKind), as composites and entry points take it.
+type BuildErrorKindCodec struct{ NoMisuse }
+
+// Encode is EncodeBuildErrorKind.
+func (BuildErrorKindCodec) Encode(x BuildErrorKind, at Encoding) (Value, error) {
+	return EncodeBuildErrorKind(x, at)
+}
+
+// Decode is DecodeBuildErrorKind.
+func (BuildErrorKindCodec) Decode(v Value) (BuildErrorKind, error) {
+	return DecodeBuildErrorKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BuildErrorKindCodec) IsNil() bool { return c == nil }
 
 // CanonicalError is `canonical-error` (shared/schemas/codec-errors.cddl): an error family, by kind (CanonicalErrorKind).
 //
@@ -498,15 +530,15 @@ func EncodeCanonicalError(x CanonicalError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := EncodeOptional(e.Length, inner, Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
+		f1, err := EncodeOptional(e.Length, inner, Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := EncodeOptional(e.Offset, inner, Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
+		f2, err := EncodeOptional(e.Offset, inner, Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Bound, inner, EncodeNumberBound)
+		f3, err := EncodeOptional(e.Bound, inner, NumberBoundCodec{})
 		if err != nil {
 			return Value{}, err
 		}
@@ -620,7 +652,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "key", DecodePreview)
+		f0, err := Required(f, "key", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -630,7 +662,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -640,7 +672,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -650,11 +682,11 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "reason", DecodeJsonSyntaxReason)
+		f1, err := Required(f, "reason", JsonSyntaxReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -664,15 +696,15 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := OptionalField(f, "length", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := OptionalField(f, "length", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := OptionalField(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := OptionalField(f, "offset", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "bound", DecodeNumberBound)
+		f2, err := OptionalField(f, "bound", NumberBoundCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -682,7 +714,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "what", DecodeNotJson)
+		f0, err := Required(f, "what", NotJsonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -692,7 +724,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "reason", DecodeSchemaReason)
+		f0, err := Required(f, "reason", SchemaReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -702,7 +734,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -712,7 +744,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -722,7 +754,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -732,11 +764,11 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "reason", DecodeNonCanonicalReason)
+		f1, err := Required(f, "reason", NonCanonicalReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -746,11 +778,11 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "item", DecodeUnsupportedItem)
+		f1, err := Required(f, "item", UnsupportedItemCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -760,13 +792,29 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
 		return CanonicalErrorInvalidUtf8{Offset: f0}, nil
 	}
 }
+
+// CanonicalErrorCodec is CanonicalError's codec (EncodeCanonicalError, DecodeCanonicalError), as composites and entry points take it.
+type CanonicalErrorCodec struct{ NoMisuse }
+
+// Encode is EncodeCanonicalError.
+func (CanonicalErrorCodec) Encode(x CanonicalError, at Encoding) (Value, error) {
+	return EncodeCanonicalError(x, at)
+}
+
+// Decode is DecodeCanonicalError.
+func (CanonicalErrorCodec) Decode(v Value) (CanonicalError, error) {
+	return DecodeCanonicalError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalErrorCodec) IsNil() bool { return c == nil }
 
 // CanonicalErrorKind is `canonical-error-kind` (shared/schemas/codec-errors.cddl).
 //
@@ -838,6 +886,22 @@ func EncodeCanonicalErrorKind(x CanonicalErrorKind, at Encoding) (Value, error) 
 func DecodeCanonicalErrorKind(v Value) (CanonicalErrorKind, error) {
 	return DecodeTextChoice(v, CanonicalErrorKind.Valid)
 }
+
+// CanonicalErrorKindCodec is CanonicalErrorKind's codec (EncodeCanonicalErrorKind, DecodeCanonicalErrorKind), as composites and entry points take it.
+type CanonicalErrorKindCodec struct{ NoMisuse }
+
+// Encode is EncodeCanonicalErrorKind.
+func (CanonicalErrorKindCodec) Encode(x CanonicalErrorKind, at Encoding) (Value, error) {
+	return EncodeCanonicalErrorKind(x, at)
+}
+
+// Decode is DecodeCanonicalErrorKind.
+func (CanonicalErrorKindCodec) Decode(v Value) (CanonicalErrorKind, error) {
+	return DecodeCanonicalErrorKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalErrorKindCodec) IsNil() bool { return c == nil }
 
 // CodecMisuse is `codec-misuse` (shared/schemas/codec-errors.cddl).
 //
@@ -933,6 +997,22 @@ func EncodeCodecMisuse(x CodecMisuse, at Encoding) (Value, error) {
 func DecodeCodecMisuse(v Value) (CodecMisuse, error) {
 	return DecodeTextChoice(v, CodecMisuse.Valid)
 }
+
+// CodecMisuseCodec is CodecMisuse's codec (EncodeCodecMisuse, DecodeCodecMisuse), as composites and entry points take it.
+type CodecMisuseCodec struct{ NoMisuse }
+
+// Encode is EncodeCodecMisuse.
+func (CodecMisuseCodec) Encode(x CodecMisuse, at Encoding) (Value, error) {
+	return EncodeCodecMisuse(x, at)
+}
+
+// Decode is DecodeCodecMisuse.
+func (CodecMisuseCodec) Decode(v Value) (CodecMisuse, error) {
+	return DecodeCodecMisuse(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CodecMisuseCodec) IsNil() bool { return c == nil }
 
 // DecodeReason is `decode-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (DecodeReasonKind).
 //
@@ -1316,7 +1396,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := VecOf[ValueKind]{Lo: 1, Hi: Some(8), Enc: EncodeValueKind, Dec: DecodeValueKind}.Encode(e.Expected, inner)
+		f1, err := VecOf[ValueKind]{Lo: 1, Hi: Some(8), Elem: ValueKindCodec{}}.Encode(e.Expected, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1338,11 +1418,11 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Lower, inner, EncodeIntegerBound)
+		f3, err := EncodeOptional(e.Lower, inner, IntegerBoundCodec{})
 		if err != nil {
 			return Value{}, err
 		}
-		f4, err := EncodeOptional(e.Upper, inner, EncodeIntegerBound)
+		f4, err := EncodeOptional(e.Upper, inner, IntegerBoundCodec{})
 		if err != nil {
 			return Value{}, err
 		}
@@ -1360,7 +1440,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return Value{}, err
 		}
@@ -1378,7 +1458,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return Value{}, err
 		}
@@ -1396,7 +1476,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return Value{}, err
 		}
@@ -1565,11 +1645,11 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", VecOf[ValueKind]{Lo: 1, Hi: Some(8), Enc: EncodeValueKind, Dec: DecodeValueKind}.Decode)
+		f0, err := Required(f, "expected", VecOf[ValueKind]{Lo: 1, Hi: Some(8), Elem: ValueKindCodec{}})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actual", DecodeValueKind)
+		f1, err := Required(f, "actual", ValueKindCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1579,19 +1659,19 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "negative", DecodeBool)
+		f0, err := Required(f, "negative", BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "lower", DecodeIntegerBound)
+		f2, err := OptionalField(f, "lower", IntegerBoundCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f3, err := OptionalField(f, "upper", DecodeIntegerBound)
+		f3, err := OptionalField(f, "upper", IntegerBoundCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1601,15 +1681,15 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
@@ -1619,15 +1699,15 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
@@ -1637,15 +1717,15 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
@@ -1655,7 +1735,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "key", DecodePreview)
+		f0, err := Required(f, "key", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1665,11 +1745,11 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "count", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "count", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "first", DecodePreview)
+		f1, err := Required(f, "first", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1679,15 +1759,15 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", DecodeIntegerBound)
+		f0, err := Required(f, "expected", IntegerBoundCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "negative", DecodeBool)
+		f1, err := Required(f, "negative", BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1697,11 +1777,11 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", DecodePreview)
+		f0, err := Required(f, "expected", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actual", DecodePreview)
+		f1, err := Required(f, "actual", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1711,11 +1791,11 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "pattern", DecodeProfilePattern)
+		f0, err := Required(f, "pattern", ProfilePatternCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actual", DecodePreview)
+		f1, err := Required(f, "actual", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1725,7 +1805,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", DecodePreview)
+		f0, err := Required(f, "actual", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1735,7 +1815,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "keys", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "keys", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1745,15 +1825,15 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "enumName", DecodePreview)
+		f0, err := Required(f, "enumName", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "negative", DecodeBool)
+		f1, err := Required(f, "negative", BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1763,7 +1843,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "refusal", DecodePreviewRefusal)
+		f0, err := Required(f, "refusal", PreviewRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1773,7 +1853,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", DecodeUint)
+		f0, err := Required(f, "limit", UintCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1783,7 +1863,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "cause", DecodeCanonicalError)
+		f0, err := Required(f, "cause", CanonicalErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1793,13 +1873,29 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "misuse", DecodeCodecMisuse)
+		f0, err := Required(f, "misuse", CodecMisuseCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return DecodeReasonMisuse{Misuse: f0}, nil
 	}
 }
+
+// DecodeReasonCodec is DecodeReason's codec (EncodeDecodeReason, DecodeDecodeReason), as composites and entry points take it.
+type DecodeReasonCodec struct{ NoMisuse }
+
+// Encode is EncodeDecodeReason.
+func (DecodeReasonCodec) Encode(x DecodeReason, at Encoding) (Value, error) {
+	return EncodeDecodeReason(x, at)
+}
+
+// Decode is DecodeDecodeReason.
+func (DecodeReasonCodec) Decode(v Value) (DecodeReason, error) {
+	return DecodeDecodeReason(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecodeReasonCodec) IsNil() bool { return c == nil }
 
 // DecodeReasonKind is `decode-reason-kind` (shared/schemas/codec-errors.cddl).
 type DecodeReasonKind string
@@ -1878,6 +1974,22 @@ func EncodeDecodeReasonKind(x DecodeReasonKind, at Encoding) (Value, error) {
 func DecodeDecodeReasonKind(v Value) (DecodeReasonKind, error) {
 	return DecodeTextChoice(v, DecodeReasonKind.Valid)
 }
+
+// DecodeReasonKindCodec is DecodeReasonKind's codec (EncodeDecodeReasonKind, DecodeDecodeReasonKind), as composites and entry points take it.
+type DecodeReasonKindCodec struct{ NoMisuse }
+
+// Encode is EncodeDecodeReasonKind.
+func (DecodeReasonKindCodec) Encode(x DecodeReasonKind, at Encoding) (Value, error) {
+	return EncodeDecodeReasonKind(x, at)
+}
+
+// Decode is DecodeDecodeReasonKind.
+func (DecodeReasonKindCodec) Decode(v Value) (DecodeReasonKind, error) {
+	return DecodeDecodeReasonKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecodeReasonKindCodec) IsNil() bool { return c == nil }
 
 // DecodeRefusal is `decode-refusal` (shared/schemas/codec-errors.cddl): an error family, by kind (DecodeRefusalKind).
 //
@@ -1959,7 +2071,7 @@ func EncodeDecodeRefusal(x DecodeRefusal, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := VecOf[PathSegment]{Lo: 0, Hi: Some(16), Enc: EncodePathSegment, Dec: DecodePathSegment}.Encode(e.Path, inner)
+		f2, err := VecOf[PathSegment]{Lo: 0, Hi: Some(16), Elem: PathSegmentCodec{}}.Encode(e.Path, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1984,7 +2096,7 @@ func DecodeDecodeRefusal(v Value) (DecodeRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "cause", DecodeCanonicalError)
+		f0, err := Required(f, "cause", CanonicalErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1994,21 +2106,37 @@ func DecodeDecodeRefusal(v Value) (DecodeRefusal, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "reason", DecodeDecodeReason)
+		f0, err := Required(f, "reason", DecodeReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "path", VecOf[PathSegment]{Lo: 0, Hi: Some(16), Enc: EncodePathSegment, Dec: DecodePathSegment}.Decode)
+		f1, err := Required(f, "path", VecOf[PathSegment]{Lo: 0, Hi: Some(16), Elem: PathSegmentCodec{}})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return DecodeRefusalDecode{Reason: f0, Path: f1, Depth: f2}, nil
 	}
 }
+
+// DecodeRefusalCodec is DecodeRefusal's codec (EncodeDecodeRefusal, DecodeDecodeRefusal), as composites and entry points take it.
+type DecodeRefusalCodec struct{ NoMisuse }
+
+// Encode is EncodeDecodeRefusal.
+func (DecodeRefusalCodec) Encode(x DecodeRefusal, at Encoding) (Value, error) {
+	return EncodeDecodeRefusal(x, at)
+}
+
+// Decode is DecodeDecodeRefusal.
+func (DecodeRefusalCodec) Decode(v Value) (DecodeRefusal, error) {
+	return DecodeDecodeRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecodeRefusalCodec) IsNil() bool { return c == nil }
 
 // DecodeRefusalKind is `decode-refusal-kind` (shared/schemas/codec-errors.cddl).
 type DecodeRefusalKind string
@@ -2042,6 +2170,22 @@ func EncodeDecodeRefusalKind(x DecodeRefusalKind, at Encoding) (Value, error) {
 func DecodeDecodeRefusalKind(v Value) (DecodeRefusalKind, error) {
 	return DecodeTextChoice(v, DecodeRefusalKind.Valid)
 }
+
+// DecodeRefusalKindCodec is DecodeRefusalKind's codec (EncodeDecodeRefusalKind, DecodeDecodeRefusalKind), as composites and entry points take it.
+type DecodeRefusalKindCodec struct{ NoMisuse }
+
+// Encode is EncodeDecodeRefusalKind.
+func (DecodeRefusalKindCodec) Encode(x DecodeRefusalKind, at Encoding) (Value, error) {
+	return EncodeDecodeRefusalKind(x, at)
+}
+
+// Decode is DecodeDecodeRefusalKind.
+func (DecodeRefusalKindCodec) Decode(v Value) (DecodeRefusalKind, error) {
+	return DecodeDecodeRefusalKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *DecodeRefusalKindCodec) IsNil() bool { return c == nil }
 
 // EncodeError is `encode-error` (shared/schemas/codec-errors.cddl): an error family, by kind (EncodeErrorKind).
 //
@@ -2134,7 +2278,7 @@ func DecodeEncodeError(v Value) (EncodeError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f0, err := Required(f, "limit", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
@@ -2144,13 +2288,29 @@ func DecodeEncodeError(v Value) (EncodeError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "reason", DecodeSchemaReason)
+		f0, err := Required(f, "reason", SchemaReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return EncodeErrorTypeMismatch{Reason: f0}, nil
 	}
 }
+
+// EncodeErrorCodec is EncodeError's codec (EncodeEncodeError, DecodeEncodeError), as composites and entry points take it.
+type EncodeErrorCodec struct{ NoMisuse }
+
+// Encode is EncodeEncodeError.
+func (EncodeErrorCodec) Encode(x EncodeError, at Encoding) (Value, error) {
+	return EncodeEncodeError(x, at)
+}
+
+// Decode is DecodeEncodeError.
+func (EncodeErrorCodec) Decode(v Value) (EncodeError, error) {
+	return DecodeEncodeError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EncodeErrorCodec) IsNil() bool { return c == nil }
 
 // EncodeErrorKind is `encode-error-kind` (shared/schemas/codec-errors.cddl).
 type EncodeErrorKind string
@@ -2184,6 +2344,22 @@ func EncodeEncodeErrorKind(x EncodeErrorKind, at Encoding) (Value, error) {
 func DecodeEncodeErrorKind(v Value) (EncodeErrorKind, error) {
 	return DecodeTextChoice(v, EncodeErrorKind.Valid)
 }
+
+// EncodeErrorKindCodec is EncodeErrorKind's codec (EncodeEncodeErrorKind, DecodeEncodeErrorKind), as composites and entry points take it.
+type EncodeErrorKindCodec struct{ NoMisuse }
+
+// Encode is EncodeEncodeErrorKind.
+func (EncodeErrorKindCodec) Encode(x EncodeErrorKind, at Encoding) (Value, error) {
+	return EncodeEncodeErrorKind(x, at)
+}
+
+// Decode is DecodeEncodeErrorKind.
+func (EncodeErrorKindCodec) Decode(v Value) (EncodeErrorKind, error) {
+	return DecodeEncodeErrorKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *EncodeErrorKindCodec) IsNil() bool { return c == nil }
 
 // HostType is `host-type` (shared/schemas/codec-errors.cddl).
 //
@@ -2525,6 +2701,22 @@ func DecodeHostType(v Value) (HostType, error) {
 	return DecodeTextChoice(v, HostType.Valid)
 }
 
+// HostTypeCodec is HostType's codec (EncodeHostType, DecodeHostType), as composites and entry points take it.
+type HostTypeCodec struct{ NoMisuse }
+
+// Encode is EncodeHostType.
+func (HostTypeCodec) Encode(x HostType, at Encoding) (Value, error) {
+	return EncodeHostType(x, at)
+}
+
+// Decode is DecodeHostType.
+func (HostTypeCodec) Decode(v Value) (HostType, error) {
+	return DecodeHostType(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *HostTypeCodec) IsNil() bool { return c == nil }
+
 // IntegerBound is `integer-bound` (shared/schemas/codec-errors.cddl): an error family, by kind (IntegerBoundKind).
 //
 // An end of a schema's integer range as a refusal holds it: exactly from -2^128 to 2^128 - 1, which covers every CDDL
@@ -2623,7 +2815,7 @@ func DecodeIntegerBound(v Value) (IntegerBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "value", IntIn{Lo: BigBound{Negative: true, Magnitude: "\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"}, Hi: BigBound{Negative: false, Magnitude: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"}}.Decode)
+		f0, err := Required(f, "value", IntIn{Lo: BigBound{Negative: true, Magnitude: "\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"}, Hi: BigBound{Negative: false, Magnitude: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"}})
 		if err != nil {
 			return nil, err
 		}
@@ -2633,17 +2825,33 @@ func DecodeIntegerBound(v Value) (IntegerBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "negative", DecodeBool)
+		f0, err := Required(f, "negative", BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "bits", Uint64In{Lo: 129, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "bits", Uint64In{Lo: 129, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return IntegerBoundWide{Negative: f0, Bits: f1}, nil
 	}
 }
+
+// IntegerBoundCodec is IntegerBound's codec (EncodeIntegerBound, DecodeIntegerBound), as composites and entry points take it.
+type IntegerBoundCodec struct{ NoMisuse }
+
+// Encode is EncodeIntegerBound.
+func (IntegerBoundCodec) Encode(x IntegerBound, at Encoding) (Value, error) {
+	return EncodeIntegerBound(x, at)
+}
+
+// Decode is DecodeIntegerBound.
+func (IntegerBoundCodec) Decode(v Value) (IntegerBound, error) {
+	return DecodeIntegerBound(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *IntegerBoundCodec) IsNil() bool { return c == nil }
 
 // IntegerBoundKind is `integer-bound-kind` (shared/schemas/codec-errors.cddl).
 type IntegerBoundKind string
@@ -2677,6 +2885,22 @@ func EncodeIntegerBoundKind(x IntegerBoundKind, at Encoding) (Value, error) {
 func DecodeIntegerBoundKind(v Value) (IntegerBoundKind, error) {
 	return DecodeTextChoice(v, IntegerBoundKind.Valid)
 }
+
+// IntegerBoundKindCodec is IntegerBoundKind's codec (EncodeIntegerBoundKind, DecodeIntegerBoundKind), as composites and entry points take it.
+type IntegerBoundKindCodec struct{ NoMisuse }
+
+// Encode is EncodeIntegerBoundKind.
+func (IntegerBoundKindCodec) Encode(x IntegerBoundKind, at Encoding) (Value, error) {
+	return EncodeIntegerBoundKind(x, at)
+}
+
+// Decode is DecodeIntegerBoundKind.
+func (IntegerBoundKindCodec) Decode(v Value) (IntegerBoundKind, error) {
+	return DecodeIntegerBoundKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *IntegerBoundKindCodec) IsNil() bool { return c == nil }
 
 // JsonDecoderPath is `json-decoder-path` (shared/schemas/codec-errors.cddl): an error family, by kind (JsonDecoderPathKind).
 //
@@ -2743,7 +2967,7 @@ func EncodeJsonDecoderPath(x JsonDecoderPath, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := VecOf[PathSegment]{Lo: 0, Hi: Some(16), Enc: EncodePathSegment, Dec: DecodePathSegment}.Encode(e.Segments, inner)
+		f1, err := VecOf[PathSegment]{Lo: 0, Hi: Some(16), Elem: PathSegmentCodec{}}.Encode(e.Segments, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -2773,17 +2997,33 @@ func DecodeJsonDecoderPath(v Value) (JsonDecoderPath, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "segments", VecOf[PathSegment]{Lo: 0, Hi: Some(16), Enc: EncodePathSegment, Dec: DecodePathSegment}.Decode)
+		f0, err := Required(f, "segments", VecOf[PathSegment]{Lo: 0, Hi: Some(16), Elem: PathSegmentCodec{}})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return JsonDecoderPathPath{Segments: f0, Depth: f1}, nil
 	}
 }
+
+// JsonDecoderPathCodec is JsonDecoderPath's codec (EncodeJsonDecoderPath, DecodeJsonDecoderPath), as composites and entry points take it.
+type JsonDecoderPathCodec struct{ NoMisuse }
+
+// Encode is EncodeJsonDecoderPath.
+func (JsonDecoderPathCodec) Encode(x JsonDecoderPath, at Encoding) (Value, error) {
+	return EncodeJsonDecoderPath(x, at)
+}
+
+// Decode is DecodeJsonDecoderPath.
+func (JsonDecoderPathCodec) Decode(v Value) (JsonDecoderPath, error) {
+	return DecodeJsonDecoderPath(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonDecoderPathCodec) IsNil() bool { return c == nil }
 
 // JsonDecoderPathKind is `json-decoder-path-kind` (shared/schemas/codec-errors.cddl).
 type JsonDecoderPathKind string
@@ -2817,6 +3057,22 @@ func EncodeJsonDecoderPathKind(x JsonDecoderPathKind, at Encoding) (Value, error
 func DecodeJsonDecoderPathKind(v Value) (JsonDecoderPathKind, error) {
 	return DecodeTextChoice(v, JsonDecoderPathKind.Valid)
 }
+
+// JsonDecoderPathKindCodec is JsonDecoderPathKind's codec (EncodeJsonDecoderPathKind, DecodeJsonDecoderPathKind), as composites and entry points take it.
+type JsonDecoderPathKindCodec struct{ NoMisuse }
+
+// Encode is EncodeJsonDecoderPathKind.
+func (JsonDecoderPathKindCodec) Encode(x JsonDecoderPathKind, at Encoding) (Value, error) {
+	return EncodeJsonDecoderPathKind(x, at)
+}
+
+// Decode is DecodeJsonDecoderPathKind.
+func (JsonDecoderPathKindCodec) Decode(v Value) (JsonDecoderPathKind, error) {
+	return DecodeJsonDecoderPathKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonDecoderPathKindCodec) IsNil() bool { return c == nil }
 
 // JsonDecoderReason is `json-decoder-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (JsonDecoderReasonKind).
 //
@@ -2937,11 +3193,11 @@ func DecodeJsonDecoderReason(v Value) (JsonDecoderReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", DecodePreview)
+		f0, err := Required(f, "expected", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actual", DecodeJsonKind)
+		f1, err := Required(f, "actual", JsonKindCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -2956,13 +3212,29 @@ func DecodeJsonDecoderReason(v Value) (JsonDecoderReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "reason", DecodePreview)
+		f0, err := Required(f, "reason", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return JsonDecoderReasonCustom{Reason: f0}, nil
 	}
 }
+
+// JsonDecoderReasonCodec is JsonDecoderReason's codec (EncodeJsonDecoderReason, DecodeJsonDecoderReason), as composites and entry points take it.
+type JsonDecoderReasonCodec struct{ NoMisuse }
+
+// Encode is EncodeJsonDecoderReason.
+func (JsonDecoderReasonCodec) Encode(x JsonDecoderReason, at Encoding) (Value, error) {
+	return EncodeJsonDecoderReason(x, at)
+}
+
+// Decode is DecodeJsonDecoderReason.
+func (JsonDecoderReasonCodec) Decode(v Value) (JsonDecoderReason, error) {
+	return DecodeJsonDecoderReason(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonDecoderReasonCodec) IsNil() bool { return c == nil }
 
 // JsonDecoderReasonKind is `json-decoder-reason-kind` (shared/schemas/codec-errors.cddl).
 type JsonDecoderReasonKind string
@@ -2999,6 +3271,22 @@ func EncodeJsonDecoderReasonKind(x JsonDecoderReasonKind, at Encoding) (Value, e
 func DecodeJsonDecoderReasonKind(v Value) (JsonDecoderReasonKind, error) {
 	return DecodeTextChoice(v, JsonDecoderReasonKind.Valid)
 }
+
+// JsonDecoderReasonKindCodec is JsonDecoderReasonKind's codec (EncodeJsonDecoderReasonKind, DecodeJsonDecoderReasonKind), as composites and entry points take it.
+type JsonDecoderReasonKindCodec struct{ NoMisuse }
+
+// Encode is EncodeJsonDecoderReasonKind.
+func (JsonDecoderReasonKindCodec) Encode(x JsonDecoderReasonKind, at Encoding) (Value, error) {
+	return EncodeJsonDecoderReasonKind(x, at)
+}
+
+// Decode is DecodeJsonDecoderReasonKind.
+func (JsonDecoderReasonKindCodec) Decode(v Value) (JsonDecoderReasonKind, error) {
+	return DecodeJsonDecoderReasonKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonDecoderReasonKindCodec) IsNil() bool { return c == nil }
 
 // JsonKind is `json-kind` (shared/schemas/codec-errors.cddl).
 //
@@ -3047,6 +3335,22 @@ func EncodeJsonKind(x JsonKind, at Encoding) (Value, error) {
 func DecodeJsonKind(v Value) (JsonKind, error) {
 	return DecodeTextChoice(v, JsonKind.Valid)
 }
+
+// JsonKindCodec is JsonKind's codec (EncodeJsonKind, DecodeJsonKind), as composites and entry points take it.
+type JsonKindCodec struct{ NoMisuse }
+
+// Encode is EncodeJsonKind.
+func (JsonKindCodec) Encode(x JsonKind, at Encoding) (Value, error) {
+	return EncodeJsonKind(x, at)
+}
+
+// Decode is DecodeJsonKind.
+func (JsonKindCodec) Decode(v Value) (JsonKind, error) {
+	return DecodeJsonKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonKindCodec) IsNil() bool { return c == nil }
 
 // JsonSyntaxReason is `json-syntax-reason` (shared/schemas/codec-errors.cddl).
 //
@@ -3104,6 +3408,22 @@ func EncodeJsonSyntaxReason(x JsonSyntaxReason, at Encoding) (Value, error) {
 func DecodeJsonSyntaxReason(v Value) (JsonSyntaxReason, error) {
 	return DecodeTextChoice(v, JsonSyntaxReason.Valid)
 }
+
+// JsonSyntaxReasonCodec is JsonSyntaxReason's codec (EncodeJsonSyntaxReason, DecodeJsonSyntaxReason), as composites and entry points take it.
+type JsonSyntaxReasonCodec struct{ NoMisuse }
+
+// Encode is EncodeJsonSyntaxReason.
+func (JsonSyntaxReasonCodec) Encode(x JsonSyntaxReason, at Encoding) (Value, error) {
+	return EncodeJsonSyntaxReason(x, at)
+}
+
+// Decode is DecodeJsonSyntaxReason.
+func (JsonSyntaxReasonCodec) Decode(v Value) (JsonSyntaxReason, error) {
+	return DecodeJsonSyntaxReason(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *JsonSyntaxReasonCodec) IsNil() bool { return c == nil }
 
 // NonCanonicalReason is `non-canonical-reason` (shared/schemas/codec-errors.cddl).
 //
@@ -3168,6 +3488,22 @@ func DecodeNonCanonicalReason(v Value) (NonCanonicalReason, error) {
 	return DecodeTextChoice(v, NonCanonicalReason.Valid)
 }
 
+// NonCanonicalReasonCodec is NonCanonicalReason's codec (EncodeNonCanonicalReason, DecodeNonCanonicalReason), as composites and entry points take it.
+type NonCanonicalReasonCodec struct{ NoMisuse }
+
+// Encode is EncodeNonCanonicalReason.
+func (NonCanonicalReasonCodec) Encode(x NonCanonicalReason, at Encoding) (Value, error) {
+	return EncodeNonCanonicalReason(x, at)
+}
+
+// Decode is DecodeNonCanonicalReason.
+func (NonCanonicalReasonCodec) Decode(v Value) (NonCanonicalReason, error) {
+	return DecodeNonCanonicalReason(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NonCanonicalReasonCodec) IsNil() bool { return c == nil }
+
 // NotJson is `not-json` (shared/schemas/codec-errors.cddl).
 //
 // What JSON could not hold: a byte string; a rational whose decimal does not terminate; a number whose JSON form would
@@ -3207,6 +3543,22 @@ func EncodeNotJson(x NotJson, at Encoding) (Value, error) {
 func DecodeNotJson(v Value) (NotJson, error) {
 	return DecodeTextChoice(v, NotJson.Valid)
 }
+
+// NotJsonCodec is NotJson's codec (EncodeNotJson, DecodeNotJson), as composites and entry points take it.
+type NotJsonCodec struct{ NoMisuse }
+
+// Encode is EncodeNotJson.
+func (NotJsonCodec) Encode(x NotJson, at Encoding) (Value, error) {
+	return EncodeNotJson(x, at)
+}
+
+// Decode is DecodeNotJson.
+func (NotJsonCodec) Decode(v Value) (NotJson, error) {
+	return DecodeNotJson(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NotJsonCodec) IsNil() bool { return c == nil }
 
 // NumberBound is `number-bound` (shared/schemas/codec-errors.cddl): an error family, by kind (NumberBoundKind).
 //
@@ -3347,11 +3699,11 @@ func DecodeNumberBound(v Value) (NumberBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "digits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "digits", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3361,11 +3713,11 @@ func DecodeNumberBound(v Value) (NumberBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "scale", Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f0, err := Required(f, "scale", Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3375,17 +3727,33 @@ func DecodeNumberBound(v Value) (NumberBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "exponents", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "exponents", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return NumberBoundExponents{Exponents: f0, Limit: f1}, nil
 	}
 }
+
+// NumberBoundCodec is NumberBound's codec (EncodeNumberBound, DecodeNumberBound), as composites and entry points take it.
+type NumberBoundCodec struct{ NoMisuse }
+
+// Encode is EncodeNumberBound.
+func (NumberBoundCodec) Encode(x NumberBound, at Encoding) (Value, error) {
+	return EncodeNumberBound(x, at)
+}
+
+// Decode is DecodeNumberBound.
+func (NumberBoundCodec) Decode(v Value) (NumberBound, error) {
+	return DecodeNumberBound(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NumberBoundCodec) IsNil() bool { return c == nil }
 
 // NumberBoundKind is `number-bound-kind` (shared/schemas/codec-errors.cddl).
 type NumberBoundKind string
@@ -3422,6 +3790,22 @@ func EncodeNumberBoundKind(x NumberBoundKind, at Encoding) (Value, error) {
 func DecodeNumberBoundKind(v Value) (NumberBoundKind, error) {
 	return DecodeTextChoice(v, NumberBoundKind.Valid)
 }
+
+// NumberBoundKindCodec is NumberBoundKind's codec (EncodeNumberBoundKind, DecodeNumberBoundKind), as composites and entry points take it.
+type NumberBoundKindCodec struct{ NoMisuse }
+
+// Encode is EncodeNumberBoundKind.
+func (NumberBoundKindCodec) Encode(x NumberBoundKind, at Encoding) (Value, error) {
+	return EncodeNumberBoundKind(x, at)
+}
+
+// Decode is DecodeNumberBoundKind.
+func (NumberBoundKindCodec) Decode(v Value) (NumberBoundKind, error) {
+	return DecodeNumberBoundKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NumberBoundKindCodec) IsNil() bool { return c == nil }
 
 // NumberError is `number-error` (shared/schemas/codec-errors.cddl): an error family, by kind (NumberErrorKind).
 //
@@ -3568,7 +3952,7 @@ func DecodeNumberError(v Value) (NumberError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3578,7 +3962,7 @@ func DecodeNumberError(v Value) (NumberError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -3588,13 +3972,29 @@ func DecodeNumberError(v Value) (NumberError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "reason", DecodeSchemaReason)
+		f0, err := Required(f, "reason", SchemaReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return NumberErrorTypeMismatch{Reason: f0}, nil
 	}
 }
+
+// NumberErrorCodec is NumberError's codec (EncodeNumberError, DecodeNumberError), as composites and entry points take it.
+type NumberErrorCodec struct{ NoMisuse }
+
+// Encode is EncodeNumberError.
+func (NumberErrorCodec) Encode(x NumberError, at Encoding) (Value, error) {
+	return EncodeNumberError(x, at)
+}
+
+// Decode is DecodeNumberError.
+func (NumberErrorCodec) Decode(v Value) (NumberError, error) {
+	return DecodeNumberError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NumberErrorCodec) IsNil() bool { return c == nil }
 
 // NumberErrorKind is `number-error-kind` (shared/schemas/codec-errors.cddl).
 type NumberErrorKind string
@@ -3634,6 +4034,22 @@ func EncodeNumberErrorKind(x NumberErrorKind, at Encoding) (Value, error) {
 func DecodeNumberErrorKind(v Value) (NumberErrorKind, error) {
 	return DecodeTextChoice(v, NumberErrorKind.Valid)
 }
+
+// NumberErrorKindCodec is NumberErrorKind's codec (EncodeNumberErrorKind, DecodeNumberErrorKind), as composites and entry points take it.
+type NumberErrorKindCodec struct{ NoMisuse }
+
+// Encode is EncodeNumberErrorKind.
+func (NumberErrorKindCodec) Encode(x NumberErrorKind, at Encoding) (Value, error) {
+	return EncodeNumberErrorKind(x, at)
+}
+
+// Decode is DecodeNumberErrorKind.
+func (NumberErrorKindCodec) Decode(v Value) (NumberErrorKind, error) {
+	return DecodeNumberErrorKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *NumberErrorKindCodec) IsNil() bool { return c == nil }
 
 // PathSegment is `path-segment` (shared/schemas/codec-errors.cddl): an error family, by kind (PathSegmentKind).
 //
@@ -3725,7 +4141,7 @@ func DecodePathSegment(v Value) (PathSegment, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "key", DecodePreview)
+		f0, err := Required(f, "key", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3735,13 +4151,29 @@ func DecodePathSegment(v Value) (PathSegment, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "index", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "index", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return PathSegmentIndex{Index: f0}, nil
 	}
 }
+
+// PathSegmentCodec is PathSegment's codec (EncodePathSegment, DecodePathSegment), as composites and entry points take it.
+type PathSegmentCodec struct{ NoMisuse }
+
+// Encode is EncodePathSegment.
+func (PathSegmentCodec) Encode(x PathSegment, at Encoding) (Value, error) {
+	return EncodePathSegment(x, at)
+}
+
+// Decode is DecodePathSegment.
+func (PathSegmentCodec) Decode(v Value) (PathSegment, error) {
+	return DecodePathSegment(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PathSegmentCodec) IsNil() bool { return c == nil }
 
 // PathSegmentKind is `path-segment-kind` (shared/schemas/codec-errors.cddl).
 type PathSegmentKind string
@@ -3775,6 +4207,22 @@ func EncodePathSegmentKind(x PathSegmentKind, at Encoding) (Value, error) {
 func DecodePathSegmentKind(v Value) (PathSegmentKind, error) {
 	return DecodeTextChoice(v, PathSegmentKind.Valid)
 }
+
+// PathSegmentKindCodec is PathSegmentKind's codec (EncodePathSegmentKind, DecodePathSegmentKind), as composites and entry points take it.
+type PathSegmentKindCodec struct{ NoMisuse }
+
+// Encode is EncodePathSegmentKind.
+func (PathSegmentKindCodec) Encode(x PathSegmentKind, at Encoding) (Value, error) {
+	return EncodePathSegmentKind(x, at)
+}
+
+// Decode is DecodePathSegmentKind.
+func (PathSegmentKindCodec) Decode(v Value) (PathSegmentKind, error) {
+	return DecodePathSegmentKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PathSegmentKindCodec) IsNil() bool { return c == nil }
 
 // PreviewRefusal is `preview-refusal` (shared/schemas/codec-errors.cddl).
 //
@@ -3815,6 +4263,22 @@ func EncodePreviewRefusal(x PreviewRefusal, at Encoding) (Value, error) {
 func DecodePreviewRefusal(v Value) (PreviewRefusal, error) {
 	return DecodeTextChoice(v, PreviewRefusal.Valid)
 }
+
+// PreviewRefusalCodec is PreviewRefusal's codec (EncodePreviewRefusal, DecodePreviewRefusal), as composites and entry points take it.
+type PreviewRefusalCodec struct{ NoMisuse }
+
+// Encode is EncodePreviewRefusal.
+func (PreviewRefusalCodec) Encode(x PreviewRefusal, at Encoding) (Value, error) {
+	return EncodePreviewRefusal(x, at)
+}
+
+// Decode is DecodePreviewRefusal.
+func (PreviewRefusalCodec) Decode(v Value) (PreviewRefusal, error) {
+	return DecodePreviewRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *PreviewRefusalCodec) IsNil() bool { return c == nil }
 
 // ProfilePattern is `profile-pattern` (shared/schemas/codec-errors.cddl).
 //
@@ -3857,6 +4321,22 @@ func EncodeProfilePattern(x ProfilePattern, at Encoding) (Value, error) {
 func DecodeProfilePattern(v Value) (ProfilePattern, error) {
 	return DecodeTextChoice(v, ProfilePattern.Valid)
 }
+
+// ProfilePatternCodec is ProfilePattern's codec (EncodeProfilePattern, DecodeProfilePattern), as composites and entry points take it.
+type ProfilePatternCodec struct{ NoMisuse }
+
+// Encode is EncodeProfilePattern.
+func (ProfilePatternCodec) Encode(x ProfilePattern, at Encoding) (Value, error) {
+	return EncodeProfilePattern(x, at)
+}
+
+// Decode is DecodeProfilePattern.
+func (ProfilePatternCodec) Decode(v Value) (ProfilePattern, error) {
+	return DecodeProfilePattern(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ProfilePatternCodec) IsNil() bool { return c == nil }
 
 // RenderError is `render-error` (shared/schemas/codec-errors.cddl): an error family, by kind (RenderErrorKind).
 //
@@ -3950,7 +4430,7 @@ func DecodeRenderError(v Value) (RenderError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "cause", DecodeCanonicalError)
+		f0, err := Required(f, "cause", CanonicalErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -3960,13 +4440,29 @@ func DecodeRenderError(v Value) (RenderError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint32In{Lo: 0, Hi: 536870888}.Decode)
+		f0, err := Required(f, "limit", Uint32In{Lo: 0, Hi: 536870888})
 		if err != nil {
 			return nil, err
 		}
 		return RenderErrorTooLarge{Limit: f0}, nil
 	}
 }
+
+// RenderErrorCodec is RenderError's codec (EncodeRenderError, DecodeRenderError), as composites and entry points take it.
+type RenderErrorCodec struct{ NoMisuse }
+
+// Encode is EncodeRenderError.
+func (RenderErrorCodec) Encode(x RenderError, at Encoding) (Value, error) {
+	return EncodeRenderError(x, at)
+}
+
+// Decode is DecodeRenderError.
+func (RenderErrorCodec) Decode(v Value) (RenderError, error) {
+	return DecodeRenderError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RenderErrorCodec) IsNil() bool { return c == nil }
 
 // RenderErrorKind is `render-error-kind` (shared/schemas/codec-errors.cddl).
 type RenderErrorKind string
@@ -4000,6 +4496,22 @@ func EncodeRenderErrorKind(x RenderErrorKind, at Encoding) (Value, error) {
 func DecodeRenderErrorKind(v Value) (RenderErrorKind, error) {
 	return DecodeTextChoice(v, RenderErrorKind.Valid)
 }
+
+// RenderErrorKindCodec is RenderErrorKind's codec (EncodeRenderErrorKind, DecodeRenderErrorKind), as composites and entry points take it.
+type RenderErrorKindCodec struct{ NoMisuse }
+
+// Encode is EncodeRenderErrorKind.
+func (RenderErrorKindCodec) Encode(x RenderErrorKind, at Encoding) (Value, error) {
+	return EncodeRenderErrorKind(x, at)
+}
+
+// Decode is DecodeRenderErrorKind.
+func (RenderErrorKindCodec) Decode(v Value) (RenderErrorKind, error) {
+	return DecodeRenderErrorKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *RenderErrorKindCodec) IsNil() bool { return c == nil }
 
 // SchemaReason is `schema-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (SchemaReasonKind).
 //
@@ -4424,11 +4936,11 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Lower, inner, EncodeIntegerBound)
+		f3, err := EncodeOptional(e.Lower, inner, IntegerBoundCodec{})
 		if err != nil {
 			return Value{}, err
 		}
-		f4, err := EncodeOptional(e.Upper, inner, EncodeIntegerBound)
+		f4, err := EncodeOptional(e.Upper, inner, IntegerBoundCodec{})
 		if err != nil {
 			return Value{}, err
 		}
@@ -4446,7 +4958,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return Value{}, err
 		}
@@ -4464,7 +4976,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return Value{}, err
 		}
@@ -4482,7 +4994,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639}.Encode)
+		f3, err := EncodeOptional(e.Upper, inner, Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return Value{}, err
 		}
@@ -4596,7 +5108,7 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f3, err := EncodeOptional(e.Element, inner, Uint64In{Lo: 0, Hi: 9007199254740991}.Encode)
+		f3, err := EncodeOptional(e.Element, inner, Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return Value{}, err
 		}
@@ -4637,11 +5149,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f0, err := Required(f, "actual", Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "maximum", Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f1, err := Required(f, "maximum", Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
@@ -4651,11 +5163,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "reason", DecodeJsonDecoderReason)
+		f0, err := Required(f, "reason", JsonDecoderReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "path", DecodeJsonDecoderPath)
+		f1, err := Required(f, "path", JsonDecoderPathCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4665,19 +5177,19 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "negative", DecodeBool)
+		f0, err := Required(f, "negative", BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "lower", DecodeIntegerBound)
+		f2, err := OptionalField(f, "lower", IntegerBoundCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f3, err := OptionalField(f, "upper", DecodeIntegerBound)
+		f3, err := OptionalField(f, "upper", IntegerBoundCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4687,15 +5199,15 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
@@ -4705,15 +5217,15 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
@@ -4723,15 +5235,15 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f1, err := Required(f, "lower", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639}.Decode)
+		f2, err := OptionalField(f, "upper", Uint32In{Lo: 0, Hi: 2147483639})
 		if err != nil {
 			return nil, err
 		}
@@ -4741,11 +5253,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "pattern", DecodeProfilePattern)
+		f0, err := Required(f, "pattern", ProfilePatternCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actual", DecodePreview)
+		f1, err := Required(f, "actual", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4755,15 +5267,15 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", DecodeIntegerBound)
+		f0, err := Required(f, "expected", IntegerBoundCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "negative", DecodeBool)
+		f1, err := Required(f, "negative", BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -4773,11 +5285,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", DecodePreview)
+		f0, err := Required(f, "expected", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "actual", DecodePreview)
+		f1, err := Required(f, "actual", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4787,7 +5299,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "actual", DecodePreview)
+		f0, err := Required(f, "actual", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4797,7 +5309,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "enumName", DecodePreview)
+		f0, err := Required(f, "enumName", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4807,7 +5319,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "choiceName", DecodePreview)
+		f0, err := Required(f, "choiceName", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4817,7 +5329,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "refusal", DecodePreviewRefusal)
+		f0, err := Required(f, "refusal", PreviewRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4827,7 +5339,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "misuse", DecodeCodecMisuse)
+		f0, err := Required(f, "misuse", CodecMisuseCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4837,15 +5349,15 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", DecodeHostType)
+		f0, err := Required(f, "expected", HostTypeCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "position", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "position", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := OptionalField(f, "element", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := OptionalField(f, "element", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -4855,7 +5367,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", DecodeHostType)
+		f0, err := Required(f, "expected", HostTypeCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -4865,13 +5377,29 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", DecodeHostType)
+		f0, err := Required(f, "expected", HostTypeCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return SchemaReasonValueType{Expected: f0}, nil
 	}
 }
+
+// SchemaReasonCodec is SchemaReason's codec (EncodeSchemaReason, DecodeSchemaReason), as composites and entry points take it.
+type SchemaReasonCodec struct{ NoMisuse }
+
+// Encode is EncodeSchemaReason.
+func (SchemaReasonCodec) Encode(x SchemaReason, at Encoding) (Value, error) {
+	return EncodeSchemaReason(x, at)
+}
+
+// Decode is DecodeSchemaReason.
+func (SchemaReasonCodec) Decode(v Value) (SchemaReason, error) {
+	return DecodeSchemaReason(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SchemaReasonCodec) IsNil() bool { return c == nil }
 
 // SchemaReasonKind is `schema-reason-kind` (shared/schemas/codec-errors.cddl).
 type SchemaReasonKind string
@@ -4950,6 +5478,22 @@ func EncodeSchemaReasonKind(x SchemaReasonKind, at Encoding) (Value, error) {
 func DecodeSchemaReasonKind(v Value) (SchemaReasonKind, error) {
 	return DecodeTextChoice(v, SchemaReasonKind.Valid)
 }
+
+// SchemaReasonKindCodec is SchemaReasonKind's codec (EncodeSchemaReasonKind, DecodeSchemaReasonKind), as composites and entry points take it.
+type SchemaReasonKindCodec struct{ NoMisuse }
+
+// Encode is EncodeSchemaReasonKind.
+func (SchemaReasonKindCodec) Encode(x SchemaReasonKind, at Encoding) (Value, error) {
+	return EncodeSchemaReasonKind(x, at)
+}
+
+// Decode is DecodeSchemaReasonKind.
+func (SchemaReasonKindCodec) Decode(v Value) (SchemaReasonKind, error) {
+	return DecodeSchemaReasonKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *SchemaReasonKindCodec) IsNil() bool { return c == nil }
 
 // StateKeyError is `state-key-error` (shared/schemas/codec-errors.cddl): an error family, by kind (StateKeyErrorKind).
 //
@@ -5201,7 +5745,7 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5216,11 +5760,11 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "key", DecodePreview)
+		f0, err := Required(f, "key", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5230,11 +5774,11 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "key", DecodePreview)
+		f0, err := Required(f, "key", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5244,15 +5788,15 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "key", DecodePreview)
+		f0, err := Required(f, "key", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -5262,13 +5806,29 @@ func DecodeStateKeyError(v Value) (StateKeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "namespace", DecodePreview)
+		f0, err := Required(f, "namespace", PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return StateKeyErrorNamespaceFull{Namespace: f0}, nil
 	}
 }
+
+// StateKeyErrorCodec is StateKeyError's codec (EncodeStateKeyError, DecodeStateKeyError), as composites and entry points take it.
+type StateKeyErrorCodec struct{ NoMisuse }
+
+// Encode is EncodeStateKeyError.
+func (StateKeyErrorCodec) Encode(x StateKeyError, at Encoding) (Value, error) {
+	return EncodeStateKeyError(x, at)
+}
+
+// Decode is DecodeStateKeyError.
+func (StateKeyErrorCodec) Decode(v Value) (StateKeyError, error) {
+	return DecodeStateKeyError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StateKeyErrorCodec) IsNil() bool { return c == nil }
 
 // StateKeyErrorKind is `state-key-error-kind` (shared/schemas/codec-errors.cddl).
 //
@@ -5319,6 +5879,22 @@ func EncodeStateKeyErrorKind(x StateKeyErrorKind, at Encoding) (Value, error) {
 func DecodeStateKeyErrorKind(v Value) (StateKeyErrorKind, error) {
 	return DecodeTextChoice(v, StateKeyErrorKind.Valid)
 }
+
+// StateKeyErrorKindCodec is StateKeyErrorKind's codec (EncodeStateKeyErrorKind, DecodeStateKeyErrorKind), as composites and entry points take it.
+type StateKeyErrorKindCodec struct{ NoMisuse }
+
+// Encode is EncodeStateKeyErrorKind.
+func (StateKeyErrorKindCodec) Encode(x StateKeyErrorKind, at Encoding) (Value, error) {
+	return EncodeStateKeyErrorKind(x, at)
+}
+
+// Decode is DecodeStateKeyErrorKind.
+func (StateKeyErrorKindCodec) Decode(v Value) (StateKeyErrorKind, error) {
+	return DecodeStateKeyErrorKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StateKeyErrorKindCodec) IsNil() bool { return c == nil }
 
 // UnsupportedItem is `unsupported-item` (shared/schemas/codec-errors.cddl): an error family, by kind (UnsupportedItemKind).
 //
@@ -5508,7 +6084,7 @@ func DecodeUnsupportedItem(v Value) (UnsupportedItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "info", Uint32In{Lo: 0, Hi: 255}.Decode)
+		f0, err := Required(f, "info", Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -5518,7 +6094,7 @@ func DecodeUnsupportedItem(v Value) (UnsupportedItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "value", Uint32In{Lo: 0, Hi: 255}.Decode)
+		f0, err := Required(f, "value", Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -5533,7 +6109,7 @@ func DecodeUnsupportedItem(v Value) (UnsupportedItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "info", Uint32In{Lo: 0, Hi: 255}.Decode)
+		f0, err := Required(f, "info", Uint32In{Lo: 0, Hi: 255})
 		if err != nil {
 			return nil, err
 		}
@@ -5543,7 +6119,7 @@ func DecodeUnsupportedItem(v Value) (UnsupportedItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "tag", DecodeUint)
+		f0, err := Required(f, "tag", UintCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -5555,6 +6131,22 @@ func DecodeUnsupportedItem(v Value) (UnsupportedItem, error) {
 		return UnsupportedItemNonTextKey{}, nil
 	}
 }
+
+// UnsupportedItemCodec is UnsupportedItem's codec (EncodeUnsupportedItem, DecodeUnsupportedItem), as composites and entry points take it.
+type UnsupportedItemCodec struct{ NoMisuse }
+
+// Encode is EncodeUnsupportedItem.
+func (UnsupportedItemCodec) Encode(x UnsupportedItem, at Encoding) (Value, error) {
+	return EncodeUnsupportedItem(x, at)
+}
+
+// Decode is DecodeUnsupportedItem.
+func (UnsupportedItemCodec) Decode(v Value) (UnsupportedItem, error) {
+	return DecodeUnsupportedItem(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *UnsupportedItemCodec) IsNil() bool { return c == nil }
 
 // UnsupportedItemKind is `unsupported-item-kind` (shared/schemas/codec-errors.cddl).
 type UnsupportedItemKind string
@@ -5600,6 +6192,22 @@ func EncodeUnsupportedItemKind(x UnsupportedItemKind, at Encoding) (Value, error
 func DecodeUnsupportedItemKind(v Value) (UnsupportedItemKind, error) {
 	return DecodeTextChoice(v, UnsupportedItemKind.Valid)
 }
+
+// UnsupportedItemKindCodec is UnsupportedItemKind's codec (EncodeUnsupportedItemKind, DecodeUnsupportedItemKind), as composites and entry points take it.
+type UnsupportedItemKindCodec struct{ NoMisuse }
+
+// Encode is EncodeUnsupportedItemKind.
+func (UnsupportedItemKindCodec) Encode(x UnsupportedItemKind, at Encoding) (Value, error) {
+	return EncodeUnsupportedItemKind(x, at)
+}
+
+// Decode is DecodeUnsupportedItemKind.
+func (UnsupportedItemKindCodec) Decode(v Value) (UnsupportedItemKind, error) {
+	return DecodeUnsupportedItemKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *UnsupportedItemKindCodec) IsNil() bool { return c == nil }
 
 // ValueKind is `value-kind` (shared/schemas/codec-errors.cddl).
 //
@@ -5653,3 +6261,19 @@ func EncodeValueKind(x ValueKind, at Encoding) (Value, error) {
 func DecodeValueKind(v Value) (ValueKind, error) {
 	return DecodeTextChoice(v, ValueKind.Valid)
 }
+
+// ValueKindCodec is ValueKind's codec (EncodeValueKind, DecodeValueKind), as composites and entry points take it.
+type ValueKindCodec struct{ NoMisuse }
+
+// Encode is EncodeValueKind.
+func (ValueKindCodec) Encode(x ValueKind, at Encoding) (Value, error) {
+	return EncodeValueKind(x, at)
+}
+
+// Decode is DecodeValueKind.
+func (ValueKindCodec) Decode(v Value) (ValueKind, error) {
+	return DecodeValueKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ValueKindCodec) IsNil() bool { return c == nil }

@@ -33,6 +33,7 @@ import {
   models,
   toHex,
   type CanonicalError,
+  type TooLarge,
   type DecodeFailure,
   type EncodeError,
   type HashErrorOf,
@@ -107,7 +108,7 @@ type Fault =
   | { readonly kind: "Evaluate"; readonly name: string; readonly cause: TypeMismatch }
   | { readonly kind: "ResultEncoding"; readonly name: string; readonly cause: EncodeError | TypeMismatch }
   | { readonly kind: "WarningEncoding"; readonly name: string; readonly cause: CanonicalError }
-  | { readonly kind: "RecordEncoding"; readonly name: string; readonly cause: CanonicalError }
+  | { readonly kind: "RecordEncoding"; readonly name: string; readonly cause: CanonicalError | TooLarge }
   | { readonly kind: "RecordRender"; readonly name: string; readonly cause: RenderError };
 
 const failure = <T, E>(error: E): Result<T, E> => ({ ok: false, error });

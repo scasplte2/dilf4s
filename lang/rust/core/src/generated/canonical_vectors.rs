@@ -16,9 +16,9 @@ pub struct CanonicalAlgorithm {
 }
 
 impl c::Model for CanonicalAlgorithm {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("outcome", &c::ModelOf::<HashOutcome>::NEW, &self.outcome, inner)?,
         ])
@@ -45,9 +45,9 @@ pub struct CanonicalBuiltWrap {
 }
 
 impl c::Model for CanonicalBuiltWrap {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("template", &HEX, &self.template, inner)?,
             c::field("times", &c::UINT, &self.times, inner)?,
         ])
@@ -73,9 +73,9 @@ pub struct CanonicalCborRejection {
 }
 
 impl c::Model for CanonicalCborRejection {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("cbor", &HEX, &self.cbor, inner)?,
             c::field("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, &self.error, inner)?,
         ])
@@ -103,9 +103,9 @@ pub struct CanonicalDigest {
 }
 
 impl c::Model for CanonicalDigest {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("algorithm", &c::Text, &self.algorithm, inner)?,
             c::field("message", &HEX, &self.message, inner)?,
             c::field("digest", &HEX, &self.digest, inner)?,
@@ -138,9 +138,9 @@ pub struct CanonicalDigestHex {
 }
 
 impl c::Model for CanonicalDigestHex {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("algorithm", &c::Text, &self.algorithm, inner)?,
             c::field("hex", &c::Text, &self.hex, inner)?,
             c::field("outcome", &c::ModelOf::<HashOutcome>::NEW, &self.outcome, inner)?,
@@ -170,9 +170,9 @@ pub struct CanonicalDomainTag {
 }
 
 impl c::Model for CanonicalDomainTag {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("tag", &c::Text, &self.tag, inner)?,
             c::field("outcome", &c::ModelOf::<HashOutcome>::NEW, &self.outcome, inner)?,
         ])
@@ -209,9 +209,9 @@ pub struct CanonicalExpansion {
 }
 
 impl c::Model for CanonicalExpansion {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("algorithm", &c::Text, &self.algorithm, inner)?,
             c::field("message", &HEX, &self.message, inner)?,
             c::field("dst", &HEX, &self.dst, inner)?,
@@ -251,9 +251,9 @@ pub struct CanonicalJsonAccepted {
 }
 
 impl c::Model for CanonicalJsonAccepted {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("json", &c::Text, &self.json, inner)?,
             c::field("cbor", &HEX, &self.cbor, inner)?,
             c::field("contentHash", &HEX, &self.content_hash, inner)?,
@@ -281,10 +281,10 @@ pub enum CanonicalJsonCase {
 }
 
 impl c::Model for CanonicalJsonCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::CanonicalJsonAccepted(a) => c::Model::to_value_at(a, depth),
-            Self::CanonicalJsonRejected(a) => c::Model::to_value_at(a, depth),
+            Self::CanonicalJsonAccepted(a) => c::Model::to_value_at(a, at),
+            Self::CanonicalJsonRejected(a) => c::Model::to_value_at(a, at),
         }
     }
 
@@ -309,9 +309,9 @@ pub struct CanonicalJsonRejected {
 }
 
 impl c::Model for CanonicalJsonRejected {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("json", &c::Text, &self.json, inner)?,
             c::field("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, &self.error, inner)?,
         ])
@@ -354,9 +354,9 @@ pub struct CanonicalLimitCase {
 }
 
 impl c::Model for CanonicalLimitCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("encoding", &c::ModelOf::<CanonicalLimitEncoding>::NEW, &self.encoding, inner)?,
             c::field("value", &HEX, &self.value, inner)?,
@@ -388,9 +388,9 @@ pub struct CanonicalLimitEncodeRefusal {
 }
 
 impl c::Model for CanonicalLimitEncodeRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("encodeError", &c::ModelOf::<super::codec_errors::EncodeError>::NEW, &self.encode_error, inner)?,
         ])
     }
@@ -414,11 +414,11 @@ pub enum CanonicalLimitEncoding {
 }
 
 impl c::Model for CanonicalLimitEncoding {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Cbor => Ok(c::Value::text("cbor")),
-            Self::Json => Ok(c::Value::text("json")),
-            Self::ContentHash => Ok(c::Value::text("contentHash")),
+            Self::Cbor => at.leaf(c::Value::text("cbor")),
+            Self::Json => at.leaf(c::Value::text("json")),
+            Self::ContentHash => at.leaf(c::Value::text("contentHash")),
         }
     }
 
@@ -469,11 +469,11 @@ pub enum CanonicalLimitOutcome {
 }
 
 impl c::Model for CanonicalLimitOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::CanonicalLimitEncodeRefusal(a) => c::Model::to_value_at(a, depth),
-            Self::CanonicalLimitRenderRefusal(a) => c::Model::to_value_at(a, depth),
-            Self::Accepted => Ok(c::Value::text("accepted")),
+            Self::CanonicalLimitEncodeRefusal(a) => c::Model::to_value_at(a, at),
+            Self::CanonicalLimitRenderRefusal(a) => c::Model::to_value_at(a, at),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
         }
     }
 
@@ -499,9 +499,9 @@ pub struct CanonicalLimitRenderRefusal {
 }
 
 impl c::Model for CanonicalLimitRenderRefusal {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("renderError", &c::ModelOf::<super::codec_errors::RenderError>::NEW, &self.render_error, inner)?,
         ])
     }
@@ -525,9 +525,9 @@ pub struct CanonicalModelCase {
 }
 
 impl c::Model for CanonicalModelCase {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("value", &c::Text, &self.value, inner)?,
             c::field("cbor", &HEX, &self.cbor, inner)?,
             c::field("contentHash", &HEX, &self.content_hash, inner)?,
@@ -555,9 +555,9 @@ pub struct CanonicalRenderRejection {
 }
 
 impl c::Model for CanonicalRenderRejection {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("cbor", &HEX, &self.cbor, inner)?,
             c::field("error", &c::ModelOf::<super::codec_errors::RenderError>::NEW, &self.error, inner)?,
         ])
@@ -585,9 +585,9 @@ pub struct CanonicalTaggedHash {
 }
 
 impl c::Model for CanonicalTaggedHash {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("algorithm", &c::Text, &self.algorithm, inner)?,
             c::field("tag", &c::Text, &self.tag, inner)?,
             c::field("message", &HEX, &self.message, inner)?,
@@ -637,9 +637,9 @@ pub struct CanonicalVectors {
 }
 
 impl c::Model for CanonicalVectors {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
-        c::record([
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
             c::field("spec", &c::LiteralText("docs/specs/canonical-encoding.md"), &(), inner)?,
             c::field("version", &c::LiteralInt(2), &(), inner)?,
             c::field("contentHashTag", &c::Text, &self.content_hash_tag, inner)?,
@@ -691,10 +691,10 @@ pub enum HashOutcome {
 }
 
 impl c::Model for HashOutcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Accepted => Ok(c::Value::text("accepted")),
-            Self::HashErrorKind(a) => c::Model::to_value_at(a, depth),
+            Self::Accepted => at.leaf(c::Value::text("accepted")),
+            Self::HashErrorKind(a) => c::Model::to_value_at(a, at),
         }
     }
 

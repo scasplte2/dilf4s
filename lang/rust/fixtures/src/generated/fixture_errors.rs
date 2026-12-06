@@ -57,24 +57,24 @@ impl core::fmt::Display for Failure {
 impl core::error::Error for Failure {}
 
 impl c::Model for Failure {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
         match self {
-            Self::Broken { what: a0, size: a1, limit: a2 } => c::record([
+            Self::Broken { what: a0, size: a1, limit: a2 } => inner.record([
                 c::field("kind", &c::LiteralText("Broken"), &(), inner)?,
                 c::field("what", &c::Matching(c::TextPattern::Hex), a0, inner)?,
                 c::field("size", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
                 c::optional_field("limit", &c::U32In { lo: 0, hi: 1024 }, a2.as_ref(), inner)?,
             ]),
-            Self::Gone => c::record([
+            Self::Gone => inner.record([
                 c::field("kind", &c::LiteralText("Gone"), &(), inner)?,
             ]),
-            Self::Refused { why: a0, r#type: a1 } => c::record([
+            Self::Refused { why: a0, r#type: a1 } => inner.record([
                 c::field("kind", &c::LiteralText("Refused"), &(), inner)?,
                 c::field("why", &c::ModelOf::<Why>::NEW, a0, inner)?,
                 c::field("type", &c::Matching(c::TextPattern::Decimal), a1, inner)?,
             ]),
-            Self::Unknown { name: a0 } => c::record([
+            Self::Unknown { name: a0 } => inner.record([
                 c::field("kind", &c::LiteralText("Unknown"), &(), inner)?,
                 c::field("name", &c::Previewed, a0, inner)?,
             ]),
@@ -120,12 +120,12 @@ pub enum FailureKind {
 }
 
 impl c::Model for FailureKind {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Broken => Ok(c::Value::text("Broken")),
-            Self::Gone => Ok(c::Value::text("Gone")),
-            Self::Refused => Ok(c::Value::text("Refused")),
-            Self::Unknown => Ok(c::Value::text("Unknown")),
+            Self::Broken => at.leaf(c::Value::text("Broken")),
+            Self::Gone => at.leaf(c::Value::text("Gone")),
+            Self::Refused => at.leaf(c::Value::text("Refused")),
+            Self::Unknown => at.leaf(c::Value::text("Unknown")),
         }
     }
 
@@ -197,10 +197,10 @@ impl core::fmt::Display for Notice {
 impl core::error::Error for Notice {}
 
 impl c::Model for Notice {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        let inner = c::nested(depth)?;
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
         match self {
-            Self::Only { n: a0 } => c::record([
+            Self::Only { n: a0 } => inner.record([
                 c::field("kind", &c::LiteralText("Only"), &(), inner)?,
                 c::field("n", &c::U32In { lo: 0, hi: 3 }, a0, inner)?,
             ]),
@@ -223,9 +223,9 @@ pub enum NoticeKind {
 }
 
 impl c::Model for NoticeKind {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Only => Ok(c::Value::text("Only")),
+            Self::Only => at.leaf(c::Value::text("Only")),
         }
     }
 
@@ -265,10 +265,10 @@ pub enum Outcome {
 }
 
 impl c::Model for Outcome {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Fine => Ok(c::Value::text("fine")),
-            Self::FailureKind(a) => c::Model::to_value_at(a, depth),
+            Self::Fine => at.leaf(c::Value::text("fine")),
+            Self::FailureKind(a) => c::Model::to_value_at(a, at),
         }
     }
 
@@ -307,10 +307,10 @@ pub enum Why {
 }
 
 impl c::Model for Why {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
-            Self::Early => Ok(c::Value::text("early")),
-            Self::Late => Ok(c::Value::text("late")),
+            Self::Early => at.leaf(c::Value::text("early")),
+            Self::Late => at.leaf(c::Value::text("late")),
         }
     }
 

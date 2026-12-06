@@ -18,7 +18,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::{read_vectors, vectors_dir};
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ToCborError};
 use dilf4s_core::error::PathSegment;
 use dilf4s_core::generated::{
     bloom_vectors, canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle,
@@ -143,7 +143,7 @@ fn encoding_a_model_nested_past_the_depth_limit_is_a_typed_error() {
         .expect("a thread")
         .join()
         .expect("no stack overflow");
-    assert_eq!(refusal, Some(dilf4s_core::error::CanonicalError::DepthExceeded { limit: 256 }));
+    assert_eq!(refusal, Some(ToCborError::Canonical(dilf4s_core::error::CanonicalError::DepthExceeded { limit: 256 })));
 }
 
 /// A caller builds a `JlvmExpr` as deep as it likes: one 20,000 deep is cloned, compared and dropped on a modest stack,

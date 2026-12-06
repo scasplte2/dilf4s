@@ -70,6 +70,22 @@ func DecodeStoreBackendOperation(v core.Value) (StoreBackendOperation, error) {
 	return core.DecodeTextChoice(v, StoreBackendOperation.Valid)
 }
 
+// StoreBackendOperationCodec is StoreBackendOperation's codec (EncodeStoreBackendOperation, DecodeStoreBackendOperation), as composites and entry points take it.
+type StoreBackendOperationCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreBackendOperation.
+func (StoreBackendOperationCodec) Encode(x StoreBackendOperation, at core.Encoding) (core.Value, error) {
+	return EncodeStoreBackendOperation(x, at)
+}
+
+// Decode is DecodeStoreBackendOperation.
+func (StoreBackendOperationCodec) Decode(v core.Value) (StoreBackendOperation, error) {
+	return DecodeStoreBackendOperation(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreBackendOperationCodec) IsNil() bool { return c == nil }
+
 // StoreConfigReason is `store-config-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreConfigReasonKind).
 //
 // A backend setting outside the range it works in: the value given and the least one allowed.
@@ -174,11 +190,11 @@ func DecodeStoreConfigReason(v core.Value) (StoreConfigReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f0, err := core.Required(f, "actual", core.Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "minimum", core.Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		f1, err := core.Required(f, "minimum", core.Int32In{Lo: -2147483648, Hi: 2147483647})
 		if err != nil {
 			return nil, err
 		}
@@ -188,17 +204,33 @@ func DecodeStoreConfigReason(v core.Value) (StoreConfigReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "minimum", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "minimum", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
 		return StoreConfigReasonBlockCacheBytes{Actual: f0, Minimum: f1}, nil
 	}
 }
+
+// StoreConfigReasonCodec is StoreConfigReason's codec (EncodeStoreConfigReason, DecodeStoreConfigReason), as composites and entry points take it.
+type StoreConfigReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreConfigReason.
+func (StoreConfigReasonCodec) Encode(x StoreConfigReason, at core.Encoding) (core.Value, error) {
+	return EncodeStoreConfigReason(x, at)
+}
+
+// Decode is DecodeStoreConfigReason.
+func (StoreConfigReasonCodec) Decode(v core.Value) (StoreConfigReason, error) {
+	return DecodeStoreConfigReason(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreConfigReasonCodec) IsNil() bool { return c == nil }
 
 // StoreConfigReasonKind is `store-config-reason-kind` (shared/schemas/store-errors.cddl).
 type StoreConfigReasonKind string
@@ -232,6 +264,22 @@ func EncodeStoreConfigReasonKind(x StoreConfigReasonKind, at core.Encoding) (cor
 func DecodeStoreConfigReasonKind(v core.Value) (StoreConfigReasonKind, error) {
 	return core.DecodeTextChoice(v, StoreConfigReasonKind.Valid)
 }
+
+// StoreConfigReasonKindCodec is StoreConfigReasonKind's codec (EncodeStoreConfigReasonKind, DecodeStoreConfigReasonKind), as composites and entry points take it.
+type StoreConfigReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreConfigReasonKind.
+func (StoreConfigReasonKindCodec) Encode(x StoreConfigReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeStoreConfigReasonKind(x, at)
+}
+
+// Decode is DecodeStoreConfigReasonKind.
+func (StoreConfigReasonKindCodec) Decode(v core.Value) (StoreConfigReasonKind, error) {
+	return DecodeStoreConfigReasonKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreConfigReasonKindCodec) IsNil() bool { return c == nil }
 
 // StoreContext is `store-context` (shared/schemas/store-errors.cddl).
 //
@@ -283,6 +331,22 @@ func EncodeStoreContext(x StoreContext, at core.Encoding) (core.Value, error) {
 func DecodeStoreContext(v core.Value) (StoreContext, error) {
 	return core.DecodeTextChoice(v, StoreContext.Valid)
 }
+
+// StoreContextCodec is StoreContext's codec (EncodeStoreContext, DecodeStoreContext), as composites and entry points take it.
+type StoreContextCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreContext.
+func (StoreContextCodec) Encode(x StoreContext, at core.Encoding) (core.Value, error) {
+	return EncodeStoreContext(x, at)
+}
+
+// Decode is DecodeStoreContext.
+func (StoreContextCodec) Decode(v core.Value) (StoreContext, error) {
+	return DecodeStoreContext(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreContextCodec) IsNil() bool { return c == nil }
 
 // StoreCorruptionReason is `store-corruption-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreCorruptionReasonKind).
 //
@@ -729,15 +793,15 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "record", DecodeStoreRecord)
+		f0, err := core.Required(f, "record", StoreRecordCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -747,11 +811,11 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -761,11 +825,11 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "context", DecodeStoreContext)
+		f0, err := core.Required(f, "context", StoreContextCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		f1, err := core.Required(f, "cause", core.DecodeRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -775,7 +839,7 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", core.DecodeHashError)
+		f0, err := core.Required(f, "error", core.HashErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -790,11 +854,11 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.DecodeDigestHex)
+		f0, err := core.Required(f, "expected", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "computed", core.DecodeDigestHex)
+		f1, err := core.Required(f, "computed", core.DigestHexCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -804,11 +868,11 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "level", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "level", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -818,11 +882,11 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -832,7 +896,7 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -842,7 +906,7 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -852,15 +916,15 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "state", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "state", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "history", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "history", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "values", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f2, err := core.Required(f, "values", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -870,21 +934,37 @@ func DecodeStoreCorruptionReason(v core.Value) (StoreCorruptionReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "sequence", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "currentPresent", core.DecodeBool)
+		f1, err := core.Required(f, "currentPresent", core.BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "nextPresent", core.DecodeBool)
+		f2, err := core.Required(f, "nextPresent", core.BoolCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return StoreCorruptionReasonIndexOutOfStep{Sequence: f0, CurrentPresent: f1, NextPresent: f2}, nil
 	}
 }
+
+// StoreCorruptionReasonCodec is StoreCorruptionReason's codec (EncodeStoreCorruptionReason, DecodeStoreCorruptionReason), as composites and entry points take it.
+type StoreCorruptionReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreCorruptionReason.
+func (StoreCorruptionReasonCodec) Encode(x StoreCorruptionReason, at core.Encoding) (core.Value, error) {
+	return EncodeStoreCorruptionReason(x, at)
+}
+
+// Decode is DecodeStoreCorruptionReason.
+func (StoreCorruptionReasonCodec) Decode(v core.Value) (StoreCorruptionReason, error) {
+	return DecodeStoreCorruptionReason(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreCorruptionReasonCodec) IsNil() bool { return c == nil }
 
 // StoreCorruptionReasonKind is `store-corruption-reason-kind` (shared/schemas/store-errors.cddl).
 type StoreCorruptionReasonKind string
@@ -948,6 +1028,22 @@ func EncodeStoreCorruptionReasonKind(x StoreCorruptionReasonKind, at core.Encodi
 func DecodeStoreCorruptionReasonKind(v core.Value) (StoreCorruptionReasonKind, error) {
 	return core.DecodeTextChoice(v, StoreCorruptionReasonKind.Valid)
 }
+
+// StoreCorruptionReasonKindCodec is StoreCorruptionReasonKind's codec (EncodeStoreCorruptionReasonKind, DecodeStoreCorruptionReasonKind), as composites and entry points take it.
+type StoreCorruptionReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreCorruptionReasonKind.
+func (StoreCorruptionReasonKindCodec) Encode(x StoreCorruptionReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeStoreCorruptionReasonKind(x, at)
+}
+
+// Decode is DecodeStoreCorruptionReasonKind.
+func (StoreCorruptionReasonKindCodec) Decode(v core.Value) (StoreCorruptionReasonKind, error) {
+	return DecodeStoreCorruptionReasonKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreCorruptionReasonKindCodec) IsNil() bool { return c == nil }
 
 // StoreEncodingReason is `store-encoding-reason` (shared/schemas/store-errors.cddl): an error family, by kind (StoreEncodingReasonKind).
 //
@@ -1280,11 +1376,11 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1309,7 +1405,7 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		f0, err := core.Required(f, "cause", core.DecodeRefusalCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1319,7 +1415,7 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", core.DecodeHashError)
+		f0, err := core.Required(f, "error", core.HashErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1329,7 +1425,7 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1339,7 +1435,7 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "error", core.DecodeStateKeyError)
+		f0, err := core.Required(f, "error", core.StateKeyErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1349,11 +1445,11 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
@@ -1363,21 +1459,37 @@ func DecodeStoreEncodingReason(v core.Value) (StoreEncodingReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "name", core.DecodePreview)
+		f0, err := core.Required(f, "name", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f1, err := core.Required(f, "minimum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991}.Decode)
+		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9007199254740991})
 		if err != nil {
 			return nil, err
 		}
 		return StoreEncodingReasonNamespaceBytes{Name: f0, Minimum: f1, Maximum: f2}, nil
 	}
 }
+
+// StoreEncodingReasonCodec is StoreEncodingReason's codec (EncodeStoreEncodingReason, DecodeStoreEncodingReason), as composites and entry points take it.
+type StoreEncodingReasonCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreEncodingReason.
+func (StoreEncodingReasonCodec) Encode(x StoreEncodingReason, at core.Encoding) (core.Value, error) {
+	return EncodeStoreEncodingReason(x, at)
+}
+
+// Decode is DecodeStoreEncodingReason.
+func (StoreEncodingReasonCodec) Decode(v core.Value) (StoreEncodingReason, error) {
+	return DecodeStoreEncodingReason(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreEncodingReasonCodec) IsNil() bool { return c == nil }
 
 // StoreEncodingReasonKind is `store-encoding-reason-kind` (shared/schemas/store-errors.cddl).
 type StoreEncodingReasonKind string
@@ -1435,6 +1547,22 @@ func EncodeStoreEncodingReasonKind(x StoreEncodingReasonKind, at core.Encoding) 
 func DecodeStoreEncodingReasonKind(v core.Value) (StoreEncodingReasonKind, error) {
 	return core.DecodeTextChoice(v, StoreEncodingReasonKind.Valid)
 }
+
+// StoreEncodingReasonKindCodec is StoreEncodingReasonKind's codec (EncodeStoreEncodingReasonKind, DecodeStoreEncodingReasonKind), as composites and entry points take it.
+type StoreEncodingReasonKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreEncodingReasonKind.
+func (StoreEncodingReasonKindCodec) Encode(x StoreEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return EncodeStoreEncodingReasonKind(x, at)
+}
+
+// Decode is DecodeStoreEncodingReasonKind.
+func (StoreEncodingReasonKindCodec) Decode(v core.Value) (StoreEncodingReasonKind, error) {
+	return DecodeStoreEncodingReasonKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreEncodingReasonKindCodec) IsNil() bool { return c == nil }
 
 // StoreError is `store-error` (shared/schemas/store-errors.cddl): an error family, by kind (StoreErrorKind).
 //
@@ -1729,11 +1857,11 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "context", DecodeStoreContext)
+		f0, err := core.Required(f, "context", StoreContextCodec{})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", DecodeStoreEncodingReason)
+		f1, err := core.Required(f, "reason", StoreEncodingReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1743,11 +1871,11 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "keyBytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "keyBytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "prefix", core.DecodePreview)
+		f1, err := core.Required(f, "prefix", core.PreviewCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1757,11 +1885,11 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "expected", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1771,11 +1899,11 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "requested", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "requested", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "latest", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "latest", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1785,11 +1913,11 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "requested", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "requested", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "floor", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f1, err := core.Required(f, "floor", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807})
 		if err != nil {
 			return nil, err
 		}
@@ -1799,7 +1927,7 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "operation", DecodeStoreBackendOperation)
+		f0, err := core.Required(f, "operation", StoreBackendOperationCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1809,7 +1937,7 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeStoreCorruptionReason)
+		f0, err := core.Required(f, "reason", StoreCorruptionReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
@@ -1819,13 +1947,29 @@ func DecodeStoreError(v core.Value) (StoreError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", DecodeStoreConfigReason)
+		f0, err := core.Required(f, "reason", StoreConfigReasonCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return StoreErrorInvalidConfig{Reason: f0}, nil
 	}
 }
+
+// StoreErrorCodec is StoreError's codec (EncodeStoreError, DecodeStoreError), as composites and entry points take it.
+type StoreErrorCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreError.
+func (StoreErrorCodec) Encode(x StoreError, at core.Encoding) (core.Value, error) {
+	return EncodeStoreError(x, at)
+}
+
+// Decode is DecodeStoreError.
+func (StoreErrorCodec) Decode(v core.Value) (StoreError, error) {
+	return DecodeStoreError(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreErrorCodec) IsNil() bool { return c == nil }
 
 // StoreErrorKind is `store-error-kind` (shared/schemas/store-errors.cddl).
 //
@@ -1880,6 +2024,22 @@ func DecodeStoreErrorKind(v core.Value) (StoreErrorKind, error) {
 	return core.DecodeTextChoice(v, StoreErrorKind.Valid)
 }
 
+// StoreErrorKindCodec is StoreErrorKind's codec (EncodeStoreErrorKind, DecodeStoreErrorKind), as composites and entry points take it.
+type StoreErrorKindCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreErrorKind.
+func (StoreErrorKindCodec) Encode(x StoreErrorKind, at core.Encoding) (core.Value, error) {
+	return EncodeStoreErrorKind(x, at)
+}
+
+// Decode is DecodeStoreErrorKind.
+func (StoreErrorKindCodec) Decode(v core.Value) (StoreErrorKind, error) {
+	return DecodeStoreErrorKind(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreErrorKindCodec) IsNil() bool { return c == nil }
+
 // StoreRecord is `store-record` (shared/schemas/store-errors.cddl).
 //
 // A record of the store's own layout.
@@ -1917,3 +2077,19 @@ func EncodeStoreRecord(x StoreRecord, at core.Encoding) (core.Value, error) {
 func DecodeStoreRecord(v core.Value) (StoreRecord, error) {
 	return core.DecodeTextChoice(v, StoreRecord.Valid)
 }
+
+// StoreRecordCodec is StoreRecord's codec (EncodeStoreRecord, DecodeStoreRecord), as composites and entry points take it.
+type StoreRecordCodec struct{ core.NoMisuse }
+
+// Encode is EncodeStoreRecord.
+func (StoreRecordCodec) Encode(x StoreRecord, at core.Encoding) (core.Value, error) {
+	return EncodeStoreRecord(x, at)
+}
+
+// Decode is DecodeStoreRecord.
+func (StoreRecordCodec) Decode(v core.Value) (StoreRecord, error) {
+	return DecodeStoreRecord(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *StoreRecordCodec) IsNil() bool { return c == nil }
