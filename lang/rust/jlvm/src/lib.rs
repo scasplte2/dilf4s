@@ -7,8 +7,8 @@
 //! succeeds or fails.
 //!
 //! - [`parse`] reads a program's JSON surface into a [`Program`], bounded in size and depth, with exactly one canonical
-//!   form; [`from_canonical`] and [`decode`] read that form back, from its value or its CBOR; [`Compiled::new`] checks
-//!   its special forms.
+//!   form, and [`render`] writes that surface back exactly; [`from_canonical`] and [`decode`] read the canonical form
+//!   back, from its value or its CBOR; [`Compiled::new`] checks its special forms.
 //! - [`Jlvm::evaluate`] runs it on an explicit continuation stack, charging every unit of work before doing it.
 //! - The cryptographic operations go through a [`CryptoBackend`]; [`Native`] implements it on `dilf4s-signing` and
 //!   `dilf4s-proofs`.
@@ -38,6 +38,7 @@ mod op;
 mod ops;
 mod radix;
 mod ratio;
+mod render;
 mod surface;
 mod values;
 
@@ -63,6 +64,7 @@ pub use machine::{MAX_WARNINGS, Warning};
 pub use native::Native;
 pub use op::{Op, OpClass};
 pub use radix::InvalidIndex;
+pub use render::{MAX_RENDER_BYTES, render};
 pub use surface::{parse, parse_value};
 pub use values::{MAX_DEDUP_ELEMENTS, MAX_NUMBER_BITS, MAX_WEIGHT};
 
