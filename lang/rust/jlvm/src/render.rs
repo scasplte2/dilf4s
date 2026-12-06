@@ -19,10 +19,10 @@ use crate::error::{JlvmError, MalformedReason as M, Raise};
 use crate::op::{Op, call_name};
 use crate::values::{hex_bytes, map_leaves};
 
-/// The longest rendering of one value, in UTF-8 bytes: 2^29 - 24, the reference's `CanonicalJson.MaxRenderBytes` and
-/// the TypeScript SDK's `json.MAX_RENDER_BYTES`. A program's literals are far lighter (a program's size bounds their
-/// weight), so no program reaches it.
-pub const MAX_RENDER_BYTES: usize = 536_870_888;
+/// The longest rendering of one value, in UTF-8 bytes: core's rendering ceiling, 2^29 - 24
+/// (`canonical-max-render-bytes`), the same in every SDK. A program's literals are far lighter (a program's size bounds
+/// their weight), so no program reaches it.
+pub const MAX_RENDER_BYTES: usize = json::MAX_RENDER_BYTES;
 
 /// The surface text of `program` (`Parser.render`): [`crate::parse`] reads it back as the same program, and rendering
 /// that is a fixed point. A literal or default holding `0x`-hex text is `Malformed` `HexTextSurface`; one with no JSON
