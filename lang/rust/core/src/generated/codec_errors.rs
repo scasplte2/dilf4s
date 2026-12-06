@@ -537,9 +537,10 @@ impl core::fmt::Display for CanonicalErrorKind {
 /// `codec-misuse` (`shared/schemas/codec-errors.cddl`).
 ///
 /// A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
-/// ("schemaNames") and a family or an enumeration of no cases ("schemaCases") are one in every SDK that can be given
-/// them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do not
-/// rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+/// ("schemaNames"), a family or an enumeration of no cases ("schemaCases"), and size bounds other than 0 <= lo <= hi <=
+/// limits.canonical-max-encoded-bytes ("schemaSizeBounds", conformance.md section 6) are one in every SDK that can be
+/// given them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do
+/// not rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
 /// or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
 /// decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
 /// is not a result; a codec that is not one; a codec referring to itself without reading or writing a container; a codec
@@ -719,30 +720,31 @@ pub enum DecodeReason {
     },
     /// A byte string outside the schema's size.
     ByteLength {
-        /// Its length in bytes.
+        /// Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a caller's bytes,
+        /// which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading them.
         actual: u64,
         /// The least length.
-        lower: u64,
+        lower: u32,
         /// The greatest length, if bounded.
-        upper: Option<u64>,
+        upper: Option<u32>,
     },
     /// A text outside the schema's size.
     TextLength {
         /// Its length in UTF-8 bytes.
         actual: u64,
         /// The least length.
-        lower: u64,
+        lower: u32,
         /// The greatest length, if bounded.
-        upper: Option<u64>,
+        upper: Option<u32>,
     },
     /// An array outside the schema's size.
     ArrayLength {
         /// Its number of elements.
         actual: u64,
         /// The least number.
-        lower: u64,
+        lower: u32,
         /// The greatest number, if bounded.
-        upper: Option<u64>,
+        upper: Option<u32>,
     },
     /// A map without a key the schema requires.
     MissingKey {
@@ -890,20 +892,20 @@ impl c::Model for DecodeReason {
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ByteLength"), &(), inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::optional_field("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2.as_ref(), inner)?,
+                c::field("lower", &c::U32In { lo: 0, hi: 2_147_483_639 }, a1, inner)?,
+                c::optional_field("upper", &c::U32In { lo: 0, hi: 2_147_483_639 }, a2.as_ref(), inner)?,
             ]),
             Self::TextLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("TextLength"), &(), inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
-                c::field("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::optional_field("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2.as_ref(), inner)?,
+                c::field("lower", &c::U32In { lo: 0, hi: 2_147_483_639 }, a1, inner)?,
+                c::optional_field("upper", &c::U32In { lo: 0, hi: 2_147_483_639 }, a2.as_ref(), inner)?,
             ]),
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ArrayLength"), &(), inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
-                c::field("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::optional_field("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2.as_ref(), inner)?,
+                c::field("lower", &c::U32In { lo: 0, hi: 2_147_483_639 }, a1, inner)?,
+                c::optional_field("upper", &c::U32In { lo: 0, hi: 2_147_483_639 }, a2.as_ref(), inner)?,
             ]),
             Self::MissingKey { key: a0 } => c::record([
                 c::field("kind", &c::LiteralText("MissingKey"), &(), inner)?,
@@ -982,22 +984,22 @@ impl c::Model for DecodeReason {
             2 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.optional("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("lower", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
+                let f2 = fields.optional("upper", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
                 Ok(Self::ByteLength { actual: f0, lower: f1, upper: f2 })
             },
             3 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
-                let f1 = fields.required("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.optional("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("lower", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
+                let f2 = fields.optional("upper", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
                 Ok(Self::TextLength { actual: f0, lower: f1, upper: f2 })
             },
             4 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
-                let f1 = fields.required("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.optional("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("lower", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
+                let f2 = fields.optional("upper", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
                 Ok(Self::ArrayLength { actual: f0, lower: f1, upper: f2 })
             },
             5 => {
@@ -1353,8 +1355,8 @@ impl core::fmt::Display for DecodeRefusalKind {
 pub enum EncodeError {
     /// The encoding is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
     TooLarge {
-        /// The limit, in bytes.
-        limit: u64,
+        /// The limit, in bytes: never past the encoding ceiling, which a caller's larger limit is applied as.
+        limit: u32,
     },
     /// An argument not of its type: a value that is not a canonical value, or a limit that is not a number.
     TypeMismatch {
@@ -1390,7 +1392,7 @@ impl c::Model for EncodeError {
         match self {
             Self::TooLarge { limit: a0 } => c::record([
                 c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("limit", &c::U32In { lo: 0, hi: 2_147_483_639 }, a0, inner)?,
             ]),
             Self::TypeMismatch { reason: a0 } => c::record([
                 c::field("kind", &c::LiteralText("TypeMismatch"), &(), inner)?,
@@ -1403,7 +1405,7 @@ impl c::Model for EncodeError {
         match c::kind_of(value, &["TooLarge", "TypeMismatch"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "limit"])?;
-                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("limit", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
                 Ok(Self::TooLarge { limit: f0 })
             },
             _ => {
@@ -3376,8 +3378,8 @@ pub enum RenderError {
     },
     /// The JSON is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
     TooLarge {
-        /// The limit, in UTF-8 bytes.
-        limit: u64,
+        /// The limit, in UTF-8 bytes: never past the rendering ceiling, which a caller's larger limit is applied as.
+        limit: u32,
     },
 }
 
@@ -3412,7 +3414,7 @@ impl c::Model for RenderError {
             ]),
             Self::TooLarge { limit: a0 } => c::record([
                 c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
-                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("limit", &c::U32In { lo: 0, hi: 536_870_888 }, a0, inner)?,
             ]),
         }
     }
@@ -3426,7 +3428,7 @@ impl c::Model for RenderError {
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "limit"])?;
-                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("limit", &c::U32In { lo: 0, hi: 536_870_888 })?;
                 Ok(Self::TooLarge { limit: f0 })
             },
         }
@@ -3522,31 +3524,33 @@ pub enum SchemaReason {
     },
     /// A byte string outside the schema's size.
     ByteLength {
-        /// Its length in bytes.
+        /// Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a caller's bytes,
+        /// which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading them.
         actual: u64,
         /// The least length.
-        lower: u64,
+        lower: u32,
         /// The greatest length, if bounded.
-        upper: Option<u64>,
+        upper: Option<u32>,
     },
     /// A text outside the schema's size.
     TextLength {
         /// Its length in UTF-8 bytes.
         actual: u64,
         /// The least length.
-        lower: u64,
+        lower: u32,
         /// The greatest length, if bounded.
-        upper: Option<u64>,
+        upper: Option<u32>,
     },
     /// An array outside the schema's size.
     ArrayLength {
-        /// Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `\[\]struct{}`) may have
-        /// any length in no memory.
+        /// Its number of elements: 64-bit, past the ceiling the bounds are held to, since an array of a zero-sized type (Rust
+        /// `Vec<()>`, Go `\[\]struct{}`) may have any length in no memory, and its length is checked against the bounds before
+        /// any element is encoded.
         actual: u64,
         /// The least number.
-        lower: u64,
+        lower: u32,
         /// The greatest number, if bounded.
-        upper: Option<u64>,
+        upper: Option<u32>,
     },
     /// A text that does not match the schema's pattern.
     PatternMismatch {
@@ -3692,20 +3696,20 @@ impl c::Model for SchemaReason {
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ByteLength"), &(), inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::optional_field("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2.as_ref(), inner)?,
+                c::field("lower", &c::U32In { lo: 0, hi: 2_147_483_639 }, a1, inner)?,
+                c::optional_field("upper", &c::U32In { lo: 0, hi: 2_147_483_639 }, a2.as_ref(), inner)?,
             ]),
             Self::TextLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("TextLength"), &(), inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 }, a0, inner)?,
-                c::field("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::optional_field("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2.as_ref(), inner)?,
+                c::field("lower", &c::U32In { lo: 0, hi: 2_147_483_639 }, a1, inner)?,
+                c::optional_field("upper", &c::U32In { lo: 0, hi: 2_147_483_639 }, a2.as_ref(), inner)?,
             ]),
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => c::record([
                 c::field("kind", &c::LiteralText("ArrayLength"), &(), inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
-                c::field("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
-                c::optional_field("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2.as_ref(), inner)?,
+                c::field("lower", &c::U32In { lo: 0, hi: 2_147_483_639 }, a1, inner)?,
+                c::optional_field("upper", &c::U32In { lo: 0, hi: 2_147_483_639 }, a2.as_ref(), inner)?,
             ]),
             Self::PatternMismatch { pattern: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("PatternMismatch"), &(), inner)?,
@@ -3785,22 +3789,22 @@ impl c::Model for SchemaReason {
             3 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.optional("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("lower", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
+                let f2 = fields.optional("upper", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
                 Ok(Self::ByteLength { actual: f0, lower: f1, upper: f2 })
             },
             4 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
-                let f1 = fields.required("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.optional("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("lower", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
+                let f2 = fields.optional("upper", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
                 Ok(Self::TextLength { actual: f0, lower: f1, upper: f2 })
             },
             5 => {
                 let fields = c::Fields::of(value, &["kind", "actual", "lower", "upper"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f1 = fields.required("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                let f2 = fields.optional("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("lower", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
+                let f2 = fields.optional("upper", &c::U32In { lo: 0, hi: 2_147_483_639 })?;
                 Ok(Self::ArrayLength { actual: f0, lower: f1, upper: f2 })
             },
             6 => {

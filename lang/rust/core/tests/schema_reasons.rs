@@ -12,7 +12,7 @@ use dilf4s_core::error::{
 };
 use dilf4s_core::generated::hash_errors::{HashAlgorithm, HashError};
 use dilf4s_core::value::MapShape;
-use dilf4s_core::{BigInt, CanonicalError, DecodeFailure, NumberError, Preview, Text, Value, cbor, json};
+use dilf4s_core::{BigInt, CanonicalError, DecodeFailure, NumberError, Preview, Text, Value, cbor, commitment, json};
 
 fn mismatch(reason: SchemaReason) -> CanonicalError {
     CanonicalError::TypeMismatch { reason }
@@ -135,24 +135,43 @@ fn the_budget_and_number_refusals_are_the_schemas_families() {
 }
 
 #[test]
-fn a_budget_past_the_wire_limit_is_refused_at_that_limit() {
+fn a_budget_past_the_ceiling_is_refused_at_the_ceiling() {
     // shared halves: 2^70 leaves' weight saturates at 2^63 - 1, in 70 nodes of memory
     let saturated = (0..70).fold(Value::Null, |v, _| Value::array(vec![v.clone(), v]).unwrap());
-    // the wire's ceiling, or a narrower platform's whole `usize`, whichever is smaller
-    let ceiling = u64::try_from(i64::MAX).unwrap().min(u64::try_from(usize::MAX).unwrap());
+    let encoding = u32::try_from(cbor::MAX_ENCODED_BYTES).unwrap();
+    assert_eq!(encoding, 2_147_483_639, "2^31 - 9, in every SDK");
+    let rendering = u32::try_from(json::MAX_RENDER_BYTES).unwrap();
+    assert_eq!(rendering, 536_870_888, "2^29 - 24, in every SDK");
     let encoded = cbor::encoded_len_within(&saturated, usize::MAX).unwrap_err();
+    assert_eq!(encoded, cbor::TooLarge { limit: cbor::MAX_ENCODED_BYTES }, "a larger limit is applied as the ceiling");
     let wire = EncodeError::from(encoded);
-    assert_eq!(wire, EncodeError::TooLarge { limit: ceiling }, "the limit as applied, within the schema");
+    assert_eq!(wire, EncodeError::TooLarge { limit: encoding }, "the limit as applied, within the schema");
     assert_eq!(EncodeError::from_cbor(&wire.to_cbor().unwrap()), Ok(wire), "the refusal round-trips");
     let rendered = json::render_within(&saturated, usize::MAX).unwrap_err();
-    assert_eq!(rendered, json::RenderError::TooLarge { limit: ceiling });
+    assert_eq!(rendered, json::RenderError::TooLarge { limit: rendering });
     assert_eq!(json::RenderError::from_cbor(&rendered.to_cbor().unwrap()), Ok(rendered));
+    let tag = dilf4s_core::hash::DomainTag::new("dilf4s/test/ceiling/v1").unwrap();
+    let sha256 = dilf4s_core::hash::HashAlgorithm::Sha256;
+    for (form, refused) in [
+        ("encode", cbor::encode(&saturated).map(drop)),
+        ("value_commitment", commitment::value_commitment(&saturated).map(drop)),
+        ("value_commitment_within", commitment::value_commitment_within(&saturated, usize::MAX).map(drop)),
+        ("content_hash", sha256.content_hash(&tag, &saturated).map(drop)),
+        ("content_hash_within", sha256.content_hash_within(&tag, &saturated, usize::MAX).map(drop)),
+    ] {
+        assert_eq!(
+            refused,
+            Err(cbor::TooLarge { limit: cbor::MAX_ENCODED_BYTES }),
+            "{form}: the ceiling, never a digest"
+        );
+    }
 }
 
 #[test]
 fn a_recipe_refuses_by_build_error() {
     assert_eq!(MAX_COPIES, 1 << 24, "MaxProofWeight, as in the Go SDK");
-    let leaf = cbor::encode(&Value::Null);
+    let encode = |v: &Value| cbor::encode(v).unwrap();
+    let leaf = encode(&Value::Null);
     assert_eq!(
         build(&leaf, &[Step::Copies(MAX_COPIES + 1)]),
         Err(BuildError::TooManyCopies { copies: MAX_COPIES + 1, limit: MAX_COPIES }),
@@ -166,19 +185,17 @@ fn a_recipe_refuses_by_build_error() {
     let refused = build(&[0xff], &[]).unwrap_err();
     assert_eq!(refused.kind(), BuildErrorKind::Canonical);
     assert_eq!(refused, BuildError::Canonical { cause: cbor::decode(&[0xff]).unwrap_err() });
-    let template = cbor::encode(&Value::array(vec![Value::text("$"), Value::int(1)]).unwrap());
-    let built = build(&cbor::encode(&Value::Null), &[Step::Wrap { template: &template, times: 2 }]).unwrap();
+    let template = encode(&Value::array(vec![Value::text("$"), Value::int(1)]).unwrap());
+    let built = build(&encode(&Value::Null), &[Step::Wrap { template: &template, times: 2 }]).unwrap();
     let once = Value::array(vec![Value::Null, Value::int(1)]).unwrap();
     assert_eq!(
         built,
         Value::array(vec![once, Value::int(1)]).unwrap(),
         "a template wrapped twice, the value placed in it"
     );
-    let leaf =
-        build(&cbor::encode(&Value::int(5)), &[Step::Wrap { template: &cbor::encode(&Value::text("$")), times: 3 }]);
+    let leaf = build(&encode(&Value::int(5)), &[Step::Wrap { template: &encode(&Value::text("$")), times: 3 }]);
     assert_eq!(leaf, Ok(Value::int(5)), "the template \"$\" gives the value unchanged");
-    let plain =
-        build(&cbor::encode(&Value::int(5)), &[Step::Wrap { template: &cbor::encode(&Value::int(9)), times: 1 }]);
+    let plain = build(&encode(&Value::int(5)), &[Step::Wrap { template: &encode(&Value::int(9)), times: 1 }]);
     assert_eq!(plain, Ok(Value::int(9)), "a template without \"$\" gives itself");
 }
 

@@ -30,8 +30,10 @@ use dilf4s_signing::{bls, ecdsa, ed25519, ristretto255, schnorr, vrf};
 
 /// The refusal of `actual` bytes where `lower` to `upper` fit.
 fn byte_length(actual: usize, lower: usize, upper: usize) -> DecodeFailure {
-    let size = |n: usize| u64::try_from(n).unwrap();
-    DecodeFailure::new(DecodeReason::ByteLength { actual: size(actual), lower: size(lower), upper: Some(size(upper)) })
+    // a bound is within the encoding ceiling (32 bits); the measured length is 64-bit
+    let bound = |n: usize| u32::try_from(n).unwrap();
+    let actual = u64::try_from(actual).unwrap();
+    DecodeFailure::new(DecodeReason::ByteLength { actual, lower: bound(lower), upper: Some(bound(upper)) })
 }
 
 /// `output` decodes through `codec`, a fixed width, to itself, and one byte less is refused for its length.

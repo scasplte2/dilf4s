@@ -215,7 +215,9 @@ object GoEmitterSuite extends SimpleIOSuite {
             "k = \"x\" / \"y\"\ne-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", \"ks\": [1*3 k], \"p\": preview // \"kind\": \"B\" }\npreview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
           )
             .exists(o =>
-              o.contains("\tKs []K\n") && o.contains("core.VecOf[K]{Lo: 1, Hi: 3, Enc: EncodeK, Dec: DecodeK}.Encode(e.Ks, inner)") &&
+              o.contains("\tKs []K\n") && o.contains(
+                "core.VecOf[K]{Lo: 1, Hi: core.Some(3), Enc: EncodeK, Dec: DecodeK}.Encode(e.Ks, inner)"
+              ) &&
               o.contains("core.EncodePreview(e.P, inner)") && o.contains("core.Required(f, \"p\", core.DecodePreview)")
             ),
           "a bounded array (G1) and a preview"
@@ -317,6 +319,13 @@ object GoEmitterSuite extends SimpleIOSuite {
             case _                                              => false
           },
           "a core module declaring what core declares"
+        )
+      )
+      .and(
+        expect.same(
+          Some(GenError.ReservedName("codec-errors", Language.Go, "HexTooLong")),
+          // a core module declaring the hex refusal core declares by hand
+          gen("codec-errors" -> "hex-too-long = uint\n").swap.toOption
         )
       )
   }

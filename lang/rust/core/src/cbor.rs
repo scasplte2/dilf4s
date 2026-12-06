@@ -1,6 +1,7 @@
 //! The dilf4s deterministic CBOR profile (docs/specs/canonical-encoding.md section 2).
 
 use alloc::vec::Vec;
+use core::convert::Infallible;
 use core::fmt;
 
 use num_bigint::{BigInt, Sign};
@@ -9,7 +10,7 @@ use num_traits::One;
 use crate::error::{CanonicalError, NonCanonicalReason, UnsupportedItem, size};
 use crate::hash::{Hasher, Hashing};
 use crate::value::{
-    Array, Entries, MAX_DEPTH, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, MAX_WEIGHT, Map, Rational, Text, Value, bit_length,
+    Array, Entries, MAX_DEPTH, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, Map, Rational, Text, Value, bit_length,
 };
 
 const TAG_POSITIVE_BIGNUM: u64 = 2;
@@ -27,26 +28,112 @@ const MAJOR_SIMPLE: u8 = 7;
 
 // ------------------------------------------------------------------------------------------------ encoding
 
-/// The canonical encoding of `value`. Total: every [`Value`] has exactly one.
-///
-/// It costs O([`Value::weight`]) time and memory, which for a value built with shared parts (`[x, x]` nested `k`
-/// deep weighs `2^k`) can be far more than the value occupies. Encode a value not known to be small with
-/// [`encode_within`], or check its weight first.
-pub fn encode(value: &Value) -> Vec<u8> {
-    let mut out = Vec::new();
-    match write_value(&mut out, value) {
-        Ok(()) => out,
-        Err(never) => match never {},
+/// The codec ceiling, 2^31 - 9 bytes (`canonical-max-encoded-bytes`, conformance.md section 4): the longest encoding
+/// or value commitment any call builds or hashes, in every SDK. A caller's larger limit is applied as it.
+pub const MAX_ENCODED_BYTES: usize = crate::generated::limits::as_usize::CANONICAL_MAX_ENCODED_BYTES;
+
+/// No canonical encoding is longer than this many bytes per unit of its value's weight: a head is at most 9 bytes for a
+/// node of weight at least 1, a text or byte string adds its length (which its weight counts), and a number of `l` whole
+/// limbs takes at most `8 (l + 1)` bytes and its tags' heads, for a weight of at least `1 + l`.
+pub const ENCODING_PER_WEIGHT: u64 = 32;
+
+/// The canonical encoding of `value`: [`encode_within`] at [`MAX_ENCODED_BYTES`]. Every [`Value`] has exactly one, but
+/// a value built with shared parts (`[x, x]` nested `k` deep weighs `2^k`) can encode to far more than it occupies:
+/// past the ceiling it is [`TooLarge`] with the ceiling, refused from the weight alone when the weight is over.
+pub fn encode(value: &Value) -> Result<Vec<u8>, TooLarge> {
+    encode_within(value, MAX_ENCODED_BYTES)
+}
+
+/// Streams the canonical encoding of `value` into `hashing`, as [`encode`] would write it, without building it:
+/// [`encode_into_within`] at [`MAX_ENCODED_BYTES`], so a hash refuses exactly what a buffer refuses.
+pub fn encode_into<H: Hasher>(hashing: &mut Hashing<H>, value: &Value) -> Result<(), TooLarge> {
+    encode_into_within(hashing, value, MAX_ENCODED_BYTES)
+}
+
+/// Streams the canonical encoding of `value` into `hashing` if it is at most `max_bytes` long (applied as
+/// [`encode_within`] applies it), and otherwise refuses with [`TooLarge`] before the hash absorbs a byte: from the weight
+/// alone when it is over the limit or within `1 / `[`ENCODING_PER_WEIGHT`] of it, and otherwise measured first
+/// ([`encoded_len_within`], O(min(weight, limit))). Then the same walk as [`encode`], writing into the hash instead of a
+/// buffer: O([`Value::weight`]) time, and the memory is the hash's state, [`STAGED_BYTES`] staged and the walk's stacks
+/// (one entry per level of nesting, and a map's own height), never the encoding.
+pub fn encode_into_within<H: Hasher>(
+    hashing: &mut Hashing<H>,
+    value: &Value,
+    max_bytes: usize,
+) -> Result<(), TooLarge> {
+    fits(value, applied(max_bytes))?;
+    stream_value(hashing, value);
+    Ok(())
+}
+
+/// Whether `value`'s encoding is at most `max` bytes (a limit already applied), settled before anything is written or
+/// absorbed: from the weight alone when it is over the limit or within `1 / `[`ENCODING_PER_WEIGHT`] of it, and otherwise
+/// measured (O(min(weight, `max`)), no allocation).
+pub(crate) fn fits(value: &Value, max: usize) -> Result<(), TooLarge> {
+    if !bounded_by_weight(value, 0, max) {
+        budgeted(value.weight(), max, None, |sink| write_value(sink, value))?;
+    }
+    Ok(())
+}
+
+/// Streams `value`'s encoding into `hashing`, its length already checked ([`fits`]).
+pub(crate) fn stream_value<H: Hasher>(hashing: &mut Hashing<H>, value: &Value) {
+    stream(hashing, |s| write_value(s, value));
+}
+
+/// A text whose canonical encoding (its head, then its UTF-8 bytes) is at most [`MAX_ENCODED_BYTES`] long, checked by
+/// [`encodable_text`] from its length alone, so streaming it cannot be refused. The text is borrowed: never copied into a
+/// [`Value`] to be encoded.
+#[derive(Clone, Copy, Debug)]
+pub struct EncodableText<'a>(&'a str);
+
+/// `text`, if its encoding is within the ceiling, known in O(1) from its length; past it, [`TooLarge`] with the ceiling.
+pub fn encodable_text(text: &str) -> Result<EncodableText<'_>, TooLarge> {
+    if shortest_fits(text.len()) { Ok(EncodableText(text)) } else { Err(TooLarge { limit: MAX_ENCODED_BYTES }) }
+}
+
+impl EncodableText<'_> {
+    /// Streams the text's canonical encoding into `hashing`: the bytes [`encode`] writes for it as a [`Value`].
+    pub fn stream_into<H: Hasher>(self, hashing: &mut Hashing<H>) {
+        stream(hashing, |s| write_text(s, self.0));
     }
 }
 
-/// Streams the canonical encoding of `value` into `hashing`, as [`encode`] would write it, without building it: the
-/// same walk, writing into the hash instead of a buffer. O([`Value::weight`]) time, as [`encode`]; the memory is the
-/// hash's state, [`STAGED_BYTES`] staged and the walk's stacks (one entry per level of nesting, and a map's own height),
-/// never the encoding.
-pub fn encode_into<H: Hasher>(hashing: &mut Hashing<H>, value: &Value) {
+/// Whether a head carrying `count` and then at least `count` bytes can be within the ceiling: a text of `count` bytes
+/// exactly, or an array of `count` elements (each at least a byte) at the shortest.
+pub(crate) fn shortest_fits(count: usize) -> bool {
+    let n = length(count);
+    head_len(n).saturating_add(n) <= length(MAX_ENCODED_BYTES)
+}
+
+/// The length of the shortest-form head carrying `argument` ([`head`]), in bytes.
+const fn head_len(argument: u64) -> u64 {
+    if argument < 24 {
+        1
+    } else if argument < 0x100 {
+        2
+    } else if argument < 0x1_0000 {
+        3
+    } else if argument < 0x1_0000_0000 {
+        5
+    } else {
+        9
+    }
+}
+
+/// Whether an output of `prefix` bytes and then `value`'s encoding is at most `max` bytes, known from the weight alone:
+/// no encoding is longer than [`ENCODING_PER_WEIGHT`] bytes per unit of weight.
+pub(crate) fn bounded_by_weight(value: &Value, prefix: u64, max: usize) -> bool {
+    value.weight().saturating_mul(ENCODING_PER_WEIGHT).saturating_add(prefix) <= length(max)
+}
+
+/// Writes into `hashing` through a [`Staged`] sink, then absorbs what is staged.
+pub(crate) fn stream<H: Hasher>(
+    hashing: &mut Hashing<H>,
+    write: impl FnOnce(&mut Staged<'_, H>) -> Result<(), Infallible>,
+) {
     let mut staged = Staged::new(hashing);
-    match write_value(&mut staged, value) {
+    match write(&mut staged) {
         Ok(()) => staged.flush(),
         Err(never) => match never {},
     }
@@ -56,7 +143,8 @@ pub fn encode_into<H: Hasher>(hashing: &mut Hashing<H>, value: &Value) {
 /// goes is never measured (docs/specs/conformance.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooLarge {
-    /// The limit, in bytes.
+    /// The limit as applied, in bytes: never past the ceiling ([`MAX_ENCODED_BYTES`], or
+    /// [`crate::json::MAX_RENDER_BYTES`] for JSON).
     pub limit: usize,
 }
 
@@ -72,19 +160,18 @@ impl core::error::Error for TooLarge {}
 /// rule out its `TypeMismatch`.
 impl From<TooLarge> for crate::error::EncodeError {
     fn from(t: TooLarge) -> Self {
-        Self::TooLarge { limit: crate::error::size(t.limit) }
+        Self::TooLarge { limit: crate::error::ceilinged(t.limit) }
     }
 }
 
-/// A byte limit as the budgeted calls apply it: at most `2^63 - 1`, the largest a refusal's `limit` holds
-/// (`encode-error` and `render-error` in `shared/schemas/codec-errors.cddl`); no encoding or rendering is longer, so a
-/// larger limit refuses exactly what that one does, and is reported as it (a limit past a ceiling is the ceiling,
-/// conformance.md section 3).
-pub(crate) fn applied(max_bytes: usize) -> usize {
-    usize::try_from(i64::MAX).map_or(max_bytes, |ceiling| max_bytes.min(ceiling))
+/// A byte limit as an encoding applies it: at most [`MAX_ENCODED_BYTES`], the ceiling (conformance.md section 4). No
+/// encoding is longer, so a larger limit refuses exactly what the ceiling does, and is reported as it.
+pub(crate) const fn applied(max_bytes: usize) -> usize {
+    if max_bytes < MAX_ENCODED_BYTES { max_bytes } else { MAX_ENCODED_BYTES }
 }
 
-/// The canonical encoding of `value`, if it is at most `max_bytes` long; it never holds more than `max_bytes`.
+/// The canonical encoding of `value`, if it is at most `max_bytes` long (a limit past [`MAX_ENCODED_BYTES`] is the
+/// ceiling); it never holds more than the limit.
 ///
 /// O(min(weight, `max_bytes`)), and no allocation beyond the output: every encoding is at least as long as the value's
 /// [`Value::weight`] (each node's head is a byte, text and byte strings add their length, a number of `l` whole limbs
@@ -93,32 +180,49 @@ pub(crate) fn applied(max_bytes: usize) -> usize {
 /// length, so it is checked against the budget before its bytes are streamed out limb by limb.
 pub fn encode_within(value: &Value, max_bytes: usize) -> Result<Vec<u8>, TooLarge> {
     let mut out = Vec::new();
-    within(value, max_bytes, countable(), Some(&mut out))?;
+    within(value, max_bytes, Some(&mut out))?;
     Ok(out)
 }
 
 /// The length of `value`'s canonical encoding, if it is at most `max_bytes`, counted without encoding it, with the
-/// bounds of [`encode_within`].
+/// bounds and the refusal of [`encode_within`].
 pub fn encoded_len_within(value: &Value, max_bytes: usize) -> Result<usize, TooLarge> {
-    within(value, max_bytes, countable(), None)
+    within(value, max_bytes, None)
 }
 
-/// The longest length counted: below the saturated weight `2^63 - 1`, and within `usize`. Every count is checked
-/// against it, so no counter clamps or wraps into a false success.
-fn countable() -> usize {
-    usize::try_from(MAX_WEIGHT.saturating_sub(1)).unwrap_or(usize::MAX)
+/// [`encode_within`] and [`encoded_len_within`].
+///
+/// An output whose length the weight does not settle is measured before it is built, then built at that length, so a
+/// refused value never allocates.
+fn within(value: &Value, max_bytes: usize, out: Option<&mut Vec<u8>>) -> Result<usize, TooLarge> {
+    let max = applied(max_bytes);
+    let measure = || budgeted(value.weight(), max, None, |sink| write_value(sink, value));
+    match out {
+        None => measure(),
+        Some(out) => {
+            if !bounded_by_weight(value, 0, max) {
+                out.reserve_exact(measure()?);
+            }
+            budgeted(value.weight(), max, Some(out), |sink| write_value(sink, value))
+        }
+    }
 }
 
-/// [`encode_within`] and [`encoded_len_within`], counting lengths up to `countable` (a parameter so tests can stand
-/// in for a 32-bit `usize`).
-fn within(value: &Value, max: usize, countable: usize, out: Option<&mut Vec<u8>>) -> Result<usize, TooLarge> {
-    let max = applied(max);
+/// The length `write` writes, if it is at most `max` bytes (a limit already applied), into `out` when given: refused at
+/// once when `floor`, a length the output is never shorter than, is over `max`, and otherwise as soon as a write would
+/// pass it, so the buffer never holds more than `max` bytes. The refusal is [`TooLarge`] with `max`.
+pub(crate) fn budgeted(
+    floor: u64,
+    max: usize,
+    out: Option<&mut Vec<u8>>,
+    write: impl FnOnce(&mut Budget<'_>) -> Result<(), Over>,
+) -> Result<usize, TooLarge> {
     let refused = TooLarge { limit: max };
-    if !usize::try_from(value.weight()).is_ok_and(|w| w <= countable && w <= max) {
+    if floor > length(max) {
         return Err(refused);
     }
-    let mut sink = Budget { out, len: 0, max, countable };
-    write_value(&mut sink, value).map_err(|Over| refused)?;
+    let mut sink = Budget { out, len: 0, max };
+    write(&mut sink).map_err(|Over| refused)?;
     Ok(sink.len)
 }
 
@@ -131,7 +235,7 @@ pub(crate) trait Sink {
 }
 
 impl Sink for Vec<u8> {
-    type Error = core::convert::Infallible;
+    type Error = Infallible;
     fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
         self.extend_from_slice(bytes);
         Ok(())
@@ -168,7 +272,7 @@ impl<'a, H: Hasher> Staged<'a, H> {
 }
 
 impl<H: Hasher> Sink for Staged<'_, H> {
-    type Error = core::convert::Infallible;
+    type Error = Infallible;
     fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
         let end = self.len.saturating_add(bytes.len());
         if let Some(room) = self.buf.get_mut(self.len..end) {
@@ -190,26 +294,21 @@ impl<H: Hasher> Sink for Staged<'_, H> {
     }
 }
 
-/// A byte budget, optionally writing: its buffer never grows past `max`, and its count never past `countable`.
-struct Budget<'a> {
+/// A byte budget, optionally writing: its buffer never grows past `max`, which is at most [`MAX_ENCODED_BYTES`], so
+/// every count stays within `usize` on every target.
+pub(crate) struct Budget<'a> {
     out: Option<&'a mut Vec<u8>>,
     len: usize,
     max: usize,
-    countable: usize,
 }
 
-/// The output would pass the budget, or what is countable.
-struct Over;
+/// The output would pass the budget.
+pub(crate) struct Over;
 
 impl Budget<'_> {
     /// The length after `n` more bytes, if within the budget.
     fn reach(&self, n: u64) -> Result<usize, Over> {
-        let next = usize::try_from(n)
-            .ok()
-            .and_then(|n| self.len.checked_add(n))
-            .filter(|&next| next <= self.countable)
-            .ok_or(Over)?;
-        if next > self.max { Err(Over) } else { Ok(next) }
+        usize::try_from(n).ok().and_then(|n| self.len.checked_add(n)).filter(|&next| next <= self.max).ok_or(Over)
     }
 }
 
@@ -759,7 +858,7 @@ mod tests {
             Err(NumberError::IntegerTooWide { limit: MAX_INTEGER_BITS })
         );
         let at_bound = rational(&(&edge - BigInt::one()), &BigInt::from(2u8));
-        assert_eq!(decode(&encode(&at_bound)), Ok(at_bound));
+        assert_eq!(decode(&encode(&at_bound).unwrap()), Ok(at_bound));
     }
 
     /// The bound is the widest bit length whose every integer has at most `MAX_DIGITS` digits: `2^b < 10^digits`.
@@ -779,7 +878,7 @@ mod tests {
         assert_eq!((bit_length(&n), bit_length(&d)), (MAX_RATIONAL_BITS, MAX_RATIONAL_BITS - 1));
         let k = 8;
         let maximal = Value::array((0..k).map(|_| rational(&n, &d)).collect()).unwrap();
-        let bytes = encode(&maximal);
+        let bytes = encode(&maximal).unwrap();
         let (decoded, calls, widest) = counted(&bytes);
         assert_eq!(decoded.as_ref().ok(), Some(&maximal), "maximal rationals decode");
         assert_eq!(calls, k, "one gcd per rational");
@@ -857,7 +956,7 @@ mod tests {
         }
         let widest = [&edge - BigInt::one(), -(&edge)].map(|n| Value::integer(n).unwrap());
         let array = Value::array([widest.clone(), widest].concat()).unwrap();
-        let (decoded, calls, bytes) = counted_magnitudes(&encode(&array));
+        let (decoded, calls, bytes) = counted_magnitudes(&encode(&array).unwrap());
         assert_eq!(decoded, Ok(array));
         assert_eq!((calls, bytes), (4, 4153));
         // a rational part too wide is RationalTooWide, refused from its length too
@@ -939,25 +1038,33 @@ mod tests {
         (0..k).fold(leaf, |v, _| Value::array(vec![v.clone(), v]).unwrap())
     }
 
-    /// A 32-bit `usize` stands in as a small countable bound: no count clamps or wraps into a success.
+    /// The ceiling: past it, every form refuses with it as the limit, a larger limit included, from the weight alone
+    /// when the weight is over; below it, a limit is exact and the buffer stays within it.
     #[test]
-    fn lengths_past_what_is_countable_are_refused_not_clamped() {
-        // 2^32 - 1 nodes of null encode in 2^33 - 1 bytes: over a 32-bit count, refused by weight alone
+    fn the_ceiling_bounds_every_limit_and_the_forms_without_one() {
+        use crate::hash::{Hashing, Sha256};
+        let ceiling = TooLarge { limit: super::MAX_ENCODED_BYTES };
+        // 2^32 - 1 nodes of null encode in 2^33 - 1 bytes: past the ceiling, refused by weight alone
         let nulls = doubled(Value::Null, 32);
-        let bound = usize::try_from(u32::MAX).unwrap();
-        assert_eq!(within(&nulls, bound, bound, None), Err(TooLarge { limit: bound }), "32-bit");
-        // within the countable weight but over it in bytes (u64::MAX: weight 2, 9 bytes): 383 weight, 1279 bytes
+        assert_eq!(super::encode(&nulls), Err(ceiling));
+        assert_eq!(super::encode_within(&nulls, usize::MAX), Err(ceiling), "a limit past the ceiling is the ceiling");
+        assert_eq!(super::encoded_len_within(&nulls, super::MAX_ENCODED_BYTES + 1), Err(ceiling));
+        assert_eq!(super::encode_into(&mut Hashing::<Sha256>::new(), &nulls), Err(ceiling));
+        // u64::MAX weighs 2 in 9 bytes: 383 weight, 1279 bytes, so measured between the weight and the limit
         let ints = doubled(Value::int(u64::MAX), 7);
         assert_eq!(ints.weight(), 383);
-        assert_eq!(super::encode(&ints).len(), 1279);
-        assert_eq!(within(&ints, 1000, 1000, None), Err(TooLarge { limit: 1000 }), "past the count");
+        assert_eq!(super::encode(&ints).map(|e| e.len()), Ok(1279));
+        assert_eq!(super::encoded_len_within(&ints, 1000), Err(TooLarge { limit: 1000 }), "past the limit");
         let mut out = vec![];
-        assert_eq!(within(&ints, 1000, 1000, Some(&mut out)).map(|_| ()), Err(TooLarge { limit: 1000 }));
+        assert_eq!(within(&ints, 1000, Some(&mut out)).map(|_| ()), Err(TooLarge { limit: 1000 }));
         assert!(out.capacity() <= 1000, "the buffer stays within the budget");
-        // under a smaller limit, the refusal names that limit
-        assert_eq!(within(&ints, 500, 1000, None), Err(TooLarge { limit: 500 }));
-        // and a countable length within the limit is exact
-        assert_eq!(within(&ints, 1279, 2000, None), Ok(1279));
+        assert_eq!(super::encoded_len_within(&ints, 1278), Err(TooLarge { limit: 1278 }), "one byte under");
+        assert_eq!(super::encoded_len_within(&ints, 1279), Ok(1279), "at its length");
+        assert_eq!(super::encoded_len_within(&ints, usize::MAX), Ok(1279), "a limit past the ceiling");
+        // the hashing path refuses before it absorbs a byte: the hash is unchanged by a refusal
+        let mut h = Hashing::<Sha256>::new();
+        assert_eq!(super::encode_into_within(&mut h, &ints, 1278), Err(TooLarge { limit: 1278 }));
+        assert_eq!(h.finish(), Hashing::<Sha256>::new().finish(), "nothing absorbed");
     }
 
     /// What the walk hands a sink: how many bytes, and the longest piece it made itself (a head, or an integer's
@@ -1021,7 +1128,7 @@ mod tests {
                 ("bytes", &bytes, &lent_bytes[..]),
             ] {
                 let (total, longest_made) = pieces(v, lent);
-                assert_eq!(total, super::encode(v).len(), "{name} of {n}: every byte, once");
+                assert_eq!(Ok(total), super::encode(v).map(|e| e.len()), "{name} of {n}: every byte, once");
                 assert!(longest_made <= 9, "{name} of {n}: the walk made a piece of {longest_made} bytes");
             }
         }

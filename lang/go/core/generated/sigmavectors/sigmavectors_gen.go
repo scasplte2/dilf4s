@@ -63,7 +63,7 @@ func EncodeSigmaCase(x SigmaCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[Hex0x]{Lo: 0, Hi: -1, Enc: EncodeHex0x, Dec: DecodeHex0x}.Encode(x.Secrets, inner)
+	f3, err := core.VecOf[Hex0x]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex0x, Dec: DecodeHex0x}.Encode(x.Secrets, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -100,7 +100,7 @@ func DecodeSigmaCase(v core.Value) (SigmaCase, error) {
 	if err != nil {
 		return SigmaCase{}, err
 	}
-	f3, err := core.Required(f, "secrets", core.VecOf[Hex0x]{Lo: 0, Hi: -1, Enc: EncodeHex0x, Dec: DecodeHex0x}.Decode)
+	f3, err := core.Required(f, "secrets", core.VecOf[Hex0x]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex0x, Dec: DecodeHex0x}.Decode)
 	if err != nil {
 		return SigmaCase{}, err
 	}
@@ -228,7 +228,7 @@ func EncodeSigmaProposition(x SigmaProposition, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.EncodeOptional(x.Children, inner, core.VecOf[SigmaProposition]{Lo: 0, Hi: -1, Enc: EncodeSigmaProposition, Dec: DecodeSigmaProposition}.Encode)
+	f7, err := core.EncodeOptional(x.Children, inner, core.VecOf[SigmaProposition]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaProposition, Dec: DecodeSigmaProposition}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -269,7 +269,7 @@ func DecodeSigmaProposition(v core.Value) (SigmaProposition, error) {
 	if err != nil {
 		return SigmaProposition{}, err
 	}
-	f7, err := core.OptionalField(f, "children", core.VecOf[SigmaProposition]{Lo: 0, Hi: -1, Enc: EncodeSigmaProposition, Dec: DecodeSigmaProposition}.Decode)
+	f7, err := core.OptionalField(f, "children", core.VecOf[SigmaProposition]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaProposition, Dec: DecodeSigmaProposition}.Decode)
 	if err != nil {
 		return SigmaProposition{}, err
 	}
@@ -345,7 +345,7 @@ func EncodeSigmaVectors(x SigmaVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[SigmaCase]{Lo: 0, Hi: -1, Enc: EncodeSigmaCase, Dec: DecodeSigmaCase}.Encode(x.Cases, inner)
+	f3, err := core.VecOf[SigmaCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaCase, Dec: DecodeSigmaCase}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -368,7 +368,7 @@ func DecodeSigmaVectors(v core.Value) (SigmaVectors, error) {
 	if err != nil {
 		return SigmaVectors{}, err
 	}
-	f3, err := core.Required(f, "cases", core.VecOf[SigmaCase]{Lo: 0, Hi: -1, Enc: EncodeSigmaCase, Dec: DecodeSigmaCase}.Decode)
+	f3, err := core.Required(f, "cases", core.VecOf[SigmaCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeSigmaCase, Dec: DecodeSigmaCase}.Decode)
 	if err != nil {
 		return SigmaVectors{}, err
 	}

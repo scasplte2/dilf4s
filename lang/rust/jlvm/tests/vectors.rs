@@ -87,6 +87,8 @@ fn run(jlvm: &Jlvm<Native>, case: &JlvmCase, default_limit: u64) -> Outcome {
 enum Seen {
     Value(String),
     Error(JlvmErrorView),
+    /// A result whose encoding passes the ceiling, which no row records.
+    Unencodable(cbor::TooLarge),
 }
 
 fn recorded(o: &JlvmOutcome) -> Seen {
@@ -98,7 +100,7 @@ fn recorded(o: &JlvmOutcome) -> Seen {
 
 fn actual(o: &Outcome) -> Seen {
     match &o.result {
-        Ok(v) => Seen::Value(hex::encode(&cbor::encode(v))),
+        Ok(v) => cbor::encode(v).map_or_else(Seen::Unencodable, |b| Seen::Value(hex::encode(&b))),
         Err(e) => Seen::Error(e.view()),
     }
 }
@@ -272,7 +274,7 @@ fn every_canonical_form_is_read_as_its_row_says() {
         let want = recorded(&row.outcome);
         assert_eq!(read_as(from_canonical(&form)), want, "{}", row.name);
         if form.weight() <= 1 << 20 {
-            assert_eq!(read_as(decode(&cbor::encode(&form))), want, "{}, from its CBOR", row.name);
+            assert_eq!(read_as(decode(&cbor::encode(&form).unwrap())), want, "{}, from its CBOR", row.name);
             written += 1;
         } else {
             unwritten.push((row.name.as_str(), want));

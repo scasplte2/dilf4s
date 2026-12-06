@@ -190,7 +190,9 @@ class ByteLength:
     """A byte string outside the schema's size.
 
     Attributes:
-        actual: Its length in bytes.
+        actual: Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a
+            caller's bytes, which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading
+            them.
         lower: The least length.
         upper: The greatest length, if bounded.
     """
@@ -224,8 +226,9 @@ class ArrayLength:
     """An array outside the schema's size.
 
     Attributes:
-        actual: Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`)
-            may have any length in no memory.
+        actual: Its number of elements: 64-bit, past the ceiling the bounds are held to, since an array of a zero-sized
+            type (Rust `Vec<()>`, Go `[]struct{}`) may have any length in no memory, and its length is checked against
+            the bounds before any element is encoded.
         lower: The least number.
         upper: The greatest number, if bounded.
     """

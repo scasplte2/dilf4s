@@ -247,7 +247,7 @@ func EncodeTrieFixture(x TrieFixture, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[TrieEntry]{Lo: 0, Hi: -1, Enc: EncodeTrieEntry, Dec: DecodeTrieEntry}.Encode(x.Entries, inner)
+	f2, err := core.VecOf[TrieEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieEntry, Dec: DecodeTrieEntry}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -276,7 +276,7 @@ func DecodeTrieFixture(v core.Value) (TrieFixture, error) {
 	if err != nil {
 		return TrieFixture{}, err
 	}
-	f2, err := core.Required(f, "entries", core.VecOf[TrieEntry]{Lo: 0, Hi: -1, Enc: EncodeTrieEntry, Dec: DecodeTrieEntry}.Decode)
+	f2, err := core.Required(f, "entries", core.VecOf[TrieEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieEntry, Dec: DecodeTrieEntry}.Decode)
 	if err != nil {
 		return TrieFixture{}, err
 	}
@@ -670,7 +670,7 @@ func EncodeTriePrefixListing(x TriePrefixListing, at core.Encoding) (core.Value,
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[TrieListed]{Lo: 0, Hi: -1, Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Encode(x.Entries, inner)
+	f1, err := core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -687,7 +687,7 @@ func DecodeTriePrefixListing(v core.Value) (TriePrefixListing, error) {
 	if err != nil {
 		return TriePrefixListing{}, err
 	}
-	f1, err := core.Required(f, "entries", core.VecOf[TrieListed]{Lo: 0, Hi: -1, Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Decode)
+	f1, err := core.Required(f, "entries", core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Decode)
 	if err != nil {
 		return TriePrefixListing{}, err
 	}
@@ -759,15 +759,15 @@ func EncodeTrieProofVector(x TrieProofVector, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Keys, inner)
+	f0, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Keys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Prefixes, inner)
+	f1, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Prefixes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[TrieRange]{Lo: 0, Hi: -1, Enc: EncodeTrieRange, Dec: DecodeTrieRange}.Encode(x.Ranges, inner)
+	f2, err := core.VecOf[TrieRange]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRange, Dec: DecodeTrieRange}.Encode(x.Ranges, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -775,15 +775,15 @@ func EncodeTrieProofVector(x TrieProofVector, at core.Encoding) (core.Value, err
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[TrieLookup]{Lo: 0, Hi: -1, Enc: EncodeTrieLookup, Dec: DecodeTrieLookup}.Encode(x.Lookups, inner)
+	f4, err := core.VecOf[TrieLookup]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieLookup, Dec: DecodeTrieLookup}.Encode(x.Lookups, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[TriePrefixListing]{Lo: 0, Hi: -1, Enc: EncodeTriePrefixListing, Dec: DecodeTriePrefixListing}.Encode(x.PrefixListings, inner)
+	f5, err := core.VecOf[TriePrefixListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeTriePrefixListing, Dec: DecodeTriePrefixListing}.Encode(x.PrefixListings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[TrieRangeListing]{Lo: 0, Hi: -1, Enc: EncodeTrieRangeListing, Dec: DecodeTrieRangeListing}.Encode(x.RangeListings, inner)
+	f6, err := core.VecOf[TrieRangeListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRangeListing, Dec: DecodeTrieRangeListing}.Encode(x.RangeListings, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -796,15 +796,15 @@ func DecodeTrieProofVector(v core.Value) (TrieProofVector, error) {
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f0, err := core.Required(f, "keys", core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f0, err := core.Required(f, "keys", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f1, err := core.Required(f, "prefixes", core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f1, err := core.Required(f, "prefixes", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f2, err := core.Required(f, "ranges", core.VecOf[TrieRange]{Lo: 0, Hi: -1, Enc: EncodeTrieRange, Dec: DecodeTrieRange}.Decode)
+	f2, err := core.Required(f, "ranges", core.VecOf[TrieRange]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRange, Dec: DecodeTrieRange}.Decode)
 	if err != nil {
 		return TrieProofVector{}, err
 	}
@@ -812,15 +812,15 @@ func DecodeTrieProofVector(v core.Value) (TrieProofVector, error) {
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f4, err := core.Required(f, "lookups", core.VecOf[TrieLookup]{Lo: 0, Hi: -1, Enc: EncodeTrieLookup, Dec: DecodeTrieLookup}.Decode)
+	f4, err := core.Required(f, "lookups", core.VecOf[TrieLookup]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieLookup, Dec: DecodeTrieLookup}.Decode)
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f5, err := core.Required(f, "prefixListings", core.VecOf[TriePrefixListing]{Lo: 0, Hi: -1, Enc: EncodeTriePrefixListing, Dec: DecodeTriePrefixListing}.Decode)
+	f5, err := core.Required(f, "prefixListings", core.VecOf[TriePrefixListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeTriePrefixListing, Dec: DecodeTriePrefixListing}.Decode)
 	if err != nil {
 		return TrieProofVector{}, err
 	}
-	f6, err := core.Required(f, "rangeListings", core.VecOf[TrieRangeListing]{Lo: 0, Hi: -1, Enc: EncodeTrieRangeListing, Dec: DecodeTrieRangeListing}.Decode)
+	f6, err := core.Required(f, "rangeListings", core.VecOf[TrieRangeListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieRangeListing, Dec: DecodeTrieRangeListing}.Decode)
 	if err != nil {
 		return TrieProofVector{}, err
 	}
@@ -885,7 +885,7 @@ func EncodeTrieRangeEntries(x TrieRangeEntries, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[TrieListed]{Lo: 0, Hi: -1, Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Encode(x.Entries, inner)
+	f0, err := core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -898,7 +898,7 @@ func DecodeTrieRangeEntries(v core.Value) (TrieRangeEntries, error) {
 	if err != nil {
 		return TrieRangeEntries{}, err
 	}
-	f0, err := core.Required(f, "entries", core.VecOf[TrieListed]{Lo: 0, Hi: -1, Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Decode)
+	f0, err := core.Required(f, "entries", core.VecOf[TrieListed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieListed, Dec: DecodeTrieListed}.Decode)
 	if err != nil {
 		return TrieRangeEntries{}, err
 	}
@@ -1074,11 +1074,11 @@ func EncodeTrieVectors(x TrieVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[TrieFixture]{Lo: 0, Hi: -1, Enc: EncodeTrieFixture, Dec: DecodeTrieFixture}.Encode(x.Fixtures, inner)
+	f5, err := core.VecOf[TrieFixture]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieFixture, Dec: DecodeTrieFixture}.Encode(x.Fixtures, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[TrieMalformed]{Lo: 0, Hi: -1, Enc: EncodeTrieMalformed, Dec: DecodeTrieMalformed}.Encode(x.Malformed, inner)
+	f6, err := core.VecOf[TrieMalformed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieMalformed, Dec: DecodeTrieMalformed}.Encode(x.Malformed, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1108,11 +1108,11 @@ func DecodeTrieVectors(v core.Value) (TrieVectors, error) {
 	if err != nil {
 		return TrieVectors{}, err
 	}
-	f5, err := core.Required(f, "fixtures", core.VecOf[TrieFixture]{Lo: 0, Hi: -1, Enc: EncodeTrieFixture, Dec: DecodeTrieFixture}.Decode)
+	f5, err := core.Required(f, "fixtures", core.VecOf[TrieFixture]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieFixture, Dec: DecodeTrieFixture}.Decode)
 	if err != nil {
 		return TrieVectors{}, err
 	}
-	f6, err := core.Required(f, "malformed", core.VecOf[TrieMalformed]{Lo: 0, Hi: -1, Enc: EncodeTrieMalformed, Dec: DecodeTrieMalformed}.Decode)
+	f6, err := core.Required(f, "malformed", core.VecOf[TrieMalformed]{Lo: 0, Hi: core.None[int](), Enc: EncodeTrieMalformed, Dec: DecodeTrieMalformed}.Decode)
 	if err != nil {
 		return TrieVectors{}, err
 	}

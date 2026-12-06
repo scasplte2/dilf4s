@@ -226,27 +226,43 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         }
     }
 
-    /// The hash a trie commits for a value: `valueHash(commit(v))`.
-    pub fn value_hash(&self, value: &Value) -> Digest<H> {
+    /// The hash a trie commits for a value: `valueHash(commit(v))`; a commitment past the encoding ceiling is
+    /// [`TooLarge`](dilf4s_core::cbor::TooLarge), never a digest.
+    pub fn value_hash(&self, value: &Value) -> Result<Digest<H>, dilf4s_core::cbor::TooLarge> {
         self.hashing.value_of(value)
     }
 
+    /// [`Self::value_hash`] of a state value [`check_value`] holds (within [`MAX_VALUE_BYTES`], so far within the
+    /// ceiling): past the ceiling, the refusal [`check_value`] gives a value past [`MAX_VALUE_BYTES`].
+    pub(crate) fn state_value_hash(&self, key: &StateKey, value: &Value) -> Result<Digest<H>, VersionedTrieError> {
+        self.value_hash(value).map_err(|_| VersionedTrieError::TooLarge {
+            subject: VtLimitSubject::StateValue { key: key.preview() },
+            limit: MAX_VALUE_BYTES,
+        })
+    }
+
     /// The hash a trie commits for a byte string (top slots and history entries): `valueHash(0x00 || b)`, which is
-    /// `value_hash(&Value::Bytes(b))`.
-    pub fn bytes_hash(&self, bytes: &[u8]) -> Digest<H> {
-        let mut committed = Vec::with_capacity(bytes.len().saturating_add(1));
-        committed.push(dilf4s_core::commitment::BYTES_TAG);
-        committed.extend_from_slice(bytes);
-        self.hashing.value(&committed)
+    /// `value_hash(&Value::Bytes(b))`, with its refusal: a byte string whose commitment (its length and the tag byte) is
+    /// past the encoding ceiling is [`TooLarge`](dilf4s_core::cbor::TooLarge), from its length, before a byte is hashed.
+    pub fn bytes_hash(&self, bytes: &[u8]) -> Result<Digest<H>, dilf4s_core::cbor::TooLarge> {
+        if bytes.len() >= cbor::MAX_ENCODED_BYTES {
+            return Err(dilf4s_core::cbor::TooLarge { limit: cbor::MAX_ENCODED_BYTES });
+        }
+        Ok(self.slot_hash(bytes))
+    }
+
+    /// [`Self::bytes_hash`] of a version key or a digest, each a few dozen bytes, so far within the ceiling.
+    pub(crate) fn slot_hash(&self, bytes: &[u8]) -> Digest<H> {
+        self.hashing.committed_bytes(bytes)
     }
 
     /// The commitment root of `head`: the root of its top trie (§3).
     pub fn root(&self, head: &Head<K::Version, H>) -> Result<Digest<H>, VersionedTrieError> {
         let vkey = self.vkey(&head.version)?;
         let slots = [
-            (VERSION_SLOT, self.bytes_hash(&vkey)),
-            (STATE_SLOT, self.bytes_hash(head.state_root.as_bytes())),
-            (HISTORY_SLOT, self.bytes_hash(head.history_root.as_bytes())),
+            (VERSION_SLOT, self.slot_hash(&vkey)),
+            (STATE_SLOT, self.slot_hash(head.state_root.as_bytes())),
+            (HISTORY_SLOT, self.slot_hash(head.history_root.as_bytes())),
         ];
         let keys = [[VERSION_SLOT], [STATE_SLOT], [HISTORY_SLOT]];
         Ok(root_from_entries(&self.hashing, self.top, keys.iter().zip(slots).map(|(k, (_, h))| (k.as_slice(), h)))?)

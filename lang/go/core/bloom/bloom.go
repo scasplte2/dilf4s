@@ -194,12 +194,9 @@ func (f Filter) Add(items ...[]byte) (Filter, error) {
 
 // AddValues is f with each of values added as a typed value, by its canonical encoding; one whose encoding is longer
 // than core.MaxEncodedBytes is TooLarge, and nothing is added. Once the filter's parameters have passed, every value's
-// cached weight is checked before any value is hashed: no encoding is shorter than its value's weight.
+// cached weight is checked (no encoding is shorter than its value's weight), then every value's encoded length, before
+// the tagged hash is built: nothing is hashed, not even the tag.
 func (f Filter) AddValues(values ...core.Value) (Filter, error) {
-	t, err := tagged()
-	if err != nil {
-		return Filter{}, err
-	}
 	if err := f.params.check(); err != nil {
 		return Filter{}, err
 	}
@@ -208,7 +205,23 @@ func (f Filter) AddValues(values ...core.Value) (Filter, error) {
 			return Filter{}, core.TooLarge{Limit: core.MaxEncodedBytes}
 		}
 	}
+	for _, v := range values {
+		if err := fits(v); err != nil {
+			return Filter{}, err
+		}
+	}
+	t, err := tagged()
+	if err != nil {
+		return Filter{}, err
+	}
 	return f.with(len(values), func(i int) ([]byte, error) { return t.Content(values[i]) })
+}
+
+// fits is nil if v's encoding is at most core.MaxEncodedBytes long, else its TooLarge: from v's weight when that is
+// over, else measured, without encoding v.
+func fits(v core.Value) error {
+	_, err := core.EncodedLengthWithin(v, core.MaxEncodedBytes)
+	return err
 }
 
 // Contains reports whether f may hold item: false is definitely absent.
@@ -224,9 +237,12 @@ func (f Filter) Contains(item []byte) (bool, error) {
 }
 
 // ContainsValue reports whether f may hold a typed value: false is definitely absent. A value whose encoding is longer
-// than core.MaxEncodedBytes is TooLarge.
+// than core.MaxEncodedBytes is TooLarge, before the tagged hash is built: nothing is hashed, not even the tag.
 func (f Filter) ContainsValue(v core.Value) (bool, error) {
 	if err := f.params.check(); err != nil {
+		return false, err
+	}
+	if err := fits(v); err != nil {
 		return false, err
 	}
 	t, err := tagged()

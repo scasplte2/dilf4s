@@ -168,12 +168,37 @@ func (k Kind) valueKind() ValueKind {
 // size is a length or count as a decode reason holds it.
 func size(n int) uint64 { return uint64(max(n, 0)) }
 
-// upper is a size bound's upper end, absent when hi is negative (unbounded).
-func upper(hi int) Optional[uint64] {
-	if hi < 0 {
-		return None[uint64]()
+// sizeBounds reports whether lo and hi are a schema's size bounds: 0 <= lo <= hi <= MaxEncodedBytes (hi absent:
+// unbounded, lo then at most the ceiling; docs/specs/conformance.md section 6). Any other bound, a negative one
+// included, is the codec's own misuse (schemaSizeBounds), refused before any value is read, as in every SDK.
+func sizeBounds(lo int, hi Optional[int]) bool {
+	top := hi.OrElse(MaxEncodedBytes)
+	return lo >= 0 && lo <= top && top <= MaxEncodedBytes
+}
+
+// boundsMisuse is an encoder's refusal of its own size bounds (sizeBounds).
+func boundsMisuse() error {
+	return typeMismatch(SchemaReasonMisuse{Misuse: CodecMisuseSchemaSizeBounds})
+}
+
+// boundsRefusal is a decoder's refusal of its own size bounds (sizeBounds).
+func boundsRefusal() error { return Failure(DecodeReasonMisuse{Misuse: CodecMisuseSchemaSizeBounds}) }
+
+// bound is a size bound sizeBounds holds, as a refusal holds it: from 0 to MaxEncodedBytes, which a uint32 holds.
+func bound(n int) uint32 { return uint32(min(max(n, 0), MaxEncodedBytes)) }
+
+// upper is a size bound's upper end, absent when unbounded.
+func upper(hi Optional[int]) Optional[uint32] {
+	if h, ok := hi.Get(); ok {
+		return Some(bound(h))
 	}
-	return Some(uint64(hi))
+	return None[uint32]()
+}
+
+// inSize reports whether a length n is lo to hi (hi absent: unbounded).
+func inSize(n, lo int, hi Optional[int]) bool {
+	h, bounded := hi.Get()
+	return n >= lo && (!bounded || n <= h)
 }
 
 // bitsOfMagnitude is the bit length a refusal names beside an integer's sign (docs/specs/conformance.md section 8): |n|'s,
@@ -251,59 +276,63 @@ func DecodeBytes(v Value) ([]byte, error) {
 	return nil, expected(v, ValueKindBytes)
 }
 
-// encodeSizedBytes is a copy of b, if it is lo to hi bytes long (hi negative: unbounded).
-func encodeSizedBytes(b []byte, lo, hi int) (Value, error) {
-	if len(b) < lo || (hi >= 0 && len(b) > hi) {
-		return Value{}, typeMismatch(SchemaReasonByteLength{Actual: size(len(b)), Lower: size(lo), Upper: upper(hi)})
+// encodeSizedBytes is a copy of b, if it is lo to hi bytes long (bounds sizeBounds holds).
+func encodeSizedBytes(b []byte, lo int, hi Optional[int]) (Value, error) {
+	if !inSize(len(b), lo, hi) {
+		return Value{}, typeMismatch(SchemaReasonByteLength{Actual: size(len(b)), Lower: bound(lo), Upper: upper(hi)})
 	}
 	return Bytes(b), nil
 }
 
-// decodeSizedBytes is a copy of the byte string v, if it is lo to hi bytes long (hi negative: unbounded).
-func decodeSizedBytes(v Value, lo, hi int) ([]byte, error) {
+// decodeSizedBytes is a copy of the byte string v, if it is lo to hi bytes long (bounds sizeBounds holds).
+func decodeSizedBytes(v Value, lo int, hi Optional[int]) ([]byte, error) {
 	if v.Kind() != KindBytes {
 		return nil, expected(v, ValueKindBytes)
 	}
 	n := len(v.n.bytes)
-	if n < lo || (hi >= 0 && n > hi) {
-		return nil, Failure(DecodeReasonByteLength{Actual: size(n), Lower: size(lo), Upper: upper(hi)})
+	if !inSize(n, lo, hi) {
+		return nil, Failure(DecodeReasonByteLength{Actual: size(n), Lower: bound(lo), Upper: upper(hi)})
 	}
 	return slices.Clone(v.n.bytes), nil
 }
 
 // DecodeFixedBytes copies the byte string v into out, if it is exactly len(out) bytes long: a generated model holds a
-// byte string of one size as an array, which is copied by value and so never aliased.
+// byte string of one size as an array, which is copied by value and so never aliased. Its size bounds are len(out) and
+// len(out): past MaxEncodedBytes, the codec's misuse (schemaSizeBounds), refused before v is read.
 func DecodeFixedBytes(v Value, out []byte) error {
+	if !sizeBounds(len(out), Some(len(out))) {
+		return boundsRefusal()
+	}
 	if v.Kind() != KindBytes {
 		return expected(v, ValueKindBytes)
 	}
 	if len(v.n.bytes) != len(out) {
-		return Failure(DecodeReasonByteLength{Actual: size(len(v.n.bytes)), Lower: size(len(out)), Upper: Some(size(len(out)))})
+		return Failure(DecodeReasonByteLength{Actual: size(len(v.n.bytes)), Lower: bound(len(out)), Upper: Some(bound(len(out)))})
 	}
 	copy(out, v.n.bytes)
 	return nil
 }
 
-// encodeSizedText is the text s, if its UTF-8 encoding is lo to hi bytes long (hi negative: unbounded).
-func encodeSizedText(s string, lo, hi int) (Value, error) {
+// encodeSizedText is the text s, if its UTF-8 encoding is lo to hi bytes long (bounds sizeBounds holds).
+func encodeSizedText(s string, lo int, hi Optional[int]) (Value, error) {
 	t, err := Text(s)
 	if err != nil {
 		return Value{}, err
 	}
-	if len(s) < lo || (hi >= 0 && len(s) > hi) {
-		return Value{}, typeMismatch(SchemaReasonTextLength{Actual: size(len(s)), Lower: size(lo), Upper: upper(hi)})
+	if !inSize(len(s), lo, hi) {
+		return Value{}, typeMismatch(SchemaReasonTextLength{Actual: size(len(s)), Lower: bound(lo), Upper: upper(hi)})
 	}
 	return t, nil
 }
 
-// decodeSizedText is the text v, if its UTF-8 encoding is lo to hi bytes long (hi negative: unbounded).
-func decodeSizedText(v Value, lo, hi int) (string, error) {
+// decodeSizedText is the text v, if its UTF-8 encoding is lo to hi bytes long (bounds sizeBounds holds).
+func decodeSizedText(v Value, lo int, hi Optional[int]) (string, error) {
 	s, ok := v.AsText()
 	if !ok {
 		return "", expected(v, ValueKindText)
 	}
-	if len(s) < lo || (hi >= 0 && len(s) > hi) {
-		return "", Failure(DecodeReasonTextLength{Actual: size(len(s)), Lower: size(lo), Upper: upper(hi)})
+	if !inSize(len(s), lo, hi) {
+		return "", Failure(DecodeReasonTextLength{Actual: size(len(s)), Lower: bound(lo), Upper: upper(hi)})
 	}
 	return s, nil
 }
@@ -750,15 +779,15 @@ func NoAlternative(name string) error {
 
 // ------------------------------------------------------------------------------------------------ containers
 
-// encodeVec is the array of xs, each encoded by enc one level down, if it has min to max elements (max negative:
-// unbounded).
-func encodeVec[T any](xs []T, lo, hi int, at Encoding, enc func(T, Encoding) (Value, error)) (Value, error) {
+// encodeVec is the array of xs, each encoded by enc one level down, if it has lo to hi elements (bounds sizeBounds
+// holds).
+func encodeVec[T any](xs []T, lo int, hi Optional[int], at Encoding, enc func(T, Encoding) (Value, error)) (Value, error) {
 	inner, err := at.Nested()
 	if err != nil {
 		return Value{}, err
 	}
-	if len(xs) < lo || (hi >= 0 && len(xs) > hi) {
-		return Value{}, typeMismatch(SchemaReasonArrayLength{Actual: size(len(xs)), Lower: size(lo), Upper: upper(hi)})
+	if !inSize(len(xs), lo, hi) {
+		return Value{}, typeMismatch(SchemaReasonArrayLength{Actual: size(len(xs)), Lower: bound(lo), Upper: upper(hi)})
 	}
 	// the array's own node; each element weighs at least 1, so an array of more than the budget left is refused in
 	// O(1), before anything is allocated (a slice of a zero-size type may be any length in no memory)
@@ -786,15 +815,15 @@ func encodeVec[T any](xs []T, lo, hi int, at Encoding, enc func(T, Encoding) (Va
 	return arrayOf(items)
 }
 
-// decodeVec is the elements of the array v, each decoded by dec, if it has min to max elements (max negative:
-// unbounded).
-func decodeVec[T any](v Value, lo, hi int, dec func(Value) (T, error)) ([]T, error) {
+// decodeVec is the elements of the array v, each decoded by dec, if it has lo to hi elements (bounds sizeBounds
+// holds).
+func decodeVec[T any](v Value, lo int, hi Optional[int], dec func(Value) (T, error)) ([]T, error) {
 	if v.Kind() != KindArray {
 		return nil, expected(v, ValueKindArray)
 	}
 	n := len(v.n.items)
-	if n < lo || (hi >= 0 && n > hi) {
-		return nil, Failure(DecodeReasonArrayLength{Actual: size(n), Lower: size(lo), Upper: upper(hi)})
+	if !inSize(n, lo, hi) {
+		return nil, Failure(DecodeReasonArrayLength{Actual: size(n), Lower: bound(lo), Upper: upper(hi)})
 	}
 	// grown from nothing as the elements decode, never ahead of them: an element type may be far larger than the value
 	// it decodes from (a fixed byte array from a null), so no slot is made for an element that has not decoded
@@ -1081,30 +1110,53 @@ func (c IntIn) Encode(x Int, at Encoding) (Value, error) { return at.built(encod
 // Decode is the integer v, if it is in range.
 func (c IntIn) Decode(v Value) (Int, error) { return decodeIntIn(v, c.Lo, c.Hi) }
 
-// SizedBytes is a byte string of Lo to Hi bytes (Hi negative: unbounded).
-type SizedBytes struct{ Lo, Hi int }
+// SizedBytes is a byte string of Lo to Hi bytes (Hi absent: unbounded). Bounds other than 0 <= Lo <= Hi <=
+// MaxEncodedBytes (sizeBounds) make a codec that refuses every value as its misuse (schemaSizeBounds), before reading it.
+type SizedBytes struct {
+	Lo int
+	Hi Optional[int]
+}
 
 // Encode is a copy of b, if it is in size.
 func (c SizedBytes) Encode(b []byte, at Encoding) (Value, error) {
-	if len(b) < c.Lo || (c.Hi >= 0 && len(b) > c.Hi) {
+	if !sizeBounds(c.Lo, c.Hi) {
+		return Value{}, boundsMisuse()
+	}
+	if !inSize(len(b), c.Lo, c.Hi) {
 		return encodeSizedBytes(b, c.Lo, c.Hi)
 	}
 	return EncodeBytes(b, at)
 }
 
 // Decode is a copy of the byte string v, if it is in size.
-func (c SizedBytes) Decode(v Value) ([]byte, error) { return decodeSizedBytes(v, c.Lo, c.Hi) }
+func (c SizedBytes) Decode(v Value) ([]byte, error) {
+	if !sizeBounds(c.Lo, c.Hi) {
+		return nil, boundsRefusal()
+	}
+	return decodeSizedBytes(v, c.Lo, c.Hi)
+}
 
-// SizedText is text whose UTF-8 encoding is Lo to Hi bytes long (Hi negative: unbounded).
-type SizedText struct{ Lo, Hi int }
+// SizedText is text whose UTF-8 encoding is Lo to Hi bytes long (Hi absent: unbounded), with SizedBytes's bounds.
+type SizedText struct {
+	Lo int
+	Hi Optional[int]
+}
 
 // Encode is the text s, if it is in size.
 func (c SizedText) Encode(s string, at Encoding) (Value, error) {
+	if !sizeBounds(c.Lo, c.Hi) {
+		return Value{}, boundsMisuse()
+	}
 	return at.text(s, func(s string) (Value, error) { return encodeSizedText(s, c.Lo, c.Hi) })
 }
 
 // Decode is the text v, if it is in size.
-func (c SizedText) Decode(v Value) (string, error) { return decodeSizedText(v, c.Lo, c.Hi) }
+func (c SizedText) Decode(v Value) (string, error) {
+	if !sizeBounds(c.Lo, c.Hi) {
+		return "", boundsRefusal()
+	}
+	return decodeSizedText(v, c.Lo, c.Hi)
+}
 
 // Matching is text matching Pattern (CDDL text .regexp).
 type Matching struct{ Pattern TextPattern }
@@ -1117,12 +1169,13 @@ func (c Matching) Encode(s string, at Encoding) (Value, error) {
 // Decode is the text v, if it matches.
 func (c Matching) Decode(v Value) (string, error) { return decodeMatching(v, c.Pattern) }
 
-// SizedMatching is text of Lo to Hi UTF-8 bytes (Hi negative: unbounded) matching Pattern (CDDL
-// `(text .size (lo..hi)) .regexp`): the size first, so a text past it is refused by its length before the pattern
-// reads it.
+// SizedMatching is text of Lo to Hi UTF-8 bytes (Hi absent: unbounded, with SizedBytes's bounds) matching Pattern
+// (CDDL `(text .size (lo..hi)) .regexp`): the size first, so a text past it is refused by its length before the
+// pattern reads it.
 type SizedMatching struct {
 	Pattern TextPattern
-	Lo, Hi  int
+	Lo      int
+	Hi      Optional[int]
 }
 
 // Encode is the text s, if it is in size and matches.
@@ -1141,17 +1194,22 @@ func (c SizedMatching) Decode(v Value) (string, error) {
 	return Matching{Pattern: c.Pattern}.Decode(v)
 }
 
-// VecOf is a homogeneous array of Lo to Hi elements (Hi negative: unbounded), each read and written by Enc and Dec.
+// VecOf is a homogeneous array of Lo to Hi elements (Hi absent: unbounded, with SizedBytes's bounds), each read and
+// written by Enc and Dec.
 type VecOf[T any] struct {
-	Lo, Hi int
-	Enc    func(T, Encoding) (Value, error)
-	Dec    func(Value) (T, error)
+	Lo  int
+	Hi  Optional[int]
+	Enc func(T, Encoding) (Value, error)
+	Dec func(Value) (T, error)
 }
 
 // Encode is the array of xs, one level down from at.
 func (c VecOf[T]) Encode(xs []T, at Encoding) (Value, error) {
 	if c.Enc == nil {
 		return Value{}, noEncoder()
+	}
+	if !sizeBounds(c.Lo, c.Hi) {
+		return Value{}, boundsMisuse()
 	}
 	return encodeVec(xs, c.Lo, c.Hi, at, c.Enc)
 }
@@ -1160,6 +1218,9 @@ func (c VecOf[T]) Encode(xs []T, at Encoding) (Value, error) {
 func (c VecOf[T]) Decode(v Value) ([]T, error) {
 	if c.Dec == nil {
 		return nil, noDecoder()
+	}
+	if !sizeBounds(c.Lo, c.Hi) {
+		return nil, boundsRefusal()
 	}
 	return decodeVec(v, c.Lo, c.Hi, c.Dec)
 }

@@ -153,7 +153,7 @@ fn proofs() {
                 for l in p.listings.iter().flatten() {
                     let ns = StateNamespace::parse(&l.namespace).unwrap();
                     let expected: Vec<(StateKey, Digest<H>)> =
-                        l.entries.iter().map(|e| (key(&e.key), vt.value_hash(&value(&e.value)))).collect();
+                        l.entries.iter().map(|e| (key(&e.key), vt.value_hash(&value(&e.value)).unwrap())).collect();
                     assert_eq!(state.namespace(&ns).unwrap(), expected, "{}: {}", p.name, l.namespace);
                 }
                 // a state proof is not a head proof, nor about a version
@@ -245,8 +245,11 @@ fn deltas_replay_through_a_replica() {
     for c in &v.commits {
         let delta = vt.decode_delta(&value(&c.delta)).unwrap();
         assert_eq!(delta.head.version, c.version);
-        let upserts: Vec<(String, String)> =
-            delta.upserts.iter().map(|(k, x)| (k.to_string(), dilf4s_core::hex::encode(&cbor::encode(x)))).collect();
+        let upserts: Vec<(String, String)> = delta
+            .upserts
+            .iter()
+            .map(|(k, x)| (k.to_string(), dilf4s_core::hex::encode(&cbor::encode(x).unwrap())))
+            .collect();
         let expected: Vec<(String, String)> = c.upserts.iter().map(|e| (e.key.clone(), e.value.clone())).collect();
         assert_eq!(upserts, expected, "version {}", c.version);
         assert_eq!(delta.removes.iter().map(ToString::to_string).collect::<Vec<_>>(), c.removes);
@@ -306,9 +309,10 @@ fn whole(trusted: &Head<u64, H>, chunks: &[SnapshotChunk<u64, H>]) -> Snapshot<u
 fn charge(vt: &Vt, chunk: &SnapshotChunk<u64, H>) -> (u64, u64) {
     match chunk {
         SnapshotChunk::Head(_) => (0, 0),
-        SnapshotChunk::State(es) => {
-            (es.len() as u64, es.iter().map(|(k, v)| (k.as_bytes().len() + cbor::encode(v).len()) as u64).sum())
-        }
+        SnapshotChunk::State(es) => (
+            es.len() as u64,
+            es.iter().map(|(k, v)| (k.as_bytes().len() + cbor::encode(v).unwrap().len()) as u64).sum(),
+        ),
         SnapshotChunk::History(vs) => {
             (vs.len() as u64, vs.iter().map(|(u, s)| (vt.vkey(u).unwrap().len() + s.as_bytes().len()) as u64).sum())
         }
@@ -1135,4 +1139,15 @@ fn snapshot_ordering_names_full_version_keys() {
             "{w}"
         );
     }
+}
+
+/// A byte string as long as the ceiling commits one byte past it: refused from its length as its value would be, its
+/// (zeroed, never touched) pages never read or hashed.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn a_byte_string_as_long_as_the_ceiling_has_no_bytes_hash() {
+    let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
+    let ceiling = cbor::TooLarge { limit: cbor::MAX_ENCODED_BYTES };
+    let long = vec![0u8; cbor::MAX_ENCODED_BYTES];
+    assert_eq!(vt.bytes_hash(&long), Err(ceiling));
 }

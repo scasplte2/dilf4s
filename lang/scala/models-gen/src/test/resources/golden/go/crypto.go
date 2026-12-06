@@ -25,12 +25,12 @@ type Bip39Entropy = []byte
 
 // EncodeBip39Entropy is the canonical value of x, encoded at at.
 func EncodeBip39Entropy(x Bip39Entropy, at core.Encoding) (core.Value, error) {
-	return core.SizedBytes{Lo: 16, Hi: 32}.Encode(x, at)
+	return core.SizedBytes{Lo: 16, Hi: core.Some(32)}.Encode(x, at)
 }
 
 // DecodeBip39Entropy is the Bip39Entropy of v.
 func DecodeBip39Entropy(v core.Value) (Bip39Entropy, error) {
-	return core.SizedBytes{Lo: 16, Hi: 32}.Decode(v)
+	return core.SizedBytes{Lo: 16, Hi: core.Some(32)}.Decode(v)
 }
 
 // BlsSignature is `bls-signature` (shared/schemas/crypto.cddl).

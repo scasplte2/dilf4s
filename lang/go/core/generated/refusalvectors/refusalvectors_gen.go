@@ -108,7 +108,7 @@ func EncodeBuiltValue(x BuiltValue, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Steps, inner, core.VecOf[BuiltStep]{Lo: 0, Hi: -1, Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Encode)
+	f1, err := core.EncodeOptional(x.Steps, inner, core.VecOf[BuiltStep]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -125,7 +125,7 @@ func DecodeBuiltValue(v core.Value) (BuiltValue, error) {
 	if err != nil {
 		return BuiltValue{}, err
 	}
-	f1, err := core.OptionalField(f, "steps", core.VecOf[BuiltStep]{Lo: 0, Hi: -1, Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Decode)
+	f1, err := core.OptionalField(f, "steps", core.VecOf[BuiltStep]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltStep, Dec: DecodeBuiltStep}.Decode)
 	if err != nil {
 		return BuiltValue{}, err
 	}
@@ -352,7 +352,7 @@ func EncodeRefusalCase(x RefusalCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Inputs, inner, core.VecOf[BuiltValue]{Lo: 0, Hi: -1, Enc: EncodeBuiltValue, Dec: DecodeBuiltValue}.Encode)
+	f3, err := core.EncodeOptional(x.Inputs, inner, core.VecOf[BuiltValue]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltValue, Dec: DecodeBuiltValue}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -416,11 +416,11 @@ func EncodeRefusalCase(x RefusalCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f19, err := core.EncodeOptional(x.Entries, inner, core.VecOf[RefusalEntry]{Lo: 0, Hi: -1, Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Encode)
+	f19, err := core.EncodeOptional(x.Entries, inner, core.VecOf[RefusalEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f20, err := core.EncodeOptional(x.Batch, inner, core.VecOf[RefusalUpsert]{Lo: 0, Hi: -1, Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Encode)
+	f20, err := core.EncodeOptional(x.Batch, inner, core.VecOf[RefusalUpsert]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -453,7 +453,7 @@ func DecodeRefusalCase(v core.Value) (RefusalCase, error) {
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f3, err := core.OptionalField(f, "inputs", core.VecOf[BuiltValue]{Lo: 0, Hi: -1, Enc: EncodeBuiltValue, Dec: DecodeBuiltValue}.Decode)
+	f3, err := core.OptionalField(f, "inputs", core.VecOf[BuiltValue]{Lo: 0, Hi: core.None[int](), Enc: EncodeBuiltValue, Dec: DecodeBuiltValue}.Decode)
 	if err != nil {
 		return RefusalCase{}, err
 	}
@@ -517,11 +517,11 @@ func DecodeRefusalCase(v core.Value) (RefusalCase, error) {
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f19, err := core.OptionalField(f, "entries", core.VecOf[RefusalEntry]{Lo: 0, Hi: -1, Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Decode)
+	f19, err := core.OptionalField(f, "entries", core.VecOf[RefusalEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalEntry, Dec: DecodeRefusalEntry}.Decode)
 	if err != nil {
 		return RefusalCase{}, err
 	}
-	f20, err := core.OptionalField(f, "batch", core.VecOf[RefusalUpsert]{Lo: 0, Hi: -1, Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Decode)
+	f20, err := core.OptionalField(f, "batch", core.VecOf[RefusalUpsert]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalUpsert, Dec: DecodeRefusalUpsert}.Decode)
 	if err != nil {
 		return RefusalCase{}, err
 	}
@@ -912,7 +912,7 @@ func EncodeRefusalVectors(x RefusalVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[RefusalCase]{Lo: 0, Hi: -1, Enc: EncodeRefusalCase, Dec: DecodeRefusalCase}.Encode(x.Cases, inner)
+	f3, err := core.VecOf[RefusalCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalCase, Dec: DecodeRefusalCase}.Encode(x.Cases, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -934,7 +934,7 @@ func DecodeRefusalVectors(v core.Value) (RefusalVectors, error) {
 	if _, err := core.Required(f, "hash", core.LiteralText("SHA-256")); err != nil {
 		return RefusalVectors{}, err
 	}
-	f3, err := core.Required(f, "cases", core.VecOf[RefusalCase]{Lo: 0, Hi: -1, Enc: EncodeRefusalCase, Dec: DecodeRefusalCase}.Decode)
+	f3, err := core.Required(f, "cases", core.VecOf[RefusalCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeRefusalCase, Dec: DecodeRefusalCase}.Decode)
 	if err != nil {
 		return RefusalVectors{}, err
 	}

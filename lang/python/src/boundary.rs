@@ -577,6 +577,20 @@ pub(crate) fn gas_limit_arg<'py>(
     Ok(Err(dilf4s_jlvm::LimitReason::GasRange { bits, max }))
 }
 
+/// A byte limit: any int (else a `TypeMismatch`, `integer`), applied as every SDK applies a limit (conformance.md
+/// section 4): a negative one is 0, and one past `usize` is past every encoding, so the ceiling.
+pub(crate) fn byte_limit_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<usize, Fail<'py>> {
+    let py = obj.py();
+    let n = int(obj).ok_or_else(|| at.refused(HostType::Integer))?;
+    if let Ok(v) = n.extract::<usize>() {
+        return Ok(v);
+    }
+    // the sign from int's own method, never a subclass's override
+    let int_type = INT.get_or_try_init(py, || Ok::<_, PyErr>(py.get_type::<PyInt>().into_any().unbind()))?.bind(py);
+    let negative: bool = int_type.getattr("__lt__")?.call1((n, 0))?.extract()?;
+    Ok(if negative { 0 } else { usize::MAX })
+}
+
 /// An int from 0 to 2**64 - 1, else a `TypeMismatch` (`uint64`).
 pub(crate) fn u64_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<u64, Fail<'py>> {
     int(obj).and_then(|n| n.extract::<u64>().ok()).ok_or_else(|| at.refused(HostType::Uint64))

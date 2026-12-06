@@ -1,4 +1,5 @@
 ;# import hash-errors as hash
+;# import limits as limits
 ; The codec error families (docs/specs/canonical-encoding.md, versioned-trie.md section 2; conformance.md sections 1,
 ; 3 and 6), defined once as crypto-errors.cddl defines the crypto families: each `x-error` is a choice of maps, each
 ; led by a distinct "kind" literal, and `x-error-kind` lists the same kinds in the same order. Each SDK gets the family
@@ -8,11 +9,13 @@
 ; codec every model has (conformance.md section 6): a map of its "kind" and that kind's fields.
 
 ; Sizes, counts, offsets, indexes, bit lengths and limits are `uint .le hash.max-safe-integer` (2^53 - 1; Scala `Long`,
-; Rust `u64`, TypeScript `number`), by the integer rule (conformance.md section 6). A field a caller's 64-bit value can
-; reach keeps `uint .le 9223372036854775807` (TypeScript `bigint`): a size bound or byte limit a builder takes, a byte
-; length or offset the reference measures on a caller's ByteVector, which may be a lazy view, and the length of an array
-; a caller encodes, whose elements may take no memory. Caller input is described by its size or position, or held as a
-; preview, never as itself (conformance.md section 8).
+; Rust `u64`, TypeScript `number`), by the integer rule (conformance.md section 6). A byte limit as applied and a
+; schema's size bound are at most the codec ceiling every SDK applies (conformance.md section 4), so they are bounded
+; by it: `limits.canonical-max-encoded-bytes` (2^31 - 9), and a rendering's limit `limits.canonical-max-render-bytes`
+; (2^29 - 24). A field a caller's 64-bit value can reach keeps `uint .le 9223372036854775807` (TypeScript `bigint`): a
+; byte length or offset the reference measures on a caller's ByteVector, which may be a lazy view, and the length of an
+; array a caller encodes, whose elements may take no memory. Caller input is described by its size or position, or held
+; as a preview, never as itself (conformance.md section 8).
 
 ; Why a canonical value, encoding or JSON text was refused. Offsets count bytes of CBOR and UTF-16 code units of JSON
 ; text (the reference's and TypeScript's strings; Rust's JSON offsets count UTF-8 bytes). TypeMismatch is a typed
@@ -255,9 +258,10 @@ pattern-state-key = "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
 preview-refusal = "headTooLong" / "lengthBelowHead" / "headNotFull"
 
 ; A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
-; ("schemaNames") and a family or an enumeration of no cases ("schemaCases") are one in every SDK that can be given
-; them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do not
-; rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+; ("schemaNames"), a family or an enumeration of no cases ("schemaCases"), and size bounds other than 0 <= lo <= hi <=
+; limits.canonical-max-encoded-bytes ("schemaSizeBounds", conformance.md section 6) are one in every SDK that can be
+; given them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do
+; not rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
 ; or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
 ; decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
 ; is not a result; a codec that is not one; a codec referring to itself without reading or writing a container; a codec
@@ -290,28 +294,29 @@ decode-reason = {
   ? "upper": integer-bound //
   ; A byte string outside the schema's size.
   "kind": "ByteLength",
-  ; Its length in bytes.
+  ; Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a caller's bytes,
+  ; which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading them.
   "actual": uint .le 9223372036854775807,
   ; The least length.
-  "lower": uint .le 9223372036854775807,
+  "lower": uint .le limits.canonical-max-encoded-bytes,
   ; The greatest length, if bounded.
-  ? "upper": uint .le 9223372036854775807 //
+  ? "upper": uint .le limits.canonical-max-encoded-bytes //
   ; A text outside the schema's size.
   "kind": "TextLength",
   ; Its length in UTF-8 bytes.
   "actual": uint .le hash.max-safe-integer,
   ; The least length.
-  "lower": uint .le 9223372036854775807,
+  "lower": uint .le limits.canonical-max-encoded-bytes,
   ; The greatest length, if bounded.
-  ? "upper": uint .le 9223372036854775807 //
+  ? "upper": uint .le limits.canonical-max-encoded-bytes //
   ; An array outside the schema's size.
   "kind": "ArrayLength",
   ; Its number of elements.
   "actual": uint .le hash.max-safe-integer,
   ; The least number.
-  "lower": uint .le 9223372036854775807,
+  "lower": uint .le limits.canonical-max-encoded-bytes,
   ; The greatest number, if bounded.
-  ? "upper": uint .le 9223372036854775807 //
+  ? "upper": uint .le limits.canonical-max-encoded-bytes //
   ; A map without a key the schema requires.
   "kind": "MissingKey",
   ; The key.
@@ -480,29 +485,31 @@ schema-reason = {
   ? "upper": integer-bound //
   ; A byte string outside the schema's size.
   "kind": "ByteLength",
-  ; Its length in bytes.
+  ; Its length in bytes: 64-bit, past the ceiling the bounds are held to, as the reference measures a caller's bytes,
+  ; which it may hold as a lazy view as long as 2^63 - 1, against the bounds before reading them.
   "actual": uint .le 9223372036854775807,
   ; The least length.
-  "lower": uint .le 9223372036854775807,
+  "lower": uint .le limits.canonical-max-encoded-bytes,
   ; The greatest length, if bounded.
-  ? "upper": uint .le 9223372036854775807 //
+  ? "upper": uint .le limits.canonical-max-encoded-bytes //
   ; A text outside the schema's size.
   "kind": "TextLength",
   ; Its length in UTF-8 bytes.
   "actual": uint .le hash.max-safe-integer,
   ; The least length.
-  "lower": uint .le 9223372036854775807,
+  "lower": uint .le limits.canonical-max-encoded-bytes,
   ; The greatest length, if bounded.
-  ? "upper": uint .le 9223372036854775807 //
+  ? "upper": uint .le limits.canonical-max-encoded-bytes //
   ; An array outside the schema's size.
   "kind": "ArrayLength",
-  ; Its number of elements: 64-bit, since an array of a zero-sized type (Rust `Vec<()>`, Go `[]struct{}`) may have
-  ; any length in no memory.
+  ; Its number of elements: 64-bit, past the ceiling the bounds are held to, since an array of a zero-sized type (Rust
+  ; `Vec<()>`, Go `[]struct{}`) may have any length in no memory, and its length is checked against the bounds before
+  ; any element is encoded.
   "actual": uint .le 9223372036854775807,
   ; The least number.
-  "lower": uint .le 9223372036854775807,
+  "lower": uint .le limits.canonical-max-encoded-bytes,
   ; The greatest number, if bounded.
-  ? "upper": uint .le 9223372036854775807 //
+  ? "upper": uint .le limits.canonical-max-encoded-bytes //
   ; A text that does not match the schema's pattern.
   "kind": "PatternMismatch",
   ; The pattern.
@@ -612,8 +619,8 @@ host-type =
 encode-error = {
   ; The encoding is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
   "kind": "TooLarge",
-  ; The limit, in bytes.
-  "limit": uint .le 9223372036854775807 //
+  ; The limit, in bytes: never past the encoding ceiling, which a caller's larger limit is applied as.
+  "limit": uint .le limits.canonical-max-encoded-bytes //
   ; An argument not of its type: a value that is not a canonical value, or a limit that is not a number.
   "kind": "TypeMismatch",
   ; Which, and what it should have been.
@@ -632,8 +639,8 @@ render-error = {
   "cause": canonical-error //
   ; The JSON is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
   "kind": "TooLarge",
-  ; The limit, in UTF-8 bytes.
-  "limit": uint .le 9223372036854775807
+  ; The limit, in UTF-8 bytes: never past the rendering ceiling, which a caller's larger limit is applied as.
+  "limit": uint .le limits.canonical-max-render-bytes
 }
 
 render-error-kind = "Canonical" / "TooLarge"

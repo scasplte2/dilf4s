@@ -631,7 +631,7 @@ func EncodeKesVector(x KesVector, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[KesPeriod]{Lo: 0, Hi: -1, Enc: EncodeKesPeriod, Dec: DecodeKesPeriod}.Encode(x.Periods, inner)
+	f5, err := core.VecOf[KesPeriod]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesPeriod, Dec: DecodeKesPeriod}.Encode(x.Periods, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -664,7 +664,7 @@ func DecodeKesVector(v core.Value) (KesVector, error) {
 	if err != nil {
 		return KesVector{}, err
 	}
-	f5, err := core.Required(f, "periods", core.VecOf[KesPeriod]{Lo: 0, Hi: -1, Enc: EncodeKesPeriod, Dec: DecodeKesPeriod}.Decode)
+	f5, err := core.Required(f, "periods", core.VecOf[KesPeriod]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesPeriod, Dec: DecodeKesPeriod}.Decode)
 	if err != nil {
 		return KesVector{}, err
 	}
@@ -694,11 +694,11 @@ func EncodeKesVectors(x KesVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[KesVector]{Lo: 0, Hi: -1, Enc: EncodeKesVector, Dec: DecodeKesVector}.Encode(x.Vectors, inner)
+	f2, err := core.VecOf[KesVector]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesVector, Dec: DecodeKesVector}.Encode(x.Vectors, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[KesRefusal]{Lo: 0, Hi: -1, Enc: EncodeKesRefusal, Dec: DecodeKesRefusal}.Encode(x.Refusals, inner)
+	f3, err := core.VecOf[KesRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesRefusal, Dec: DecodeKesRefusal}.Encode(x.Refusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -717,11 +717,11 @@ func DecodeKesVectors(v core.Value) (KesVectors, error) {
 	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return KesVectors{}, err
 	}
-	f2, err := core.Required(f, "vectors", core.VecOf[KesVector]{Lo: 0, Hi: -1, Enc: EncodeKesVector, Dec: DecodeKesVector}.Decode)
+	f2, err := core.Required(f, "vectors", core.VecOf[KesVector]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesVector, Dec: DecodeKesVector}.Decode)
 	if err != nil {
 		return KesVectors{}, err
 	}
-	f3, err := core.Required(f, "refusals", core.VecOf[KesRefusal]{Lo: 0, Hi: -1, Enc: EncodeKesRefusal, Dec: DecodeKesRefusal}.Decode)
+	f3, err := core.Required(f, "refusals", core.VecOf[KesRefusal]{Lo: 0, Hi: core.None[int](), Enc: EncodeKesRefusal, Dec: DecodeKesRefusal}.Decode)
 	if err != nil {
 		return KesVectors{}, err
 	}

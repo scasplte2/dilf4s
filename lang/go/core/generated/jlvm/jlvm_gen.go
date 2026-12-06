@@ -24,7 +24,7 @@ func EncodeJlvmApply(x JlvmApply, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[JlvmExpr]{Lo: 0, Hi: -1, Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Encode(x.Args, inner)
+	f1, err := core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Encode(x.Args, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -41,7 +41,7 @@ func DecodeJlvmApply(v core.Value) (JlvmApply, error) {
 	if err != nil {
 		return JlvmApply{}, err
 	}
-	f1, err := core.Required(f, "args", core.VecOf[JlvmExpr]{Lo: 0, Hi: -1, Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Decode)
+	f1, err := core.Required(f, "args", core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Decode)
 	if err != nil {
 		return JlvmApply{}, err
 	}
@@ -60,7 +60,7 @@ func EncodeJlvmArray(x JlvmArray, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.VecOf[JlvmExpr]{Lo: 0, Hi: -1, Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Encode(x.Arr, inner)
+	f0, err := core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Encode(x.Arr, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -73,7 +73,7 @@ func DecodeJlvmArray(v core.Value) (JlvmArray, error) {
 	if err != nil {
 		return JlvmArray{}, err
 	}
-	f0, err := core.Required(f, "arr", core.VecOf[JlvmExpr]{Lo: 0, Hi: -1, Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Decode)
+	f0, err := core.Required(f, "arr", core.VecOf[JlvmExpr]{Lo: 0, Hi: core.None[int](), Enc: EncodeJlvmExpr, Dec: DecodeJlvmExpr}.Decode)
 	if err != nil {
 		return JlvmArray{}, err
 	}

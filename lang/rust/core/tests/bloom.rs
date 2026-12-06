@@ -7,11 +7,29 @@ mod common;
 
 use common::{bytes, load};
 use dilf4s_core::bloom::{BloomError, BloomErrorKind, BloomFilter, BloomParams, TAG, item_digest, value_digest};
+use dilf4s_core::built::{Step, build};
+use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::generated::bloom_vectors::{
     BloomCombinationOutcome, BloomCombined, BloomOutcome, BloomRefused, BloomVectors,
 };
 use dilf4s_core::hash::{DomainTag, Sha256, TaggedHash};
-use dilf4s_core::{cbor, hex};
+use dilf4s_core::{Value, cbor, hex};
+
+/// A typed value whose encoding is past the encoding ceiling is `TooLarge` with it, as every SDK refuses it, and a
+/// filter it was refused from is unchanged (docs/specs/conformance.md section 4).
+#[test]
+fn a_value_past_the_encoding_ceiling_is_too_large() {
+    let encode = |v: &Value| cbor::encode(v).unwrap();
+    let pair = encode(&Value::array(vec![Value::text("$"), Value::text("$")]).unwrap());
+    // 2^31 nulls in 2^31 - 1 arrays: the encoding is 2^32 - 1 bytes, a few nodes held
+    let past = build(&encode(&Value::Null), &[Step::Wrap { template: &pair, times: 31 }]).unwrap();
+    let refused = TooLarge { limit: cbor::MAX_ENCODED_BYTES };
+    let mut f = BloomFilter::new(params(64, 3));
+    assert_eq!(value_digest(&past), Err(refused), "its digest");
+    assert_eq!(f.insert_value(&past), Err(refused), "inserting it");
+    assert!(f.is_empty(), "a refused insertion sets no bit");
+    assert_eq!(f.contains_value(&past), Err(refused), "asking for it");
+}
 
 fn vectors() -> BloomVectors {
     load("bloom_v1.json")
@@ -22,7 +40,7 @@ fn params(m: u64, k: u64) -> BloomParams {
 }
 
 fn encoded(f: &BloomFilter) -> String {
-    hex::encode(&cbor::encode(&f.to_value().unwrap()))
+    hex::encode(&cbor::encode(&f.to_value().unwrap()).unwrap())
 }
 
 /// A filter from its canonical CBOR, which must decode and be accepted.
@@ -82,7 +100,7 @@ fn filters_encode_count_and_answer_their_queries() {
             f.insert(&bytes(item));
         }
         for value in &row.values {
-            f.insert_value(&cbor::decode(&bytes(value)).unwrap());
+            f.insert_value(&cbor::decode(&bytes(value)).unwrap()).unwrap();
         }
         assert_eq!(encoded(&f), row.cbor, "{}", row.name);
         assert_eq!(f.set_bits(), row.set_bits, "{}", row.name);
@@ -92,9 +110,9 @@ fn filters_encode_count_and_answer_their_queries() {
         }
         for q in &row.value_queries {
             let value = cbor::decode(&bytes(&q.value)).unwrap();
-            assert_eq!(f.contains_value(&value), q.contains, "{}: value {}", row.name, q.value);
+            assert_eq!(f.contains_value(&value), Ok(q.contains), "{}: value {}", row.name, q.value);
             let by_encoding = item_digest(&bytes(&q.value));
-            assert_eq!(value_digest(&value), by_encoding, "{}: a value hashes as its encoding", row.name);
+            assert_eq!(value_digest(&value), Ok(by_encoding), "{}: a value hashes as its encoding", row.name);
         }
     }
 }

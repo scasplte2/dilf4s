@@ -7,8 +7,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use dilf4s_core::codec::Model as _;
-use dilf4s_core::commitment::value_commitment_into;
+use dilf4s_core::cbor::TooLarge;
+use dilf4s_core::codec::{Model as _, ToCborError};
+use dilf4s_core::commitment::committable;
 use dilf4s_core::generated::zk_jlvm::{
     ZkJlvmCause, ZkJlvmError as ErrorRecord, ZkJlvmGroth16Cause, ZkJlvmHashCause, ZkJlvmMerkleCause, ZkJlvmOutcome,
     ZkJlvmPoseidonCause, ZkJlvmPoseidonMerkleCause, ZkJlvmResult, ZkJlvmSigmaCause, ZkJlvmSigningCause,
@@ -104,6 +105,10 @@ pub enum Unparsed {
     /// A binding's value does not parse.
     // boxed: a JLVM error holding a typed decode failure is large
     Binding(String, Box<JlvmError>),
+    /// The input data's encoding passes the encoding ceiling.
+    DataEncoding(TooLarge),
+    /// A binding value's encoding passes the encoding ceiling.
+    BindingEncoding(String, TooLarge),
 }
 
 impl fmt::Display for Unparsed {
@@ -112,6 +117,8 @@ impl fmt::Display for Unparsed {
             Self::Program(e) => write!(f, "the program does not parse: {e}"),
             Self::Data(e) => write!(f, "the input data does not parse: {e}"),
             Self::Binding(name, e) => write!(f, "binding {name:?} does not parse: {e}"),
+            Self::DataEncoding(e) => write!(f, "the input data: {e}"),
+            Self::BindingEncoding(name, e) => write!(f, "binding {name:?}: {e}"),
         }
     }
 }
@@ -121,6 +128,7 @@ impl core::error::Error for Unparsed {
         match self {
             Self::Program(e) | Self::Data(e) => Some(e),
             Self::Binding(_, e) => Some(e.as_ref()),
+            Self::DataEncoding(e) | Self::BindingEncoding(_, e) => Some(e),
         }
     }
 }
@@ -131,13 +139,14 @@ impl Call {
     /// a name given twice included: the guest refuses that call.
     pub fn of_surface(program: &str, data: &str, env: &[(String, String)], gas_limit: u64) -> Result<Self, Unparsed> {
         let program = parse(program).and_then(|p| p.encode()).map_err(Unparsed::Program)?;
-        let data = parse_value(data).map(|v| cbor::encode(&v)).map_err(Unparsed::Data)?;
+        let data = parse_value(data).map_err(Unparsed::Data)?;
+        let data = cbor::encode(&data).map_err(Unparsed::DataEncoding)?;
         let env = env
             .iter()
             .map(|(name, text)| {
-                parse_value(text)
-                    .map(|v| Binding { name: name.clone(), value: cbor::encode(&v) })
-                    .map_err(|e| Unparsed::Binding(name.clone(), Box::new(e)))
+                let value = parse_value(text).map_err(|e| Unparsed::Binding(name.clone(), Box::new(e)))?;
+                let value = cbor::encode(&value).map_err(|e| Unparsed::BindingEncoding(name.clone(), e))?;
+                Ok(Binding { name: name.clone(), value })
             })
             .collect::<Result<_, _>>()?;
         Ok(Self { program, data, env, gas_limit })
@@ -162,6 +171,8 @@ pub enum Rejected {
     DigestWidth(usize),
     /// The program's identity could not be computed.
     ProgramId(JlvmError),
+    /// A digested value's commitment, or a binding name's encoding, passes the encoding ceiling.
+    TooLarge(TooLarge),
 }
 
 impl fmt::Display for Rejected {
@@ -174,6 +185,7 @@ impl fmt::Display for Rejected {
             Self::Tag(e) => write!(f, "a digest's tag: {e}"),
             Self::DigestWidth(n) => write!(f, "a digest of {n} bytes"),
             Self::ProgramId(e) => write!(f, "the program's identity: {e}"),
+            Self::TooLarge(e) => write!(f, "a digested value: {e}"),
         }
     }
 }
@@ -184,6 +196,7 @@ impl core::error::Error for Rejected {
             Self::Program(e) | Self::ProgramId(e) => Some(e),
             Self::Data(e) | Self::Binding(_, e) => Some(e),
             Self::Tag(e) => Some(e),
+            Self::TooLarge(e) => Some(e),
             Self::Duplicate(_) | Self::DigestWidth(_) => None,
         }
     }
@@ -197,6 +210,11 @@ struct Decoded {
 }
 
 fn decode_call(call: &Call) -> Result<Decoded, Rejected> {
+    // each binding's name against the ceiling first, from its length: O(1) each, before any of the call is decoded or a
+    // name is copied
+    for Binding { name, .. } in &call.env {
+        cbor::encodable_text(name).map_err(Rejected::TooLarge)?;
+    }
     let program = decode(&call.program).map_err(Rejected::Program)?;
     let data = cbor::decode(&call.data).map_err(Rejected::Data)?;
     let mut env = BTreeMap::new();
@@ -209,33 +227,45 @@ fn decode_call(call: &Call) -> Result<Decoded, Rejected> {
     Ok(Decoded { program, data, env })
 }
 
-fn tagged(tag: &str) -> Result<TaggedHash<Sha256>, Rejected> {
-    DomainTag::new(tag).map(TaggedHash::new).map_err(Rejected::Tag)
+fn domain_tag(tag: &str) -> Result<DomainTag, Rejected> {
+    DomainTag::new(tag).map_err(Rejected::Tag)
 }
 
 fn word(bytes: &[u8]) -> Result<[u8; 32], Rejected> {
     bytes.try_into().map_err(|_| Rejected::DigestWidth(bytes.len()))
 }
 
-/// `taggedHash_SHA-256(tag, commit(value))`, the commitment streamed into the hash.
+/// `taggedHash_SHA-256(tag, commit(value))`, the commitment streamed into the hash. A commitment past the ceiling is
+/// refused before anything is hashed, the tag included.
 pub fn value_digest(tag: &str, value: &Value) -> Result<[u8; 32], Rejected> {
-    let mut h = tagged(tag)?.start();
-    value_commitment_into(&mut h, value);
+    let tag = domain_tag(tag)?;
+    let c = committable(value).map_err(Rejected::TooLarge)?;
+    let mut h = TaggedHash::<Sha256>::new(tag).start();
+    c.stream_into(&mut h);
     word(h.finish().as_bytes())
 }
 
 /// The host bindings' digest: [`BINDINGS_TAG`] over each binding's [`BINDING_TAG`] digest of `cbor(name) ||
-/// commit(value)`, in name order. A map would drop a binding to null, which differs from an unbound name.
+/// commit(value)`, in name order. A map would drop a binding to null, which differs from an unbound name. Every name's
+/// encoding (from its length) and every commitment is checked against the ceiling before anything is hashed, the tags
+/// included; each name is then streamed from where it is, never copied or encoded whole.
 pub fn bindings_digest(env: &BTreeMap<String, Value>) -> Result<[u8; 32], Rejected> {
-    let entry = tagged(BINDING_TAG)?;
-    let mut all = tagged(BINDINGS_TAG)?.start();
-    for (name, value) in env {
-        let mut h = entry.start();
-        h.update(&cbor::encode(&Value::text(name.as_str())));
-        value_commitment_into(&mut h, value);
-        all.update(h.finish().as_bytes());
+    let entry_tag = domain_tag(BINDING_TAG)?;
+    let all_tag = domain_tag(BINDINGS_TAG)?;
+    let checked = env
+        .iter()
+        .map(|(name, value)| Ok((cbor::encodable_text(name)?, committable(value)?)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Rejected::TooLarge)?;
+    let entry = TaggedHash::<Sha256>::new(entry_tag);
+    let mut h = TaggedHash::<Sha256>::new(all_tag).start();
+    for (name, value) in checked {
+        let mut b = entry.start();
+        name.stream_into(&mut b);
+        value.stream_into(&mut b);
+        h.update(b.finish().as_bytes());
     }
-    word(all.finish().as_bytes())
+    word(h.finish().as_bytes())
 }
 
 /// A `Crypto` error's committed cause: its family and that family's kind.
@@ -271,6 +301,9 @@ pub fn statement(jlvm: &Jlvm<Native>, call: &Call) -> Result<ZkJlvmStatement, Re
     let id = program.id(HashAlgorithm::Sha256).map_err(Rejected::ProgramId)?;
     let schedule = GasSchedule::LATEST;
     let config = Config { limit: GasLimit(dilf4s_jlvm::Gas::new(call.gas_limit)), schedule };
+    // the input's commitments first: a call whose input has none has no statement, and is never run
+    let input = value_digest(INPUT_TAG, &data)?;
+    let bindings = bindings_digest(&env)?;
     let outcome = jlvm.evaluate(&program, &data, &env, &config);
     let outcome_record = match &outcome.result {
         Ok(v) => ZkJlvmOutcome::ZkJlvmResult(ZkJlvmResult { result: value_digest(RESULT_TAG, v)? }),
@@ -280,8 +313,8 @@ pub fn statement(jlvm: &Jlvm<Native>, call: &Call) -> Result<ZkJlvmStatement, Re
         language: u64::from(VERSION),
         schedule: u64::from(schedule.version),
         program: word(&id)?,
-        input: value_digest(INPUT_TAG, &data)?,
-        bindings: bindings_digest(&env)?,
+        input,
+        bindings,
         gas_limit: call.gas_limit,
         gas_used: outcome.gas_used.value(),
         outcome: outcome_record,
@@ -289,8 +322,8 @@ pub fn statement(jlvm: &Jlvm<Native>, call: &Call) -> Result<ZkJlvmStatement, Re
 }
 
 /// The statement's canonical CBOR: what the guest commits as its public values.
-pub fn public_values(s: &ZkJlvmStatement) -> Result<Vec<u8>, CanonicalError> {
-    s.to_value().map(|v| cbor::encode(&v))
+pub fn public_values(s: &ZkJlvmStatement) -> Result<Vec<u8>, ToCborError> {
+    s.to_cbor()
 }
 
 /// Why public values are not a statement.
@@ -301,7 +334,7 @@ pub enum Undecodable {
     /// They are not a `zk-jlvm-statement`.
     Statement(DecodeFailure),
     /// The decoded statement cannot be encoded again.
-    Encode(CanonicalError),
+    Encode(ToCborError),
     /// They are not the decoded statement's canonical encoding.
     NotCanonical,
 }
@@ -320,7 +353,8 @@ impl fmt::Display for Undecodable {
 impl core::error::Error for Undecodable {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::Cbor(e) | Self::Encode(e) => Some(e),
+            Self::Cbor(e) => Some(e),
+            Self::Encode(e) => Some(e),
             Self::Statement(e) => Some(e),
             Self::NotCanonical => None,
         }

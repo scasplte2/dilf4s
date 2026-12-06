@@ -54,7 +54,7 @@ func EncodeVrfKey(x VrfKey, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[VrfProof]{Lo: 0, Hi: -1, Enc: EncodeVrfProof, Dec: DecodeVrfProof}.Encode(x.Proofs, inner)
+	f3, err := core.VecOf[VrfProof]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfProof, Dec: DecodeVrfProof}.Encode(x.Proofs, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -79,7 +79,7 @@ func DecodeVrfKey(v core.Value) (VrfKey, error) {
 	if err != nil {
 		return VrfKey{}, err
 	}
-	f3, err := core.Required(f, "proofs", core.VecOf[VrfProof]{Lo: 0, Hi: -1, Enc: EncodeVrfProof, Dec: DecodeVrfProof}.Decode)
+	f3, err := core.Required(f, "proofs", core.VecOf[VrfProof]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfProof, Dec: DecodeVrfProof}.Decode)
 	if err != nil {
 		return VrfKey{}, err
 	}
@@ -436,7 +436,7 @@ func EncodeVrfSuite(x VrfSuite, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[VrfKey]{Lo: 0, Hi: -1, Enc: EncodeVrfKey, Dec: DecodeVrfKey}.Encode(x.Keys, inner)
+	f1, err := core.VecOf[VrfKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfKey, Dec: DecodeVrfKey}.Encode(x.Keys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -453,7 +453,7 @@ func DecodeVrfSuite(v core.Value) (VrfSuite, error) {
 	if err != nil {
 		return VrfSuite{}, err
 	}
-	f1, err := core.Required(f, "keys", core.VecOf[VrfKey]{Lo: 0, Hi: -1, Enc: EncodeVrfKey, Dec: DecodeVrfKey}.Decode)
+	f1, err := core.Required(f, "keys", core.VecOf[VrfKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfKey, Dec: DecodeVrfKey}.Decode)
 	if err != nil {
 		return VrfSuite{}, err
 	}
@@ -486,15 +486,15 @@ func EncodeVrfVectors(x VrfVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[VrfSuite]{Lo: 0, Hi: -1, Enc: EncodeVrfSuite, Dec: DecodeVrfSuite}.Encode(x.Suites, inner)
+	f2, err := core.VecOf[VrfSuite]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfSuite, Dec: DecodeVrfSuite}.Encode(x.Suites, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.VecOf[VrfRejection]{Lo: 0, Hi: -1, Enc: EncodeVrfRejection, Dec: DecodeVrfRejection}.Encode(x.Rejections, inner)
+	f3, err := core.VecOf[VrfRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfRejection, Dec: DecodeVrfRejection}.Encode(x.Rejections, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[VrfKeyCase]{Lo: 0, Hi: -1, Enc: EncodeVrfKeyCase, Dec: DecodeVrfKeyCase}.Encode(x.KeyDecoding, inner)
+	f4, err := core.VecOf[VrfKeyCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfKeyCase, Dec: DecodeVrfKeyCase}.Encode(x.KeyDecoding, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -513,15 +513,15 @@ func DecodeVrfVectors(v core.Value) (VrfVectors, error) {
 	if _, err := core.Required(f, "version", core.LiteralInt(2)); err != nil {
 		return VrfVectors{}, err
 	}
-	f2, err := core.Required(f, "suites", core.VecOf[VrfSuite]{Lo: 0, Hi: -1, Enc: EncodeVrfSuite, Dec: DecodeVrfSuite}.Decode)
+	f2, err := core.Required(f, "suites", core.VecOf[VrfSuite]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfSuite, Dec: DecodeVrfSuite}.Decode)
 	if err != nil {
 		return VrfVectors{}, err
 	}
-	f3, err := core.Required(f, "rejections", core.VecOf[VrfRejection]{Lo: 0, Hi: -1, Enc: EncodeVrfRejection, Dec: DecodeVrfRejection}.Decode)
+	f3, err := core.Required(f, "rejections", core.VecOf[VrfRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfRejection, Dec: DecodeVrfRejection}.Decode)
 	if err != nil {
 		return VrfVectors{}, err
 	}
-	f4, err := core.Required(f, "keyDecoding", core.VecOf[VrfKeyCase]{Lo: 0, Hi: -1, Enc: EncodeVrfKeyCase, Dec: DecodeVrfKeyCase}.Decode)
+	f4, err := core.Required(f, "keyDecoding", core.VecOf[VrfKeyCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVrfKeyCase, Dec: DecodeVrfKeyCase}.Decode)
 	if err != nil {
 		return VrfVectors{}, err
 	}

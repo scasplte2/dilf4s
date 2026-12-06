@@ -254,6 +254,11 @@ final class ErrorWire {
       return this;
     }
 
+    Fields optional(String key, java.util.OptionalInt n) {
+      n.ifPresent(x -> put(key, x));
+      return this;
+    }
+
     Value.Map value() {
       return V.ok(Value.map(fields), "a family's map");
     }

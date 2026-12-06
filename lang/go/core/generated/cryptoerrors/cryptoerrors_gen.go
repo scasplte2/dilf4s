@@ -6377,7 +6377,7 @@ func EncodeSigmaProverError(x SigmaProverError, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.VecOf[uint32]{Lo: 0, Hi: 63, Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
+		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6387,7 +6387,7 @@ func EncodeSigmaProverError(x SigmaProverError, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.VecOf[uint32]{Lo: 0, Hi: 63, Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
+		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6407,7 +6407,7 @@ func EncodeSigmaProverError(x SigmaProverError, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.VecOf[uint32]{Lo: 0, Hi: 63, Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
+		f1, err := core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Encode(e.Path, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -6479,7 +6479,7 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: 63, Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
+		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -6489,7 +6489,7 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: 63, Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
+		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
 		if err != nil {
 			return nil, err
 		}
@@ -6509,7 +6509,7 @@ func DecodeSigmaProverError(v core.Value) (SigmaProverError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: 63, Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
+		f0, err := core.Required(f, "path", core.VecOf[uint32]{Lo: 0, Hi: core.Some(63), Enc: core.Uint32In{Lo: 0, Hi: 254}.Encode, Dec: core.Uint32In{Lo: 0, Hi: 254}.Decode}.Decode)
 		if err != nil {
 			return nil, err
 		}

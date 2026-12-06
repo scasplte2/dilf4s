@@ -365,6 +365,82 @@
       "leafHash" : "4e90968f509b384f4aa70605d91cb4905aef1ebe8fe99b82aab894e451756fc3"
     }
   ],
+  "commitmentLimits" : [
+    {
+      "name" : "a nested value: one byte under its tag and encoding, at them and one over",
+      "value" : "a26161a1616bc34901000000000000000061628501d81e820102f5f662c3a9",
+      "maxBytes" : 31,
+      "outcome" : {
+        "encodeError" : {
+          "kind" : "TooLarge",
+          "limit" : 31
+        }
+      }
+    },
+    {
+      "name" : "a nested value: one byte under its tag and encoding, at them and one over",
+      "value" : "a26161a1616bc34901000000000000000061628501d81e820102f5f662c3a9",
+      "maxBytes" : 32,
+      "outcome" : "accepted",
+      "commitment" : "01a26161a1616bc34901000000000000000061628501d81e820102f5f662c3a9"
+    },
+    {
+      "name" : "a nested value: one byte under its tag and encoding, at them and one over",
+      "value" : "a26161a1616bc34901000000000000000061628501d81e820102f5f662c3a9",
+      "maxBytes" : 33,
+      "outcome" : "accepted",
+      "commitment" : "01a26161a1616bc34901000000000000000061628501d81e820102f5f662c3a9"
+    },
+    {
+      "name" : "24 bytes: committed as the tag and the raw bytes, 25, not the tag and their encoding, 26",
+      "value" : "5818abababababababababababababababababababababababab",
+      "maxBytes" : 24,
+      "outcome" : {
+        "encodeError" : {
+          "kind" : "TooLarge",
+          "limit" : 24
+        }
+      }
+    },
+    {
+      "name" : "24 bytes: committed as the tag and the raw bytes, 25, not the tag and their encoding, 26",
+      "value" : "5818abababababababababababababababababababababababab",
+      "maxBytes" : 25,
+      "outcome" : "accepted",
+      "commitment" : "00abababababababababababababababababababababababab"
+    },
+    {
+      "name" : "24 bytes: committed as the tag and the raw bytes, 25, not the tag and their encoding, 26",
+      "value" : "5818abababababababababababababababababababababababab",
+      "maxBytes" : 26,
+      "outcome" : "accepted",
+      "commitment" : "00abababababababababababababababababababababababab"
+    },
+    {
+      "name" : "a value within a limit past the ceiling, which is applied as the ceiling",
+      "value" : "a26161a1616bc34901000000000000000061628501d81e820102f5f662c3a9",
+      "maxBytes" : 1099511627776,
+      "outcome" : "accepted",
+      "commitment" : "01a26161a1616bc34901000000000000000061628501d81e820102f5f662c3a9"
+    },
+    {
+      "name" : "a value past the ceiling, built with shared parts: TooLarge at the ceiling, from its weight",
+      "value" : "f6",
+      "steps" : [
+        {
+          "template" : "8261246124",
+          "times" : 31
+        }
+      ],
+      "maxBytes" : 1099511627776,
+      "outcome" : {
+        "encodeError" : {
+          "kind" : "TooLarge",
+          "limit" : 2147483639
+        }
+      }
+    }
+  ],
   "malformed" : [
     {
       "name" : "index-equals-size",

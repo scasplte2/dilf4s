@@ -10,7 +10,7 @@
  */
 import { bitLengthOf, magnitudeBitsOf } from "./bigint.js";
 import { plainBytes } from "./bytes.js";
-import { decode as decodeCbor, encode as encodeCbor } from "./cbor.js";
+import { decode as decodeCbor, encode as encodeCbor, MAX_ENCODED_BYTES } from "./cbor.js";
 import {
   argumentType,
   decodeFailure as failure,
@@ -142,14 +142,89 @@ interface RecordField {
  */
 const plans = new WeakMap<Codec<unknown>, CodecShape>();
 
+/**
+ * The misuse a codec of this module's was built with itself (size bounds outside conformance.md section 6, functions
+ * that are not functions), never a part's: what a codec reaches, its parts' and its references', is {@link misuseOf}'s,
+ * so a codec built from a misused part is misused as it is and no empty array, absent field or unchosen alternative
+ * hides it, and which misuse it refuses first follows the order of its parts alone. Every entry point refuses it
+ * before it reads any value or input.
+ */
+const misuses = new WeakMap<Codec<unknown>, CodecMisuse>();
+
+/**
+ * A codec's misuse as it is used: its own, or that of any codec it reaches, a reference followed (resolved, as a use
+ * resolves it, once construction is over), so a codec built before its reference was resolved still refuses what that
+ * reference reaches. Found once per codec and kept, in one pass over what it reaches, depth first in the order its
+ * parts were given (each codec once, so a cycle ends): the first misuse that order meets, whichever codecs were used
+ * before. Nothing a codec reaches changes once its references are resolved, and every codec a pass that finds nothing
+ * visits reaches nothing either, so later passes skip it and no codec that reaches nothing is walked twice. (A codec
+ * that does reach a misuse is not skipped: what it would refuse first depends on where a pass starts.) A part that is
+ * not a codec of this module's (a hand-made codec, or no codec at all, refused where it is used) carries none.
+ */
+const reached = new WeakMap<Codec<unknown>, CodecMisuse | null>();
+
+function misuseOf(codec: Codec<unknown>): CodecMisuse | undefined {
+  const known = reached.get(codec);
+  if (known !== undefined) return known ?? undefined;
+  if (!plans.has(codec)) return misuses.get(codec);
+  const seen = new Set<Codec<unknown>>();
+  const pending: Codec<unknown>[] = [codec];
+  let found: CodecMisuse | undefined;
+  while (found === undefined && pending.length > 0) {
+    const c = pending.pop() ?? codec;
+    if (seen.has(c) || reached.get(c) === null) continue;
+    seen.add(c);
+    found = misuses.get(c);
+    const plan = plans.get(c);
+    if (found === undefined && plan !== undefined) {
+      // pushed last first, one at a time (a record or family may have more parts than a call takes arguments), so the
+      // first part is walked first
+      const parts = plan.kind === "defer" ? [plan.resolve()] : partsOf(plan);
+      for (let i = parts.length - 1; i >= 0; i--) pending.push(parts[i] ?? codec);
+    }
+  }
+  if (found !== undefined) {
+    reached.set(codec, found);
+    return found;
+  }
+  for (const c of seen) if (plans.has(c)) reached.set(c, null);
+  return undefined;
+}
+
+/** The codecs a plan holds as parts, whose misuse is its own. */
+function partsOf(plan: CodecShape): readonly Codec<unknown>[] {
+  switch (plan.kind) {
+    case "leaf":
+    case "defer":
+      return [];
+    case "vector":
+      return [plan.element];
+    case "textMap":
+      return [plan.value];
+    case "record":
+      return plan.fields.map((f) => f.codec);
+    case "union":
+      return plan.alternatives.map((a) => a.codec);
+    case "family":
+      return plan.cases.map(([, c]) => c);
+  }
+}
+
 /** A codec of `plan`, which the combinator built from copies and gives to no one: its `shape` is a frozen copy. */
 function codecOf<T>(plan: CodecShape): Codec<T> {
   const codec: Codec<T> = Object.freeze({
     shape: snapshot(plan),
-    encode: (value: T, depth = 0) =>
-      Number.isSafeInteger(depth) && depth >= 0 ? encodeWith(codec, value, depth) : err(argumentType("safeSize", 1)),
+    encode: (value: T, depth = 0) => {
+      const m = misuseOf(codec);
+      if (m !== undefined) return encodeMisuse(m);
+      return Number.isSafeInteger(depth) && depth >= 0 ? encodeWith(codec, value, depth) : err(argumentType("safeSize", 1));
+    },
     // the combinators that built `plan` keep its parts' types, so what it decodes is a `T`
-    decode: (value: Value) => (isValue(value) ? (decodeWith(codec, value) as Result<T, DecodeFailure>) : notAValue()),
+    decode: (value: Value) => {
+      const m = misuseOf(codec);
+      if (m !== undefined) return misuse(m);
+      return isValue(value) ? (decodeWith(codec, value) as Result<T, DecodeFailure>) : notAValue();
+    },
   });
   plans.set(codec, plan);
   return codec;
@@ -228,6 +303,8 @@ const weightBudget = (maxWeight: bigint): bigint => (maxWeight < 0n ? 0n : maxWe
  * outcome changes), so a refusal names a 64-bit budget, never a caller's integer of any size.
  */
 export function decodeWithin<T>(codec: Codec<T>, value: Value, maxWeight: bigint): Result<T, DecodeFailure> {
+  const m = misuseOf(codec);
+  if (m !== undefined) return misuse(m);
   if (!isValue(value)) return notAValue();
   if (!isBigint(maxWeight)) return misuse("weightBudget");
   const budget = weightBudget(maxWeight);
@@ -246,9 +323,22 @@ export const overWeight = (maxWeight: bigint): DecodeFailure =>
 // The entry points walk `codec` themselves, never through its own methods: one of this module's is walked as its
 // `encode` and `decode` walk it (the value and depth already checked), at no extra cost, and a codec made otherwise is
 // called as a part of one is, its result checked ({@link encodedBy}), so it cannot make them throw.
-const encodeAny = <T>(codec: Codec<T>, value: T): Result<Value, CanonicalError> => encodeWith(codec, value, 0);
+// A codec's misuse is refused first, before any value or input is read.
+const encodeAny = <T>(codec: Codec<T>, value: T): Result<Value, CanonicalError> => {
+  const m = misuseOf(codec);
+  return m === undefined ? encodeWith(codec, value, 0) : encodeMisuse(m);
+};
 // the combinators that built `codec` keep its parts' types, so what it decodes is a `T`, as its own `decode` says
-const decodeAny = <T>(codec: Codec<T>, value: Value): Result<T, DecodeFailure> => decodeWith(codec, value) as Result<T, DecodeFailure>;
+const decodeAny = <T>(codec: Codec<T>, value: Value): Result<T, DecodeFailure> => {
+  const m = misuseOf(codec);
+  return m === undefined ? (decodeWith(codec, value) as Result<T, DecodeFailure>) : misuse(m);
+};
+
+/** A codec's misuse as a model's refusal, before any input is read. */
+const modelMisuse = (codec: Codec<unknown>): Err<ModelError> | undefined => {
+  const m = misuseOf(codec);
+  return m === undefined ? undefined : err({ kind: "Decode", failure: misuse(m).error });
+};
 
 /** The canonical CBOR of `value`, as `cbor.encode`: a model holding caller values (`any`) may share parts. */
 export function toCbor<T>(codec: Codec<T>, value: T): Result<Uint8Array, CanonicalError | TooLarge> {
@@ -258,6 +348,8 @@ export function toCbor<T>(codec: Codec<T>, value: T): Result<Uint8Array, Canonic
 
 /** The typed value of canonical CBOR. */
 export function fromCbor<T>(codec: Codec<T>, bytes: Uint8Array): Result<T, ModelError> {
+  const refused = modelMisuse(codec);
+  if (refused !== undefined) return refused;
   // cbor.decode refuses what is not bytes, and reads them through their own slots (plainBytes): its argument is this
   // call's argument 1, so a refusal of it names that
   const v = decodeCbor(bytes);
@@ -268,6 +360,8 @@ export function fromCbor<T>(codec: Codec<T>, bytes: Uint8Array): Result<T, Model
 
 /** The typed value of JSON text (canonical-encoding.md section 3). */
 export function fromJson<T>(codec: Codec<T>, text: string): Result<T, ModelError> {
+  const refused = modelMisuse(codec);
+  if (refused !== undefined) return refused;
   // json.parse's text is this call's argument 1 (its scale bound, the default, is never refused)
   const v = parseJson(text);
   if (!v.ok) return err({ kind: "Canonical", cause: rebased(v.error, 1) });
@@ -332,7 +426,7 @@ const rangeOf = (n: bigint, lo: bigint | null, hi: bigint | null): IntegerRange 
 const outside = (v: IntValue, lo: bigint | null, hi: bigint | null): Err<DecodeFailure> => decodeFailure(rangeWith(v.value < 0n, v.magnitudeBits, lo, hi));
 
 /** An optional upper size, absent when unbounded. */
-const upper = (hi: number | null): { readonly upper?: bigint } => (hi === null ? {} : { upper: BigInt(hi) });
+const upper = (hi: number | null): { readonly upper?: number } => (hi === null ? {} : { upper: hi });
 
 // What a caller can pass past the types (a JavaScript caller, a cast, a missing field) is checked in O(1) before it is
 // read, so it is refused as TypeMismatch rather than thrown on. These take `unknown`: the static type says it holds.
@@ -353,11 +447,23 @@ export const bool: Codec<boolean> = leafOf(
 );
 
 /** A codec that refuses everything, both ways, as `how` misuses it, for a schema built from parts of the wrong type. */
-const refusing = <T>(how: CodecMisuse): Codec<T> => leafOf<T>(() => encodeMisuse(how), () => misuse(how));
+const refusing = <T>(how: CodecMisuse): Codec<T> => {
+  const c = leafOf<T>(() => encodeMisuse(how), () => misuse(how));
+  misuses.set(c, how);
+  return c;
+};
 
-/** Whether `lo` and `hi` are size bounds: `lo` a number, `hi` a number or `null`, neither `NaN`. */
+/**
+ * Whether `lo` and `hi` are size bounds (docs/specs/conformance.md section 6): whole numbers with
+ * `0 <= lo <= hi <= MAX_ENCODED_BYTES`, `hi` `null` when unbounded. No size past the encoding ceiling is held, so a
+ * bound past it is the schema's misuse, as are `NaN`, a fraction and `lo > hi`.
+ */
 const sizeBounds = (lo: unknown, hi: unknown): boolean =>
-  typeof lo === "number" && Number.isSafeInteger(lo) && lo >= 0 && (hi === null || (typeof hi === "number" && Number.isSafeInteger(hi) && hi >= lo));
+  typeof lo === "number" &&
+  Number.isInteger(lo) &&
+  lo >= 0 &&
+  lo <= MAX_ENCODED_BYTES &&
+  (hi === null || (typeof hi === "number" && Number.isInteger(hi) && hi >= lo && hi <= MAX_ENCODED_BYTES));
 
 /**
  * An integer in `lo..hi`, either side unbounded when `null`. Bounds that are not `bigint`s or `null` (from a JavaScript
@@ -400,11 +506,11 @@ export function sizedBytes(lo: number, hi: number | null): Codec<Uint8Array> {
       // the array's own length, never a subclass's `length`
       const view = plainBytes(b);
       if (view === undefined) return notA("bytes");
-      return fits(view.length) ? BytesValue.of(view) : refuse({ kind: "ByteLength", actual: BigInt(view.length), lower: BigInt(lo), ...upper(hi) });
+      return fits(view.length) ? BytesValue.of(view) : refuse({ kind: "ByteLength", actual: BigInt(view.length), lower: lo, ...upper(hi) });
     },
     (v) => {
       if (v.kind !== "bytes") return expected("bytes", v);
-      return fits(v.length) ? ok(v.bytes) : decodeFailure({ kind: "ByteLength", actual: BigInt(v.length), lower: BigInt(lo), ...upper(hi) });
+      return fits(v.length) ? ok(v.bytes) : decodeFailure({ kind: "ByteLength", actual: BigInt(v.length), lower: lo, ...upper(hi) });
     },
   );
 }
@@ -423,11 +529,11 @@ export function sizedText(lo: number, hi: number | null): Codec<string> {
       if (!isString(s)) return notA("text");
       const t = TextValue.of(s);
       if (!t.ok) return t;
-      return fits(s) ? t : refuse({ kind: "TextLength", actual: utf8LengthOf(s), lower: BigInt(lo), ...upper(hi) });
+      return fits(s) ? t : refuse({ kind: "TextLength", actual: utf8LengthOf(s), lower: lo, ...upper(hi) });
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
-      return fits(v.value) ? ok(v.value) : decodeFailure({ kind: "TextLength", actual: utf8LengthOf(v.value), lower: BigInt(lo), ...upper(hi) });
+      return fits(v.value) ? ok(v.value) : decodeFailure({ kind: "TextLength", actual: utf8LengthOf(v.value), lower: lo, ...upper(hi) });
     },
   );
 }
@@ -481,6 +587,9 @@ export function matching(pattern: TextPattern): Codec<string> {
 export function sizedMatching(pattern: TextPattern, lo: number, hi: number | null): Codec<string> {
   const sized = sizedText(lo, hi);
   const matched = matching(pattern);
+  // a new leaf has no parts to walk: either part's misuse is its own
+  const m = misuseOf(sized) ?? misuseOf(matched);
+  if (m !== undefined) return refusing(m);
   return leafOf(
     (s, depth) => {
       const t = sized.encode(s, depth);
@@ -1197,7 +1306,12 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
     codec,
     value,
     (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<Value, CanonicalError> } => {
-      if (s.kind === "defer") return { to: s.resolve() };
+      if (s.kind === "defer") {
+        // a reference's target is checked when it is followed: a misused one is refused before it reads the value
+        const to = s.resolve();
+        const m = misuseOf(to);
+        return m === undefined ? { to } : { done: encodeMisuse(m) };
+      }
       if (s.kind === "family") {
         // a family writes a map: at the limit it is refused as a record is, before any of the value is read
         if (depth >= MAX_DEPTH) return { done: depthExceeded() };
@@ -1227,7 +1341,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       // never through the array's iterator, so the size checked is the size written
       const length: unknown = isArrayGuarded(value) ? (value as readonly unknown[]).length : undefined;
       if (!isArrayLength(length)) return { done: notA("array") };
-      if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: BigInt(length), lower: BigInt(s.min), ...upper(s.max) }) };
+      if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: BigInt(length), lower: s.min, ...upper(s.max) }) };
       return opened({ kind: "vector", items: value as readonly unknown[], length, at: 0, element: s.element, depth: depth + 1, out: [] }, stack);
     }
     case "textMap": {
@@ -1358,7 +1472,11 @@ function openDecoding(codec: Codec<unknown>, value: Value, stack: Decoding[]): D
     codec,
     value,
     (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<unknown, DecodeFailure> } => {
-      if (s.kind === "defer") return { to: s.resolve() };
+      if (s.kind === "defer") {
+        const to = s.resolve();
+        const m = misuseOf(to);
+        return m === undefined ? { to } : { done: misuse(m) };
+      }
       if (s.kind === "family") return familyCase(s, v);
       const i = selectAlternativeOf(v, s.keys, s.texts);
       if (!i.ok) return { done: i };
@@ -1376,7 +1494,7 @@ function openDecoding(codec: Codec<unknown>, value: Value, stack: Decoding[]): D
     case "vector": {
       if (value.kind !== "array") return { done: expected("array", value) };
       const n = value.items.length;
-      if (n < s.min || (s.max !== null && n > s.max)) return { done: decodeFailure({ kind: "ArrayLength", actual: n, lower: BigInt(s.min), ...upper(s.max) }) };
+      if (n < s.min || (s.max !== null && n > s.max)) return { done: decodeFailure({ kind: "ArrayLength", actual: n, lower: s.min, ...upper(s.max) }) };
       const frame: Decoding & { readonly kind: "vector" } = { kind: "vector", items: value.items, element: s.element, at: 0, out: [] };
       stack.push(frame);
       return nextItem(frame, stack);

@@ -50,6 +50,52 @@ func DecodeCanonicalAlgorithm(v core.Value) (CanonicalAlgorithm, error) {
 	return CanonicalAlgorithm{Name: f0, Outcome: f1}, nil
 }
 
+// CanonicalBuiltWrap is `canonical-built-wrap` (shared/schemas/canonical-vectors.cddl).
+//
+// A step of a built value (refusal-vectors.cddl's built-wrap): replaces, "times" times over, every text "$" in the
+// canonical value "template" by the value so far.
+type CanonicalBuiltWrap struct {
+	// Template is the `template` entry.
+	Template Hex
+
+	// Times is the `times` entry.
+	Times uint64
+}
+
+// EncodeCanonicalBuiltWrap is the canonical value of x, encoded at at.
+func EncodeCanonicalBuiltWrap(x CanonicalBuiltWrap, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := EncodeHex(x.Template, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.EncodeUint(x.Times, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("template", f0), core.Req("times", f1))
+}
+
+// DecodeCanonicalBuiltWrap is the CanonicalBuiltWrap of v.
+func DecodeCanonicalBuiltWrap(v core.Value) (CanonicalBuiltWrap, error) {
+	f, err := core.RecordFields(v, "template", "times")
+	if err != nil {
+		return CanonicalBuiltWrap{}, err
+	}
+	f0, err := core.Required(f, "template", DecodeHex)
+	if err != nil {
+		return CanonicalBuiltWrap{}, err
+	}
+	f1, err := core.Required(f, "times", core.DecodeUint)
+	if err != nil {
+		return CanonicalBuiltWrap{}, err
+	}
+	return CanonicalBuiltWrap{Template: f0, Times: f1}, nil
+}
+
 // CanonicalCborRejection is `canonical-cbor-rejection` (shared/schemas/canonical-vectors.cddl).
 //
 // A refusal: the whole error (conformance.md section 2).
@@ -523,9 +569,14 @@ func DecodeCanonicalJsonRejected(v core.Value) (CanonicalJsonRejected, error) {
 
 // CanonicalLimitCase is `canonical-limit-case` (shared/schemas/canonical-vectors.cddl).
 //
-// A budgeted call (sections 2 and 3): cbor.encodeWithin ("cbor") or json.renderWithin ("json") of "value" (its
-// canonical CBOR) within "maxBytes". "output" is its result, exactly when it is accepted: the encoding's hex, or the
-// JSON text.
+// A budgeted call (sections 2, 3 and 4) of "value" within "maxBytes": cbor.encodeWithin ("cbor"), json.renderWithin
+// ("json"), or the content hash within a limit under "contentHashTag" and "contentHashAlgorithm" ("contentHash", the
+// encoding counted against the limit). merkle-vectors.cddl's commitment-limit is the value commitment's. "value" is
+// canonical CBOR; with "steps", it is the leaf a value is built from with shared parts, as refusal-vectors.cddl's
+// built-value is, so a value past a ceiling fits in the file: a loader builds it with sharing and never encodes it whole.
+// A limit past a ceiling (conformance.md section 4) is applied as it, and a form without a limit (cbor.encode, the
+// content hash, and a render without a limit where an SDK has one) gives the outcome at the ceiling. "output" is the
+// result, exactly when it is accepted: the encoding's hex, the JSON text, or the digest's hex.
 type CanonicalLimitCase struct {
 	// Name is the `name` entry.
 	Name string
@@ -535,6 +586,9 @@ type CanonicalLimitCase struct {
 
 	// Value is the `value` entry.
 	Value Hex
+
+	// Steps is the `steps` entry.
+	Steps core.Optional[[]CanonicalBuiltWrap]
 
 	// MaxBytes is the `maxBytes` entry.
 	MaxBytes uint64
@@ -564,24 +618,28 @@ func EncodeCanonicalLimitCase(x CanonicalLimitCase, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeUint(x.MaxBytes, inner)
+	f3, err := core.EncodeOptional(x.Steps, inner, core.VecOf[CanonicalBuiltWrap]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalBuiltWrap, Dec: DecodeCanonicalBuiltWrap}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := EncodeCanonicalLimitOutcome(x.Outcome, inner)
+	f4, err := core.EncodeUint(x.MaxBytes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Output, inner, core.EncodeText)
+	f5, err := EncodeCanonicalLimitOutcome(x.Outcome, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("name", f0), core.Req("encoding", f1), core.Req("value", f2), core.Req("maxBytes", f3), core.Req("outcome", f4), core.Opt("output", f5))
+	f6, err := core.EncodeOptional(x.Output, inner, core.EncodeText)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("encoding", f1), core.Req("value", f2), core.Opt("steps", f3), core.Req("maxBytes", f4), core.Req("outcome", f5), core.Opt("output", f6))
 }
 
 // DecodeCanonicalLimitCase is the CanonicalLimitCase of v.
 func DecodeCanonicalLimitCase(v core.Value) (CanonicalLimitCase, error) {
-	f, err := core.RecordFields(v, "name", "encoding", "value", "maxBytes", "outcome", "output")
+	f, err := core.RecordFields(v, "name", "encoding", "value", "steps", "maxBytes", "outcome", "output")
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
@@ -597,19 +655,23 @@ func DecodeCanonicalLimitCase(v core.Value) (CanonicalLimitCase, error) {
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f3, err := core.Required(f, "maxBytes", core.DecodeUint)
+	f3, err := core.OptionalField(f, "steps", core.VecOf[CanonicalBuiltWrap]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalBuiltWrap, Dec: DecodeCanonicalBuiltWrap}.Decode)
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f4, err := core.Required(f, "outcome", DecodeCanonicalLimitOutcome)
+	f4, err := core.Required(f, "maxBytes", core.DecodeUint)
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	f5, err := core.OptionalField(f, "output", core.DecodeText)
+	f5, err := core.Required(f, "outcome", DecodeCanonicalLimitOutcome)
 	if err != nil {
 		return CanonicalLimitCase{}, err
 	}
-	return CanonicalLimitCase{Name: f0, Encoding: f1, Value: f2, MaxBytes: f3, Outcome: f4, Output: f5}, nil
+	f6, err := core.OptionalField(f, "output", core.DecodeText)
+	if err != nil {
+		return CanonicalLimitCase{}, err
+	}
+	return CanonicalLimitCase{Name: f0, Encoding: f1, Value: f2, Steps: f3, MaxBytes: f4, Outcome: f5, Output: f6}, nil
 }
 
 // CanonicalLimitEncodeRefusal is `canonical-limit-encode-refusal` (shared/schemas/canonical-vectors.cddl).
@@ -653,10 +715,13 @@ const CanonicalLimitEncodingCbor CanonicalLimitEncoding = "cbor"
 // CanonicalLimitEncodingJson is the text "json".
 const CanonicalLimitEncodingJson CanonicalLimitEncoding = "json"
 
+// CanonicalLimitEncodingContentHash is the text "contentHash".
+const CanonicalLimitEncodingContentHash CanonicalLimitEncoding = "contentHash"
+
 // Valid reports whether x is a member of CanonicalLimitEncoding.
 func (x CanonicalLimitEncoding) Valid() bool {
 	switch x {
-	case CanonicalLimitEncodingCbor, CanonicalLimitEncodingJson:
+	case CanonicalLimitEncodingCbor, CanonicalLimitEncodingJson, CanonicalLimitEncodingContentHash:
 		return true
 	}
 	return false
@@ -664,7 +729,7 @@ func (x CanonicalLimitEncoding) Valid() bool {
 
 // AllCanonicalLimitEncoding is every member of CanonicalLimitEncoding, in schema order: a fresh slice.
 func AllCanonicalLimitEncoding() []CanonicalLimitEncoding {
-	return []CanonicalLimitEncoding{CanonicalLimitEncodingCbor, CanonicalLimitEncodingJson}
+	return []CanonicalLimitEncoding{CanonicalLimitEncodingCbor, CanonicalLimitEncodingJson, CanonicalLimitEncodingContentHash}
 }
 
 // EncodeCanonicalLimitEncoding is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -679,7 +744,7 @@ func DecodeCanonicalLimitEncoding(v core.Value) (CanonicalLimitEncoding, error) 
 
 // CanonicalLimitOutcome is `canonical-limit-outcome` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalLimitEncodeRefusal, CanonicalLimitRenderRefusal and CanonicalLimitOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
-// "accepted", or the whole refusal: cbor.encodeWithin's error for "cbor", json.renderWithin's for "json".
+// "accepted", or the whole refusal: the encoder's error for "cbor" and "contentHash", json.renderWithin's for "json".
 type CanonicalLimitOutcome interface {
 	isCanonicalLimitOutcome()
 }
@@ -991,47 +1056,47 @@ func EncodeCanonicalVectors(x CanonicalVectors, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.VecOf[CanonicalJsonCase]{Lo: 0, Hi: -1, Enc: EncodeCanonicalJsonCase, Dec: DecodeCanonicalJsonCase}.Encode(x.Json, inner)
+	f4, err := core.VecOf[CanonicalJsonCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalJsonCase, Dec: DecodeCanonicalJsonCase}.Encode(x.Json, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.VecOf[CanonicalModelCase]{Lo: 0, Hi: -1, Enc: EncodeCanonicalModelCase, Dec: DecodeCanonicalModelCase}.Encode(x.Model, inner)
+	f5, err := core.VecOf[CanonicalModelCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalModelCase, Dec: DecodeCanonicalModelCase}.Encode(x.Model, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[CanonicalRenderRejection]{Lo: 0, Hi: -1, Enc: EncodeCanonicalRenderRejection, Dec: DecodeCanonicalRenderRejection}.Encode(x.RenderRejections, inner)
+	f6, err := core.VecOf[CanonicalRenderRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalRenderRejection, Dec: DecodeCanonicalRenderRejection}.Encode(x.RenderRejections, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.VecOf[CanonicalLimitCase]{Lo: 0, Hi: -1, Enc: EncodeCanonicalLimitCase, Dec: DecodeCanonicalLimitCase}.Encode(x.Limits, inner)
+	f7, err := core.VecOf[CanonicalLimitCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalLimitCase, Dec: DecodeCanonicalLimitCase}.Encode(x.Limits, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: -1, Enc: EncodeCanonicalCborRejection, Dec: DecodeCanonicalCborRejection}.Encode(x.CborRejections, inner)
+	f8, err := core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalCborRejection, Dec: DecodeCanonicalCborRejection}.Encode(x.CborRejections, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: -1, Enc: EncodeCanonicalTaggedHash, Dec: DecodeCanonicalTaggedHash}.Encode(x.TaggedHash, inner)
+	f9, err := core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalTaggedHash, Dec: DecodeCanonicalTaggedHash}.Encode(x.TaggedHash, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.VecOf[CanonicalDigest]{Lo: 0, Hi: -1, Enc: EncodeCanonicalDigest, Dec: DecodeCanonicalDigest}.Encode(x.Digests, inner)
+	f10, err := core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDigest, Dec: DecodeCanonicalDigest}.Encode(x.Digests, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: -1, Enc: EncodeCanonicalDomainTag, Dec: DecodeCanonicalDomainTag}.Encode(x.DomainTags, inner)
+	f11, err := core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDomainTag, Dec: DecodeCanonicalDomainTag}.Encode(x.DomainTags, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: -1, Enc: EncodeCanonicalAlgorithm, Dec: DecodeCanonicalAlgorithm}.Encode(x.Algorithms, inner)
+	f12, err := core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalAlgorithm, Dec: DecodeCanonicalAlgorithm}.Encode(x.Algorithms, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f13, err := core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: -1, Enc: EncodeCanonicalDigestHex, Dec: DecodeCanonicalDigestHex}.Encode(x.DigestHex, inner)
+	f13, err := core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDigestHex, Dec: DecodeCanonicalDigestHex}.Encode(x.DigestHex, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f14, err := core.VecOf[CanonicalExpansion]{Lo: 0, Hi: -1, Enc: EncodeCanonicalExpansion, Dec: DecodeCanonicalExpansion}.Encode(x.Expansions, inner)
+	f14, err := core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalExpansion, Dec: DecodeCanonicalExpansion}.Encode(x.Expansions, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1058,47 +1123,47 @@ func DecodeCanonicalVectors(v core.Value) (CanonicalVectors, error) {
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f4, err := core.Required(f, "json", core.VecOf[CanonicalJsonCase]{Lo: 0, Hi: -1, Enc: EncodeCanonicalJsonCase, Dec: DecodeCanonicalJsonCase}.Decode)
+	f4, err := core.Required(f, "json", core.VecOf[CanonicalJsonCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalJsonCase, Dec: DecodeCanonicalJsonCase}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f5, err := core.Required(f, "model", core.VecOf[CanonicalModelCase]{Lo: 0, Hi: -1, Enc: EncodeCanonicalModelCase, Dec: DecodeCanonicalModelCase}.Decode)
+	f5, err := core.Required(f, "model", core.VecOf[CanonicalModelCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalModelCase, Dec: DecodeCanonicalModelCase}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f6, err := core.Required(f, "renderRejections", core.VecOf[CanonicalRenderRejection]{Lo: 0, Hi: -1, Enc: EncodeCanonicalRenderRejection, Dec: DecodeCanonicalRenderRejection}.Decode)
+	f6, err := core.Required(f, "renderRejections", core.VecOf[CanonicalRenderRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalRenderRejection, Dec: DecodeCanonicalRenderRejection}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f7, err := core.Required(f, "limits", core.VecOf[CanonicalLimitCase]{Lo: 0, Hi: -1, Enc: EncodeCanonicalLimitCase, Dec: DecodeCanonicalLimitCase}.Decode)
+	f7, err := core.Required(f, "limits", core.VecOf[CanonicalLimitCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalLimitCase, Dec: DecodeCanonicalLimitCase}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f8, err := core.Required(f, "cborRejections", core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: -1, Enc: EncodeCanonicalCborRejection, Dec: DecodeCanonicalCborRejection}.Decode)
+	f8, err := core.Required(f, "cborRejections", core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalCborRejection, Dec: DecodeCanonicalCborRejection}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f9, err := core.Required(f, "taggedHash", core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: -1, Enc: EncodeCanonicalTaggedHash, Dec: DecodeCanonicalTaggedHash}.Decode)
+	f9, err := core.Required(f, "taggedHash", core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalTaggedHash, Dec: DecodeCanonicalTaggedHash}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f10, err := core.Required(f, "digests", core.VecOf[CanonicalDigest]{Lo: 0, Hi: -1, Enc: EncodeCanonicalDigest, Dec: DecodeCanonicalDigest}.Decode)
+	f10, err := core.Required(f, "digests", core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDigest, Dec: DecodeCanonicalDigest}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f11, err := core.Required(f, "domainTags", core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: -1, Enc: EncodeCanonicalDomainTag, Dec: DecodeCanonicalDomainTag}.Decode)
+	f11, err := core.Required(f, "domainTags", core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDomainTag, Dec: DecodeCanonicalDomainTag}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f12, err := core.Required(f, "algorithms", core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: -1, Enc: EncodeCanonicalAlgorithm, Dec: DecodeCanonicalAlgorithm}.Decode)
+	f12, err := core.Required(f, "algorithms", core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalAlgorithm, Dec: DecodeCanonicalAlgorithm}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f13, err := core.Required(f, "digestHex", core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: -1, Enc: EncodeCanonicalDigestHex, Dec: DecodeCanonicalDigestHex}.Decode)
+	f13, err := core.Required(f, "digestHex", core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalDigestHex, Dec: DecodeCanonicalDigestHex}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f14, err := core.Required(f, "expansions", core.VecOf[CanonicalExpansion]{Lo: 0, Hi: -1, Enc: EncodeCanonicalExpansion, Dec: DecodeCanonicalExpansion}.Decode)
+	f14, err := core.Required(f, "expansions", core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Enc: EncodeCanonicalExpansion, Dec: DecodeCanonicalExpansion}.Decode)
 	if err != nil {
 		return CanonicalVectors{}, err
 	}

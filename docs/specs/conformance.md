@@ -56,7 +56,7 @@ is informative. The normative fields are:
 
 | Family | Kind | Normative fields |
 |---|---|---|
-| any byte budget | `TooLarge` | `limit`: the limit that was passed: a spec constant, or the caller's own limit as the implementation applies it (a limit past an implementation ceiling is that ceiling) |
+| any byte budget | `TooLarge` | `limit`: the limit that was passed: a spec constant, or the caller's own limit as applied (a limit past the ceiling is the ceiling, §4) |
 | versioned trie | `TooLarge` | `limit`: `MaxValueBytes` (2^20) or `MaxChunkBytes` (2^22) in bytes, or `MaxProofWeight` (2^24) in weight, for a delta or proof the store would produce (§5) |
 | versioned trie | `TooDeep` | `depth` (the value's depth) and `limit`: `MaxValueDepth` (253) |
 | versioned trie | `RootMismatch` | `component`: `root`, `state`, `history` or `parent` (a closed choice, `vt-root-component`); `expected`: the trusted or claimed root (`trusted-root`: its hex, or its width alone when it is not a digest), and `computed`: the recomputed root's hex, each absent where there is none |
@@ -140,28 +140,23 @@ A refusal costs no more than the spec says, whatever the input:
   around them; and `Trie.fromEntriesPar`, which builds its top `parallelDepth` levels by recursion, at a depth the
   caller chooses. Nor do Rust's generated recursive models (the same gap), which drop, clone, compare and format
   through derived code that recurses once per level, however deep a caller built them.
-- **Implementation ceilings.** An SDK whose runtime cannot hold an encoding of any length budgets its unbudgeted forms
-  at a ceiling of its own and refuses past it as `TooLarge`, never with an exception.
-  - **Encodings: 2^31 - 9 bytes** (`MaxEncodedBytes`), the largest array the JVM builds (`Int.MaxValue - 8`). The
-    reference's `Cbor.encode` is `Cbor.encodeWithin` at it, and so is its built value commitment
-    (`ValueCommitment.bytes`). Its streamed forms take the same ceiling, so a hash refuses exactly what a buffer
-    refuses: the content hash (`TaggedHash.value`, `content`, and `valueWithin` for a caller's own limit) and the
-    commitment a Merkle leaf or trie value hashes (`ValueCommitment.source`) refuse past it as `TooLarge` with the
-    ceiling as its limit, checked before the hash absorbs a byte (from the weight when it is over, else measured).
-    Each of its own callers passes the refusal on in its family's kind (a store's `Encoding`; a trie's, a Merkle tree's or
-    a versioned trie's `TooLarge`; the JLVM's `Limit`, or `Crypto` for a claim), never with a throw. The TypeScript SDK
-    encodes, commits and content-hashes within the same ceiling (`cbor.MAX_ENCODED_BYTES`), and a limit it is given
-    past the ceiling is the ceiling. The Rust SDK holds and hashes an encoding of any length: it has no ceiling, so a
-    content hash past 2^31 - 9 bytes is a digest there and `TooLarge` in the reference and the TypeScript SDK. No vector
-    pins that difference: no limit these specs set comes near it.
+- **Ceilings.** Every SDK has the same two ceilings (`limits.cddl`), and refuses past them as `TooLarge`, never with
+  an exception, a digest or an allocation failure:
+  - **Encodings: 2^31 - 9 bytes** (`MaxEncodedBytes`), the largest array the JVM builds (`Int.MaxValue - 8`). Every
+    form without a caller's limit is its form within one at the ceiling: the encoding, the content hash, a value
+    commitment (built, or streamed into a Merkle leaf's or a trie value's hash) and a proved statement's digests
+    (`zk-jlvm.md`). A streamed form refuses exactly what a buffer refuses, checked before the hash absorbs a byte (from
+    the weight when it is over, else measured). Each caller passes the refusal on in its family's kind (a store's
+    `Encoding`; a trie's, a Merkle tree's or a versioned trie's `TooLarge`; the JLVM's `Limit`, or `Crypto` for a
+    claim), never with a throw.
   - **JSON: 2^29 - 24 bytes** (`MaxRenderBytes`) in UTF-8: V8's longest string is 2^29 - 24 UTF-16 units, and a
-    rendering has no more units than UTF-8 bytes; the reference's builder stays within the JVM's largest array however
-    it grows. The reference's `CanonicalJson.render` is `renderWithin` at it, refusing past it as `TooLarge` with that
-    limit; the TypeScript SDK renders only within a limit the caller names, and a limit above the ceiling is the
-    ceiling. The Rust SDK renders only within a limit the caller names, and has no ceiling.
+    rendering has no more units than UTF-8 bytes. A rendering without a caller's limit is one within it.
 
-  Values that large are far past every limit these specs set (§5 caps every claim at 2^24), so no vector depends on a
-  ceiling; `canonical_encoding_v2.json`'s `limits` pin the budgets below them (`canonical-encoding.md` §2, §3).
+  **The limit rule.** A caller's byte limit is applied as `min(max(limit, 0), ceiling)`, and `TooLarge.limit` is the
+  limit as applied: a limit past the ceiling is the ceiling, so the same call refuses with the same limit in every SDK.
+  `canonical_encoding_v2.json`'s `limits` pin each form at a limit past the ceiling (2^40) and on a value past it
+  (built with shared parts), and the budgets below it (`canonical-encoding.md` §2, §3, §4); `merkle_v2.json`'s
+  `commitmentLimits` pin a value commitment's (`merkle.md` §2).
 - **Verifier inputs** are bounded by weight before they are decoded (§5).
 - **Deduplication.** `unique`'s array and each of `intersect`'s hold at most 2^22 elements (`jlvm.md` §2). One more is
   `Limit`, read from the array's length after the operation's size charge and kind checks and before any element is
@@ -368,16 +363,25 @@ readonly array); the generator refuses free text, bytes, maps, records and unbou
 implementation's sizes stay far below it, whether bounded by a spec cap or by what an implementation holds, so
 TypeScript holds it as a `number` (Scala `Long`, Rust `u64`, Go `uint64`). A field a caller's own 64-bit value can
 reach unclamped keeps its 64-bit range and is a TypeScript `bigint`: a **protocol value** (a store version or
-sequence, a KES period or height, a sigma threshold, a Merkle position or a perfect node's index); a size bound, byte
-limit or width a public builder takes as a 64-bit argument (parity GAP-28); a length or offset in bytes the
-reference measures on a host's `ByteVector`, which may be a lazy view as long as `Long.MaxValue` that it never holds;
-and the length of an array a caller encodes (`schema-reason`'s `ArrayLength`), whose elements may take no memory.
+sequence, a KES period or height, a sigma threshold, a Merkle position or a perfect node's index); a width a public
+builder takes as a 64-bit argument; a length or offset in bytes the reference measures on a host's
+`ByteVector`, which may be a lazy view as long as `Long.MaxValue` that it never holds (`ByteLength`'s `actual`); and
+the length of an array a caller encodes (`schema-reason`'s `ArrayLength`), whose elements may take no memory. A byte
+limit and a size bound are not 64-bit: the ceilings (§4) bound them, so `TooLarge.limit` is
+`uint .le limits.canonical-max-encoded-bytes` (an encoding's) or `.le limits.canonical-max-render-bytes` (a
+rendering's), and a length reason's `lower` and `upper` are `uint .le limits.canonical-max-encoded-bytes`: Scala
+`Int`, Rust `u32`, Go `uint32`, Java `int`, TypeScript `number`.
 Codec tests pin a value past 2^53 for these families. A generated encoder or decoder given a value outside a field's
 range refuses it with its typed error (`IntegerRange`), never wrapping or saturating it; a TypeScript `number` that
 is not a safe integer names no one whole number, so its encoder refuses it as `ValueType` (`wholeNumber`) first.
-A size bound whose refusal could not hold it is the codec's own misuse (`schemaSizeBounds`), refused before any value
-is read: TypeScript's that is no safe integer from 0, Rust's past 2^63 - 1 and Scala's below 0 (parity GAP-28 lists
-the bounds each SDK takes).
+**The size-bound rule.** A schema's size bounds (a byte string's, a text's or an array's `lo` and `hi`, `hi` absent
+when unbounded) must satisfy `0 <= lo <= hi <= 2^31 - 9`, the encoding ceiling: no size past it is held. Any other,
+`lo > hi` and a negative bound included, is the codec's own misuse (`SchemaReason.Misuse(schemaSizeBounds)` encoding,
+`DecodeReason.Misuse(schemaSizeBounds)` decoding), refused when the codec is built, before any value is read, in every
+SDK alike. A codec built from a misused one (an array of it, a map of its values, one mapped from it, a reference to
+it, known once the reference resolves) is misused as it is, so an empty array or map never hides the misuse, and every entry point refuses it before it reads its input (the
+bytes, the text or a weight budget). An array occurrence in a schema (`[lo*hi x]`) is a size bound too: the generator
+refuses any other, never narrowing it first.
 
 A field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
 SDK's own `Preview` (Scala `xyz.kd5ujc.core.canonical.Preview`, Rust `dilf4s_core::Preview`, Go `core.Preview`,

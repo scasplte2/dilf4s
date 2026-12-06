@@ -90,7 +90,7 @@ func EncodeVersionedTrieVectors(x VersionedTrieVectors, at core.Encoding) (core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.VecOf[VtCommit]{Lo: 0, Hi: -1, Enc: EncodeVtCommit, Dec: DecodeVtCommit}.Encode(x.Commits, inner)
+	f6, err := core.VecOf[VtCommit]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtCommit, Dec: DecodeVtCommit}.Encode(x.Commits, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -98,7 +98,7 @@ func EncodeVersionedTrieVectors(x VersionedTrieVectors, at core.Encoding) (core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[VtProof]{Lo: 0, Hi: -1, Enc: EncodeVtProof, Dec: DecodeVtProof}.Encode(x.Proofs, inner)
+	f8, err := core.VecOf[VtProof]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtProof, Dec: DecodeVtProof}.Encode(x.Proofs, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -106,23 +106,23 @@ func EncodeVersionedTrieVectors(x VersionedTrieVectors, at core.Encoding) (core.
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.VecOf[VtStateKey]{Lo: 0, Hi: -1, Enc: EncodeVtStateKey, Dec: DecodeVtStateKey}.Encode(x.StateKeys, inner)
+	f10, err := core.VecOf[VtStateKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtStateKey, Dec: DecodeVtStateKey}.Encode(x.StateKeys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[VtStateKeyBytes]{Lo: 0, Hi: -1, Enc: EncodeVtStateKeyBytes, Dec: DecodeVtStateKeyBytes}.Encode(x.StateKeyBytes, inner)
+	f11, err := core.VecOf[VtStateKeyBytes]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtStateKeyBytes, Dec: DecodeVtStateKeyBytes}.Encode(x.StateKeyBytes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.VecOf[VtNamespace]{Lo: 0, Hi: -1, Enc: EncodeVtNamespace, Dec: DecodeVtNamespace}.Encode(x.Namespaces, inner)
+	f12, err := core.VecOf[VtNamespace]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtNamespace, Dec: DecodeVtNamespace}.Encode(x.Namespaces, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f13, err := core.VecOf[VtVersionKey]{Lo: 0, Hi: -1, Enc: EncodeVtVersionKey, Dec: DecodeVtVersionKey}.Encode(x.VersionKeys, inner)
+	f13, err := core.VecOf[VtVersionKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersionKey, Dec: DecodeVtVersionKey}.Encode(x.VersionKeys, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f14, err := core.VecOf[VtVersionErrorCase]{Lo: 0, Hi: -1, Enc: EncodeVtVersionErrorCase, Dec: DecodeVtVersionErrorCase}.Encode(x.VersionErrors, inner)
+	f14, err := core.VecOf[VtVersionErrorCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersionErrorCase, Dec: DecodeVtVersionErrorCase}.Encode(x.VersionErrors, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -156,7 +156,7 @@ func DecodeVersionedTrieVectors(v core.Value) (VersionedTrieVectors, error) {
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f6, err := core.Required(f, "commits", core.VecOf[VtCommit]{Lo: 0, Hi: -1, Enc: EncodeVtCommit, Dec: DecodeVtCommit}.Decode)
+	f6, err := core.Required(f, "commits", core.VecOf[VtCommit]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtCommit, Dec: DecodeVtCommit}.Decode)
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
@@ -164,7 +164,7 @@ func DecodeVersionedTrieVectors(v core.Value) (VersionedTrieVectors, error) {
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f8, err := core.Required(f, "proofs", core.VecOf[VtProof]{Lo: 0, Hi: -1, Enc: EncodeVtProof, Dec: DecodeVtProof}.Decode)
+	f8, err := core.Required(f, "proofs", core.VecOf[VtProof]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtProof, Dec: DecodeVtProof}.Decode)
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
@@ -172,23 +172,23 @@ func DecodeVersionedTrieVectors(v core.Value) (VersionedTrieVectors, error) {
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f10, err := core.Required(f, "stateKeys", core.VecOf[VtStateKey]{Lo: 0, Hi: -1, Enc: EncodeVtStateKey, Dec: DecodeVtStateKey}.Decode)
+	f10, err := core.Required(f, "stateKeys", core.VecOf[VtStateKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtStateKey, Dec: DecodeVtStateKey}.Decode)
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f11, err := core.Required(f, "stateKeyBytes", core.VecOf[VtStateKeyBytes]{Lo: 0, Hi: -1, Enc: EncodeVtStateKeyBytes, Dec: DecodeVtStateKeyBytes}.Decode)
+	f11, err := core.Required(f, "stateKeyBytes", core.VecOf[VtStateKeyBytes]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtStateKeyBytes, Dec: DecodeVtStateKeyBytes}.Decode)
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f12, err := core.Required(f, "namespaces", core.VecOf[VtNamespace]{Lo: 0, Hi: -1, Enc: EncodeVtNamespace, Dec: DecodeVtNamespace}.Decode)
+	f12, err := core.Required(f, "namespaces", core.VecOf[VtNamespace]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtNamespace, Dec: DecodeVtNamespace}.Decode)
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f13, err := core.Required(f, "versionKeys", core.VecOf[VtVersionKey]{Lo: 0, Hi: -1, Enc: EncodeVtVersionKey, Dec: DecodeVtVersionKey}.Decode)
+	f13, err := core.Required(f, "versionKeys", core.VecOf[VtVersionKey]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersionKey, Dec: DecodeVtVersionKey}.Decode)
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
-	f14, err := core.Required(f, "versionErrors", core.VecOf[VtVersionErrorCase]{Lo: 0, Hi: -1, Enc: EncodeVtVersionErrorCase, Dec: DecodeVtVersionErrorCase}.Decode)
+	f14, err := core.Required(f, "versionErrors", core.VecOf[VtVersionErrorCase]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersionErrorCase, Dec: DecodeVtVersionErrorCase}.Decode)
 	if err != nil {
 		return VersionedTrieVectors{}, err
 	}
@@ -316,11 +316,11 @@ func EncodeVtCommit(x VtCommit, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[VtEntry]{Lo: 0, Hi: -1, Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Encode(x.Upserts, inner)
+	f1, err := core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Encode(x.Upserts, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[string]{Lo: 0, Hi: -1, Enc: core.EncodeText, Dec: core.DecodeText}.Encode(x.Removes, inner)
+	f2, err := core.VecOf[string]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeText, Dec: core.DecodeText}.Encode(x.Removes, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -353,11 +353,11 @@ func DecodeVtCommit(v core.Value) (VtCommit, error) {
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f1, err := core.Required(f, "upserts", core.VecOf[VtEntry]{Lo: 0, Hi: -1, Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Decode)
+	f1, err := core.Required(f, "upserts", core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Decode)
 	if err != nil {
 		return VtCommit{}, err
 	}
-	f2, err := core.Required(f, "removes", core.VecOf[string]{Lo: 0, Hi: -1, Enc: core.EncodeText, Dec: core.DecodeText}.Decode)
+	f2, err := core.Required(f, "removes", core.VecOf[string]{Lo: 0, Hi: core.None[int](), Enc: core.EncodeText, Dec: core.DecodeText}.Decode)
 	if err != nil {
 		return VtCommit{}, err
 	}
@@ -617,7 +617,7 @@ func EncodeVtListing(x VtListing, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[VtEntry]{Lo: 0, Hi: -1, Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Encode(x.Entries, inner)
+	f1, err := core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Encode(x.Entries, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -634,7 +634,7 @@ func DecodeVtListing(v core.Value) (VtListing, error) {
 	if err != nil {
 		return VtListing{}, err
 	}
-	f1, err := core.Required(f, "entries", core.VecOf[VtEntry]{Lo: 0, Hi: -1, Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Decode)
+	f1, err := core.Required(f, "entries", core.VecOf[VtEntry]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtEntry, Dec: DecodeVtEntry}.Decode)
 	if err != nil {
 		return VtListing{}, err
 	}
@@ -803,11 +803,11 @@ func EncodeVtProof(x VtProof, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.Claims, inner, core.VecOf[VtClaim]{Lo: 0, Hi: -1, Enc: EncodeVtClaim, Dec: DecodeVtClaim}.Encode)
+	f5, err := core.EncodeOptional(x.Claims, inner, core.VecOf[VtClaim]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtClaim, Dec: DecodeVtClaim}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.Listings, inner, core.VecOf[VtListing]{Lo: 0, Hi: -1, Enc: EncodeVtListing, Dec: DecodeVtListing}.Encode)
+	f6, err := core.EncodeOptional(x.Listings, inner, core.VecOf[VtListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtListing, Dec: DecodeVtListing}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -815,7 +815,7 @@ func EncodeVtProof(x VtProof, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.EncodeOptional(x.Versions, inner, core.VecOf[VtVersion]{Lo: 0, Hi: -1, Enc: EncodeVtVersion, Dec: DecodeVtVersion}.Encode)
+	f8, err := core.EncodeOptional(x.Versions, inner, core.VecOf[VtVersion]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersion, Dec: DecodeVtVersion}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -848,11 +848,11 @@ func DecodeVtProof(v core.Value) (VtProof, error) {
 	if err != nil {
 		return VtProof{}, err
 	}
-	f5, err := core.OptionalField(f, "claims", core.VecOf[VtClaim]{Lo: 0, Hi: -1, Enc: EncodeVtClaim, Dec: DecodeVtClaim}.Decode)
+	f5, err := core.OptionalField(f, "claims", core.VecOf[VtClaim]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtClaim, Dec: DecodeVtClaim}.Decode)
 	if err != nil {
 		return VtProof{}, err
 	}
-	f6, err := core.OptionalField(f, "listings", core.VecOf[VtListing]{Lo: 0, Hi: -1, Enc: EncodeVtListing, Dec: DecodeVtListing}.Decode)
+	f6, err := core.OptionalField(f, "listings", core.VecOf[VtListing]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtListing, Dec: DecodeVtListing}.Decode)
 	if err != nil {
 		return VtProof{}, err
 	}
@@ -860,7 +860,7 @@ func DecodeVtProof(v core.Value) (VtProof, error) {
 	if err != nil {
 		return VtProof{}, err
 	}
-	f8, err := core.OptionalField(f, "versions", core.VecOf[VtVersion]{Lo: 0, Hi: -1, Enc: EncodeVtVersion, Dec: DecodeVtVersion}.Decode)
+	f8, err := core.OptionalField(f, "versions", core.VecOf[VtVersion]{Lo: 0, Hi: core.None[int](), Enc: EncodeVtVersion, Dec: DecodeVtVersion}.Decode)
 	if err != nil {
 		return VtProof{}, err
 	}
@@ -967,11 +967,11 @@ func EncodeVtSnapshot(x VtSnapshot, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.VecOf[Hex]{Lo: 1, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Chunks, inner)
+	f1, err := core.VecOf[Hex]{Lo: 1, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode(x.Chunks, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: -1, Enc: EncodeVtSnapshotBudget, Dec: DecodeVtSnapshotBudget}.Encode(x.Budgets, inner)
+	f2, err := core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: core.None[int](), Enc: EncodeVtSnapshotBudget, Dec: DecodeVtSnapshotBudget}.Encode(x.Budgets, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -988,11 +988,11 @@ func DecodeVtSnapshot(v core.Value) (VtSnapshot, error) {
 	if err != nil {
 		return VtSnapshot{}, err
 	}
-	f1, err := core.Required(f, "chunks", core.VecOf[Hex]{Lo: 1, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f1, err := core.Required(f, "chunks", core.VecOf[Hex]{Lo: 1, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
 	if err != nil {
 		return VtSnapshot{}, err
 	}
-	f2, err := core.Required(f, "budgets", core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: -1, Enc: EncodeVtSnapshotBudget, Dec: DecodeVtSnapshotBudget}.Decode)
+	f2, err := core.Required(f, "budgets", core.VecOf[VtSnapshotBudget]{Lo: 1, Hi: core.None[int](), Enc: EncodeVtSnapshotBudget, Dec: DecodeVtSnapshotBudget}.Decode)
 	if err != nil {
 		return VtSnapshot{}, err
 	}
@@ -1473,7 +1473,7 @@ func EncodeVtVersionErrorCase(x VtVersionErrorCase, at core.Encoding) (core.Valu
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Deltas, inner, core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Encode)
+	f3, err := core.EncodeOptional(x.Deltas, inner, core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Encode)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1514,7 +1514,7 @@ func DecodeVtVersionErrorCase(v core.Value) (VtVersionErrorCase, error) {
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}
-	f3, err := core.OptionalField(f, "deltas", core.VecOf[Hex]{Lo: 0, Hi: -1, Enc: EncodeHex, Dec: DecodeHex}.Decode)
+	f3, err := core.OptionalField(f, "deltas", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Enc: EncodeHex, Dec: DecodeHex}.Decode)
 	if err != nil {
 		return VtVersionErrorCase{}, err
 	}

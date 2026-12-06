@@ -17,7 +17,9 @@ reference's filter, generic over its hasher, conforms when it uses SHA-256. Then
 - `h2` = the next 8 bytes, big-endian unsigned, with the lowest bit set;
 - the indices are `(h1 + i·h2) mod m` for `i = 0..k-1`.
 
-Bits are numbered MSB-first. Typed values are added as the canonical CBOR of their canonical value.
+Bits are numbered MSB-first. Typed values are added as the canonical CBOR of their canonical value; one whose encoding
+is past the encoding ceiling is `TooLarge`, before anything is hashed, the tag included: in a batch, before any of its
+values is (`conformance.md` §4).
 
 **Encoding.** The filter's canonical value is the following record. This is the normative schema
 `shared/schemas/bloom.cddl`, reproduced verbatim. The decoder also requires `m` to be a power of two and

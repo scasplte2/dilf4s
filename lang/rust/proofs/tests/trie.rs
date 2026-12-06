@@ -104,7 +104,7 @@ fn tags_match_core() {
     }
     assert_eq!(t.empty(), TaggedHash::<H>::new(DomainTag::new(trie::EMPTY_TAG).unwrap()).hash(&[]));
     let value_tag = TaggedHash::<H>::new(DomainTag::new(trie::VALUE_TAG).unwrap());
-    assert_eq!(t.value_of(&Value::bytes(b"xy".to_vec())), value_tag.hash(b"\x00xy"));
+    assert_eq!(t.value_of(&Value::bytes(b"xy".to_vec())).unwrap(), value_tag.hash(b"\x00xy"));
 }
 
 #[test]
@@ -297,9 +297,10 @@ struct Committed {
 fn committed(mode: KeyMode, kv: &[(&[u8], Value)]) -> Committed {
     let t = TrieHashing::<H>::new();
     let values: BTreeMap<Vec<u8>, Value> = kv.iter().map(|(k, v)| (k.to_vec(), v.clone())).collect();
-    let entries: Vec<(Bits, Digest<H>)> = values.iter().map(|(k, v)| (Bits::from_bytes(k), t.value_of(v))).collect();
+    let entries: Vec<(Bits, Digest<H>)> =
+        values.iter().map(|(k, v)| (Bits::from_bytes(k), t.value_of(v).unwrap())).collect();
     let tree = split(&entries, 0);
-    let root = root_from_entries(&t, mode, values.iter().map(|(k, v)| (k.as_slice(), t.value_of(v)))).unwrap();
+    let root = root_from_entries(&t, mode, values.iter().map(|(k, v)| (k.as_slice(), t.value_of(v).unwrap()))).unwrap();
     assert_eq!(root, node_hash(&t, &tree), "builder and test prover agree");
     Committed { mode, root: root.as_bytes().to_vec(), tree, values }
 }

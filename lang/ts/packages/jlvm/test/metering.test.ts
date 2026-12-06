@@ -163,7 +163,7 @@ describe("metering", { timeout: 120_000 }, () => {
     // within the bound the heavy element is keyed, and refused
     const keyed = failed(unique, [["a", arr([heavy])]]);
     const ceiling = 2 ** 31 - 9;
-    expect(keyed).toStrictEqual({ kind: "Limit", reason: { kind: "ValueEncoding", op: "unique", max: ceiling, cause: { kind: "TooLarge", limit: BigInt(ceiling) } } });
+    expect(keyed).toStrictEqual({ kind: "Limit", reason: { kind: "ValueEncoding", op: "unique", max: ceiling, cause: { kind: "TooLarge", limit: ceiling } } });
     // at the bound, unique's array and intersect's second are keyed whole
     expect(run(unique, [["a", atBound]])).toEqual({ ok: true, value: nothing });
     expect(run(intersect, [["a", nothing], ["b", atBound]])).toEqual({ ok: true, value: json("true") });

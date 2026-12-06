@@ -93,7 +93,7 @@ function toCanonicalJson(root: Value): Rendered<Value> {
  * as the reference finds it, by one walk once the rendering, which bounds the walk, is written.
  */
 export function renderValue(v: Value): Rendered<string> {
-  if (v.weight > BigInt(json.MAX_RENDER_BYTES)) return bad(malformed({ kind: "Render", cause: { kind: "TooLarge", limit: BigInt(json.MAX_RENDER_BYTES) } }));
+  if (v.weight > BigInt(json.MAX_RENDER_BYTES)) return bad(malformed({ kind: "Render", cause: { kind: "TooLarge", limit: json.MAX_RENDER_BYTES } }));
   const c = toCanonicalJson(v);
   if (!c.ok) return c;
   const r = json.renderWithin(c.value, json.MAX_RENDER_BYTES);

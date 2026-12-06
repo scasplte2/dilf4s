@@ -61,10 +61,13 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         entries: Vec<(StateKey, Value)>,
         history: &[(K::Version, Digest<H>)],
     ) -> Result<Self, VersionedTrieError> {
-        let entries = entries.into_iter().map(|(k, v)| {
-            let hash = vt.value_hash(&v);
-            (k.as_bytes().to_vec(), (k, v), hash)
-        });
+        let entries = entries
+            .into_iter()
+            .map(|(k, v)| {
+                let hash = vt.state_value_hash(&k, &v)?;
+                Ok((k.as_bytes().to_vec(), (k, v), hash))
+            })
+            .collect::<Result<Vec<_>, VersionedTrieError>>()?;
         let state = TrieMap::from_sorted(vt.hashing(), vt.state_mode(), entries)?;
         let state_root = state.root(vt.hashing());
         if state_root != trusted.state_root {
@@ -72,7 +75,7 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         }
         let mut versions = Vec::with_capacity(history.len());
         for (u, s) in history {
-            versions.push((vt.vkey(u)?, (), vt.bytes_hash(s.as_bytes())));
+            versions.push((vt.vkey(u)?, (), vt.slot_hash(s.as_bytes())));
         }
         let history = TrieMap::from_sorted(vt.hashing(), vt.history_mode(), versions)?;
         let history_root = history.root(vt.hashing());
@@ -160,13 +163,13 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
             state = state.remove(hashing, k.as_bytes())?;
         }
         for (k, v) in &delta.upserts {
-            state = state.insert(hashing, k.as_bytes(), (k.clone(), v.clone()), self.vt.value_hash(v))?;
+            state = state.insert(hashing, k.as_bytes(), (k.clone(), v.clone()), self.vt.state_value_hash(k, v)?)?;
         }
         let state_root = state.root(hashing);
         if state_root != delta.head.state_root {
             return Err(mismatch(VtRootComponent::State, &delta.head.state_root, &state_root));
         }
-        let history = self.history.insert(hashing, &nk, (), self.vt.bytes_hash(state_root.as_bytes()))?;
+        let history = self.history.insert(hashing, &nk, (), self.vt.slot_hash(state_root.as_bytes()))?;
         let history_root = history.root(hashing);
         if history_root != delta.head.history_root {
             return Err(mismatch(VtRootComponent::History, &delta.head.history_root, &history_root));

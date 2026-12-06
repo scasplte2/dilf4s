@@ -2,6 +2,7 @@
 import { byteLimit, checkedLimit, Meter, tooLarge } from "./budget.js";
 import { isLocalBuffer, plainBytes } from "./bytes.js";
 import { argumentType, type CanonicalError, type EncodeError, type NonCanonicalReason, type TooLarge, type TypeMismatch, type UnsupportedItem } from "./error.js";
+import { CANONICAL_MAX_ENCODED_BYTES } from "./generated/limits.js";
 import { toHexOf } from "./hex.js";
 import { err, ok, type Result } from "./result.js";
 import { compareBytes, utf8Text } from "./utf8.js";
@@ -296,7 +297,7 @@ function write(out: Out, value: Value): boolean {
  * typed refusal, never an allocation failure (below it, memory may still run out: that is the host's, as for any
  * allocation).
  */
-export const MAX_ENCODED_BYTES = 2 ** 31 - 9;
+export const MAX_ENCODED_BYTES: number = CANONICAL_MAX_ENCODED_BYTES;
 
 /**
  * Why a value was not encoded (`encode-error` of `shared/schemas/codec-errors.cddl`): its encoding is longer than the
@@ -333,12 +334,16 @@ function within(value: Value, limit: number, target: Target | undefined): Result
  * weight (each node's head is a byte, text and byte strings add their length, a number of `l` whole limbs takes at
  * least `l` bytes more), so a weight over the limit is refused at once; each node visited writes a byte before its
  * parts, so the walk stops within `maxBytes + 1` nodes; and a string's or number's length is checked against the
- * budget before its bytes are produced. A value that is not a canonical value (see `isValue`), or a limit that is not a
- * `number`, is a `TypeMismatch`, checked in O(1) before anything is allocated.
+ * budget before its bytes are produced. A value whose length the weight does not settle is measured first, so a refused
+ * one is refused before a byte is written. A value that is not a canonical value (see `isValue`), or a limit that is not
+ * a `number`, is a `TypeMismatch`, checked in O(1) before anything is allocated.
  */
 export function encodeWithin(value: Value, maxBytes: number): Result<Uint8Array, EncodeError> {
   const limit = encodingLimit(value, maxBytes);
   if (!limit.ok) return limit;
+  // settled before a byte is kept (from the weight, or measured with nothing kept), so a refusal allocates nothing
+  const fits = fitsWithin(value, 0, limit.value);
+  if (!fits.ok) return fits;
   const kept = new Growing(limit.value);
   const w = within(value, limit.value, kept);
   return w.ok ? ok(kept.result()) : w;
@@ -361,12 +366,37 @@ function encodingLimit(value: Value, maxBytes: number): Result<number, TypeMisma
 
 /**
  * Streams `value`'s canonical encoding into `feeding` (and so into its hash) as {@link encodeWithin} would write it,
- * with the same budget and the same refusal at the same point, without building it: the same walk, feeding a hash
- * instead of a buffer. Returns the length. On a refusal, the hash has absorbed a prefix of the encoding: discard it.
- * Its arguments are not checked: its callers check them first (`checkedLimit`).
+ * with the same budget and the same refusal, without building it: the same walk, feeding a hash instead of a buffer.
+ * Returns the length. A refusal is settled before the hash absorbs a byte ({@link fitsWithin}). Its arguments are not
+ * checked: its callers check them first (`checkedLimit`).
  */
 export function encodeIntoWithin(feeding: Feeding, value: Value, maxBytes: number): Result<number, TooLarge> {
-  const w = within(value, Math.min(byteLimit(maxBytes), MAX_ENCODED_BYTES), feeding);
+  const limit = Math.min(byteLimit(maxBytes), MAX_ENCODED_BYTES);
+  const fits = fitsWithin(value, 0, limit);
+  return fits.ok ? feedFitting(feeding, value, limit) : fits;
+}
+
+/**
+ * No canonical encoding is longer than this many bytes per unit of its value's weight (as in Rust and Scala): a head is
+ * at most 9 bytes for a node of weight at least 1, a text or byte string adds its length (which its weight counts), and
+ * a number of `l` whole limbs takes at most `8 (l + 1)` bytes and its tags' heads, for a weight of at least `1 + l`.
+ */
+const ENCODING_PER_WEIGHT = 32n;
+
+/**
+ * Whether `prefix` bytes and then `value`'s encoding are at most `limit` bytes (a limit already applied), settled before
+ * anything is written or fed: from the weight alone when it is over the limit or within `1 / ENCODING_PER_WEIGHT` of it,
+ * and otherwise measured (O(min(weight, `limit`)), nothing kept). The refusal names `limit`.
+ */
+export function fitsWithin(value: Value, prefix: number, limit: number): Result<undefined, TooLarge> {
+  if (value.weight * ENCODING_PER_WEIGHT + BigInt(prefix) <= BigInt(limit)) return ok(undefined);
+  if (prefix > limit) return err(tooLarge(limit));
+  return within(value, limit - prefix, undefined).ok ? ok(undefined) : err(tooLarge(limit));
+}
+
+/** Streams `value`'s encoding into `feeding`, its length already settled within `limit` by {@link fitsWithin}. */
+export function feedFitting(feeding: Feeding, value: Value, limit: number): Result<number, TooLarge> {
+  const w = within(value, limit, feeding);
   feeding.flush();
   return w;
 }

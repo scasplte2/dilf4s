@@ -25,8 +25,8 @@ use core::cell::OnceCell;
 use core::fmt;
 
 use dilf4s_core::built::{self, BuildError};
-use dilf4s_core::codec::MAX_WIRE_PATH;
-use dilf4s_core::generated::codec_errors::{NotJson, PathSegment};
+use dilf4s_core::codec::{MAX_WIRE_PATH, ToCborError};
+use dilf4s_core::generated::codec_errors::{EncodeError, NotJson, PathSegment};
 use dilf4s_core::generated::jlvm_errors::JlvmError as JlvmErrorView;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{CanonicalError, cbor};
@@ -411,6 +411,8 @@ pub enum Refusal {
     Kes(KesError),
     /// A built binding's recipe does not build: a broken vector, never a row's outcome.
     Build(BuildError),
+    /// A JLVM result whose encoding passes the encoding ceiling (the gas schedule's result charge bounds it first).
+    Encode(EncodeError),
     /// The JLVM's cryptographic backend did not start.
     Backend(CryptoFailure),
 }
@@ -436,6 +438,7 @@ refusals! {
     VrfError => Vrf,
     KesError => Kes,
     BuildError => Build,
+    EncodeError => Encode,
 }
 
 /// A family whose values cross the guest's boundary as canonical CBOR ([`Wire`]).
@@ -461,6 +464,8 @@ pub enum Family {
     Kes,
     /// `codec-errors.cddl`'s `build-error`.
     Build,
+    /// `codec-errors.cddl`'s `encode-error`.
+    Encode,
     /// `jlvm-errors.cddl`'s `jlvm-crypto-cause`.
     CryptoCause,
     /// `jlvm-errors.cddl`'s `jlvm-error`.
@@ -477,7 +482,7 @@ pub enum Family {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unencodable {
     family: Family,
-    cause: CanonicalError,
+    cause: ToCborError,
 }
 
 impl Unencodable {
@@ -486,8 +491,8 @@ impl Unencodable {
         self.family
     }
 
-    /// The codec's refusal.
-    pub const fn cause(&self) -> &CanonicalError {
+    /// The codec's refusal, or the encoder's past the ceiling.
+    pub const fn cause(&self) -> &ToCborError {
         &self.cause
     }
 }
@@ -509,14 +514,27 @@ impl core::error::Error for Unencodable {
 pub struct Unwired {
     /// The value's family.
     pub family: Family,
+    /// The codec's refusal, or the encoder's past the ceiling.
+    pub cause: UnwiredCause,
+}
+
+/// An [`Unencodable`]'s cause as the guest commits it, in its own family.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum UnwiredCause {
     /// The codec's refusal.
-    pub cause: Wire<CanonicalError>,
+    Canonical(Wire<CanonicalError>),
+    /// The encoder's refusal of an encoding past the ceiling.
+    TooLarge(Wire<EncodeError>),
 }
 
 impl Unwired {
     /// `e` as the guest commits it; or, if its cause does not encode either, both refusals whole ([`Unwirable`]).
     pub fn of(e: &Unencodable) -> Result<Self, Box<Unwirable>> {
-        match Wire::new(&e.cause) {
+        let cause = match &e.cause {
+            ToCborError::Canonical(c) => Wire::new(c).map(UnwiredCause::Canonical),
+            ToCborError::TooLarge(t) => Wire::new(&EncodeError::from(*t)).map(UnwiredCause::TooLarge),
+        };
+        match cause {
             Ok(cause) => Ok(Self { family: e.family, cause }),
             Err(refused) => Err(Box::new(Unwirable { unencodable: e.clone(), refused })),
         }
@@ -531,7 +549,7 @@ pub struct Unwirable {
     /// The value that did not encode, with its codec's refusal.
     pub unencodable: Unencodable,
     /// Why that refusal does not encode.
-    pub refused: CanonicalError,
+    pub refused: ToCborError,
 }
 
 impl fmt::Display for Unwirable {
@@ -576,6 +594,8 @@ pub enum Failure {
     Kes(Wire<KesError>),
     /// A built binding's recipe does not build: a broken vector, never a row's outcome.
     Build(Wire<BuildError>),
+    /// `codec-errors.cddl`'s `encode-error`.
+    Encode(Wire<EncodeError>),
     /// The JLVM's cryptographic backend did not start (boxed: a family's refusal is large, and this one is rare).
     Backend(Box<BackendFailure>),
 }
@@ -613,6 +633,7 @@ impl Failure {
             Refusal::Vrf(e) => wire(Family::Vrf, e).map(Self::Vrf),
             Refusal::Kes(e) => wire(Family::Kes, e).map(Self::Kes),
             Refusal::Build(e) => wire(Family::Build, e).map(Self::Build),
+            Refusal::Encode(e) => wire(Family::Encode, e).map(Self::Encode),
             Refusal::Backend(f) => BackendFailure::of(f).map(|b| Self::Backend(Box::new(b))),
         }
     }
@@ -705,7 +726,10 @@ fn jlvm_case(
         },
     };
     let result = match result {
-        Ok(v) => Ok(cbor::encode(&v)),
+        Ok(v) => match cbor::encode(&v) {
+            Ok(encoded) => Ok(encoded),
+            Err(e) => return settle(Err(Refusal::Encode(EncodeError::from(e)))),
+        },
         Err(e) => Err(Box::new(JlvmRefusal::of(&e)?)),
     };
     Ok(Ok(Output::Jlvm { result, gas: gas.value(), warnings }))

@@ -184,12 +184,12 @@ type Items = []Item
 
 // EncodeItems is the canonical value of x, encoded at at.
 func EncodeItems(x Items, at core.Encoding) (core.Value, error) {
-	return core.VecOf[Item]{Lo: 0, Hi: -1, Enc: EncodeItem, Dec: DecodeItem}.Encode(x, at)
+	return core.VecOf[Item]{Lo: 0, Hi: core.None[int](), Enc: EncodeItem, Dec: DecodeItem}.Encode(x, at)
 }
 
 // DecodeItems is the Items of v.
 func DecodeItems(v core.Value) (Items, error) {
-	return core.VecOf[Item]{Lo: 0, Hi: -1, Enc: EncodeItem, Dec: DecodeItem}.Decode(v)
+	return core.VecOf[Item]{Lo: 0, Hi: core.None[int](), Enc: EncodeItem, Dec: DecodeItem}.Decode(v)
 }
 
 // Mode is `mode` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
