@@ -13,7 +13,7 @@ use dilf4s_core::generated::trie::{TrieBranch, TrieChildren, TrieLeaf, TrieRecor
 use dilf4s_core::hash::{Digest, Hasher};
 
 use super::build::{Made, fold, paths, sorted};
-use super::proof::{advance, meets, records_weight};
+use super::proof::{advance, meets, record_weight};
 use super::{KeyMode, TrieError, TrieHashing, TrieProof};
 use crate::bits::{Bits, intersects};
 
@@ -107,10 +107,9 @@ impl<H: Hasher> Trie<H> {
             let until = until.map(Bits::from_bytes);
             self.open_range(&mut open, &Bits::from_bytes(from), until.as_ref());
         }
-        let records = self.records(&open);
-        if records_weight(&records, crate::MAX_PROOF_WEIGHT).is_none() {
-            return Err(TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT });
-        }
+        let records = self
+            .records(&open, crate::MAX_PROOF_WEIGHT)
+            .ok_or(TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT })?;
         TrieProof::from_records(&records)
     }
 
@@ -208,19 +207,22 @@ impl<H: Hasher> Trie<H> {
         }
     }
 
-    /// The pre-order records of the partial trie: an open node as itself, any other as a stub of its hash.
-    fn records(&self, open: &[bool]) -> Vec<TrieRecord> {
+    /// The pre-order records of the partial trie: an open node as itself, any other as a stub of its hash. `None` once
+    /// their weight in the proof's value passes `limit`: each record is weighed as it is made, so a proof too heavy to
+    /// make is never held.
+    fn records(&self, open: &[bool], limit: u64) -> Option<Vec<TrieRecord>> {
         let mut records = Vec::new();
+        // the records' array weighs 1
+        let mut spent = 1u64;
         let mut todo: Vec<usize> = self.root_index().into_iter().collect();
         while let Some(i) = todo.pop() {
             let Some(node) = self.nodes.get(i) else { continue };
-            if !open.get(i).copied().unwrap_or(false) {
-                records.push(TrieRecord::TrieStub(TrieStub { h: node.hash.as_bytes().to_vec() }));
-                continue;
-            }
-            match &node.shape {
+            let record = match &node.shape {
+                _ if !open.get(i).copied().unwrap_or(false) => {
+                    TrieRecord::TrieStub(TrieStub { h: node.hash.as_bytes().to_vec() })
+                }
                 Shape::Leaf { segment, value } => {
-                    records.push(TrieRecord::TrieLeaf(TrieLeaf { s: wire(segment), v: value.as_bytes().to_vec() }));
+                    TrieRecord::TrieLeaf(TrieLeaf { s: wire(segment), v: value.as_bytes().to_vec() })
                 }
                 Shape::Branch { segment, value, left, right } => {
                     let c = match (left, right) {
@@ -228,14 +230,19 @@ impl<H: Hasher> Trie<H> {
                         (Some(_), None) => TrieChildren::Left,
                         (None, _) => TrieChildren::Right,
                     };
-                    let v = value.as_ref().map(|d| d.as_bytes().to_vec());
-                    records.push(TrieRecord::TrieBranch(TrieBranch { s: wire(segment), v, c }));
                     // the left child's records come first
                     todo.extend(right.iter().chain(left.iter()));
+                    let v = value.as_ref().map(|d| d.as_bytes().to_vec());
+                    TrieRecord::TrieBranch(TrieBranch { s: wire(segment), v, c })
                 }
+            };
+            spent = spent.saturating_add(record_weight(&record));
+            if spent > limit {
+                return None;
             }
+            records.push(record);
         }
-        records
+        Some(records)
     }
 }
 

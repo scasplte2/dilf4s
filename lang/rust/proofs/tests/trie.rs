@@ -1154,7 +1154,7 @@ fn every_produced_proof_answers_its_queries() {
     let t = TrieHashing::<H>::new();
     let mode = KeyMode::variable(3).unwrap();
     let mut rng = Lcg(7);
-    let mut answered = 0usize;
+    let (mut looked_up, mut listed_prefixes, mut listed_ranges) = (0usize, 0usize, 0usize);
     for round in 0..60 {
         let count = rng.next(24);
         let entries: BTreeMap<Vec<u8>, Digest<H>> =
@@ -1176,22 +1176,23 @@ fn every_produced_proof_answers_its_queries() {
         for k in &keys {
             let expected = entries.get(k).map_or(Lookup::Absent, |v| Lookup::Present(v.clone()));
             assert_eq!(verified.lookup(k), expected, "round {round}: key {k:?}");
-            answered += 1;
+            looked_up += 1;
         }
         let listed = |keep: &dyn Fn(&[u8]) -> bool| -> Vec<(Vec<u8>, Digest<H>)> {
             entries.iter().filter(|(k, _)| keep(k)).map(|(k, v)| (k.clone(), v.clone())).collect()
         };
         for p in &prefixes {
             assert_eq!(verified.prefix(p), Some(listed(&|k| k.starts_with(p))), "round {round}: prefix {p:?}");
-            answered += 1;
+            listed_prefixes += 1;
         }
         for (from, until) in &ranges {
             let expected = listed(&|k| k >= from.as_slice() && until.as_ref().is_none_or(|u| k < u.as_slice()));
             assert_eq!(verified.range(from, until.as_deref()), Some(expected), "round {round}: {from:?}..{until:?}");
-            answered += 1;
+            listed_ranges += 1;
         }
     }
-    assert!(answered > 100, "{answered} queries answered");
+    // the seed's queries, exactly: lookups, prefix listings and range listings
+    assert_eq!((looked_up, listed_prefixes, listed_ranges), (59, 30, 24));
 }
 
 fn root_from_sorted_entries(t: &TrieHashing<H>, mode: KeyMode, entries: &BTreeMap<Vec<u8>, Digest<H>>) -> Digest<H> {

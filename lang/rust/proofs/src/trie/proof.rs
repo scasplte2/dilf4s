@@ -92,19 +92,23 @@ pub fn check_proof_weight(value: &Value) -> Result<(), TrieError> {
 /// value, and its segment is refused when it is checked). So a segment weighs `7 + |b|`, a stub `4 + |h|`, a leaf
 /// `6 + segment + |v|` and a branch `6 + segment`, `3 + |v|` more with a value; the array weighs 1 more.
 pub(crate) fn records_weight(records: &[TrieRecord], limit: u64) -> Option<u64> {
-    let bytes = |b: &[u8]| u64::try_from(b.len()).unwrap_or(u64::MAX);
-    let segment = |s: &TrieSegment| 7u64.saturating_add(bytes(&s.b));
     records.iter().try_fold(1u64, |spent, record| {
-        let weight = match record {
-            TrieRecord::TrieStub(TrieStub { h }) => 4u64.saturating_add(bytes(h)),
-            TrieRecord::TrieLeaf(TrieLeaf { s, v }) => 6u64.saturating_add(segment(s)).saturating_add(bytes(v)),
-            TrieRecord::TrieBranch(TrieBranch { s, v, .. }) => 6u64
-                .saturating_add(segment(s))
-                .saturating_add(v.as_deref().map_or(0, |v| 3u64.saturating_add(bytes(v)))),
-        };
-        let spent = spent.saturating_add(weight);
+        let spent = spent.saturating_add(record_weight(record));
         (spent <= limit).then_some(spent)
     })
+}
+
+/// One record's weight in the proof's value, as [`records_weight`] counts it.
+pub(crate) fn record_weight(record: &TrieRecord) -> u64 {
+    let bytes = |b: &[u8]| u64::try_from(b.len()).unwrap_or(u64::MAX);
+    let segment = |s: &TrieSegment| 7u64.saturating_add(bytes(&s.b));
+    match record {
+        TrieRecord::TrieStub(TrieStub { h }) => 4u64.saturating_add(bytes(h)),
+        TrieRecord::TrieLeaf(TrieLeaf { s, v }) => 6u64.saturating_add(segment(s)).saturating_add(bytes(v)),
+        TrieRecord::TrieBranch(TrieBranch { s, v, .. }) => {
+            6u64.saturating_add(segment(s)).saturating_add(v.as_deref().map_or(0, |v| 3u64.saturating_add(bytes(v))))
+        }
+    }
 }
 
 fn wire_segment(bits: &Bits) -> TrieSegment {
