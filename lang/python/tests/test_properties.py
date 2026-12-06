@@ -584,13 +584,19 @@ def test_more_public_inputs_than_the_key_takes_are_refused_by_their_count_unread
 
     assert proofs.groth16_verify(key, proof, [word] * 4) == over(4), "fewer: refused by the count"
     assert proofs.groth16_verify(key, proof, [word] * 6) == over(6), "more: refused by the count"
-    assert proofs.groth16_verify(key, proof, untyped([1] * 10_000_000)) == over(10_000_000), "unread"
+    assert proofs.groth16_verify(key, proof, [word] * 1_000_000) == over(1_000_000), "none held past the key's"
+    # every argument's host type first, each input's among them (conformance.md section 5), the count's too
+    not_bytes = mismatch(argument("bytes", 2, 1_000_000))
+    assert proofs.groth16_verify(key, proof, untyped([word] * 1_000_000 + [1])) == not_bytes, "an input's type"
     no_proof = Err(
         groth16_errors.Malformed(
             reason=groth16_malformed_reason.Width(subject="proof", index=None, expected=256, actual=0)
         )
     )
-    assert proofs.groth16_verify(key, b"", untyped([1] * 6)) == no_proof, "the proof's own checks first"
+    assert proofs.groth16_verify(key, b"", untyped([word] * 5 + [1])) == mismatch(argument("bytes", 2, 5)), (
+        "an input's type before the proof's width"
+    )
+    assert proofs.groth16_verify(key, b"", [word] * 6) == no_proof, "then the proof's own checks"
     # then the inputs' number, refused by the count before any input's width is read, then each input's width
     assert proofs.groth16_verify(key, b"", [b""]) == no_proof, "the proof before an input's width"
     assert proofs.groth16_verify(key, proof, [b""]) == over(1), "the count before an input's width"

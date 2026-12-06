@@ -1211,6 +1211,25 @@ fn measured<'py>(
     items.enumerate().map(|(i, b)| bytes_len(&b, place.element(i)).map(|n| (b, n))).collect()
 }
 
+/// Byte strings a call holds, each with its measured length.
+type Measured<'py> = Vec<(Bound<'py, PyAny>, usize)>;
+
+/// [`measured`], keeping only the first `keep`: every element checked to be bytes and measured as it is taken, and
+/// counted, so a list longer than the caller's other arguments allow holds nothing in proportion to its length.
+fn measured_within<'py>(
+    items: impl Iterator<Item = Bound<'py, PyAny>>,
+    place: At,
+    keep: usize,
+) -> Result<(Measured<'py>, usize), Fail<'py>> {
+    items.enumerate().try_fold((Vec::new(), 0), |(mut held, _), (i, b)| {
+        let n = bytes_len(&b, place.element(i))?;
+        if held.len() < keep {
+            held.push((b, n));
+        }
+        Ok((held, i.saturating_add(1)))
+    })
+}
+
 /// The byte strings `bs` (the argument at `place`), read through `reads`.
 fn read_measured<'a, 'py>(
     reads: &mut Reads,
@@ -2185,12 +2204,12 @@ fn groth16_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>, inputs: &Bou
     let py = key.py();
     call(py, || {
         let k = &key.cast::<PyGroth16Key>().map_err(|_| at(0).refused(HostType::Groth16VerifyingKey))?.get().0;
-        // every argument's host type first, each input's among them (none copied); then zk.md section 2's order: the
-        // proof's width (measured, so a refusal copies nothing) and its own checks, the inputs' number, then each
-        // input's width, before Rust reads them
+        // every argument's host type first, each input's among them (none copied, none kept past the key's number);
+        // then zk.md section 2's order: the proof's width (measured, so a refusal copies nothing) and its own checks,
+        // the inputs' number, then each input's width, before Rust reads them
         bytes_len(proof, at(1))?;
-        let held = measured(each_item(inputs, at(2))?, at(2))?;
-        let (n, m) = (k.public_inputs(), held.len());
+        let n = k.public_inputs();
+        let (held, m) = measured_within(each_item(inputs, at(2))?, at(2), n)?;
         let p = fixed::<{ groth16::PROOF_BYTES }>(proof, at(1), Groth16Subject::Proof, None)?;
         groth16::check_proof(&p).map_err(groth16_err(py))?;
         if m != n {
