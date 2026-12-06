@@ -180,7 +180,7 @@ fn a_head_whose_root_is_not_its_algorithms_width_is_refused_as_decoding_refuses_
     assert_eq!(vt.encode_head(&wide_history), Err(malformed(VtDigestSubject::HistoryRoot, 1 << 24)));
     assert_eq!(vt.head_to_wire(&wide_history), Err(malformed(VtDigestSubject::HistoryRoot, 1 << 24)));
     assert_eq!(vt.encode_head(&head(1, &narrow, &wide)), Err(malformed(VtDigestSubject::StateRoot, 31)));
-    let unkeyed = vt.vkey(&256).unwrap_err();
+    let unkeyed = invalid(VersionRefusal::ValueRange { negative: false, bits: 9, maximum: 255 });
     assert_eq!(vt.encode_head(&head(256, &narrow, &wide)), Err(unkeyed));
     // at the algorithm's width, the generated encoder's value
     let fits = head(1, &root, &root);
