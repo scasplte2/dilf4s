@@ -112,7 +112,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       val declaration = """export (?:interface|type) .*|export \* as [A-Za-z][A-Za-z0-9]* from .*""".r
       val loose = exported.filterNot { case (_, line) => constant.matches(line) || declaration.matches(line) }
       expect(loose.isEmpty, s"exports neither a combinator's codec, a number nor a type: ${loose.take(5).mkString(", ")}")
-        .and(expect.same(541, exported.count { case (_, line) => constant.matches(line) }))
+        .and(expect.same(548, exported.count { case (_, line) => constant.matches(line) }))
     }
   }
 
@@ -163,7 +163,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(
         expect(sdks.exists(_.typescript.toMap.getOrElse("t.ts", "").contains("c.sizedMatching(\"([0-9a-f]{2})*\", 0, 8)")), "TypeScript")
       )
-      .and(expect(go.exists(_.contains("core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 8}")), "Go"))
+      .and(expect(go.exists(_.contains("core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: core.Some(8)}")), "Go"))
       .and(expect(scala.exists(_.contains("Codec.sizedMatching(xyz.kd5ujc.core.canonical.TextPattern.Hex, 0, Some(8))")), "Scala"))
   }
 
@@ -355,25 +355,25 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(expect.same(failure.map("x-errors" -> _), parse(Main.generate(Vector("x-errors" -> unparsed), "p"))))
   }
 
-  // a size's largest end is 2^31 - 1: a sized pattern there, behind an alias and an array, is typed in every SDK; one past
-  // it is refused in every SDK
-  pureTest("a size ends at 2^31 - 1 in every SDK: a pattern sized there is a field, one past it is refused") {
+  // a size's largest end is the encoding ceiling, 2^31 - 9 (limits.cddl): a sized pattern there, behind an alias and an
+  // array, is typed in every SDK; one past it is refused in every SDK
+  pureTest("a size ends at 2^31 - 9 in every SDK: a pattern sized there is a field, one past it is refused") {
     val pattern = (end: String) => xFamily("names", s"names = [0*2 name]\nname = (text .size (0..$end)) .regexp \"0|[1-9][0-9]*\"\n")
     val sized = (end: String) => xFamily("names", s"names = [0*2 name]\nname = tstr .size (0..$end)\n")
-    val past = Ast.Ty.Range(Ast.Ty.Literal(Ast.Lit.IntL(0)), Ast.Ty.Literal(Ast.Lit.IntL(BigInt(1) << 31)), true)
-    val largest = SdkSources.generate(Vector("x-errors" -> pattern("0x7fffffff")))
+    val past = Ast.Ty.Range(Ast.Ty.Literal(Ast.Lit.IntL(0)), Ast.Ty.Literal(Ast.Lit.IntL(BigInt(2147483640))), true)
+    val largest = SdkSources.generate(Vector("x-errors" -> pattern("0x7ffffff7")))
     expect(largest.exists(_.python.toMap.get("x.py").exists(_.contains("    n: tuple[str, ...]\n"))), largest.map(_ => ()).toString)
-      .and(expect.same(Right(()), Main.generate(Vector("x-errors" -> pattern("0x7fffffff")), "p").map(_ => ())))
+      .and(expect.same(Right(()), Main.generate(Vector("x-errors" -> pattern("0x7ffffff7")), "p").map(_ => ())))
       // a pattern on a size that is no size is no pattern: the enclosing control is what is refused
       .and(
         refusedEverywhere(
-          pattern("0x80000000"),
+          pattern("0x7ffffff8"),
           xRefusal("name", ProfileRefusal.FieldTypeInPosition(RT.Unsupported(UnsupportedFeature.Control(Ast.Control.Regexp))))
         )
       )
       .and(
         refusedEverywhere(
-          sized("0x80000000"),
+          sized("0x7ffffff8"),
           xRefusal("name", ProfileRefusal.FieldTypeInPosition(RT.Unsupported(UnsupportedFeature.SizeBound(past))))
         )
       )

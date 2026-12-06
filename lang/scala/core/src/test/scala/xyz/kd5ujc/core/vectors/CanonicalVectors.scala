@@ -7,7 +7,16 @@ import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalWire.given
-import xyz.kd5ujc.core.canonical.{BuiltValues, Canonical, CanonicalError, CanonicalGens, CanonicalJson, CanonicalValue, Cbor, WireProjection}
+import xyz.kd5ujc.core.canonical.{
+  BuiltValues,
+  Canonical,
+  CanonicalError,
+  CanonicalGens,
+  CanonicalJson,
+  CanonicalValue,
+  Cbor,
+  WireProjection
+}
 import xyz.kd5ujc.core.hash._
 import xyz.kd5ujc.core.vectors.VectorJson.{arr, num, obj, str}
 import xyz.kd5ujc.models.canonical_vectors.CanonicalLimitEncoding
@@ -324,7 +333,12 @@ object CanonicalVectors {
       ("json: an escaped text, longer than its weight", J, Shared.of(escaped), at(J, escaped)),
       ("json: a nested value, members in code-point order", J, Shared.of(nested), at(J, nested)),
       ("json: bytes after a part that fits: TooLarge within 4, NotJsonRepresentable within 5", J, Shared.of(withBytes), List(4L, 5L)),
-      ("json: a non-terminating rational: TooLarge from its weight, else NotJsonRepresentable", J, Shared.of(rational(1, 3)), List(1L, 1000L)),
+      (
+        "json: a non-terminating rational: TooLarge from its weight, else NotJsonRepresentable",
+        J,
+        Shared.of(rational(1, 3)),
+        List(1L, 1000L)
+      ),
       (s"cbor: $within", C, Shared.of(abc), List(beyondCeiling)),
       (s"cbor: $past", C, Shared.pastCeiling, List(beyondCeiling)),
       (s"json: $within", J, Shared.of(abc), List(beyondCeiling)),

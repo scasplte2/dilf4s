@@ -92,7 +92,9 @@ object Codec {
     Codec(
       b =>
         if (!CanonicalDecoder.sizeBounds(lo, hi)) boundsMisuse.asLeft
-        else Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteLength(b.size, lo.toInt, hi.map(_.toInt)))),
+        else
+          Either
+            .cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteLength(b.size, lo.toInt, hi.map(_.toInt)))),
       CanonicalDecoder.sizedBytes(lo, hi)
     )
 

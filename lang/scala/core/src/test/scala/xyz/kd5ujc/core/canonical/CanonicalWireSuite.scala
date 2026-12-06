@@ -136,14 +136,17 @@ object CanonicalWireSuite extends SimpleIOSuite {
         def encoded[A](within: Either[Cbor.TooLarge, A]): CanonicalLimitOutcome =
           within.fold(e => CanonicalLimitEncodeRefusal(project(e)), _ => CanonicalLimitOutcome.Accepted)
         def rendered(within: Either[CanonicalJson.RenderError, String]): CanonicalLimitOutcome =
-          within.fold(e => CanonicalLimitRenderRefusal(project[CanonicalJson.RenderError, wire.RenderError](e)), _ => CanonicalLimitOutcome.Accepted)
+          within.fold(
+            e => CanonicalLimitRenderRefusal(project[CanonicalJson.RenderError, wire.RenderError](e)),
+            _ => CanonicalLimitOutcome.Accepted
+          )
         // the budgeted form, and the form without a limit where the row's limit is past the ceiling
         val (outcome, unbudgeted) = r.encoding match {
           case CanonicalLimitEncoding.Cbor =>
             encoded(Cbor.encodeWithin(value, max)) -> Option.when(max >= Cbor.MaxEncodedBytes)(encoded(Cbor.encode(value)))
           case CanonicalLimitEncoding.Json =>
             rendered(CanonicalJson.renderWithin(value, max)) ->
-              Option.when(max >= CanonicalJson.MaxRenderBytes)(rendered(CanonicalJson.render(value)))
+            Option.when(max >= CanonicalJson.MaxRenderBytes)(rendered(CanonicalJson.render(value)))
           case CanonicalLimitEncoding.ContentHash =>
             encoded(contentHash.valueWithin(value, max)) -> Option.when(max >= Cbor.MaxEncodedBytes)(encoded(contentHash.value(value)))
         }

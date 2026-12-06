@@ -57,14 +57,28 @@ object MerkleVectors {
    * applied as it, for a value within it and one past it, built with shared parts (CanonicalVectors.Shared).
    */
   val commitmentLimits: List[(String, CanonicalVectors.Shared, List[Long])] = {
-    val nested = CanonicalJson.parse("""{"b":[1,0.5,true,null,"é"],"a":{"k":-18446744073709551617}}""").fold(e => throw ProofFixture.Failure(e), identity)
+    val nested = CanonicalJson
+      .parse("""{"b":[1,0.5,true,null,"é"],"a":{"k":-18446744073709551617}}""")
+      .fold(e => throw ProofFixture.Failure(e), identity)
     val n = 1L + xyz.kd5ujc.core.canonical.CanonicalGens.encoded(nested).size
     val beyond = CanonicalVectors.beyondCeiling
     List(
-      ("a nested value: one byte under its tag and encoding, at them and one over", CanonicalVectors.Shared.of(nested), List(n - 1, n, n + 1)),
-      ("24 bytes: committed as the tag and the raw bytes, 25, not the tag and their encoding, 26", CanonicalVectors.Shared.of(CanonicalValue.bytes(ByteVector.fill(24)(0xab))), List(24L, 25L, 26L)),
+      (
+        "a nested value: one byte under its tag and encoding, at them and one over",
+        CanonicalVectors.Shared.of(nested),
+        List(n - 1, n, n + 1)
+      ),
+      (
+        "24 bytes: committed as the tag and the raw bytes, 25, not the tag and their encoding, 26",
+        CanonicalVectors.Shared.of(CanonicalValue.bytes(ByteVector.fill(24)(0xab))),
+        List(24L, 25L, 26L)
+      ),
       ("a value within a limit past the ceiling, which is applied as the ceiling", CanonicalVectors.Shared.of(nested), List(beyond)),
-      ("a value past the ceiling, built with shared parts: TooLarge at the ceiling, from its weight", CanonicalVectors.Shared.pastCeiling, List(beyond))
+      (
+        "a value past the ceiling, built with shared parts: TooLarge at the ceiling, from its weight",
+        CanonicalVectors.Shared.pastCeiling,
+        List(beyond)
+      )
     )
   }
 
@@ -211,7 +225,7 @@ object MerkleVectors {
       "valueCommitments" -> (committedBytes.map(CanonicalValue.bytes) ++
       committedJson.map(j => CanonicalJson.parse(j).fold(e => throw ProofFixture.Failure(e), identity))).map(commitment(_, m)).asJson,
       "commitmentLimits" -> commitmentLimits.flatMap { case (name, v, limits) => limits.map(commitmentLimit(name, v, _)) }.asJson,
-      "malformed" -> malformed.map { case (name, kind, proof, error) => malformedRow(name, kind, proof, error) }.asJson
+      "malformed"        -> malformed.map { case (name, kind, proof, error) => malformedRow(name, kind, proof, error) }.asJson
     )
   }
 
@@ -238,7 +252,8 @@ object MerkleVectorsSuite extends SimpleIOSuite {
     import xyz.kd5ujc.core.canonical.{BuiltValues, Cbor, CanonicalWire}
     import xyz.kd5ujc.models.merkle_vectors.{MerkleCommitmentOutcome, MerkleCommitmentRefusal, MerkleVectors => Wire}
     IO(new String(Files.readAllBytes(MerkleVectors.path), UTF_8)).map { text =>
-      val rows = CanonicalJson.parse(text).flatMap(Wire.codec.decoder.decode(_)).fold(e => throw ProofFixture.Failure(e), _.commitmentLimits)
+      val rows =
+        CanonicalJson.parse(text).flatMap(Wire.codec.decoder.decode(_)).fold(e => throw ProofFixture.Failure(e), _.commitmentLimits)
       def outcome(r: Either[Cbor.TooLarge, ByteVector]): (MerkleCommitmentOutcome, Option[String]) =
         r.fold(e => MerkleCommitmentRefusal(CanonicalWire.tooLarge.wire(e)) -> None, c => MerkleCommitmentOutcome.Accepted -> Some(c.toHex))
       rows.foldLeft(expect.same(8, rows.size)) { (acc, r) =>
@@ -246,7 +261,12 @@ object MerkleVectorsSuite extends SimpleIOSuite {
         val max = r.maxBytes.toLong
         acc
           .and(expect.same(r.name -> (r.outcome, r.commitment), r.name -> outcome(ValueCommitment.bytesWithin(v, max))))
-          .and(expect.same(Option.when(max >= Cbor.MaxEncodedBytes)(r.name -> (r.outcome, r.commitment)), Option.when(max >= Cbor.MaxEncodedBytes)(r.name -> outcome(ValueCommitment.bytes(v)))))
+          .and(
+            expect.same(
+              Option.when(max >= Cbor.MaxEncodedBytes)(r.name -> (r.outcome, r.commitment)),
+              Option.when(max >= Cbor.MaxEncodedBytes)(r.name -> outcome(ValueCommitment.bytes(v)))
+            )
+          )
       }
     }
   }
