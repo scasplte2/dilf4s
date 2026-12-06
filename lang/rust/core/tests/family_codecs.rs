@@ -657,7 +657,8 @@ fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to
 fn a_size_bound_past_the_ceiling_or_below_its_lower_bound_is_the_codecs_misuse_before_any_value() {
     use alloc::collections::BTreeMap;
     use dilf4s_core::codec::{
-        Boxed, FixedBytes, LiteralText, SizedBytes, SizedMatching, SizedText, TextMapOf, TextPattern, VecOf,
+        Boxed, Fields, FixedBytes, LiteralText, SizedBytes, SizedMatching, SizedText, TextMapOf, TextPattern, VecOf,
+        optional_field,
     };
     use dilf4s_core::error::SchemaReason;
     let ceiling = dilf4s_core::cbor::MAX_ENCODED_BYTES;
@@ -692,6 +693,14 @@ fn a_size_bound_past_the_ceiling_or_below_its_lower_bound_is_the_codecs_misuse_b
         assert_eq!(map.encode(&BTreeMap::new()).unwrap_err(), encoding, "an empty map of bytes {at}");
         assert_eq!(map.decode_within(&Value::Null, 0).unwrap_err(), decoding, "a map of bytes {at}, before the weight");
     }
+    // nor does an absent field: a record's field refuses its codec's misuse, at its key, before it is looked up
+    let misused_bytes = SizedBytes { lo: 2, hi: Some(1) };
+    assert_eq!(optional_field("a", &misused_bytes, None, 0).unwrap_err(), encoding, "an absent field");
+    let empty_map = Value::map(Vec::new()).unwrap();
+    let fields = Fields::of(&empty_map, &["a"]).unwrap();
+    let at_a = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaSizeBounds }, &["a"]);
+    assert_eq!(fields.optional("a", &misused_bytes).unwrap_err(), at_a, "an absent optional field");
+    assert_eq!(fields.required("a", &misused_bytes).unwrap_err(), at_a, "an absent required field, before MissingKey");
     // a fixed size past the ceiling is the same misuse, which its encoder and decoder refuse before the value: never a
     // build failure (its array, past 2 GiB, is not held here)
     let past = FixedBytes::<{ dilf4s_core::cbor::MAX_ENCODED_BYTES + 1 }>;

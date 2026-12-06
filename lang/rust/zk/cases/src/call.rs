@@ -210,6 +210,11 @@ struct Decoded {
 }
 
 fn decode_call(call: &Call) -> Result<Decoded, Rejected> {
+    // each binding's name against the ceiling first, from its length: O(1) each, before any of the call is decoded or a
+    // name is copied
+    for Binding { name, .. } in &call.env {
+        cbor::encodable_text(name).map_err(Rejected::TooLarge)?;
+    }
     let program = decode(&call.program).map_err(Rejected::Program)?;
     let data = cbor::decode(&call.data).map_err(Rejected::Data)?;
     let mut env = BTreeMap::new();

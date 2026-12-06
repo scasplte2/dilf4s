@@ -925,13 +925,17 @@ pub fn field<C: Codec>(
     codec.encode_at(value, depth).map(|v| Some((String::from(key), v)))
 }
 
-/// One optional entry: `None` (an absent field) is left out, never written as null.
+/// One optional entry: `None` (an absent field) is left out, never written as null. A misused codec
+/// ([`Codec::misuse`]) is refused first, so an absent field never hides it.
 pub fn optional_field<C: Codec>(
     key: &str,
     codec: &C,
     value: Option<&C::Target>,
     depth: usize,
 ) -> Result<Option<(String, Value)>, CanonicalError> {
+    if let Some(m) = codec.misuse() {
+        return Err(misused(m));
+    }
     value.map_or(Ok(None), |v| field(key, codec, v, depth))
 }
 
@@ -962,8 +966,10 @@ impl<'a> Fields<'a> {
         }
     }
 
-    /// The value at `key`, which must be present.
+    /// The value at `key`, which must be present. A misused codec ([`Codec::misuse`]) is refused at `key` before the
+    /// key is looked up, so an absent field never hides it.
     pub fn required<C: Codec>(&self, key: &str, codec: &C) -> Result<C::Target, DecodeFailure> {
+        misused_at(key, codec)?;
         codec.decode(self.value(key)?).map_err(|e| e.at_key(key))
     }
 
@@ -972,10 +978,16 @@ impl<'a> Fields<'a> {
         self.0.get(key).ok_or_else(|| missing(key))
     }
 
-    /// The value at `key`, if present.
+    /// The value at `key`, if present. A misused codec is refused at `key` first, as [`Fields::required`] refuses it.
     pub fn optional<C: Codec>(&self, key: &str, codec: &C) -> Result<Option<C::Target>, DecodeFailure> {
+        misused_at(key, codec)?;
         self.0.get(key).map(|v| codec.decode(v).map_err(|e| e.at_key(key))).transpose()
     }
+}
+
+/// A field codec's misuse, refused at its key, as a value it is given would be.
+fn misused_at<C: Codec>(key: &str, codec: &C) -> Result<(), DecodeFailure> {
+    codec.misuse().map_or(Ok(()), |m| Err(misuse_refusal(m).at_key(key)))
 }
 
 /// The refusal of a map without the key `key`, as a generated decoder refuses it.

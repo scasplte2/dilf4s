@@ -152,9 +152,10 @@ other value. Tagged hashing is `canonical-encoding.md` §4, over SHA-256.
 - **Digests, not values.** The input, the bindings and a result can each weigh up to 2^24 (`jlvm.md` §2). Their
   digests keep the public values small and constant in size, whatever the call. A verifier who knows the value
   computes its digest and compares. Each digest hashes a value commitment (`merkle.md` §2) within the encoding
-  ceiling (`conformance.md` §4), as every form without a caller's limit does: a call whose data or a binding commits
-  past it is refused before it runs, and one whose result does is refused with that `TooLarge`; neither has a
-  statement. No JLVM value reaches the ceiling (its weight is capped at 2^24).
+  ceiling (`conformance.md` §4), as every form without a caller's limit does: a call with a binding name whose
+  encoding passes it (known from the name's length, and checked before any of the call is decoded), or whose data or
+  a binding commits past it, is refused before it runs, and one whose result does is refused with that `TooLarge`;
+  neither has a statement. No JLVM value reaches the ceiling (its weight is capped at 2^24).
 - **Bindings are not a map.** A canonical map drops a null value, and a binding to null (which reads as null) differs
   from an unbound name (which is `Malformed`, `jlvm.md` §4.1). Each binding is hashed on its own, its name's CBOR
   first (self-delimiting), so no two binding sets share a digest, and no binding value's depth limits the call.

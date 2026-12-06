@@ -105,8 +105,10 @@ def limited(c: Json, encoding: LimitEncoding) -> Ok[object] | Err[object]:
                 case _:
                     assert_never(encoding)
         case {"encodeError": e}:
+            assert "output" not in c, f"{c['name']}: a refusal has no output"
             return Err(wire(encode.EncodeError, e))
         case {"renderError": e}:
+            assert "output" not in c, f"{c['name']}: a refusal has no output"
             return Err(wire(render.RenderError, e))
     msg = f"{c['name']}: no outcome {c['outcome']!r}"
     raise AssertionError(msg)

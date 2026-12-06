@@ -161,10 +161,14 @@ object CanonicalDecoder {
    */
   final class Fields private[CanonicalDecoder] (entries: CanonicalEntries[CanonicalValue]) {
     def required[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, A] =
-      misusedAt(key, D) *>
-      entries.get(key).toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key)))).flatMap(v => D.decode(v).leftMap(_.atKey(key)))
+      misusedAt(key, D).flatMap { _ =>
+        entries
+          .get(key)
+          .toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key))))
+          .flatMap(v => D.decode(v).leftMap(_.atKey(key)))
+      }
     def optional[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, Option[A]] =
-      misusedAt(key, D) *> entries.get(key).traverse(v => D.decode(v).leftMap(_.atKey(key)))
+      misusedAt(key, D).flatMap(_ => entries.get(key).traverse(v => D.decode(v).leftMap(_.atKey(key))))
   }
 
   /** A field's decoder's misuse, refused at its key, as a value it is given would be. */

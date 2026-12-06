@@ -109,8 +109,11 @@ object Cbor {
     }
   }
 
-  /** [[encodeWithin]] into any sink: nothing reaches it unless the whole encoding fits. */
-  private[kd5ujc] def encodeInto[S](value: CanonicalValue, maxBytes: Long, s: S)(implicit sink: ByteSink[S]): Either[TooLarge, S] =
+  /**
+   * [[encodeWithin]] into any sink, made only once the whole encoding fits: nothing is written, the sink's own prefix
+   * included, unless it does.
+   */
+  private[kd5ujc] def encodeInto[S](value: CanonicalValue, maxBytes: Long, s: => S)(implicit sink: ByteSink[S]): Either[TooLarge, S] =
     fits(value, maxBytes).map(_ => write(value, s))
 
   /**

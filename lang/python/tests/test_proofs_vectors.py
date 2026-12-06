@@ -230,6 +230,7 @@ def test_commitment_limits() -> None:
             case "accepted":
                 expected: Result[bytes, object] = Ok(bytes.fromhex(c["commitment"]))
             case {"encodeError": e}:
+                assert "commitment" not in c, f"{c['name']}: a refusal has no commitment"
                 expected = Err(wire(encode.EncodeError, e))
             case other:
                 msg = f"{c['name']}: no outcome {other!r}"
