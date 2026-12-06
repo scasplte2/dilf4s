@@ -159,3 +159,54 @@ pub fn zero_hashes(depth: usize) -> Vec<Fr> {
     }
     out
 }
+
+/// The root of the sparse tree of `depth` holding `entries` (zk.md section 4, "Building"): `(position, leaf)` pairs
+/// applied in order as insertions, a later entry for a position replacing an earlier one, and a later 0 emptying it.
+/// The depth is checked first, as the verifiers check theirs (`Depth` outside `1..=MAX_DEPTH`), then each position in
+/// order (`Position` unless it is below `2^depth`), before anything is hashed.
+///
+/// Positions are only ever compared, never hashed: one stable sort keeps a position's entries in input order, the last
+/// of each run stands, and each level then pairs neighbours in one pass. So `n` entries cost O(n log n) comparisons and
+/// O(n · depth) compressions.
+pub fn tree_root(depth: usize, entries: impl IntoIterator<Item = (BigUint, Fr)>) -> Result<Fr, PoseidonMerkleError> {
+    // the depth's range: `check_depth`'s first check, its second holding trivially
+    check_depth(depth, depth)?;
+    let bound = u64::try_from(depth).unwrap_or(u64::MAX);
+    let mut placed: Vec<(BigUint, Fr)> = Vec::new();
+    for (position, leaf) in entries {
+        if position.bits() > bound {
+            return Err(PoseidonMerkleError::Position {
+                negative: false,
+                position_bits: position.bits(),
+                depth: bound,
+            });
+        }
+        placed.push((position, leaf));
+    }
+    placed.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut level: Vec<(BigUint, Fr)> = Vec::with_capacity(placed.len());
+    let mut it = placed.into_iter().peekable();
+    while let Some((position, leaf)) = it.next() {
+        let latest = it.peek().is_none_or(|(next, _)| *next != position);
+        if latest && leaf != Fr::ZERO {
+            level.push((position, leaf));
+        }
+    }
+    let zeros = zero_hashes(depth);
+    for zero in zeros.iter().take(depth) {
+        let mut up: Vec<(BigUint, Fr)> = Vec::with_capacity(level.len());
+        let mut it = level.into_iter().peekable();
+        while let Some((position, node)) = it.next() {
+            let parent = &position >> 1u32;
+            if position.bit(0) {
+                up.push((parent, compress(*zero, node)));
+            } else {
+                let sibling = &position + 1u32;
+                let right = it.next_if(|(next, _)| *next == sibling).map_or(*zero, |(_, r)| r);
+                up.push((parent, compress(node, right)));
+            }
+        }
+        level = up;
+    }
+    Ok(level.first().map_or_else(|| zeros.last().copied().unwrap_or(Fr::ZERO), |(_, root)| *root))
+}

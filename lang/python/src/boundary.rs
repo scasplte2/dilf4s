@@ -674,6 +674,20 @@ pub(crate) fn items<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<Vec<Bound<'p
     obj.cast::<PyList>().map(|l| l.iter().collect()).map_err(|_| at.refused(HostType::Array))
 }
 
+/// The items of a sequence argument, each taken as it is reached and none collected, refused as [`count`] refuses: a
+/// caller that checks each as it takes it stops at the first it refuses, taking none past it. Reading a list or tuple
+/// runs no caller code, so the items are the ones [`count`] counted.
+pub(crate) fn each_item<'py>(
+    obj: &Bound<'py, PyAny>,
+    at: At,
+) -> Result<Box<dyn Iterator<Item = Bound<'py, PyAny>> + 'py>, Fail<'py>> {
+    if let Ok(t) = obj.cast::<PyTuple>() {
+        return Ok(Box::new(t.clone().into_iter()));
+    }
+    let list = obj.cast::<PyList>().map_err(|_| at.refused(HostType::Array))?;
+    Ok(Box::new(list.clone().into_iter()))
+}
+
 /// A stream argument's items, each taken when it is wanted, or what taking it raised.
 pub(crate) type Items<'py> = Box<dyn Iterator<Item = Result<Bound<'py, PyAny>, Fail<'py>>> + 'py>;
 

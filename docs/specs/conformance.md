@@ -103,6 +103,19 @@ A refusal costs no more than the spec says, whatever the input:
   sibling count in `Poseidon.verifyInclusion` and `verifyAbsence` (`Depth`, `DepthMismatch`) the depth in `treeRoot`,
   and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the root's width in `Trie.verifyPrefix` and `verifyRange`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
+  `Trie.root` and `Trie.prove` read each list once, in parameter order (`entries`, then `prove`'s `keys`, `prefixes`
+  and `ranges`), and each entry's key and value hash, or each range's bounds, once: an element the caller gives as
+  null, or holding a null, is `TypeMismatch` naming the element's type, the list's position and the element's index,
+  and nothing past it is read. Then, on the arrays as read and before any is copied or hashed: each value hash's
+  width (`Encoding`, naming `ValueHash` of its index), then each entry's key against the mode (`InvalidKey`), then
+  `prove`'s `keys` against it (`InvalidKey`), each in order; prefixes and bounds are bit strings, never refused. Only
+  then are the arrays copied, the trie built and the proof made, one over `MaxProofWeight` being `TooLarge` (§5). The
+  arrays stay the caller's until the call returns: one the caller's own code changes while the lists are read is
+  checked and copied as it stands once they are.
+  `Poseidon.treeRoot` checks its entries list for null, then the depth (`Depth`), then each entry, its position and
+  its leaf for null (`TypeMismatch`, `positionedLeaf`), then every leaf as a field element (`Encoding`, `Element`
+  naming the entry, retaining Poseidon's `NonCanonical`), then each position against `2^depth` (`Position`) as it
+  inserts its entry, each in order.
   `Trie.verify` checks the key and its claim's weight, then the proof's weight, before copying the key.
   `verifyPrefix` and `verifyRange` check each claim as they fetch it (its value, then its key against the mode), read
   its value before its key and copy the key from that one read with none of the caller's code run between, so each key
@@ -114,6 +127,21 @@ A refusal costs no more than the spec says, whatever the input:
   the root's width and, by measured lengths, the key and its claim's weight, or each claim in order (its value, then
   its key's length) and the claims' weight together, then the proof's weight, before copying a `bytearray` or
   `memoryview`. Each buffer is read once per call, and the prefix or bounds only to list a verified proof.
+- The Python binding's producers check the same way, every argument's type first. `merkle_inclusion_proof` and
+  `merkle_consistency_proof` count the leaf hashes (a list or tuple) without reading one and take the index or old
+  size as an `int` from 0 to 2^64 - 1 (else `TypeMismatch`, `uint64`); then the index against the count
+  (`IndexOutOfRange`) or the old size against it (`InvalidSizes`), naming the caller's value exactly; then every leaf
+  hash's type, then the first of another width by its measured length (`Encoding`, naming `LeafHashes` of its
+  index), before any is copied or anything hashed. `trie_root` and `trie_prove` check each list's elements' types,
+  list by list (an entry a pair of bytes, `keyValueHash`; a key or prefix bytes; a range a pair, `mapEntry`, of bytes
+  and bytes or `None`), then, by measured lengths, each value hash's width, each entry's key and `trie_prove`'s keys,
+  in the Java binding's order and with its refusals; only then is each buffer copied, once, and the trie built and
+  proved. `poseidon_tree_root` checks the depth's range (`Depth`), then every entry's type (a pair of `int`s,
+  `positionedLeaf`), then every leaf, then each position by its sign and bit length (one outside the tree is refused
+  before it is converted to an integer of unbounded width), in the Java binding's order and with its refusals, before
+  anything is hashed. Each list's elements are checked as each is taken, none past the first refused. The proof
+  constructors `InclusionProof.of` and `ConsistencyProof.of` measure their path the same way (each element's type,
+  then the first width), then check the index against the size or the sizes' order, before they copy it.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.
@@ -278,8 +306,8 @@ refusal in `refusals_v2.json` (`Key.SegmentTooLong`, `Trie.Encoding`) holds the 
 exactly as that family's own rows record it.
 
 What a verifier refuses, no producer emits. A trie proof heavier than `MaxProofWeight` is `TooLarge` where it would be
-emitted: `Trie.prove` and `TrieProofs.encode` in Scala, `TrieProof::to_value` in Rust and `TrieProof.encode` in
-TypeScript. The versioned trie's store does the same for its proofs and deltas (above).
+emitted: `Trie.prove` and `TrieProofs.encode` in Scala, `Trie::prove` and `TrieProof::to_value` in Rust and
+`TrieProof.encode` in TypeScript. The versioned trie's store does the same for its proofs and deltas (above).
 
 ## 6. Vectors
 

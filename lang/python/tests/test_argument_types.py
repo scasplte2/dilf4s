@@ -233,6 +233,7 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("jlvm.parse_value", lambda: jlvm.parse_value(untyped(1)), arg("text", 0)),
     ("jlvm.from_canonical", lambda: jlvm.from_canonical(untyped(1)), arg("value", 0)),
     ("jlvm.decode", lambda: jlvm.decode(untyped(1)), arg("bytes", 0)),
+    ("jlvm.render", lambda: jlvm.render(untyped(1)), arg("program", 0)),
     ("jlvm.compile", lambda: jlvm.compile(untyped(1)), arg("program", 0)),
     ("jlvm.evaluate program", lambda: jlvm.evaluate(untyped(1), NULL), arg("programOrCompiled", 0)),
     ("jlvm.evaluate data", lambda: jlvm.evaluate(PROGRAM, untyped(1)), arg("value", 1)),
@@ -377,6 +378,32 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("MerkleHashing.node_hash right", lambda: TAGGED.node_hash(R32, untyped(1)), arg("bytes", 1)),
     ("merkle_root hashing", lambda: proofs.merkle_root(untyped(1), []), arg("merkleHashing", 0)),
     ("merkle_root leaves", lambda: proofs.merkle_root(TAGGED, untyped(1)), arg("array", 1)),
+    (
+        "merkle_inclusion_proof hashing",
+        lambda: proofs.merkle_inclusion_proof(untyped(1), [], 0),
+        arg("merkleHashing", 0),
+    ),
+    ("merkle_inclusion_proof leaves", lambda: proofs.merkle_inclusion_proof(TAGGED, untyped(1), 0), arg("array", 1)),
+    (
+        "merkle_inclusion_proof index",
+        lambda: proofs.merkle_inclusion_proof(TAGGED, [], untyped("0")),
+        arg("uint64", 2),
+    ),
+    (
+        "merkle_inclusion_proof leaf",
+        lambda: proofs.merkle_inclusion_proof(TAGGED, untyped([R32, 1]), 0),
+        arg("bytes", 1, 1),
+    ),
+    (
+        "merkle_consistency_proof size",
+        lambda: proofs.merkle_consistency_proof(TAGGED, [], untyped(0.0)),
+        arg("uint64", 2),
+    ),
+    (
+        "merkle_consistency_proof leaf",
+        lambda: proofs.merkle_consistency_proof(TAGGED, untyped([1]), 0),
+        arg("bytes", 1, 0),
+    ),
     ("InclusionProof.decode form", lambda: proofs.InclusionProof.decode(TAGGED, untyped(1)), arg("value", 1)),
     ("InclusionProof.of index", lambda: proofs.InclusionProof.of(TAGGED, -1, 1, []), arg("uint64", 1)),
     ("InclusionProof.of path", lambda: proofs.InclusionProof.of(TAGGED, 0, 1, untyped([1])), arg("bytes", 3, 0)),
@@ -442,6 +469,14 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         lambda: proofs.trie_root(TRIE, MODE, untyped([(b"k", R32), (b"k", 1)])),
         arg("keyValueHash", 2, 1),
     ),
+    ("trie_prove hashing", lambda: proofs.trie_prove(untyped(1), MODE, []), arg("trieHashing", 0)),
+    ("trie_prove mode", lambda: proofs.trie_prove(TRIE, untyped(1), []), arg("keyMode", 1)),
+    ("trie_prove entry", lambda: proofs.trie_prove(TRIE, MODE, untyped([(b"k", 1)])), arg("keyValueHash", 2, 0)),
+    ("trie_prove keys", lambda: proofs.trie_prove(TRIE, MODE, [], untyped(None)), arg("array", 3)),
+    ("trie_prove key", lambda: proofs.trie_prove(TRIE, MODE, [], untyped([1])), arg("bytes", 3, 0)),
+    ("trie_prove prefix", lambda: proofs.trie_prove(TRIE, MODE, [], [], untyped([b"", 1])), arg("bytes", 4, 1)),
+    ("trie_prove range", lambda: proofs.trie_prove(TRIE, MODE, [], [], [], untyped([b""])), arg("mapEntry", 5, 0)),
+    ("trie_prove until", lambda: proofs.trie_prove(TRIE, MODE, [], [], [], untyped([(b"", 1)])), arg("bytes", 5, 0)),
     ("trie_verify claimed", lambda: proofs.trie_verify(TRIE, MODE, R32, b"k", untyped(1), NULL), arg("value", 4)),
     ("trie_verify proof", lambda: proofs.trie_verify(TRIE, MODE, R32, b"k", None, untyped(1)), arg("value", 5)),
     (
@@ -485,6 +520,13 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         arg("poseidonMerkleProof", 0),
     ),
     ("poseidon_zero_hashes", lambda: proofs.poseidon_zero_hashes(-1), arg("uint64", 0)),
+    ("poseidon_tree_root depth", lambda: proofs.poseidon_tree_root(untyped(1.0), []), arg("integer", 0)),
+    ("poseidon_tree_root entries", lambda: proofs.poseidon_tree_root(1, untyped(1)), arg("array", 1)),
+    (
+        "poseidon_tree_root entry",
+        lambda: proofs.poseidon_tree_root(1, untyped([(0, 1), (0, "1")])),
+        arg("positionedLeaf", 1, 1),
+    ),
     # BN254 and Groth16
     ("bn254_add a", lambda: proofs.bn254_add(untyped(1), b""), arg("bytes", 0)),
     ("bn254_mul scalar", lambda: proofs.bn254_mul(b"", untyped(1)), arg("bytes", 1)),
@@ -589,7 +631,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 270
+    assert len(CASES) == 288
 
 
 def test_any_int_is_a_byte_limit() -> None:
@@ -631,12 +673,14 @@ def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:
         "keyValue",
         "keyValueHash",
         "map",
+        "mapEntry",
         "merkleHashing",
         "merkleHead",
         "natural",
         "noRandomness",
         "pointPair",
         "poseidonMerkleProof",
+        "positionedLeaf",
         "program",
         "programOrCompiled",
         "proofOfAlgorithm",
