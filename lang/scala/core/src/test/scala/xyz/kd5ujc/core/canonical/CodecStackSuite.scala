@@ -2,7 +2,10 @@ package xyz.kd5ujc.core.canonical
 
 import cats.syntax.all._
 
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.jlvm.{JlvmArray, JlvmExpr, JlvmMap, JlvmNull, JlvmVarAt}
+import xyz.kd5ujc.models.sigma_vectors.{SigmaProposition, SigmaType}
+import xyz.kd5ujc.test.fixture
 import xyz.kd5ujc.test.stack.StackProbe
 
 import weaver.SimpleIOSuite
@@ -10,7 +13,8 @@ import weaver.SimpleIOSuite
 /**
  * A model's encoder checks its level before each descent and refuses at the depth bound (conformance.md section 4), as
  * Rust's and Go's do: a model nested 20,000 deep by a caller, through a record, an array or a map of text keys, is
- * refused with the bound, on half a normal stack, before any of it past the bound is read.
+ * refused with the bound, on half a normal stack, before any of it past the bound is read. Its decoder reads what it
+ * holds on a stack of its own too, so a value at the bound decodes on half a normal stack.
  */
 object CodecStackSuite extends SimpleIOSuite {
 
@@ -69,5 +73,65 @@ object CodecStackSuite extends SimpleIOSuite {
         )
       )
       .and(expect.same(refused, at(CanonicalValue.MaxDepth + 1)))
+  }
+
+  test("a model at the bound decodes: through a record, an array and a map") {
+    // 255 records around a JlvmNull, the deepest value the encoder writes, and the deepest arrays and maps of text keys
+    val bounds =
+      List((record, CanonicalValue.MaxDepth - 1), (array, CanonicalValue.MaxDepth / 2 - 1), (map, CanonicalValue.MaxDepth / 2 - 1))
+    StackProbe.fits("the bound") {
+      bounds.map {
+        case (node, n) =>
+          chain(n)(node).flatMap(e => JlvmExpr.codec.encode(e).map(v => (v.depth, JlvmExpr.codec.decoder.decode(v), e)))
+      }
+    } { rs =>
+      expect
+        .same(
+          List(Right(CanonicalValue.MaxDepth), Right(CanonicalValue.MaxDepth - 1), Right(CanonicalValue.MaxDepth - 1)),
+          rs.map(_.map(_._1))
+        )
+        .and(
+          rs.foldMap(
+            _.fold(e => failure(s"the model at the bound is encoded: $e"), (_, decoded, model) => expect.same(Right(model), decoded))
+          )
+        )
+    }
+  }
+
+  test("a value at the bound refused at its deepest node names the path to it") {
+    // a map no alternative of a JlvmExpr takes, held as the path of 255 records
+    val bottom = CanonicalValue.map(List("zz" -> CanonicalValue.CInt(1L))).fixture
+    val value = (1 to CanonicalValue.MaxDepth - 1).foldLeft[CanonicalValue](bottom)((v, _) => CanonicalValue.map(List("path" -> v)).fixture)
+    StackProbe.fits("the bound")(JlvmExpr.codec.decoder.decode(value)) { r =>
+      expect.same(
+        Left(DecodeFailure(List.fill(CanonicalValue.MaxDepth - 1)(PathSegment.Key(Preview.of("path"))), DecodeReason.NoMapAlternative(1))),
+        r
+      )
+    }
+  }
+
+  test("a SigmaProposition at the bound decodes") {
+    // a proposition is a map and its children an array: 127 around a leaf are 255 levels
+    val leaf = SigmaProposition(SigmaType.Dlog, Some("0x02"), None, None, None, None, None, None)
+    val deep = (1 to CanonicalValue.MaxDepth / 2 - 1).foldLeft(leaf)((p, _) =>
+      leaf.copy(`type` = SigmaType.And, pk = None, children = Some(Vector(p)))
+    )
+    StackProbe.fits("the bound")(SigmaProposition.codec.encode(deep).map(v => (v.depth, SigmaProposition.codec.decoder.decode(v)))) { r =>
+      expect.same(Right((CanonicalValue.MaxDepth - 1, Right(deep))), r)
+    }
+  }
+
+  test("a codec mapped, or deferred, 20,000 times over decodes a step at a time") {
+    val mapped = (1 to Deep).foldLeft(Codec.bool)((c, _) => c.imap(identity)(identity))
+    val deferred = (1 to Deep).foldLeft(Codec.bool)((c, _) => Codec.defer(c))
+    val (yes, no) = (CanonicalValue.CBool(true), CanonicalValue.CBool(false))
+    StackProbe.fits("20,000 codecs")(
+      (mapped.decoder.decode(yes), deferred.decoder.decode(no), mapped.decoder.decode(CanonicalValue.CNull))
+    ) { rs =>
+      expect.same(
+        (Right(true), Right(false), Left(DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Bool), ValueKind.Null)))),
+        rs
+      )
+    }
   }
 }

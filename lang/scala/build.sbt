@@ -286,7 +286,26 @@ lazy val modelsGen = project.in(file("models-gen"))
       Libraries.cats,
       Libraries.catsEffect,
       Libraries.catsParse
-    )
+    ),
+    // the emitter's fixtures (lang/rust/fixtures/schemas, package xyz.kd5ujc.fixtures), generated as Scala and compiled
+    // with the tests, which run the walks of the models that hold themselves in each place a field can
+    Test / sourceGenerators += Def.task {
+      val log = streams.value.log
+      val schemas = (ThisBuild / repositoryRoot).value / "lang" / "rust" / "fixtures" / "schemas"
+      val out = (Test / sourceManaged).value / "dilf4s-fixtures"
+      val cp = (Compile / fullClasspath).value.files
+      val genRunner = (Compile / runner).value
+      val generatorClasses = ((Compile / classDirectory).value ** "*.class").get
+      val inputs = ((schemas ** "*.cddl").get ++ generatorClasses).toSet
+      val cached = FileFunction.cached(streams.value.cacheDirectory / "fixtures-gen", FilesInfo.hash) { _ =>
+        IO.delete(out)
+        genRunner
+          .run("xyz.kd5ujc.modelsgen.Main", cp, Seq(schemas.getAbsolutePath, out.getAbsolutePath, "xyz.kd5ujc.fixtures"), log)
+          .get
+        (out ** "*.scala").get.toSet
+      }
+      cached(inputs).toSeq.sortBy(_.getAbsolutePath)
+    }.taskValue
   )
   .dependsOn(core % Test, sharedTest % Test)
 

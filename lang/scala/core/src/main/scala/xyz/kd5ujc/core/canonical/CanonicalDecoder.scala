@@ -1,5 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
+import cats.Eval
+import cats.data.EitherT
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
@@ -42,9 +44,21 @@ object DecodeFailure {
 /**
  * Reads a typed value back out of the canonical data model. Decoders check **shape** (types, ranges, sizes, the
  * exact set of map keys); domain invariants that the shape cannot express belong to the domain decoder.
+ *
+ * A decoder built from others (a record's fields, an array's elements, a map's values, a choice's alternatives, a
+ * reference, a mapped decoder) reads them on a stack of its own ([[CanonicalDecoder.Decoded]]), each when it is
+ * reached, as the encoders encode ([[Codec.Encoded]]): a value that holds its own kind, as deep as the depth bound,
+ * takes no host stack per level, and neither does a decoder mapped or deferred many times over (conformance.md
+ * section 4). A decoder given by its [[decode]] alone reads the value whole.
  */
 trait CanonicalDecoder[A] {
   def decode(value: CanonicalValue): Either[DecodeFailure, A]
+
+  /**
+   * [[decode]] as a step of a decoding's own stack: a decoder built from parts reads each part when the decoding
+   * reaches it, never on the host's stack; one given by its [[decode]] alone reads the value whole, here.
+   */
+  protected[canonical] def decoding(value: CanonicalValue): CanonicalDecoder.Decoded[A] = EitherT.fromEither(decode(value))
 
   /** The misuse it was built with itself (size bounds outside [[CanonicalDecoder.sizeBounds]], no kinds), never a part's. */
   protected[canonical] def ownMisuse: Option[CodecMisuse] = None
@@ -62,23 +76,54 @@ trait CanonicalDecoder[A] {
   final lazy val misuse: Option[CodecMisuse] = CanonicalDecoder.reached(this)
 
   /**
-   * [[decode]] as a part of a decoder that has already refused the misuse this one reaches, which is part of its own:
+   * [[decoding]] as a part of a decoder that has already refused the misuse this one reaches, which is part of its own:
    * a decoder built from parts ([[CanonicalDecoder.carrying]]) refuses it once, before it reads a value, and reads its
    * parts with this, so a first use checks each decoder once, never once more per decoder built around it.
    */
-  protected[canonical] def decodeUnchecked(value: CanonicalValue): Either[DecodeFailure, A] = decode(value)
+  protected[canonical] def decodeUnchecked(value: CanonicalValue): CanonicalDecoder.Decoded[A] = decoding(value)
 
   final def emap[B](f: A => Either[DecodeReason, B]): CanonicalDecoder[B] =
-    CanonicalDecoder.carrying(List(this))((v: CanonicalValue) => decodeUnchecked(v).flatMap(a => f(a).leftMap(DecodeFailure(Nil, _))))
+    CanonicalDecoder.carrying(List(this))(v => decodeUnchecked(v).subflatMap(a => f(a).leftMap(DecodeFailure(Nil, _))))
   final def map[B](f: A => B): CanonicalDecoder[B] =
-    CanonicalDecoder.carrying(List(this))((v: CanonicalValue) => decodeUnchecked(v).map(f))
+    CanonicalDecoder.carrying(List(this))(v => decodeUnchecked(v).map(f))
 }
 
 object CanonicalDecoder {
 
   def apply[A](implicit D: CanonicalDecoder[A]): CanonicalDecoder[A] = D
 
+  /**
+   * A decoding, run on a stack of its own ([[cats.Eval]]): a decoder's parts are read as it runs, each when it is
+   * reached, never as the decoding is built, so a value holding its own kind takes no host stack per level.
+   */
+  type Decoded[A] = EitherT[Eval, DecodeFailure, A]
+
+  /** `a`, decoded: what a record of no fields, or a kind of none, decodes to. */
+  def decoded[A](a: A): Decoded[A] = EitherT.rightT(a)
+
+  /** `result`, a whole value's decoding, as a step of a decoding. */
+  def lifted[A](result: Either[DecodeFailure, A]): Decoded[A] = EitherT.fromEither(result)
+
   private def fail[A](reason: DecodeReason): Either[DecodeFailure, A] = DecodeFailure(Nil, reason).asLeft
+
+  private[canonical] def failed[A](failure: DecodeFailure): Decoded[A] = EitherT.leftT(failure)
+
+  /** `decoding` as a step of the decoding's own stack, built only when the decoding reaches it. */
+  private def deferred[A](decoding: => Decoded[A]): Decoded[A] = EitherT(Eval.defer(decoding.value))
+
+  /** The decoder of `read`, which reads its parts with [[CanonicalDecoder.decoding]] as a step of its own stack. */
+  private[canonical] def stepped[A](read: CanonicalValue => Decoded[A]): CanonicalDecoder[A] =
+    new CanonicalDecoder[A] {
+      override protected[canonical] def decoding(value: CanonicalValue): Decoded[A] = deferred(read(value))
+      def decode(value:                                 CanonicalValue): Either[DecodeFailure, A] = decoding(value).value.value
+    }
+
+  /**
+   * Each of `xs` through `f`, in order, stopping at the first refusal: a step at a time, each read only once the one
+   * before it is, so a refusal reads nothing after it and a long array takes no host stack.
+   */
+  private[canonical] def each[X, B](xs: Vector[X])(f: (X, Int) => Decoded[B]): Decoded[Vector[B]] =
+    xs.iterator.zipWithIndex.foldLeft(decoded(Vector.empty[B])) { case (done, (x, i)) => done.flatMap(bs => f(x, i).map(bs :+ _)) }
 
   private def expected[A](what: ValueKind, v: CanonicalValue): Either[DecodeFailure, A] =
     fail(DecodeReason.ExpectedType(Vector(what), ValueKind.of(v)))
@@ -133,14 +178,16 @@ object CanonicalDecoder {
   }
 
   /**
-   * `decoding`, built from `from` (asked for only when its misuse is): it refuses the misuse they reach before it reads
-   * a value, and `decoding` reads them unchecked ([[CanonicalDecoder.decodeUnchecked]]).
+   * `read`, built from `from` (asked for only when its misuse is): it refuses the misuse they reach before it reads a
+   * value, and `read` reads them unchecked ([[CanonicalDecoder.decodeUnchecked]]), as a step of its own stack.
    */
-  private[canonical] def carrying[A](from: => List[CanonicalDecoder[?]])(decoding: CanonicalDecoder[A]): CanonicalDecoder[A] =
+  private[canonical] def carrying[A](from: => List[CanonicalDecoder[?]])(read: CanonicalValue => Decoded[A]): CanonicalDecoder[A] =
     new CanonicalDecoder[A] {
       override protected[canonical] def parts: List[CanonicalDecoder[?]] = from
-      override protected[canonical] def decodeUnchecked(value: CanonicalValue): Either[DecodeFailure, A] = decoding.decode(value)
-      def decode(value: CanonicalValue): Either[DecodeFailure, A] = misuse.fold(decodeUnchecked(value))(m => fail(DecodeReason.Misuse(m)))
+      override protected[canonical] def decodeUnchecked(value: CanonicalValue): Decoded[A] = deferred(read(value))
+      override protected[canonical] def decoding(value: CanonicalValue): Decoded[A] =
+        misuse.fold(decodeUnchecked(value))(m => failed(DecodeFailure(Nil, DecodeReason.Misuse(m))))
+      def decode(value: CanonicalValue): Either[DecodeFailure, A] = decoding(value).value.value
     }
 
   /** [[CanonicalDecoder.misuse]]: the first own misuse of a decoder `d` reaches, each visited once. */
@@ -186,12 +233,12 @@ object CanonicalDecoder {
     if (!sizeBounds(min.toLong, max.map(_.toLong))) boundsMisuse else carrying(List(D))(elements(min, max))
 
   /** [[vector]] once its bounds are sizes. */
-  private def elements[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalDecoder[Vector[A]] = {
+  private def elements[A](min: Int, max: Option[Int])(implicit D: CanonicalDecoder[A]): CanonicalValue => Decoded[Vector[A]] = {
     case CArray(values) =>
       if (values.size < min || max.exists(values.size > _))
-        fail(DecodeReason.ArrayLength(values.size, min, max))
-      else values.zipWithIndex.traverse { case (v, i) => D.decodeUnchecked(v).leftMap(_.atIndex(i)) }
-    case other => expected(ValueKind.Array, other)
+        lifted(fail(DecodeReason.ArrayLength(values.size, min, max)))
+      else each(values)((v, i) => D.decodeUnchecked(v).leftMap(_.atIndex(i)))
+    case other => lifted(expected(ValueKind.Array, other))
   }
 
   /**
@@ -199,15 +246,18 @@ object CanonicalDecoder {
    * refused at its key before the field is looked up, so an absent field never hides it.
    */
   final class Fields private[CanonicalDecoder] (entries: CanonicalEntries[CanonicalValue]) {
-    def required[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, A] =
-      misusedAt(key, D).flatMap { _ =>
+
+    /** The field at `key`, read as a step of the record's decoding: absent, `MissingKey`. */
+    def required[A](key: String)(implicit D: CanonicalDecoder[A]): Decoded[A] =
+      lifted(misusedAt(key, D)).flatMap { _ =>
         entries
           .get(key)
-          .toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key))))
-          .flatMap(v => D.decode(v).leftMap(_.atKey(key)))
+          .fold(failed[A](DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key)))))(v => D.decoding(v).leftMap(_.atKey(key)))
       }
-    def optional[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, Option[A]] =
-      misusedAt(key, D).flatMap(_ => entries.get(key).traverse(v => D.decode(v).leftMap(_.atKey(key))))
+
+    /** The field at `key`, if present, read as a step of the record's decoding. */
+    def optional[A](key: String)(implicit D: CanonicalDecoder[A]): Decoded[Option[A]] =
+      lifted(misusedAt(key, D)).flatMap(_ => entries.get(key).traverse(v => D.decoding(v).leftMap(_.atKey(key))))
   }
 
   /** A field's decoder's misuse, refused at its key, as a value it is given would be. */
@@ -220,15 +270,15 @@ object CanonicalDecoder {
    * in canonical order (shorter UTF-8 first, then by code point, as every SDK iterates a map), in linear passes; it never
    * lists them.
    */
-  def record[A](allowed: Iterable[String])(f: Fields => Either[DecodeFailure, A]): CanonicalDecoder[A] = {
+  def record[A](allowed: Iterable[String])(f: Fields => Decoded[A]): CanonicalDecoder[A] = stepped {
     case CMap(entries) =>
       val known = CanonicalKeys.like(entries, allowed)
       val unknown = entries.keysIterator.count(k => !known.contains(k))
       if (unknown > 0) {
         val first = entries.keysIterator.filterNot(k => known.contains(k)).minOption(using CanonicalEntries.EncodedKeyOrder).getOrElse("")
-        fail(DecodeReason.UnknownKeys(unknown, Preview.of(first)))
+        lifted(fail(DecodeReason.UnknownKeys(unknown, Preview.of(first))))
       } else f(new Fields(entries))
-    case other => expected(ValueKind.Map, other)
+    case other => lifted(expected(ValueKind.Map, other))
   }
 
   /**
@@ -242,21 +292,24 @@ object CanonicalDecoder {
     if (kinds.isEmpty) misused(CodecMisuse.SchemaCases) else carrying(kinds.map(_._2).toList)(cases(kinds))
 
   /** [[family]] once its kinds' misuse is refused. */
-  private def cases[A](kinds: Seq[(String, CanonicalDecoder[A])]): CanonicalDecoder[A] = {
+  private def cases[A](kinds: Seq[(String, CanonicalDecoder[A])]): CanonicalValue => Decoded[A] = {
     case v @ CMap(entries) =>
       entries.get("kind") match {
-        case None => fail(DecodeReason.MissingKey(Preview.of("kind")))
+        case None => lifted(fail(DecodeReason.MissingKey(Preview.of("kind"))))
         case Some(CText(k)) =>
           kinds.collectFirst { case (`k`, d) => d }
-            .toRight(DecodeFailure(List(PathSegment.Key(Preview.of("kind"))), DecodeReason.UnknownTextAlternative(Preview.of(k))))
-            .flatMap(_.decodeUnchecked(v))
+            .fold(
+              failed[A](DecodeFailure(List(PathSegment.Key(Preview.of("kind"))), DecodeReason.UnknownTextAlternative(Preview.of(k))))
+            )(_.decodeUnchecked(v))
         case Some(other) =>
-          DecodeFailure(
-            List(PathSegment.Key(Preview.of("kind"))),
-            DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.of(other))
-          ).asLeft
+          failed(
+            DecodeFailure(
+              List(PathSegment.Key(Preview.of("kind"))),
+              DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.of(other))
+            )
+          )
       }
-    case other => expected(ValueKind.Map, other)
+    case other => lifted(expected(ValueKind.Map, other))
   }
 
   /** The keys present in a map value, for choosing between record alternatives. */

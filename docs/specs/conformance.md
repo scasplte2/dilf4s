@@ -168,10 +168,10 @@ A refusal costs no more than the spec says, whatever the input:
   misuse, then for its depth, then for its length, then for its elements; a proposition holds its depth, leaves and
   proof length, computed as it was built, and compares and renders with a worklist; a parallel trie build constructs
   each level's work as it runs. Rust's generated recursive models clone, compare and drop with stacks of their own,
-  and format 16 levels (as a value's `Debug`), recursing no deeper. Three walks do not yet meet this rule: Scala's
-  generated recursive models compare, hash and render recursively (`parity.md` GAP-45); Scala's generated decoders
-  recurse once per level within the bound, more than a 1 MiB stack holds at 256 (GAP-46); and Go formats a model
-  recursively, on a goroutine stack that grows to its limit (GAP-47).
+  and format 16 levels (as a value's `Debug`), recursing no deeper; Scala's compare and hash with stacks of their own
+  and render 16 levels the same way, and Scala's generated decoders read what a model holds on a stack of their own,
+  as its encoders encode it. One walk does not yet meet this rule: Go formats a model recursively, on a goroutine
+  stack that grows to its limit (`parity.md` GAP-47).
 - **Ceilings.** Every SDK has the same two ceilings (`limits.cddl`), and refuses past them as `TooLarge`, never with
   an exception, a digest or an allocation failure:
   - **Encodings: 2^31 - 9 bytes** (`MaxEncodedBytes`), the largest array the JVM builds (`Int.MaxValue - 8`). Every

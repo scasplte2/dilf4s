@@ -131,7 +131,7 @@ object Codec {
     lazy val c = codec
     leveled(
       (a, level) => c.deferred(a, level),
-      CanonicalDecoder.carrying(List(c.decoder))((v: CanonicalValue) => c.decoder.decodeUnchecked(v))
+      CanonicalDecoder.carrying(List(c.decoder))(v => c.decoder.decodeUnchecked(v))
     )
   }
 
@@ -260,7 +260,7 @@ object Codec {
         for {
           head   <- f.required("head")(using CanonicalDecoder.text)
           length <- f.required("length")(using CanonicalDecoder.longIn(0L, Preview.MaxDecodedLength))
-          p      <- Preview.decoded(head, length).leftMap(r => DecodeFailure(Nil, DecodeReason.InvalidPreview(r)))
+          p      <- CanonicalDecoder.lifted(Preview.decoded(head, length).leftMap(r => DecodeFailure(Nil, DecodeReason.InvalidPreview(r))))
         } yield p
       }
     )
@@ -275,9 +275,10 @@ object Codec {
         inside(level)(inner => m.toList.traverse { case (k, v) => value.deferred(v, inner).map(k -> _) }).subflatMap(CanonicalValue.map),
       CanonicalDecoder.carrying(List(value.decoder)) {
         case CMap(entries) =>
-          entries.toList.traverse { case (k, v) => value.decoder.decodeUnchecked(v).leftMap(_.atKey(k)).map(k -> _) }
+          CanonicalDecoder
+            .each(entries.toVector) { case ((k, v), _) => value.decoder.decodeUnchecked(v).leftMap(_.atKey(k)).map(k -> _) }
             .map(CanonicalEntries.insertedLike(entries, _))
-        case other => DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.of(other))).asLeft
+        case other => CanonicalDecoder.failed(DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.of(other))))
       }
     )
 
@@ -324,37 +325,58 @@ object Codec {
     inside(level)(inner => fields(inner).sequence).subflatMap(fs => CanonicalValue.map(fs.flatten))
 
   /**
-   * The alternative of a record choice whose key set fits `value`: every required key present and no key outside the
-   * alternative. The generator only accepts choices where at most one alternative can fit. A value of a kind the choice
-   * has no alternative of is `ExpectedType` with the kinds it has (a map when it has records, a text when it has texts),
-   * the same in every SDK.
+   * The decoder of a choice of records and texts: the alternative of a record choice whose key set fits a value, every
+   * required key present and no key outside the alternative, or the text alternative a text names. The generator only
+   * accepts choices where at most one alternative can fit. A value of a kind the choice has no alternative of is
+   * `ExpectedType` with the kinds it has (a map when it has records, a text when it has texts), the same in every SDK.
+   * The alternatives are listed on first use, once construction is over (a choice of records that hold it), and the
+   * one chosen is read as a step of the decoding's own stack ([[CanonicalDecoder.Decoded]]).
    */
+  def choice[A](
+    alternatives: => List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
+    texts:        => List[(String, A)] = Nil
+  ): CanonicalDecoder[A] = {
+    lazy val records = alternatives
+    lazy val named = texts
+    CanonicalDecoder.stepped(selected(_, records, named))
+  }
+
+  /** The alternative of `value` among `alternatives` and `texts` ([[choice]]), decoded. */
   def selectAlternative[A](
     value:        CanonicalValue,
     alternatives: List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
     texts:        List[(String, A)] = Nil
-  ): Either[DecodeFailure, A] = {
+  ): Either[DecodeFailure, A] = choice(alternatives, texts).decode(value)
+
+  /** [[choice]]'s step: its misuse first, then the alternative `value` names. */
+  private def selected[A](
+    value:        CanonicalValue,
+    alternatives: List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
+    texts:        List[(String, A)]
+  ): CanonicalDecoder.Decoded[A] = {
     val expected = Vector(ValueKind.Map).filter(_ => alternatives.nonEmpty) ++ Vector(ValueKind.Text).filter(_ => texts.nonEmpty)
-    def wrongKind[B](other: CanonicalValue): Either[DecodeFailure, B] =
-      DecodeFailure(Nil, DecodeReason.ExpectedType(expected, ValueKind.of(other))).asLeft
+    def wrongKind[B](other: CanonicalValue): CanonicalDecoder.Decoded[B] =
+      CanonicalDecoder.failed(DecodeFailure(Nil, DecodeReason.ExpectedType(expected, ValueKind.of(other))))
     // a choice of nothing, or of a misused alternative, is the codec's own fault, refused before the value is read
     val misuse = Option.when(expected.isEmpty)(CodecMisuse.SchemaNames).orElse(alternatives.iterator.flatMap(_._3.misuse).nextOption())
-    misuse.fold(chosen(value, alternatives, texts, wrongKind[A]))(m => DecodeFailure(Nil, DecodeReason.Misuse(m)).asLeft)
+    misuse.fold(chosen(value, alternatives, texts, wrongKind[A]))(m => CanonicalDecoder.failed(DecodeFailure(Nil, DecodeReason.Misuse(m))))
   }
 
-  /** [[selectAlternative]] of a choice none misused. */
+  /** [[selected]] of a choice none misused. */
   private def chosen[A](
     value:        CanonicalValue,
     alternatives: List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
     texts:        List[(String, A)],
-    wrongKind:    CanonicalValue => Either[DecodeFailure, A]
-  ): Either[DecodeFailure, A] =
+    wrongKind:    CanonicalValue => CanonicalDecoder.Decoded[A]
+  ): CanonicalDecoder.Decoded[A] =
     CanonicalDecoder.keysOf(value) match {
       case Some(_) if alternatives.isEmpty => wrongKind(value)
       case None =>
         value match {
           case CText(t) if texts.nonEmpty =>
-            texts.collectFirst { case (`t`, a) => a }.toRight(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of(t))))
+            CanonicalDecoder.lifted(
+              texts.collectFirst { case (`t`, a) => a }.toRight(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of(t))))
+            )
           case other => wrongKind(other)
         }
       case Some(keys) =>
@@ -363,7 +385,6 @@ object Codec {
         alternatives.collectFirst {
           case (required, all, d) if required.forall(k => keys.contains(k)) && keys.iterator.forall(CanonicalKeys.within(keys, all)) => d
         }
-          .toRight(DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size)))
-          .flatMap(_.decode(value))
+          .fold(CanonicalDecoder.failed[A](DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size))))(_.decoding(value))
     }
 }

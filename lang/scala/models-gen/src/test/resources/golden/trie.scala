@@ -2,7 +2,7 @@
 package xyz.kd5ujc.models.trie
 
 import scodec.bits.ByteVector
-import xyz.kd5ujc.core.canonical.{Canonical, CanonicalDecoder, CanonicalValue, Codec}
+import xyz.kd5ujc.core.canonical.{Canonical, CanonicalDecoder, Codec}
 
 final case class TrieBranch(s: TrieSegment, v: Option[ByteVector], c: TrieChildren)
 
@@ -106,8 +106,7 @@ object TrieRecord {
         case a: xyz.kd5ujc.models.trie.TrieLeaf => xyz.kd5ujc.models.trie.TrieLeaf.codec.encodeAt(a, level)
         case a: xyz.kd5ujc.models.trie.TrieBranch => xyz.kd5ujc.models.trie.TrieBranch.codec.encodeAt(a, level)
       },
-    (v: CanonicalValue) =>
-      Codec.selectAlternative[TrieRecord](v, List(
+    Codec.choice[TrieRecord](List(
         (Set("h"), Set("h"), xyz.kd5ujc.models.trie.TrieStub.codec.decoder.map(x => x: TrieRecord)),
         (Set("s", "v"), Set("s", "v"), xyz.kd5ujc.models.trie.TrieLeaf.codec.decoder.map(x => x: TrieRecord)),
         (Set("c", "s"), Set("c", "s", "v"), xyz.kd5ujc.models.trie.TrieBranch.codec.decoder.map(x => x: TrieRecord))
