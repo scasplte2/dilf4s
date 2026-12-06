@@ -246,7 +246,7 @@ object TrieProofs {
    */
   def prove[F[_]: Monad, H](lookup: Digest[H] => F[Node[H]], root: Option[Digest[H]], queries: List[Query]): F[TrieProof[H]] =
     root.fold(TrieProof[H](None).pure[F]) { r =>
-      (((r, settled(queries.flatMap(started))), List.empty[Frame[H]]))
+      (((r, settled(queries.flatMap(started).distinct)), List.empty[Frame[H]]))
         .tailRecM[F, ProofNode[H]] {
           case ((hash, Nil), frames) => finish(Stub(hash), frames).pure[F]
           case ((hash, walks), frames) =>
@@ -303,9 +303,12 @@ object TrieProofs {
     else Some(Walk.InRange(bounds, at))
   }
 
-  /** The walks into one node: `Whole` alone when one expands it all, each other walk once. */
+  /**
+   * The walks into one node: `Whole` alone when one expands it all. Repeated queries are dropped once, at the root;
+   * below it, distinct walks stay distinct (a key's or a prefix's rest, a range's bounds), and only `Whole` repeats.
+   */
   private def settled(walks: List[Walk]): List[Walk] =
-    if (walks.contains(Walk.Whole)) List(Walk.Whole) else walks.distinct
+    if (walks.contains(Walk.Whole)) List(Walk.Whole) else walks
 
   /** The bit after `segment` on `rest`, and the bits after that one, if `rest` follows the segment and goes on past it. */
   private def past(segment: BitVector, rest: BitVector): Option[(Boolean, BitVector)] =
