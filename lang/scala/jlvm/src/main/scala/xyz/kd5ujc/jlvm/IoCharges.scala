@@ -7,7 +7,7 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
  * results"). Each is taken before the work it pays for, and each is computed from sizes known before that work: the
  * bytes of an input as given, a rational's part lengths as its encoding states them, a literal's exponent as written,
  * the result's encoded length. Provisional until schedule v2 activates: priced from the hosted-runner calibration
- * campaign of 2026-12-02.
+ * campaign of 2026-12-02, and `resultByte` from those of 2026-12-05.
  *
  * @param programByte
  *   per byte of the program as given (its text or canonical form): read, then compiled
@@ -61,23 +61,25 @@ final case class IoCharges(programByte: Gas, dataByte: Gas, inputRationalLimbs2:
 object IoCharges {
 
   /**
-   * Schedule v2's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02
-   * (GasRatios against the anchor, jlvm.md §7 "Calibration"), rounded up: the JVM is the higher backend for each, Rust
-   * about 1.7 to 1.8 times lower for exponents and rationals and about 3 to 16 times lower per byte.
+   * Schedule v2's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, and
+   * `resultByte` in those of 2026-12-05 (GasRatios against the anchor, jlvm.md §7 "Calibration"), rounded up: the JVM
+   * is the higher backend for each, Rust about 1.7 to 1.8 times lower for exponents and rationals and about 3 to 16
+   * times lower per byte.
    *   - `programByte`: 100,000 integer literals parsed and compiled, 207.5 a byte (EPYC 9V74; job median 189);
    *   - `dataByte`: a map of 46,656 short keys parsed as data, 48.8 a byte (decoded data at most 46.3);
    *   - `inputRationalLimbs2`: 64 rationals of 4096-bit parts decoded, 2.89 a unit, and rationals of 256-bit parts net
    *     of decoding a same-length byte string, 2.98 (Xeon 8573C);
    *   - `literalExponent`: `7e-9999` in a program's text, 5.62 a unit (Xeon 6973P-C; other models 3.7 to 4.6); `7e-9`
    *     measures 12.9 a unit, a fixed cost of about 116 gas a literal that its 4 bytes pay at `programByte`;
-   *   - `resultByte`: 1024 chains of 250 nested arrays encoded, 43.9 a byte (Xeon 6975P-C), in a slow state 2 of 24
-   *     JVM processes reached; without it, at most 24.2 (262,144 empty maps).
+   *   - `resultByte`: 1024 chains of 250 nested arrays, built a level at a time, encoded, 26.2 a byte (Xeon 6975P-C),
+   *     the highest of 360 JVM processes on seven CPU models in runs 47580313205 and 47583292770; no model above 26.2,
+   *     EPYC at most 13.9, every other result shape at most 8.2.
    */
   val V2: IoCharges = IoCharges(
     programByte = Gas(208),
     dataByte = Gas(49),
     inputRationalLimbs2 = Gas(3),
     literalExponent = Gas(6),
-    resultByte = Gas(44)
+    resultByte = Gas(27)
   )
 }

@@ -69,8 +69,8 @@ describe("schedule v2's input and result charges", () => {
   });
 
   it("charge a result per byte of its encoding", () => {
-    expect(resultCharge(IO_CHARGES_V2, 1)).toBe(44);
-    expect(resultCharge(IO_CHARGES_V2, 165_000_000)).toBe(44 * 165_000_000);
+    expect(resultCharge(IO_CHARGES_V2, 1)).toBe(27);
+    expect(resultCharge(IO_CHARGES_V2, 165_000_000)).toBe(27 * 165_000_000);
     expect(resultCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
     expect(resultCharge(IO_CHARGES_V2, -1)).toBe(0);
   });
@@ -99,16 +99,16 @@ describe("a schedule with input and result charges", () => {
     const bytes = expectOk(cbor.encode(data), "the encoding").length;
     expect(v1.result).toEqual({ ok: true, value: data });
     expect(v2.result).toEqual({ ok: true, value: data });
-    expect(v2.used).toBe(v1.used + 44 * bytes);
+    expect(v2.used).toBe(v1.used + 27 * bytes);
   });
 
   it("refuses a shared result the gas left cannot pay for as OutOfGas, one byte past it", () => {
     const data = doubled(12);
     const [v1, v2] = [ran('{"var":""}', data, SCHEDULE_V1), ran('{"var":""}', data, withIo)];
-    const payable = Math.floor((limit - v1.used) / 44);
+    const payable = Math.floor((limit - v1.used) / 27);
     expect(v1.result).toEqual({ ok: true, value: data });
     expect(cbor.encodedLengthWithin(data, payable).ok).toBe(false);
-    expect(v2.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: v1.used + 44 * (payable + 1), available: limit } });
+    expect(v2.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: v1.used + 27 * (payable + 1), available: limit } });
     expect(v2.used).toBe(limit);
   });
 
@@ -117,12 +117,12 @@ describe("a schedule with input and result charges", () => {
     const used = ran('{"var":""}', data, SCHEDULE_V1).used;
     const bytes = expectOk(cbor.encode(data), "the encoding").length;
     expect(data.weight < BigInt(bytes)).toBe(true);
-    const exact = ran('{"var":""}', data, withIo, used + 44 * bytes);
-    const short = ran('{"var":""}', data, withIo, used + 44 * bytes - 1);
+    const exact = ran('{"var":""}', data, withIo, used + 27 * bytes);
+    const short = ran('{"var":""}', data, withIo, used + 27 * bytes - 1);
     expect(exact.result).toEqual({ ok: true, value: data });
-    expect(exact.used).toBe(used + 44 * bytes);
-    expect(short.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: used + 44 * bytes, available: used + 44 * bytes - 1 } });
-    expect(short.used).toBe(used + 44 * bytes - 1);
+    expect(exact.used).toBe(used + 27 * bytes);
+    expect(short.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: used + 27 * bytes, available: used + 27 * bytes - 1 } });
+    expect(short.used).toBe(used + 27 * bytes - 1);
   });
 
   it("charges a failure nothing for its result", () => {
