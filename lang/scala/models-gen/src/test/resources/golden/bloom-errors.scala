@@ -169,8 +169,8 @@ object BloomErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[BloomErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[BloomErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[BloomErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[BloomErrorKind](List(), List(("InvalidBits", BloomErrorKind.InvalidBits), ("InvalidHashes", BloomErrorKind.InvalidHashes), ("Mismatch", BloomErrorKind.Mismatch), ("ByteLength", BloomErrorKind.ByteLength), ("InvalidFields", BloomErrorKind.InvalidFields), ("InvalidShape", BloomErrorKind.InvalidShape)))
   )
 }

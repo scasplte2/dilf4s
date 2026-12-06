@@ -2,7 +2,6 @@ package xyz.kd5ujc.dilf4s.internal
 
 import cats.syntax.all._
 
-import scala.annotation.tailrec
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
@@ -642,9 +641,10 @@ object Proofs {
     CallerRead.outcome(e)(Errors.trieError, new JTrieError.TypeMismatch(_))
 
   /**
-   * The claims as the reference checks them (`TrieProofs.claimedEntries`), each fetched from the caller's list in order
-   * and checked as it is read ([[fetchedOf]]): the first refused entry is the refusal and no entry after it is fetched;
-   * then their values' weight together.
+   * The claims, the list at `entriesAt`, read once ([[CallerRead.captured]]: each entry, its value, then its key; the
+   * first null is `HostNull` of `KEY_VALUE` at its index, and nothing past it is read), each key held as it is read
+   * ([[held]]); then the claims as the reference checks them (`TrieProofs.claimedEntries`: each entry in order, its
+   * value then its key, then their values' weight together).
    */
   private def claimed(
     m:         KeyMode,
@@ -652,45 +652,20 @@ object Proofs {
     entries:   Claims,
     value:     ClaimValue
   ): Either[CallerRead[TrieError], List[(ByteVector, CanonicalValue)]] =
-    fetched(m, entriesAt, entries.iterator, value, 0L, Nil).flatTap(cs => refused(TrieProofs.claimedEntries(m, cs)))
-
-  @tailrec
-  private def fetched(
-    m:         KeyMode,
-    entriesAt: Int,
-    rest:      java.util.Iterator[? <: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value]],
-    value:     ClaimValue,
-    index:     Long,
-    done:      List[(ByteVector, CanonicalValue)]
-  ): Either[CallerRead[TrieError], List[(ByteVector, CanonicalValue)]] =
-    if (!rest.hasNext) done.reverse.asRight
-    else
-      fetchedOf(m, entriesAt, rest.next(), index, value) match {
-        case Right(c) => fetched(m, entriesAt, rest, value, index + 1, c :: done)
-        case Left(e)  => e.asLeft
-      }
+    CallerRead
+      .captured(entries, HostType.KEY_VALUE, entriesAt)(e =>
+        Option(e.getValue).map(value(_)).flatMap(v => Option(e.getKey).map(k => held(m, k) -> v))
+      )
+      .bimap(identity[CallerRead[TrieError]], _.toList)
+      .flatTap(cs => refused(TrieProofs.claimedEntries(m, cs)))
 
   /**
-   * One entry: its value read and converted, then its key read, checked on a view (`TrieProofs.claimedPath`: the value,
-   * then the key) and copied, with none of the caller's code run between the key's read and its copy, so the key is the
-   * one the entry returned whatever the caller does with that array later. An entry, value or key the caller now returns
-   * as null is `HostNull` at its index, as a `KEY_VALUE` of the entries at `entriesAt`.
+   * A claimed key as its entry returned it, taken before any more of the caller's code runs: copied if the mode could
+   * hold it, so it is that key whatever the caller does with the array later; else viewed, as the mode refuses it by
+   * its length alone, which nothing changes, so no key longer than the mode's is copied.
    */
-  private def fetchedOf(
-    m:         KeyMode,
-    entriesAt: Int,
-    entry:     java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value],
-    index:     Long,
-    value:     ClaimValue
-  ): Either[CallerRead[TrieError], (ByteVector, CanonicalValue)] =
-    (for {
-      e   <- Option(entry)
-      raw <- Option(e.getValue)
-      v = value(raw)
-      key <- Option(e.getKey)
-    } yield key -> v)
-      .toRight(CallerRead.HostNull(HostType.KEY_VALUE, entriesAt, index))
-      .flatMap { case (key, v) => refused(TrieProofs.claimedPath(m, ByteVector.view(key), v)).map(_ => bv(key) -> v) }
+  private def held(m: KeyMode, key: Array[Byte]): ByteVector =
+    if (key.length.toLong * 8 <= m.maxBits) bv(key) else ByteVector.view(key)
 
   /**
    * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under the query's prefix
@@ -949,21 +924,25 @@ object Proofs {
     given Hasher[H] = h
     given TrieHashing[H] = TrieHashing.tagged[H]
     val upper = Option.when(until.isPresent)(until.orElse(0L))
-    versioned(
-      withAsked[H, List[(Long, Digest[H])], java.lang.Boolean](
-        width,
-        root,
-        proof,
-        // the range's ends, then each claim's version and root, in order: the claims as checked, each root copied only
-        // once its width is the digest's, and handed on as they are, never read again
-        v =>
-          Proofs.version(from)(v) >> upper.traverse_(u => Proofs.version(u)(v)) >>
-          claimed.asScala.toList.traverse { e =>
-            val u = e.getKey.longValue
-            Proofs.version(u)(v) >> claimedRoot[H](e.getValue).map(u -> _)
-          }
-      )((v, r, p, cs) => VersionedTrieVerifier.verifyVersions[Long, H](r, p, from, upper, cs)(using v).map(java.lang.Boolean.valueOf))
-    )
+    CallerRead.outcome(
+      // the claims, the list at argument 6, read once: each entry, then its version, then its root
+      CallerRead
+        .captured(claimed, HostType.VERSION_ROOT, 6)(e => Option(e.getKey).flatMap(u => Option(e.getValue).map(u.longValue -> _)))
+        .flatMap(read =>
+          CallerRead.refused(
+            withAsked[H, List[(Long, Digest[H])], java.lang.Boolean](
+              width,
+              root,
+              proof,
+              // the range's ends, then each claim's version and root, in order: each root copied only once its width is
+              // the digest's
+              v =>
+                Proofs.version(from)(v) >> upper.traverse_(u => Proofs.version(u)(v)) >>
+                read.toList.traverse { case (u, r) => Proofs.version(u)(v) >> claimedRoot[H](r).map(u -> _) }
+            )((v, r, p, cs) => VersionedTrieVerifier.verifyVersions[Long, H](r, p, from, upper, cs)(using v).map(java.lang.Boolean.valueOf))
+          )
+        )
+    )(Errors.versionedTrieError, new JVersionedTrieError.TypeMismatch(_))
   }
 
   def verifyAsOf(
@@ -1001,16 +980,19 @@ object Proofs {
   val PoseidonMaxInputs: Int = Poseidon.MaxInputs
   val PoseidonMaxDepth: Int = PoseidonMerkleTree.MaxDepth
 
-  private def fr(f: java.math.BigInteger): Either[xyz.kd5ujc.core.hash.PoseidonError, Fr] = Fr.from(BigInt(f))
-  private def frs(fs: java.util.List[java.math.BigInteger]): Either[xyz.kd5ujc.core.hash.PoseidonError, Vector[Fr]] =
-    fs.asScala.toVector.traverse(fr)
+  private def fr(f:  java.math.BigInteger): Either[xyz.kd5ujc.core.hash.PoseidonError, Fr] = Fr.from(BigInt(f))
   private def out(f: Fr): java.math.BigInteger = f.value.bigInteger
 
   def frCheck(f:  java.math.BigInteger): Result[java.math.BigInteger, JPoseidonError] = poseidon(fr(f).map(out))
   def frReduce(f: java.math.BigInteger): java.math.BigInteger = out(Fr.reduce(BigInt(f)))
 
+  /** The inputs, the list at argument 0, read once ([[CallerRead.captured]]); then each in the field, then hashed. */
   def poseidonHash(inputs: java.util.List[java.math.BigInteger]): Result[java.math.BigInteger, JPoseidonError] =
-    poseidon(frs(inputs).flatMap(Poseidon.hash).map(out))
+    CallerRead.outcome(
+      CallerRead
+        .captured(inputs, HostType.INTEGER, 0)(Some(_))
+        .flatMap(is => CallerRead.refused(is.traverse(fr).flatMap(Poseidon.hash).map(out)))
+    )(Errors.poseidonError, new JPoseidonError.TypeMismatch(_))
 
   def poseidonCompress(l: java.math.BigInteger, r: java.math.BigInteger): Result[java.math.BigInteger, JPoseidonError] =
     poseidon((fr(l), fr(r)).mapN(Poseidon.compress).map(out))
@@ -1089,24 +1071,42 @@ object Proofs {
   def poseidonFromValue(v: CanonicalValue): Result[xyz.kd5ujc.dilf4s.Poseidon.MerkleProof, JPoseidonMerkleError] =
     poseidonTree(PoseidonMerkleProof.fromCanonical(v).map(proofOf))
 
-  private def tree(depth: Int, entries: java.util.List[java.util.Map.Entry[java.math.BigInteger, java.math.BigInteger]]) =
-    indexed(entries)((e, i) =>
-      fr(e.getValue).bimap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Entry(i)), BigInt(e.getKey) -> _)
-    )
-      .flatMap(es => PoseidonMerkleTree.empty(depth).flatMap(_.insertAll(es)))
+  /** A tree call's outcome ([[CallerRead.outcome]]): a null the caller gave as the family's `TypeMismatch`. */
+  private def treeRead[A](e: Either[CallerRead[PoseidonMerkleError], A]): Result[A, JPoseidonMerkleError] =
+    CallerRead.outcome(e)(Errors.poseidonMerkleError, new JPoseidonMerkleError.TypeMismatch(_))
+
+  /**
+   * The tree of `depth` with the caller's entries, the list at argument 1, read once ([[CallerRead.captured]]: each
+   * entry, then its position, then its leaf); then each leaf in the field, in order, and the tree.
+   */
+  private def tree(
+    depth:   Int,
+    entries: java.util.List[java.util.Map.Entry[java.math.BigInteger, java.math.BigInteger]]
+  ): Either[CallerRead[PoseidonMerkleError], PoseidonMerkleTree] =
+    CallerRead
+      .captured(entries, HostType.POSITIONED_LEAF, 1)(e => Option(e.getKey).flatMap(p => Option(e.getValue).map(p -> _)))
+      .flatMap(es =>
+        CallerRead.refused(
+          es.zipWithIndex.traverse {
+            case ((p, leaf), i) =>
+              fr(leaf).bimap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Entry(i)), BigInt(p) -> _)
+          }
+            .flatMap(ls => PoseidonMerkleTree.empty(depth).flatMap(_.insertAll(ls)))
+        )
+      )
 
   def poseidonTreeRoot(
     depth:   Int,
     entries: java.util.List[java.util.Map.Entry[java.math.BigInteger, java.math.BigInteger]]
   ): Result[java.math.BigInteger, JPoseidonMerkleError] =
-    poseidonTree(tree(depth, entries).map(t => out(t.root)))
+    treeRead(tree(depth, entries).map(t => out(t.root)))
 
   def poseidonTreeProof(
     depth:    Int,
     entries:  java.util.List[java.util.Map.Entry[java.math.BigInteger, java.math.BigInteger]],
     position: java.math.BigInteger
   ): Result[xyz.kd5ujc.dilf4s.Poseidon.MerkleProof, JPoseidonMerkleError] =
-    poseidonTree(tree(depth, entries).flatMap(_.proof(BigInt(position))).map(proofOf))
+    treeRead(tree(depth, entries).flatMap(t => CallerRead.refused(t.proof(BigInt(position)))).map(proofOf))
 
   def poseidonZeroHashes(depth: Int): Result[java.util.List[java.math.BigInteger], JPoseidonMerkleError] =
     poseidonTree(PoseidonMerkleTree.empty(depth).map(_ => PoseidonMerkleTree.zeroHashes(depth).map(out).asJava))
@@ -1124,13 +1124,21 @@ object Proofs {
   def bn254Mul(p: Array[Byte], k: Array[Byte]): Result[Array[Byte], JZkError] =
     zk(Bn254Engine.mulWidths(p.length.toLong, k.length.toLong) >> engine.mul(bv(p), bv(k)).map(_.toArray))
 
-  def bn254Pairing(pairs: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]): Result[java.lang.Boolean, JZkError] = {
-    val asked = pairs.asScala.toVector.map(e => e.getKey -> e.getValue)
-    zk(
-      Bn254Engine.pairingWidths(asked.map { case (a, b) => a.length.toLong -> b.length.toLong }) >>
-      engine.pairing(asked.map { case (a, b) => bv(a) -> bv(b) }).map(java.lang.Boolean.valueOf)
-    )
-  }
+  /**
+   * The pairs, the list at argument 0, read once ([[CallerRead.captured]]: each entry, then its G1 point, then its G2
+   * point); then every width, then the points and the product.
+   */
+  def bn254Pairing(pairs: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]): Result[java.lang.Boolean, JZkError] =
+    CallerRead.outcome(
+      CallerRead
+        .captured(pairs, HostType.POINT_PAIR, 0)(e => Option(e.getKey).flatMap(a => Option(e.getValue).map(a -> _)))
+        .flatMap(asked =>
+          CallerRead.refused(
+            Bn254Engine.pairingWidths(asked.map { case (a, b) => a.length.toLong -> b.length.toLong }) >>
+            engine.pairing(asked.map { case (a, b) => bv(a) -> bv(b) }).map(java.lang.Boolean.valueOf)
+          )
+        )
+    )(Errors.zkError, new JZkError.TypeMismatch(_))
 
   def sp1Verify(programVKey: Array[Byte], publicValues: Array[Byte], proof: Array[Byte]): Result[Verified, JGroth16Error] =
     Values.result(

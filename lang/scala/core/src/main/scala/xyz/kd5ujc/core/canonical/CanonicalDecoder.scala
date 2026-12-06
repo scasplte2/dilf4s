@@ -129,13 +129,15 @@ object CanonicalDecoder {
   }
 
   /**
-   * Each of `m`'s values through `f` under its key, in `m`'s order, stopping at the first refusal, as [[each]]: the
-   * entries are taken one at a time, so a refusal takes none after it.
+   * Each of `m`'s values through `f` under its key, in the canonical order of the encoded keys (the order a reader of
+   * the encoded map meets them in, as Rust's and Go's decoders take them), stopping at the first refusal, as [[each]]:
+   * the entries are taken one at a time, so a refusal takes none after it.
    */
   private[canonical] def entries[X, B](m: CanonicalEntries[X])(f: (String, X) => Decoded[B]): Decoded[CanonicalEntries[B]] = {
-    def from(rest: LazyList[(String, X)], done: Vector[(String, B)]): Decoded[Vector[(String, B)]] =
-      rest.headOption.fold(decoded(done))((k, x) => f(k, x).flatMap(b => from(rest.drop(1), done :+ (k -> b))))
-    deferred(from(LazyList.from(m.iterator), Vector.empty)).map(CanonicalEntries.insertedLike(m, _))
+    val ordered = m.encodedOrdered
+    def from(i: Int, done: Vector[(String, B)]): Decoded[Vector[(String, B)]] =
+      if (i == ordered.size) decoded(done) else f(ordered(i)._1, ordered(i)._2).flatMap(b => from(i + 1, done :+ (ordered(i)._1 -> b)))
+    deferred(from(0, Vector.empty)).map(CanonicalEntries.insertedLike(m, _))
   }
 
   private def expected[A](what: ValueKind, v: CanonicalValue): Either[DecodeFailure, A] =

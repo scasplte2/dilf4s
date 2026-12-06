@@ -117,12 +117,16 @@ A refusal costs no more than the spec says, whatever the input:
   naming the entry, retaining Poseidon's `NonCanonical`), then each position against `2^depth` (`Position`) as it
   inserts its entry, each in order.
   `Trie.verify` checks the key and its claim's weight, then the proof's weight, before copying the key.
-  `verifyPrefix` and `verifyRange` check each claim as they fetch it (its value, then its key against the mode), read
-  its value before its key and copy the key from that one read with none of the caller's code run between, so each key
-  is the one its entry returned; then the claims' weight together and the proof's weight. An entry, key or value the
-  caller returns as null on that read is `TypeMismatch`, as the null check refuses it. Both copy the root once its
-  width passes, and the prefix or bounds to the mode's longest key plus one byte (no later byte decides a comparison),
-  before the null check runs any of the caller's code.
+  `verifyPrefix` and `verifyRange` read the claims once, in order: each entry, its value, then its key, a key no
+  longer than the mode's longest copied as it is read, with none of the caller's code run between, so each key is the
+  one its entry returned (a longer one is refused by its length alone). The first entry, value or key that is null is
+  `TypeMismatch` at its index, and nothing past it is read. Then each claim is checked in order (its value, then its
+  key against the mode), then the claims' weight together and the proof's weight. Both copy the root once its width
+  passes, and the prefix or bounds to the mode's longest key plus one byte (no later byte decides a comparison),
+  before any of the caller's code runs to read a claim.
+  Every other entry point that takes a caller's list or map (a word list, a key path, Poseidon's inputs, BN254's
+  pairs, claimed versions, `Value.array`, `Value.map`, the JLVM's bindings) reads it once as well, each element as it
+  is taken, a null one `TypeMismatch` at its index (a map's as the map, `map`), and checks what it read after.
 - The Python binding's `trie_verify`, `trie_prefix_verify` and `trie_range_verify` check every argument's type, then
   the root's width and, by measured lengths, the key and its claim's weight, or each claim in order (its value, then
   its key's length) and the claims' weight together, then the proof's weight, before copying a `bytearray` or

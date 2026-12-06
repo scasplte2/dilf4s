@@ -3,7 +3,7 @@ package xyz.kd5ujc.accumulators.merkle
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.{ProofInput, ValueCommitment}
-import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalValue, DecodeFailure, MagnitudeBits}
+import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalValue, Cbor, Codec, DecodeFailure, MagnitudeBits}
 import xyz.kd5ujc.core.hash.{Digest, Hasher}
 import xyz.kd5ujc.models.merkle.{MerkleConsistency, MerkleInclusion}
 
@@ -17,7 +17,15 @@ object MerkleCodec {
 
   private def decoding(e:        DecodeFailure): MerkleError = MerkleError.Encoding(MerkleError.EncodingReason.Decode(e))
   private def proofWeight(limit: Long): MerkleError = MerkleError.Encoding(MerkleError.EncodingReason.ProofWeight(limit))
-  private def encoding(e:        CanonicalError): MerkleError = MerkleError.Encoding(MerkleError.EncodingReason.Canonical(e))
+
+  /**
+   * An encoder's refusal: past its weight budget (the default, `ProofInput.MaxProofWeight`) is `TooLarge` with the
+   * budget as applied; outside the schema is `Encoding`, keeping the codec's refusal.
+   */
+  private def unencodable(e: Codec.Refusal): MerkleError = e match {
+    case c: CanonicalError => MerkleError.Encoding(MerkleError.EncodingReason.Canonical(c))
+    case t: Cbor.TooLarge  => MerkleError.TooLarge(t.limit.toLong)
+  }
 
   /** `d` as a digest of `H`, or `Encoding` naming `subject` and retaining the length refusal. */
   private def digest[H: Hasher](subject: MerkleError.DigestSubject)(d: ByteVector): Either[MerkleError, Digest[H]] =
@@ -29,15 +37,15 @@ object MerkleCodec {
   ): Either[MerkleError, Vector[Digest[H]]] =
     ds.foldLeftM(Vector.empty[Digest[H]])((done, d) => digest[H](subject(done.size))(d).map(done :+ _))
 
-  private def inclusionValue[H](p: InclusionProof[H]): Either[CanonicalError, CanonicalValue] =
+  private def inclusionValue[H](p: InclusionProof[H]): Either[Codec.Refusal, CanonicalValue] =
     MerkleInclusion.codec.encode(MerkleInclusion(p.index, p.size, p.path.map(_.bytes)))
 
-  private def consistencyValue[H](p: ConsistencyProof[H]): Either[CanonicalError, CanonicalValue] =
+  private def consistencyValue[H](p: ConsistencyProof[H]): Either[Codec.Refusal, CanonicalValue] =
     MerkleConsistency.codec.encode(MerkleConsistency(p.oldSize, p.newSize, p.path.map(_.bytes)))
 
-  def encodeInclusion[H](p: InclusionProof[H]): Either[MerkleError, CanonicalValue] = inclusionValue(p).leftMap(encoding)
+  def encodeInclusion[H](p: InclusionProof[H]): Either[MerkleError, CanonicalValue] = inclusionValue(p).leftMap(unencodable)
 
-  def encodeConsistency[H](p: ConsistencyProof[H]): Either[MerkleError, CanonicalValue] = consistencyValue(p).leftMap(encoding)
+  def encodeConsistency[H](p: ConsistencyProof[H]): Either[MerkleError, CanonicalValue] = consistencyValue(p).leftMap(unencodable)
 
   /** A proof heavier than `ProofInput.MaxProofWeight` is `Encoding`, refused before it is decoded. */
   def decodeInclusion[H: Hasher](v: CanonicalValue): Either[MerkleError, InclusionProof[H]] =

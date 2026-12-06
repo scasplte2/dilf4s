@@ -30,7 +30,7 @@ object VersionedTrieVectors {
   enum Error {
     case Json(cause: io.circe.DecodingFailure)
     case InvalidHex(value: Preview)
-    case Canonical(cause: CanonicalError)
+    case Canonical(cause: Codec.Refusal)
     case Hash(cause: HashError)
     case Versioned(cause: VersionedTrieError)
     case UnexpectedRefusal(cause: VersionedTrieError)
@@ -80,14 +80,8 @@ object VersionedTrieVectors {
   private def headJson(h: Head[Long, H]): IO[Json] =
     (
       orDie(VersionedTrie.root(h)),
-      orDie(
-        VersionedTrieWire
-          .head(h)
-          .flatMap(w =>
-            xyz.kd5ujc.models.versioned_trie.VersionedTrieHead.codec
-              .encode(w)
-              .leftMap(e => VersionedTrieError.Malformed(MalformedReason.Canonical(e)))
-          )
+      orDie(VersionedTrieWire.head(h)).flatMap(
+        xyz.kd5ujc.models.versioned_trie.VersionedTrieHead.codec.encode(_).leftMap(e => Failure(Error.Canonical(e))).liftTo[IO]
       )
     ).mapN { (root, wire) =>
       Json.obj(
@@ -219,17 +213,21 @@ object VersionedTrieVectors {
     "Fiber"
   )
 
-  def schemaOutcome(k: String): Either[CanonicalError, Unit] =
+  def schemaOutcome(k: String): Either[Codec.Refusal, Unit] =
     xyz.kd5ujc.models.versioned_trie.StateKey.codec.encode(k).void
 
   /** A codec refusal as a row holds it: its wire view's canonical encoding, the whole error (conformance.md section 2). */
-  private def typedError(e: CanonicalError): Json =
-    xyz.kd5ujc.models.codec_errors.CanonicalError.codec
-      .encode(CanonicalWire.canonicalError.wire(e))
-      .fold(
-        refused => unexpected(refused, s"the encoding of $e"),
-        errorJson
-      )
+  private def typedError(e: Codec.Refusal): Json = e match {
+    case c: CanonicalError =>
+      xyz.kd5ujc.models.codec_errors.CanonicalError.codec
+        .encode(CanonicalWire.canonicalError.wire(c))
+        .fold(
+          refused => unexpected(refused, s"the encoding of $c"),
+          errorJson
+        )
+    // a state key is far lighter than the encoding budget
+    case t: Cbor.TooLarge => unexpected(t, "a state key's encoding")
+  }
 
   /** A canonical value of an error family as JSON: a map's members in code-point order of their names. */
   private def errorJson(v: CanonicalValue): Json = v match {

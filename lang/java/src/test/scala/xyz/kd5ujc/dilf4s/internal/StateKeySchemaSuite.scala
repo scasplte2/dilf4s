@@ -6,7 +6,7 @@ import java.nio.file.{Files, Paths}
 import cats.effect.IO
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, DecodeFailure}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Cbor, DecodeFailure}
 import xyz.kd5ujc.dilf4s.error.{
   CanonicalError => JCanonical,
   Preview => JPreview,
@@ -48,8 +48,12 @@ object StateKeySchemaSuite extends SimpleIOSuite {
       .flatMap(text => CanonicalJson.parse(text).flatMap(VersionedTrieVectors.codec.decoder.decode(_)).leftMap(ReadFailure(_)).liftTo[IO])
       .map { v =>
         val checks = v.stateKeys.map { row =>
-          val got = StateKey.codec.encode(row.key).void.leftMap(Errors.canonicalError)
-          val want = row.schema match {
+          // a state key is far lighter than the encoding budget: an encoder's TooLarge would be kept as itself, unexpected
+          val got: Either[JCanonical | Cbor.TooLarge, Unit] = StateKey.codec.encode(row.key).void.leftMap {
+            case c: CanonicalError => Errors.canonicalError(c)
+            case t: Cbor.TooLarge  => t
+          }
+          val want: Option[Either[JCanonical | Cbor.TooLarge, Unit]] = row.schema match {
             case VtSchemaOutcome.Accepted => Some(Right(()))
             case VtSchemaRefusal(error)   => expected(error).map(Left(_))
           }

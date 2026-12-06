@@ -1,0 +1,191 @@
+package xyz.kd5ujc.core.canonical
+
+import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.models.codec_errors.PathSegment
+import xyz.kd5ujc.models.jlvm.{JlvmArray, JlvmExpr, JlvmLit}
+import xyz.kd5ujc.models.merkle.MerkleInclusion
+import xyz.kd5ujc.test.fixture
+
+import scodec.bits.ByteVector
+import weaver.SimpleIOSuite
+
+/**
+ * The typed encoders' weight budget (canonical-encoding.md section 2), as Rust's `encoding_budget` tests pin it: every
+ * node a model's value keeps is charged as it is built, so a value heavier than the budget is refused as `TooLarge`,
+ * its limit the budget as applied, before more than the budget is built. The default is the proof weight, 2^24; a
+ * caller gives its own. Every refusal is compared whole.
+ */
+object EncodingBudgetSuite extends SimpleIOSuite {
+
+  private val Default = Codec.DefaultEncodingWeight
+
+  private val Ceiling = Cbor.MaxEncodedBytes.toLong
+
+  private def tooLarge(limit: Long): Either[Codec.Refusal, CanonicalValue] = Left(Cbor.TooLarge(limit.toInt))
+
+  private def mismatch(reason: SchemaReason): Either[Codec.Refusal, CanonicalValue] = Left(CanonicalError.TypeMismatch(reason))
+
+  pureTest("the default budget is the proof weight, and a value at it encodes") {
+    val at = ByteVector.low(Default - 1)
+    val past = ByteVector.low(Default)
+    expect
+      .same(1L << 24, Default)
+      .and(expect.same(xyz.kd5ujc.models.limits.MaxProofWeight.toLong, Default))
+      .and(expect.same(Right(Default), Codec.bytes.encode(at).map(_.weight)))
+      .and(expect.same(tooLarge(Default), Codec.bytes.encode(past)))
+      .and(expect.same(Right(Default + 1), Codec.bytes.encodeWithin(past, Default + 1).map(_.weight)))
+      .and(expect.same(Right(Default), Codec.bytes.encodeWithin(at, Default).map(_.weight)))
+      // a budget of 0 is 0, which no value fits, never the default; a budget below 0 is 0
+      .and(expect.same(tooLarge(0), Codec.bytes.encodeWithin(ByteVector.empty, 0)))
+      .and(expect.same(tooLarge(0), Codec.bytes.encodeWithin(ByteVector.empty, -1)))
+      .and(expect.same(tooLarge(0), Codec.bytes.encodeWithin(ByteVector.empty, Long.MinValue)))
+  }
+
+  pureTest("a caller's budget is charged the value's weight exactly") {
+    val model = MerkleInclusion(3, 9, Vector.fill(4)(ByteVector.fill(32)(7)))
+    val value = MerkleInclusion.codec.encode(model).fixture
+    val w = value.weight
+    expect
+      .same(Right(value), MerkleInclusion.codec.encodeWithin(model, w))
+      .and(expect.same(tooLarge(w - 1), MerkleInclusion.codec.encodeWithin(model, w - 1)))
+      .and(expect.same(tooLarge(0), MerkleInclusion.codec.encodeWithin(model, 0)))
+      .and(expect.same(Right(value), MerkleInclusion.codec.canonical.canonical(model)))
+  }
+
+  pureTest("a budget past the ceiling is applied as the ceiling, and the default as the default") {
+    expect
+      .same(Ceiling, Codec.Level.root(Long.MaxValue).budget)
+      .and(expect.same(Ceiling, Codec.Level.root(Ceiling + 10).budget))
+      .and(expect.same(Default, Codec.Level.Root.budget))
+      .and(expect.same(0L, Codec.Level.root(-5).budget))
+      .and(expect.same(2147483639L, Ceiling))
+  }
+
+  pureTest("a value heavier than the ceiling is refused under every budget") {
+    // a value sharing its parts: 64 levels of pairs over one byte string weigh past 2^63 - 1, saturating there
+    val shared = (1 to 64).foldLeft(CBytes(ByteVector(0)): CanonicalValue)((v, _) => CanonicalValue.array(Vector(v, v)).fixture)
+    expect
+      .same(Weight.Max, shared.weight)
+      .and(expect.same(tooLarge(Ceiling), Codec.any.encodeWithin(shared, Long.MaxValue)))
+      .and(expect.same(tooLarge(Ceiling), Codec.vector(Codec.any, 0, None).encodeWithin(Vector(shared), Long.MaxValue)))
+  }
+
+  pureTest("an array's length is charged before any element is encoded") {
+    // each element is refused by its range, but the array is longer than the budget left: TooLarge first
+    val outOfRange = Vector.fill(11)(5)
+    val zeros = Codec.vector(Codec.intIn(0, 0), 0, None)
+    expect
+      .same(tooLarge(10), zeros.encodeWithin(outOfRange, 10))
+      .and(
+        expect.same(
+          mismatch(SchemaReason.IntegerRange(false, 3, Some(IntegerBound.of(0)), Some(IntegerBound.of(0)))),
+          zeros.encodeWithin(outOfRange, 12)
+        )
+      )
+      // its node and one per element: 12 for 11 elements
+      .and(expect.same(Right(12L), zeros.encodeWithin(Vector.fill(11)(0), 12).map(_.weight)))
+      .and(expect.same(tooLarge(11), zeros.encodeWithin(Vector.fill(11)(0), 11)))
+  }
+
+  pureTest("a null at the root is charged there, and a null element by its array") {
+    expect
+      .same(tooLarge(0), Codec.any.encodeWithin(CNull, 0))
+      .and(expect.same(Right(CNull), Codec.any.encodeWithin(CNull, 1)))
+      .and(expect.same(tooLarge(2), Codec.vector(Codec.any, 0, None).encodeWithin(Vector(CNull, CNull), 2)))
+      .and(expect.same(Right(3L), Codec.vector(Codec.any, 0, None).encodeWithin(Vector(CNull, CNull), 3).map(_.weight)))
+  }
+
+  pureTest("an integer is checked by its width, then its weight") {
+    val unbounded = Codec.intRange(None, None)
+    val wide = BigInt(1) << CanonicalValue.MaxIntegerBits
+    val narrowest = -(BigInt(1) << CanonicalValue.MaxIntegerBits)
+    val two = BigInt(1) << 64
+    expect
+      .same(Left(CanonicalError.IntegerTooWide(CanonicalValue.MaxIntegerBits.toLong)), unbounded.encodeWithin(wide, 0))
+      .and(expect.same(Right(1L + CanonicalValue.MaxIntegerBits / 64), unbounded.encodeWithin(narrowest, Long.MaxValue).map(_.weight)))
+      .and(
+        expect.same(
+          Left(CanonicalError.IntegerTooWide(CanonicalValue.MaxIntegerBits.toLong)),
+          unbounded.encodeWithin(narrowest * 2, Long.MaxValue)
+        )
+      )
+      .and(expect.same(tooLarge(1), unbounded.encodeWithin(two, 1)))
+      .and(expect.same(Right(2L), unbounded.encodeWithin(two, 2).map(_.weight)))
+  }
+
+  pureTest("a map's dropped nulls are charged to an allowance of the budget or the default") {
+    val map = Codec.textMap(Codec.any)
+    val one = CanonicalEntries.from(List("k" -> (CNull: CanonicalValue))).fixture
+    val long = CanonicalEntries.from(List("k" * Default.toInt -> (CNull: CanonicalValue))).fixture
+    val empty = CanonicalValue.map(Nil).fixture
+    expect
+      // the map's own node is kept; its null member and key are dropped, charged apart
+      .same(Right(empty), map.encodeWithin(one, 1))
+      // the key's length, its node and the null's: 2^24 + 2, past an allowance of 2^24
+      .and(expect.same(tooLarge(Default), map.encodeWithin(long, 1)))
+      .and(expect.same(Right(empty), map.encodeWithin(long, 1L << 25)))
+      .and(expect.same(tooLarge(0), map.encodeWithin(one, 0)))
+  }
+
+  pureTest("a map's values are encoded and decoded in the encoded keys' order, the shorter key first") {
+    // "z" follows "aa" in code-point order, but its encoding is shorter, so it is written, and read, first
+    val zeros = Codec.textMap(Codec.intIn(0, 0))
+    val entries = CanonicalEntries.from(List("aa" -> 0, "z" -> 5)).fixture
+    val form = CanonicalValue.map(List("aa" -> CInt(1L), "z" -> CInt(5L))).fixture
+    val zero = Some(IntegerBound.of(0))
+    expect
+      // "z"'s value is refused before "aa"'s key would pass a budget of 2
+      .same(mismatch(SchemaReason.IntegerRange(false, 3, zero, zero)), zeros.encodeWithin(entries, 2))
+      .and(expect.same(tooLarge(2), zeros.encodeWithin(entries.removed("z"), 2)))
+      .and(
+        expect.same(
+          Left(DecodeFailure(List(PathSegment.Key(Preview.of("z"))), DecodeReason.IntegerRange(false, 3, zero, zero))),
+          zeros.decoder.decode(form)
+        )
+      )
+  }
+
+  pureTest("a record's dropped null field is charged apart, and its own node and kept keys against the budget") {
+    // {"lit": null} drops its field: its own node is kept (1), its key and null dropped (5)
+    val lit: JlvmExpr = JlvmLit(CNull)
+    expect
+      .same(Right(CanonicalValue.map(Nil).fixture), JlvmExpr.codec.encodeWithin(lit, 1))
+      .and(expect.same(tooLarge(0), JlvmExpr.codec.encodeWithin(lit, 0)))
+      // {"lit": 1}: its node, its key (4) and its value (1)
+      .and(expect.same(tooLarge(5), JlvmExpr.codec.encodeWithin(JlvmLit(CInt(1L)), 5)))
+      .and(expect.same(Right(6L), JlvmExpr.codec.encodeWithin(JlvmLit(CInt(1L)), 6).map(_.weight)))
+  }
+
+  pureTest("a text is charged once before its content, and a byte string after its size") {
+    val hex = Codec.sizedMatching(TextPattern.Hex, 0, None)
+    expect
+      .same(Right(CanonicalValue.text("ab").fixture), hex.encodeWithin("ab", 3))
+      .and(expect.same(tooLarge(2), hex.encodeWithin("ab", 2)))
+      .and(expect.same(tooLarge(2), Codec.matching(TextPattern.Hex).encodeWithin("zz", 2)))
+      .and(expect.same(tooLarge(2), Codec.sizedText(0, Some(1)).encodeWithin("zz", 2)))
+      .and(expect.same(Right(CanonicalValue.text("zz").fixture), Codec.text.encodeWithin("zz", 3)))
+      .and(expect.same(tooLarge(1), Codec.literalText("x").encodeWithin("x", 1)))
+      // a text's UTF-8 length: two bytes for é
+      .and(expect.same(tooLarge(2), Codec.text.encodeWithin("é", 2)))
+      .and(expect.same(Right(3L), Codec.text.encodeWithin("é", 3).map(_.weight)))
+      // an unpaired surrogate is charged first, and refused by its content within the budget
+      .and(expect.same(tooLarge(1), Codec.text.encodeWithin("\ud800", 1)))
+      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), Codec.text.encodeWithin("\ud800", 10)))
+      // a byte string's size first, then the budget
+      .and(
+        expect.same(mismatch(SchemaReason.ByteLength(5, 0, Some(1))), Codec.sizedBytes(0, Some(1)).encodeWithin(ByteVector.low(5), 2))
+      )
+      .and(expect.same(tooLarge(5), Codec.sizedBytes(0, None).encodeWithin(ByteVector.low(5), 5)))
+  }
+
+  pureTest("a model that holds a caller's value many times is refused before more than the budget is built") {
+    // a megabyte held 100 times: 100 MiB of value, refused at the default budget once 16 of them are charged
+    val megabyte: CanonicalValue = CBytes(ByteVector.low(1L << 20))
+    val many: JlvmExpr = JlvmArray(Vector.fill(100)(JlvmLit(megabyte)))
+    val fits: JlvmExpr = JlvmArray(Vector.fill(15)(JlvmLit(megabyte)))
+    expect
+      .same(tooLarge(Default), JlvmExpr.codec.encode(many))
+      .and(expect.same(Right(15 * (megabyte.weight + 5) + 1 + 4 + 1), JlvmExpr.codec.encode(fits).map(_.weight)))
+      .and(expect.same(Right(Right(fits)), JlvmExpr.codec.encode(fits).map(JlvmExpr.codec.decoder.decode)))
+  }
+}

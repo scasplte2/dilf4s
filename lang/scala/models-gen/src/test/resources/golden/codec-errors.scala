@@ -83,8 +83,8 @@ object BuildErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[BuildErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[BuildErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[BuildErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[BuildErrorKind](List(), List(("Canonical", BuildErrorKind.Canonical), ("TooManyCopies", BuildErrorKind.TooManyCopies)))
   )
 }
@@ -418,8 +418,8 @@ object CanonicalErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[CanonicalErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[CanonicalErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[CanonicalErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[CanonicalErrorKind](List(), List(("UnpairedSurrogate", CanonicalErrorKind.UnpairedSurrogate), ("DuplicateKey", CanonicalErrorKind.DuplicateKey), ("RationalTooWide", CanonicalErrorKind.RationalTooWide), ("IntegerTooWide", CanonicalErrorKind.IntegerTooWide), ("JsonSyntax", CanonicalErrorKind.JsonSyntax), ("InvalidNumber", CanonicalErrorKind.InvalidNumber), ("NotJsonRepresentable", CanonicalErrorKind.NotJsonRepresentable), ("TypeMismatch", CanonicalErrorKind.TypeMismatch), ("UnexpectedEnd", CanonicalErrorKind.UnexpectedEnd), ("TrailingBytes", CanonicalErrorKind.TrailingBytes), ("DepthExceeded", CanonicalErrorKind.DepthExceeded), ("NonCanonical", CanonicalErrorKind.NonCanonical), ("Unsupported", CanonicalErrorKind.Unsupported), ("InvalidUtf8", CanonicalErrorKind.InvalidUtf8)))
   )
 }
@@ -468,8 +468,8 @@ object CodecMisuse {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[CodecMisuse] = byWire.get(wire)
 
-  lazy val codec: Codec[CodecMisuse] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[CodecMisuse] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[CodecMisuse](List(), List(("schemaFunctions", CodecMisuse.SchemaFunctions), ("schemaIntegerBounds", CodecMisuse.SchemaIntegerBounds), ("schemaSizeBounds", CodecMisuse.SchemaSizeBounds), ("schemaPattern", CodecMisuse.SchemaPattern), ("schemaTextLiteral", CodecMisuse.SchemaTextLiteral), ("schemaIntegerLiteral", CodecMisuse.SchemaIntegerLiteral), ("schemaName", CodecMisuse.SchemaName), ("schemaCases", CodecMisuse.SchemaCases), ("schemaFields", CodecMisuse.SchemaFields), ("schemaNames", CodecMisuse.SchemaNames), ("revokedFunction", CodecMisuse.RevokedFunction), ("notAValue", CodecMisuse.NotAValue), ("weightBudget", CodecMisuse.WeightBudget), ("notAResult", CodecMisuse.NotAResult), ("notACodec", CodecMisuse.NotACodec), ("circularCodec", CodecMisuse.CircularCodec), ("noDecoder", CodecMisuse.NoDecoder), ("noEncoder", CodecMisuse.NoEncoder), ("encodedNotAValue", CodecMisuse.EncodedNotAValue)))
   )
 }
@@ -902,8 +902,8 @@ object DecodeReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[DecodeReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[DecodeReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[DecodeReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[DecodeReasonKind](List(), List(("ExpectedType", DecodeReasonKind.ExpectedType), ("IntegerRange", DecodeReasonKind.IntegerRange), ("ByteLength", DecodeReasonKind.ByteLength), ("TextLength", DecodeReasonKind.TextLength), ("ArrayLength", DecodeReasonKind.ArrayLength), ("MissingKey", DecodeReasonKind.MissingKey), ("UnknownKeys", DecodeReasonKind.UnknownKeys), ("IntegerLiteral", DecodeReasonKind.IntegerLiteral), ("TextLiteral", DecodeReasonKind.TextLiteral), ("PatternMismatch", DecodeReasonKind.PatternMismatch), ("UnknownTextAlternative", DecodeReasonKind.UnknownTextAlternative), ("NoMapAlternative", DecodeReasonKind.NoMapAlternative), ("UnknownEnumInteger", DecodeReasonKind.UnknownEnumInteger), ("InvalidPreview", DecodeReasonKind.InvalidPreview), ("OverWeight", DecodeReasonKind.OverWeight), ("Canonical", DecodeReasonKind.Canonical), ("Misuse", DecodeReasonKind.Misuse)))
   )
 }
@@ -991,8 +991,8 @@ object DecodeRefusalKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[DecodeRefusalKind] = byWire.get(wire)
 
-  lazy val codec: Codec[DecodeRefusalKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[DecodeRefusalKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[DecodeRefusalKind](List(), List(("Canonical", DecodeRefusalKind.Canonical), ("Decode", DecodeRefusalKind.Decode)))
   )
 }
@@ -1074,8 +1074,8 @@ object EncodeErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[EncodeErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[EncodeErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[EncodeErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[EncodeErrorKind](List(), List(("TooLarge", EncodeErrorKind.TooLarge), ("TypeMismatch", EncodeErrorKind.TypeMismatch)))
   )
 }
@@ -1215,8 +1215,8 @@ object HostType {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[HostType] = byWire.get(wire)
 
-  lazy val codec: Codec[HostType] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[HostType] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[HostType](List(), List(("boolean", HostType.Boolean), ("integer", HostType.Integer), ("natural", HostType.Natural), ("number", HostType.Number), ("wholeNumber", HostType.WholeNumber), ("int64", HostType.Int64), ("safeSize", HostType.SafeSize), ("uint32", HostType.Uint32), ("uint64", HostType.Uint64), ("text", HostType.Text), ("scalarText", HostType.ScalarText), ("character", HostType.Character), ("bytes", HostType.Bytes), ("function", HostType.Function), ("array", HostType.Array), ("iterable", HostType.Iterable), ("iteratorResult", HostType.IteratorResult), ("record", HostType.Record), ("map", HostType.Map), ("mapEntry", HostType.MapEntry), ("options", HostType.Options), ("optional", HostType.Optional), ("value", HostType.Value), ("rational", HostType.Rational), ("mapShape", HostType.MapShape), ("preview", HostType.Preview), ("hashAlgorithm", HostType.HashAlgorithm), ("domainTag", HostType.DomainTag), ("hashState", HostType.HashState), ("hashing", HostType.Hashing), ("taggedHash", HostType.TaggedHash), ("buildStep", HostType.BuildStep), ("callerResult", HostType.CallerResult), ("backends", HostType.Backends), ("bloomFilter", HostType.BloomFilter), ("signatureScheme", HostType.SignatureScheme), ("signingScheme", HostType.SigningScheme), ("vrfSuite", HostType.VrfSuite), ("signingKey", HostType.SigningKey), ("blsSigningKey", HostType.BlsSigningKey), ("verifyingKey", HostType.VerifyingKey), ("signature", HostType.Signature), ("vrfProof", HostType.VrfProof), ("extendedKey", HostType.ExtendedKey), ("childIndex", HostType.ChildIndex), ("secret", HostType.Secret), ("randomness", HostType.Randomness), ("noRandomness", HostType.NoRandomness), ("mnemonic", HostType.Mnemonic), ("wordList", HostType.WordList), ("wordListLanguage", HostType.WordListLanguage), ("message32", HostType.Message32), ("kesSum", HostType.KesSum), ("kesProduct", HostType.KesProduct), ("cardanoSumKes", HostType.CardanoSumKes), ("kesConstruction", HostType.KesConstruction), ("kesKey", HostType.KesKey), ("sigmaProposition", HostType.SigmaProposition), ("groth16VerifyingKey", HostType.Groth16VerifyingKey), ("fr", HostType.Fr), ("pointPair", HostType.PointPair), ("merkleHashing", HostType.MerkleHashing), ("merkleHead", HostType.MerkleHead), ("inclusionProof", HostType.InclusionProof), ("consistencyProof", HostType.ConsistencyProof), ("proofOfAlgorithm", HostType.ProofOfAlgorithm), ("poseidonMerkleProof", HostType.PoseidonMerkleProof), ("positionedLeaf", HostType.PositionedLeaf), ("keyMode", HostType.KeyMode), ("trieHashing", HostType.TrieHashing), ("segment", HostType.Segment), ("trieProof", HostType.TrieProof), ("verifiedTrieProof", HostType.VerifiedTrieProof), ("trieRecord", HostType.TrieRecord), ("trieEntry", HostType.TrieEntry), ("keyValue", HostType.KeyValue), ("keyValueHash", HostType.KeyValueHash), ("stateKey", HostType.StateKey), ("stateNamespace", HostType.StateNamespace), ("versionKey", HostType.VersionKey), ("versionedTrie", HostType.VersionedTrie), ("versionedHead", HostType.VersionedHead), ("versionedTrieProof", HostType.VersionedTrieProof), ("versionRoot", HostType.VersionRoot), ("stateEntry", HostType.StateEntry), ("verifiedState", HostType.VerifiedState), ("snapshotChunk", HostType.SnapshotChunk), ("snapshotReader", HostType.SnapshotReader), ("snapshot", HostType.Snapshot), ("delta", HostType.Delta), ("replica", HostType.Replica), ("program", HostType.Program), ("programOrCompiled", HostType.ProgramOrCompiled), ("compiledProgram", HostType.CompiledProgram), ("bindings", HostType.Bindings), ("gasSchedule", HostType.GasSchedule)))
   )
 }
@@ -1301,8 +1301,8 @@ object IntegerBoundKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[IntegerBoundKind] = byWire.get(wire)
 
-  lazy val codec: Codec[IntegerBoundKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[IntegerBoundKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[IntegerBoundKind](List(), List(("Exact", IntegerBoundKind.Exact), ("Wide", IntegerBoundKind.Wide)))
   )
 }
@@ -1377,8 +1377,8 @@ object JsonDecoderPathKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JsonDecoderPathKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JsonDecoderPathKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JsonDecoderPathKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JsonDecoderPathKind](List(), List(("Unnamed", JsonDecoderPathKind.Unnamed), ("Path", JsonDecoderPathKind.Path)))
   )
 }
@@ -1474,8 +1474,8 @@ object JsonDecoderReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JsonDecoderReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JsonDecoderReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JsonDecoderReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JsonDecoderReasonKind](List(), List(("WrongType", JsonDecoderReasonKind.WrongType), ("MissingField", JsonDecoderReasonKind.MissingField), ("Custom", JsonDecoderReasonKind.Custom)))
   )
 }
@@ -1503,8 +1503,8 @@ object JsonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JsonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JsonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JsonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JsonKind](List(), List(("null", JsonKind.Null), ("boolean", JsonKind.Boolean), ("number", JsonKind.Number), ("string", JsonKind.Text), ("array", JsonKind.Array), ("object", JsonKind.Object)))
   )
 }
@@ -1535,8 +1535,8 @@ object JsonSyntaxReason {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JsonSyntaxReason] = byWire.get(wire)
 
-  lazy val codec: Codec[JsonSyntaxReason] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JsonSyntaxReason] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JsonSyntaxReason](List(), List(("expectedValue", JsonSyntaxReason.ExpectedValue), ("expectedMemberName", JsonSyntaxReason.ExpectedMemberName), ("expectedColon", JsonSyntaxReason.ExpectedColon), ("expectedCommaOrBracket", JsonSyntaxReason.ExpectedCommaOrBracket), ("expectedCommaOrBrace", JsonSyntaxReason.ExpectedCommaOrBrace), ("trailingContent", JsonSyntaxReason.TrailingContent), ("unterminatedString", JsonSyntaxReason.UnterminatedString), ("controlCharacter", JsonSyntaxReason.ControlCharacter), ("invalidEscape", JsonSyntaxReason.InvalidEscape)))
   )
 }
@@ -1571,8 +1571,8 @@ object NonCanonicalReason {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[NonCanonicalReason] = byWire.get(wire)
 
-  lazy val codec: Codec[NonCanonicalReason] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[NonCanonicalReason] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[NonCanonicalReason](List(), List(("nonShortestArgument", NonCanonicalReason.NonShortestArgument), ("keyOrder", NonCanonicalReason.KeyOrder), ("nullMapValue", NonCanonicalReason.NullMapValue), ("bignumLeadingZero", NonCanonicalReason.BignumLeadingZero), ("bignumInRange", NonCanonicalReason.BignumInRange), ("bignumNotBytes", NonCanonicalReason.BignumNotBytes), ("rationalNotPair", NonCanonicalReason.RationalNotPair), ("rationalNotInteger", NonCanonicalReason.RationalNotInteger), ("rationalDenominator", NonCanonicalReason.RationalDenominator), ("rationalNotReduced", NonCanonicalReason.RationalNotReduced)))
   )
 }
@@ -1598,8 +1598,8 @@ object NotJson {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[NotJson] = byWire.get(wire)
 
-  lazy val codec: Codec[NotJson] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[NotJson] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[NotJson](List(), List(("bytes", NotJson.Bytes), ("non-terminating rational", NotJson.NonTerminatingRational), ("over-long number", NotJson.OverLongNumber)))
   )
 }
@@ -1709,8 +1709,8 @@ object NumberBoundKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[NumberBoundKind] = byWire.get(wire)
 
-  lazy val codec: Codec[NumberBoundKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[NumberBoundKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[NumberBoundKind](List(), List(("Digits", NumberBoundKind.Digits), ("Scale", NumberBoundKind.Scale), ("Exponents", NumberBoundKind.Exponents)))
   )
 }
@@ -1823,8 +1823,8 @@ object NumberErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[NumberErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[NumberErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[NumberErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[NumberErrorKind](List(), List(("DivisionByZero", NumberErrorKind.DivisionByZero), ("RationalTooWide", NumberErrorKind.RationalTooWide), ("IntegerTooWide", NumberErrorKind.IntegerTooWide), ("TypeMismatch", NumberErrorKind.TypeMismatch)))
   )
 }
@@ -1905,8 +1905,8 @@ object PathSegmentKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[PathSegmentKind] = byWire.get(wire)
 
-  lazy val codec: Codec[PathSegmentKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[PathSegmentKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[PathSegmentKind](List(), List(("Key", PathSegmentKind.Key), ("Index", PathSegmentKind.Index)))
   )
 }
@@ -1932,8 +1932,8 @@ object PreviewRefusal {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[PreviewRefusal] = byWire.get(wire)
 
-  lazy val codec: Codec[PreviewRefusal] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[PreviewRefusal] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[PreviewRefusal](List(), List(("headTooLong", PreviewRefusal.HeadTooLong), ("lengthBelowHead", PreviewRefusal.LengthBelowHead), ("headNotFull", PreviewRefusal.HeadNotFull)))
   )
 }
@@ -1959,8 +1959,8 @@ object ProfilePattern {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[ProfilePattern] = byWire.get(wire)
 
-  lazy val codec: Codec[ProfilePattern] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[ProfilePattern] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[ProfilePattern](List(), List(("([0-9a-f]{2})*", ProfilePattern.Hex), ("0x([0-9a-f]{2})*", ProfilePattern.Hex0x), ("0|[1-9][0-9]*", ProfilePattern.Decimal), ("[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*", ProfilePattern.StateKey)))
   )
 }
@@ -2043,8 +2043,8 @@ object RenderErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[RenderErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[RenderErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[RenderErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[RenderErrorKind](List(), List(("Canonical", RenderErrorKind.Canonical), ("TooLarge", RenderErrorKind.TooLarge)))
   )
 }
@@ -2480,8 +2480,8 @@ object SchemaReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[SchemaReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[SchemaReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[SchemaReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[SchemaReasonKind](List(), List(("ScaleBound", SchemaReasonKind.ScaleBound), ("JsonDecoderRefusal", SchemaReasonKind.JsonDecoderRefusal), ("IntegerRange", SchemaReasonKind.IntegerRange), ("ByteLength", SchemaReasonKind.ByteLength), ("TextLength", SchemaReasonKind.TextLength), ("ArrayLength", SchemaReasonKind.ArrayLength), ("PatternMismatch", SchemaReasonKind.PatternMismatch), ("IntegerLiteral", SchemaReasonKind.IntegerLiteral), ("TextLiteral", SchemaReasonKind.TextLiteral), ("UnknownTextAlternative", SchemaReasonKind.UnknownTextAlternative), ("UnknownEnumCase", SchemaReasonKind.UnknownEnumCase), ("NoAlternative", SchemaReasonKind.NoAlternative), ("InvalidPreview", SchemaReasonKind.InvalidPreview), ("Misuse", SchemaReasonKind.Misuse), ("ArgumentType", SchemaReasonKind.ArgumentType), ("ReceiverType", SchemaReasonKind.ReceiverType), ("ValueType", SchemaReasonKind.ValueType)))
   )
 }
@@ -2658,8 +2658,8 @@ object StateKeyErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[StateKeyErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[StateKeyErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[StateKeyErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[StateKeyErrorKind](List(), List(("Empty", StateKeyErrorKind.Empty), ("TooLong", StateKeyErrorKind.TooLong), ("NotUtf8", StateKeyErrorKind.NotUtf8), ("TooManySegments", StateKeyErrorKind.TooManySegments), ("InvalidSegment", StateKeyErrorKind.InvalidSegment), ("SegmentTooLong", StateKeyErrorKind.SegmentTooLong), ("NamespaceFull", StateKeyErrorKind.NamespaceFull)))
   )
 }
@@ -2802,8 +2802,8 @@ object UnsupportedItemKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[UnsupportedItemKind] = byWire.get(wire)
 
-  lazy val codec: Codec[UnsupportedItemKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[UnsupportedItemKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[UnsupportedItemKind](List(), List(("FloatOrSimple", UnsupportedItemKind.FloatOrSimple), ("SimpleValue", UnsupportedItemKind.SimpleValue), ("IndefiniteLength", UnsupportedItemKind.IndefiniteLength), ("ReservedInfo", UnsupportedItemKind.ReservedInfo), ("Tag", UnsupportedItemKind.Tag), ("NonTextKey", UnsupportedItemKind.NonTextKey)))
   )
 }
@@ -2830,8 +2830,8 @@ object ValueKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[ValueKind] = byWire.get(wire)
 
-  lazy val codec: Codec[ValueKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[ValueKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[ValueKind](List(), List(("null", ValueKind.Null), ("bool", ValueKind.Bool), ("int", ValueKind.Int), ("rational", ValueKind.Rational), ("text", ValueKind.Text), ("bytes", ValueKind.Bytes), ("array", ValueKind.Array), ("map", ValueKind.Map)))
   )
 }

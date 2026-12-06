@@ -35,7 +35,7 @@ object CodecStackSuite extends SimpleIOSuite {
   private val array: JlvmExpr => Either[CanonicalError, JlvmExpr] = e => JlvmArray(Vector(e)).asRight
   private val map: JlvmExpr => Either[CanonicalError, JlvmExpr] = e => CanonicalEntries.from(List("a" -> e)).map(JlvmMap(_))
 
-  private def encoded(n: Int)(node: JlvmExpr => Either[CanonicalError, JlvmExpr]): Either[CanonicalError, Int] =
+  private def encoded(n: Int)(node: JlvmExpr => Either[CanonicalError, JlvmExpr]): Either[Codec.Refusal, Int] =
     chain(n)(node).flatMap(JlvmExpr.codec.encode).map(_.depth)
 
   test("a model 20,000 deep is refused at the bound: through a record, an array and a map") {
@@ -66,15 +66,28 @@ object CodecStackSuite extends SimpleIOSuite {
     }
   }
 
+  test("an array and a map of a million members encode on half a normal stack, each member charged as it is built") {
+    val n = 1000000
+    val members = Vector.fill(n)(true)
+    val entries = CanonicalEntries.from((0 until n).map(i => f"$i%07d" -> true)).fixture
+    StackProbe.fits("a million members")(
+      (Codec.vector(Codec.bool, 0, None).encode(members).map(_.weight), Codec.textMap(Codec.bool).encode(entries).map(_.weight))
+    ) {
+      case (array, map) =>
+        // an array's node and each member's; a map's node, and each key's (8: its node and 7 digits) and value's
+        expect.same(Right(n + 1L), array).and(expect.same(Right(1L + 9L * n), map))
+    }
+  }
+
   pureTest("an array is refused at the bound before its length is checked, and for its length a level above") {
     def at(n: Int) = (1 to n).toList.foldM(Codec.Level.Root)((level, _) => Codec.nested(level))
     val none = Codec.vector(Codec.bool, 0, Some(0))
     expect
-      .same(refused, at(CanonicalValue.MaxDepth).flatMap(none.encodeAt(Vector(true), _).value.value))
+      .same(refused, at(CanonicalValue.MaxDepth).flatMap(l => Codec.run(l)(none.encodeAt(Vector(true), _))))
       .and(
         expect.same(
           Left(Codec.mismatch(SchemaReason.ArrayLength(1L, 0, Some(0)))),
-          at(CanonicalValue.MaxDepth - 1).flatMap(none.encodeAt(Vector(true), _).value.value)
+          at(CanonicalValue.MaxDepth - 1).flatMap(l => Codec.run(l)(none.encodeAt(Vector(true), _)))
         )
       )
       .and(expect.same(refused, at(CanonicalValue.MaxDepth + 1)))

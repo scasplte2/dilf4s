@@ -341,7 +341,10 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(expect.same(decoded, misusedFamily.decode(CanonicalValue.map(List("kind" -> txt("Other"))).fixture)))
       .and(expect.same(decoded, CanonicalDecoder.vector(0, None)(using misusedFamily).decode(empty)))
       .and(expect.same(Some(wire.CodecMisuse.SchemaCases), CanonicalDecoder.family[ByteVector]().misuse))
-      .and(expect.same(encoded, Codec.optionalField("a", misusedBytes, None, Codec.Level.Root).value.value))
+      .and(
+        expect
+          .same(encoded, Codec.run(Codec.Level.Root)(Codec.record(_)(inner => List(Codec.optionalField("a", misusedBytes, None, inner)))))
+      )
       .and(expect.same(atA, absent.decode(emptyMap)))
       .and(expect.same(atA, required.decode(emptyMap)))
       .and(
@@ -364,7 +367,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(expect.same(None, tree.misuse))
       .and(expect.same(Right(Tree(Vector(Tree(Vector.empty), Tree(Vector.empty)))), tree.decoder.decode(leaves)))
     // a codec built by hand from a misused decoder refuses on encode too, directly, as a typeclass and through a reference
-    val byHand = Codec(Codec.bytes.encode, CanonicalDecoder.sizedBytes(2L, Some(1L)))
+    val byHand = Codec[ByteVector](b => Right(CanonicalValue.CBytes(b)), CanonicalDecoder.sizedBytes(2L, Some(1L)))
     val handBuilt = expect
       .same(encoded, byHand.encode(ByteVector(1)))
       .and(expect.same(encoded, byHand.canonical.canonical(ByteVector(1))))

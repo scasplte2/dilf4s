@@ -421,8 +421,8 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
        |}
        |
        |object $n {
-       |  lazy val codec: Codec[$n] = Codec(
-       |    e => Codec.int.encode(e.wire),
+       |  lazy val codec: Codec[$n] = Codec.leveled(
+       |    (e, level) => Codec.int.encodeAt(e.wire, level),
        |    CanonicalDecoder.int.emap(i => $n.values.find(_.wire == i).toRight(xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(xyz.kd5ujc.core.canonical.Preview.of("$n"), i.signum < 0, xyz.kd5ujc.core.canonical.MagnitudeBits.of(i))))
        |  )
        |  given Canonical[$n] = codec.canonical
@@ -614,8 +614,8 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
          |  /** The member written as `wire`, if any. */
          |  def fromWire(wire: String): Option[$n] = byWire.get(wire)
          |
-         |  lazy val codec: Codec[$n] = Codec(
-         |    m => Codec.text.encode(m.wire),
+         |  lazy val codec: Codec[$n] = Codec.leveled(
+         |    (m, level) => Codec.text.encodeAt(m.wire, level),
          |    Codec.choice[$n](List(), List($alts))
          |  )
          |}

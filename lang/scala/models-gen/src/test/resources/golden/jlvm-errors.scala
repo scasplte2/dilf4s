@@ -102,8 +102,8 @@ object JlvmArgumentCountKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmArgumentCountKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmArgumentCountKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmArgumentCountKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmArgumentCountKind](List(), List(("Exactly", JlvmArgumentCountKind.Exactly), ("Between", JlvmArgumentCountKind.Between), ("AtLeast", JlvmArgumentCountKind.AtLeast)))
   )
 }
@@ -202,8 +202,8 @@ object JlvmArithmeticReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmArithmeticReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmArithmeticReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmArithmeticReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmArithmeticReasonKind](List(), List(("DivisionByZero", JlvmArithmeticReasonKind.DivisionByZero), ("ExponentRange", JlvmArithmeticReasonKind.ExponentRange), ("NonTerminatingDecimal", JlvmArithmeticReasonKind.NonTerminatingDecimal)))
   )
 }
@@ -299,8 +299,8 @@ object JlvmCallNameKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmCallNameKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmCallNameKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmCallNameKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmCallNameKind](List(), List(("Operation", JlvmCallNameKind.Operation), ("Variable", JlvmCallNameKind.Variable), ("Removed", JlvmCallNameKind.Removed)))
   )
 }
@@ -383,8 +383,8 @@ object JlvmConstructKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmConstructKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmConstructKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmConstructKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmConstructKind](List(), List(("Operation", JlvmConstructKind.Operation), ("ArrayLiteral", JlvmConstructKind.ArrayLiteral), ("ObjectLiteral", JlvmConstructKind.ObjectLiteral)))
   )
 }
@@ -630,8 +630,8 @@ object JlvmCryptoCauseKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmCryptoCauseKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmCryptoCauseKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmCryptoCauseKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmCryptoCauseKind](List(), List(("Signing", JlvmCryptoCauseKind.Signing), ("Sigma", JlvmCryptoCauseKind.Sigma), ("Zk", JlvmCryptoCauseKind.Zk), ("Groth16", JlvmCryptoCauseKind.Groth16), ("Vrf", JlvmCryptoCauseKind.Vrf), ("Hash", JlvmCryptoCauseKind.Hash), ("Merkle", JlvmCryptoCauseKind.Merkle), ("Trie", JlvmCryptoCauseKind.Trie), ("Poseidon", JlvmCryptoCauseKind.Poseidon), ("PoseidonMerkle", JlvmCryptoCauseKind.PoseidonMerkle)))
   )
 }
@@ -826,8 +826,8 @@ object JlvmCryptoReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmCryptoReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmCryptoReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmCryptoReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmCryptoReasonKind](List(), List(("Refused", JlvmCryptoReasonKind.Refused), ("Unavailable", JlvmCryptoReasonKind.Unavailable), ("NoRecoveredKey", JlvmCryptoReasonKind.NoRecoveredKey), ("ByteWidth", JlvmCryptoReasonKind.ByteWidth), ("PairCount", JlvmCryptoReasonKind.PairCount), ("PairWidth", JlvmCryptoReasonKind.PairWidth), ("TreeSize", JlvmCryptoReasonKind.TreeSize), ("TreeHead", JlvmCryptoReasonKind.TreeHead)))
   )
 }
@@ -1015,8 +1015,8 @@ object JlvmDomainReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmDomainReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmDomainReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmDomainReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmDomainReasonKind](List(), List(("EmptySeparator", JlvmDomainReasonKind.EmptySeparator), ("InvalidHex", JlvmDomainReasonKind.InvalidHex), ("NegativeInteger", JlvmDomainReasonKind.NegativeInteger), ("PathSegmentWidth", JlvmDomainReasonKind.PathSegmentWidth), ("MerkleProfile", JlvmDomainReasonKind.MerkleProfile), ("TrieModeShape", JlvmDomainReasonKind.TrieModeShape), ("TrieMode", JlvmDomainReasonKind.TrieMode), ("IntegerWidth", JlvmDomainReasonKind.IntegerWidth), ("IntegerDoesNotFit", JlvmDomainReasonKind.IntegerDoesNotFit), ("ComputedPath", JlvmDomainReasonKind.ComputedPath)))
   )
 }
@@ -1244,8 +1244,8 @@ object JlvmErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmErrorKind](List(), List(("Malformed", JlvmErrorKind.Malformed), ("Type", JlvmErrorKind.Type), ("Arity", JlvmErrorKind.Arity), ("Arithmetic", JlvmErrorKind.Arithmetic), ("Domain", JlvmErrorKind.Domain), ("Crypto", JlvmErrorKind.Crypto), ("Limit", JlvmErrorKind.Limit), ("OutOfGas", JlvmErrorKind.OutOfGas)))
   )
 }
@@ -1558,8 +1558,8 @@ object JlvmLimitReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmLimitReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmLimitReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmLimitReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmLimitReasonKind](List(), List(("NumberBits", JlvmLimitReasonKind.NumberBits), ("ValueWeight", JlvmLimitReasonKind.ValueWeight), ("Canonical", JlvmLimitReasonKind.Canonical), ("ValueEncoding", JlvmLimitReasonKind.ValueEncoding), ("DedupElements", JlvmLimitReasonKind.DedupElements), ("NegativeGas", JlvmLimitReasonKind.NegativeGas), ("GasRange", JlvmLimitReasonKind.GasRange), ("SurfaceDepth", JlvmLimitReasonKind.SurfaceDepth), ("ProgramSize", JlvmLimitReasonKind.ProgramSize), ("ProgramDepth", JlvmLimitReasonKind.ProgramDepth), ("CanonicalDepth", JlvmLimitReasonKind.CanonicalDepth), ("CanonicalWeight", JlvmLimitReasonKind.CanonicalWeight), ("ProgramEncoding", JlvmLimitReasonKind.ProgramEncoding)))
   )
 }
@@ -2105,8 +2105,8 @@ object JlvmMalformedReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmMalformedReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmMalformedReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmMalformedReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmMalformedReasonKind](List(), List(("Canonical", JlvmMalformedReasonKind.Canonical), ("Render", JlvmMalformedReasonKind.Render), ("Decode", JlvmMalformedReasonKind.Decode), ("NotJson", JlvmMalformedReasonKind.NotJson), ("HexTextSurface", JlvmMalformedReasonKind.HexTextSurface), ("MissingSubexpression", JlvmMalformedReasonKind.MissingSubexpression), ("ObjectShape", JlvmMalformedReasonKind.ObjectShape), ("VarPathShape", JlvmMalformedReasonKind.VarPathShape), ("VarArguments", JlvmMalformedReasonKind.VarArguments), ("UnquotedDefault", JlvmMalformedReasonKind.UnquotedDefault), ("VarPath", JlvmMalformedReasonKind.VarPath), ("UnspellablePath", JlvmMalformedReasonKind.UnspellablePath), ("NullDefault", JlvmMalformedReasonKind.NullDefault), ("SpreadUnsupported", JlvmMalformedReasonKind.SpreadUnsupported), ("SpreadArgumentList", JlvmMalformedReasonKind.SpreadArgumentList), ("SpreadKind", JlvmMalformedReasonKind.SpreadKind), ("BindingShadow", JlvmMalformedReasonKind.BindingShadow), ("ObjectKey", JlvmMalformedReasonKind.ObjectKey), ("FormArguments", JlvmMalformedReasonKind.FormArguments), ("BindingName", JlvmMalformedReasonKind.BindingName), ("BindingShape", JlvmMalformedReasonKind.BindingShape), ("BindingsShape", JlvmMalformedReasonKind.BindingsShape), ("DuplicateBinding", JlvmMalformedReasonKind.DuplicateBinding), ("UnboundBinding", JlvmMalformedReasonKind.UnboundBinding), ("UnsupportedOperation", JlvmMalformedReasonKind.UnsupportedOperation), ("IndexFault", JlvmMalformedReasonKind.IndexFault), ("ArrayCall", JlvmMalformedReasonKind.ArrayCall), ("RemovedOperation", JlvmMalformedReasonKind.RemovedOperation), ("UnknownOperation", JlvmMalformedReasonKind.UnknownOperation)))
   )
 }
@@ -2127,8 +2127,8 @@ object JlvmOperationForm {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmOperationForm] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmOperationForm] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmOperationForm] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmOperationForm](List(), List(("strict", JlvmOperationForm.Strict), ("lookup", JlvmOperationForm.Lookup)))
   )
 }
@@ -2209,8 +2209,8 @@ object JlvmPathRefusalKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmPathRefusalKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmPathRefusalKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmPathRefusalKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmPathRefusalKind](List(), List(("EmptyPathSegment", JlvmPathRefusalKind.EmptyPathSegment), ("EmptyBindingName", JlvmPathRefusalKind.EmptyBindingName)))
   )
 }
@@ -2235,8 +2235,8 @@ object JlvmRemovedOp {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmRemovedOp] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmRemovedOp] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmRemovedOp] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmRemovedOp](List(), List(("prove_dlog_verify", JlvmRemovedOp.ProveDlogVerify), ("prove_dhtuple_verify", JlvmRemovedOp.ProveDhtupleVerify), ("mpt_verify", JlvmRemovedOp.MptVerify), ("mpt_prefix_verify", JlvmRemovedOp.MptPrefixVerify), ("smt_verify", JlvmRemovedOp.SmtVerify), ("noop", JlvmRemovedOp.Noop)))
   )
 }
@@ -2705,8 +2705,8 @@ object JlvmRoleKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmRoleKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmRoleKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmRoleKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmRoleKind](List(), List(("Argument", JlvmRoleKind.Argument), ("Key", JlvmRoleKind.Key), ("Keys", JlvmRoleKind.Keys), ("Mode", JlvmRoleKind.Mode), ("Entries", JlvmRoleKind.Entries), ("Prefix", JlvmRoleKind.Prefix), ("From", JlvmRoleKind.From), ("Until", JlvmRoleKind.Until), ("Root", JlvmRoleKind.Root), ("Leaf", JlvmRoleKind.Leaf), ("Rfc6962Leaf", JlvmRoleKind.Rfc6962Leaf), ("HeadRoot", JlvmRoleKind.HeadRoot), ("Index", JlvmRoleKind.Index), ("Siblings", JlvmRoleKind.Siblings), ("Depth", JlvmRoleKind.Depth), ("Vkey", JlvmRoleKind.Vkey), ("PublicValues", JlvmRoleKind.PublicValues), ("Proof", JlvmRoleKind.Proof), ("PublicKey", JlvmRoleKind.PublicKey), ("Alpha", JlvmRoleKind.Alpha), ("A", JlvmRoleKind.A), ("B", JlvmRoleKind.B), ("Point", JlvmRoleKind.Point), ("Scalar", JlvmRoleKind.Scalar), ("Sum", JlvmRoleKind.Sum), ("Pairing", JlvmRoleKind.Pairing), ("Input", JlvmRoleKind.Input), ("Sibling", JlvmRoleKind.Sibling), ("Pair", JlvmRoleKind.Pair), ("PairG1", JlvmRoleKind.PairG1), ("PairG2", JlvmRoleKind.PairG2), ("Path", JlvmRoleKind.Path), ("Segment", JlvmRoleKind.Segment), ("Spread", JlvmRoleKind.Spread)))
   )
 }
@@ -2755,8 +2755,8 @@ object JlvmTreeHead {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmTreeHead] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmTreeHead] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmTreeHead] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmTreeHead](List(), List(("head", JlvmTreeHead.Head), ("oldHead", JlvmTreeHead.OldHead), ("newHead", JlvmTreeHead.NewHead)))
   )
 }
@@ -2940,8 +2940,8 @@ object JlvmTypeReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmTypeReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmTypeReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmTypeReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmTypeReasonKind](List(), List(("Expected", JlvmTypeReasonKind.Expected), ("Ordering", JlvmTypeReasonKind.Ordering), ("Length", JlvmTypeReasonKind.Length), ("TextRendering", JlvmTypeReasonKind.TextRendering), ("Membership", JlvmTypeReasonKind.Membership), ("ResultText", JlvmTypeReasonKind.ResultText), ("Entry", JlvmTypeReasonKind.Entry)))
   )
 }
@@ -3008,8 +3008,8 @@ object JlvmWarningKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[JlvmWarningKind] = byWire.get(wire)
 
-  lazy val codec: Codec[JlvmWarningKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[JlvmWarningKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[JlvmWarningKind](List(), List(("AmbiguousPath", JlvmWarningKind.AmbiguousPath)))
   )
 }

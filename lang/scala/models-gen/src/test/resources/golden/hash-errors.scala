@@ -33,8 +33,8 @@ object ExpansionRefusal {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[ExpansionRefusal] = byWire.get(wire)
 
-  lazy val codec: Codec[ExpansionRefusal] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[ExpansionRefusal] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[ExpansionRefusal](List(), List(("emptyDst", ExpansionRefusal.EmptyDst), ("outputLength", ExpansionRefusal.OutputLength)))
   )
 }
@@ -70,8 +70,8 @@ object HashAlgorithm {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[HashAlgorithm] = byWire.get(wire)
 
-  lazy val codec: Codec[HashAlgorithm] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[HashAlgorithm] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[HashAlgorithm](List(), List(("SHA-256", HashAlgorithm.Sha256), ("SHA-512", HashAlgorithm.Sha512), ("SHA3-256", HashAlgorithm.Sha3_256), ("SHA3-512", HashAlgorithm.Sha3_512), ("Keccak-256", HashAlgorithm.Keccak256), ("BLAKE2b-256", HashAlgorithm.Blake2b256), ("BLAKE2b-512", HashAlgorithm.Blake2b512)))
   )
 }
@@ -198,8 +198,8 @@ object HashErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[HashErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[HashErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[HashErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[HashErrorKind](List(), List(("InvalidLength", HashErrorKind.InvalidLength), ("InvalidHex", HashErrorKind.InvalidHex), ("InvalidDomainTag", HashErrorKind.InvalidDomainTag), ("InvalidExpansion", HashErrorKind.InvalidExpansion), ("UnknownAlgorithm", HashErrorKind.UnknownAlgorithm)))
   )
 }

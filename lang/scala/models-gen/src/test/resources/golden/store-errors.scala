@@ -28,8 +28,8 @@ object StoreBackendOperation {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[StoreBackendOperation] = byWire.get(wire)
 
-  lazy val codec: Codec[StoreBackendOperation] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[StoreBackendOperation] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[StoreBackendOperation](List(), List(("loadLibrary", StoreBackendOperation.LoadLibrary), ("open", StoreBackendOperation.Open), ("compact", StoreBackendOperation.Compact), ("get", StoreBackendOperation.Get), ("multiGet", StoreBackendOperation.MultiGet), ("batchPut", StoreBackendOperation.BatchPut), ("batchDelete", StoreBackendOperation.BatchDelete), ("write", StoreBackendOperation.Write), ("seek", StoreBackendOperation.Seek), ("iterate", StoreBackendOperation.Iterate), ("status", StoreBackendOperation.Status)))
   )
 }
@@ -116,8 +116,8 @@ object StoreConfigReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[StoreConfigReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[StoreConfigReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[StoreConfigReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[StoreConfigReasonKind](List(), List(("ScanChunkSize", StoreConfigReasonKind.ScanChunkSize), ("BlockCacheBytes", StoreConfigReasonKind.BlockCacheBytes)))
   )
 }
@@ -146,8 +146,8 @@ object StoreContext {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[StoreContext] = byWire.get(wire)
 
-  lazy val codec: Codec[StoreContext] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[StoreContext] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[StoreContext](List(), List(("key", StoreContext.Key), ("value", StoreContext.Value), ("namespace", StoreContext.Namespace), ("stateKey", StoreContext.StateKey), ("versionRecord", StoreContext.VersionRecord), ("trieNode", StoreContext.TrieNode), ("merkleLogState", StoreContext.MerkleLogState)))
   )
 }
@@ -452,8 +452,8 @@ object StoreCorruptionReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[StoreCorruptionReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[StoreCorruptionReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[StoreCorruptionReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[StoreCorruptionReasonKind](List(), List(("Width", StoreCorruptionReasonKind.Width), ("VersionRecordCount", StoreCorruptionReasonKind.VersionRecordCount), ("Value", StoreCorruptionReasonKind.Value), ("Hash", StoreCorruptionReasonKind.Hash), ("TrieBranchInvariant", StoreCorruptionReasonKind.TrieBranchInvariant), ("NodeHashMismatch", StoreCorruptionReasonKind.NodeHashMismatch), ("MissingPerfectNode", StoreCorruptionReasonKind.MissingPerfectNode), ("SequenceRecordTooShort", StoreCorruptionReasonKind.SequenceRecordTooShort), ("MissingSequenceEntry", StoreCorruptionReasonKind.MissingSequenceEntry), ("MissingHead", StoreCorruptionReasonKind.MissingHead), ("StoresOutOfStep", StoreCorruptionReasonKind.StoresOutOfStep), ("IndexOutOfStep", StoreCorruptionReasonKind.IndexOutOfStep)))
   )
 }
@@ -679,8 +679,8 @@ object StoreEncodingReasonKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[StoreEncodingReasonKind] = byWire.get(wire)
 
-  lazy val codec: Codec[StoreEncodingReasonKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[StoreEncodingReasonKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[StoreEncodingReasonKind](List(), List(("FixedWidth", StoreEncodingReasonKind.FixedWidth), ("InvalidUtf8", StoreEncodingReasonKind.InvalidUtf8), ("UnterminatedComponent", StoreEncodingReasonKind.UnterminatedComponent), ("InvalidEscape", StoreEncodingReasonKind.InvalidEscape), ("Value", StoreEncodingReasonKind.Value), ("Hash", StoreEncodingReasonKind.Hash), ("EncodedSize", StoreEncodingReasonKind.EncodedSize), ("StateKey", StoreEncodingReasonKind.StateKey), ("NamespaceCharacters", StoreEncodingReasonKind.NamespaceCharacters), ("NamespaceBytes", StoreEncodingReasonKind.NamespaceBytes)))
   )
 }
@@ -900,8 +900,8 @@ object StoreErrorKind {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[StoreErrorKind] = byWire.get(wire)
 
-  lazy val codec: Codec[StoreErrorKind] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[StoreErrorKind] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[StoreErrorKind](List(), List(("Encoding", StoreErrorKind.Encoding), ("NotFound", StoreErrorKind.NotFound), ("VersionConflict", StoreErrorKind.VersionConflict), ("UnknownVersion", StoreErrorKind.UnknownVersion), ("Pruned", StoreErrorKind.Pruned), ("Backend", StoreErrorKind.Backend), ("Corrupt", StoreErrorKind.Corrupt), ("InvalidConfig", StoreErrorKind.InvalidConfig)))
   )
 }
@@ -923,8 +923,8 @@ object StoreRecord {
   /** The member written as `wire`, if any. */
   def fromWire(wire: String): Option[StoreRecord] = byWire.get(wire)
 
-  lazy val codec: Codec[StoreRecord] = Codec(
-    m => Codec.text.encode(m.wire),
+  lazy val codec: Codec[StoreRecord] = Codec.leveled(
+    (m, level) => Codec.text.encodeAt(m.wire, level),
     Codec.choice[StoreRecord](List(), List(("version", StoreRecord.Version), ("trieState", StoreRecord.TrieState), ("versionIndex", StoreRecord.VersionIndex)))
   )
 }

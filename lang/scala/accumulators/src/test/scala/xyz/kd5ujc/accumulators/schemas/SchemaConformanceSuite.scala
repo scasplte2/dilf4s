@@ -9,7 +9,7 @@ import scala.util.Random
 
 import xyz.kd5ujc.accumulators.merkle.MerkleCodec
 import xyz.kd5ujc.accumulators.trie.TrieProofs
-import xyz.kd5ujc.core.canonical.{CanonicalError, Cbor, Codec, DecodeFailure}
+import xyz.kd5ujc.core.canonical.{Cbor, Codec, DecodeFailure}
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.models.bloom.BloomFilter
 import xyz.kd5ujc.models.merkle.{MerkleConsistency, MerkleInclusion, MerkleLogState}
@@ -41,7 +41,7 @@ object SchemaConformanceSuite extends SimpleIOSuite {
   private def json(path: String*): Json = parser.parse(read(path*)).toOption.get
 
   /** decode -> generated decode -> generated encode gives back the same bytes. */
-  private def roundTrip[A](codec: Codec[A], bytes: ByteVector): Either[CanonicalError | DecodeFailure, ByteVector] =
+  private def roundTrip[A](codec: Codec[A], bytes: ByteVector): Either[Codec.Refusal | DecodeFailure, ByteVector] =
     for {
       value <- Cbor.decode(bytes)
       a     <- codec.decoder.decode(value)

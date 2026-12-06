@@ -8,7 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, Codec, DecodeFailure, ValueKind}
 import xyz.kd5ujc.core.hash.{DomainTag, Sha256, TaggedHash}
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, CryptoReason, TypeReason}
@@ -193,7 +193,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
           val (json, value, refusal) = statement(jlvm, c)
           val decoded = right(Cbor.decode(c.publicValues))
           val generated = xyz.kd5ujc.models.zk_jlvm.ZkJlvmStatement.codec
-          val again = generated.decoder.decode(decoded).flatMap[DecodeFailure | CanonicalError, CanonicalValue](generated.encode(_))
+          val again = generated.decoder.decode(decoded).flatMap[DecodeFailure | Codec.Refusal, CanonicalValue](generated.encode(_))
           val encoded = ByteVector(right(Cbor.encode(value)).toArray)
           acc
             .and(expect.same(refusals.get(c.name), refusal))

@@ -33,8 +33,8 @@ enum TrieChildren(val wire: BigInt) {
 }
 
 object TrieChildren {
-  lazy val codec: Codec[TrieChildren] = Codec(
-    e => Codec.int.encode(e.wire),
+  lazy val codec: Codec[TrieChildren] = Codec.leveled(
+    (e, level) => Codec.int.encodeAt(e.wire, level),
     CanonicalDecoder.int.emap(i => TrieChildren.values.find(_.wire == i).toRight(xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(xyz.kd5ujc.core.canonical.Preview.of("TrieChildren"), i.signum < 0, xyz.kd5ujc.core.canonical.MagnitudeBits.of(i))))
   )
   given Canonical[TrieChildren] = codec.canonical

@@ -76,7 +76,7 @@ public final class Icarus {
     return Args.of(0, EXTENDED_KEY, root)
       .and(1, ARRAY, path)
       .parts(0, EXTENDED_KEY, () -> root.key() == null || root.chainCode() == null)
-      .each(1, CHILD_INDEX, path)
-      .then(KeyError.TypeMismatch::new, () -> Signatures.icarusDerive(root, List.copyOf(path)));
+      // the list read once, by the bridge: each index as it is taken, then the root's key and each index
+      .then(KeyError.TypeMismatch::new, () -> Signatures.icarusDerive(root, path));
   }
 }
