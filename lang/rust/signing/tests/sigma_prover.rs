@@ -204,31 +204,31 @@ fn wide_thresholds_prove_as_the_reference_recorded() {
             "1-of-255",
             threshold(1, &ks),
             secrets(&ws[..1]),
-            "a905d66c265efa326ae50b557850ea2afabaa5c987e5e74be4e8a5f2beac6283",
+            "6e0efc7fbc2f53bf4edee173cf1b28f960ab61cf50c0fcb17329b1fb37e9cefd",
         ),
         (
             "128-of-255",
             threshold(128, &ks),
             secrets(&ws[..128]),
-            "0f6e0117e15b24914f5ffde566a3ee3425bb7c8852f8e0d4340911ab6c9e0953",
+            "d3a70688e86ca8b9e6e5461d91400289c22a4fc9a52c3c641c661b1aeb2a3ccd",
         ),
         (
             "255-of-255",
             threshold(255, &ks),
             secrets(&ws),
-            "0fcba7f98236184c0d6ba934e7f093465dad0fefa2367b326ce6545ccd986e47",
+            "542ccfc4708049be53ae4da7ba2b64109e1353abf4efc4dccd62c2e168fb7a17",
         ),
         (
             "or(2-of-6, key), by the key",
             Proposition::or(vec![threshold(2, &ks[..6]), ks[200].clone()]).unwrap(),
             secrets(&ws[200..201]),
-            "1ded6f01bcc5b1b3f1abb2c7c80f12a1767ccf208ecd58abfdfb73ebd2501aa9",
+            "d30f4f25f747c0ed5daa1b05d094992b1aecbc89211cd4d59911cdb743b40304",
         ),
         (
             "2-of-6",
             threshold(2, &ks[..6]),
             secrets(&ws[..2]),
-            "4537be9646a5d8a1ee8b664160b27f3e58721f91671f1b8e389040eed7aea7bd",
+            "3fa4ef7e97f3fbdcf9b326cf29ceadccdd8783cbce81486392c32ccd3a8037e8",
         ),
     ];
     for (name, p, known, digest) in cases {
@@ -344,6 +344,55 @@ fn secrets_are_integers_and_those_outside_the_scalars_witness_nothing() {
     let with_other = proved(&p, &[secret(7), secret(42)], b"m", &[1]);
     assert_ne!(with_other, short, "7 enters the randomness");
     assert_ne!(proved(&p, &[secret(42), secret(7)], b"m", &[1]), with_other, "in its order");
+}
+
+/// The nonce of a single `dlog` proof: `r = z − e·w`, from its challenge `e` (24 bytes) and response `z`.
+fn nonce(proof: &[u8], w: u64) -> Scalar {
+    use k256::elliptic_curve::PrimeField as _;
+    let (e, z) = proof.split_at(24);
+    let mut wide = [0u8; 32];
+    wide[8..].copy_from_slice(e);
+    let scalar = |b: [u8; 32]| Option::<Scalar>::from(Scalar::from_repr(b.into())).unwrap();
+    scalar(z.try_into().unwrap()) - scalar(wide) * Scalar::from(w)
+}
+
+/// GAP-40, closed by the framed key (section 7). Under the old, unframed key `K = H(D ‖ seed ‖ secrets ‖ statement ‖
+/// message)`, a call with the secret `w` and the message `M1 = T ‖ S ‖ M2`, and a call with `w` and the extra
+/// secrets `S ‖ T` (cut into 32-byte scalars) and the message `M2`, hash the same bytes: under one seed they draw one
+/// nonce for two messages, which reveals `w`. Under the framed key they draw two.
+#[test]
+fn a_repeated_seed_with_extra_secrets_draws_another_nonce() {
+    let w = 4_242_424_242u64;
+    let p = dlog(w);
+    // S: the statement, the transcript with no commitment (section 4)
+    let statement = [&[0x01, 0x00, 0x27, 0x10, 0x01, 0x08, 0xcd][..], &key(w), &[0x73, 0x00, 0x00, 0x00]].concat();
+    assert_eq!(statement.len(), 44);
+    let padding = [0x5a; 20];
+    let extra: Vec<Vec<u8>> = [&statement[..], &padding].concat().chunks(32).map(<[u8]>::to_vec).collect();
+    let order = U256::from_be_hex("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
+    for x in &extra {
+        let x = U256::from_be_slice(x);
+        assert!(x != U256::ZERO && x < order, "each extra secret is usable");
+    }
+    let m2 = b"pay bob".to_vec();
+    let m1 = [&padding[..], &statement, &m2].concat();
+    let seed = [9u8; 32];
+    let with_extra: Vec<Vec<u8>> = [vec![be32(w)], extra.clone()].concat();
+    let unframed = |secrets: &[Vec<u8>], message: &[u8]| {
+        [&b"dilf4s/sigma/prover/v1"[..], &seed, &secrets.concat(), &statement, message].concat()
+    };
+    assert_eq!(unframed(&[be32(w)], &m1), unframed(&with_extra, &m2), "the unframed key's input is one for both");
+    let first = proved(&p, &[secret(w)], &m1, &seed);
+    let second = proved(&p, &with_extra, &m2, &seed);
+    assert_ne!(first[..24], second[..24], "two messages, two challenges");
+    assert_ne!(nonce(&first, w), nonce(&second, w), "and two nonces");
+}
+
+/// `w` as 32 big-endian bytes.
+fn be32(w: u64) -> Vec<u8> {
+    let mut b = vec![0u8; 24];
+    b.extend(w.to_be_bytes());
+    b
 }
 
 /// A tuple that is not Diffie-Hellman has no witness; the prover's proof of one that is does not verify once any

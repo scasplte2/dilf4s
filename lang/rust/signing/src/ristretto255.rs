@@ -194,15 +194,16 @@ mod signing {
             Signature { bytes: join(&r_bytes, &z.to_bytes()), r, z }
         }
 
-        /// Signing with nonce randomness drawn from `rng`.
+        /// Signing with nonce randomness drawn from `rng`. Signing itself cannot fail, so the one error is the
+        /// generator's own, as it gave it.
         pub fn sign_with_rng<R: rand_core::CryptoRng + rand_core::RngCore + ?Sized>(
             &self,
             message: &[u8],
             rng: &mut R,
-        ) -> Signature {
+        ) -> Result<Signature, rand_core::Error> {
             let mut a = Zeroizing::new([0u8; 32]);
-            rng.fill_bytes(&mut *a);
-            self.sign(message, &a)
+            rng.try_fill_bytes(&mut *a)?;
+            Ok(self.sign(message, &a))
         }
     }
 

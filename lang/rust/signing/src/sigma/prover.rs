@@ -3,12 +3,11 @@
 //! the secrets satisfy.
 //!
 //! - [`prove`] draws the seed, [`SEED_LENGTH`] bytes, from the caller's cryptographic random number generator; a
-//!   generator that fails is [`ProveError::Randomness`], holding its error.
+//!   generator that fails is [`RngError::Randomness`], holding its error.
 //! - [`prove_with_seed`] takes the seed. Every random value is a hash of the seed together with the secrets, the
-//!   statement and the message, and the same inputs give the same proof: `shared/vectors/sigma_dilf4s_v1.json` holds
-//!   such proofs. A seed used again, with the same usable secrets in the same order and the same proposition, repeats
-//!   no nonce for another message; the hash's input is not framed, so other secrets lose that (section 7, parity
-//!   GAP-40). Pass a fresh seed every time.
+//!   statement and the message, each after its length or count, and the same inputs give the same proof:
+//!   `shared/vectors/sigma_dilf4s_v1.json` holds such proofs. A seed used again repeats a nonce only in a proof that
+//!   repeats whole, never for another message, proposition or secrets (section 7). Pass a fresh seed every time.
 //! - [`prove_value`] and [`prove_value_with_seed`] decode the proposition from its canonical form first
 //!   ([`Proposition::from_value`]), as the JLVM passes it.
 //!
@@ -16,7 +15,7 @@
 //! is left out, as the reference leaves it out (`SigmaProver`). Every other secret, in the order given, enters the hash
 //! the randomness is drawn from, whether or not it witnesses a leaf.
 //!
-//! A refusal is a [`SigmaProverError`] ([`ProveError::Refused`] from the entry points that draw the seed):
+//! A refusal is a [`SigmaProverError`] ([`RngError::Refused`] from the entry points that draw the seed):
 //! `InvalidProposition` (from the canonical form's decoding, with its whole [`crate::SigmaError`]) or
 //! `UnsatisfiedProposition`. The other kinds are the reference's checks of its own state;
 //! here [`invariant`] makes them where a step reads what an earlier one decided, so a broken step is a typed refusal,
@@ -49,13 +48,13 @@ use super::{
     CHALLENGE_LENGTH, Challenge, DH_TUPLE_OPCODE, DLOG_OPCODE, ELEMENT_LENGTH, Encoded, MAX_CHILDREN, Node,
     Proposition, SCALAR_LENGTH, TREE_BODY, TREE_HEADER, challenge, challenge_scalar, encode, length, push_length, xor,
 };
-use crate::error::SigmaProverError;
+use crate::error::{RngError, SigmaProverError};
 
 /// Bytes of the seed [`prove`] draws: 32.
 pub const SEED_LENGTH: usize = 32;
 
 /// The prefix of the key every random value is drawn under.
-const DOMAIN: &[u8] = b"dilf4s/sigma/prover/v1";
+const DOMAIN: &[u8] = b"dilf4s/sigma/prover/v2";
 
 /// `q − 1`: a drawn scalar is 64 bytes reduced modulo it, plus one, so it lies in `[1, q)`.
 const ORDER_MINUS_ONE: U256 = Secp256k1::ORDER.wrapping_sub(&U256::ONE);
@@ -84,40 +83,9 @@ pub fn prove_value<S: AsRef<[u8]>, R: CryptoRng + RngCore + ?Sized>(
     prove(&decoded(proposition)?, secrets, message, rng)
 }
 
-/// Why [`prove`] or [`prove_value`] gave no proof: the generator failed to give the seed, or the prover refused.
-#[derive(Debug)]
-pub enum ProveError {
-    /// The random number generator's failure; nothing was proved.
-    Randomness(rand_core::Error),
-    /// The prover's refusal (section 7).
-    Refused(SigmaProverError),
-}
-
-impl From<SigmaProverError> for ProveError {
-    fn from(e: SigmaProverError) -> Self {
-        Self::Refused(e)
-    }
-}
-
-impl core::error::Error for ProveError {
-    /// The prover's refusal; none for the generator's failure, as `rand_core`'s error is an error only with its `std`
-    /// feature, which this crate leaves off (the variant holds it).
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        match self {
-            Self::Refused(e) => Some(e),
-            Self::Randomness(_) => None,
-        }
-    }
-}
-
-impl core::fmt::Display for ProveError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Randomness(e) => write!(f, "the random number generator failed: {e}"),
-            Self::Refused(e) => write!(f, "{e}"),
-        }
-    }
-}
+/// Why [`prove`] or [`prove_value`] gave no proof: the generator failed to give the seed (`Randomness`, holding its
+/// error), or the prover refused (`Refused`, section 7).
+pub type ProveError = RngError<SigmaProverError>;
 
 /// Proves `proposition` for `message` from `secrets` under `seed` (section 7): the same arguments give the same proof.
 /// In production the seed is [`SEED_LENGTH`] fresh random bytes ([`prove`] draws them); a seed of any length is
@@ -206,6 +174,11 @@ impl Usable {
 
     fn iter(&self) -> impl Iterator<Item = &Scalar> {
         self.0.iter().flat_map(|chunk| chunk.iter())
+    }
+
+    /// How many there are.
+    fn count(&self) -> usize {
+        self.0.iter().map(|chunk| chunk.len()).fold(0, usize::saturating_add)
     }
 }
 
@@ -343,20 +316,31 @@ impl Purpose {
     }
 }
 
-/// The randomness of one proof: `K = Blake2b-256(DOMAIN ‖ seed ‖ secrets ‖ statement ‖ message)`, each usable secret
-/// as 32 big-endian bytes, in the order given, and the statement the transcript with no commitments (section 4).
+/// A length or count in the key's input: 8 bytes, big-endian.
+fn framing(n: usize) -> [u8; 8] {
+    u64::try_from(n).unwrap_or(u64::MAX).to_be_bytes()
+}
+
+/// The randomness of one proof (section 7): `K = Blake2b-256(DOMAIN ‖ len(seed) ‖ seed ‖ count ‖ secrets ‖
+/// len(statement) ‖ statement ‖ len(message) ‖ message)`, each length and the count of usable secrets 8 big-endian
+/// bytes, each usable secret 32 big-endian bytes, in the order given, and the statement the transcript with no
+/// commitments (section 4). The input reads back in one way only.
 struct Coins(Zeroizing<[u8; 32]>);
 
 impl Coins {
     fn new(seed: &[u8], secrets: &Usable, statement: &[u8], message: &[u8]) -> Self {
         let mut state = Blake2b256::start();
         Blake2b256::absorb(&mut state, DOMAIN);
+        Blake2b256::absorb(&mut state, &framing(seed.len()));
         Blake2b256::absorb(&mut state, seed);
+        Blake2b256::absorb(&mut state, &framing(secrets.count()));
         for w in secrets.iter() {
             Blake2b256::absorb(&mut state, &Zeroizing::new(w.to_bytes()));
         }
-        Blake2b256::absorb(&mut state, statement);
-        Blake2b256::absorb(&mut state, message);
+        for part in [statement, message] {
+            Blake2b256::absorb(&mut state, &framing(part.len()));
+            Blake2b256::absorb(&mut state, part);
+        }
         Self(Zeroizing::new(Blake2b256::finish(state)))
     }
 
