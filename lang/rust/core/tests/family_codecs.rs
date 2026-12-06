@@ -641,13 +641,16 @@ fn an_array_of_a_zero_sized_type_is_reported_at_any_length_and_a_bound_past_2_to
     let ceiling = dilf4s_core::cbor::MAX_ENCODED_BYTES;
     assert_eq!(MAX_VALUES, isize::MAX.unsigned_abs() / size_of::<Value>(), "the layout's limit");
     assert!(MAX_VALUES > ceiling, "on a 64-bit platform, the ceiling is the lower");
+    // an array of 2^16 or more elements has a 5-byte head, so ceiling - 5 elements of a byte each are the most an
+    // encoding within the ceiling holds
+    assert_eq!(unbounded.encode(&vec![(); ceiling - 4]).unwrap_err(), array, "one more than the ceiling holds");
     assert_eq!(unbounded.encode(&vec![(); ceiling + 1]).unwrap_err(), array, "one past the ceiling");
     assert_eq!(unbounded.encode(&vec![(); MAX_VALUES + 1]).unwrap_err(), array, "one past the layout's limit");
     assert_eq!(unbounded.encode(&vec![(); usize::try_from(i64::MAX).unwrap()]).unwrap_err(), array, "2^63 - 1");
     assert_eq!(unbounded.encode(&vec![(); 2]).unwrap_err(), Unencodable::REFUSAL, "a length it holds encodes each");
     // within the ceiling, the values grow as they are built: the first element's refusal comes before any allocation
     // the whole array would need
-    assert_eq!(unbounded.encode(&vec![(); ceiling]).unwrap_err(), Unencodable::REFUSAL, "the ceiling");
+    assert_eq!(unbounded.encode(&vec![(); ceiling - 5]).unwrap_err(), Unencodable::REFUSAL, "the most it holds");
 }
 
 #[test]

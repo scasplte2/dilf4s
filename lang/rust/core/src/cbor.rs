@@ -81,6 +81,46 @@ pub(crate) fn stream_value<H: Hasher>(hashing: &mut Hashing<H>, value: &Value) {
     stream(hashing, |s| write_value(s, value));
 }
 
+/// A text whose canonical encoding (its head, then its UTF-8 bytes) is at most [`MAX_ENCODED_BYTES`] long, checked by
+/// [`encodable_text`] from its length alone, so streaming it cannot be refused. The text is borrowed: never copied into a
+/// [`Value`] to be encoded.
+#[derive(Clone, Copy, Debug)]
+pub struct EncodableText<'a>(&'a str);
+
+/// `text`, if its encoding is within the ceiling, known in O(1) from its length; past it, [`TooLarge`] with the ceiling.
+pub fn encodable_text(text: &str) -> Result<EncodableText<'_>, TooLarge> {
+    if shortest_fits(text.len()) { Ok(EncodableText(text)) } else { Err(TooLarge { limit: MAX_ENCODED_BYTES }) }
+}
+
+impl EncodableText<'_> {
+    /// Streams the text's canonical encoding into `hashing`: the bytes [`encode`] writes for it as a [`Value`].
+    pub fn stream_into<H: Hasher>(self, hashing: &mut Hashing<H>) {
+        stream(hashing, |s| write_text(s, self.0));
+    }
+}
+
+/// Whether a head carrying `count` and then at least `count` bytes can be within the ceiling: a text of `count` bytes
+/// exactly, or an array of `count` elements (each at least a byte) at the shortest.
+pub(crate) fn shortest_fits(count: usize) -> bool {
+    let n = length(count);
+    head_len(n).saturating_add(n) <= length(MAX_ENCODED_BYTES)
+}
+
+/// The length of the shortest-form head carrying `argument` ([`head`]), in bytes.
+const fn head_len(argument: u64) -> u64 {
+    if argument < 24 {
+        1
+    } else if argument < 0x100 {
+        2
+    } else if argument < 0x1_0000 {
+        3
+    } else if argument < 0x1_0000_0000 {
+        5
+    } else {
+        9
+    }
+}
+
 /// Whether an output of `prefix` bytes and then `value`'s encoding is at most `max` bytes, known from the weight alone:
 /// no encoding is longer than [`ENCODING_PER_WEIGHT`] bytes per unit of weight.
 pub(crate) fn bounded_by_weight(value: &Value, prefix: u64, max: usize) -> bool {

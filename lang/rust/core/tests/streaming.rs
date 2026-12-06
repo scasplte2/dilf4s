@@ -179,3 +179,15 @@ fn generated_values_stream_as_they_buffer() {
     }
     eprintln!("streaming: {n} generated values");
 }
+
+/// A borrowed text streams as its value encodes, at every head width.
+#[test]
+fn an_encodable_text_streams_as_its_value_encodes() {
+    for len in [0, 23, 24, 255, 256, 65_535, 65_536] {
+        let text = "é".repeat(len / 2) + &"a".repeat(len % 2);
+        let mut streamed = Hashing::<Sha256>::new();
+        cbor::encodable_text(&text).unwrap().stream_into(&mut streamed);
+        let encoded = cbor::encode(&Value::text(text.as_str())).unwrap();
+        assert_eq!(streamed.finish().as_bytes(), Sha256::hash_parts(&[&encoded]).as_ref(), "{len} bytes");
+    }
+}

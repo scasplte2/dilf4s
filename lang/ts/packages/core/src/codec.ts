@@ -550,6 +550,9 @@ export function matching(pattern: TextPattern): Codec<string> {
 export function sizedMatching(pattern: TextPattern, lo: number, hi: number | null): Codec<string> {
   const sized = sizedText(lo, hi);
   const matched = matching(pattern);
+  // a new leaf has no parts to inherit from: either part's misuse is its own
+  const m = misuses.get(sized) ?? misuses.get(matched);
+  if (m !== undefined) return refusing(m);
   return leafOf(
     (s, depth) => {
       const t = sized.encode(s, depth);

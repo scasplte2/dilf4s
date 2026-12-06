@@ -778,6 +778,11 @@ describe("forged previews and schema arguments of the wrong type", () => {
     expect(codec.fromCbor(vectorOf, Uint8Array.of(0x80)), "an empty array's CBOR").toEqual({ ok: false, error: { kind: "Decode", failure: refused } });
     const absent = codec.record<{ a?: Uint8Array }>({ a: codec.optional("a", misusedBytes) });
     expect(absent.encode({}), "an absent field of it").toStrictEqual(sizes);
+    // a sized pattern is a codec of its own, built from a sized text: misused as it is
+    const misusedPattern = codec.vector(codec.sizedMatching("([0-9a-f]{2})*", bad(-1), 4), 0, null);
+    expect(misusedPattern.encode([]), "an empty array of a sized pattern").toStrictEqual(sizes);
+    expect(codec.fromCbor(misusedPattern, new Uint8Array()), "a sized pattern's empty input").toEqual({ ok: false, error: { kind: "Decode", failure: refused } });
+    expect(codec.decodeWithin(misusedPattern, Value.null, 0n), "a sized pattern's zero weight budget").toEqual(misused("schemaSizeBounds"));
     // a reference is known once followed: refused there, before it reads the value
     const deferred = codec.defer(() => misusedBytes);
     expect(deferred.encode(Uint8Array.of(1)), "a reference to it").toStrictEqual(sizes);

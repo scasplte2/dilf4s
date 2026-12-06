@@ -222,8 +222,8 @@ fn decode_call(call: &Call) -> Result<Decoded, Rejected> {
     Ok(Decoded { program, data, env })
 }
 
-fn tagged(tag: &str) -> Result<TaggedHash<Sha256>, Rejected> {
-    DomainTag::new(tag).map(TaggedHash::new).map_err(Rejected::Tag)
+fn domain_tag(tag: &str) -> Result<DomainTag, Rejected> {
+    DomainTag::new(tag).map_err(Rejected::Tag)
 }
 
 fn word(bytes: &[u8]) -> Result<[u8; 32], Rejected> {
@@ -231,30 +231,32 @@ fn word(bytes: &[u8]) -> Result<[u8; 32], Rejected> {
 }
 
 /// `taggedHash_SHA-256(tag, commit(value))`, the commitment streamed into the hash. A commitment past the ceiling is
-/// refused before the hash absorbs a byte.
+/// refused before anything is hashed, the tag included.
 pub fn value_digest(tag: &str, value: &Value) -> Result<[u8; 32], Rejected> {
-    let t = tagged(tag)?;
+    let tag = domain_tag(tag)?;
     let c = committable(value).map_err(Rejected::TooLarge)?;
-    let mut h = t.start();
+    let mut h = TaggedHash::<Sha256>::new(tag).start();
     c.stream_into(&mut h);
     word(h.finish().as_bytes())
 }
 
 /// The host bindings' digest: [`BINDINGS_TAG`] over each binding's [`BINDING_TAG`] digest of `cbor(name) ||
-/// commit(value)`, in name order. A map would drop a binding to null, which differs from an unbound name. Every name and
-/// commitment is checked against the ceiling before anything is hashed.
+/// commit(value)`, in name order. A map would drop a binding to null, which differs from an unbound name. Every name's
+/// encoding (from its length) and every commitment is checked against the ceiling before anything is hashed, the tags
+/// included; each name is then streamed from where it is, never copied or encoded whole.
 pub fn bindings_digest(env: &BTreeMap<String, Value>) -> Result<[u8; 32], Rejected> {
-    let entry = tagged(BINDING_TAG)?;
-    let all = tagged(BINDINGS_TAG)?;
+    let entry_tag = domain_tag(BINDING_TAG)?;
+    let all_tag = domain_tag(BINDINGS_TAG)?;
     let checked = env
         .iter()
-        .map(|(name, value)| Ok((cbor::encode(&Value::text(name.as_str()))?, committable(value)?)))
+        .map(|(name, value)| Ok((cbor::encodable_text(name)?, committable(value)?)))
         .collect::<Result<Vec<_>, _>>()
         .map_err(Rejected::TooLarge)?;
-    let mut h = all.start();
+    let entry = TaggedHash::<Sha256>::new(entry_tag);
+    let mut h = TaggedHash::<Sha256>::new(all_tag).start();
     for (name, value) in checked {
         let mut b = entry.start();
-        b.update(&name);
+        name.stream_into(&mut b);
         value.stream_into(&mut b);
         h.update(b.finish().as_bytes());
     }

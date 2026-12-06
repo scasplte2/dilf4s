@@ -155,13 +155,21 @@ object CanonicalDecoder {
     case other => expected(ValueKind.Array, other)
   }
 
-  /** The fields of a map with exactly the given keys allowed; unknown keys are rejected. */
+  /**
+   * The fields of a map with exactly the given keys allowed; unknown keys are rejected. A field's misused decoder is
+   * refused at its key before the field is looked up, so an absent field never hides it.
+   */
   final class Fields private[CanonicalDecoder] (entries: CanonicalEntries[CanonicalValue]) {
     def required[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, A] =
+      misusedAt(key, D) *>
       entries.get(key).toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key)))).flatMap(v => D.decode(v).leftMap(_.atKey(key)))
     def optional[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, Option[A]] =
-      entries.get(key).traverse(v => D.decode(v).leftMap(_.atKey(key)))
+      misusedAt(key, D) *> entries.get(key).traverse(v => D.decode(v).leftMap(_.atKey(key)))
   }
+
+  /** A field's decoder's misuse, refused at its key, as a value it is given would be. */
+  private def misusedAt(key: String, D: CanonicalDecoder[?]): Either[DecodeFailure, Unit] =
+    D.misuse.fold(().asRight[DecodeFailure])(m => DecodeFailure(Nil, DecodeReason.Misuse(m)).atKey(key).asLeft)
 
   /**
    * The map's keys are only compared, never hashed: `allowed` becomes a key set in the map's order (a name listed twice
@@ -184,10 +192,15 @@ object CanonicalDecoder {
    * An error family's decoder: a map whose `"kind"` is one of `kinds`, read by that kind's decoder. The kind is checked
    * first, cheapest first (a map, the key present, a text, one of the kinds), as the allowed keys depend on it; the
    * kinds are compared, never hashed. A family of no kinds is the codec's own misuse (no cases, the same tag in every
-   * SDK), refused before the value is read.
+   * SDK), and a kind's misused decoder is the family's: both refused before the value is read, so no kind the value
+   * does not name hides it.
    */
-  def family[A](kinds: (String, CanonicalDecoder[A])*): CanonicalDecoder[A] = {
-    case _ if kinds.isEmpty => fail(DecodeReason.Misuse(CodecMisuse.SchemaCases))
+  def family[A](kinds: (String, CanonicalDecoder[A])*): CanonicalDecoder[A] =
+    if (kinds.isEmpty) misused(CodecMisuse.SchemaCases)
+    else kinds.iterator.flatMap(_._2.misuse).nextOption().fold(cases(kinds))(misused)
+
+  /** [[family]] of kinds none misused. */
+  private def cases[A](kinds: Seq[(String, CanonicalDecoder[A])]): CanonicalDecoder[A] = {
     case v @ CMap(entries) =>
       entries.get("kind") match {
         case None => fail(DecodeReason.MissingKey(Preview.of("kind")))

@@ -777,10 +777,10 @@ impl<C: Codec> Codec for VecOf<C> {
             }));
         }
         // a zero-sized type's array may be any length in no memory: one longer than an encoding within the ceiling
-        // holds (each element is at least a byte), or than any array of values can be, is refused before an element
-        // is encoded, never a capacity overflow or a value no encoding could hold. The values grow as they are built,
-        // from at most RESERVED_VALUES, so an element's refusal comes before any large allocation
-        if value.len() > MAX_VALUES.min(cbor::MAX_ENCODED_BYTES) {
+        // holds (its head, then at least a byte per element), or than any array of values can be, is refused before an
+        // element is encoded, never a capacity overflow or a value no encoding could hold. The values grow as they are
+        // built, from at most RESERVED_VALUES, so an element's refusal comes before any large allocation
+        if value.len() > MAX_VALUES || !cbor::shortest_fits(value.len()) {
             return Err(mismatch(SchemaReason::ValueType { expected: HostType::Array }));
         }
         let mut items = Vec::with_capacity(value.len().min(RESERVED_VALUES));

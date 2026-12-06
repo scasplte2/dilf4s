@@ -8,6 +8,7 @@ import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -121,6 +122,7 @@ public class CanonicalVectorsTest {
             final EncodeError refused = err(within, name);
             assertEquals(get(map(outcome), "encodeError"), ErrorWire.encode(refused), name);
             assertEquals(refused, err(measured, name), name + ": measured refusal");
+            assertEquals(Optional.empty(), r.get("output"), name + ": no output");
           }
           if (past) assertEquals(outcomeOf(within), outcomeOf(Cbor.encode(v)), name + ": without a limit");
         }
@@ -130,6 +132,7 @@ public class CanonicalVectorsTest {
             assertEquals(str(r, "output"), ok(within, name).hex(), name);
           } else {
             assertEquals(get(map(outcome), "encodeError"), ErrorWire.encode(err(within, name)), name);
+            assertEquals(Optional.empty(), r.get("output"), name + ": no output");
           }
           if (past) assertEquals(outcomeOf(within), outcomeOf(Hashing.contentHash(contentAlgorithm, contentTag, v)), name + ": without a limit");
         }
@@ -139,6 +142,7 @@ public class CanonicalVectorsTest {
             assertEquals(str(r, "output"), ok(within, name), name);
           } else {
             assertEquals(get(map(outcome), "renderError"), ErrorWire.render(err(within, name)), name);
+            assertEquals(Optional.empty(), r.get("output"), name + ": no output");
           }
           // past the rendering ceiling, the form without a limit gives the same rendering or refusal
           if (max >= Json.MAX_RENDER_BYTES) assertEquals(within, Json.render(v), name + ": without a limit");

@@ -72,10 +72,12 @@ public class ProofVectorsTest {
         final Value v = built(c, "value");
         final long max = num(c, "maxBytes");
         final Result<byte[], EncodeError> within = ValueCommitment.bytesWithin(v, max);
-        if (c.get("commitment").isPresent()) {
+        // the outcome decides; the commitment is present exactly when it is accepted
+        if (accepted(c)) {
           same(hexAt(c, "commitment"), ok(within, name), name);
         } else {
           assertEquals(get(map(get(c, "outcome")), "encodeError"), ErrorWire.encode(err(within, name)), name);
+          assertEquals(Optional.empty(), c.get("commitment"), name + ": no commitment");
         }
         if (max >= Cbor.MAX_ENCODED_BYTES) {
           final Result<byte[], EncodeError> whole = ValueCommitment.bytes(v);

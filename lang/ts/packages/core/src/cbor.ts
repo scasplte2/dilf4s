@@ -334,12 +334,16 @@ function within(value: Value, limit: number, target: Target | undefined): Result
  * weight (each node's head is a byte, text and byte strings add their length, a number of `l` whole limbs takes at
  * least `l` bytes more), so a weight over the limit is refused at once; each node visited writes a byte before its
  * parts, so the walk stops within `maxBytes + 1` nodes; and a string's or number's length is checked against the
- * budget before its bytes are produced. A value that is not a canonical value (see `isValue`), or a limit that is not a
- * `number`, is a `TypeMismatch`, checked in O(1) before anything is allocated.
+ * budget before its bytes are produced. A value whose length the weight does not settle is measured first, so a refused
+ * one is refused before a byte is written. A value that is not a canonical value (see `isValue`), or a limit that is not
+ * a `number`, is a `TypeMismatch`, checked in O(1) before anything is allocated.
  */
 export function encodeWithin(value: Value, maxBytes: number): Result<Uint8Array, EncodeError> {
   const limit = encodingLimit(value, maxBytes);
   if (!limit.ok) return limit;
+  // settled before a byte is kept (from the weight, or measured with nothing kept), so a refusal allocates nothing
+  const fits = fitsWithin(value, 0, limit.value);
+  if (!fits.ok) return fits;
   const kept = new Growing(limit.value);
   const w = within(value, limit.value, kept);
   return w.ok ? ok(kept.result()) : w;

@@ -313,7 +313,27 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(expect.same(encoded, misusedBytes.imap(_.size)(ByteVector.fill(_)(0)).encode(0L)))
       .and(expect.same(decoded, CanonicalDecoder.vector(0, None)(using misusedBytes.decoder.map(_.size)).decode(empty)))
       .and(expect.same(None, Codec.vector(Codec.sizedBytes(0L, Some(ceiling.toLong)), 0, Some(ceiling)).misuse))
-    each.foldLeft(wide.and(bounds).and(composed))(_ and _)
+    // nor a kind the value does not name, an absent field or an unchosen alternative
+    val misusedFamily = CanonicalDecoder.family("Other" -> CanonicalDecoder.bytes, "Sized" -> misusedBytes.decoder)
+    val atA = Left(DecodeFailure(List(PathSegment.Key(Preview.of("a"))), DecodeReason.Misuse(wire.CodecMisuse.SchemaSizeBounds)))
+    val absent = CanonicalDecoder.record(List("a"))(_.optional[ByteVector]("a")(using misusedBytes.decoder))
+    val required = CanonicalDecoder.record(List("a"))(_.required[ByteVector]("a")(using misusedBytes.decoder))
+    val emptyMap = CanonicalValue.map(Nil).fixture
+    val chosen = expect
+      .same(Some(wire.CodecMisuse.SchemaSizeBounds), misusedFamily.misuse)
+      .and(expect.same(decoded, misusedFamily.decode(CanonicalValue.map(List("kind" -> txt("Other"))).fixture)))
+      .and(expect.same(decoded, CanonicalDecoder.vector(0, None)(using misusedFamily).decode(empty)))
+      .and(expect.same(Some(wire.CodecMisuse.SchemaCases), CanonicalDecoder.family[ByteVector]().misuse))
+      .and(expect.same(encoded, Codec.optionalField("a", misusedBytes, None)))
+      .and(expect.same(atA, absent.decode(emptyMap)))
+      .and(expect.same(atA, required.decode(emptyMap)))
+      .and(
+        expect.same(
+          decoded,
+          Codec.selectAlternative(emptyMap, List((List.empty[String], List.empty[String], misusedBytes.decoder)))
+        )
+      )
+    each.foldLeft(wide.and(bounds).and(composed).and(chosen))(_ and _)
   }
 
   pureTest("a wide end is wider than 128 bits on the wire too") {

@@ -44,12 +44,19 @@ pub fn cbor_decode(bytes: &[u8]) -> Result<(), Broken> {
 }
 
 /// `cbor::decode_with_limit(bytes, max_depth)` succeeds exactly when `cbor::decode(bytes)` does with a value at most
-/// `max_depth` deep (the limit never exceeds [`MAX_DEPTH`]), and then with the same value: the one `bytes` encode.
+/// `max_depth` deep (the limit never exceeds [`MAX_DEPTH`]), and then with the same value: the one `bytes` encode, or,
+/// for input longer than the encoding ceiling, whose value has no encoding, the value `cbor::decode` gives.
 pub fn cbor_depth_limit(bytes: &[u8], max_depth: usize) -> Result<(), Broken> {
     let limited = cbor::decode_with_limit(bytes, max_depth);
-    let within = cbor::decode(bytes).is_ok_and(|v| v.depth() <= max_depth.min(MAX_DEPTH));
+    let full = cbor::decode(bytes);
+    let within = full.as_ref().is_ok_and(|v| v.depth() <= max_depth.min(MAX_DEPTH));
     holds(limited.is_ok() == within, Broken::CborDepthLimit)?;
-    limited.map_or(Ok(()), |v| holds(cbor::encode(&v).is_ok_and(|e| e == bytes), Broken::CborDepthLimit))
+    let (Ok(v), Ok(f)) = (limited, full) else { return Ok(()) };
+    let same = match cbor::encode(&v) {
+        Ok(e) => e == bytes,
+        Err(TooLarge { .. }) => bytes.len() > cbor::MAX_ENCODED_BYTES && v == f,
+    };
+    holds(same, Broken::CborDepthLimit)
 }
 
 /// `json::parse_with_max_scale(text, max_scale)`. When it parses a value:
