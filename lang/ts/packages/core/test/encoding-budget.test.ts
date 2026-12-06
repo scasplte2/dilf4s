@@ -66,6 +66,12 @@ describe("the encoding budget", () => {
     // the key's length, its node and the null's: 2^24 + 2, past an allowance of 2^24
     expect(codec.encodeWithin(map, long, 1n), "the default allowance").toStrictEqual(tooLarge(DEFAULT));
     expect(cbor.encode(expectOk(codec.encodeWithin(map, long, 2n ** 25n), "a larger budget's")), "a larger budget's").toStrictEqual(cbor.encode(empty));
+    // a kept key is charged against the budget: by its UTF-16 length past it, else by its UTF-8 length
+    const kept = new Map([["éé", true]]);
+    const bools = codec.textMap(codec.bool);
+    expect(codec.encodeWithin(bools, new Map([["x".repeat(10), true]]), 5n), "a key past it by its units").toStrictEqual(tooLarge(5));
+    expect(codec.encodeWithin(bools, kept, 6n), "a key past it by its bytes").toStrictEqual(tooLarge(6));
+    expect(expectOk(codec.encodeWithin(bools, kept, 7n), "within it").weight).toBe(7n);
   });
 
   it("charges a text once before its content, and a byte string after its size", () => {

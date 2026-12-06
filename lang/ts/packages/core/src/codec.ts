@@ -274,6 +274,19 @@ function drop(t: Tally, w: bigint): Err<TooLarge> | undefined {
 /** A text's or byte string's weight: one node and its length in bytes. */
 const sizedWeight = (n: number): bigint => 1n + BigInt(n);
 
+/** What the allowance for dropped nulls has left: the budget or the default, whichever is larger, less what is dropped. */
+const allowanceLeft = (t: Tally): bigint => (t.budget > DEFAULT_ENCODING_WEIGHT ? t.budget : DEFAULT_ENCODING_WEIGHT) - t.dropped;
+
+/**
+ * A caller's map key's weight, measured only when its UTF-16 length, which is no more than its UTF-8 length, fits
+ * `left`: past it, the weight of that length, which is refused as the measured one would be, so a key past the budget
+ * is never scanned.
+ */
+function keyWeight(key: string, left: bigint): bigint {
+  const lower = sizedWeight(key.length);
+  return lower > left ? lower : sizedWeight(utf8LengthOf(key));
+}
+
 /**
  * Whether an array of `n` elements can be encoded within {@link MAX_ENCODED_BYTES}: its shortest head (five bytes from
  * 2^16 elements, past which every array this checks is) and a byte for each element, at least.
@@ -1560,8 +1573,7 @@ function nextEncoding(top: Encoding, v: Value, stack: Encoding[], tally: Tally):
     }
     case "textMap": {
       // its key, kept with its value or dropped with a null
-      const key = sizedWeight(utf8LengthOf(top.key));
-      const counted = v.kind === "null" ? drop(tally, key + 1n) : charge(tally, key);
+      const counted = v.kind === "null" ? drop(tally, keyWeight(top.key, allowanceLeft(tally) - 1n) + 1n) : charge(tally, keyWeight(top.key, tally.budget - tally.kept));
       if (counted !== undefined) return { done: counted };
       top.out.push([top.key, v]);
       break;
