@@ -16,7 +16,9 @@ refusal. An argument of the wrong type is `Err(TypeMismatch(...))`. No caller co
 one exception: `Replica.restore` also takes an iterator of chunks (a generator streaming a snapshot, say). It takes
 each chunk only when it is ready for it and none after a refusal, and an exception the iterator raises propagates
 unchanged, except `StopIteration` (or a subclass), which Python's iterator protocol reads as the end of the chunks: the
-snapshot is then judged on the chunks taken, and one that is not complete is refused.
+snapshot is then judged on the chunks taken, and one that is not complete is refused. A chunk that would take the
+snapshot over the caller's budget is refused with `dilf4s.proofs.SnapshotBudgetExceeded`: the versioned trie's
+`TooLarge` and the total the chunk would reach, which that refusal does not carry.
 
 ## Signing with ristretto255: new randomness every time
 

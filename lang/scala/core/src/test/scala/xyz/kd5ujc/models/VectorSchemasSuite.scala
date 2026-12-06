@@ -20,6 +20,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
   private def read(path: String): String = new String(Files.readAllBytes(Paths.get(path)), UTF_8)
 
   private val files: List[(String, Codec[?])] = List(
+    "bloom_v1.json"              -> bloom_vectors.BloomVectors.codec,
     "canonical_encoding_v2.json" -> canonical_vectors.CanonicalVectors.codec,
     "diagnostics_v1.json"        -> diagnostic_vectors.DiagnosticVectors.codec,
     "merkle_v2.json"             -> merkle_vectors.MerkleVectors.codec,

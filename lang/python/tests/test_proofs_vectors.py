@@ -1,7 +1,13 @@
 """`merkle_v2.json`, `trie_v2.json`, `poseidon_v1.json`, `zk_v2.json` and `zk_jlvm_v2.json` through the Python API."""
 
+import os
+import subprocess
+import sys
+import tracemalloc
+from collections.abc import Callable
 from enum import Enum
-from typing import Final, Literal, assert_never, get_args
+from pathlib import Path
+from typing import Final, Literal, Self, assert_never, get_args
 
 from dilf4s import Err, Ok, Result, Value
 from dilf4s.core import Data, Preview, TypeMismatch, cbor_decode, cbor_encode, tagged_hash, value_commitment
@@ -887,3 +893,178 @@ def test_caller_arguments_are_checked_before_the_proof() -> None:
         trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)
     ), "then the claim, before the proof"
     assert trie_prefix_verify(T, mode, root[:31], b"", [(b"\x01", heavy)], not_a_proof) == trie_root_refusal
+    assert trie_range_verify(T, mode, root[:31], b"", None, [(b"\x01", heavy)], not_a_proof) == trie_root_refusal
+
+    # mutable buffers are measured, never copied, until the root's width has passed: the same refusal, whatever holds them
+    short = bytearray(root[:31])
+    assert trie_verify(T, mode, memoryview(short), bytearray(b"\x01\x02"), heavy, not_a_proof) == trie_root_refusal
+    claims = [(bytearray(b"\x01"), heavy), (bytearray(b"\x02"), heavy)]
+    assert trie_prefix_verify(T, mode, short, bytearray(1 << 20), claims, not_a_proof) == trie_root_refusal
+    wide = Err(trie_errors.Encoding(reason=trie_encoding.InvalidDigest(subject=trie_subject.Root(), error=width(33))))
+    assert (
+        trie_range_verify(T, mode, bytearray(33), bytearray(1 << 20), memoryview(bytes(1 << 20)), claims, not_a_proof)
+        == wide
+    )
+    assert trie_range_verify(T, mode, bytearray(root), b"", None, claims, not_a_proof) == Err(
+        trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)
+    ), "past the root, the claims as the reference checks them"
+
+    # the proof's weight, its decoding's first step, after the key or the claims and their weight
+    over = Err(
+        trie_errors.Encoding(reason=trie_encoding.Value(cause=decode(decode_reason.OverWeight(limit=MAX_PROOF_WEIGHT))))
+    )
+    assert trie_verify(T, mode, root, b"\x01\x02", None, heavy) == Err(
+        trie_errors.InvalidKey(reason=trie_key_reason.FixedLength(bytes=1, actual=2))
+    ), "the key before the proof's weight"
+    assert trie_verify(T, mode, root, b"\x01", heavy, heavy) == Err(trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)), (
+        "the claim's weight before the proof's"
+    )
+    assert trie_verify(T, mode, root, b"\x01", None, heavy) == over, "then the proof's weight"
+    null_first = [(b"\x01", Value.null()), (b"\x01\x02", not_a_proof)]
+    assert trie_prefix_verify(T, mode, root, b"", null_first, heavy) == Err(
+        trie_errors.Encoding(reason=trie_encoding.NullEntryValue())
+    ), "a null claim before the proof's weight"
+    assert trie_range_verify(T, mode, root, b"", None, [(b"\x01", heavy)], heavy) == Err(
+        trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)
+    ), "the claims' weight before the proof's"
+    assert trie_prefix_verify(T, mode, root, b"", [(b"\x01", not_a_proof)], heavy) == over, "a prefix, then the proof"
+    assert trie_range_verify(T, mode, root, b"", None, [(b"\x01", not_a_proof)], heavy) == over, (
+        "bounds, then the proof"
+    )
+
+
+def test_trie_verifiers_copy_no_buffer_before_a_refusal() -> None:
+    in_own_tracer(no_buffer_copied_before_a_refusal)
+
+
+def no_buffer_copied_before_a_refusal() -> None:
+    """Past a root of the digest's width, the key and the claims are checked by their measured lengths and their values'
+    weight, then the proof's weight, and the prefix or bounds are read only to list a verified proof: a refusal copies
+    no caller buffer (a `memoryview`'s copy is a Python allocation, which tracemalloc sees)."""
+    big = memoryview(bytes(1 << 20))
+    longest = memoryview(bytes(65535))
+    root = bytes(32)
+    mode = ok(KeyMode.fixed(1), "mode")
+    wide = ok(KeyMode.variable(65535), "the widest mode")
+    one = ok(Value.int(1), "1")
+    heavy = ok(Value.bytes(bytes(MAX_PROOF_WEIGHT)), "a claim over the cap")
+    null_first = [(memoryview(b"\x01"), Value.null()), (big, one)]
+    checked = [(memoryview(b"\x01"), one)]
+    overweight = [(longest, heavy)]
+    null_entry = Err(trie_errors.Encoding(reason=trie_encoding.NullEntryValue()))
+    too_large = Err(trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT))
+    not_an_array = decode_reason.ExpectedType(expected=("array",), actual="int")
+    undecodable = Err(trie_errors.Encoding(reason=trie_encoding.Value(cause=decode(not_an_array))))
+    key_past = Err(trie_errors.InvalidKey(reason=trie_key_reason.FixedLength(bytes=1, actual=1 << 20)))
+    over = Err(
+        trie_errors.Encoding(reason=trie_encoding.Value(cause=decode(decode_reason.OverWeight(limit=MAX_PROOF_WEIGHT))))
+    )
+    longest_checked = [(longest, one)]
+    with Traced() as traced:
+        assert trie_verify(T, mode, root, big, one, one) == key_past
+        assert traced.step() < SMALL, "a key past the mode"
+        assert trie_verify(T, wide, root, longest, heavy, one) == too_large
+        assert traced.step() < SMALL, "the longest key, a claim over the cap"
+        assert trie_prefix_verify(T, mode, root, big, null_first, one) == null_entry
+        assert traced.step() < SMALL, "a prefix, a null first claim"
+        assert trie_range_verify(T, mode, root, big, big, null_first, one) == null_entry
+        assert traced.step() < SMALL, "bounds, a null first claim"
+        assert trie_prefix_verify(T, wide, root, big, overweight, one) == too_large
+        assert traced.step() < SMALL, "a prefix, the longest key with a claim over the cap"
+        assert trie_range_verify(T, wide, root, big, big, overweight, one) == too_large
+        assert traced.step() < SMALL, "bounds, the longest key with a claim over the cap"
+        assert trie_prefix_verify(T, mode, root, big, checked, one) == undecodable
+        assert traced.step() < SMALL, "a prefix, an undecodable proof"
+        assert trie_range_verify(T, mode, root, big, big, checked, one) == undecodable
+        assert traced.step() < SMALL, "bounds, an undecodable proof"
+        assert trie_verify(T, wide, root, longest, one, heavy) == over
+        assert traced.step() < SMALL, "the longest key, a proof over the cap"
+        assert trie_prefix_verify(T, wide, root, big, longest_checked, heavy) == over
+        assert traced.step() < SMALL, "a prefix, the longest key, a proof over the cap"
+        assert trie_range_verify(T, wide, root, big, big, longest_checked, heavy) == over
+        assert traced.step() < SMALL, "bounds, the longest key, a proof over the cap"
+
+
+def test_a_verified_range_reads_its_bounds_to_list_them() -> None:
+    in_own_tracer(bounds_read_to_list)
+
+
+def bounds_read_to_list() -> None:
+    """Past a verified proof the bounds are read to list: one `memoryview` as both bounds answers as two equal buffers
+    do, and the Python memory the call holds at once stays within one copy of it."""
+    fixture = next(f for f in TRIE["fixtures"] if f["name"] == "variable-3-everything")
+    mode, root = mode_of(fixture["mode"]), bytes.fromhex(fixture["root"])
+    proof = value_of(fixture["proof"]["cbor"])
+    big = memoryview(bytes(1 << 20))
+    assert trie_range_verify(T, mode, root, big, memoryview(bytes(1 << 20)), [], proof) == Ok(True), "two buffers"
+    with Traced() as traced:
+        assert trie_range_verify(T, mode, root, big, big, [], proof) == Ok(True), "one buffer as both bounds"
+        step = traced.step()
+        assert 1 << 20 <= step < (1 << 20) + SMALL, f"read to list, one copy at a time: {step} bytes"
+
+
+def test_a_tracing_caller_keeps_its_tracer_and_peak() -> None:
+    in_fresh_interpreter(a_tracing_caller_keeps_its_tracer_and_peak)
+
+
+def a_tracing_caller_keeps_its_tracer_and_peak() -> None:
+    """A caller already tracing keeps its tracer and its peak: the measurements run in an interpreter of their own. It
+    runs where it owns the tracer it starts, so the caller of the suite keeps its own."""
+    tracemalloc.start()
+    held = bytearray(1 << 21)
+    del held
+    before = tracemalloc.get_traced_memory()[1]
+    in_own_tracer(no_buffer_copied_before_a_refusal)
+    tracing, after = tracemalloc.is_tracing(), tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert tracing, "the caller's tracer still runs"
+    assert after >= before >= 1 << 21, f"the caller's peak kept: {before} bytes, then {after}"
+
+
+SMALL: Final = 1 << 12
+"""Python memory a refusal allocates: its own objects, never a copy of a caller's buffer."""
+
+
+def in_own_tracer(check: Callable[[], None]) -> None:
+    """Runs `check`, which measures with `Traced`: here when nothing traces; when the caller already traces, in a fresh
+    interpreter, so the caller's tracer and its peak stay as they were."""
+    if tracemalloc.is_tracing():
+        in_fresh_interpreter(check)
+    else:
+        check()
+
+
+def in_fresh_interpreter(check: Callable[[], None]) -> None:
+    """Runs `check`, a function of this module, in a fresh interpreter that does not trace (`PYTHONTRACEMALLOC` unset):
+    it must pass there, and this process's tracer, if any, and its peak stay as they were."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONTRACEMALLOC"}
+    code = f"from tests.test_proofs_vectors import {check.__name__}; {check.__name__}()"
+    run = subprocess.run([sys.executable, "-c", code], cwd=PACKAGE, env=env, capture_output=True, check=False)  # noqa: S603
+    assert run.returncode == 0, f"{check.__name__} in its own interpreter ({run.returncode}): {run.stderr[-800:]!r}"
+
+
+PACKAGE: Final = Path(__file__).resolve().parents[1]
+"""The directory `tests` is a package of, where a fresh interpreter imports it."""
+
+
+class Traced:
+    """Python allocations step by step, under a tracer started here and stopped on exit (`in_own_tracer` runs it
+    where nothing else traces): `step()` gives the peak a step allocated past the memory live when it began."""
+
+    def __init__(self) -> None:
+        self.live = 0
+
+    def __enter__(self) -> Self:
+        assert not tracemalloc.is_tracing(), "measured only where nothing else traces (in_own_tracer)"
+        tracemalloc.start()
+        self.live = tracemalloc.get_traced_memory()[0]
+        return self
+
+    def step(self) -> int:
+        current, peak = tracemalloc.get_traced_memory()
+        allocated, self.live = peak - self.live, current
+        tracemalloc.reset_peak()
+        return allocated
+
+    def __exit__(self, *_: object) -> None:
+        tracemalloc.stop()

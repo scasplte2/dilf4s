@@ -74,20 +74,21 @@ order; `renderWithin`; tagged hashing over all seven algorithms; domain tags; di
 the value commitment; content hashes and commitments within a caller's byte limit (`conformance.md` §4; Rust
 lacks them, `parity.md` GAP-21); `Preview`. Implement the encoding ceiling (`MaxEncodedBytes`) as the reference does until
 `parity.md` GAP-1 is decided: `conformance.md` §4 allows an SDK without one, as Rust is, but then a content hash
-past the ceiling is a digest where the reference refuses.
+past the ceiling is a digest where the reference refuses. The Bloom filter of `bloom.md`, on core's tagged hash.
 
 **Vectors that must pass.**
 - `canonical_encoding_v2.json`: all 11 sections. Run `encodedLengthWithin` on every CBOR `limits` row as well as
   `encodeWithin`, as the existing SDKs do (`parity.md` GAP-20, closed).
 - `diagnostics_v1.json`.
+- `bloom_v1.json`: all 5 sections, each refusal whole.
 - `merkle_v2.json` `valueCommitments`.
 - `versioned_trie_v2.json` `stateKeys`, through the generated state-key codec's `schema` outcome.
 - The refusal rows of `canonical_encoding_v2.json` (`json`, `cborRejections`, `renderRejections` and `limits`) and the
   `schema` outcomes of `stateKeys` hold the whole typed error: compare each whole to the SDK's own refusal, with each
   section's exact row count (`conformance.md` §2 and §6). `diagnostics_v1.json` holds a `DuplicateKey`'s preview with
   its `truncated` flag, and is compared as its schema reads.
-- Every vector file round-trips through its generated type (`rs/core/tests/vector_schemas.rs:67`).
-- Kind coverage: `CanonicalError`, `HashError` and the expansion refusals.
+- Every vector file round-trips through its generated type (`rs/core/tests/vector_schemas.rs:68`).
+- Kind coverage: `CanonicalError`, `HashError`, the expansion refusals and `BloomError`.
 
 **CI job shape.** One job per language, behind the `changes` filter in `.github/workflows/ci.yml`. For Go:
 

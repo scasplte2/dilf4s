@@ -300,6 +300,45 @@ describe("versioned trie checks", () => {
 
 describe("snapshots and replicas", () => {
   const chunks = vectors.snapshot.chunks.map(bytes);
+
+  /**
+   * The reader's outcome on the committed chunks, read from bytes within `budget`, as a `snapshot.budgets` row records
+   * it: "accepted", or the first refused chunk's index, its refusal in the wire family and the total it would reach. A
+   * refusal other than the budget's is no row's outcome, so it is returned as it is and fails the comparison.
+   */
+  const budgeted = (budget: versioned.SnapshotBudget): models.versionedTrieVectors.VtBudgetOutcome | versioned.VersionedRefusal => {
+    let reader = expectOk(versioned.SnapshotReader.start(vt, finalHead, budget), "SnapshotReader.start");
+    for (const [i, c] of chunks.entries()) {
+      const r = reader.feedBytes(c);
+      if (!r.ok) {
+        if (r.error.kind !== "TooLarge" || r.error.subject.kind !== "SnapshotTotal" || !("reached" in r.error)) return r.error;
+        const { reached, ...error } = r.error;
+        return { chunk: BigInt(i), error, reached };
+      }
+      reader = r.value;
+    }
+    const f = reader.finish();
+    return f.ok ? "accepted" : f.error;
+  };
+
+  it("every snapshot budget row, by exact name, is the reader's outcome within its budget", () => {
+    expect(vectors.snapshot.budgets.map((r) => r.name), "the rows").toEqual([
+      "items and bytes at the snapshot's totals",
+      "items one under the snapshot's total",
+      "items one over the snapshot's total",
+      "bytes one under the snapshot's total",
+      "bytes one over the snapshot's total",
+      "items and bytes each one under: the items first",
+      "a zero budget: the first state chunk's items first",
+      "bytes up to the first state chunk: the second is refused",
+      "items up to the state: the first history chunk is refused",
+      "items up to the first state chunk, and bytes one under: the second state chunk's items",
+      "the largest budget, 2^53 - 1 of each",
+    ]);
+    for (const row of vectors.snapshot.budgets) {
+      expect(budgeted({ items: Number(row.items), bytes: Number(row.bytes) }), row.name).toEqual(row.outcome);
+    }
+  });
   const feedAll = (cs: readonly Uint8Array[]): versioned.VersionedRefusal | undefined => {
     let reader = expectOk(versioned.SnapshotReader.start(vt, finalHead, snapshotBudget), "SnapshotReader.start");
     for (const c of cs) {

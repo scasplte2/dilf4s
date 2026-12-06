@@ -2,13 +2,14 @@ package xyz.kd5ujc.dilf4s.internal
 
 import cats.syntax.all._
 
+import scala.annotation.tailrec
 import scala.jdk.CollectionConverters._
 
+import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle._
 import xyz.kd5ujc.accumulators.poseidon.{PoseidonMerkleError, PoseidonMerkleProof, PoseidonMerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieHashing, TrieProofs}
 import xyz.kd5ujc.accumulators.versioned._
-import xyz.kd5ujc.accumulators.{ProofInput, ValueCommitment}
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.hash.{Digest, Fr, Hasher, Poseidon}
 import xyz.kd5ujc.crypto.zk.{Bn254Engine, Sp1Groth16}
@@ -345,14 +346,12 @@ object Proofs {
   ): Result[java.lang.Boolean, JMerkleError] =
     verifyLeafOf(Hashes.hasher(a), root, size, leaf, proof)
 
-  private def verifyLeafOf[H](h: Hasher[H], root: Array[Byte], size: Long, leaf: CanonicalValue, proof: CanonicalValue) = {
-    given Hasher[H] = h
+  private def verifyLeafOf[H](h: Hasher[H], root: Array[Byte], size: Long, leaf: CanonicalValue, proof: CanonicalValue) =
     merkle(
-      digest[H](root, MerkleError.DigestSubject.Root)
-        .flatMap(r => MerkleCodec.verifyLeaf[H](r, size, leaf, proof)(using h, MerkleHashing.tagged[H]))
+      MerkleCodec
+        .verifyLeaf[H](rootBytes[H](root)(using h), BigInt(size), leaf, proof)(using h, MerkleHashing.tagged[H](using h))
         .map(java.lang.Boolean.valueOf)
     )
-  }
 
   // ---- binary Patricia tries (docs/specs/trie.md), tagged hashing
 
@@ -465,89 +464,194 @@ object Proofs {
     proof: CanonicalValue
   ) =
     trie(
+      // the root's width, then the key's path and the claim's weight, the root and key on views, then the proof's
+      // weight: a refusal before the proof decodes copies neither
       TrieProofs
-        .verifyClaim[H](m, rootBytes[H](root)(using h), bv(key), Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull)), proof)(
-          using h,
-          TrieHashing.tagged[H](using h)
+        .trustedRoot[H](ByteVector.view(root))(using h)
+        .flatMap(_ => TrieProofs.claimedKey(m, ByteVector.view(key), claimOf(claim)))
+        .flatMap(_ => TrieProofs.boundedProof(proof))
+        .flatMap(_ => TrieProofs.verifyClaim[H](m, bv(root), bv(key), claimOf(claim), proof)(using h, TrieHashing.tagged[H](using h)))
+        .map(java.lang.Boolean.valueOf)
+    )
+
+  private def claimOf(claim: java.util.Optional[CanonicalValue]): Option[CanonicalValue] =
+    Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull))
+
+  /**
+   * A listing's trusted root, its width (`TrieProofs.trustedRoot`) checked on a view and then copied, before the binding
+   * reads an element of the caller's entries (docs/specs/conformance.md section 4), so no caller code changes it.
+   */
+  private def listedRoot(a: Algorithm, root: Array[Byte]): Either[TrieError, ByteVector] =
+    TrieProofs.trustedRoot(ByteVector.view(root))(using Hashes.hasher(a)).map(_ => bv(root))
+
+  /**
+   * A query's prefix or bound as the call gave it, copied before any of the caller's code runs: only its first bytes, one
+   * more than `m`'s longest key. No later byte decides a comparison with a key of `m` (a prefix that long matches none;
+   * a bound that long is after every key it begins), so the verdict is the whole query's, as TypeScript's `queryArg`
+   * takes it.
+   */
+  private def queried(m: KeyMode, x: Array[Byte]): ByteVector = ByteVector.view(x).take(m.maxBits / 8 + 1).copy
+
+  /** `trie_prefix_verify`'s root and prefix, taken ([[listedRoot]], [[queried]]) before a claim is read. */
+  def triePrefixQuery(a: Algorithm, m: KeyMode, root: Array[Byte], prefix: Array[Byte]): Result[TriePrefixQuery, JTrieError] =
+    trie(listedRoot(a, root).map(r => new TriePrefixQuery(r, queried(m, prefix))))
+
+  /** `trie_range_verify`'s root and bounds, taken ([[listedRoot]], [[queried]]) before a claim is read. */
+  def trieRangeQuery(
+    a:     Algorithm,
+    m:     KeyMode,
+    root:  Array[Byte],
+    from:  Array[Byte],
+    until: java.util.Optional[Array[Byte]]
+  ): Result[TrieRangeQuery, JTrieError] =
+    trie(
+      listedRoot(a, root).map(r =>
+        new TrieRangeQuery(r, queried(m, from), Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(queried(m, _)))
+      )
+    )
+
+  /** The caller's claimed entries, their values as the binding holds them, and the conversion of those values. */
+  type Claims = java.util.List[? <: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value]]
+  type ClaimValue = java.util.function.Function[xyz.kd5ujc.dilf4s.Value, CanonicalValue]
+
+  /**
+   * Why the bridge's own read of a listing's claims stopped: a claim the reference refuses, or an entry, value or key the
+   * caller returns as null on this read though the boundary's check found none (refused as that check refuses one, by
+   * the entry's index).
+   */
+  private enum ClaimRead {
+    case Refused(error: TrieError)
+    case HostNull(index: Long)
+  }
+
+  private def refused[A](e: Either[TrieError, A]): Either[ClaimRead, A] = e.leftMap(ClaimRead.Refused(_))
+
+  /**
+   * A listing's outcome: a refused claim, root or proof as the family's refusal; a claim the caller nulls on the
+   * bridge's read as `TypeMismatch`, the entries at `entriesAt` among the method's parameters.
+   */
+  private def listing[A](entriesAt: Int, e: Either[ClaimRead, A]): Result[A, JTrieError] =
+    Values.result(e.left.map {
+      case ClaimRead.Refused(error) => Errors.trieError(error)
+      case ClaimRead.HostNull(index) =>
+        new JTrieError.TypeMismatch(new SchemaReason.ArgumentType(HostType.KEY_VALUE, entriesAt.toLong, java.util.OptionalLong.of(index)))
+    })
+
+  /**
+   * The claims as the reference checks them (`TrieProofs.claimedEntries`), each fetched from the caller's list in order
+   * and checked as it is read ([[fetchedOf]]): the first refused entry is the refusal and no entry after it is fetched;
+   * then their values' weight together.
+   */
+  private def claimed(m: KeyMode, entries: Claims, value: ClaimValue): Either[ClaimRead, List[(ByteVector, CanonicalValue)]] =
+    fetched(m, entries.iterator, value, 0L, Nil).flatTap(cs => refused(TrieProofs.claimedEntries(m, cs)))
+
+  @tailrec
+  private def fetched(
+    m:     KeyMode,
+    rest:  java.util.Iterator[? <: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value]],
+    value: ClaimValue,
+    index: Long,
+    done:  List[(ByteVector, CanonicalValue)]
+  ): Either[ClaimRead, List[(ByteVector, CanonicalValue)]] =
+    if (!rest.hasNext) done.reverse.asRight
+    else
+      fetchedOf(m, rest.next(), index, value) match {
+        case Right(c) => fetched(m, rest, value, index + 1, c :: done)
+        case Left(e)  => e.asLeft
+      }
+
+  /**
+   * One entry: its value read and converted, then its key read, checked on a view (`TrieProofs.claimedPath`: the value,
+   * then the key) and copied, with none of the caller's code run between the key's read and its copy, so the key is the
+   * one the entry returned whatever the caller does with that array later. An entry, value or key the caller now returns
+   * as null is `HostNull` at its index.
+   */
+  private def fetchedOf(
+    m:     KeyMode,
+    entry: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value],
+    index: Long,
+    value: ClaimValue
+  ): Either[ClaimRead, (ByteVector, CanonicalValue)] =
+    (for {
+      e   <- Option(entry)
+      raw <- Option(e.getValue)
+      v = value(raw)
+      key <- Option(e.getKey)
+    } yield key -> v)
+      .toRight(ClaimRead.HostNull(index))
+      .flatMap { case (key, v) => refused(TrieProofs.claimedPath(m, ByteVector.view(key), v)).map(_ => bv(key) -> v) }
+
+  /**
+   * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under the query's prefix
+   * (`TrieProofs.verifyPrefixClaims`): each entry before its key is copied, then the proof's weight, over the root and
+   * prefix taken before the claims ([[triePrefixQuery]]).
+   */
+  def triePrefixVerify(
+    a:         Algorithm,
+    m:         KeyMode,
+    query:     TriePrefixQuery,
+    entriesAt: Int,
+    entries:   Claims,
+    value:     ClaimValue,
+    proof:     CanonicalValue
+  ): Result[java.lang.Boolean, JTrieError] = triePrefixOf(Hashes.hasher(a), m, query, entriesAt, entries, value, proof)
+
+  private def triePrefixOf[H](
+    h:         Hasher[H],
+    m:         KeyMode,
+    query:     TriePrefixQuery,
+    entriesAt: Int,
+    entries:   Claims,
+    value:     ClaimValue,
+    proof:     CanonicalValue
+  ) =
+    listing(
+      entriesAt,
+      claimed(m, entries, value)
+        .flatTap(_ => refused(TrieProofs.boundedProof(proof)))
+        .flatMap(claims =>
+          refused(
+            TrieProofs.verifyPrefixClaims[H](m, query.root, query.prefix, claims, proof)(using h, TrieHashing.tagged[H](using h))
+          )
         )
         .map(java.lang.Boolean.valueOf)
     )
 
-  private def pairs(entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]]): List[(ByteVector, CanonicalValue)] =
-    entries.asScala.toList.map(e => bv(e.getKey) -> e.getValue)
-
-  def triePrefixVerify(
-    a:       Algorithm,
-    m:       KeyMode,
-    root:    Array[Byte],
-    prefix:  Array[Byte],
-    entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
-    proof:   CanonicalValue
-  ): Result[java.lang.Boolean, JTrieError] = triePrefixOf(Hashes.hasher(a), m, root, prefix, entries, proof)
-
-  private def triePrefixOf[H](
-    h:       Hasher[H],
-    m:       KeyMode,
-    root:    Array[Byte],
-    prefix:  Array[Byte],
-    entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
-    proof:   CanonicalValue
-  ) =
-    trie(
-      TrieProofs
-        .verifyPrefixClaims[H](m, rootBytes[H](root)(using h), bv(prefix), pairs(entries), proof)(using h, TrieHashing.tagged[H](using h))
-        .map(java.lang.Boolean.valueOf)
-    )
-
   /**
-   * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries in `[from, until)`, checked in
-   * the order of `verifyPrefixClaims`: the root, each entry's key against the mode, the claims' weight, then the proof.
+   * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries in the query's `[from, until)`
+   * (`TrieProofs.verifyRangeClaims`): each entry (its null value, then its key) before its key is copied, the claims'
+   * weight, then the proof (its weight first), over the root and bounds taken before the claims ([[trieRangeQuery]]).
    */
   def trieRangeVerify(
-    a:       Algorithm,
-    m:       KeyMode,
-    root:    Array[Byte],
-    from:    Array[Byte],
-    until:   java.util.Optional[Array[Byte]],
-    entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
-    proof:   CanonicalValue
-  ): Result[java.lang.Boolean, JTrieError] = trieRangeOf(Hashes.hasher(a), m, root, from, until, entries, proof)
+    a:         Algorithm,
+    m:         KeyMode,
+    query:     TrieRangeQuery,
+    entriesAt: Int,
+    entries:   Claims,
+    value:     ClaimValue,
+    proof:     CanonicalValue
+  ): Result[java.lang.Boolean, JTrieError] = trieRangeOf(Hashes.hasher(a), m, query, entriesAt, entries, value, proof)
 
   private def trieRangeOf[H](
-    h:       Hasher[H],
-    m:       KeyMode,
-    root:    Array[Byte],
-    from:    Array[Byte],
-    until:   java.util.Optional[Array[Byte]],
-    entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]],
-    proof:   CanonicalValue
-  ) = {
-    given Hasher[H] = h
-    given TrieHashing[H] = TrieHashing.tagged[H]
-    val upper = Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv(_).bits)
-    trie(
-      for {
-        r <- TrieProofs.trustedRoot[H](rootBytes[H](root))
-        paths <- pairs(entries).traverse {
-          case (k, v) =>
-            if (v == CanonicalValue.CNull) (TrieError.Encoding(TrieError.EncodingReason.NullEntryValue): TrieError).asLeft
-            else m.path(k).map(_ -> v)
-        }
-        _ <- ProofInput.claimed(paths.map(_._2))(TrieError.TooLarge(_))
-        claimed <- paths.traverse {
-          case (p, v) =>
-            ValueCommitment.source(v).bimap(e => TrieError.TooLarge(e.limit): TrieError, s => p -> summon[TrieHashing[H]].valueOf(s))
-        }
-        p <- TrieProofs.decode[H](proof)
-        v <- TrieProofs.verify(m, r, p) match {
-          case Right(v)                           => Option(v).asRight
-          case Left(TrieError.RootMismatch(_, _)) => None.asRight
-          case Left(other)                        => other.asLeft
-        }
-        listed <- v.fold(false.asRight[TrieError])(_.listsRange(bv(from).bits, upper, claimed))
-      } yield java.lang.Boolean.valueOf(listed)
+    h:         Hasher[H],
+    m:         KeyMode,
+    query:     TrieRangeQuery,
+    entriesAt: Int,
+    entries:   Claims,
+    value:     ClaimValue,
+    proof:     CanonicalValue
+  ) =
+    listing(
+      entriesAt,
+      claimed(m, entries, value)
+        .flatTap(_ => refused(TrieProofs.boundedProof(proof)))
+        .flatMap(claims =>
+          refused(
+            TrieProofs.verifyRangeClaims[H](m, query.root, query.from, query.until, claims, proof)(using h, TrieHashing.tagged[H](using h))
+          )
+        )
+        .map(java.lang.Boolean.valueOf)
     )
-  }
 
   // ---- versioned tries (docs/specs/versioned-trie.md), versions as unsigned integers of a fixed width
 
@@ -930,3 +1034,19 @@ object Proofs {
   val Sp1ProofLength: Long = Sp1Groth16.ProofLength
   val Sp1VkRoot: java.math.BigInteger = Sp1Groth16.VkRoot.bigInteger
 }
+
+/**
+ * `trie_prefix_verify`'s trusted root and prefix as the call gave them, taken before any of the caller's code runs
+ * (`Proofs.triePrefixQuery`): opaque to the binding, which passes it to `Proofs.triePrefixVerify`.
+ */
+final class TriePrefixQuery private[internal] (private[internal] val root: ByteVector, private[internal] val prefix: ByteVector)
+
+/**
+ * `trie_range_verify`'s trusted root and bounds as the call gave them, taken before any of the caller's code runs
+ * (`Proofs.trieRangeQuery`): opaque to the binding, which passes it to `Proofs.trieRangeVerify`.
+ */
+final class TrieRangeQuery private[internal] (
+  private[internal] val root:  ByteVector,
+  private[internal] val from:  ByteVector,
+  private[internal] val until: Option[ByteVector]
+)

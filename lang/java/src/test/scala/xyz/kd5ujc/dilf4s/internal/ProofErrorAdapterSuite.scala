@@ -88,11 +88,11 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       EncodingReason.Decode(missing)      -> new JMerkle.EncodingReason.Decode(jmissing),
       EncodingReason.InvalidDigest(DigestSubject.Path(0), short(33L)) ->
       new JMerkle.EncodingReason.InvalidDigest(new JMerkle.DigestSubject.Path(0), jshort(33L)),
-      EncodingReason.ProofWeight(16777216L)         -> new JMerkle.EncodingReason.ProofWeight(16777216L),
-      EncodingReason.HeadSize(MerkleHead.Head, -1L) -> new JMerkle.EncodingReason.HeadSize(JMerkle.Head.HEAD, -1L)
+      EncodingReason.ProofWeight(16777216L)              -> new JMerkle.EncodingReason.ProofWeight(16777216L),
+      EncodingReason.HeadSize(MerkleHead.Head, true, 1L) -> new JMerkle.EncodingReason.HeadSize(JMerkle.Head.HEAD, true, 1L)
     )
     val withSubjects = subjects.map(s => EncodingReason.InvalidDigest(s._1, short(31L)))
-    val withHeads = heads.map(h => EncodingReason.HeadSize(h._1, Long.MinValue))
+    val withHeads = heads.map(h => EncodingReason.HeadSize(h._1, false, 64L))
     expect
       .same(Vector(0, 1, 2, 3, 4), proof.map(_._1.ordinal).distinct.sorted)
       .and(expect.same(proof.map(p => new JMerkle.InvalidProof(p._2)), proof.map(p => Errors.merkleError(MerkleError.InvalidProof(p._1)))))
@@ -110,7 +110,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       .and(expect.same(heads.map(_._1.wire), heads.map(_._2.wire)))
       .and(
         expect.same(
-          heads.map(h => new JMerkle.Encoding(new JMerkle.EncodingReason.HeadSize(h._2, Long.MinValue))),
+          heads.map(h => new JMerkle.Encoding(new JMerkle.EncodingReason.HeadSize(h._2, false, 64L))),
           withHeads.map(r => Errors.merkleError(MerkleError.Encoding(r)))
         )
       )
@@ -344,10 +344,11 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
         refused,
         err(Proofs.trieVerify(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array[Byte](0), java.util.Optional.empty(), proof))
       )
+      .and(expect.same(refused, err(Proofs.triePrefixQuery(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array.emptyByteArray))))
       .and(
         expect.same(
-          refused,
-          err(Proofs.triePrefixVerify(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array.emptyByteArray, java.util.List.of(), proof))
+          trieDigest(new JTrie.DigestSubject.Root(), 31L),
+          err(Proofs.trieRangeQuery(Algorithm.SHA_256, fixed1, new Array[Byte](31), Array.emptyByteArray, java.util.Optional.empty()))
         )
       )
   }

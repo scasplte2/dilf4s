@@ -260,6 +260,151 @@
       "a167686973746f727982a2617358200aa2c856bf4d6be12ceb5834bc0b3652d5273d7374902b1759b355a6fe4e34286176480000000000000001a261735820d1a88028f2c07ff2ce4f0c4014fdcbf1ac54f7952841279ea763b201dc1c7a786176480000000000000002",
       "a167686973746f727982a261735820d6060125154f601c7c99f39e2049b78fe646b882a7a16fbad186350623f16af961764800000000000000ffa261735820cb5664a74b45470b70b80f63b55aaefefd259b8856a44a9738d8a043d12aae476176480000000000000100",
       "a167686973746f727981a261735820e1ba90fda45955a86e67e23a1eccb0654270364f6c0213375961782c1a1df925617648000000000000012c"
+    ],
+    "budgets" : [
+      {
+        "name" : "items and bytes at the snapshot's totals",
+        "items" : 9,
+        "bytes" : 238,
+        "outcome" : "accepted"
+      },
+      {
+        "name" : "items one under the snapshot's total",
+        "items" : 8,
+        "bytes" : 238,
+        "outcome" : {
+          "chunk" : 5,
+          "error" : {
+            "kind" : "TooLarge",
+            "limit" : 8,
+            "subject" : {
+              "kind" : "SnapshotTotal",
+              "resource" : "items"
+            }
+          },
+          "reached" : 9
+        }
+      },
+      {
+        "name" : "items one over the snapshot's total",
+        "items" : 10,
+        "bytes" : 238,
+        "outcome" : "accepted"
+      },
+      {
+        "name" : "bytes one under the snapshot's total",
+        "items" : 9,
+        "bytes" : 237,
+        "outcome" : {
+          "chunk" : 5,
+          "error" : {
+            "kind" : "TooLarge",
+            "limit" : 237,
+            "subject" : {
+              "kind" : "SnapshotTotal",
+              "resource" : "bytes"
+            }
+          },
+          "reached" : 238
+        }
+      },
+      {
+        "name" : "bytes one over the snapshot's total",
+        "items" : 9,
+        "bytes" : 239,
+        "outcome" : "accepted"
+      },
+      {
+        "name" : "items and bytes each one under: the items first",
+        "items" : 8,
+        "bytes" : 237,
+        "outcome" : {
+          "chunk" : 5,
+          "error" : {
+            "kind" : "TooLarge",
+            "limit" : 8,
+            "subject" : {
+              "kind" : "SnapshotTotal",
+              "resource" : "items"
+            }
+          },
+          "reached" : 9
+        }
+      },
+      {
+        "name" : "a zero budget: the first state chunk's items first",
+        "items" : 0,
+        "bytes" : 0,
+        "outcome" : {
+          "chunk" : 1,
+          "error" : {
+            "kind" : "TooLarge",
+            "limit" : 0,
+            "subject" : {
+              "kind" : "SnapshotTotal",
+              "resource" : "items"
+            }
+          },
+          "reached" : 2
+        }
+      },
+      {
+        "name" : "bytes up to the first state chunk: the second is refused",
+        "items" : 9,
+        "bytes" : 18,
+        "outcome" : {
+          "chunk" : 2,
+          "error" : {
+            "kind" : "TooLarge",
+            "limit" : 18,
+            "subject" : {
+              "kind" : "SnapshotTotal",
+              "resource" : "bytes"
+            }
+          },
+          "reached" : 38
+        }
+      },
+      {
+        "name" : "items up to the state: the first history chunk is refused",
+        "items" : 4,
+        "bytes" : 238,
+        "outcome" : {
+          "chunk" : 3,
+          "error" : {
+            "kind" : "TooLarge",
+            "limit" : 4,
+            "subject" : {
+              "kind" : "SnapshotTotal",
+              "resource" : "items"
+            }
+          },
+          "reached" : 6
+        }
+      },
+      {
+        "name" : "items up to the first state chunk, and bytes one under: the second state chunk's items",
+        "items" : 2,
+        "bytes" : 237,
+        "outcome" : {
+          "chunk" : 2,
+          "error" : {
+            "kind" : "TooLarge",
+            "limit" : 2,
+            "subject" : {
+              "kind" : "SnapshotTotal",
+              "resource" : "items"
+            }
+          },
+          "reached" : 4
+        }
+      },
+      {
+        "name" : "the largest budget, 2^53 - 1 of each",
+        "items" : 9007199254740991,
+        "bytes" : 9007199254740991,
+        "outcome" : "accepted"
+      }
     ]
   },
   "stateKeys" : [

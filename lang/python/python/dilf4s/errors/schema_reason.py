@@ -50,6 +50,7 @@ HostType: TypeAlias = Literal[
     "buildStep",
     "callerResult",
     "backends",
+    "bloomFilter",
     "signatureScheme",
     "signingScheme",
     "vrfSuite",

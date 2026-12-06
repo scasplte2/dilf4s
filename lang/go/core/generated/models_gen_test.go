@@ -6,6 +6,7 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/bloom"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/bloomerrors"
+	"github.com/scasplte2/dilf4s/lang/go/core/generated/bloomvectors"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/canonicalvectors"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/crypto"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/cryptoerrors"
@@ -41,6 +42,19 @@ func models() []modelCodec {
 		model("bloom:bloom-filter", bloom.DecodeBloomFilter, bloom.EncodeBloomFilter),
 		model("bloom-errors:bloom-error", bloomerrors.DecodeBloomError, bloomerrors.EncodeBloomError),
 		model("bloom-errors:bloom-error-kind", bloomerrors.DecodeBloomErrorKind, bloomerrors.EncodeBloomErrorKind),
+		model("bloom-vectors:bloom-combination", bloomvectors.DecodeBloomCombination, bloomvectors.EncodeBloomCombination),
+		model("bloom-vectors:bloom-combination-outcome", bloomvectors.DecodeBloomCombinationOutcome, bloomvectors.EncodeBloomCombinationOutcome),
+		model("bloom-vectors:bloom-combined", bloomvectors.DecodeBloomCombined, bloomvectors.EncodeBloomCombined),
+		model("bloom-vectors:bloom-decoding", bloomvectors.DecodeBloomDecoding, bloomvectors.EncodeBloomDecoding),
+		model("bloom-vectors:bloom-filter-case", bloomvectors.DecodeBloomFilterCase, bloomvectors.EncodeBloomFilterCase),
+		model("bloom-vectors:bloom-indices", bloomvectors.DecodeBloomIndices, bloomvectors.EncodeBloomIndices),
+		model("bloom-vectors:bloom-item-query", bloomvectors.DecodeBloomItemQuery, bloomvectors.EncodeBloomItemQuery),
+		model("bloom-vectors:bloom-outcome", bloomvectors.DecodeBloomOutcome, bloomvectors.EncodeBloomOutcome),
+		model("bloom-vectors:bloom-params-case", bloomvectors.DecodeBloomParamsCase, bloomvectors.EncodeBloomParamsCase),
+		model("bloom-vectors:bloom-refused", bloomvectors.DecodeBloomRefused, bloomvectors.EncodeBloomRefused),
+		model("bloom-vectors:bloom-value-query", bloomvectors.DecodeBloomValueQuery, bloomvectors.EncodeBloomValueQuery),
+		model("bloom-vectors:bloom-vectors", bloomvectors.DecodeBloomVectors, bloomvectors.EncodeBloomVectors),
+		model("bloom-vectors:hex", bloomvectors.DecodeHex, bloomvectors.EncodeHex),
 		model("canonical-vectors:canonical-algorithm", canonicalvectors.DecodeCanonicalAlgorithm, canonicalvectors.EncodeCanonicalAlgorithm),
 		model("canonical-vectors:canonical-cbor-rejection", canonicalvectors.DecodeCanonicalCborRejection, canonicalvectors.EncodeCanonicalCborRejection),
 		model("canonical-vectors:canonical-digest", canonicalvectors.DecodeCanonicalDigest, canonicalvectors.EncodeCanonicalDigest),
@@ -475,6 +489,7 @@ func models() []modelCodec {
 		model("versioned-trie:versioned-trie-version", versionedtrie.DecodeVersionedTrieVersion, versionedtrie.EncodeVersionedTrieVersion),
 		model("versioned-trie-vectors:hex", versionedtrievectors.DecodeHex, versionedtrievectors.EncodeHex),
 		model("versioned-trie-vectors:versioned-trie-vectors", versionedtrievectors.DecodeVersionedTrieVectors, versionedtrievectors.EncodeVersionedTrieVectors),
+		model("versioned-trie-vectors:vt-budget-outcome", versionedtrievectors.DecodeVtBudgetOutcome, versionedtrievectors.EncodeVtBudgetOutcome),
 		model("versioned-trie-vectors:vt-claim", versionedtrievectors.DecodeVtClaim, versionedtrievectors.EncodeVtClaim),
 		model("versioned-trie-vectors:vt-commit", versionedtrievectors.DecodeVtCommit, versionedtrievectors.EncodeVtCommit),
 		model("versioned-trie-vectors:vt-entry", versionedtrievectors.DecodeVtEntry, versionedtrievectors.EncodeVtEntry),
@@ -483,10 +498,12 @@ func models() []modelCodec {
 		model("versioned-trie-vectors:vt-kind", versionedtrievectors.DecodeVtKind, versionedtrievectors.EncodeVtKind),
 		model("versioned-trie-vectors:vt-listing", versionedtrievectors.DecodeVtListing, versionedtrievectors.EncodeVtListing),
 		model("versioned-trie-vectors:vt-namespace", versionedtrievectors.DecodeVtNamespace, versionedtrievectors.EncodeVtNamespace),
+		model("versioned-trie-vectors:vt-over-budget", versionedtrievectors.DecodeVtOverBudget, versionedtrievectors.EncodeVtOverBudget),
 		model("versioned-trie-vectors:vt-proof", versionedtrievectors.DecodeVtProof, versionedtrievectors.EncodeVtProof),
 		model("versioned-trie-vectors:vt-schema-outcome", versionedtrievectors.DecodeVtSchemaOutcome, versionedtrievectors.EncodeVtSchemaOutcome),
 		model("versioned-trie-vectors:vt-schema-refusal", versionedtrievectors.DecodeVtSchemaRefusal, versionedtrievectors.EncodeVtSchemaRefusal),
 		model("versioned-trie-vectors:vt-snapshot", versionedtrievectors.DecodeVtSnapshot, versionedtrievectors.EncodeVtSnapshot),
+		model("versioned-trie-vectors:vt-snapshot-budget", versionedtrievectors.DecodeVtSnapshotBudget, versionedtrievectors.EncodeVtSnapshotBudget),
 		model("versioned-trie-vectors:vt-state-key", versionedtrievectors.DecodeVtStateKey, versionedtrievectors.EncodeVtStateKey),
 		model("versioned-trie-vectors:vt-state-key-bytes", versionedtrievectors.DecodeVtStateKeyBytes, versionedtrievectors.EncodeVtStateKeyBytes),
 		model("versioned-trie-vectors:vt-state-key-outcome", versionedtrievectors.DecodeVtStateKeyOutcome, versionedtrievectors.EncodeVtStateKeyOutcome),

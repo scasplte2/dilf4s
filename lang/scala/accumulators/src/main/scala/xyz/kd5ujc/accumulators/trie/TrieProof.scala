@@ -359,6 +359,13 @@ object TrieProofs {
       }
     } yield v
 
+  /**
+   * `trie_verify`'s own checks of its key and claim: the key's path under the mode, then the claim's weight (`None` or
+   * null claims absence and weighs nothing). A binding runs it on a view of the caller's key before it copies the key.
+   */
+  def claimedKey(mode: KeyMode, key: ByteVector, claim: Option[CanonicalValue]): Either[TrieError, BitVector] =
+    mode.path(key).flatTap(_ => ProofInput.claimed(claim.filterNot(_ == CanonicalValue.CNull).toList)(TrieError.TooLarge(_)))
+
   /** `trie_verify`: whether `key` holds `claim` (`None` or null: is absent). */
   def verifyClaim[H](mode: KeyMode, root: ByteVector, key: ByteVector, claim: Option[CanonicalValue], proof: CanonicalValue)(
     implicit H: Hasher[H],
@@ -366,18 +373,48 @@ object TrieProofs {
   ): Either[TrieError, Boolean] =
     for {
       r    <- trustedRoot[H](root)
-      path <- mode.path(key)
+      path <- claimedKey(mode, key, claim)
       present = claim.filterNot(_ == CanonicalValue.CNull)
-      _        <- ProofInput.claimed(present.toList)(TrieError.TooLarge(_))
       verified <- verifiedOrNone(mode, r, proof)
       held     <- verified.fold(false.asRight[TrieError])(v => present.traverse(claimHash[H]).flatMap(v.holds(path, _)))
     } yield held
 
-  /** `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`. */
+  /**
+   * One claimed entry's own check: its value is not null (`Encoding` `NullEntryValue`), then its key's path under the
+   * mode. A binding runs it on a view of each caller key, in order, before it copies that key.
+   */
+  def claimedPath(mode: KeyMode, key: ByteVector, value: CanonicalValue): Either[TrieError, BitVector] =
+    if (value == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
+    else mode.path(key)
+
+  /**
+   * A claimed listing's entries, in order: each by [[claimedPath]]; then their values' weight together (`TooLarge`).
+   * None is hashed here: [[hashedEntries]] hashes them once the proof has verified. A binding that copies each key as
+   * it fetches it (after [[claimedPath]] on a view of it, as Java's does) runs this on the copies.
+   */
+  def claimedEntries(
+    mode:    KeyMode,
+    entries: List[(ByteVector, CanonicalValue)]
+  ): Either[TrieError, List[(BitVector, CanonicalValue)]] =
+    for {
+      paths <- entries.traverse { case (k, v) => claimedPath(mode, k, v).map(_ -> v) }
+      _     <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
+    } yield paths
+
+  /** Checked entries hashed, after the proof's weight and structure have passed (cheap checks first). */
+  private def hashedEntries[H](checked: List[(BitVector, CanonicalValue)])(
+    implicit T: TrieHashing[H]
+  ): Either[TrieError, List[(BitVector, Digest[H])]] =
+    checked.traverse { case (p, v) => claimHash[H](v).map(p -> _) }
+
+  /**
+   * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`, which is
+   * evaluated only to list a verified proof (a binding that copies it there pays nothing for it before a refusal).
+   */
   def verifyPrefixClaims[H](
     mode:    KeyMode,
     root:    ByteVector,
-    prefix:  ByteVector,
+    prefix:  => ByteVector,
     entries: List[(ByteVector, CanonicalValue)],
     proof:   CanonicalValue
   )(
@@ -385,16 +422,35 @@ object TrieProofs {
     T:          TrieHashing[H]
   ): Either[TrieError, Boolean] =
     for {
-      r <- trustedRoot[H](root)
-      paths <- entries.traverse {
-        case (k, v) =>
-          if (v == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
-          else mode.path(k).map(_ -> v)
-      }
-      _        <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
-      claimed  <- paths.traverse { case (p, v) => claimHash[H](v).map(p -> _) }
+      r        <- trustedRoot[H](root)
+      checked  <- claimedEntries(mode, entries)
       verified <- verifiedOrNone(mode, r, proof)
-      listed   <- verified.fold(false.asRight[TrieError])(_.listsPrefix(prefix.bits, claimed))
+      listed   <- verified.fold(false.asRight[TrieError])(v => hashedEntries[H](checked).flatMap(v.listsPrefix(prefix.bits, _)))
+    } yield listed
+
+  /**
+   * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries from `from` (inclusive) to
+   * `until` (exclusive; `None` is unbounded), checked as [[verifyPrefixClaims]] is: the root, the entries, their weight,
+   * then the proof. Nothing refuses the bounds, which are bytes, evaluated only to list a verified proof.
+   */
+  def verifyRangeClaims[H](
+    mode:    KeyMode,
+    root:    ByteVector,
+    from:    => ByteVector,
+    until:   => Option[ByteVector],
+    entries: List[(ByteVector, CanonicalValue)],
+    proof:   CanonicalValue
+  )(
+    implicit H: Hasher[H],
+    T:          TrieHashing[H]
+  ): Either[TrieError, Boolean] =
+    for {
+      r        <- trustedRoot[H](root)
+      checked  <- claimedEntries(mode, entries)
+      verified <- verifiedOrNone(mode, r, proof)
+      listed <- verified.fold(false.asRight[TrieError])(v =>
+        hashedEntries[H](checked).flatMap(v.listsRange(from.bits, until.map(_.bits), _))
+      )
     } yield listed
 
   /** Recomputes the root, enforcing the branch invariant, the mode, and the key-length bound. */
@@ -518,12 +574,19 @@ object TrieProofs {
   )
 
   /**
+   * The proof value within `ProofInput.MaxProofWeight`, read from its cached weight: the first step of [[decode]], whose
+   * refusal (`Encoding`, `ProofWeight`) it gives. A binding runs it once the caller's own arguments have passed, before
+   * it copies a key.
+   */
+  def boundedProof(value: CanonicalValue): Either[TrieError, CanonicalValue] =
+    ProofInput.bounded(value)(limit => TrieError.Encoding(TrieError.EncodingReason.ProofWeight(limit)))
+
+  /**
    * The generated decoder checks each record's shape; this rebuilds the tree and checks the structure. A proof heavier
-   * than `ProofInput.MaxProofWeight` is `Encoding`, refused before it is decoded.
+   * than `ProofInput.MaxProofWeight` is `Encoding` ([[boundedProof]]), refused before it is decoded.
    */
   def decode[H: Hasher](value: CanonicalValue): Either[TrieError, TrieProof[H]] =
-    ProofInput
-      .bounded(value)(limit => TrieError.Encoding(TrieError.EncodingReason.ProofWeight(limit)))
+    boundedProof(value)
       .flatMap(W.TrieProof.codec.decoder.decode(_).leftMap(e => TrieError.Encoding(TrieError.EncodingReason.Decode(e))))
       .flatMap {
         case rs if rs.isEmpty => TrieProof[H](None).asRight

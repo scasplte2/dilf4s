@@ -18,8 +18,11 @@ mod jlvm;
 mod proof;
 
 pub use build::{root_from_entries, root_from_sorted};
-pub use jlvm::{root_of, trie_prefix_verify, trie_range_verify, trie_verify};
-pub use proof::{Listing, TrieProof, VerifiedProof};
+pub use jlvm::{
+    ListingClaims, VerifiedListing, check_measured_claims, check_measured_key, root_of, trie_prefix_verify,
+    trie_range_verify, trie_verify,
+};
+pub use proof::{Listing, TrieProof, VerifiedProof, check_proof_weight};
 
 /// The value tag.
 pub const VALUE_TAG: &str = "dilf4s/trie/value/v1";
@@ -131,7 +134,13 @@ impl KeyMode {
 
     /// Checks a key's length against the mode: `InvalidKey`, with the mode's bound and the key's length.
     pub fn check_key(self, key: &[u8]) -> Result<(), TrieError> {
-        let actual = crate::index64(key.len());
+        self.check_len(key.len())
+    }
+
+    /// [`check_key`](Self::check_key) by the key's length alone: a binding measures a caller's buffer and checks it
+    /// here before it copies the key.
+    pub fn check_len(self, len: usize) -> Result<(), TrieError> {
+        let actual = crate::index64(len);
         match self.0 {
             Mode::Fixed(n) if actual != u64::from(n) => {
                 Err(TrieKeyReason::FixedLength { bytes: u64::from(n), actual }.into())

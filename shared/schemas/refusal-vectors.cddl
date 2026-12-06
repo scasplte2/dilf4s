@@ -14,7 +14,11 @@ refusal-vectors = {
 ; those. "input" is the caller's value (a proof, delta or value); "inputs" are deltas a replica applies in order;
 ; "zeros" is a byte input of that many zero bytes, "chunk" one given as hex. "claim" is a claimed value (a Merkle leaf, a trie value; absent
 ; claims absence), "entries" a claimed listing, "batch" the writes of a commit at version 1. "stateKey" is a versioned-trie state key; "key" a trie key; "at" a
-; version; "size" a Merkle tree size.
+; version; "size" a trusted Merkle tree head's size and "oldSize" an old head's, each an integer of the `int` range,
+; -2^64 to 2^64 - 1 (a size outside the tree-index range, 0 to 2^63 - 1, is the head's refusal); "from" and "until" a
+; trie range's bounds, no "until" being unbounded. "holds" is the verdict of an accepted call of a Boolean check
+; ("merkle-verify", "merkle-consistency-verify", "trie-verify", "trie-prefix-verify", "trie-range-verify"), present
+; exactly on those rows.
 refusal-case = {
   "name": text,
   "check": refusal-check,
@@ -29,11 +33,15 @@ refusal-case = {
   ? "key": hex,
   ? "stateKey": text,
   ? "at": uint,
-  ? "size": uint,
+  ? "size": int,
+  ? "oldSize": int,
   ? "prefix": hex,
+  ? "from": hex,
+  ? "until": hex,
   ? "claim": built-value,
   ? "entries": [* refusal-entry],
   ? "batch": [* refusal-upsert],
+  ? "holds": bool,
   "outcome": refusal-outcome,
 }
 
@@ -42,7 +50,7 @@ refusal-upsert = { "stateKey": text, "value": built-value }
 
 refusal-entry = { "key": hex, "value": built-value }
 
-refusal-check = "vt-value" / "vt-chunk" / "vt-delta" / "vt-proof" / "vt-state" / "vt-historical" / "vt-replica" / "merkle-inclusion" / "merkle-consistency" / "trie-lookup" / "poseidon-proof" / "merkle-verify" / "trie-verify" / "trie-prefix-verify" / "vt-commit"
+refusal-check = "vt-value" / "vt-chunk" / "vt-delta" / "vt-proof" / "vt-state" / "vt-historical" / "vt-replica" / "merkle-inclusion" / "merkle-consistency" / "trie-lookup" / "poseidon-proof" / "merkle-verify" / "trie-verify" / "trie-prefix-verify" / "vt-commit" / "merkle-consistency-verify" / "trie-range-verify"
 
 refusal-mode = refusal-fixed-mode / refusal-variable-mode
 

@@ -37,7 +37,29 @@ object VersionedTrieVectors {
     case UnexpectedAcceptance
     case UnknownCheck(value: Preview)
     case MissingAt
+    case Budget(cause: SnapshotBudget.OutOfRange)
   }
+
+  /** A budget row's outcome: every chunk read and both roots rebuilt, or the first chunk over the budget. */
+  enum BudgetOutcome {
+    case Accepted
+    case OverBudget(chunk: Int, error: VersionedTrieError.TooLarge, reached: Long)
+  }
+
+  /** Hex text as bytes, or the typed refusal holding a preview of it. */
+  def unhex(text: String): Either[Error, ByteVector] = ByteVector.fromHex(text).toRight(Error.InvalidHex(Preview.of(text)))
+
+  /** A budget outcome as a row records it (versioned-trie-vectors.cddl `vt-budget-outcome`). */
+  def budgetWire(o: BudgetOutcome): xyz.kd5ujc.models.versioned_trie_vectors.VtBudgetOutcome =
+    o match {
+      case BudgetOutcome.Accepted => xyz.kd5ujc.models.versioned_trie_vectors.VtBudgetOutcome.Accepted
+      case BudgetOutcome.OverBudget(chunk, error, reached) =>
+        xyz.kd5ujc.models.versioned_trie_vectors.VtOverBudget(
+          BigInt(chunk),
+          summon[WireProjection[VersionedTrieError, xyz.kd5ujc.models.proofs_errors.VersionedTrieError]].wire(error),
+          BigInt(reached)
+        )
+    }
 
   final case class Failure(error: Error) extends RuntimeException(error.toString)
 
@@ -325,7 +347,7 @@ object VersionedTrieVectors {
   private def runVersionError[V](c: io.circe.ACursor, asked: ByteVector => Either[VersionedTrieError, V])(
     implicit V: VersionKey[V]
   ): Either[Error, VersionedTrieError] = {
-    def hex(text:   String): Either[Error, ByteVector] = ByteVector.fromHex(text).toRight(Error.InvalidHex(Preview.of(text)))
+    def hex(text:   String): Either[Error, ByteVector] = unhex(text)
     def bytes(name: String): Either[Error, ByteVector] = c.get[String](name).leftMap(Error.Json(_)).flatMap(hex)
     def value(b:    ByteVector): Either[Error, CanonicalValue] = Cbor.decode(b).leftMap(Error.Canonical(_))
     c.get[String]("check").leftMap(Error.Json(_)).flatMap {
@@ -374,6 +396,81 @@ object VersionedTrieVectors {
       .flatMap(
         _.traverse(j => versionErrorOutcome(j.hcursor).map(o => j.deepMerge(Json.obj("outcome" -> o))).leftMap(Failure(_)).liftTo[IO])
       )
+
+  /**
+   * A budget row's outcome (versioned-trie.md §7): the chunks read in order against `trusted` within `budget`, then
+   * finished. "accepted" when every chunk is read and both roots rebuild; otherwise the first refused chunk's index, its
+   * whole refusal and the total it would reach. Any refusal but a budget's is the generator's own failure.
+   */
+  def budgetOutcome(trusted: Head[Long, H], chunks: List[SnapshotChunk[Long, H]], budget: SnapshotBudget): Either[Error, BudgetOutcome] = {
+    @scala.annotation.tailrec
+    def read(
+      reader: SnapshotReader[Long, H],
+      rest:   List[(SnapshotChunk[Long, H], Int)]
+    ): Either[(Int, VersionedTrieError), SnapshotReader[Long, H]] =
+      rest match {
+        case (c, i) :: more =>
+          reader.feed(c) match {
+            case Right(next) => read(next, more)
+            case Left(e)     => (i, e).asLeft
+          }
+        case Nil => reader.asRight
+      }
+    read(SnapshotReader.start(trusted, budget), chunks.zipWithIndex) match {
+      case Left((i, e @ VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(_, reached), _))) =>
+        BudgetOutcome.OverBudget(i, e, reached).asRight
+      case Left((_, other)) => Error.UnexpectedRefusal(other).asLeft
+      case Right(reader)    => reader.finish.bimap(Error.UnexpectedRefusal(_), _ => BudgetOutcome.Accepted)
+    }
+  }
+
+  /** A budget outcome as the file writes it: "accepted", or the refused chunk, its refusal whole and the total reached. */
+  private def budgetJson(o: BudgetOutcome): Json =
+    o match {
+      case BudgetOutcome.Accepted => "accepted".asJson
+      case BudgetOutcome.OverBudget(chunk, error, reached) =>
+        Json.obj("chunk" -> chunk.asJson, "error" -> ProofFixture.wireJson(error: VersionedTrieError), "reached" -> reached.asJson)
+    }
+
+  /**
+   * The snapshot's budget rows: each limit at the snapshot's total less one, at it and past it; a zero budget; both
+   * limits short at once (the item total is checked first); and each limit run out at an earlier chunk. A state entry
+   * counts its key's and its value's canonical CBOR's lengths, a history entry its version key's and its state root's.
+   */
+  private def budgetRows(trusted: Head[Long, H], chunks: List[SnapshotChunk[Long, H]]): Either[Error, List[Json]] = {
+    val charges = chunks.map {
+      case SnapshotChunk.Top(_) => (0L, 0L)
+      case SnapshotChunk.State(es) =>
+        (es.size.toLong, es.foldLeft(0L) { case (n, (k, v)) => n + k.bytes.size + VersionedTrie.valueBytes(v) })
+      case SnapshotChunk.History(vs) => (vs.size.toLong, vs.foldLeft(0L) { case (n, (u, s)) => n + vk(u).size + s.bytes.size })
+    }
+    // the totals after each chunk
+    val totals = charges.scanLeft((0L, 0L)) { case ((i, b), (ci, cb)) => (i + ci, b + cb) }.tail
+    val (items, bytes) = totals.last
+    // the first state chunk's totals, and the second's
+    val (firstItems, firstBytes) = totals(1)
+    val rows = List(
+      ("items and bytes at the snapshot's totals", items, bytes),
+      ("items one under the snapshot's total", items - 1, bytes),
+      ("items one over the snapshot's total", items + 1, bytes),
+      ("bytes one under the snapshot's total", items, bytes - 1),
+      ("bytes one over the snapshot's total", items, bytes + 1),
+      ("items and bytes each one under: the items first", items - 1, bytes - 1),
+      ("a zero budget: the first state chunk's items first", 0L, 0L),
+      ("bytes up to the first state chunk: the second is refused", items, firstBytes),
+      ("items up to the state: the first history chunk is refused", totals(2)._1, bytes),
+      ("items up to the first state chunk, and bytes one under: the second state chunk's items", firstItems, bytes - 1),
+      ("the largest budget, 2^53 - 1 of each", SnapshotBudget.MaxLimit, SnapshotBudget.MaxLimit)
+    )
+    rows.traverse {
+      case (name, i, b) =>
+        SnapshotBudget
+          .of(i, b)
+          .leftMap(Error.Budget(_))
+          .flatMap(budgetOutcome(trusted, chunks, _))
+          .map(o => Json.obj("name" -> name.asJson, "items" -> i.asJson, "bytes" -> b.asJson, "outcome" -> budgetJson(o)))
+    }
+  }
 
   def build: IO[Json] =
     versionErrors.flatMap { versionErrorRows =>
@@ -479,6 +576,9 @@ object VersionedTrieVectors {
           kat    <- headJson(heads.last)
           chunks <- store.snapshot(2).compile.toList
           wire   <- orDie(chunks.traverse(VersionedTrieWire.encodeChunk[Long, H]))
+          // read back from the wire, as every SDK's loader reads them
+          read    <- orDie(wire.traverse(VersionedTrieWire.decodeChunk[Long, H](_)))
+          budgets <- budgetRows(heads.last, read).leftMap(Failure(_)).liftTo[IO]
         } yield
           Json.obj(
             "spec"           -> "docs/specs/versioned-trie.md".asJson,
@@ -490,7 +590,7 @@ object VersionedTrieVectors {
             "commits"        -> commitJson.asJson,
             "root"           -> hex(root.bytes),
             "proofs"         -> List(currentJ, nsJ, pastJ, v255J, v3J, as299J, as0J, hpJ, vsJ, vtJ).asJson,
-            "snapshot"       -> Json.obj("chunkEntries" -> 2.asJson, "chunks" -> wire.map(hex).asJson),
+            "snapshot"       -> Json.obj("chunkEntries" -> 2.asJson, "chunks" -> wire.map(hex).asJson, "budgets" -> budgets.asJson),
             "stateKeys"      -> stateKeyCases.map(stateKeyCase).asJson,
             "stateKeyBytes" -> stateKeyBytesCases
               .map(b => Json.obj("bytes" -> hex(b), "outcome" -> keyOutcome(StateKey.fromBytes(b))))
@@ -634,6 +734,56 @@ object VersionedTrieVectorsSuite extends SimpleIOSuite {
           .and(expect.same(Right(get(json.hcursor.get[String]("root"))), restored.map(_.fold("")(hd => get(VersionedTrie.root(hd)).hex))))
           .and(expect(get(chunks).size > 3, "several chunks"))
       }
+    }
+  }
+
+  test("every snapshot budget row, by exact name, is the reader's outcome on the committed chunks within its budget") {
+    IO(new String(Files.readAllBytes(VersionedTrieVectors.path), UTF_8)).map { text =>
+      // the file read once, through the generated model: one that does not decode stops the test with its cause
+      val model = get(
+        CanonicalJson
+          .parse(text)
+          .flatMap(xyz.kd5ujc.models.versioned_trie_vectors.VersionedTrieVectors.codec.decoder.decode(_))
+      )
+      val json = get(io.circe.parser.parse(text))
+      val head = get(json.hcursor.downField("head").as[Json])
+      val trusted = VersionedTrie.Head[Long, H](
+        get(head.hcursor.get[Long]("version")),
+        get(xyz.kd5ujc.core.hash.Digest.fromHex[H](model.head.stateRoot)),
+        get(xyz.kd5ujc.core.hash.Digest.fromHex[H](model.head.historyRoot))
+      )
+      val chunks = get(
+        model.snapshot.chunks.toList.traverse(c =>
+          VersionedTrieVectors.unhex(c).flatMap(VersionedTrieWire.decodeChunk[Long, H](_).leftMap(VersionedTrieVectors.Error.Versioned(_)))
+        )
+      )
+      val rows = model.snapshot.budgets.toList
+      val refused = rows.map(_.outcome).collect { case xyz.kd5ujc.models.versioned_trie_vectors.VtOverBudget(chunk, _, _) => chunk }
+      expect
+        .same(
+          List(
+            "items and bytes at the snapshot's totals",
+            "items one under the snapshot's total",
+            "items one over the snapshot's total",
+            "bytes one under the snapshot's total",
+            "bytes one over the snapshot's total",
+            "items and bytes each one under: the items first",
+            "a zero budget: the first state chunk's items first",
+            "bytes up to the first state chunk: the second is refused",
+            "items up to the state: the first history chunk is refused",
+            "items up to the first state chunk, and bytes one under: the second state chunk's items",
+            "the largest budget, 2^53 - 1 of each"
+          ),
+          rows.map(_.name)
+        )
+        .and(expect.same(6, chunks.size))
+        // the refused rows, each at its chunk: the last, the last, the last, the first state chunk, the second, the first
+        // history chunk, the second state chunk
+        .and(expect.same(List[BigInt](5, 5, 5, 1, 2, 3, 2), refused))
+        .and(rows.foldMap { r =>
+          val budget = get(SnapshotBudget.of(r.items, r.bytes))
+          expect.same(Right(r.outcome), VersionedTrieVectors.budgetOutcome(trusted, chunks, budget).map(VersionedTrieVectors.budgetWire))
+        })
     }
   }
 

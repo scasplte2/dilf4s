@@ -40,6 +40,7 @@ func readVectors(t testing.TB, file string) string {
 // schemas is every vector file and the rule of its schema (shared/schemas/<name>-vectors.cddl).
 func schemas() map[string]string {
 	return map[string]string{
+		"bloom_v1.json":              "bloom-vectors:bloom-vectors",
 		"canonical_encoding_v2.json": "canonical-vectors:canonical-vectors",
 		"diagnostics_v1.json":        "diagnostic-vectors:diagnostic-vectors",
 		"jlvm_v2.json":               "jlvm-vectors:jlvm-vectors",
@@ -452,7 +453,7 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		what      string
 		got, want int
 	}{
-		{"refusals_v2.json values", refused, 126},
+		{"refusals_v2.json values", refused, 187},
 		{"jlvm_v2.json bindings", bindings, 27},
 		{"jlvm_v2.json decodings", decodings, 18},
 	} {

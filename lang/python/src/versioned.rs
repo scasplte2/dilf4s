@@ -62,11 +62,13 @@ struct HeadN {
     history_root: Vec<u8>,
 }
 
-/// A failure at the type-erased boundary: the family's refusal, or a version of the other key's type, which no call
-/// gives (each reads its versions as its trie's key's: [`PyVersionedTrie::ver`]). The family's refusal is boxed: it
-/// is large, and every step of a call returns this.
+/// A failure at the type-erased boundary: the family's refusal, a snapshot over the reader's budget (the family's
+/// refusal and the total reached, which it does not carry), or a version of the other key's type, which no call gives
+/// (each reads its versions as its trie's key's: [`PyVersionedTrie::ver`]). The family's refusal is boxed: it is
+/// large, and every step of a call returns this.
 enum VtFail {
     Vt(Box<VersionedTrieError>),
+    OverBudget { resource: SnapshotResource, limit: u64, reached: u64 },
     ForeignVersion,
 }
 
@@ -76,10 +78,13 @@ impl From<VersionedTrieError> for VtFail {
     }
 }
 
-/// Over the reader's budget is the family's `TooLarge` with the budget's limit.
+/// Over the reader's budget keeps the resource, the limit and the total reached; any other refusal is the family's.
 impl From<SnapshotError> for VtFail {
     fn from(e: SnapshotError) -> Self {
-        Self::from(e.into_wire())
+        match e {
+            SnapshotError::OverBudget { resource, limit, reached } => Self::OverBudget { resource, limit, reached },
+            SnapshotError::Refused(e) => Self::from(e),
+        }
     }
 }
 
@@ -94,7 +99,23 @@ type R<T> = Result<T, VtFail>;
 fn fail<'py>(py: Python<'py>) -> impl Fn(VtFail) -> Fail<'py> {
     move |e| match e {
         VtFail::Vt(v) => v.refuse(py),
+        VtFail::OverBudget { resource, limit, reached } => over_budget(py, resource, limit, reached),
         VtFail::ForeignVersion => Fail::Internal(Fault::ForeignVersion),
+    }
+}
+
+/// A snapshot over the reader's budget, as `SnapshotBudgetExceeded`: the family's `TooLarge` of the snapshot's total of
+/// `resource` with the budget's `limit`, and the total `reached`.
+fn over_budget(py: Python<'_>, resource: SnapshotResource, limit: u64, reached: u64) -> Fail<'_> {
+    let wire = SnapshotError::OverBudget { resource, limit, reached }.into_wire();
+    let error = match wire.py(py) {
+        Ok(e) => e,
+        Err(f) => return Fail::Internal(f),
+    };
+    let fields = py_u64(py, reached).map(|r| [("error", error), ("reached", r)]);
+    match fields.and_then(|fs| instance(py, Module::ProofTypes, "SnapshotBudgetExceeded", &fs)) {
+        Ok(e) => Fail::Refused(e),
+        Err(e) => Fail::from(e),
     }
 }
 
@@ -1130,7 +1151,8 @@ impl PyReplica {
 
     /// A replica restored from snapshot chunks (their CBOR, in order: a list, a tuple, or an iterator such as a
     /// generator streaming them), every check of the snapshot reader against `trusted` within a budget of `max_items`
-    /// items and `max_bytes` bytes, and both roots rebuilt. Each chunk is read, decoded and checked before the next is
+    /// items and `max_bytes` bytes (a chunk over it is refused as `SnapshotBudgetExceeded`, with the total it would
+    /// reach), and both roots rebuilt. Each chunk is read, decoded and checked before the next is
     /// taken; none is kept but by the reader, and none is taken after a refusal. An exception an iterator raises is
     /// raised from this call unchanged, never a refusal, except `StopIteration` (or a subclass): the iterator protocol
     /// reads it as the end of the chunks, and a snapshot not complete by then is refused.
