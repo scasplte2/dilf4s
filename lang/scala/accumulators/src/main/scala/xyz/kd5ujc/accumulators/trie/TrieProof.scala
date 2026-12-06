@@ -246,7 +246,7 @@ object TrieProofs {
    */
   def prove[F[_]: Monad, H](lookup: Digest[H] => F[Node[H]], root: Option[Digest[H]], queries: List[Query]): F[TrieProof[H]] =
     root.fold(TrieProof[H](None).pure[F]) { r =>
-      (((r, settled(queries.flatMap(started).distinct)), List.empty[Frame[H]]))
+      (((r, settled(queries.flatMap(started)).distinct), List.empty[Frame[H]]))
         .tailRecM[F, ProofNode[H]] {
           case ((hash, Nil), frames) => finish(Stub(hash), frames).pure[F]
           case ((hash, walks), frames) =>
