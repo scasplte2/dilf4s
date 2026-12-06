@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { describeFailure, err, json, models, Preview, type CanonicalError, type DecodeFailure, type Result, type Value } from "../src/index.js";
+import { describeFailure, err, json, models, Preview, type CanonicalError, type DecodeFailure, type Result, type TooLarge, type Value } from "../src/index.js";
 import type { Codec } from "../src/codec.js";
 import { expectOk, readVectors, vectorFiles } from "./vectors.js";
 
 /** Why a vector file did not round-trip: its decoding's failure, or its re-encoding's refusal, each typed. */
-type RoundTripError = { readonly kind: "Decode"; readonly failure: DecodeFailure } | { readonly kind: "Encode"; readonly cause: CanonicalError };
+type RoundTripError = { readonly kind: "Decode"; readonly failure: DecodeFailure } | { readonly kind: "Encode"; readonly cause: CanonicalError | TooLarge };
 
 /** Decodes `value` with `codec` and encodes it back. */
 function roundTrip<T>(codec: Codec<T>): (value: Value) => Result<Value, RoundTripError> {

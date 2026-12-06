@@ -10,7 +10,9 @@
  */
 import { bitLengthOf, magnitudeBitsOf } from "./bigint.js";
 import { plainBytes } from "./bytes.js";
-import { decode as decodeCbor, encode as encodeCbor, MAX_ENCODED_BYTES } from "./cbor.js";
+import { byteLimit, tooLarge } from "./budget.js";
+import { decode as decodeCbor, encode as encodeCbor, encodeWithin as encodeCborWithin, MAX_ENCODED_BYTES } from "./cbor.js";
+import { MAX_PROOF_WEIGHT } from "./generated/limits.js";
 import {
   argumentType,
   decodeFailure as failure,
@@ -24,7 +26,7 @@ import {
   rebased,
   refusalOf,
   retainedCause,
-  snapshotRefusal,
+  snapshotEncodeRefusal,
   typeMismatch as mismatch,
   valueType,
   withCause,
@@ -87,7 +89,11 @@ export { givenRefusal } from "./error.js";
  * every generated one is, does no such check.
  */
 export interface Codec<T> {
-  encode(value: T, depth?: number): Result<Value, CanonicalError>;
+  /**
+   * `value` in the canonical data model, within {@link DEFAULT_ENCODING_WEIGHT} ({@link encodeWithin} takes another
+   * budget): a value heavier than the budget is `TooLarge`, its limit the budget, before more than the budget is built.
+   */
+  encode(value: T, depth?: number): Result<Value, CanonicalError | TooLarge>;
   decode(value: Value): Result<T, DecodeFailure>;
   /** How the codec is built: a frozen copy of what this module's encoder and decoder walk, which no caller can reach. */
   readonly shape: CodecShape;
@@ -101,8 +107,12 @@ export interface Codec<T> {
 export type CodecShape =
   | {
       readonly kind: "leaf";
-      /** Writes `value` at nesting level `depth`: a leaf that writes a map (a preview) refuses past the limit, as a record does. */
-      encode(value: unknown, depth: number): Result<Value, CanonicalError>;
+      /**
+       * Writes `value` at nesting level `depth`: a leaf that writes a map (a preview) refuses past the limit, as a
+       * record does. A leaf that copies its value (a byte string, a text) asks `room` first whether the weight it would
+       * build fits the budget left, and refuses it `TooLarge` before copying it; whatever it writes is then charged.
+       */
+      encode(value: unknown, depth: number, room: Room): Result<Value, CanonicalError | TooLarge>;
       decode(value: Value): Result<unknown, DecodeFailure>;
     }
   | { readonly kind: "defer"; resolve(): Codec<unknown> }
@@ -210,6 +220,69 @@ function partsOf(plan: CodecShape): readonly Codec<unknown>[] {
   }
 }
 
+/**
+ * Whether a leaf's value of `weight` fits the budget left: `undefined` when it does, else the refusal (`TooLarge`, its
+ * limit the budget as applied). It charges nothing: the walk charges what the leaf writes.
+ */
+export type Room = (weight: bigint) => TooLarge | undefined;
+
+/**
+ * The weight budget of a typed encode when the caller gives none: the proof weight, 2^24 (`max-proof-weight`,
+ * docs/specs/canonical-encoding.md section 2), the same in every SDK.
+ */
+export const DEFAULT_ENCODING_WEIGHT = BigInt(MAX_PROOF_WEIGHT);
+
+/**
+ * One encode's count against its budget: the weight its value keeps, charged as each node is built, and the weight of
+ * the null members (with their keys) its maps and records drop, charged apart against an allowance of the budget or
+ * {@link DEFAULT_ENCODING_WEIGHT}, whichever is larger.
+ */
+interface Tally {
+  readonly budget: bigint;
+  kept: bigint;
+  dropped: bigint;
+}
+
+const tallyOf = (budget: bigint): Tally => ({ budget, kept: 0n, dropped: 0n });
+
+/** A budget as a refusal names it: at most the encoding ceiling. */
+const appliedLimit = (budget: bigint): number => Number(budget < BigInt(MAX_ENCODED_BYTES) ? budget : BigInt(MAX_ENCODED_BYTES));
+
+/** Whether `n` more of weight fit the budget, charging nothing. */
+const hasRoom = (t: Tally, n: bigint): boolean => n <= t.budget && t.kept <= t.budget - n;
+
+const roomIn =
+  (t: Tally): Room =>
+  (weight) =>
+    hasRoom(t, weight) ? undefined : tooLarge(appliedLimit(t.budget));
+
+/** Counts `w` more of the value's weight, or refuses it past the budget. */
+function charge(t: Tally, w: bigint): Err<TooLarge> | undefined {
+  if (!hasRoom(t, w)) return err(tooLarge(appliedLimit(t.budget)));
+  t.kept += w;
+  return undefined;
+}
+
+/** Counts `w` more of the weight the maps drop (their null members and keys), or refuses it past the allowance. */
+function drop(t: Tally, w: bigint): Err<TooLarge> | undefined {
+  const allowance = t.budget > DEFAULT_ENCODING_WEIGHT ? t.budget : DEFAULT_ENCODING_WEIGHT;
+  if (w > allowance || t.dropped > allowance - w) return err(tooLarge(appliedLimit(allowance)));
+  t.dropped += w;
+  return undefined;
+}
+
+/** A text's or byte string's weight: one node and its length in bytes. */
+const sizedWeight = (n: number): bigint => 1n + BigInt(n);
+
+/** A leaf's outcome, its value charged (a null is charged by its container, which keeps it or drops it). */
+function charged(t: Tally, r: Result<Value, CanonicalError | TooLarge>): Result<Value, CanonicalError | TooLarge> {
+  if (!r.ok || !isValue(r.value) || r.value.kind === "null") return r;
+  return charge(t, r.value.weight) ?? r;
+}
+
+/** A caller's weight budget: below 0 is 0, past {@link MAX_WEIGHT} is that ceiling, as {@link decodeWithin}'s. */
+const encodeBudget = (maxWeight: bigint): bigint => (maxWeight < 0n ? 0n : maxWeight > MAX_WEIGHT ? MAX_WEIGHT : maxWeight);
+
 /** A codec of `plan`, which the combinator built from copies and gives to no one: its `shape` is a frozen copy. */
 function codecOf<T>(plan: CodecShape): Codec<T> {
   const codec: Codec<T> = Object.freeze({
@@ -217,7 +290,7 @@ function codecOf<T>(plan: CodecShape): Codec<T> {
     encode: (value: T, depth = 0) => {
       const m = misuseOf(codec);
       if (m !== undefined) return encodeMisuse(m);
-      return Number.isSafeInteger(depth) && depth >= 0 ? encodeWith(codec, value, depth) : err(argumentType("safeSize", 1));
+      return Number.isSafeInteger(depth) && depth >= 0 ? encodeWith(codec, value, depth, tallyOf(DEFAULT_ENCODING_WEIGHT)) : err(argumentType("safeSize", 1));
     },
     // the combinators that built `plan` keep its parts' types, so what it decodes is a `T`
     decode: (value: Value) => {
@@ -264,7 +337,7 @@ const frozenPair = (p: readonly [readonly string[], readonly string[]]): readonl
  * caller's, so each is checked each time it is called, as canonical-encoding.md section 1 has every caller function
  * checked: one revoked since (a Proxy's) is refused, never called.
  */
-export function leaf<T>(encode: (value: T) => Result<Value, CanonicalError>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
+export function leaf<T>(encode: (value: T) => Result<Value, CanonicalError | TooLarge>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
   if (!isFunction(encode) || !isFunction(decode)) return refusing("schemaFunctions");
   // each result checked as a Result before the walk reads it: the functions are the caller's, and may give anything
   return leafOf<T>(
@@ -274,7 +347,7 @@ export function leaf<T>(encode: (value: T) => Result<Value, CanonicalError>, dec
 }
 
 /** A leaf of functions this module made, which no caller can revoke: called directly. */
-function leafOf<T>(encode: (value: T, depth: number) => Result<Value, CanonicalError>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
+function leafOf<T>(encode: (value: T, depth: number, room: Room) => Result<Value, CanonicalError | TooLarge>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
   return codecOf({ kind: "leaf", encode, decode });
 }
 
@@ -286,6 +359,14 @@ const isFunction = (f: unknown): boolean => typeof f === "function" && !isRevoke
  * and any retained cause). {@link refusalOfModel} gives it as the wire holds it (`decode-refusal`).
  */
 export type ModelError = { readonly kind: "Canonical"; readonly cause: CanonicalError } | { readonly kind: "Decode"; readonly failure: DecodeFailure };
+
+/**
+ * A typed encoder's refusal as a model's ({@link ModelError}), for a family that reports a value it cannot encode as one
+ * it cannot decode: outside its schema is `Canonical`; past a budget is the decode failure `OverWeight` with the limit
+ * as applied, as a value of that weight is refused when decoded within it.
+ */
+export const modelErrorOf = (e: CanonicalError | TooLarge): ModelError =>
+  e.kind === "TooLarge" ? { kind: "Decode", failure: overWeight(BigInt(e.limit)) } : { kind: "Canonical", cause: e };
 
 /**
  * `e` as the wire holds it (`decode-refusal` of `shared/schemas/codec-errors.cddl`, the same in every SDK): a canonical
@@ -324,10 +405,23 @@ export const overWeight = (maxWeight: bigint): DecodeFailure =>
 // `encode` and `decode` walk it (the value and depth already checked), at no extra cost, and a codec made otherwise is
 // called as a part of one is, its result checked ({@link encodedBy}), so it cannot make them throw.
 // A codec's misuse is refused first, before any value or input is read.
-const encodeAny = <T>(codec: Codec<T>, value: T): Result<Value, CanonicalError> => {
+const encodeAny = <T>(codec: Codec<T>, value: T, budget: bigint): Result<Value, CanonicalError | TooLarge> => {
   const m = misuseOf(codec);
-  return m === undefined ? encodeWith(codec, value, 0) : encodeMisuse(m);
+  return m === undefined ? encodeWith(codec, value, 0, tallyOf(budget)) : encodeMisuse(m);
 };
+
+/**
+ * `codec.encode(value)`, within a weight budget of `maxWeight` instead of {@link DEFAULT_ENCODING_WEIGHT}: every node
+ * the value keeps is charged as it is built, so a value heavier than the budget is `TooLarge`, its limit the budget as
+ * applied (at most {@link MAX_ENCODED_BYTES}), before more than the budget is built. The budget is brought into
+ * `0..MAX_WEIGHT` first, as {@link decodeWithin}'s is. The codec's misuse first, then a budget that is no bigint (the
+ * codec's misuse `weightBudget`, as decoding's).
+ */
+export function encodeWithin<T>(codec: Codec<T>, value: T, maxWeight: bigint): Result<Value, CanonicalError | TooLarge> {
+  const m = misuseOf(codec);
+  if (m !== undefined) return encodeMisuse(m);
+  return isBigint(maxWeight) ? encodeWith(codec, value, 0, tallyOf(encodeBudget(maxWeight))) : encodeMisuse("weightBudget");
+}
 // the combinators that built `codec` keep its parts' types, so what it decodes is a `T`, as its own `decode` says
 const decodeAny = <T>(codec: Codec<T>, value: Value): Result<T, DecodeFailure> => {
   const m = misuseOf(codec);
@@ -340,10 +434,29 @@ const modelMisuse = (codec: Codec<unknown>): Err<ModelError> | undefined => {
   return m === undefined ? undefined : err({ kind: "Decode", failure: misuse(m).error });
 };
 
-/** The canonical CBOR of `value`, as `cbor.encode`: a model holding caller values (`any`) may share parts. */
+/**
+ * The canonical CBOR of `value`, as `cbor.encode`: a model holding caller values (`any`) may share parts. The value is
+ * encoded within {@link DEFAULT_ENCODING_WEIGHT}, as `encode` encodes it.
+ */
 export function toCbor<T>(codec: Codec<T>, value: T): Result<Uint8Array, CanonicalError | TooLarge> {
-  const v = encodeAny(codec, value);
+  const v = encodeAny(codec, value, DEFAULT_ENCODING_WEIGHT);
   return v.ok ? encodeCbor(v.value) : v;
+}
+
+/**
+ * The canonical CBOR of `value`, if it is at most `maxBytes` long (`cbor.encodeWithin`'s bounds): the codec's misuse
+ * first, then a limit that is no number (`TypeMismatch` of argument 2), then the value encoded within a weight budget of
+ * the limit, as no encoding is shorter than its value's weight, so a model sharing its parts is refused as `TooLarge`
+ * before more than the limit is built. A limit of 0 is refused first.
+ */
+export function toCborWithin<T>(codec: Codec<T>, value: T, maxBytes: number): Result<Uint8Array, CanonicalError | TooLarge> {
+  const m = misuseOf(codec);
+  if (m !== undefined) return encodeMisuse(m);
+  if (typeof (maxBytes as unknown) !== "number") return err(argumentType("number", 2));
+  const limit = Math.min(byteLimit(maxBytes), MAX_ENCODED_BYTES);
+  if (limit === 0) return err(tooLarge(0));
+  const v = encodeWith(codec, value, 0, tallyOf(BigInt(limit)));
+  return v.ok ? encodeCborWithin(v.value, limit) : v;
 }
 
 /** The typed value of canonical CBOR. */
@@ -502,11 +615,14 @@ export function sizedBytes(lo: number, hi: number | null): Codec<Uint8Array> {
   if (!sizeBounds(lo, hi)) return refusing("schemaSizeBounds");
   const fits = (n: number): boolean => n >= lo && (hi === null || n <= hi);
   return leafOf(
-    (b) => {
+    (b, _depth, room) => {
       // the array's own length, never a subclass's `length`
       const view = plainBytes(b);
       if (view === undefined) return notA("bytes");
-      return fits(view.length) ? BytesValue.of(view) : refuse({ kind: "ByteLength", actual: BigInt(view.length), lower: lo, ...upper(hi) });
+      if (!fits(view.length)) return refuse({ kind: "ByteLength", actual: BigInt(view.length), lower: lo, ...upper(hi) });
+      // its size, then the budget, before it is copied
+      const over = room(sizedWeight(view.length));
+      return over === undefined ? BytesValue.of(view) : err(over);
     },
     (v) => {
       if (v.kind !== "bytes") return expected("bytes", v);
@@ -525,11 +641,11 @@ export function sizedText(lo: number, hi: number | null): Codec<string> {
   if (!sizeBounds(lo, hi)) return refusing("schemaSizeBounds");
   const fits = (s: string): boolean => utf8LengthOf(s) >= lo && (hi === null || utf8LengthOf(s) <= hi);
   return leafOf(
-    (s) => {
+    (s, _depth, room) => {
       if (!isString(s)) return notA("text");
-      const t = TextValue.of(s);
-      if (!t.ok) return t;
-      return fits(s) ? t : refuse({ kind: "TextLength", actual: utf8LengthOf(s), lower: lo, ...upper(hi) });
+      // the budget, by its length, before the text is checked or copied
+      const over = room(sizedWeight(utf8LengthOf(s)));
+      return over === undefined ? sizedTextValue(s, lo, hi, fits) : err(over);
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
@@ -539,6 +655,17 @@ export function sizedText(lo: number, hi: number | null): Codec<string> {
 }
 
 export const text: Codec<string> = sizedText(0, null);
+
+/** The text value of `s`, if its length `fits`: a text checked against the budget already. */
+function sizedTextValue(s: string, lo: number, hi: number | null, fits: (s: string) => boolean): Result<Value, CanonicalError> {
+  const t = TextValue.of(s);
+  if (!t.ok) return t;
+  return fits(s) ? t : refuse({ kind: "TextLength", actual: utf8LengthOf(s), lower: lo, ...upper(hi) });
+}
+
+/** The text value of `s`, if it matches `pattern`: a text checked against the budget already. */
+const matchedText = (pattern: TextPattern, s: string): Result<Value, CanonicalError> =>
+  matches(pattern, s) ? TextValue.of(s) : refuse({ kind: "PatternMismatch", pattern, actual: Preview.of(s) });
 
 /**
  * The `.regexp` patterns the schemas use. The generator accepts only these, so every SDK checks them identically
@@ -569,9 +696,11 @@ export function matches(pattern: TextPattern, text: string): boolean {
 export function matching(pattern: TextPattern): Codec<string> {
   if (!PATTERNS.includes(pattern)) return refusing("schemaPattern");
   return leafOf(
-    (s) => {
+    (s, _depth, room) => {
       if (!isString(s)) return notA("text");
-      return matches(pattern, s) ? TextValue.of(s) : refuse({ kind: "PatternMismatch", pattern, actual: Preview.of(s) });
+      // the budget, by its length, before the pattern reads it
+      const over = room(sizedWeight(utf8LengthOf(s)));
+      return over === undefined ? matchedText(pattern, s) : err(over);
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
@@ -590,10 +719,15 @@ export function sizedMatching(pattern: TextPattern, lo: number, hi: number | nul
   // a new leaf has no parts to walk: either part's misuse is its own
   const m = misuseOf(sized) ?? misuseOf(matched);
   if (m !== undefined) return refusing(m);
+  const fits = (s: string): boolean => utf8LengthOf(s) >= lo && (hi === null || utf8LengthOf(s) <= hi);
   return leafOf(
-    (s, depth) => {
-      const t = sized.encode(s, depth);
-      return t.ok ? matched.encode(s, depth) : t;
+    (s, _depth, room) => {
+      if (!isString(s)) return notA("text");
+      // the budget once, by its length, then the size, then the pattern
+      const over = room(sizedWeight(utf8LengthOf(s)));
+      if (over !== undefined) return err(over);
+      const t = sizedTextValue(s, lo, hi, fits);
+      return t.ok ? matchedText(pattern, s) : t;
     },
     (v) => {
       const d = sized.decode(v);
@@ -1182,7 +1316,7 @@ function close(stack: readonly Encoding[], i: number = stack.length - 1): void {
  * `c.encode(value, depth)` for a codec this module did not make, its method read once; one that is not an object with
  * that method (a schema argument past the types, a revoked Proxy) is refused, never called.
  */
-function encodeForeign(c: unknown, value: unknown, depth: number): Result<Value, CanonicalError> {
+function encodeForeign(c: unknown, value: unknown, depth: number): Result<Value, CanonicalError | TooLarge> {
   const f: unknown = isObject(c) ? readGuarded(c, "encode") : undefined;
   // Reflect.apply, never the method's own (replaceable) `call`
   return isFunction(f) ? encodedBy(Reflect.apply(f as (v: unknown, d: number) => unknown, c, [value, depth])) : encodeMisuse("notACodec");
@@ -1204,11 +1338,12 @@ function decodeForeign(c: unknown, value: Value): Result<unknown, DecodeFailure>
  * would throw on or pass on untyped, is a `TypeMismatch` of the misused codec (`notAResult`). O(1) but for the
  * refusal's copy; the value is checked where it is placed, as every part's is.
  */
-function encodedBy(r: unknown): Result<Value, CanonicalError> {
+function encodedBy(r: unknown): Result<Value, CanonicalError | TooLarge> {
   const read = readResult(r);
   if (read === undefined) return encodeMisuse("notAResult");
   if (read.ok) return read as Result<Value, CanonicalError>;
-  const snapshot = snapshotRefusal(read.error);
+  // a typed encoder's refusal: canonical, or past a budget (one it was given passed on)
+  const snapshot = snapshotEncodeRefusal(read.error);
   return snapshot === undefined ? encodeMisuse("notAResult") : err(snapshot);
 }
 
@@ -1252,7 +1387,9 @@ function readResult(r: unknown): Result<unknown, unknown> | undefined {
 const isObject = (x: unknown): x is object => (typeof x === "object" && x !== null) || typeof x === "function";
 
 /** A part still to encode, at `depth`, or the outcome of the part just encoded. */
-type EncodeStep = { readonly codec: Codec<unknown>; readonly value: unknown; readonly depth: number; readonly done?: undefined } | { readonly done: Result<Value, CanonicalError> };
+type EncodeStep =
+  | { readonly codec: Codec<unknown>; readonly value: unknown; readonly depth: number; readonly done?: undefined }
+  | { readonly done: Result<Value, CanonicalError | TooLarge> };
 
 /**
  * A container being encoded: its parts, the depth of its parts, and what they encoded to. A vector's items are read by
@@ -1275,14 +1412,14 @@ type Encoding =
     };
 
 /** The encoder: one loop, an explicit stack of the containers open, and nothing recursive. */
-function encodeWith(root: Codec<unknown>, value: unknown, depth: number): Result<Value, CanonicalError> {
+function encodeWith(root: Codec<unknown>, value: unknown, depth: number, tally: Tally): Result<Value, CanonicalError | TooLarge> {
   const stack: Encoding[] = [];
   // the iterators still open when the walk ends, by a refusal or by caller code (a getter, an iterator, a hand-made
   // codec) throwing, are closed: a finished container's frame is already off the stack
   try {
-    for (let step = openEncoding(root, value, depth, stack); ; ) {
+    for (let step = openEncoding(root, value, depth, stack, tally); ; ) {
       if (step.done === undefined) {
-        step = openEncoding(step.codec, step.value, step.depth, stack);
+        step = openEncoding(step.codec, step.value, step.depth, stack, tally);
         continue;
       }
       const top = stack.at(-1);
@@ -1291,7 +1428,7 @@ function encodeWith(root: Codec<unknown>, value: unknown, depth: number): Result
       // every part a container is built from is a value, and the containers are built without checking them again
       if (!isValue(step.done.value)) return encodeMisuse("encodedNotAValue");
       if (top === undefined) return step.done;
-      step = nextEncoding(top, step.done.value, stack);
+      step = nextEncoding(top, step.done.value, stack, tally);
     }
   } finally {
     close(stack);
@@ -1299,7 +1436,7 @@ function encodeWith(root: Codec<unknown>, value: unknown, depth: number): Result
 }
 
 /** Starts encoding `value` with `codec`: a leaf's outcome, or a container now open and its first part. */
-function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stack: Encoding[]): EncodeStep {
+function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stack: Encoding[], tally: Tally): EncodeStep {
   // the kind a family chose for `value`, which its case's record writes from here, never reading the value's again
   let chosen: string | undefined;
   const followed = follow(
@@ -1330,11 +1467,13 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
     encodeMisuse("circularCodec"),
   );
   if ("done" in followed) return followed;
-  if ("foreign" in followed) return { done: encodeForeign(followed.foreign, value, depth) };
+  // a leaf's value, or a codec's made otherwise, is charged once it is built: the leaves that copy their value ask
+  // their room first
+  if ("foreign" in followed) return { done: charged(tally, encodeForeign(followed.foreign, value, depth)) };
   const s = followed.reading;
   switch (s.kind) {
     case "leaf":
-      return { done: s.encode(value, depth) };
+      return { done: charged(tally, s.encode(value, depth, roomIn(tally))) };
     case "vector": {
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
       // read as ArrayValue.of reads one: the length once (a Proxy's need not be a number), then each item by index,
@@ -1342,43 +1481,60 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       const length: unknown = isArrayGuarded(value) ? (value as readonly unknown[]).length : undefined;
       if (!isArrayLength(length)) return { done: notA("array") };
       if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: BigInt(length), lower: s.min, ...upper(s.max) }) };
-      return opened({ kind: "vector", items: value as readonly unknown[], length, at: 0, element: s.element, depth: depth + 1, out: [] }, stack);
+      // the array's own node; each element weighs at least 1, so an array longer than the budget left is refused before
+      // any element is built
+      const own = charge(tally, 1n);
+      if (own !== undefined) return { done: own };
+      if (!hasRoom(tally, BigInt(length))) return { done: err(tooLarge(appliedLimit(tally.budget))) };
+      return opened({ kind: "vector", items: value as readonly unknown[], length, at: 0, element: s.element, depth: depth + 1, out: [] }, stack, tally);
     }
     case "textMap": {
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
       // its iterator method is read once, by open (an `in` check first would run a Proxy's has trap and read it twice)
       if (typeof value !== "object" || value === null || isRevokedProxy(value)) return { done: notA("map") };
+      // the map's own node, before its iterator is opened; each key is charged once its value is encoded
+      const own = charge(tally, 1n);
+      if (own !== undefined) return { done: own };
       const entries = open<unknown>(value);
       if (entries === undefined) return { done: notA("iterable") };
-      return opened({ kind: "textMap", entries, key: "", value: s.value, depth: depth + 1, out: [] }, stack);
+      return opened({ kind: "textMap", entries, key: "", value: s.value, depth: depth + 1, out: [] }, stack, tally);
     }
     case "record": {
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
       if (typeof value !== "object" || value === null || isRevokedProxy(value)) return { done: notA("record") };
-      return opened({ kind: "record", fields: s.fields, of: value, chosen, depth: depth + 1, at: 0, out: [] }, stack);
+      return opened({ kind: "record", fields: s.fields, of: value, chosen, depth: depth + 1, at: 0, out: [] }, stack, tally);
     }
   }
 }
 
 /** A container just opened: its first part, or its outcome when it has none. */
-function opened(frame: Encoding, stack: Encoding[]): EncodeStep {
+function opened(frame: Encoding, stack: Encoding[], tally: Tally): EncodeStep {
   stack.push(frame);
-  return frame.kind === "record" ? nextField(frame, stack) : nextPart(frame, stack);
+  return frame.kind === "record" ? nextField(frame, stack, tally) : nextPart(frame, stack);
 }
 
 /** Keeps the part just encoded, then gives the next one, or the container's outcome. */
-function nextEncoding(top: Encoding, v: Value, stack: Encoding[]): EncodeStep {
+function nextEncoding(top: Encoding, v: Value, stack: Encoding[], tally: Tally): EncodeStep {
   switch (top.kind) {
-    case "vector":
+    case "vector": {
+      // a null, which a leaf leaves to its container, is kept here
+      const kept = v.kind === "null" ? charge(tally, 1n) : undefined;
+      if (kept !== undefined) return { done: kept };
       top.out.push(v);
       break;
-    case "textMap":
+    }
+    case "textMap": {
+      // its key, kept with its value or dropped with a null
+      const key = sizedWeight(utf8LengthOf(top.key));
+      const counted = v.kind === "null" ? drop(tally, key + 1n) : charge(tally, key);
+      if (counted !== undefined) return { done: counted };
       top.out.push([top.key, v]);
       break;
+    }
     case "record":
       top.out.push([top.fields[top.at]?.key ?? "", v]);
       top.at++;
-      return nextField(top, stack);
+      return nextField(top, stack, tally);
   }
   return nextPart(top, stack);
 }
@@ -1417,7 +1573,7 @@ function nextPart(top: Encoding & { readonly kind: "vector" | "textMap" }, stack
 }
 
 /** The next field of an open record with a value (an absent optional field is left out), or the record's map. */
-function nextField(top: Encoding & { readonly kind: "record" }, stack: Encoding[]): EncodeStep {
+function nextField(top: Encoding & { readonly kind: "record" }, stack: Encoding[], tally: Tally): EncodeStep {
   for (let f = top.fields[top.at]; f !== undefined; f = top.fields[++top.at]) {
     // a family's case writes the kind the family chose, read once there; guarded: an earlier field's read (a getter,
     // a Proxy's trap) may have revoked the record
@@ -1426,7 +1582,16 @@ function nextField(top: Encoding & { readonly kind: "record" }, stack: Encoding[
     if (x !== undefined || !f.optional) return { codec: f.codec, value: x, depth: top.depth };
   }
   stack.pop();
-  return { done: mapOfValues(top.out) };
+  // its own node and the keys it keeps, once its fields are built; a null field dropped with its key, charged apart
+  let own = 1n;
+  let dropped = 0n;
+  for (const [key, v] of top.out) {
+    const w = sizedWeight(utf8LengthOf(key));
+    if (v.kind === "null") dropped += w + 1n;
+    else own += w;
+  }
+  const counted = charge(tally, own) ?? (dropped > 0n ? drop(tally, dropped) : undefined);
+  return { done: counted ?? mapOfValues(top.out) };
 }
 
 /** A part still to decode, or the outcome of the part just decoded. */

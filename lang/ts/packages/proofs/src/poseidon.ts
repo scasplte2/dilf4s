@@ -248,7 +248,7 @@ export class PoseidonMerkleProof {
   /** The canonical value. */
   encode(): Result<Value, PoseidonMerkleError> {
     const v = models.poseidon.PoseidonMerkleProof.encode({ position: this.position, siblings: this.#siblings.map((s) => s.value) });
-    return v.ok ? v : err(valueRefusal({ kind: "Canonical", cause: v.error }));
+    return v.ok ? v : err(valueRefusal(codec.modelErrorOf(v.error)));
   }
 }
 Object.freeze(PoseidonMerkleProof);

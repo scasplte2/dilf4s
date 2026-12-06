@@ -7,7 +7,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use dilf4s_core::codec::{Codec, Model, ModelError, over_weight};
+use dilf4s_core::codec::{Codec, Model, ModelError, ToCborError, over_weight};
 use dilf4s_core::generated::trie::{TRIE_PROOF, TrieBranch, TrieChildren, TrieLeaf, TrieRecord, TrieSegment, TrieStub};
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
@@ -53,13 +53,22 @@ fn digest<H: Hasher>(index: usize, field: TrieRecordField, bytes: &[u8]) -> Resu
     })
 }
 
+/// An encoder's refusal: past its weight budget is `TooLarge`, its limit the budget as applied; outside the schema is
+/// `Encoding`, as [`undecodable`].
+fn unencodable(e: ToCborError) -> TrieError {
+    match e {
+        ToCborError::Canonical(e) => undecodable(ModelError::Canonical(e)),
+        ToCborError::TooLarge(t) => TrieError::TooLarge { limit: u64::try_from(t.limit).unwrap_or(u64::MAX) },
+    }
+}
+
 /// The records' schema, whole, before any record's meaning is read, as decoding a value checks it: a segment count
 /// outside the schema's `0..2^63 - 1` gives its record no canonical value, so it is refused as encoding that record
 /// refuses it, the generated codec's own refusal, whatever an earlier record holds.
 fn counts_in_schema(records: &[TrieRecord]) -> Result<(), TrieError> {
     records.iter().try_for_each(|record| match record {
         TrieRecord::TrieLeaf(TrieLeaf { s, .. }) | TrieRecord::TrieBranch(TrieBranch { s, .. }) if s.n > MAX_BIT => {
-            record.to_value().map(drop).map_err(|e| undecodable(ModelError::Canonical(e)))
+            record.to_value().map(drop).map_err(unencodable)
         }
         _ => Ok(()),
     })
@@ -244,13 +253,9 @@ impl<H: Hasher> TrieProof<H> {
 
     /// The canonical `trie-proof` value.
     /// A proof heavier than [`crate::MAX_PROOF_WEIGHT`], which every verifier would refuse, is never emitted:
-    /// `TooLarge`.
+    /// `TooLarge`, refused by the encoder's budget before more than that is built.
     pub fn to_value(&self) -> Result<Value, TrieError> {
-        let v = TRIE_PROOF.encode(&self.to_records()).map_err(|e| undecodable(ModelError::Canonical(e)))?;
-        if v.weight() > crate::MAX_PROOF_WEIGHT {
-            return Err(TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT });
-        }
-        Ok(v)
+        TRIE_PROOF.encode_within(&self.to_records(), crate::MAX_PROOF_WEIGHT).map_err(unencodable)
     }
 
     /// Checks the structure against `mode` (docs/specs/trie.md §4 step 2), then recomputes the root. Every failure is

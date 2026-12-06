@@ -61,7 +61,10 @@ pub fn widths(digest: usize, signature: usize) -> Result<(), CryptoError> {
         return Err(refused(CryptoSubject::EcrecoverDigest, EcrecoverError::DigestLength { actual: size(digest) }));
     }
     if signature != SIGNATURE_BYTES {
-        return Err(refused(CryptoSubject::EcrecoverSignature, EcrecoverError::SignatureLength { actual: size(signature) }));
+        return Err(refused(
+            CryptoSubject::EcrecoverSignature,
+            EcrecoverError::SignatureLength { actual: size(signature) },
+        ));
     }
     Ok(())
 }

@@ -70,7 +70,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
 
     /// A head's canonical `versioned-trie-head` value.
     pub fn encode_head(&self, head: &Head<K::Version, H>) -> Result<Value, VersionedTrieError> {
-        self.head_to_wire(head)?.to_value().map_err(|e| undecodable(ModelError::Canonical(e)))
+        self.head_to_wire(head)?.to_value().map_err(|e| undecodable(e.model_error()))
     }
 
     /// A head's wire record.

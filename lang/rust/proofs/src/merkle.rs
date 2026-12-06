@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use core::marker::PhantomData;
 
 use dilf4s_core::cbor::TooLarge;
-use dilf4s_core::codec::{Model, ModelError};
+use dilf4s_core::codec::{Model, ModelError, ToCborError};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::limits::MERKLE_MAX_TREE_INDEX as MAX_TREE_INDEX;
 use dilf4s_core::generated::merkle::{MerkleConsistency, MerkleInclusion};
@@ -150,6 +150,15 @@ impl<H: Hasher> MerkleHashing<H> for Rfc6962<H> {
     }
 }
 
+/// An encoder's refusal: past its weight budget is `TooLarge`, its limit the budget as applied; outside the schema is
+/// `Encoding`, as [`undecodable`].
+fn unencodable(e: ToCborError) -> MerkleError {
+    match e {
+        ToCborError::Canonical(e) => undecodable(ModelError::Canonical(e)),
+        ToCborError::TooLarge(t) => MerkleError::TooLarge { limit: u64::try_from(t.limit).unwrap_or(u64::MAX) },
+    }
+}
+
 /// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
 fn undecodable(e: ModelError) -> MerkleError {
     MerkleEncodingReason::from(DecodeRefusal::from(e)).into()
@@ -200,7 +209,7 @@ impl<H: Hasher> InclusionProof<H> {
             path: self.path.iter().map(|d| d.as_bytes().to_vec()).collect(),
         }
         .to_value()
-        .map_err(|e| undecodable(ModelError::Canonical(e)))
+        .map_err(unencodable)
     }
 
     /// The leaf index.
@@ -255,7 +264,7 @@ impl<H: Hasher> ConsistencyProof<H> {
             path: self.path.iter().map(|d| d.as_bytes().to_vec()).collect(),
         }
         .to_value()
-        .map_err(|e| undecodable(ModelError::Canonical(e)))
+        .map_err(unencodable)
     }
 
     /// The old size.

@@ -303,6 +303,24 @@ Further rules:
   limit, never a digest. `canonical_encoding_v2.json`'s `limits` pin an encoding at its length and one byte under it,
   refused from the weight and refused as measured; a limit past the ceiling (2^40), applied as it; and a value past it,
   built with shared parts (2^31 nulls), refused at the ceiling from its weight, as `encode` refuses it.
+- **A typed encoder's weight budget.** A model's typed encoder (the generated codecs and the codecs they are built
+  from) charges each node its value keeps against a weight budget as the node is built, before it is allocated, and
+  refuses a value heavier than the budget with `TooLarge` and the limit as applied (the budget, at most the encoding
+  ceiling), before more than the budget is built: a model that shares its parts (a caller's `any` value held many
+  times, an array of a zero-sized element) costs no more than its budget. The weight charged is the value's weight
+  (`jlvm.md` §2), so whether a model fits depends on its value alone. The default budget is 2^24
+  (`limits.max-proof-weight`) in every SDK; a caller gives another to Go's `EncodingWithin` (where 0, the zero
+  `Encoding`, is the default), Rust's `Codec::encode_within` and `Model::to_value_within`, and TypeScript's
+  `encodeWithin`; a budget past `limits.canonical-max-weight` is that, and TypeScript's negative budget is 0. A model's
+  CBOR within a byte limit (`ToCBORWithin`, `to_cbor_within`, `toCborWithin`) is encoded within a weight budget of the
+  limit, as no encoding is shorter than its weight, a limit of 0 refused first. The charges, in order: an array's own
+  node, then its length against the budget left (each element weighs at least 1), before any element is built, then
+  each element as it is built, a null by its array; a text by its length before its content is checked (its UTF-8,
+  size and pattern), once; a byte string after its size bound, before it is copied; a map's own node as it opens, and
+  each key once its value is built; a record's own node and the keys it keeps once its fields are built. The null
+  members a map or record drops are charged with their keys
+  apart, against an allowance of the budget or the default, whichever is larger, and refused past it as `TooLarge`
+  with the allowance as its limit.
 
 ## 3. JSON mapping
 

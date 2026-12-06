@@ -722,7 +722,7 @@ fn a_segment_count_past_the_schema_is_refused_as_its_encoding() {
         |n: u64| TrieRecord::TrieBranch(TrieBranch { s: TrieSegment { n, b: vec![] }, v: None, c: TrieChildren::Both });
     assert_eq!(decode(&[leaf(max)]), Err(encoding(TrieEncodingReason::SegmentLength { bits: max, bytes: 0 })));
     for past in [leaf(max + 1), branch(max + 1), leaf(u64::MAX)] {
-        let cause = past.to_value().expect_err("the generated codec refuses the count");
+        let cause = canonical(past.to_value().expect_err("the generated codec refuses the count"));
         let refused = Err(encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Canonical { cause } }));
         assert_eq!(decode(core::slice::from_ref(&past)), refused, "{past:?}: the count, before the length");
     }
@@ -734,7 +734,7 @@ fn a_segment_count_past_the_schema_is_refused_as_its_encoding() {
     // the records' schema whole before any record's meaning, as decoding: a later record's count past the schema
     // answers before an earlier record's segment of the wrong length (or a trailing record)
     let past = leaf(max + 1);
-    let cause = past.to_value().expect_err("the generated codec refuses the count");
+    let cause = canonical(past.to_value().expect_err("the generated codec refuses the count"));
     let refused = Err(encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Canonical { cause } }));
     assert_eq!(decode(&[leaf(1), past.clone()]), refused, "the later count before the earlier length");
     assert_eq!(decode(&[leaf(0), leaf(0), past]), refused, "the later count before the trailing record");
@@ -925,7 +925,17 @@ fn records_over_the_proof_weight_are_refused_as_their_value_is() {
         let base = TRIE_PROOF.encode(&records(0)).unwrap().weight();
         let pad = usize::try_from(limit - base).unwrap();
         let (at, past) = (records(pad), records(pad + 1));
-        let (at_value, past_value) = (TRIE_PROOF.encode(&at).unwrap(), TRIE_PROOF.encode(&past).unwrap());
+        // the encoder's default budget is the proof weight: it builds the records at the limit and refuses one past it
+        // before building more, so a value past it is built within a larger budget
+        let at_value = TRIE_PROOF.encode(&at).unwrap();
+        assert_eq!(
+            TRIE_PROOF.encode(&past),
+            Err(dilf4s_core::codec::ToCborError::TooLarge(dilf4s_core::cbor::TooLarge {
+                limit: usize::try_from(limit).unwrap()
+            })),
+            "{shape} past the limit, encoded"
+        );
+        let past_value = TRIE_PROOF.encode_within(&past, limit + 1).unwrap();
         assert_eq!((at_value.weight(), past_value.weight()), (limit, limit + 1), "{shape}");
         assert_eq!(decode(&at), Err(at_limit(pad)), "{shape} at the limit");
         assert_eq!(TrieProof::<H>::from_value(&at_value), Err(at_limit(pad)), "{shape} at the limit, as a value");
@@ -1034,4 +1044,12 @@ fn a_branch_record_is_checked_in_its_fields_order() {
         TrieError::from(TrieEncodingReason::BranchChildren),
         "then the invariant"
     );
+}
+
+/// An encoder's refusal of a value outside its schema, which is never past the budget here.
+fn canonical(e: dilf4s_core::codec::ToCborError) -> dilf4s_core::CanonicalError {
+    match e {
+        dilf4s_core::codec::ToCborError::Canonical(e) => e,
+        other @ dilf4s_core::codec::ToCborError::TooLarge(_) => panic!("within the default budget: {other}"),
+    }
 }

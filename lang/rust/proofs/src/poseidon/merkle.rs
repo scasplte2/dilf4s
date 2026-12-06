@@ -79,7 +79,7 @@ impl PoseidonMerkleProof {
             siblings: self.siblings.iter().map(|s| fr_to_int(*s)).collect(),
         }
         .to_value()
-        .map_err(|e| undecodable(ModelError::Canonical(e)))
+        .map_err(|e| undecodable(e.model_error()))
     }
 
     /// The leaf position.

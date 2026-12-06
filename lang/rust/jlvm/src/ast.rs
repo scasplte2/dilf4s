@@ -7,7 +7,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ToCborError};
 use dilf4s_core::generated::jlvm as w;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{CanonicalError, Preview, Value, cbor};
@@ -177,7 +177,7 @@ impl Program {
 
     /// The canonical form (`shared/schemas/jlvm.cddl`).
     pub fn canonical(&self) -> Result<Value, JlvmError> {
-        w::JlvmProgram { expr: to_wire(&self.expr) }.to_value().map_err(canonical_error)
+        w::JlvmProgram { expr: to_wire(&self.expr) }.to_value_within(MAX_CANONICAL_WEIGHT).map_err(encoding_error)
     }
 
     /// The canonical CBOR encoding.
@@ -191,6 +191,17 @@ impl Program {
         // `taggedHash(PROGRAM_TAG, encoding)`: the tag is a constant of the grammar, so nothing about it can fail
         let tag = hash.digest(PROGRAM_TAG.as_bytes());
         self.encode().map(|bytes| hash.hash_parts(&[&tag, &tag, &bytes]))
+    }
+}
+
+/// An encoder's refusal: past its weight budget, the heaviest form a program may have, is `Limit` (`CanonicalWeight`, as
+/// a form decoded past it is); the rest as [`canonical_error`].
+pub(crate) fn encoding_error(e: ToCborError) -> JlvmError {
+    match e {
+        ToCborError::Canonical(e) => canonical_error(e),
+        ToCborError::TooLarge(t) => {
+            JlvmError::limit(LimitReason::CanonicalWeight(u64::try_from(t.limit).unwrap_or(u64::MAX)))
+        }
     }
 }
 

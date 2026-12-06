@@ -1024,7 +1024,7 @@ export class VersionedTrie<V> {
     const sized = this.#sizedHead(h.value);
     if (!sized.ok) return sized;
     const e = models.versionedTrie.VersionedTrieHead.encode({ v: v.value, s: sized.value.stateRoot, h: sized.value.historyRoot });
-    return e.ok ? e : valueRefusal({ kind: "Canonical", cause: e.error });
+    return e.ok ? e : valueRefusal(codec.modelErrorOf(e.error));
   }
 
   /** A proof from its canonical value (`versioned-trie-proof`); one heavier than `MAX_PROOF_WEIGHT` is `Malformed`. */

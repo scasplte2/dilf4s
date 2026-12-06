@@ -18,7 +18,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::{read_vectors, vectors_dir};
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ToCborError};
 use dilf4s_core::error::PathSegment;
 use dilf4s_core::generated::{
     bloom_vectors, canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle,
@@ -140,7 +140,10 @@ fn encoding_a_model_nested_past_the_depth_limit_is_a_typed_error() {
     let kind = std::thread::Builder::new()
         .stack_size(1 << 20)
         .spawn(move || {
-            let kind = expr.to_value().err().map(|e| e.kind());
+            let kind = expr.to_value().err().and_then(|e| match e {
+                ToCborError::Canonical(e) => Some(e.kind()),
+                ToCborError::TooLarge(_) => None,
+            });
             // drop the chain one level at a time
             let mut next = Some(expr);
             while let Some(JlvmExpr::JlvmVarAt(at)) = next {

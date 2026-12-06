@@ -712,7 +712,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
         expect(
           rust.exists(
             _.contains(
-              "            Self::Bad { what: a0, count: a1 } => c::record([\n" +
+              "            Self::Bad { what: a0, count: a1 } => inner.record([\n" +
               "                c::field(\"kind\", &c::LiteralText(\"Bad\"), &(), inner)?,\n" +
               "                c::field(\"what\", &c::Matching(c::TextPattern::Hex), a0, inner)?,\n" +
               "                c::optional_field(\"count\", &c::U32In { lo: 0, hi: 10 }, a1.as_ref(), inner)?,\n            ]),"
