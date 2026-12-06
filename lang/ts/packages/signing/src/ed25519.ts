@@ -1,8 +1,8 @@
 /** Ed25519 (`signing.md` 1.1) and Ed25519-BIP32 signing (1.2). */
-import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { ed25519 as noble } from "@noble/curves/ed25519.js";
 
-import { invalidKey, signatureSubject, signingKeySubject, verifyingKeySubject } from "./errors.js";
+import { invalidKey, signatureSubject, signingKeySubject, verifyingKeySubject, type ZeroNonce } from "./errors.js";
 import type { Signature, SigningKey, VerifyingKey } from "./keys.js";
 import { equal, leToBig } from "./internal/bytes.js";
 import {
@@ -85,8 +85,11 @@ export function verifyLibsodiumRule(key: Uint8Array, message: Uint8Array, signat
 }
 
 export interface Ed25519Scheme extends SchemeCodec<"Ed25519">, Verifier<"Ed25519">, SeedDerivation<"Ed25519"> {
-  /** RFC 8032 section 5.1.6 (pure Ed25519). A key that is not an Ed25519 `SigningKey`, or a message that is not bytes, is a `TypeMismatch`. */
-  readonly sign: (key: SigningKey<"Ed25519">, message: Uint8Array) => Result<Signature<"Ed25519">, TypeMismatch>;
+  /**
+   * RFC 8032 section 5.1.6 (pure Ed25519). A key that is not an Ed25519 `SigningKey`, or a message that is not bytes, is
+   * a `TypeMismatch`; a nonce of zero, which no input is known to reach, is refused ({@link ZeroNonce}).
+   */
+  readonly sign: (key: SigningKey<"Ed25519">, message: Uint8Array) => Result<Signature<"Ed25519">, TypeMismatch | ZeroNonce>;
   /** Strict verification (RFC 8032 section 5.1.7); `verify` is ZIP-215. */
   readonly verifyStrict: (key: VerifyingKey<"Ed25519">, message: Uint8Array, signature: Signature<"Ed25519">) => Result<boolean, TypeMismatch>;
   /** Strict verification over raw encodings, decoded as `verifyBytes` decodes them. */
@@ -145,16 +148,23 @@ export const validKL = (kL: Uint8Array): boolean => kL.length === 32 && ((kL[0] 
 /** `A = [kL mod L]B`. */
 export const extendedPublicKey = (kL: Uint8Array): Uint8Array => mulBase(leToBig(kL)).toBytes();
 
+const ZERO_NONCE: Err<ZeroNonce> = Object.freeze(err(Object.freeze({ kind: "InvalidKey" as const, reason: Object.freeze({ kind: "ZeroNonce" as const }) })));
+
 /**
- * `A = [a]B`, `r = SHA-512(prefix || M) mod L`, `R = [r]B`, `S = r + SHA-512(R || A || M) a mod L`, for a secret
- * scalar `a` reduced mod L: RFC 8032's signing (section 5.1.6) on the zero-aware {@link mulBase}, so a nonce of zero,
- * which RFC 8032 allows, gives the identity as `R` (noble's signer refuses it by throwing).
+ * `r = SHA-512(prefix || M) mod L`, `R = [r]B`, `A = [a]B`, `S = r + SHA-512(R || A || M) a mod L`, for a secret
+ * scalar `a` reduced mod L: RFC 8032's signing (section 5.1.6). The message is copied once, before anything else, and
+ * both hashes read the copy: the multiplications may ask the host's generator to blind them, which caller code can
+ * replace, and two messages under one nonce give the key away. A nonce of zero is refused ({@link ZeroNonce}) before
+ * anything is multiplied: its signature would give the key away too.
  */
-function signExpanded(a: bigint, prefix: Uint8Array, message: Uint8Array): Uint8Array {
+function signExpanded(a: bigint, prefix: Uint8Array, message: Uint8Array): Uint8Array | Err<ZeroNonce> {
+  // its internal slots copied, never through an iterator or a method caller code can replace
+  const m = new Uint8Array(message);
+  const r = hashToScalar(prefix, m);
+  if (r === 0n) return ZERO_NONCE;
   const pub = mulBase(a).toBytes();
-  const r = hashToScalar(prefix, message);
   const rPoint = mulBase(r).toBytes();
-  const k = hashToScalar(rPoint, pub, message);
+  const k = hashToScalar(rPoint, pub, m);
   const s = (r + k * a) % L;
   const out = new Uint8Array(SIG);
   out.set(rPoint, 0);
@@ -164,19 +174,22 @@ function signExpanded(a: bigint, prefix: Uint8Array, message: Uint8Array): Uint8
 
 /**
  * Ed25519 signing of `message` by the 32-byte `seed`: its RFC 8032 expansion, signed by {@link signExpanded}, which is
- * noble's signature byte for byte for every nonce but zero, and a signature for that one too.
+ * noble's signature byte for byte for every nonce but zero, which both refuse.
  */
-export const signSeed = (seed: Uint8Array, message: Uint8Array): Uint8Array => {
+export const signSeed = (seed: Uint8Array, message: Uint8Array): Uint8Array | Err<ZeroNonce> => {
   const { scalar, prefix } = expandSeed(seed);
   return signExpanded(scalar, prefix, message);
 };
 
 /** `r = SHA-512(kR || M) mod L`, `R = [r]B`, `S = r + SHA-512(R || A || M) kL mod L`; any `kL`, validated or not. */
-export const signExtended = (kL: Uint8Array, kR: Uint8Array, message: Uint8Array): Uint8Array => signExpanded(leToBig(kL) % L, kR, message);
+export const signExtended = (kL: Uint8Array, kR: Uint8Array, message: Uint8Array): Uint8Array | Err<ZeroNonce> => signExpanded(leToBig(kL) % L, kR, message);
 
 export interface Ed25519Bip32Scheme extends SchemeCodec<"Ed25519-BIP32">, Verifier<"Ed25519-BIP32"> {
-  /** A key that is not an Ed25519-BIP32 `SigningKey`, or a message that is not bytes, is a `TypeMismatch`. */
-  readonly sign: (key: SigningKey<"Ed25519-BIP32">, message: Uint8Array) => Result<Signature<"Ed25519-BIP32">, TypeMismatch>;
+  /**
+   * A key that is not an Ed25519-BIP32 `SigningKey`, or a message that is not bytes, is a `TypeMismatch`; a nonce of
+   * zero, which no input is known to reach, is refused ({@link ZeroNonce}).
+   */
+  readonly sign: (key: SigningKey<"Ed25519-BIP32">, message: Uint8Array) => Result<Signature<"Ed25519-BIP32">, TypeMismatch | ZeroNonce>;
 }
 
 const bip32Codec = Object.freeze<SchemeCodec<"Ed25519-BIP32">>({

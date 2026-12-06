@@ -16,13 +16,17 @@
  * megabytes, or a string past the engine's limit. Such a request is answered with a short error, in its turn; such a
  * notification is dropped. No tool's arguments come near the bound (each text argument is one value). A request the
  * stdio transport could not validate ({@link InvalidRequest}, given to `oninvalid`) is answered the same way, in its turn.
+ *
+ * What is passed on is each message's JSON snapshot, taken as it arrives (`boundary.ts`): nothing the SDK reads of it can
+ * run caller code or meet a Proxy revoked meanwhile. A message with no JSON form is answered the same way when it names a
+ * request, by the id read of it as it arrived, and otherwise reported ({@link UnreadableMessage}), what was thrown kept.
  */
-import { map } from "@kd5ujc/dilf4s-core";
+import { map, type Thrown } from "@kd5ujc/dilf4s-core";
 import { isArrayGuarded, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import type { TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage, MessageExtraInfo, RequestId } from "@modelcontextprotocol/sdk/types.js";
 
-import { elementsOf, ownFields } from "./boundary.js";
+import { elementsOf, jsonSnapshot, ownFields, type NoJsonSnapshot } from "./boundary.js";
 import type { InvalidRequest, NotAMessage, StdioTransport } from "./stdio.js";
 
 /** The input's flow control: a readable stream's. */
@@ -80,9 +84,37 @@ export function withinBound(m: unknown): boolean {
 
 /**
  * Why admission answers a request itself, with `Invalid Request`: it is not a valid JSON-RPC message (the schema's
- * refusal kept), or it holds more than `max` JSON values.
+ * refusal kept), it holds more than `max` JSON values, or it has no JSON form (what was thrown, if anything, kept).
  */
-export type AdmissionRefusal = { readonly kind: "NotAMessage"; readonly cause: NotAMessage } | { readonly kind: "TooManyValues"; readonly max: number };
+export type AdmissionRefusal =
+  | { readonly kind: "NotAMessage"; readonly cause: NotAMessage }
+  | { readonly kind: "TooManyValues"; readonly max: number }
+  | { readonly kind: "Unreadable"; readonly reason: NoJsonSnapshot };
+
+/** What a reason without a JSON form threw, as an `Error.cause`; none where nothing was thrown. */
+function thrownOf(reason: NoJsonSnapshot): Thrown<"jsonStringify" | "jsonParse"> | undefined {
+  switch (reason.kind) {
+    case "Threw":
+    case "NotReparsed":
+      return reason.cause;
+    case "NoText":
+      return undefined;
+  }
+}
+
+/**
+ * A message the inner transport passed on that has no JSON form and names no request to answer, as the SDK's `onerror`
+ * takes it: `reason` typed, what was thrown kept as the cause, the message presentation.
+ */
+export class UnreadableMessage extends Error {
+  readonly reason: NoJsonSnapshot;
+  constructor(reason: NoJsonSnapshot) {
+    const cause = thrownOf(reason);
+    super("a message passed on has no JSON form", cause === undefined ? undefined : { cause });
+    this.name = "UnreadableMessage";
+    this.reason = reason;
+  }
+}
 
 /**
  * Admission's own `Invalid Request` reply to request `id` that the transport did not send, as the SDK's `onerror` takes
@@ -107,6 +139,8 @@ function describeRefusal(refusal: AdmissionRefusal): string {
       return "the request is not a valid JSON-RPC message";
     case "TooManyValues":
       return `the request holds more than ${refusal.max.toString()} JSON values`;
+    case "Unreadable":
+      return "the request has no JSON form";
   }
 }
 
@@ -114,9 +148,10 @@ function describeRefusal(refusal: AdmissionRefusal): string {
 const invalid = (id: RequestId, refusal: AdmissionRefusal): JSONRPCMessage => ({ jsonrpc: "2.0", id, error: { code: -32600, message: describeRefusal(refusal) } });
 
 /**
- * What waits to be admitted: a message the transport passed on, classified once as it arrived (whether it is a request,
- * its id, and whether it is within the bound), so nothing it holds is read again while it waits; or a request the
- * transport could not validate.
+ * What waits to be admitted: a message the transport passed on, as its JSON snapshot taken as it arrived (`boundary.ts`)
+ * and classified once (whether it is a request, its id, and whether it is within the bound), so what is passed on is
+ * that snapshot, which nothing can change or revoke while it waits; a request the transport could not validate; or a
+ * request with no JSON form, by the id read of it as it arrived.
  */
 type Arrival =
   | {
@@ -127,7 +162,8 @@ type Arrival =
       readonly id: RequestId | undefined;
       readonly within: boolean;
     }
-  | { readonly kind: "Invalid"; readonly request: InvalidRequest };
+  | { readonly kind: "Invalid"; readonly request: InvalidRequest }
+  | { readonly kind: "Unreadable"; readonly id: RequestId; readonly reason: NoJsonSnapshot };
 
 /** `inner`, admitting one request at a time and pausing `input` while any waits. */
 export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
@@ -135,7 +171,20 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
   let answering = false;
   const outer: StdioTransport = {
     start: () => {
-      inner.onmessage = (message, extra) => {
+      inner.onmessage = (given, extra) => {
+        const snapshot = jsonSnapshot(given);
+        if (!snapshot.ok) {
+          // answered by the id read of it, guarded, if it names a request; else reported, what was thrown kept
+          const id = isRequest(given) ? idOf(given) : undefined;
+          if (id === undefined) outer.onerror?.(new UnreadableMessage(snapshot.error));
+          else {
+            waiting.push({ kind: "Unreadable", id, reason: snapshot.error });
+            pump();
+          }
+          return;
+        }
+        // JSON data of what the transport passed on as a message: the SDK validates it as one
+        const message = snapshot.value as JSONRPCMessage;
         if (isCancellation(message)) return;
         const request = isRequest(message);
         const within = withinBound(message);
@@ -172,6 +221,10 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
         case "Invalid":
           answering = true;
           answer(next.request.id, { kind: "NotAMessage", cause: next.request.cause });
+          break;
+        case "Unreadable":
+          answering = true;
+          answer(next.id, { kind: "Unreadable", reason: next.reason });
           break;
         case "Message": {
           answering = next.request;

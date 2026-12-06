@@ -19,6 +19,7 @@ export type {
   CryptoKeyReason,
   CryptoSubject,
   EcdsaSignerFailure,
+  ZeroNonce,
   DerivationReason,
   EcrecoverError,
   InvalidPath,

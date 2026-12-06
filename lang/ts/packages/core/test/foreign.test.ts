@@ -6,12 +6,18 @@
 import { describe, expect, it } from "vitest";
 
 import { thrownCause, type Thrown } from "../src/index.js";
-import { attempt, keepThrown } from "../src/internal.js";
+import { attempt, isRevokedProxy, keepThrown, readGuarded, REVOKED } from "../src/internal.js";
 
 describe("attempt", () => {
   it("gives the call's value, with or without an argument", () => {
     expect(attempt("arrayIsArray", Array.isArray, [])).toStrictEqual({ ok: true, value: true });
     expect(attempt("jsonParse", () => JSON.parse("[1]") as unknown)).toStrictEqual({ ok: true, value: [1] });
+  });
+
+  it("passes exactly the arguments given: none, or the one, even when it is undefined", () => {
+    const count = (...given: readonly unknown[]): number => given.length;
+    expect(attempt("jsonParse", count), "none").toStrictEqual({ ok: true, value: 0 });
+    expect(attempt("jsonParse", count, undefined), "one").toStrictEqual({ ok: true, value: 1 });
   });
 
   it("gives what the call threw under its tag, kept whole and frozen, never its text", () => {
@@ -36,6 +42,43 @@ describe("attempt", () => {
     });
     expect(r).toStrictEqual({ ok: false, error: { call: "jsonParse", thrown: value } });
     expect(r.ok ? undefined : r.error.thrown, "its identity").toBe(value);
+  });
+});
+
+describe("the guard, for an object whose prototypes reach a revoked Proxy", () => {
+  const revoked = Proxy.revocable({ kind: "x" }, {});
+  revoked.revoke();
+
+  it("answers it as revoked, and reads it as REVOKED, never a throw, at any depth", () => {
+    const below: object = Object.create(revoked.proxy) as object;
+    const further: object = Object.create(below) as object;
+    for (const [label, o] of [
+      ["its prototype", below],
+      ["its prototype's prototype", further],
+    ] as const) {
+      expect(isRevokedProxy(o), label).toBe(true);
+      expect(readGuarded(o, "kind"), label).toBe(REVOKED);
+    }
+    expect(isRevokedProxy(Object.create(null) as object), "no prototype").toBe(false);
+    expect(readGuarded(Object.create({ kind: "y" }) as object, "kind"), "an ordinary chain").toBe("y");
+  });
+
+  it("asks each link again once a prototype trap, which the walk runs, has revoked one already passed", () => {
+    const self = Proxy.revocable(Object.create({ kind: "z" }) as object, {
+      getPrototypeOf: (t) => {
+        self.revoke();
+        return Reflect.getPrototypeOf(t);
+      },
+    });
+    expect(isRevokedProxy(self.proxy), "revoked by its own trap during the walk").toBe(true);
+    const outer = Proxy.revocable({}, {});
+    const middle = new Proxy(Object.create(outer.proxy) as object, {
+      getPrototypeOf: (t) => {
+        outer.revoke();
+        return Reflect.getPrototypeOf(t);
+      },
+    });
+    expect(readGuarded(Object.create(middle) as object, "kind"), "a deeper link revoked by a trap above it").toBe(REVOKED);
   });
 });
 

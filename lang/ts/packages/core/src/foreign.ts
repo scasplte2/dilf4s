@@ -74,14 +74,16 @@ export interface Thrown<C extends ForeignCall = ForeignCall> {
 }
 
 /**
- * `f()`, or `f(a)`, the one foreign call `call` names: its value, or what it threw under `call`'s closed tag. Nothing
- * but that call is placed inside: `f` is the call itself or a closure making only it, never caller code.
+ * `f()`, or `f(a)`, the one foreign call `call` names, given exactly the arguments passed here (none, or `a`): its value,
+ * or what it threw under `call`'s closed tag. Nothing but that call is placed inside: `f` is the call itself or a
+ * closure making only it, never caller code.
  */
 export function attempt<C extends ForeignCall, V>(call: C, f: () => V): Result<V, Thrown<C>>;
 export function attempt<C extends ForeignCall, A, V>(call: C, f: (a: A) => V, a: A): Result<V, Thrown<C>>;
-export function attempt<C extends ForeignCall, V>(call: C, f: (a?: unknown) => V, a?: unknown): Result<V, Thrown<C>> {
+export function attempt<C extends ForeignCall, V>(call: C, f: (...args: readonly unknown[]) => V, ...args: readonly unknown[]): Result<V, Thrown<C>> {
   try {
-    return ok(f(a));
+    // the arguments by index (`Reflect.apply`), never through the array iterator, which caller code can replace
+    return ok(Reflect.apply(f, undefined, args));
   } catch (thrown) {
     return err(Object.freeze({ call, thrown }));
   }

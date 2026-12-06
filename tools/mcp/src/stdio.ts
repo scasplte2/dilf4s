@@ -84,14 +84,21 @@ function describeFault(fault: TransportFault): string {
   }
 }
 
-/** What the transport reads: a readable stream's events (Node's `Readable` is one). */
+/**
+ * What the transport reads: a readable stream's events (Node's `Readable` is one). Its `error` event is reported as its
+ * own while the transport is open and, once `close` has destroyed it, until the error that destroying it gave (an
+ * `errored` it did not have before) is reported, or it closes; a destroying still under way (not yet `closed`) is
+ * waited for the same way.
+ */
 export interface Input {
+  readonly errored: Error | null;
+  readonly closed: boolean;
   on(event: "data", listener: (chunk: Uint8Array) => void): unknown;
   on(event: "error", listener: (e: Error) => void): unknown;
-  on(event: "end", listener: () => void): unknown;
+  on(event: "end" | "close", listener: () => void): unknown;
   off(event: "data", listener: (chunk: Uint8Array) => void): unknown;
   off(event: "error", listener: (e: Error) => void): unknown;
-  off(event: "end", listener: () => void): unknown;
+  off(event: "end" | "close", listener: () => void): unknown;
   destroy(): unknown;
 }
 
@@ -102,7 +109,8 @@ export interface Input {
  * pending, before or after `close` (a reply admitted before the close may be written after it); and, once a write the
  * stream could still report has failed, until its `error` or `close` event. A Node stream emits `error` at most once,
  * and nothing after `close`; one already `destroyed` or `errored` when a write begins reports none of that write's
- * failure. Its `closed` flag is no such sign: Node sets it before the `error` event it has queued.
+ * failure, nor does one destroyed without an error by the time it fails it (it fails the writes it held). Its `closed`
+ * flag is no such sign: Node sets it before the `error` event it has queued.
  */
 export interface Output {
   write(text: string, written: (error: Error | null | undefined) => void): boolean;
@@ -127,6 +135,15 @@ function requestId(value: unknown): string | number | undefined {
   return typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id)) ? id : undefined;
 }
 
+/** Whether a stream has errored, read anew each time: a stream sets it as it goes. */
+const hasErrored = (s: { readonly errored: Error | null }): boolean => s.errored !== null;
+
+/** Whether an output is destroyed, read anew each time. */
+const isDestroyed = (s: Output): boolean => s.destroyed;
+
+/** Whether an input has finished destroying itself, read anew each time. */
+const isClosed = (s: Input): boolean => s.closed;
+
 /** A transport over `input` and `output`, reading lines of at most `maxLineBytes`. */
 export function stdioTransport(input: Input, output: Output, maxLineBytes: number): StdioTransport {
   // the line read so far, in one buffer grown by doubling: what it holds depends on the bytes, never on how many
@@ -140,10 +157,13 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   let pending = 0;
   let awaiting = false;
   let silent = false;
+  // the input's error listener, kept after close while destroying it may still report (Input)
+  let inputAwaiting = false;
   const transport: StdioTransport = {
     start: () => {
       input.on("data", onData);
       input.on("error", onInputError);
+      input.on("close", onInputClose);
       input.on("end", onEnd);
       listen();
       return Promise.resolve();
@@ -156,7 +176,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       if (!text.ok) return Promise.reject(new TransportError({ kind: "NotSerializable", reason: text.error }));
       // listened to for this write, even one made after close
       listen();
-      const reportable = !output.destroyed && output.errored === null;
+      const reportable = !isDestroyed(output) && !hasErrored(output);
       pending += 1;
       let called = false;
       return new Promise<void>((resolve, reject) => {
@@ -165,7 +185,8 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
           pending -= 1;
           if (error === null || error === undefined) resolve();
           else {
-            awaiting ||= reportable;
+            // a stream destroyed without an error fails the writes it held, and reports nothing
+            awaiting ||= reportable && !(isDestroyed(output) && !hasErrored(output));
             reject(error);
           }
           release();
@@ -182,9 +203,12 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       if (closed) return Promise.resolve();
       closed = true;
       input.off("data", onData);
-      input.off("error", onInputError);
       input.off("end", onEnd);
+      // listened to while destroying it may still report: an error it gives now is the input's own
+      const erroredBefore = hasErrored(input);
       input.destroy();
+      inputAwaiting = !erroredBefore && (hasErrored(input) || !isClosed(input));
+      releaseInput();
       line = new Uint8Array(0);
       held = 0;
       release();
@@ -193,7 +217,19 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     },
   };
   function onInputError(e: Error): void {
+    inputAwaiting = false;
     transport.onerror?.(e);
+    releaseInput();
+  }
+  function onInputClose(): void {
+    inputAwaiting = false;
+    releaseInput();
+  }
+  /** Stops listening to the input once closed and destroying it can report nothing more. */
+  function releaseInput(): void {
+    if (!closed || inputAwaiting) return;
+    input.off("error", onInputError);
+    input.off("close", onInputClose);
   }
   function onOutputError(e: Error): void {
     silent = true;

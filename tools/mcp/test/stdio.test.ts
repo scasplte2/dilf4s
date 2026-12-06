@@ -3,7 +3,7 @@
  * answered `Invalid Request` in its turn, input that cannot be answered is skipped without stopping the reading, and an
  * over-long line is skipped to its end.
  */
-import { PassThrough, Writable } from "node:stream";
+import { PassThrough, Readable, Writable } from "node:stream";
 
 import { thrownCause } from "@kd5ujc/dilf4s-core";
 import { JSONRPCMessageSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -269,6 +269,47 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect(reported, "the stream's error event, reported as the transport's, never unhandled").toEqual([e]);
     expect(reported[0], "that very error").toBe(e);
     expect(output.listenerCount("close"), "released once reported").toBe(0);
+  });
+
+  it("reports the error destroying the input gives at close, then stops listening to it", async () => {
+    const failure = new Error("the input's own destroying");
+    const input = new Readable({
+      read: () => undefined,
+      destroy: (_error, done) => {
+        done(failure);
+      },
+    });
+    const transport = stdioTransport(input, sink(), 64);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    await transport.start();
+    await transport.close();
+    await settle(() => reported.length >= 1 && input.listenerCount("error") === 0);
+    expect(reported, "the input's error, reported as the transport's, never unhandled").toEqual([failure]);
+    expect(reported[0], "that very error").toBe(failure);
+    expect(input.listenerCount("close"), "released once reported").toBe(0);
+  });
+
+  it("stops listening to an output destroyed without an error that never closes, once the write it held fails", async () => {
+    const output = new Writable({
+      emitClose: false,
+      write: (_chunk, _encoding, done) => {
+        done();
+      },
+    });
+    output.cork();
+    const transport = stdioTransport(new PassThrough(), output, 64);
+    await transport.start();
+    const sent = transport.send({ jsonrpc: "2.0", id: 1, result: {} }).then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    await transport.close();
+    output.destroy();
+    const e = await sent;
+    expect(e instanceof Error ? Reflect.get(e, "code") : undefined, "the stream's own refusal of the write it held").toBe("ERR_STREAM_DESTROYED");
+    expect(output.listenerCount("error"), "released: nothing more is reported").toBe(0);
+    expect(output.listenerCount("close")).toBe(0);
   });
 
   it("settles a write whose output throws before taking its callback: the sender gets that throw, and close releases", async () => {

@@ -129,7 +129,9 @@ describe("Ed25519-BIP32", { timeout: 60_000 }, () => {
     vectors.forEach((v, i) => {
       const skb = h(v.inputs.secretKey);
       const msg = h(v.inputs.message);
-      const sig = signExtended(skb.subarray(0, 32), skb.subarray(32, 64), msg);
+      const signed = signExtended(skb.subarray(0, 32), skb.subarray(32, 64), msg);
+      if (!(signed instanceof Uint8Array)) throw new Error("no vector's nonce is zero");
+      const sig = signed;
       const vkb = h(v.outputs.verificationKey).subarray(0, 32);
       expect(hexOf(Point.BASE.multiply(leToBig(skb.subarray(0, 32)) % L).toBytes())).toBe(hexOf(vkb));
       expect(expectOk(ed25519Bip32.verifyBytes(vkb, msg, sig), "decode")).toBe(true);

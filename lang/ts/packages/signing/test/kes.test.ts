@@ -77,8 +77,17 @@ const faceOf = (v: models.kesVectors.KesVector): Face => expectOk(schemeOf(v.con
 
 /** A refusal as a vector row holds it, whole: a vector's input is always of its type, so it is never a TypeMismatch. */
 const kesKind = (e: KesRefusal): models.kesVectors.KesOutcome => {
-  if (e.kind === "TypeMismatch") throw new Error(describeSchemaReason(e.reason));
-  return { error: e };
+  switch (e.kind) {
+    case "TypeMismatch":
+      throw new Error(describeSchemaReason(e.reason));
+    case "InvalidKey":
+      throw new Error("a leaf's zero nonce, which no vector reaches");
+    case "Exhausted":
+    case "InconsistentKey":
+    case "Malformed":
+    case "PeriodOutOfRange":
+      return { error: e };
+  }
 };
 
 /** What a `refusals` row's call gives. */

@@ -266,6 +266,20 @@ describe("schema arguments that are not of their types make a codec that refuses
     refuses(family("F", bad(revokedListingKeys({ A: record({}) }))), "schemaCases");
   });
 
+  it("lets the engine's TypeError for a keys trap that revokes its own target propagate, as that trap's (§1, Caller code)", () => {
+    const targetRevokedByTrap = (): object => {
+      const inner = Proxy.revocable({}, {});
+      return new Proxy(inner.proxy, {
+        ownKeys: () => {
+          inner.revoke();
+          return [];
+        },
+      });
+    };
+    expect(() => record(bad(targetRevokedByTrap())), "a record's fields").toThrow(TypeError);
+    expect(() => family("F", bad(targetRevokedByTrap())), "a family's cases").toThrow(TypeError);
+  });
+
   it("an enumeration's name and cases", () => {
     refuses(intEnum(bad(Symbol("E")), [["a", 1n]]), "schemaName");
     refuses(intEnum("E", bad([["a", 1]])), "schemaCases");

@@ -8,12 +8,12 @@
  * with a JSON-RPC error, and the server goes on.
  */
 import { err, ok, type Result, type Thrown } from "@kd5ujc/dilf4s-core";
-import { isArrayGuarded, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "@kd5ujc/dilf4s-core/internal";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
-import { jsonData, jsonText, type NoJsonText } from "./boundary.js";
+import { isRawJsonValue, jsonData, jsonText, type NoJsonText } from "./boundary.js";
 import { DEFAULT_GAS_CAP, GAS_CAP_CEILING } from "./limits.js";
 import { TOOLS } from "./schemas.js";
 import { callTool, type ToolResult } from "./tools.js";
@@ -35,6 +35,12 @@ export interface GasCapRange {
   readonly kind: "GasCapRange";
   readonly max: number;
 }
+
+/**
+ * Why no server was made: options that are no object (or a Proxy caller code revoked, or one whose prototypes reach
+ * one, read through core's guard), or a gas cap out of its range.
+ */
+export type ServerRefusal = { readonly kind: "NotOptions" } | GasCapRange;
 
 /** A JLVM MCP server, ready to connect to one transport. */
 export interface JlvmServer {
@@ -76,9 +82,10 @@ export function toCallToolResult(r: ToolResult): Result<CallToolResult, NoCallTo
   if (!text.ok) return err({ kind: "NoJsonText", reason: text.error });
   const content = jsonData(text.value);
   if (!content.ok) return err({ kind: "NotReparsed", cause: content.error });
-  // a `toJSON` may give what is no object: then there is no structured content
+  // a `toJSON` may give what is no object (a number, kept as its digits, is a raw JSON value): then there is no
+  // structured content
   const data = content.value;
-  if (typeof data !== "object" || data === null || Array.isArray(data)) return err(NOT_A_TOOL_RESULT);
+  if (typeof data !== "object" || data === null || Array.isArray(data) || isRawJsonValue(data)) return err(NOT_A_TOOL_RESULT);
   return ok({ content: [{ type: "text", text: text.value }], structuredContent: data as Readonly<Record<string, unknown>>, ...(isError ? { isError: true } : {}) });
 }
 
@@ -88,9 +95,15 @@ export function toCallToolResult(r: ToolResult): Result<CallToolResult, NoCallTo
  */
 const noCallToolResult = (): CallToolResult => ({ content: [{ type: "text", text: "the tool's result has no MCP form" }], isError: true });
 
-/** A server with these options; a gas cap that is not a whole number from 0 to {@link GAS_CAP_CEILING} is refused. */
-export function createServer(options: ServerOptions = {}): { readonly ok: true; readonly value: JlvmServer } | { readonly ok: false; readonly error: GasCapRange } {
-  const cap: unknown = options.gasCap ?? DEFAULT_GAS_CAP;
+/**
+ * A server with these options; options that are no object, and a gas cap that is not a whole number from 0 to
+ * {@link GAS_CAP_CEILING}, are refused ({@link ServerRefusal}).
+ */
+export function createServer(options: ServerOptions = {}): { readonly ok: true; readonly value: JlvmServer } | { readonly ok: false; readonly error: ServerRefusal } {
+  const given: unknown = options;
+  const read: unknown = typeof given === "object" && given !== null ? readGuarded(given, "gasCap") : REVOKED;
+  if (read === REVOKED) return { ok: false, error: { kind: "NotOptions" } };
+  const cap: unknown = read ?? DEFAULT_GAS_CAP;
   if (typeof cap !== "number" || !Number.isSafeInteger(cap) || cap < 0 || cap > GAS_CAP_CEILING) return { ok: false, error: { kind: "GasCapRange", max: GAS_CAP_CEILING } };
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- the low-level Server: see the module's header
   const server = new Server(SERVER_INFO, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });

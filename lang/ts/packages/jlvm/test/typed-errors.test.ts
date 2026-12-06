@@ -388,6 +388,9 @@ describe("toWire and messageOf are total: what is not a JLVM error is NOT_A_JLVM
     ["a Limit error with no reason", { kind: "Limit" }],
     ["a GasRange reason with no limit", { kind: "Limit", reason: { kind: "GasRange", max: MAX_GAS_LIMIT } }],
     ["an OutOfGas error with no gas needed", { kind: "OutOfGas", available: 5 }],
+    // no caller code runs: a read of a field the object lacks asks its prototype, which the engine throws for
+    ["an object whose prototype is a revoked Proxy", Object.create(revoked.proxy) as unknown],
+    ["a reason whose prototype's prototype is a revoked Proxy", { kind: "Limit", reason: Object.create(Object.create(revoked.proxy) as object) as unknown }],
   ];
   // each gave `undefined`, or a wire view outside jlvm-errors.cddl, before
   const outsideBefore: readonly (readonly [string, unknown])[] = [

@@ -9,9 +9,10 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
 
-import { admitted, createServer } from "../src/index.js";
+import { admitted, createServer, UnreadableMessage } from "../src/index.js";
 import { MAX_MESSAGE_VALUES, withinBound } from "../src/admission.js";
 import type { StdioTransport } from "../src/stdio.js";
+import { settle } from "./support.js";
 
 /** An output whose reader can stall: it holds each write until released. */
 function stallable(): { readonly out: Writable; readonly lines: () => readonly string[]; readonly release: () => void } {
@@ -161,7 +162,7 @@ describe("admission", { timeout: 60_000 }, () => {
     expect(withinBound(Array.from({ length: 4000 }, () => row)), "arrays that only together pass the bound").toBe(false);
   });
 
-  it("classifies a message once, as it arrives: one revoked before or while it waits is passed on, never thrown on", async () => {
+  it("passes on each message's JSON snapshot, taken as it arrives; one with no JSON form is answered or reported, never thrown on", async () => {
     const replies: unknown[] = [];
     const inner: StdioTransport = {
       start: () => Promise.resolve(),
@@ -171,29 +172,64 @@ describe("admission", { timeout: 60_000 }, () => {
       },
       close: () => Promise.resolve(),
     };
-    const paused: boolean[] = [];
-    const outer = admitted(inner, { pause: () => paused.push(true), resume: () => paused.push(false) });
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
     const delivered: unknown[] = [];
+    const reported: Error[] = [];
     outer.onmessage = (m) => delivered.push(m);
+    outer.onerror = (e) => reported.push(e);
     await outer.start();
-    // a message a supplied transport passes on already revoked: no request, nothing to count, passed on as it is
+    // a notification already revoked: no JSON form and no request to answer, so reported, the engine's throw kept
     const early = Proxy.revocable({ jsonrpc: "2.0", method: "notifications/initialized" }, {});
     early.revoke();
     inner.onmessage?.(early.proxy as JSONRPCMessage);
-    // compared by identity: an equality's reads would throw on the revoked Proxy
-    expect(delivered.length, "passed on, never thrown on").toBe(1);
-    expect(delivered[0], "itself").toBe(early.proxy);
-    // a request revoked while it waits behind another: admitted in its turn on what was read as it arrived
+    expect(delivered, "nothing passed on").toEqual([]);
+    const unread = reported[0];
+    const reason = unread instanceof UnreadableMessage ? unread.reason : undefined;
+    expect(reason?.kind, "JSON.stringify threw").toBe("Threw");
+    expect(reason?.kind === "Threw" ? [reason.cause.call, reason.cause.thrown instanceof TypeError] : undefined, "its tag and the engine's TypeError").toEqual(["jsonStringify", true]);
+    expect(unread?.cause, "the Error's cause: what was thrown, kept").toBe(reason?.kind === "Threw" ? reason.cause : undefined);
+    // a request revoked while it waits behind another: what is passed on is the snapshot taken as it arrived
     inner.onmessage?.({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const waiting = Proxy.revocable({ jsonrpc: "2.0", id: 2, method: "tools/list" }, {});
     inner.onmessage?.(waiting.proxy as JSONRPCMessage);
-    expect(delivered, "the second waits for the first's reply").toHaveLength(2);
     waiting.revoke();
+    // a request with no JSON form (a bigint) that names its id: answered in its turn, by that id
+    inner.onmessage?.({ jsonrpc: "2.0", id: 3, method: "tools/list", params: { n: 1n } } as unknown as JSONRPCMessage);
+    expect(delivered, "the first, as its snapshot").toStrictEqual([{ jsonrpc: "2.0", id: 1, method: "tools/list" }]);
     await outer.send({ jsonrpc: "2.0", id: 1, result: {} });
-    expect(delivered.length, "admitted in its turn").toBe(3);
-    expect(delivered[1], "the first request").toStrictEqual({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-    expect(delivered[2], "the revoked one, itself").toBe(waiting.proxy);
-    expect(replies, "no reply of admission's own").toEqual([{ jsonrpc: "2.0", id: 1, result: {} }]);
-    expect(paused.at(-1), "the input resumed").toBe(false);
+    expect(delivered, "the second, as it was when it arrived").toStrictEqual([
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    ]);
+    await outer.send({ jsonrpc: "2.0", id: 2, result: {} });
+    await settle(() => replies.length >= 3);
+    expect(replies[2], "the third, answered by its id").toStrictEqual({ jsonrpc: "2.0", id: 3, error: { code: -32600, message: "the request has no JSON form" } });
+    expect(reported, "only the notification reported").toHaveLength(1);
+  });
+
+  it("keeps the real server answering after a message with no JSON form", async () => {
+    const replies: unknown[] = [];
+    const inner: StdioTransport = {
+      start: () => Promise.resolve(),
+      send: (message) => {
+        replies.push(message);
+        return Promise.resolve();
+      },
+      close: () => Promise.resolve(),
+    };
+    const made = createServer();
+    if (!made.ok) throw new Error("a server");
+    const reported: Error[] = [];
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    await made.value.connect(outer);
+    outer.onerror = (e) => reported.push(e);
+    const revoked = Proxy.revocable({ jsonrpc: "2.0", method: "notifications/initialized" }, {});
+    revoked.revoke();
+    inner.onmessage?.(revoked.proxy as JSONRPCMessage);
+    inner.onmessage?.({ jsonrpc: "2.0", id: 7, method: "ping" });
+    await settle(() => replies.length >= 1);
+    expect(replies, "the next request answered").toStrictEqual([{ jsonrpc: "2.0", id: 7, result: {} }]);
+    expect(reported.map((e) => e instanceof UnreadableMessage), "the unreadable one reported").toEqual([true]);
+    await made.value.close();
   });
 });

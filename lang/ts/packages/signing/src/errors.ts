@@ -43,6 +43,13 @@ export type EcdsaSignerFailure = Extract<CryptoError, { readonly kind: "BackendF
   readonly cause: Thrown<"secp256k1EcdsaSign" | "p256EcdsaSign">;
 };
 
+/**
+ * An Ed25519 signer's refusal of a nonce of zero (`r = SHA-512(prefix || M) mod L = 0`, which no input is known to
+ * reach): the signature it would make, the identity as `R` and `S = k a`, gives the secret scalar away to anyone, so
+ * none is made. The wire's `InvalidKey` of reason `ZeroNonce`, as BIP-340's; nothing was thrown, so it keeps no cause.
+ */
+export type ZeroNonce = Extract<CryptoError, { readonly kind: "InvalidKey" }> & { readonly reason: { readonly kind: "ZeroNonce" } };
+
 /** A `CryptoError` of kind `InvalidEncoding`. */
 export type InvalidEncoding = Extract<CryptoError, { readonly kind: "InvalidEncoding" }>;
 

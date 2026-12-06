@@ -104,7 +104,8 @@ proof, delta, chunk or snapshot) has each field read once into a copy the packag
 is copied before the claim or the proof is read, so their getters cannot change what is asked. Where a result has no room for a refusal, `equals` is false for anything not of its class. Every caller byte argument is read as
 "Caller bytes" below states.
 
-A revoked Proxy (or a Proxy whose target is one) is refused like any other argument of the wrong type, as a
+A revoked Proxy (or a Proxy whose target is one, or an object whose prototypes reach one, which a read of a property
+the object lacks would meet) is refused like any other argument of the wrong type, as a
 `TypeMismatch`, in all three packages: every array and object reader first asks `Array.isArray` through core's one
 guard, whose catch sees only the engine's refusal of such an object (the call runs no caller code), and a function a
 caller passes (an iterator's methods, a version key's, a source of randomness) is checked the same way each time it is
@@ -137,7 +138,10 @@ the boundary.
 
 <a id="caller-code"></a>**Caller code.** An exception raised by the caller's own code propagates unchanged, in all three packages: a getter,
 a Proxy's trap, a Proxy whose handler is itself revoked or otherwise unusable (the engine throws while running the
-caller's handler), an iterator's methods, a version key's functions, a source of randomness. The SDK does not catch
+caller's handler), an iterator's methods, a version key's functions, a source of randomness. So does the engine's own
+`TypeError` when a trap revokes the Proxy's target and then returns: the engine checks the trap's answer against the
+target within the same operation (a read, a listing of keys), so the throw is that trap's doing and comes before
+anything the SDK could ask. The SDK does not catch
 it, so no verdict or value comes back, and an iterator the SDK opened is closed first, as leaving `for...of` early
 closes it. What the SDK guarantees is about the data a caller passes: however it is shaped, it never makes the SDK
 throw an error of its own, hang, do unbounded work, read caller data twice where the two reads can disagree, or give a

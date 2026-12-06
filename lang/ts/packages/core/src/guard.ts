@@ -22,14 +22,35 @@ export function isArrayGuarded(x: unknown): x is unknown[] {
   return is.ok && is.value;
 }
 
+/** Whether object `x` is itself a revoked Proxy (or a Proxy whose target, at any depth, is one). */
+const revokedHere = (x: object): boolean => !attempt("arrayIsArray", Array.isArray, x).ok;
+
+/** `x`'s prototype, as `Object.getPrototypeOf` gives it (a Proxy's trap, caller code, may answer). */
+const prototypeOf = (x: object): object | null => Object.getPrototypeOf(x) as object | null;
+
+/** The most prototypes a guard walks: past it (a chain only a Proxy's trap can make), no further link is asked. */
+const MAX_PROTOTYPES = 4096;
+
 /**
- * Whether `x` is a revoked Proxy (or a Proxy whose target, at any depth, is one): an object whose every property read
- * throws. A field reader asks this before its first read, so such an object is refused as a `TypeMismatch` instead of
- * throwing from the engine. O(1), no caller code runs.
+ * Whether `x` is a revoked Proxy (or a Proxy whose target, at any depth, is one), or reaches one through its
+ * prototypes: an object a property read of which the engine may throw for. A field reader asks this before its first
+ * read, so such an object is refused as a `TypeMismatch` instead of throwing from the engine (a read of a property `x`
+ * lacks asks its prototypes, and throws at a revoked one though no caller code runs). The prototypes are walked as
+ * `Object.getPrototypeOf` gives them, up to `Object.prototype` (whose own is fixed), and asked again once the walk is
+ * done: a Proxy's `getPrototypeOf` trap, caller code the walk runs, may revoke a link already passed. O(1) for an
+ * object whose prototype is `Object.prototype` or `null`, and otherwise its chain's length.
  */
 export function isRevokedProxy(x: unknown): boolean {
   if ((typeof x !== "object" || x === null) && typeof x !== "function") return false;
-  return !attempt("arrayIsArray", Array.isArray, x).ok;
+  if (revokedHere(x)) return true;
+  const above = prototypeOf(x);
+  if (above === null || above === Object.prototype) return revokedHere(x);
+  const chain: object[] = [x];
+  for (let p: object | null = above; p !== null && p !== Object.prototype && chain.length < MAX_PROTOTYPES; p = prototypeOf(p)) {
+    if (revokedHere(p)) return true;
+    chain.push(p);
+  }
+  return chain.some(revokedHere);
 }
 
 /**

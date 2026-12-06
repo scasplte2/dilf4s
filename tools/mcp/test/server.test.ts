@@ -234,6 +234,17 @@ describe("the gas cap", { timeout: 60_000 }, () => {
   it("can be raised to 2^32 and no further, and is never Gas.Max", async () => {
     expect(createServer({ gasCap: GAS_CAP_CEILING }).ok).toBe(true);
     for (const g of [GAS_CAP_CEILING + 1, MAX_GAS_LIMIT, 2 ** 63 - 1, -1, 1.5, Number.NaN]) expect(createServer({ gasCap: g }), String(g)).toStrictEqual({ ok: false, error: { kind: "GasCapRange", max: GAS_CAP_CEILING } });
+    // options that are no object, read through core's guard: refused, never thrown on
+    const revoked = Proxy.revocable({ gasCap: 1 }, {});
+    revoked.revoke();
+    for (const [label, o] of [
+      ["a revoked Proxy", revoked.proxy],
+      ["an object whose prototype is one", Object.create(revoked.proxy) as unknown],
+      ["null", null],
+      ["a number", 5],
+    ] as const) {
+      expect(createServer(o as never), label).toStrictEqual({ ok: false, error: { kind: "NotOptions" } });
+    }
     const raised = await connected({ gasCap: GAS_CAP_CEILING });
     expect((await raised.call("jlvm_evaluate", { program: "1", gasLimit: GAS_CAP_CEILING })).structured["ok"]).toBe(true);
     expect(refusalKind(await raised.call("jlvm_evaluate", { program: "1", gasLimit: GAS_CAP_CEILING + 1 }))).toBe("GasLimitOutOfRange");
@@ -346,6 +357,7 @@ describe("a tool result's JSON text", () => {
     // a toJSON giving no object: no structured content
     expect(toCallToolResult({ structured: { toJSON: () => [1] }, isError: false }), "an array").toStrictEqual({ ok: false, error: { kind: "NotAToolResult" } });
     expect(toCallToolResult({ structured: { toJSON: () => 5 }, isError: false }), "a number").toStrictEqual({ ok: false, error: { kind: "NotAToolResult" } });
+    expect(toCallToolResult({ structured: { toJSON: () => rawJson("9223372036854775807") }, isError: false }), "a number kept as its digits").toStrictEqual({ ok: false, error: { kind: "NotAToolResult" } });
   });
 
   it("reads each of the result's fields once, before serializing, and builds the answer of what it read", () => {

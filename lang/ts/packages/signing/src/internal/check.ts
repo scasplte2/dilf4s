@@ -30,8 +30,10 @@ export const viewOf = (x: unknown): Uint8Array | undefined => messageBytes(x);
  * for the nonce and again for the challenge, BIP-340 likewise): another thread rewriting it between the reads would
  * give two signatures with one nonce over two messages, which reveals the key. So memory another thread can write (a
  * `SharedArrayBuffer`, told apart by the engine's brand check, never by a prototype), a resizable buffer or another
- * realm's is copied once; this realm's own unshared, fixed `ArrayBuffer`, which nothing changes while the signer runs
- * (it calls no caller code), is read in place.
+ * realm's is copied once here; this realm's own unshared, fixed `ArrayBuffer` is read in place, and each signer reads
+ * it once (noble's ECDSA hashes it first) or copies it before its first read (noble's BIP-340 and Ed25519, and this
+ * package's Ed25519), since a blinded multiplication between two reads may ask the host's generator, which caller code
+ * can replace.
  */
 export function signedOf(x: unknown): Uint8Array | undefined {
   return messageBytes(x);

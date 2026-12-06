@@ -96,6 +96,12 @@ export function jsonText(x: unknown): Result<string, NoJsonText> {
 /** The engine's `JSON.rawJSON` (Node 21 and later), read once: a value `JSON.stringify` writes as its text. */
 const rawJson: unknown = Reflect.get(JSON, "rawJSON");
 
+/** The engine's `JSON.isRawJSON`, read once. */
+const isRawJson: unknown = Reflect.get(JSON, "isRawJSON");
+
+/** Whether `x` is a raw JSON value (`JSON.rawJSON`'s): an object that `JSON.stringify` writes as a number's text. */
+export const isRawJsonValue = (x: unknown): boolean => typeof isRawJson === "function" && Reflect.apply(isRawJson, JSON, [x]) === true;
+
 /**
  * A number `JSON.parse` read, as data that writes as its own text: the number when `JSON.stringify` writes it as that
  * text, else `JSON.rawJSON` of the text (an integer past 2^53, a decimal a double does not hold), never a rounded one.
@@ -117,4 +123,18 @@ const parseOwnDigits = (text: string): unknown => JSON.parse(text, ownDigits) as
  */
 export function jsonData(text: string): Result<unknown, Thrown<"jsonParse">> {
   return attempt("jsonParse", parseOwnDigits, text);
+}
+
+/** Why a value has no JSON snapshot: it has no JSON text, or `JSON.parse` threw on that text, what it threw kept. */
+export type NoJsonSnapshot = NoJsonText | { readonly kind: "NotReparsed"; readonly cause: Thrown<"jsonParse"> };
+
+/**
+ * `x` as JSON data: its JSON text (each getter and `toJSON` it has run once), read back by {@link jsonData}, so nothing
+ * read of it after runs caller code or meets a revoked Proxy.
+ */
+export function jsonSnapshot(x: unknown): Result<unknown, NoJsonSnapshot> {
+  const text = jsonText(x);
+  if (!text.ok) return text;
+  const data = jsonData(text.value);
+  return data.ok ? data : err({ kind: "NotReparsed", cause: data.error });
 }
