@@ -141,6 +141,18 @@ object GoEmitterSuite extends SimpleIOSuite {
         expect(
           out.exists(
             _.contains(
+              "func (x ChoiceItem) ShowAt(s *core.Show, depth int) {\n\ts.Text(\"{\")\n\tcore.ShowValue(s, depth, x.Value)\n" +
+              "\ts.Text(\"}\")\n}"
+            )
+          ),
+          "a wrapper shows its value within a recursive model's bound, as fmt formats it"
+        )
+      )
+      .and(expect(out.exists(s => !s.contains("func (x ChoiceEmpty) ShowAt")), "a text's struct holds nothing to show"))
+      .and(
+        expect(
+          out.exists(
+            _.contains(
               "import (\n\t\"github.com/scasplte2/dilf4s/lang/go/core\"\n\t\"github.com/scasplte2/dilf4s/lang/go/core/generated/a\"\n)"
             )
           ),
@@ -162,6 +174,8 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("const KindBC Kind = \"b-c\"")), "a member"))
       .and(expect(out.exists(_.contains("const OpNot Op = \"!\"")), "a named text"))
       .and(expect(out.exists(_.contains("func AllOp() []Op {\n\treturn []Op{OpNot, OpEq}\n}")), "every member"))
+      .and(expect(out.exists(_.contains("func (x Kind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }")), "shown as text"))
+      .and(expect(out.exists(_.contains("func (x Op) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }")), "named texts too"))
   }
 
   pureTest("an enumeration is numbered from 1, written as its integers, however wide") {

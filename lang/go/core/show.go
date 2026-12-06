@@ -8,7 +8,8 @@ import (
 )
 
 // Shower is what shows itself into a Show: each record of a generated recursive model's cycle (a JlvmExpr's, a
-// SigmaProposition's), and Optional and TextMap, which may hold one.
+// SigmaProposition's), and Optional and TextMap, which may hold one; and a generated text choice (a JlvmOp, a
+// SigmaType) and a union's wrapper of another package's alternative, which a caller may build of any length.
 type Shower interface {
 	// ShowAt writes the value into s, depth levels of a recursive model's records into what is shown.
 	ShowAt(s *Show, depth int)
@@ -69,17 +70,15 @@ func (s *Show) Text(t string) {
 	s.left, s.cut = 0, true
 }
 
-// prefix is t, or a prefix of t cut before a code point that is longer than n bytes: as much of t as can show within
-// n bytes, its escaped or formatted form never shorter.
+// prefix is t, or its first n+utf8.UTFMax bytes: as much of t as its quoted form (strconv.Quote) can show within n
+// bytes. Each byte t holds, valid or not, is at least one byte of that form, and every code point decoded from the
+// prefix that starts within its first n+1 bytes is decoded from t alike, so the two forms agree on their first n+2
+// bytes, whatever t holds: the cut needs no code point boundary, which a t of continuation bytes alone would lack.
 func prefix(t string, n int) string {
 	if len(t) <= n+utf8.UTFMax {
 		return t
 	}
-	cut := n + utf8.UTFMax
-	for !utf8.RuneStart(t[cut]) {
-		cut--
-	}
-	return t[:cut]
+	return t[:n+utf8.UTFMax]
 }
 
 // Open begins a record of a recursive model depth levels in, writing head, and reports whether its fields are shown:
@@ -96,10 +95,11 @@ func (s *Show) Open(depth int, head string) bool {
 	return !s.Spent()
 }
 
-// ShowValue shows v: a Shower shows itself, depth levels in, and a PointerShower what it points to; text and bytes as
-// fmt formats them with %v, read only as far as the budget holds; anything else as fmt formats it, whole, then cut to
-// the budget, costing its own size. A record of a recursive model fmt reaches inside such a value (a slice of them, or
-// a record of no cycle holding one) formats itself, within its own bound, as fmt formats each element of a slice.
+// ShowValue shows v: a Shower shows itself, depth levels in, and a PointerShower what it points to; text (a generated
+// text choice shows itself so) and bytes as fmt formats them with %v, read only as far as the budget holds; anything
+// else as fmt formats it, whole, then cut to the budget, costing its own size. A record of a recursive model fmt
+// reaches inside such a value (a slice of them, or a record of no cycle holding one) formats itself, within its own
+// bound, as fmt formats each element of a slice.
 func ShowValue[T any](s *Show, depth int, v T) {
 	if s.Spent() {
 		return

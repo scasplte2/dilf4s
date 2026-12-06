@@ -768,6 +768,10 @@ func AllJlvmOp() []JlvmOp {
 	return []JlvmOp{JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpStrictEq, JlvmOpStrictNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpEd25519VerifyStrict, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmOp) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmOp is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmOp(x JlvmOp, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmOp", at)

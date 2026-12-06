@@ -128,18 +128,30 @@ func TestAPointerAChoiceHoldsIsShownAndANilOneIsNotFollowed(t *testing.T) {
 	}
 }
 
-// A leaf a record holds (text here) is read only as far as the budget shows it.
+// A leaf a record holds is read only as far as the budget shows it: text, and a choice of texts, which a caller may
+// build of any length.
 func TestALongLeafIsReadOnlyAsFarAsTheBudget(t *testing.T) {
-	x := sigmavectors.SigmaProposition{Type: sigmavectors.SigmaTypeDlog, Pk: core.Some("0x" + strings.Repeat("ab", 8<<20))}
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	out := fmt.Sprint(x)
-	runtime.ReadMemStats(&after)
-	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
-		t.Errorf("%d bytes allocated", allocated)
+	long := strings.Repeat("ab", 8<<20)
+	cases := []struct {
+		name string
+		x    any
+		head string
+	}{
+		{"text", sigmavectors.SigmaProposition{Type: sigmavectors.SigmaTypeDlog, Pk: core.Some("0x" + long)}, "SigmaProposition{Type: dlog, Pk: 0xabab"},
+		{"a choice of texts", sigmavectors.SigmaProposition{Type: sigmavectors.SigmaType(long)}, "SigmaProposition{Type: abab"},
+		{"an operator", jlvm.JlvmApply{Op: jlvm.JlvmOp(long)}, "JlvmApply{Op: abab"},
 	}
-	if len(out) != core.DebugBudget+len("…") || !strings.HasPrefix(out, "SigmaProposition{Type: dlog, Pk: 0xabab") {
-		t.Errorf("%d bytes, %q", len(out), out[:min(len(out), 48)])
+	for _, c := range cases {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		out := fmt.Sprint(c.x)
+		runtime.ReadMemStats(&after)
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+			t.Errorf("%s: %d bytes allocated", c.name, allocated)
+		}
+		if len(out) != core.DebugBudget+len("…") || !strings.HasPrefix(out, c.head) {
+			t.Errorf("%s: %d bytes, %q", c.name, len(out), out[:min(len(out), 48)])
+		}
 	}
 }
 

@@ -472,11 +472,12 @@ fn surrogates_passed(s: &Bound<'_, PyString>) -> PyResult<Vec<u8>> {
 /// A host binding's name as the caller's `str` gives it (jlvm.md section 4.1): its text, or, when it holds a surrogate
 /// code point, which no text holds, its code points in generalized UTF-8 (each surrogate in its 3-byte form, as
 /// `surrogatepass` writes it). Either form's byte order is code-point order, a surrogate its own code point, as every
-/// SDK orders names, and names are equal and ordered by it.
+/// SDK orders names, and names are equal and ordered by it. A name that is not text holds the bytes `surrogatepass`
+/// gave, shared, never copied, by every clone.
 #[derive(Clone)]
 pub(crate) enum HostName<'a> {
     Text(&'a str),
-    NotText(Rc<[u8]>),
+    NotText(Rc<Vec<u8>>),
 }
 
 impl PartialEq for HostName<'_> {
@@ -530,7 +531,7 @@ pub(crate) fn host_name<'a>(s: &'a Bound<'_, PyString>) -> PyResult<HostName<'a>
     let py = s.py();
     match s.to_str() {
         Ok(t) => Ok(HostName::Text(t)),
-        Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => Ok(HostName::NotText(surrogates_passed(s)?.into())),
+        Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => Ok(HostName::NotText(Rc::new(surrogates_passed(s)?))),
         Err(e) => Err(e),
     }
 }

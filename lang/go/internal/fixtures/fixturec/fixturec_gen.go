@@ -17,6 +17,9 @@ type Chain struct {
 
 	// Next is the `next` entry.
 	Next core.Optional[*Chain]
+
+	// Choice is the `choice` entry.
+	Choice core.Optional[fixtureb.Choice]
 }
 
 // EncodeChain is the canonical value of x, encoded at at.
@@ -33,12 +36,16 @@ func EncodeChain(x Chain, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("items", f0), core.Opt("next", f1))
+	f2, err := core.EncodeOptional(x.Choice, inner, fixtureb.ChoiceCodec{})
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("items", f0), core.Opt("next", f1), core.Opt("choice", f2))
 }
 
 // DecodeChain is the Chain of v.
 func DecodeChain(v core.Value) (Chain, error) {
-	f, err := core.RecordFields(v, "items", "next")
+	f, err := core.RecordFields(v, "items", "next", "choice")
 	if err != nil {
 		return Chain{}, err
 	}
@@ -50,7 +57,11 @@ func DecodeChain(v core.Value) (Chain, error) {
 	if err != nil {
 		return Chain{}, err
 	}
-	return Chain{Items: f0, Next: f1}, nil
+	f2, err := core.OptionalField(f, "choice", fixtureb.ChoiceCodec{})
+	if err != nil {
+		return Chain{}, err
+	}
+	return Chain{Items: f0, Next: f1, Choice: f2}, nil
 }
 
 // ChainCodec is Chain's codec (EncodeChain, DecodeChain), as composites and entry points take it.
@@ -78,6 +89,8 @@ func (x Chain) ShowAt(s *core.Show, depth int) {
 	core.ShowSliceOf(core.ShowValue[fixturea.Item])(s, depth+1, x.Items)
 	s.Text(", Next: ")
 	core.ShowOptionalOf(core.ShowPointerOf(core.ShowValue[Chain]))(s, depth+1, x.Next)
+	s.Text(", Choice: ")
+	core.ShowOptionalOf(core.ShowValue[fixtureb.Choice])(s, depth+1, x.Choice)
 	s.Text("}")
 }
 

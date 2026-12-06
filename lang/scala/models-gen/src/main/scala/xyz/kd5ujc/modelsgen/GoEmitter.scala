@@ -232,7 +232,8 @@ final class GoEmitter(
   /**
    * A Go `func(*core.Show, int, T)` showing a value of `t` (core.Show): an array, a map and an alias by their structure,
    * so that a cyclic record in one is shown at the depth it is reached, and anything else by core.ShowValue, which a
-   * cyclic record, a union holding one, an Optional or a TextMap answers by showing itself.
+   * cyclic record, a union holding one, an Optional or a TextMap answers by showing itself, as do a text choice and a
+   * union's wrapper of another package's alternative.
    */
   private def shower(rule: QName, t: FieldType, from: String): Either[GenError, String] = t match {
     case FieldType.Ref(q) =>
@@ -469,7 +470,7 @@ final class GoEmitter(
     members:    Vector[(String, String, Vector[String])],
     enc:        String,
     dec:        String,
-    extra:      String = ""
+    extra:      String
   ): String = {
     val from = rule.module
     val value = rt(from, "Value")
@@ -539,7 +540,13 @@ final class GoEmitter(
     val n = typeName(rule)
     val enc = s"""${rt(rule.module, "EncodeTextChoice")}(x, x.Valid(), ${string(n)}, at)"""
     val dec = s"""${rt(rule.module, "DecodeTextChoice")}(v, $n.Valid)"""
-    closed(rule, n, "string", members.map { case (m, t, d) => (m, string(t), d) }, enc, dec)
+    val show =
+      s"""
+         |
+         |// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (${rt(rule.module, "Show")}): a caller
+         |// may build one of any length, which a recursive model holding it would otherwise format whole.
+         |func (x $n) ShowAt(s *${rt(rule.module, "Show")}, _ int) { s.Text(string(x)) }""".stripMargin
+    closed(rule, n, "string", members.map { case (m, t, d) => (m, string(t), d) }, enc, dec, show)
   }
 
   /** The constant naming `text` in the closed text type `q`. */
@@ -603,7 +610,17 @@ final class GoEmitter(
         val wrappers = declared.map { a =>
           val body = a.wraps.fold("struct{}")(w => s"struct {\n\t// Value is the alternative.\n\tValue $w\n}")
           val what = a.wraps.fold(s"the text ${a.source}")(w => s"a $w")
-          s"// ${a.tpe} is $what, an alternative of $n.\ntype ${a.tpe} $body"
+          // a wrapper shows its value as a recursive model's own does, so a text choice or a cyclic record it holds is
+          // read only as far as the budget holds
+          val show = a.wraps.fold("")(_ => s"""
+             |
+             |// ShowAt writes x into s as fmt formats it, its value by ${rt(from, "ShowValue")}, depth levels in (${rt(from, "Show")}).
+             |func (x ${a.tpe}) ShowAt(s *${rt(from, "Show")}, depth int) {
+             |\ts.Text("{")
+             |\t${rt(from, "ShowValue")}(s, depth, x.Value)
+             |\ts.Text("}")
+             |}""".stripMargin)
+          s"// ${a.tpe} is $what, an alternative of $n.\ntype ${a.tpe} $body$show"
         }
         val markers = all.map(a => s"func (${a.tpe}) $marker() {}")
         val cases = all.map { a =>

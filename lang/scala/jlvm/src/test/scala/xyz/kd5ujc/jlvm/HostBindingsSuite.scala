@@ -15,7 +15,7 @@ import weaver.{Expectations, IOSuite}
  * The host bindings are read as given and never merged (jlvm.md section 4.1): before an evaluation compiles or runs,
  * with no gas used, a limit over the maximum is `Limit`, then a name given twice is `DuplicateBinding`, then a name that
  * is not text is `BindingName`, the first such name in code-point order; only then is the program compiled. The
- * bindings are traversed once.
+ * bindings are traversed once, and none past a name's second appearance.
  */
 object HostBindingsSuite extends IOSuite {
   override type Res = Jlvm
@@ -120,6 +120,17 @@ object HostBindingsSuite extends IOSuite {
           )
         )
         .and(expect(unread.iterator.hasNext, "the bindings are not read past a refused limit"))
+    }
+  }
+
+  test("none is read past a name's second appearance, so a name given twice is refused before an unbounded tail") { jlvm =>
+    IO {
+      val twice = once("a" -> CInt(1), "a" -> CInt(2), "\ud800" -> CNull, "b" -> CNull)
+      val unbounded = LazyList("a" -> CInt(1), "a" -> CInt(2)) #::: LazyList.from(0).map(i => s"n$i" -> CNull)
+      expect
+        .same(Outcome(Gas.Zero, Left(duplicate)), jlvm.evaluate(readA, CNull, twice, Config()))
+        .and(expect.same(List("\ud800", "b"), twice.iterator.map(_._1).toList))
+        .and(refused("before an unbounded tail", duplicate, both(jlvm, readA, unbounded, GasLimit.Default.requested)))
     }
   }
 

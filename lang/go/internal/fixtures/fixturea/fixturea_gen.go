@@ -153,6 +153,10 @@ func AllInnerErrorKind() []InnerErrorKind {
 	return []InnerErrorKind{InnerErrorKindBroken, InnerErrorKindGone}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x InnerErrorKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeInnerErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeInnerErrorKind(x InnerErrorKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "InnerErrorKind", at)
@@ -278,6 +282,10 @@ func (x Mode) Valid() bool {
 func AllMode() []Mode {
 	return []Mode{ModeOn, ModeOff}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x Mode) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeMode is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeMode(x Mode, at core.Encoding) (core.Value, error) {
@@ -406,6 +414,10 @@ func (x NoticeKind) Valid() bool {
 func AllNoticeKind() []NoticeKind {
 	return []NoticeKind{NoticeKindOnly}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x NoticeKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeNoticeKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNoticeKind(x NoticeKind, at core.Encoding) (core.Value, error) {

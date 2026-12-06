@@ -405,7 +405,7 @@ mod tests {
     fn the_first_refused_name_before_the_first_that_is_not_text_is_the_first_in_code_point_order() {
         let ceiling = TooLarge { limit: 1 };
         let short = |t: &str| if t.len() < 2 { Ok(()) } else { Err(ceiling) };
-        let surrogate = HostName::NotText(Rc::from(&b"\xed\xa0\x80"[..]));
+        let surrogate = HostName::NotText(Rc::new(b"\xed\xa0\x80".to_vec()));
         let names = [
             HostName::Text("bb"),
             HostName::Text("\u{e000}x"),

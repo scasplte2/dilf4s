@@ -1408,6 +1408,10 @@ func AllKeyCheck() []KeyCheck {
 	return []KeyCheck{KeyCheckBip39Entropy, KeyCheckBip39Phrase, KeyCheckBip39Seed, KeyCheckWordList, KeyCheckSlip10, KeyCheckBip32, KeyCheckBip32Public, KeyCheckIcarusPublic}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x KeyCheck) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeKeyCheck is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeKeyCheck(x KeyCheck, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "KeyCheck", at)
@@ -1611,6 +1615,10 @@ func (x KeyPart) Valid() bool {
 func AllKeyPart() []KeyPart {
 	return []KeyPart{KeyPartSigningKey, KeyPartVerifyingKey}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x KeyPart) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeKeyPart is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeKeyPart(x KeyPart, at core.Encoding) (core.Value, error) {
@@ -2635,6 +2643,10 @@ func (x VerificationPart) Valid() bool {
 func AllVerificationPart() []VerificationPart {
 	return []VerificationPart{VerificationPartVerifyingKey, VerificationPartMessage, VerificationPartSignature}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x VerificationPart) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeVerificationPart is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeVerificationPart(x VerificationPart, at core.Encoding) (core.Value, error) {

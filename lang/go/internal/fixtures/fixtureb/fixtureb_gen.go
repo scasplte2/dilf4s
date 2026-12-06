@@ -110,6 +110,13 @@ type ChoiceItem struct {
 	Value fixturea.Item
 }
 
+// ShowAt writes x into s as fmt formats it, its value by core.ShowValue, depth levels in (core.Show).
+func (x ChoiceItem) ShowAt(s *core.Show, depth int) {
+	s.Text("{")
+	core.ShowValue(s, depth, x.Value)
+	s.Text("}")
+}
+
 // ChoiceEmpty is the text "empty", an alternative of Choice.
 type ChoiceEmpty struct{}
 
@@ -117,6 +124,13 @@ type ChoiceEmpty struct{}
 type ChoiceMode struct {
 	// Value is the alternative.
 	Value fixturea.Mode
+}
+
+// ShowAt writes x into s as fmt formats it, its value by core.ShowValue, depth levels in (core.Show).
+func (x ChoiceMode) ShowAt(s *core.Show, depth int) {
+	s.Text("{")
+	core.ShowValue(s, depth, x.Value)
+	s.Text("}")
 }
 
 func (ChoiceItem) isChoice() {}
@@ -798,6 +812,10 @@ func AllOp() []Op {
 	return []Op{OpNot, OpEq}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x Op) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeOp is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeOp(x Op, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "Op", at)
@@ -984,6 +1002,10 @@ func (x OuterErrorKind) Valid() bool {
 func AllOuterErrorKind() []OuterErrorKind {
 	return []OuterErrorKind{OuterErrorKindWrap, OuterErrorKindBare}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x OuterErrorKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeOuterErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeOuterErrorKind(x OuterErrorKind, at core.Encoding) (core.Value, error) {

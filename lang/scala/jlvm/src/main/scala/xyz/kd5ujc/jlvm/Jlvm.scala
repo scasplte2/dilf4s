@@ -67,7 +67,8 @@ final class Jlvm private (crypto: CryptoOps) {
    * Evaluates `compiled` against `data`. `env` holds the host bindings by name, as the host gives them (a `Map`, or
    * entries that may name a binding twice), read as `$name` (e.g. `$ordinal`); `let` and callback bindings shadow them.
    * Out of gas, the whole limit is used. Refused before it runs, with no gas used ([[admitted]]): a limit over
-   * [[GasLimit.Max]] (`Limit`), then a name `env` gives twice, then a name that is not text. `env` is traversed once.
+   * [[GasLimit.Max]] (`Limit`), then a name `env` gives twice, then a name that is not text. `env` is traversed once,
+   * and none of it past a name's second appearance.
    *
    * Every byte string in `data`, `env` and a program's literals is flat ([[FlatBytes]]: core's `CBytes` compacts what it
    * is given, once, when the host builds the value), so none is a rope. A host's lazy view (`ByteVector.viewAt`, `map`,
@@ -94,18 +95,15 @@ final class Jlvm private (crypto: CryptoOps) {
    * The host bindings an evaluation runs with, `env` traversed once, so the names checked are the ones bound (a view or
    * a collection that can be traversed only once gives no other); or what it refuses before it compiles or runs, with
    * no gas used (jlvm.md section 4.1): a limit over [[GasLimit.Max]] (`Limit`), before `env` is read; then the names
-   * ([[HostNames.refusal]]): a name `env` gives twice (`Malformed` `DuplicateBinding`), then a name that is not text,
-   * the first in code-point order (`Malformed` `BindingName`). Host bindings are never merged, so none is dropped or
-   * replaced.
+   * ([[HostNames.admitted]]): a name `env` gives twice (`Malformed` `DuplicateBinding`), none past its second
+   * appearance read, then a name that is not text, the first in code-point order (`Malformed` `BindingName`). Host
+   * bindings are never merged, so none is dropped or replaced.
    */
   private def admitted(
     env:    Iterable[(String, CanonicalValue)],
     config: Config
   ): Either[JlvmError, Vector[(String, CanonicalValue)]] =
-    GasLimit
-      .refusal(config.limit)
-      .toLeft(env.toVector)
-      .flatMap(entries => HostNames.refusal(entries.view.map(_._1)).toLeft(entries))
+    GasLimit.refusal(config.limit).toLeft(env).flatMap(HostNames.admitted)
 
   private def refused(e: JlvmError): Outcome = Outcome(Gas.Zero, Left(e))
 

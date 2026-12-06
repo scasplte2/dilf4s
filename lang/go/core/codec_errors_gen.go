@@ -163,6 +163,10 @@ func AllBuildErrorKind() []BuildErrorKind {
 	return []BuildErrorKind{BuildErrorKindCanonical, BuildErrorKindTooManyCopies}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x BuildErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeBuildErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeBuildErrorKind(x BuildErrorKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "BuildErrorKind", at)
@@ -877,6 +881,10 @@ func AllCanonicalErrorKind() []CanonicalErrorKind {
 	return []CanonicalErrorKind{CanonicalErrorKindUnpairedSurrogate, CanonicalErrorKindDuplicateKey, CanonicalErrorKindRationalTooWide, CanonicalErrorKindIntegerTooWide, CanonicalErrorKindJsonSyntax, CanonicalErrorKindInvalidNumber, CanonicalErrorKindNotJsonRepresentable, CanonicalErrorKindTypeMismatch, CanonicalErrorKindUnexpectedEnd, CanonicalErrorKindTrailingBytes, CanonicalErrorKindDepthExceeded, CanonicalErrorKindNonCanonical, CanonicalErrorKindUnsupported, CanonicalErrorKindInvalidUtf8}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x CanonicalErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeCanonicalErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeCanonicalErrorKind(x CanonicalErrorKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "CanonicalErrorKind", at)
@@ -987,6 +995,10 @@ func (x CodecMisuse) Valid() bool {
 func AllCodecMisuse() []CodecMisuse {
 	return []CodecMisuse{CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaTextLiteral, CodecMisuseSchemaIntegerLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder, CodecMisuseNoEncoder, CodecMisuseEncodedNotAValue}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x CodecMisuse) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeCodecMisuse is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeCodecMisuse(x CodecMisuse, at Encoding) (Value, error) {
@@ -1965,6 +1977,10 @@ func AllDecodeReasonKind() []DecodeReasonKind {
 	return []DecodeReasonKind{DecodeReasonKindExpectedType, DecodeReasonKindIntegerRange, DecodeReasonKindByteLength, DecodeReasonKindTextLength, DecodeReasonKindArrayLength, DecodeReasonKindMissingKey, DecodeReasonKindUnknownKeys, DecodeReasonKindIntegerLiteral, DecodeReasonKindTextLiteral, DecodeReasonKindPatternMismatch, DecodeReasonKindUnknownTextAlternative, DecodeReasonKindNoMapAlternative, DecodeReasonKindUnknownEnumInteger, DecodeReasonKindInvalidPreview, DecodeReasonKindOverWeight, DecodeReasonKindCanonical, DecodeReasonKindMisuse}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x DecodeReasonKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeDecodeReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeDecodeReasonKind(x DecodeReasonKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "DecodeReasonKind", at)
@@ -2161,6 +2177,10 @@ func AllDecodeRefusalKind() []DecodeRefusalKind {
 	return []DecodeRefusalKind{DecodeRefusalKindCanonical, DecodeRefusalKindDecode}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x DecodeRefusalKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeDecodeRefusalKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeDecodeRefusalKind(x DecodeRefusalKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "DecodeRefusalKind", at)
@@ -2334,6 +2354,10 @@ func (x EncodeErrorKind) Valid() bool {
 func AllEncodeErrorKind() []EncodeErrorKind {
 	return []EncodeErrorKind{EncodeErrorKindTooLarge, EncodeErrorKindTypeMismatch}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x EncodeErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeEncodeErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeEncodeErrorKind(x EncodeErrorKind, at Encoding) (Value, error) {
@@ -2691,6 +2715,10 @@ func AllHostType() []HostType {
 	return []HostType{HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeOptional, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeBackends, HostTypeBloomFilter, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeWordListLanguage, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesConstruction, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeCompiledProgram, HostTypeBindings, HostTypeGasSchedule}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x HostType) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeHostType is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeHostType(x HostType, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "HostType", at)
@@ -2876,6 +2904,10 @@ func AllIntegerBoundKind() []IntegerBoundKind {
 	return []IntegerBoundKind{IntegerBoundKindExact, IntegerBoundKindWide}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x IntegerBoundKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeIntegerBoundKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeIntegerBoundKind(x IntegerBoundKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "IntegerBoundKind", at)
@@ -3047,6 +3079,10 @@ func (x JsonDecoderPathKind) Valid() bool {
 func AllJsonDecoderPathKind() []JsonDecoderPathKind {
 	return []JsonDecoderPathKind{JsonDecoderPathKindUnnamed, JsonDecoderPathKindPath}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JsonDecoderPathKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeJsonDecoderPathKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJsonDecoderPathKind(x JsonDecoderPathKind, at Encoding) (Value, error) {
@@ -3262,6 +3298,10 @@ func AllJsonDecoderReasonKind() []JsonDecoderReasonKind {
 	return []JsonDecoderReasonKind{JsonDecoderReasonKindWrongType, JsonDecoderReasonKindMissingField, JsonDecoderReasonKindCustom}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JsonDecoderReasonKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeJsonDecoderReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJsonDecoderReasonKind(x JsonDecoderReasonKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "JsonDecoderReasonKind", at)
@@ -3325,6 +3365,10 @@ func (x JsonKind) Valid() bool {
 func AllJsonKind() []JsonKind {
 	return []JsonKind{JsonKindNull, JsonKindBoolean, JsonKindNumber, JsonKindText, JsonKindArray, JsonKindObject}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JsonKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeJsonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJsonKind(x JsonKind, at Encoding) (Value, error) {
@@ -3398,6 +3442,10 @@ func (x JsonSyntaxReason) Valid() bool {
 func AllJsonSyntaxReason() []JsonSyntaxReason {
 	return []JsonSyntaxReason{JsonSyntaxReasonExpectedValue, JsonSyntaxReasonExpectedMemberName, JsonSyntaxReasonExpectedColon, JsonSyntaxReasonExpectedCommaOrBracket, JsonSyntaxReasonExpectedCommaOrBrace, JsonSyntaxReasonTrailingContent, JsonSyntaxReasonUnterminatedString, JsonSyntaxReasonControlCharacter, JsonSyntaxReasonInvalidEscape}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JsonSyntaxReason) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeJsonSyntaxReason is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJsonSyntaxReason(x JsonSyntaxReason, at Encoding) (Value, error) {
@@ -3478,6 +3526,10 @@ func AllNonCanonicalReason() []NonCanonicalReason {
 	return []NonCanonicalReason{NonCanonicalReasonNonShortestArgument, NonCanonicalReasonKeyOrder, NonCanonicalReasonNullMapValue, NonCanonicalReasonBignumLeadingZero, NonCanonicalReasonBignumInRange, NonCanonicalReasonBignumNotBytes, NonCanonicalReasonRationalNotPair, NonCanonicalReasonRationalNotInteger, NonCanonicalReasonRationalDenominator, NonCanonicalReasonRationalNotReduced}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x NonCanonicalReason) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeNonCanonicalReason is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNonCanonicalReason(x NonCanonicalReason, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "NonCanonicalReason", at)
@@ -3533,6 +3585,10 @@ func (x NotJson) Valid() bool {
 func AllNotJson() []NotJson {
 	return []NotJson{NotJsonBytes, NotJsonNonTerminatingRational, NotJsonOverLongNumber}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x NotJson) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeNotJson is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNotJson(x NotJson, at Encoding) (Value, error) {
@@ -3781,6 +3837,10 @@ func AllNumberBoundKind() []NumberBoundKind {
 	return []NumberBoundKind{NumberBoundKindDigits, NumberBoundKindScale, NumberBoundKindExponents}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x NumberBoundKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeNumberBoundKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNumberBoundKind(x NumberBoundKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "NumberBoundKind", at)
@@ -4025,6 +4085,10 @@ func AllNumberErrorKind() []NumberErrorKind {
 	return []NumberErrorKind{NumberErrorKindDivisionByZero, NumberErrorKindRationalTooWide, NumberErrorKindIntegerTooWide, NumberErrorKindTypeMismatch}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x NumberErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeNumberErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeNumberErrorKind(x NumberErrorKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "NumberErrorKind", at)
@@ -4198,6 +4262,10 @@ func AllPathSegmentKind() []PathSegmentKind {
 	return []PathSegmentKind{PathSegmentKindKey, PathSegmentKindIndex}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x PathSegmentKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodePathSegmentKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodePathSegmentKind(x PathSegmentKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "PathSegmentKind", at)
@@ -4253,6 +4321,10 @@ func (x PreviewRefusal) Valid() bool {
 func AllPreviewRefusal() []PreviewRefusal {
 	return []PreviewRefusal{PreviewRefusalHeadTooLong, PreviewRefusalLengthBelowHead, PreviewRefusalHeadNotFull}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x PreviewRefusal) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodePreviewRefusal is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodePreviewRefusal(x PreviewRefusal, at Encoding) (Value, error) {
@@ -4311,6 +4383,10 @@ func (x ProfilePattern) Valid() bool {
 func AllProfilePattern() []ProfilePattern {
 	return []ProfilePattern{ProfilePatternHex, ProfilePatternHex0x, ProfilePatternDecimal, ProfilePatternStateKey}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x ProfilePattern) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeProfilePattern is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeProfilePattern(x ProfilePattern, at Encoding) (Value, error) {
@@ -4486,6 +4562,10 @@ func (x RenderErrorKind) Valid() bool {
 func AllRenderErrorKind() []RenderErrorKind {
 	return []RenderErrorKind{RenderErrorKindCanonical, RenderErrorKindTooLarge}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x RenderErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeRenderErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeRenderErrorKind(x RenderErrorKind, at Encoding) (Value, error) {
@@ -5469,6 +5549,10 @@ func AllSchemaReasonKind() []SchemaReasonKind {
 	return []SchemaReasonKind{SchemaReasonKindScaleBound, SchemaReasonKindJsonDecoderRefusal, SchemaReasonKindIntegerRange, SchemaReasonKindByteLength, SchemaReasonKindTextLength, SchemaReasonKindArrayLength, SchemaReasonKindPatternMismatch, SchemaReasonKindIntegerLiteral, SchemaReasonKindTextLiteral, SchemaReasonKindUnknownTextAlternative, SchemaReasonKindUnknownEnumCase, SchemaReasonKindNoAlternative, SchemaReasonKindInvalidPreview, SchemaReasonKindMisuse, SchemaReasonKindArgumentType, SchemaReasonKindReceiverType, SchemaReasonKindValueType}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x SchemaReasonKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeSchemaReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeSchemaReasonKind(x SchemaReasonKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "SchemaReasonKind", at)
@@ -5870,6 +5954,10 @@ func AllStateKeyErrorKind() []StateKeyErrorKind {
 	return []StateKeyErrorKind{StateKeyErrorKindEmpty, StateKeyErrorKindTooLong, StateKeyErrorKindNotUtf8, StateKeyErrorKindTooManySegments, StateKeyErrorKindInvalidSegment, StateKeyErrorKindSegmentTooLong, StateKeyErrorKindNamespaceFull}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x StateKeyErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeStateKeyErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStateKeyErrorKind(x StateKeyErrorKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "StateKeyErrorKind", at)
@@ -6183,6 +6271,10 @@ func AllUnsupportedItemKind() []UnsupportedItemKind {
 	return []UnsupportedItemKind{UnsupportedItemKindFloatOrSimple, UnsupportedItemKindSimpleValue, UnsupportedItemKindIndefiniteLength, UnsupportedItemKindReservedInfo, UnsupportedItemKindTag, UnsupportedItemKindNonTextKey}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x UnsupportedItemKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
 // EncodeUnsupportedItemKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeUnsupportedItemKind(x UnsupportedItemKind, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "UnsupportedItemKind", at)
@@ -6251,6 +6343,10 @@ func (x ValueKind) Valid() bool {
 func AllValueKind() []ValueKind {
 	return []ValueKind{ValueKindNull, ValueKindBool, ValueKindInt, ValueKindRational, ValueKindText, ValueKindBytes, ValueKindArray, ValueKindMap}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x ValueKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
 
 // EncodeValueKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeValueKind(x ValueKind, at Encoding) (Value, error) {

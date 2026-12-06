@@ -173,6 +173,13 @@ type ZkJlvmOutcomeHexZkJlvmError struct {
 	Value zkjlvm.ZkJlvmError
 }
 
+// ShowAt writes x into s as fmt formats it, its value by core.ShowValue, depth levels in (core.Show).
+func (x ZkJlvmOutcomeHexZkJlvmError) ShowAt(s *core.Show, depth int) {
+	s.Text("{")
+	core.ShowValue(s, depth, x.Value)
+	s.Text("}")
+}
+
 func (ZkJlvmResultHex) isZkJlvmOutcomeHex() {}
 
 func (ZkJlvmOutcomeHexZkJlvmError) isZkJlvmOutcomeHex() {}

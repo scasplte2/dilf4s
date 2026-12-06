@@ -60,6 +60,10 @@ func AllStoreBackendOperation() []StoreBackendOperation {
 	return []StoreBackendOperation{StoreBackendOperationLoadLibrary, StoreBackendOperationOpen, StoreBackendOperationCompact, StoreBackendOperationGet, StoreBackendOperationMultiGet, StoreBackendOperationBatchPut, StoreBackendOperationBatchDelete, StoreBackendOperationWrite, StoreBackendOperationSeek, StoreBackendOperationIterate, StoreBackendOperationStatus}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x StoreBackendOperation) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeStoreBackendOperation is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStoreBackendOperation(x StoreBackendOperation, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "StoreBackendOperation", at)
@@ -255,6 +259,10 @@ func AllStoreConfigReasonKind() []StoreConfigReasonKind {
 	return []StoreConfigReasonKind{StoreConfigReasonKindScanChunkSize, StoreConfigReasonKindBlockCacheBytes}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x StoreConfigReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeStoreConfigReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStoreConfigReasonKind(x StoreConfigReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "StoreConfigReasonKind", at)
@@ -321,6 +329,10 @@ func (x StoreContext) Valid() bool {
 func AllStoreContext() []StoreContext {
 	return []StoreContext{StoreContextKey, StoreContextValue, StoreContextNamespace, StoreContextStateKey, StoreContextVersionRecord, StoreContextTrieNode, StoreContextMerkleLogState}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x StoreContext) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeStoreContext is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStoreContext(x StoreContext, at core.Encoding) (core.Value, error) {
@@ -1019,6 +1031,10 @@ func AllStoreCorruptionReasonKind() []StoreCorruptionReasonKind {
 	return []StoreCorruptionReasonKind{StoreCorruptionReasonKindWidth, StoreCorruptionReasonKindVersionRecordCount, StoreCorruptionReasonKindValue, StoreCorruptionReasonKindHash, StoreCorruptionReasonKindTrieBranchInvariant, StoreCorruptionReasonKindNodeHashMismatch, StoreCorruptionReasonKindMissingPerfectNode, StoreCorruptionReasonKindSequenceRecordTooShort, StoreCorruptionReasonKindMissingSequenceEntry, StoreCorruptionReasonKindMissingHead, StoreCorruptionReasonKindStoresOutOfStep, StoreCorruptionReasonKindIndexOutOfStep}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x StoreCorruptionReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeStoreCorruptionReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStoreCorruptionReasonKind(x StoreCorruptionReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "StoreCorruptionReasonKind", at)
@@ -1538,6 +1554,10 @@ func AllStoreEncodingReasonKind() []StoreEncodingReasonKind {
 	return []StoreEncodingReasonKind{StoreEncodingReasonKindFixedWidth, StoreEncodingReasonKindInvalidUtf8, StoreEncodingReasonKindUnterminatedComponent, StoreEncodingReasonKindInvalidEscape, StoreEncodingReasonKindValue, StoreEncodingReasonKindHash, StoreEncodingReasonKindEncodedSize, StoreEncodingReasonKindStateKey, StoreEncodingReasonKindNamespaceCharacters, StoreEncodingReasonKindNamespaceBytes}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x StoreEncodingReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeStoreEncodingReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStoreEncodingReasonKind(x StoreEncodingReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "StoreEncodingReasonKind", at)
@@ -2014,6 +2034,10 @@ func AllStoreErrorKind() []StoreErrorKind {
 	return []StoreErrorKind{StoreErrorKindEncoding, StoreErrorKindNotFound, StoreErrorKindVersionConflict, StoreErrorKindUnknownVersion, StoreErrorKindPruned, StoreErrorKindBackend, StoreErrorKindCorrupt, StoreErrorKindInvalidConfig}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x StoreErrorKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeStoreErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStoreErrorKind(x StoreErrorKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "StoreErrorKind", at)
@@ -2067,6 +2091,10 @@ func (x StoreRecord) Valid() bool {
 func AllStoreRecord() []StoreRecord {
 	return []StoreRecord{StoreRecordVersion, StoreRecordTrieState, StoreRecordVersionIndex}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x StoreRecord) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeStoreRecord is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeStoreRecord(x StoreRecord, at core.Encoding) (core.Value, error) {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -65,6 +66,38 @@ func TestShowReadsTextBytesAndKeysOnlyAsFarAsTheBudget(t *testing.T) {
 		}
 		if len(out) > DebugBudget+len("…") || !strings.HasSuffix(out, "…") || !strings.HasPrefix(out, c.head) {
 			t.Errorf("%s: %d bytes, %q…%q", c.name, len(out), out[:min(len(out), 16)], out[max(0, len(out)-8):])
+		}
+	}
+}
+
+// A map's key, quoted only as far as the budget shows it, shows as the prefix of its whole quoted form that the budget
+// holds, whatever the key holds: continuation bytes alone, a code point cut short, controls, or U+FFFD itself.
+func TestShowQuotesAKeyAsItsWholeQuotedFormWithinTheBudget(t *testing.T) {
+	keys := []string{
+		strings.Repeat("\x80", 40),
+		strings.Repeat("é\x80\xff", 12),
+		strings.Repeat("\xe2\x82", 15) + "x",
+		strings.Repeat("é", 20),
+		strings.Repeat("😀", 10),
+		strings.Repeat("\x00\n", 12),
+		strings.Repeat("�", 12),
+	}
+	for _, k := range keys {
+		m, err := NewTextMap(TextEntry[int]{Key: k, Value: 1})
+		if err != nil {
+			t.Fatalf("%q: %v", k, err)
+		}
+		for budget := 0; budget <= len(strconv.Quote(k))+8; budget++ {
+			s := Show{left: budget}
+			ShowTextMapOf(ShowValue[int])(&s, 0, m)
+			whole := Show{left: budget}
+			whole.Text("{")
+			whole.Text(strconv.Quote(k) + ": ")
+			whole.Text("1")
+			whole.Text("}")
+			if got, want := s.b.String(), whole.b.String(); got != want {
+				t.Errorf("%q within %d bytes: %q, want %q", k, budget, got, want)
+			}
 		}
 	}
 }

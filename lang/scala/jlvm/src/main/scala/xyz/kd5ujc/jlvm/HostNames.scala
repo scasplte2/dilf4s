@@ -1,5 +1,7 @@
 package xyz.kd5ujc.jlvm
 
+import cats.syntax.all._
+
 import scala.annotation.tailrec
 import scala.collection.immutable.TreeSet
 
@@ -41,12 +43,22 @@ object HostNames {
     names.iterator.filter(CanonicalValue.text(_).isLeft).minOption(using Order)
 
   /**
-   * Why an evaluation refuses its host bindings before it compiles or runs (jlvm.md section 4.1): a name given twice
-   * (`Malformed` `DuplicateBinding`), then a name that is not text, the first in code-point order (`Malformed`
+   * The host bindings an evaluation runs with, `entries` read in one traversal, in the order given; or why it refuses
+   * them before it compiles or runs (jlvm.md section 4.1): a name given twice (`Malformed` `DuplicateBinding`), at its
+   * second appearance, none past it read; then a name that is not text, the first in code-point order (`Malformed`
    * `BindingName`, previewed).
    */
-  def refusal(names: Iterable[String]): Option[JlvmError] =
-    repeated(names)
-      .map(_ => JlvmError.Malformed(JlvmError.MalformedReason.DuplicateBinding))
-      .orElse(notText(names).map(n => JlvmError.Malformed(JlvmError.MalformedReason.BindingName(Preview.of(n)))))
+  def admitted[A](entries: Iterable[(String, A)]): Either[JlvmError, Vector[(String, A)]] =
+    LazyList
+      .from(entries)
+      .foldLeftM[Either[JlvmError, *], (TreeSet[String], Vector[(String, A)])]((TreeSet.empty[String], Vector.empty)) {
+        case ((seen, read), entry @ (name, _)) =>
+          Either.cond(!seen(name), (seen + name, read :+ entry), JlvmError.Malformed(JlvmError.MalformedReason.DuplicateBinding))
+      }
+      .flatMap {
+        case (_, read) =>
+          notText(read.view.map(_._1))
+            .map(n => JlvmError.Malformed(JlvmError.MalformedReason.BindingName(Preview.of(n))))
+            .toLeft(read)
+      }
 }

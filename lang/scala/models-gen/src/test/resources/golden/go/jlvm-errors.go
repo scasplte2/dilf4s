@@ -210,6 +210,10 @@ func AllJlvmArgumentCountKind() []JlvmArgumentCountKind {
 	return []JlvmArgumentCountKind{JlvmArgumentCountKindExactly, JlvmArgumentCountKindBetween, JlvmArgumentCountKindAtLeast}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmArgumentCountKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmArgumentCountKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmArgumentCountKind(x JlvmArgumentCountKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmArgumentCountKind", at)
@@ -435,6 +439,10 @@ func AllJlvmArithmeticReasonKind() []JlvmArithmeticReasonKind {
 	return []JlvmArithmeticReasonKind{JlvmArithmeticReasonKindDivisionByZero, JlvmArithmeticReasonKindExponentRange, JlvmArithmeticReasonKindNonTerminatingDecimal}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmArithmeticReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmArithmeticReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmArithmeticReasonKind(x JlvmArithmeticReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmArithmeticReasonKind", at)
@@ -649,6 +657,10 @@ func AllJlvmCallNameKind() []JlvmCallNameKind {
 	return []JlvmCallNameKind{JlvmCallNameKindOperation, JlvmCallNameKindVariable, JlvmCallNameKindRemoved}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmCallNameKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmCallNameKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmCallNameKind(x JlvmCallNameKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmCallNameKind", at)
@@ -838,6 +850,10 @@ func (x JlvmConstructKind) Valid() bool {
 func AllJlvmConstructKind() []JlvmConstructKind {
 	return []JlvmConstructKind{JlvmConstructKindOperation, JlvmConstructKindArrayLiteral, JlvmConstructKindObjectLiteral}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmConstructKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeJlvmConstructKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmConstructKind(x JlvmConstructKind, at core.Encoding) (core.Value, error) {
@@ -1392,6 +1408,10 @@ func AllJlvmCryptoCauseKind() []JlvmCryptoCauseKind {
 	return []JlvmCryptoCauseKind{JlvmCryptoCauseKindSigning, JlvmCryptoCauseKindSigma, JlvmCryptoCauseKindZk, JlvmCryptoCauseKindGroth16, JlvmCryptoCauseKindVrf, JlvmCryptoCauseKindHash, JlvmCryptoCauseKindMerkle, JlvmCryptoCauseKindTrie, JlvmCryptoCauseKindPoseidon, JlvmCryptoCauseKindPoseidonMerkle}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmCryptoCauseKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmCryptoCauseKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmCryptoCauseKind(x JlvmCryptoCauseKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmCryptoCauseKind", at)
@@ -1831,6 +1851,10 @@ func AllJlvmCryptoReasonKind() []JlvmCryptoReasonKind {
 	return []JlvmCryptoReasonKind{JlvmCryptoReasonKindRefused, JlvmCryptoReasonKindUnavailable, JlvmCryptoReasonKindNoRecoveredKey, JlvmCryptoReasonKindByteWidth, JlvmCryptoReasonKindPairCount, JlvmCryptoReasonKindPairWidth, JlvmCryptoReasonKindTreeSize, JlvmCryptoReasonKindTreeHead}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmCryptoReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmCryptoReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmCryptoReasonKind(x JlvmCryptoReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmCryptoReasonKind", at)
@@ -2260,6 +2284,10 @@ func (x JlvmDomainReasonKind) Valid() bool {
 func AllJlvmDomainReasonKind() []JlvmDomainReasonKind {
 	return []JlvmDomainReasonKind{JlvmDomainReasonKindEmptySeparator, JlvmDomainReasonKindInvalidHex, JlvmDomainReasonKindNegativeInteger, JlvmDomainReasonKindPathSegmentWidth, JlvmDomainReasonKindMerkleProfile, JlvmDomainReasonKindTrieModeShape, JlvmDomainReasonKindTrieMode, JlvmDomainReasonKindIntegerWidth, JlvmDomainReasonKindIntegerDoesNotFit, JlvmDomainReasonKindComputedPath}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmDomainReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeJlvmDomainReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmDomainReasonKind(x JlvmDomainReasonKind, at core.Encoding) (core.Value, error) {
@@ -2761,6 +2789,10 @@ func (x JlvmErrorKind) Valid() bool {
 func AllJlvmErrorKind() []JlvmErrorKind {
 	return []JlvmErrorKind{JlvmErrorKindMalformed, JlvmErrorKindType, JlvmErrorKindArity, JlvmErrorKindArithmetic, JlvmErrorKindDomain, JlvmErrorKindCrypto, JlvmErrorKindLimit, JlvmErrorKindOutOfGas}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmErrorKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeJlvmErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmErrorKind(x JlvmErrorKind, at core.Encoding) (core.Value, error) {
@@ -3450,6 +3482,10 @@ func (x JlvmLimitReasonKind) Valid() bool {
 func AllJlvmLimitReasonKind() []JlvmLimitReasonKind {
 	return []JlvmLimitReasonKind{JlvmLimitReasonKindNumberBits, JlvmLimitReasonKindValueWeight, JlvmLimitReasonKindCanonical, JlvmLimitReasonKindValueEncoding, JlvmLimitReasonKindDedupElements, JlvmLimitReasonKindNegativeGas, JlvmLimitReasonKindGasRange, JlvmLimitReasonKindSurfaceDepth, JlvmLimitReasonKindProgramSize, JlvmLimitReasonKindProgramDepth, JlvmLimitReasonKindCanonicalDepth, JlvmLimitReasonKindCanonicalWeight, JlvmLimitReasonKindProgramEncoding}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmLimitReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeJlvmLimitReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmLimitReasonKind(x JlvmLimitReasonKind, at core.Encoding) (core.Value, error) {
@@ -4679,6 +4715,10 @@ func AllJlvmMalformedReasonKind() []JlvmMalformedReasonKind {
 	return []JlvmMalformedReasonKind{JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmMalformedReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmMalformedReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmMalformedReasonKind(x JlvmMalformedReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmMalformedReasonKind", at)
@@ -4729,6 +4769,10 @@ func (x JlvmOperationForm) Valid() bool {
 func AllJlvmOperationForm() []JlvmOperationForm {
 	return []JlvmOperationForm{JlvmOperationFormStrict, JlvmOperationFormLookup}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmOperationForm) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeJlvmOperationForm is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmOperationForm(x JlvmOperationForm, at core.Encoding) (core.Value, error) {
@@ -4903,6 +4947,10 @@ func AllJlvmPathRefusalKind() []JlvmPathRefusalKind {
 	return []JlvmPathRefusalKind{JlvmPathRefusalKindEmptyPathSegment, JlvmPathRefusalKindEmptyBindingName}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmPathRefusalKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmPathRefusalKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmPathRefusalKind(x JlvmPathRefusalKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmPathRefusalKind", at)
@@ -4965,6 +5013,10 @@ func (x JlvmRemovedOp) Valid() bool {
 func AllJlvmRemovedOp() []JlvmRemovedOp {
 	return []JlvmRemovedOp{JlvmRemovedOpProveDlogVerify, JlvmRemovedOpProveDhtupleVerify, JlvmRemovedOpMptVerify, JlvmRemovedOpMptPrefixVerify, JlvmRemovedOpSmtVerify, JlvmRemovedOpNoop}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmRemovedOp) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeJlvmRemovedOp is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmRemovedOp(x JlvmRemovedOp, at core.Encoding) (core.Value, error) {
@@ -6115,6 +6167,10 @@ func AllJlvmRoleKind() []JlvmRoleKind {
 	return []JlvmRoleKind{JlvmRoleKindArgument, JlvmRoleKindKey, JlvmRoleKindKeys, JlvmRoleKindMode, JlvmRoleKindEntries, JlvmRoleKindPrefix, JlvmRoleKindFrom, JlvmRoleKindUntil, JlvmRoleKindRoot, JlvmRoleKindLeaf, JlvmRoleKindRfc6962Leaf, JlvmRoleKindHeadRoot, JlvmRoleKindIndex, JlvmRoleKindSiblings, JlvmRoleKindDepth, JlvmRoleKindVkey, JlvmRoleKindPublicValues, JlvmRoleKindProof, JlvmRoleKindPublicKey, JlvmRoleKindAlpha, JlvmRoleKindA, JlvmRoleKindB, JlvmRoleKindPoint, JlvmRoleKindScalar, JlvmRoleKindSum, JlvmRoleKindPairing, JlvmRoleKindInput, JlvmRoleKindSibling, JlvmRoleKindPair, JlvmRoleKindPairG1, JlvmRoleKindPairG2, JlvmRoleKindPath, JlvmRoleKindSegment, JlvmRoleKindSpread}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmRoleKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmRoleKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmRoleKind(x JlvmRoleKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmRoleKind", at)
@@ -6156,6 +6212,13 @@ type JlvmSiteVar struct{}
 type JlvmSiteJlvmOp struct {
 	// Value is the alternative.
 	Value jlvm.JlvmOp
+}
+
+// ShowAt writes x into s as fmt formats it, its value by core.ShowValue, depth levels in (core.Show).
+func (x JlvmSiteJlvmOp) ShowAt(s *core.Show, depth int) {
+	s.Text("{")
+	core.ShowValue(s, depth, x.Value)
+	s.Text("}")
 }
 
 func (JlvmSiteVar) isJlvmSite() {}
@@ -6417,6 +6480,10 @@ func (x JlvmTreeHead) Valid() bool {
 func AllJlvmTreeHead() []JlvmTreeHead {
 	return []JlvmTreeHead{JlvmTreeHeadHead, JlvmTreeHeadOldHead, JlvmTreeHeadNewHead}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmTreeHead) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeJlvmTreeHead is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmTreeHead(x JlvmTreeHead, at core.Encoding) (core.Value, error) {
@@ -6828,6 +6895,10 @@ func AllJlvmTypeReasonKind() []JlvmTypeReasonKind {
 	return []JlvmTypeReasonKind{JlvmTypeReasonKindExpected, JlvmTypeReasonKindOrdering, JlvmTypeReasonKindLength, JlvmTypeReasonKindTextRendering, JlvmTypeReasonKindMembership, JlvmTypeReasonKindResultText, JlvmTypeReasonKindEntry}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmTypeReasonKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeJlvmTypeReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmTypeReasonKind(x JlvmTypeReasonKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "JlvmTypeReasonKind", at)
@@ -6958,6 +7029,10 @@ func (x JlvmWarningKind) Valid() bool {
 func AllJlvmWarningKind() []JlvmWarningKind {
 	return []JlvmWarningKind{JlvmWarningKindAmbiguousPath}
 }
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x JlvmWarningKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
 
 // EncodeJlvmWarningKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeJlvmWarningKind(x JlvmWarningKind, at core.Encoding) (core.Value, error) {

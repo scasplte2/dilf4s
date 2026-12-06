@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -188,9 +189,17 @@ func TestARecursiveModelFormatsWithinABound(t *testing.T) {
 	if got, want := fmt.Sprint(fixtureb.Tree{Left: (*fixtureb.Tree)(nil), Right: &fixtureb.Leaf{Leaf: 2}}), "Tree{Left: nil, Right: &{2}}"; got != want {
 		t.Errorf("pointers a choice holds: %s, want %s", got, want)
 	}
-	c := fixturec.Chain{Items: fixtureb.ItemsAgain{{X: 1}}, Next: core.Some(&fixturec.Chain{})}
-	if got, want := fmt.Sprint(c), "Chain{Items: [{1}], Next: &Chain{Items: [], Next: none}}"; got != want {
-		t.Errorf("another package's alias: %s, want %s", got, want)
+	c := fixturec.Chain{
+		Items:  fixtureb.ItemsAgain{{X: 1}},
+		Next:   core.Some(&fixturec.Chain{Choice: core.Some[fixtureb.Choice](fixtureb.ChoiceItem{Value: fixturea.Item{X: 3}})}),
+		Choice: core.Some[fixtureb.Choice](fixtureb.ChoiceMode{Value: fixturea.ModeOn}),
+	}
+	shownChain := "Chain{Items: [{1}], Next: &Chain{Items: [], Next: none, Choice: {{3}}}, Choice: {on}}"
+	if got := fmt.Sprint(c); got != shownChain {
+		t.Errorf("another package's alias and choice: %s, want %s", got, shownChain)
+	}
+	if got, want := fmt.Sprint(fixtureb.ChoiceMode{Value: fixturea.ModeOn}), "{on}"; got != want {
+		t.Errorf("a wrapper as fmt formats it: %s, want %s", got, want)
 	}
 	const deep = 200_000
 	next, children, ping, chain := fixtureb.Node{}, fixtureb.Node{}, fixtureb.Ping{}, fixturec.Chain{}
@@ -238,6 +247,23 @@ func TestARecursiveModelFormatsWithinABound(t *testing.T) {
 	}
 	if out := fmt.Sprint(forked); len(out) != core.DebugBudget+len("…") || !strings.HasSuffix(out, "…") {
 		t.Errorf("a forked tree: %d bytes", len(out))
+	}
+}
+
+// A choice of texts, held directly or wrapped as another package's choice's alternative, is read only as far as the
+// budget shows it: a caller may build one of any length.
+func TestALongTextChoiceIsReadOnlyAsFarAsTheBudget(t *testing.T) {
+	long := fixturea.Mode(strings.Repeat("o", 16<<20))
+	wrapped := fixturec.Chain{Choice: core.Some[fixtureb.Choice](fixtureb.ChoiceMode{Value: long})}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out := fmt.Sprint(wrapped)
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+		t.Errorf("%d bytes allocated", allocated)
+	}
+	if len(out) != core.DebugBudget+len("…") || !strings.HasPrefix(out, "Chain{Items: [], Next: none, Choice: {ooo") {
+		t.Errorf("%d bytes, %q", len(out), out[:min(len(out), 48)])
 	}
 }
 

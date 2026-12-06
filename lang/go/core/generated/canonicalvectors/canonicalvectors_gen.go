@@ -924,6 +924,10 @@ func AllCanonicalLimitEncoding() []CanonicalLimitEncoding {
 	return []CanonicalLimitEncoding{CanonicalLimitEncodingCbor, CanonicalLimitEncodingJson, CanonicalLimitEncodingContentHash}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x CanonicalLimitEncoding) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
 // EncodeCanonicalLimitEncoding is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeCanonicalLimitEncoding(x CanonicalLimitEncoding, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "CanonicalLimitEncoding", at)
@@ -1488,6 +1492,13 @@ type HashOutcomeAccepted struct{}
 type HashOutcomeHashErrorKind struct {
 	// Value is the alternative.
 	Value core.HashErrorKind
+}
+
+// ShowAt writes x into s as fmt formats it, its value by core.ShowValue, depth levels in (core.Show).
+func (x HashOutcomeHashErrorKind) ShowAt(s *core.Show, depth int) {
+	s.Text("{")
+	core.ShowValue(s, depth, x.Value)
+	s.Text("}")
 }
 
 func (HashOutcomeAccepted) isHashOutcome() {}
