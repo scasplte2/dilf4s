@@ -13,6 +13,7 @@ import xyz.kd5ujc.crypto.keys.{Ed25519Bip32, Secret}
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfDraft03, EcVrfTai, Vrf}
 import xyz.kd5ujc.models.{crypto => C}
+import xyz.kd5ujc.test.fixture
 
 import io.circe.parser
 import scodec.bits.{ByteVector, hex}
@@ -43,14 +44,14 @@ object CryptoSizesSuite extends SimpleIOSuite {
         val icarus = Ed25519Bip32.icarus(Secret(seed.take(16))).toOption.get
         fits("ed25519 sk", C.Ed25519SigningKey.codec, ed.signing.bytes)
           .and(fits("ed25519 vk", C.Ed25519VerifyingKey.codec, ed.verifying.bytes))
-          .and(fits("ed25519 sig", C.Ed25519Signature.codec, Ed25519.signer.sign(ed.signing, msg).bytes))
+          .and(fits("ed25519 sig", C.Ed25519Signature.codec, Ed25519.signer.sign(ed.signing, msg).fixture.bytes))
           .and(fits("bip32-ed25519 sk", C.Ed25519Bip32SigningKey.codec, icarus.key.bytes))
           .and(fits("chain code", C.ChainCode.codec, icarus.chainCode))
           .and(fits("p256 sk", C.EcdsaSigningKey.codec, p256.signing.bytes))
           .and(fits("p256 vk", C.EcdsaVerifyingKey.codec, p256.verifying.bytes))
-          .and(fits("p256 sig", C.EcdsaSignature.codec, P256Ecdsa.signer.sign(p256.signing, msg).bytes))
+          .and(fits("p256 sig", C.EcdsaSignature.codec, P256Ecdsa.signer.sign(p256.signing, msg).fixture.bytes))
           .and(fits("secp256k1 vk", C.EcdsaVerifyingKey.codec, k1.verifying.bytes))
-          .and(fits("secp256k1 sig", C.EcdsaSignature.codec, secp.ecdsaSigner.sign(k1.signing, msg).bytes))
+          .and(fits("secp256k1 sig", C.EcdsaSignature.codec, secp.ecdsaSigner.sign(k1.signing, msg).fixture.bytes))
           .and(fits("bip340 vk", C.SchnorrVerifyingKey.codec, bip340.verifying.bytes))
           .and(
             fits(
@@ -91,7 +92,7 @@ object CryptoSizesSuite extends SimpleIOSuite {
       .and(fits("vrf output", C.VrfOutput.codec, beta.bytes))
       .and(fits("sum6 sk", C.Sum6KesSigningKey.codec, kes.bytes))
       .and(fits("sum6 vk", C.Sum6KesVerifyingKey.codec, CardanoSumKes.Sum6.verifyingKey(kes)))
-      .and(fits("sum6 sig", C.Sum6KesSignature.codec, CardanoSumKes.Sum6.sign(kes, msg)))
+      .and(fits("sum6 sig", C.Sum6KesSignature.codec, CardanoSumKes.Sum6.sign(kes, msg).fixture))
       .and(fits("sp1 proof", C.Sp1Proof.codec, sp1))
       .and(fits("groth16 proof", C.Groth16Proof.codec, sp1.drop(4L + 32L * 3)))
       .and(fits("bip39 entropy (16)", C.Bip39Entropy.codec, seed.take(16)))

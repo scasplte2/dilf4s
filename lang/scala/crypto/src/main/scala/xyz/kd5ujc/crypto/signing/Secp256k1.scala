@@ -108,7 +108,9 @@ final class Secp256k1 private (native: Native) {
     VerifyingKey[Secp256k1Ecdsa](ByteVector.view(native.pubKeyCompress(native.pubkeyCreate(key.bytes.toArray))))
 
   val ecdsaSigner: Signer[Secp256k1Ecdsa] = (key: SigningKey[Secp256k1Ecdsa], message: ByteVector) =>
-    Signature[Secp256k1Ecdsa](ByteVector.view(Secp256k1.Ffi.signRfc6979(native, sha256.digest(message).bytes.toArray, key.bytes.toArray)))
+    Right(
+      Signature[Secp256k1Ecdsa](ByteVector.view(Secp256k1.Ffi.signRfc6979(native, sha256.digest(message).bytes.toArray, key.bytes.toArray)))
+    )
 
   val ecdsaVerifier: Verifier[Secp256k1Ecdsa] =
     (key: VerifyingKey[Secp256k1Ecdsa], message: ByteVector, signature: Signature[Secp256k1Ecdsa]) =>
@@ -202,15 +204,12 @@ final class Secp256k1 private (native: Native) {
     signRaw[Secp256k1TaggedSchnorr](key, schnorrTag(message).bytes, aux)
 
   /**
-   * Fresh auxiliary randomness per signature. Total: the key passed the codec and the digest and randomness are always
-   * 32 bytes, the only inputs libsecp256k1 rejects.
+   * Fresh auxiliary randomness per signature. The key passed the codec and the digest and randomness are always 32
+   * bytes, the only inputs libsecp256k1 rejects; a failure it reports anyway is its typed `BackendFailure`.
    */
   def taggedSchnorrSigner[F[_]: Functor](implicit R: SecureRandom[F]): RandomizedSigner[F, Secp256k1TaggedSchnorr] =
     (key: SigningKey[Secp256k1TaggedSchnorr], message: ByteVector) =>
-      R.nextBytes(32)
-        .map(aux =>
-          Signature[Secp256k1TaggedSchnorr](ByteVector.view(native.signSchnorr(schnorrTag(message).bytes.toArray, key.bytes.toArray, aux)))
-        )
+      R.nextBytes(32).map(aux => signRaw[Secp256k1TaggedSchnorr](key, schnorrTag(message).bytes, ByteVector.view(aux)))
 
   val taggedSchnorrVerifier: Verifier[Secp256k1TaggedSchnorr] =
     (key: VerifyingKey[Secp256k1TaggedSchnorr], message: ByteVector, signature: Signature[Secp256k1TaggedSchnorr]) =>

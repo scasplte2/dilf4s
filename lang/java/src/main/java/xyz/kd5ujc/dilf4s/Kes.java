@@ -134,7 +134,8 @@ public final class Kes {
   }
 
   /**
-   * The key at period 0 from a 32-byte seed.
+   * The key at period 0 from a 32-byte seed. A product's super leaf certifies its first sub tree, so its signer's refusal
+   * is {@link KesError.LeafRefused}.
    *
    * @param construction the construction
    * @param seed 32 bytes
@@ -146,7 +147,8 @@ public final class Kes {
   }
 
   /**
-   * The signature of {@code message} by {@code key} at its period.
+   * The signature of {@code message} by {@code key} at its period; the leaf signer's refusal is
+   * {@link KesError.LeafRefused}.
    *
    * @param construction the construction
    * @param key the key
@@ -163,7 +165,8 @@ public final class Kes {
   }
 
   /**
-   * The key at the next period; a key at its last period is {@code Exhausted}.
+   * The key at the next period; a key at its last period is {@code Exhausted}. A product key that starts a sub tree is
+   * certified by the next super leaf, whose signer's refusal is {@link KesError.LeafRefused}.
    *
    * @param construction the construction
    * @param key the key

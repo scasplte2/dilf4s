@@ -56,7 +56,9 @@ object Ristretto255Suite extends SimpleIOSuite with Checkers {
       val signer = Ristretto255Schnorr.signer[IO]
       (signer.sign(kp.signing, hex"01"), signer.sign(kp.signing, hex"01")).tupled.map {
         case (a, b) =>
-          expect(a != b, "fresh nonces").and(expect(V.verify(kp.verifying, hex"01", a))).and(expect(V.verify(kp.verifying, hex"01", b)))
+          expect(a != b, "fresh nonces")
+            .and(expect(a.exists(V.verify(kp.verifying, hex"01", _)), "the first verifies"))
+            .and(expect(b.exists(V.verify(kp.verifying, hex"01", _)), "the second verifies"))
       }
     }
   }

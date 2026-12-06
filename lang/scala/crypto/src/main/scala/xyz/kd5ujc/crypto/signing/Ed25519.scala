@@ -5,14 +5,18 @@ import cats.syntax.all._
 import xyz.kd5ujc.crypto.curve25519.Point
 import xyz.kd5ujc.crypto.signing.CryptoError.Scheme
 
-import cafe.cryptography.curve25519.Scalar
+import cafe.cryptography.curve25519.{Constants, Scalar}
 import org.bouncycastle.crypto.digests.SHA512Digest
 import org.bouncycastle.math.ec.rfc8032.{Ed25519 => Rfc8032}
 import scodec.bits.ByteVector
 
 /**
- * Ed25519 (pure, deterministic). Signing and key derivation use BouncyCastle's constant-time RFC 8032 implementation;
- * each call allocates its own buffers, which never escape.
+ * Ed25519 (pure, deterministic). Key derivation uses BouncyCastle's constant-time RFC 8032 implementation. Signing does
+ * not: BouncyCastle's signer computes its nonce internally, and the nonce must be seen to refuse a zero one
+ * ([[CryptoError.KeyReason.ZeroNonce]]), whose signature would give the key away. Signing is RFC 8032 section 5.1.6 on
+ * curve25519-elisabeth's constant-time basepoint table and scalar arithmetic ([[Ed25519.signExpanded]], which
+ * Ed25519-BIP32 and the KES leaves share), byte for byte BouncyCastle's signature for every other nonce. Each call
+ * allocates its own buffers, which never escape.
  *
  * **Verification follows ZIP-215** (the default [[Ed25519.verifier]]): `A` and `R` may be non-canonical encodings but
  * must decode to curve points, `S` must be canonical, and the check is cofactored, `[8]([S]B - R - [k]A) = 0`. ZIP-215
@@ -38,11 +42,65 @@ object Ed25519 {
     VerifyingKey[Ed25519](ByteVector.view(pk))
   }
 
-  implicit val signer: Signer[Ed25519] = (key: SigningKey[Ed25519], message: ByteVector) => {
-    val sig = new Array[Byte](Rfc8032.SIGNATURE_SIZE)
-    val m = message.toArray
-    Rfc8032.sign(key.bytes.toArray, 0, m, 0, m.length, sig, 0)
-    Signature[Ed25519](ByteVector.view(sig))
+  implicit val signer: Signer[Ed25519] = (key: SigningKey[Ed25519], message: ByteVector) =>
+    signSeed(sha512)(key.bytes, message).map(Signature[Ed25519](_))
+
+  /** SHA-512 of `bytes`: the hash RFC 8032 takes its expanded key, nonce and challenge from. */
+  private[crypto] def sha512(bytes: ByteVector): Array[Byte] = {
+    val d = new SHA512Digest()
+    val in = bytes.toArray
+    val out = new Array[Byte](64)
+    d.update(in, 0, in.length)
+    d.doFinal(out, 0)
+    out
+  }
+
+  /**
+   * The RFC 8032 expansion of a 32-byte seed: the clamped secret scalar (reduced mod L, which `[s]B` cannot tell
+   * apart) and the nonce prefix, the halves of `SHA-512(seed)`.
+   */
+  private[crypto] def expand(seed: ByteVector): (Scalar, ByteVector) = {
+    val h = ByteVector.view(sha512(seed))
+    val lo = h.take(32)
+    val clamped = lo.update(0, (lo(0) & 0xf8).toByte).update(31, ((lo(31) & 0x7f) | 0x40).toByte)
+    (Scalar.fromBytesModOrder(clamped.toArray), h.drop(32))
+  }
+
+  /**
+   * The Ed25519 signature of `message` by a 32-byte `seed`: its expansion, signed by [[signExpanded]], whose nonce hash
+   * is `nonceHash` (SHA-512 in every signer; a test's seam).
+   */
+  private[crypto] def signSeed(nonceHash: ByteVector => Array[Byte])(
+    seed:    ByteVector,
+    message: ByteVector
+  ): Either[CryptoError.InvalidKey, ByteVector] = {
+    val (s, prefix) = expand(seed)
+    signExpanded(nonceHash)(s, prefix, ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(s).compress().toByteArray), message)
+  }
+
+  /**
+   * RFC 8032 signing (section 5.1.6) with an expanded key, the secret scalar `s`, the nonce `prefix` and the public key
+   * `a` (computed only once the nonce has passed): `r = SHA-512(prefix || M) mod L`, `R = [r]B`,
+   * `S = r + SHA-512(R || A || M) s mod L`. A nonce of zero is refused before anything is multiplied
+   * ([[CryptoError.zeroNonce]]): its signature, the identity as `R` and the challenge times `s` as `S`, would give the
+   * key away. The nonce's hash is `nonceHash` (SHA-512 in every signer; a test's seam); the challenge's is always
+   * SHA-512.
+   */
+  private[crypto] def signExpanded(nonceHash: ByteVector => Array[Byte])(
+    s:       Scalar,
+    prefix:  ByteVector,
+    a:       => ByteVector,
+    message: ByteVector
+  ): Either[CryptoError.InvalidKey, ByteVector] = {
+    val r = Scalar.fromBytesModOrderWide(nonceHash(prefix ++ message))
+    Either.cond(
+      !r.equals(Scalar.ZERO), {
+        val rPoint = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(r).compress().toByteArray)
+        val k = Scalar.fromBytesModOrderWide(sha512(rPoint ++ a ++ message))
+        rPoint ++ ByteVector.view(k.multiplyAndAdd(s, r).toByteArray)
+      },
+      CryptoError.zeroNonce
+    )
   }
 
   /** ZIP-215 verification (the consensus rule). */
@@ -83,15 +141,6 @@ object Ed25519 {
 
     private def canonicalScalar(bytes: ByteVector): Option[Scalar] =
       Either.catchNonFatal(Scalar.fromCanonicalBytes(bytes.toArray)).toOption
-
-    private def sha512(bytes: ByteVector): Array[Byte] = {
-      val d = new SHA512Digest()
-      val in = bytes.toArray
-      val out = new Array[Byte](64)
-      d.update(in, 0, in.length)
-      d.doFinal(out, 0)
-      out
-    }
 
     private val p: BigInt = BigInt(2).pow(255) - 19
     private def canonicalY(b: ByteVector): Boolean = BigInt(1, b.update(31, (b(31) & 0x7f).toByte).reverse.toArray) < p

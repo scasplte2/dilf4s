@@ -136,6 +136,7 @@ final class ErrorWire {
         case KesError.Inconsistency.ErasedLeaf l -> kind("ErasedLeaf", "tree", kesTree(l.tree()));
         case KesError.Inconsistency.UncertifiedSubtree u -> kind("UncertifiedSubtree");
       });
+      case KesError.LeafRefused l -> plainMap(WireViews.of(l.refusal()));
       case KesError.TypeMismatch t -> plainMap(argumentMismatch(t.reason()));
     };
   }

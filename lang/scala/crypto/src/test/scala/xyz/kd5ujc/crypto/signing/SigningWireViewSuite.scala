@@ -120,6 +120,7 @@ object SigningWireViewSuite extends FunSuite {
       KeyReason.BlsSubgroup            -> wire.CryptoKeyReason.NotInGroup(wire.SigningScheme.Bls12381Pop),
       KeyReason.Eip2333SeedLength(31)  -> wire.CryptoKeyReason.Eip2333SeedLength(31),
       KeyReason.Eip2333Index(1L << 32) -> wire.CryptoKeyReason.Eip2333Index,
+      KeyReason.ZeroNonce              -> wire.CryptoKeyReason.ZeroNonce,
       KeyReason.Recovery(Ecrecover.Error.InvalidPublicKey(Ecrecover.KeyFault.NotOnCurve(foreign))) ->
       wire.CryptoKeyReason.Recovery(wire.EcrecoverError.InvalidPublicKey(wire.EcrecoverKeyFault.NotOnCurve))
     )

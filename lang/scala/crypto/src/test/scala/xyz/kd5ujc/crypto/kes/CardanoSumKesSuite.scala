@@ -106,7 +106,7 @@ object CardanoSumKesSuite extends SimpleIOSuite with Checkers {
         .same(8, keys.size)
         .and(expect(keys.forall(k => sum3.verifyingKey(k) == vk), "the root key never changes"))
         .and(keys.foldMap { k =>
-          val sig = sum3.sign(k, hex"cafe")
+          val sig = sum3.sign(k, hex"cafe").toOption.get
           expect
             .same(sum3.signatureLength, sig.size)
             .and(expect.same(Right(true), sum3.verify(vk, k.period, hex"cafe", sig)))
@@ -155,7 +155,7 @@ object CardanoSumKesSuite extends SimpleIOSuite with Checkers {
   pureTest("malformed inputs and out-of-range periods are typed errors") {
     val k = sum6.generate(ByteVector.fill(32)(2)).toOption.get
     val vk = sum6.verifyingKey(k)
-    val sig = sum6.sign(k, hex"")
+    val sig = sum6.sign(k, hex"").toOption.get
     def width(subject: KesError.Subject, expected: Long, actual: Long) =
       Left(KesError.Malformed(KesError.MalformedReason.Width(subject, expected, actual)))
     expect

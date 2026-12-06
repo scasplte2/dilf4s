@@ -81,7 +81,7 @@ object P256Ecdsa {
     s.init(true, new ECPrivateKeyParameters(scalar(key.bytes).bigInteger, domain))
     val rs = s.generateSignature(sha256.digest(message).bytes.toArray)
     val (r, sv) = (BigInt(rs(0)), BigInt(rs(1)))
-    Signature[P256Ecdsa](fixed32(r) ++ fixed32(if (sv > n / 2) n - sv else sv))
+    Right(Signature[P256Ecdsa](fixed32(r) ++ fixed32(if (sv > n / 2) n - sv else sv)))
   }
 
   implicit val verifier: Verifier[P256Ecdsa] = (key: VerifyingKey[P256Ecdsa], message: ByteVector, signature: Signature[P256Ecdsa]) =>

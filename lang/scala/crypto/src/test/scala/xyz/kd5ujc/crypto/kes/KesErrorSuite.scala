@@ -46,7 +46,7 @@ object KesErrorSuite extends SimpleIOSuite {
 
   /** One construction's refusals of widths and periods, from its period-0 key. */
   private def bounds(
-    generate:        ByteVector => Either[KesError, ByteVector],
+    generate:        ByteVector => Either[KesRefusal, ByteVector],
     load:            (ByteVector, Long) => Either[KesError, ?],
     verify:          (ByteVector, Long, ByteVector, ByteVector) => Either[KesError, Boolean],
     vk:              ByteVector,
@@ -98,7 +98,7 @@ object KesErrorSuite extends SimpleIOSuite {
         cardano.load,
         cardano.verify,
         cardano.verifyingKey(c0),
-        cardano.sign(c0, message),
+        cardano.sign(c0, message).toOption.get,
         cardano.signingKeyLength,
         cardano.signatureLength,
         4

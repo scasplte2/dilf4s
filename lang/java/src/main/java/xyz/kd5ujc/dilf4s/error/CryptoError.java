@@ -456,6 +456,7 @@ public sealed interface CryptoError
       KeyReason.BlsSubgroup,
       KeyReason.Eip2333SeedLength,
       KeyReason.Eip2333Index,
+      KeyReason.ZeroNonce,
       KeyReason.Recovery {
 
     /**
@@ -547,6 +548,17 @@ public sealed interface CryptoError
       @Override
       public String message() {
         return "EIP-2333 indices are 32-bit";
+      }
+    }
+
+    /**
+     * A signature whose nonce, reduced mod the group order, is zero (Ed25519, Ed25519-BIP32 and KES leaves,
+     * ristretto255): its signature would give the secret key away, so none is made. No input is known to reach it.
+     */
+    record ZeroNonce() implements KeyReason {
+      @Override
+      public String message() {
+        return "the nonce is zero: its signature would give the secret key away";
       }
     }
 

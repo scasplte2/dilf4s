@@ -116,6 +116,7 @@ final class WireViews {
       case CryptoError.KeyReason.BlsSubgroup x -> notAPoint(CryptoError.Scheme.BLS);
       case CryptoError.KeyReason.Eip2333SeedLength x -> family("Eip2333SeedLength", "actual", integer(x.actual()));
       case CryptoError.KeyReason.Eip2333Index x -> family("Eip2333Index");
+      case CryptoError.KeyReason.ZeroNonce x -> family("ZeroNonce");
       case CryptoError.KeyReason.Recovery x -> family("Recovery", "error", recovery(x.cause()));
     };
   }
