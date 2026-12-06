@@ -63,7 +63,7 @@ object IoCharges {
   /**
    * Schedule v2's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, and
    * `resultByte` in those of 2026-12-05 (GasRatios against the anchor, jlvm.md §7 "Calibration"), rounded up: the JVM
-   * is the higher backend for each, Rust about 1.7 to 1.8 times lower for exponents and rationals and about 3 to 16
+   * is the higher backend for each, Rust about 1.7 to 1.8 times lower for exponents and rationals and about 3 to 9
    * times lower per byte.
    *   - `programByte`: 100,000 integer literals parsed and compiled, 207.5 a byte (EPYC 9V74; job median 189);
    *   - `dataByte`: a map of 46,656 short keys parsed as data, 48.8 a byte (decoded data at most 46.3);

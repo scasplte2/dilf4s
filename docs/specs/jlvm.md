@@ -918,17 +918,17 @@ The rates are provisional until schedule v2 activates. They come from the hosted
 (a program parsed or decoded and compiled, data parsed or decoded, a result measured and encoded), timed against the
 anchor as Calibration describes, and each rate is the highest process's gas per unit at the higher backend, rounded up.
 The JVM is the higher backend for every rate: Rust is about 1.7 to 1.8 times lower for exponents and rationals, and
-about 3 to 16 times lower per byte. `programByte` is 100,000 integer literals parsed and compiled, 207.5 a byte (a map
+about 3 to 9 times lower per byte. `programByte` is 100,000 integer literals parsed and compiled, 207.5 a byte (a map
 expression decoded, 192.6); `dataByte` a map of 46,656 short keys parsed, 48.8 a byte (decoded data at most 46.3);
 `inputRationalLimbs2` 64 rationals of 4096-bit parts decoded, 2.89 a unit, and rationals of 256-bit parts net of
 decoding a same-length byte string, 2.98; `literalExponent` 64 `7e-9999` literals in a program, 5.62 a unit (`7e-9`
 measures 12.9 a unit, but that is a fixed cost of about 116 gas a literal, which its 4 bytes pay at `programByte`);
 `resultByte` 1024 chains of 250 nested arrays, built a level at a time, encoded, 26.2 a byte (Xeon 6975P-C). That figure
 is the highest of 360 JVM processes on seven CPU models (runs 47580313205 and 47583292770, 120 jobs of three processes),
-with no model above it. A depth-first walk, which the encoding's order requires, misses the cache at nearly every node
-of a deep value laid out in memory a level at a time, so the Xeon models measure about 10 to 26 a byte on it and the
-EPYC models at most 13.9; every other result shape measures at most 8.2. Schedule v1 is unchanged: its evaluations
-charge none of these.
+with no model above it. The slowest shape is a deep value whose nodes lie in memory a level at a time, walked depth
+first as the encoding's order requires (likely poor cache locality; the runners expose no cache counters to confirm it):
+the Xeon models measure about 10 to 26 a byte on it and the EPYC models at most 13.9, and every other result shape at
+most 8.2. Schedule v1 is unchanged: its evaluations charge none of these.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
