@@ -6,12 +6,13 @@ import java.nio.file.{Files, Paths}
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
-import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, ValueKind}
-import xyz.kd5ujc.core.hash.{DomainTag, Sha256, TaggedHash}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, DecodeFailure, DecodeReason, Preview, ValueKind}
+import xyz.kd5ujc.core.hash.DomainTag
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, CryptoReason, TypeReason}
+import xyz.kd5ujc.jlvm.ProvedCall.{Field, Mismatch, NoStatement, Refusal, Undecodable}
+import xyz.kd5ujc.models.{zk_jlvm => zk}
 
 import io.circe.syntax._
 import io.circe.{Decoder, Json}
@@ -19,10 +20,11 @@ import scodec.bits.ByteVector
 import weaver.{Expectations, IOSuite}
 
 /**
- * shared/vectors/zk_jlvm_v2.json (docs/specs/zk-jlvm.md) against the reference: each call's statement, computed here
- * from its texts with the Scala JLVM, ValueCommitment and tagged hashing, is the file's, and its public values are that
- * statement's canonical CBOR (through the generated codec). Each pinned SP1 Groth16 proof verifies through the JLVM's
- * own `groth16_verify` under the guest's key, so a JLVM program verifies a proved JLVM call, and claims nothing else.
+ * shared/vectors/zk_jlvm_v2.json (docs/specs/zk-jlvm.md) against the reference: each call's statement, computed from
+ * its texts by [[ProvedCall.statement]], is the file's, and its public values are that statement's canonical CBOR
+ * (through the generated codec); [[ProvedCall.checkStatement]] accepts each call's public values and refuses each field
+ * changed, naming it, in its order. Each pinned SP1 Groth16 proof verifies through the JLVM's own `groth16_verify` under
+ * the guest's key, so a JLVM program verifies a proved JLVM call, and claims nothing else.
  */
 object ZkJlvmVectorsSuite extends IOSuite {
 
@@ -90,72 +92,32 @@ object ZkJlvmVectorsSuite extends IOSuite {
       ).tupled
     )
 
-  private def tag(t: String): TaggedHash[Sha256] = TaggedHash[Sha256](DomainTag.literal(t))
-
-  private def commitment(v: CanonicalValue): ByteVector =
-    ByteVector(JlvmFixtureFailure.value(ValueCommitment.bytes(v)).toArray)
-
-  private def digest(t: String, v: CanonicalValue): ByteVector = tag(t)(commitment(v)).bytes
-
   private def right[E <: JlvmFixtureFailure.Refusal, A](e: Either[E, A]): A = JlvmFixtureFailure.value(e)
 
-  /** The bindings' digest: each binding's digest of `cbor(name) || commit(value)`, in UTF-8 byte order of the names. */
-  private def bindings(env: Map[String, CanonicalValue]): ByteVector = {
-    val ordered = env.toList.sortBy(_._1.getBytes(UTF_8).toSeq.map(_ & 0xff))(using Ordering.Implicits.seqOrdering)
-    val each = ordered.map {
-      case (n, v) =>
-        tag("dilf4s/zk/jlvm/binding/v1")(ByteVector(right(Cbor.encode(right(CanonicalValue.text(n)))).toArray) ++ commitment(v)).bytes
-    }
-    tag("dilf4s/zk/jlvm/bindings/v1")(each.foldLeft(ByteVector.empty)(_ ++ _)).bytes
-  }
+  /** The call a row writes, read from its texts. */
+  private def call(c: Call): ProvedCall =
+    ProvedCall(
+      right(Parser.parse(c.program)),
+      right(JsonSurface.parse(c.data)),
+      c.env.getOrElse(Map.empty).map { case (k, v) => k -> right(JsonSurface.parse(v)) },
+      BigInt(c.gasLimit)
+    )
 
-  /**
-   * The statement of a call by the spec alone, as the file writes it (digests in hex), and as its canonical value, with
-   * the call's refusal, if it is refused, before it is projected to the statement's fields.
-   */
-  private def statement(jlvm: Jlvm, c: Call): (Json, CanonicalValue, Option[JlvmError]) = {
-    val program = right(Parser.parse(c.program))
-    val data = right(JsonSurface.parse(c.data))
-    val env = c.env.getOrElse(Map.empty).map { case (k, v) => k -> right(JsonSurface.parse(v)) }
-    val o = jlvm.evaluate(program, data, env, Config(limit = GasLimit(Gas(c.gasLimit))))
-    val id = right(Parser.id[Sha256](program)).bytes
-    val (input, binds) = (digest("dilf4s/zk/jlvm/input/v1", data), bindings(env))
-    val (outcomeJson, outcomeValue) = o.result match {
-      case Right(v) =>
-        val d = digest("dilf4s/zk/jlvm/result/v1", v)
-        (Json.obj("result" -> d.toHex.asJson), right(CanonicalValue.map(List("result" -> CanonicalValue.bytes(d)))))
-      case Left(e) =>
-        val committed = JlvmVectors.committed(e)
-        (JlvmVectors.committedJson(committed), right(xyz.kd5ujc.models.zk_jlvm.ZkJlvmError.codec.encode(committed)))
-    }
-    val n = (x: Long) => right(CanonicalValue.int(BigInt(x)))
-    val json = Json.obj(
-      "language" -> Program.Version.asJson,
-      "schedule" -> GasSchedule.Latest.version.asJson,
-      "program"  -> id.toHex.asJson,
-      "input"    -> input.toHex.asJson,
-      "bindings" -> binds.toHex.asJson,
-      "gasLimit" -> c.gasLimit.asJson,
-      "gasUsed"  -> o.gasUsed.value.asJson,
-      "outcome"  -> outcomeJson
+  /** A statement as the file writes it: its digests in hex, and an error by its committed record. */
+  private def json(s: zk.ZkJlvmStatement): Json =
+    Json.obj(
+      "language" -> s.language.asJson,
+      "schedule" -> s.schedule.asJson,
+      "program"  -> s.program.toHex.asJson,
+      "input"    -> s.input.toHex.asJson,
+      "bindings" -> s.bindings.toHex.asJson,
+      "gasLimit" -> s.gasLimit.asJson,
+      "gasUsed"  -> s.gasUsed.asJson,
+      "outcome" -> (s.outcome match {
+        case zk.ZkJlvmResult(r) => Json.obj("result" -> r.toHex.asJson)
+        case e: zk.ZkJlvmError  => JlvmVectors.committedJson(e)
+      })
     )
-    val value = right(
-      CanonicalValue.map(
-        List(
-          "version"  -> n(1),
-          "language" -> n(Program.Version.toLong),
-          "schedule" -> n(GasSchedule.Latest.version.toLong),
-          "program"  -> CanonicalValue.bytes(id),
-          "input"    -> CanonicalValue.bytes(input),
-          "bindings" -> CanonicalValue.bytes(binds),
-          "gasLimit" -> n(c.gasLimit),
-          "gasUsed"  -> n(o.gasUsed.value),
-          "outcome"  -> outcomeValue
-        )
-      )
-    )
-    (json, value, o.result.left.toOption)
-  }
 
   /** The file's calls, by name, and the one of them with a pinned SP1 Groth16 proof. */
   private val callNames = Vector(
@@ -190,19 +152,144 @@ object ZkJlvmVectorsSuite extends IOSuite {
     case (jlvm, file) =>
       IO {
         file.calls.foldLeft(expect.same(callNames, file.calls.map(_.name).toVector).and(expect.same(5, refusals.size))) { (acc, c) =>
-          val (json, value, refusal) = statement(jlvm, c)
-          val decoded = right(Cbor.decode(c.publicValues))
-          val generated = xyz.kd5ujc.models.zk_jlvm.ZkJlvmStatement.codec
-          val again = generated.decoder.decode(decoded).flatMap[DecodeFailure | CanonicalError, CanonicalValue](generated.encode(_))
-          val encoded = ByteVector(right(Cbor.encode(value)).toArray)
+          val p = call(c)
+          val s = right(ProvedCall.statement(jlvm, p))
+          val refusal = jlvm.evaluate(p.program, p.data, p.env, Config(limit = GasLimit.of(c.gasLimit))).result.left.toOption
+          val encoded = right(ProvedCall.publicValues(s))
           acc
             .and(expect.same(refusals.get(c.name), refusal))
-            .and(expect(c.statement == json, s"${c.name}: the statement is ${json.noSpaces}, the file's ${c.statement.noSpaces}"))
+            .and(expect(c.statement == json(s), s"${c.name}: the statement is ${json(s).noSpaces}, the file's ${c.statement.noSpaces}"))
             .and(
               expect(c.publicValues == encoded, s"${c.name}: the public values are ${encoded.toHex}, the file's ${c.publicValues.toHex}")
             )
-            .and(expect(again == Right(decoded), s"${c.name}: the generated codec gives $again"))
+            .and(expect.same(Right(s), ProvedCall.decodeStatement(c.publicValues)))
         }
+      }
+  }
+
+  /**
+   * `field` of `s` changed: an integer's low bit flipped, a digest's first byte's, and an outcome made another (a
+   * result's digest with its first byte's low bit flipped; an error, the result of 32 zero bytes).
+   */
+  private def mutated(s: zk.ZkJlvmStatement, field: Field): zk.ZkJlvmStatement = {
+    def flip(b: ByteVector) = b.update(0, (b(0) ^ 1).toByte)
+    field match {
+      case Field.Language => s.copy(language = s.language ^ 1)
+      case Field.Schedule => s.copy(schedule = s.schedule ^ 1)
+      case Field.Program  => s.copy(program = flip(s.program))
+      case Field.Input    => s.copy(input = flip(s.input))
+      case Field.Bindings => s.copy(bindings = flip(s.bindings))
+      case Field.GasLimit => s.copy(gasLimit = s.gasLimit ^ 1)
+      case Field.GasUsed  => s.copy(gasUsed = s.gasUsed ^ 1)
+      case Field.Outcome =>
+        s.copy(outcome = s.outcome match {
+          case zk.ZkJlvmResult(r) => zk.ZkJlvmResult(flip(r))
+          case _: zk.ZkJlvmError  => zk.ZkJlvmResult(ByteVector.low(32))
+        })
+    }
+  }
+
+  /** The refusal of `committed` for a call whose statement is `s`, at `field`. */
+  private def mismatch(s: zk.ZkJlvmStatement, committed: zk.ZkJlvmStatement, field: Field): Mismatch = field match {
+    case Field.Language => Mismatch.Language(s.language, committed.language)
+    case Field.Schedule => Mismatch.Schedule(s.schedule, committed.schedule)
+    case Field.Program  => Mismatch.Program(s.program, committed.program)
+    case Field.Input    => Mismatch.Input(s.input, committed.input)
+    case Field.Bindings => Mismatch.Bindings(s.bindings, committed.bindings)
+    case Field.GasLimit => Mismatch.GasLimit(s.gasLimit, committed.gasLimit)
+    case Field.GasUsed  => Mismatch.GasUsed(s.gasUsed, committed.gasUsed)
+    case Field.Outcome  => Mismatch.Outcome(s.outcome, committed.outcome)
+  }
+
+  test("checkStatement accepts each call's public values and refuses each field changed, naming it, with both values") {
+    case (jlvm, file) =>
+      IO {
+        val checked = for {
+          c     <- file.calls
+          field <- Field.values.toList
+        } yield (c, field)
+        val accepted = file.calls.foldLeft(success) { (acc, c) =>
+          acc.and(expect.same(ProvedCall.decodeStatement(c.publicValues), ProvedCall.checkStatement(jlvm, call(c), c.publicValues)))
+        }
+        checked.foldLeft(expect.same(64, checked.size).and(accepted)) {
+          case (acc, (c, field)) =>
+            val s = right(ProvedCall.decodeStatement(c.publicValues))
+            val changed = mutated(s, field)
+            val m = mismatch(s, changed, field)
+            acc
+              .and(expect.same(field, m.field))
+              .and(
+                expect.same(Left(Refusal.Mismatch(m)), ProvedCall.checkStatement(jlvm, call(c), right(ProvedCall.publicValues(changed))))
+              )
+        }
+      }
+  }
+
+  /** The order checkStatement compares the fields in: those the call alone gives, the cheapest first, then its run's. */
+  private val checkOrder =
+    Vector(Field.Language, Field.Schedule, Field.GasLimit, Field.Program, Field.Input, Field.Bindings, Field.GasUsed, Field.Outcome)
+
+  test("checkStatement refuses the first field in its order that differs") {
+    case (jlvm, file) =>
+      IO {
+        file.calls.foldLeft(expect.same(Field.values.toSet, checkOrder.toSet).and(expect.same(8, checkOrder.size))) { (acc, c) =>
+          val s = right(ProvedCall.decodeStatement(c.publicValues))
+          checkOrder.indices.foldLeft(acc) { (acc, k) =>
+            // every field from the k-th in the check's order on changed: the k-th is refused
+            val changed = checkOrder.drop(k).foldLeft(s)(mutated)
+            val want = Refusal.Mismatch(mismatch(s, changed, checkOrder(k)))
+            acc.and(expect.same(Left(want), ProvedCall.checkStatement(jlvm, call(c), right(ProvedCall.publicValues(changed)))))
+          }
+        }
+      }
+  }
+
+  test("a call the guest cannot read, or public values that are not a statement, are refused with their typed case") {
+    case (jlvm, file) =>
+      IO {
+        val c = call(file.calls.head)
+        val surrogate = "\ud800"
+        val trailing = file.calls.head.publicValues :+ 0.toByte
+        val max = ProvedCall.MaxGasLimit
+        val over = right(ProvedCall.statement(jlvm, c.copy(gasLimit = max)))
+        Vector(
+          // the gas limit, a caller's 64-bit unsigned integer, before the public values are read
+          expect.same(Left(NoStatement.GasLimit(-1)), ProvedCall.statement(jlvm, c.copy(gasLimit = -1))),
+          expect.same(Left(NoStatement.GasLimit(max + 1)), ProvedCall.statement(jlvm, c.copy(gasLimit = max + 1))),
+          expect.same(
+            Left(Refusal.NoStatement(NoStatement.GasLimit(max + 1))),
+            ProvedCall.checkStatement(jlvm, c.copy(gasLimit = max + 1), ByteVector(0xff))
+          ),
+          // 2^64 - 1 is a limit: the guest reads it, and it is `Limit`, with no gas used, whatever the program
+          expect.same(zk.ZkJlvmError(xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind.Limit, None, None), over.outcome),
+          expect.same((max, BigInt(0)), (over.gasLimit, over.gasUsed)),
+          expect.same(Right(over), ProvedCall.checkStatement(jlvm, c.copy(gasLimit = max), right(ProvedCall.publicValues(over)))),
+          // a binding name that is not text: no CBOR encodes it
+          expect.same(
+            Left(NoStatement.BindingName(Preview.of(surrogate), CanonicalError.UnpairedSurrogate)),
+            ProvedCall.statement(jlvm, c.copy(env = c.env + (surrogate -> CNull)))
+          ),
+          expect.same(
+            Left(Refusal.PublicValues(Undecodable.Cbor(CanonicalError.TrailingBytes(file.calls.head.publicValues.size)))),
+            ProvedCall.checkStatement(jlvm, c, trailing)
+          ),
+          expect.same(
+            Left(
+              Refusal.PublicValues(
+                Undecodable.Statement(DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.Null)))
+              )
+            ),
+            ProvedCall.checkStatement(jlvm, c, ByteVector(0xf6))
+          )
+        ).reduce(_ and _)
+      }
+  }
+
+  test("a statement's domain tags satisfy the tag grammar and are distinct") {
+    case _ =>
+      IO {
+        ProvedCall.Tags
+          .foldLeft(expect.same(5, ProvedCall.Tags.distinct.size))((acc, t) => acc.and(expect(DomainTag(t).isRight, s"$t is a domain tag")))
       }
   }
 

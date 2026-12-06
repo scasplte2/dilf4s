@@ -154,25 +154,6 @@ object JlvmVectors {
   /** An error's view as JSON, through its generated codec. */
   def wire(e: JlvmError): Json = views.JlvmError.codec.encode(view(e)).flatMap(CanonicalCirce.toCirce).fixture
 
-  /** What an SP1 statement commits of an error (zk-jlvm.md section 2): its kind, its op, its cause's family and kind. */
-  def committed(e: JlvmError): zkModel.ZkJlvmError =
-    zkModel.ZkJlvmError(
-      e.kind,
-      e.site,
-      e.cause.map {
-        case CryptoCause.Signing(x)        => zkModel.ZkJlvmSigningCause(x.kind)
-        case CryptoCause.Sigma(x)          => zkModel.ZkJlvmSigmaCause(x.kind)
-        case CryptoCause.Zk(x)             => zkModel.ZkJlvmZkCause(x.kind)
-        case CryptoCause.Groth16(x)        => zkModel.ZkJlvmGroth16Cause(x.kind)
-        case CryptoCause.Vrf(x)            => zkModel.ZkJlvmVrfCause(x.kind)
-        case CryptoCause.Hash(x)           => zkModel.ZkJlvmHashCause(x.kind)
-        case CryptoCause.Merkle(x)         => zkModel.ZkJlvmMerkleCause(x.kind)
-        case CryptoCause.Trie(x)           => zkModel.ZkJlvmTrieCause(x.kind)
-        case CryptoCause.Poseidon(x)       => zkModel.ZkJlvmPoseidonCause(x.kind)
-        case CryptoCause.PoseidonMerkle(x) => zkModel.ZkJlvmPoseidonMerkleCause(x.kind)
-      }
-    )
-
   /** A committed error as `zk_jlvm_v2.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
   def committedJson(c: zkModel.ZkJlvmError): Json =
     Json.fromFields(

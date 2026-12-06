@@ -1,0 +1,271 @@
+package xyz.kd5ujc.dilf4s;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static xyz.kd5ujc.dilf4s.V.*;
+
+import java.io.IOException;
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import xyz.kd5ujc.dilf4s.ProvedCall.Field;
+import xyz.kd5ujc.dilf4s.ProvedCall.Mismatch;
+import xyz.kd5ujc.dilf4s.ProvedCall.NoStatement;
+import xyz.kd5ujc.dilf4s.ProvedCall.Outcome;
+import xyz.kd5ujc.dilf4s.ProvedCall.Refusal;
+import xyz.kd5ujc.dilf4s.ProvedCall.Statement;
+import xyz.kd5ujc.dilf4s.ProvedCall.Undecodable;
+import xyz.kd5ujc.dilf4s.ProvedCall.Unencodable;
+import xyz.kd5ujc.dilf4s.error.CanonicalError;
+import xyz.kd5ujc.dilf4s.error.DecodeFailure;
+import xyz.kd5ujc.dilf4s.error.DecodeReason;
+import xyz.kd5ujc.dilf4s.error.JlvmError;
+import xyz.kd5ujc.dilf4s.error.Preview;
+
+/**
+ * {@code shared/vectors/zk_jlvm_v2.json} (docs/specs/zk-jlvm.md) through the Java API, as the reference's
+ * {@code ZkJlvmVectorsSuite} runs it: each call's statement is the file's, {@link ProvedCall#checkStatement} accepts
+ * each call's public values and refuses each field changed, naming it, in its order, and a call the guest cannot read,
+ * or public values that are not a statement, are refused with their typed case.
+ */
+public class ProvedCallVectorsTest {
+
+  private static Value.Map vectors;
+
+  @BeforeAll
+  static void load() throws IOException {
+    vectors = file("zk_jlvm_v2.json");
+  }
+
+  private static final List<String> CALLS = List.of(
+    "contract multisig_wallet: 2 of 3 owners sign",
+    "contract multisig_wallet: an unrecoverable signature is an error",
+    "contract erc721: mint with too little gas",
+    "contract threshold_treasury: 2 of 3 sign",
+    "contract vesting: release at 1333",
+    "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)",
+    "metakit JsonLogicSpec: division by zero should throw error for integer division",
+    "metakit gas vector 203"
+  );
+
+  /** The order {@code checkStatement} compares the fields in: those the call alone gives, the cheapest first, then its run's. */
+  private static final List<Field> CHECK_ORDER = List.of(
+    Field.LANGUAGE, Field.SCHEDULE, Field.GAS_LIMIT, Field.PROGRAM, Field.INPUT, Field.BINDINGS, Field.GAS_USED, Field.OUTCOME
+  );
+
+  /** A row's call, read from its texts. */
+  private record Call(String name, Jlvm.Program program, Value data, Map<String, Value> env, BigInteger gasLimit) {
+    Result<Statement, NoStatement> statement() {
+      return ProvedCall.statement(backends(), program, data, env, gasLimit);
+    }
+
+    Result<Statement, Refusal> check(byte[] publicValues) {
+      return ProvedCall.checkStatement(backends(), program, data, env, gasLimit, publicValues);
+    }
+
+    Call withGasLimit(BigInteger limit) {
+      return new Call(name, program, data, env, limit);
+    }
+
+    Call withEnv(Map<String, Value> bindings) {
+      return new Call(name, program, data, bindings, gasLimit);
+    }
+  }
+
+  private static Call call(Value.Map r) {
+    final Map<String, Value> env = opt(r, "env")
+      .map(e -> map(e).entries().entrySet().stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, x -> ok(Jlvm.parseValue(text(x.getValue())), x.getKey()))))
+      .orElse(Map.of());
+    final String name = str(r, "name");
+    return new Call(name, ok(Jlvm.parse(str(r, "program")), name), ok(Jlvm.parseValue(str(r, "data")), name), env, big(get(r, "gasLimit")));
+  }
+
+  private static List<Value.Map> calls() {
+    return rows(vectors, "calls");
+  }
+
+  /** A cause's kind as the schema writes it, for the comparison with the file's. */
+  private static String kindWire(ProvedCall.Cause c) {
+    return switch (c) {
+      case ProvedCall.Cause.Signing x -> x.kind().wire();
+      case ProvedCall.Cause.Sigma x -> x.kind().wire();
+      case ProvedCall.Cause.Zk x -> x.kind().wire();
+      case ProvedCall.Cause.Groth16 x -> x.kind().wire();
+      case ProvedCall.Cause.Vrf x -> x.kind().wire();
+      case ProvedCall.Cause.Hash x -> x.kind().wire();
+      case ProvedCall.Cause.Merkle x -> x.kind().wire();
+      case ProvedCall.Cause.Trie x -> x.kind().wire();
+      case ProvedCall.Cause.Poseidon x -> x.kind().wire();
+      case ProvedCall.Cause.PoseidonMerkle x -> x.kind().wire();
+    };
+  }
+
+  /** The outcome as the file writes it: {@code {result}} in hex, or {@code {error, op?, cause?}} by wire name. */
+  private static Value outcomeView(Outcome o) {
+    final Function<String, Value> t = s -> ok(Value.text(s), s);
+    final Map<String, Value> fields = switch (o) {
+      case Outcome.Returned r -> Map.of("result", t.apply(r.result().hex()));
+      case Outcome.Failed f -> {
+        final java.util.HashMap<String, Value> m = new java.util.HashMap<>();
+        m.put("error", t.apply(f.error().wire()));
+        f.op().ifPresent(op -> m.put("op", t.apply(op.wire())));
+        f.cause().ifPresent(c -> {
+          final String family = c.family().wire();
+          m.put("cause", ok(Value.map(Map.of(Character.toLowerCase(family.charAt(0)) + family.substring(1), t.apply(kindWire(c)))), "cause"));
+        });
+        yield m;
+      }
+    };
+    return ok(Value.map(fields), "outcome");
+  }
+
+  @Test
+  void eachStatementIsItsCallsAndThePublicValuesDecodeToIt() {
+    assertEquals(CALLS, calls().stream().map(r -> str(r, "name")).toList());
+    assertAll(calls().stream().map(r -> () -> {
+      final Call c = call(r);
+      final Statement s = ok(c.statement(), c.name());
+      final Value.Map file = map(get(r, "statement"));
+      assertAll(
+        () -> assertEquals(big(get(file, "language")), s.language(), c.name() + ": language"),
+        () -> assertEquals(big(get(file, "schedule")), s.schedule(), c.name() + ": schedule"),
+        () -> assertEquals(str(file, "program"), s.program().hex(), c.name() + ": program"),
+        () -> assertEquals(str(file, "input"), s.input().hex(), c.name() + ": input"),
+        () -> assertEquals(str(file, "bindings"), s.bindings().hex(), c.name() + ": bindings"),
+        () -> assertEquals(big(get(file, "gasLimit")), s.gasLimit(), c.name() + ": gasLimit"),
+        () -> assertEquals(big(get(file, "gasUsed")), s.gasUsed(), c.name() + ": gasUsed"),
+        () -> assertEquals(get(file, "outcome"), outcomeView(s.outcome()), c.name() + ": outcome"),
+        () -> assertEquals(s, ok(ProvedCall.decodeStatement(hexAt(r, "publicValues")), c.name()), c.name() + ": the public values decode to it")
+      );
+    }));
+  }
+
+  private static Value integer(BigInteger v) {
+    return ok(Value.integer(v), "integer");
+  }
+
+  private static Value flipped(Value bytes) {
+    final byte[] b = ((Value.Bytes) bytes).bytes();
+    b[0] ^= 1;
+    return ok(Value.bytes(b), "bytes");
+  }
+
+  /** {@code field} of the public values changed: an integer's low bit flipped, a digest's first byte's, an outcome made another. */
+  private static Value.Map mutated(Value.Map pv, Field field) {
+    final Value changed = switch (field) {
+      case LANGUAGE, SCHEDULE, GAS_LIMIT, GAS_USED -> integer(((Value.Int) get(pv, field.wire())).value().flipBit(0));
+      case PROGRAM, INPUT, BINDINGS -> flipped(get(pv, field.wire()));
+      case OUTCOME -> {
+        final Value.Map o = map(get(pv, "outcome"));
+        final Value result = o.get("result").map(ProvedCallVectorsTest::flipped).orElseGet(() -> ok(Value.bytes(new byte[32]), "zeros"));
+        yield ok(Value.map(Map.of("result", result)), "outcome");
+      }
+    };
+    return ok(pv.with(field.wire(), changed), field.wire());
+  }
+
+  private static byte[] encoded(Value.Map pv) {
+    return ok(Cbor.encode(pv), "encode");
+  }
+
+  /** The mismatch at {@code field} of a call whose statement is {@code s}, of public values that decode to {@code c}. */
+  private static Mismatch mismatch(Statement s, Statement c, Field field) {
+    return switch (field) {
+      case LANGUAGE -> new Mismatch.Language(s.language(), c.language());
+      case SCHEDULE -> new Mismatch.Schedule(s.schedule(), c.schedule());
+      case PROGRAM -> new Mismatch.Program(s.program(), c.program());
+      case INPUT -> new Mismatch.Input(s.input(), c.input());
+      case BINDINGS -> new Mismatch.Bindings(s.bindings(), c.bindings());
+      case GAS_LIMIT -> new Mismatch.GasLimit(s.gasLimit(), c.gasLimit());
+      case GAS_USED -> new Mismatch.GasUsed(s.gasUsed(), c.gasUsed());
+      case OUTCOME -> new Mismatch.Outcome(s.outcome(), c.outcome());
+    };
+  }
+
+  @Test
+  void checkStatementAcceptsEachCallsPublicValuesAndRefusesEachFieldChanged() {
+    final List<Field> fields = List.of(Field.values());
+    assertEquals(8, fields.size());
+    final List<Runnable> checks = calls().stream().flatMap(r -> {
+      final Call c = call(r);
+      final byte[] pv = hexAt(r, "publicValues");
+      final Statement s = ok(ProvedCall.decodeStatement(pv), c.name());
+      final Value.Map value = map(ok(Cbor.decode(pv), c.name()));
+      final Runnable accepted = () -> assertEquals(s, ok(c.check(pv), c.name()), c.name() + ": accepted");
+      return java.util.stream.Stream.concat(java.util.stream.Stream.of(accepted), fields.stream().map(f -> (Runnable) () -> {
+        final byte[] changed = encoded(mutated(value, f));
+        final Statement committed = ok(ProvedCall.decodeStatement(changed), c.name() + ": " + f.wire());
+        assertEquals(new Refusal.Mismatch(mismatch(s, committed, f)), err(c.check(changed), c.name()), c.name() + ": " + f.wire() + " changed");
+      }));
+    }).toList();
+    // 8 calls, each accepted, then each with its 8 fields changed in turn: 64 refused
+    assertEquals(8 + 64, checks.size());
+    assertAll(checks.stream().map(r -> r::run));
+  }
+
+  @Test
+  void checkStatementRefusesTheFirstFieldInItsOrderThatDiffers() {
+    assertEquals(List.of(Field.values()).stream().sorted().toList(), CHECK_ORDER.stream().sorted().toList());
+    assertAll(calls().stream().flatMap(r -> {
+      final Call c = call(r);
+      final byte[] pv = hexAt(r, "publicValues");
+      final Statement s = ok(ProvedCall.decodeStatement(pv), c.name());
+      final Value.Map value = map(ok(Cbor.decode(pv), c.name()));
+      return IntStream.range(0, CHECK_ORDER.size()).mapToObj(k -> () -> {
+        Value.Map changed = value;
+        for (Field f : CHECK_ORDER.subList(k, CHECK_ORDER.size())) changed = mutated(changed, f);
+        final byte[] bytes = encoded(changed);
+        final Statement committed = ok(ProvedCall.decodeStatement(bytes), c.name());
+        final Field first = CHECK_ORDER.get(k);
+        assertEquals(new Refusal.Mismatch(mismatch(s, committed, first)), err(c.check(bytes), c.name()), c.name() + ": from " + first.wire() + " on");
+      });
+    }));
+  }
+
+  @Test
+  void aCallTheGuestCannotReadOrPublicValuesThatAreNotAStatementAreRefused() {
+    final Value.Map first = calls().get(0);
+    final Call c = call(first);
+    final byte[] pv = hexAt(first, "publicValues");
+    final BigInteger over = ProvedCall.MAX_GAS_LIMIT.add(BigInteger.ONE);
+    // the gas limit, a caller's 64-bit unsigned integer, before the public values are read
+    assertEquals(new NoStatement.GasLimit(BigInteger.ONE.negate()), err(c.withGasLimit(BigInteger.ONE.negate()).statement(), "-1"));
+    assertEquals(new NoStatement.GasLimit(over), err(c.withGasLimit(over).statement(), "2^64"));
+    assertEquals(new Refusal.NoStatement(new NoStatement.GasLimit(over)), err(c.withGasLimit(over).check(new byte[] {(byte) 0xff}), "2^64"));
+    // 2^64 - 1 is a limit: the guest reads it, and it is Limit, with no gas used, whatever the program
+    final Statement limited = ok(c.withGasLimit(ProvedCall.MAX_GAS_LIMIT).statement(), "2^64 - 1");
+    assertEquals(new Outcome.Failed(JlvmError.Kind.LIMIT, Optional.empty(), Optional.empty()), limited.outcome());
+    assertEquals(BigInteger.ZERO, limited.gasUsed());
+    final Value.Map limitedValue = ok(
+      ok(
+        map(ok(Cbor.decode(pv), "pv")).with("gasLimit", integer(ProvedCall.MAX_GAS_LIMIT)),
+        "gasLimit"
+      ).with("gasUsed", integer(BigInteger.ZERO)),
+      "gasUsed"
+    );
+    final Value.Map limitedPv = ok(limitedValue.with("outcome", ok(Value.map(Map.of("error", ok(Value.text("Limit"), "Limit"))), "outcome")), "outcome");
+    assertEquals(limited, ok(c.withGasLimit(ProvedCall.MAX_GAS_LIMIT).check(encoded(limitedPv)), "its public values"));
+    // a binding name that is not text: no CBOR encodes it
+    final String surrogate = "\ud800";
+    assertEquals(
+      // previewed as its lossy UTF-8: U+FFFD, three bytes
+      new NoStatement.BindingName(new Preview("\ufffd", 3, false), new Unencodable.NotCanonical(new CanonicalError.UnpairedSurrogate())),
+      err(c.withEnv(Map.of(surrogate, Value.nul())).statement(), "a lone surrogate")
+    );
+    final byte[] trailing = java.util.Arrays.copyOf(pv, pv.length + 1);
+    assertEquals(new Refusal.PublicValues(new Undecodable.Cbor(new CanonicalError.TrailingBytes(pv.length))), err(c.check(trailing), "a trailing byte"));
+    assertEquals(
+      new Refusal.PublicValues(new Undecodable.Statement(new DecodeFailure(List.of(), new DecodeReason.ExpectedType(List.of(DecodeReason.ValueKind.MAP), DecodeReason.ValueKind.NULL)))),
+      err(c.check(new byte[] {(byte) 0xf6}), "null")
+    );
+  }
+}

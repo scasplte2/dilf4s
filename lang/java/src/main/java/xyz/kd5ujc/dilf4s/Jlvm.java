@@ -65,6 +65,11 @@ public final class Jlvm {
     }
   }
 
+  /** The reference's program, for this package's other modules ({@link ProvedCall}). */
+  static xyz.kd5ujc.jlvm.Program scala(Program program) {
+    return program.scala;
+  }
+
   /**
    * A program from its JSON surface text, bounded in size and depth. The reference's reader recurses once per nesting
    * level of the text, up to the JSON bound, before the program's own bound refuses it: on a thread stack under the
@@ -207,7 +212,7 @@ public final class Jlvm {
     }
   }
 
-  private static List<Map.Entry<String, xyz.kd5ujc.core.canonical.CanonicalValue>> bindings(Map<String, ? extends Value> env) {
+  static List<Map.Entry<String, xyz.kd5ujc.core.canonical.CanonicalValue>> bindings(Map<String, ? extends Value> env) {
     return env.entrySet().stream().map(e -> Map.entry(e.getKey(), Wrap.scala(e.getValue()))).toList();
   }
 
