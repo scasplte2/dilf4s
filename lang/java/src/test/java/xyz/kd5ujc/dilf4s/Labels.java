@@ -167,6 +167,22 @@ final class Labels {
     }
   }
 
+  /** A well-formed signature that recovers no key, in {@code signing_v2.json} {@code ecrecover}. */
+  enum Recovered implements V.Wire {
+    NO_KEY("noKey");
+
+    private final String wire;
+
+    Recovered(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
   /** A signature's verdict in {@code signing_v2.json} {@code verification}. */
   enum Verdict implements V.Wire {
     VALID("valid"),

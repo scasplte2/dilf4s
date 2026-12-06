@@ -14,8 +14,7 @@ use std::path::PathBuf;
 
 use dilf4s_core::codec::Model;
 use dilf4s_core::generated::crypto_errors::{
-    CryptoEncodingReason, CryptoErrorKind, CryptoSubject, EcrecoverError, Groth16ErrorKind, SigmaErrorKind,
-    VrfErrorKind, ZkErrorKind,
+    CryptoErrorKind, Groth16ErrorKind, SigmaErrorKind, VrfErrorKind, ZkErrorKind,
 };
 use dilf4s_core::generated::hash_errors::HashErrorKind;
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram};
@@ -30,7 +29,7 @@ use dilf4s_core::generated::proofs_errors::{
 };
 use dilf4s_core::generated::sigma_refusal_vectors::{SigmaOutcome, SigmaRefusalVectors};
 use dilf4s_core::generated::sigma_vectors::{SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
-use dilf4s_core::generated::signing_vectors::{SigningScheme, SigningVectors, VerificationResult};
+use dilf4s_core::generated::signing_vectors::{EcrecoverRecovered, SigningScheme, SigningVectors, VerificationResult};
 use dilf4s_core::generated::vrf_vectors::{VrfResult, VrfVectors};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError};
 use dilf4s_core::generated::zk_vectors::{ZkBoolResult, ZkGroth16Result, ZkPointResult, ZkVectors};
@@ -355,8 +354,7 @@ fn committed_signatures(id: SchemeId, scheme: &SigningScheme) -> Result<Vec<Name
     Ok(out)
 }
 
-/// Recovery of each committed secp256k1 ECDSA signature, both parities, and go-ethereum's precompile vector with the
-/// refusals of `signing/tests/ecrecover.rs`.
+/// Recovery of each committed secp256k1 ECDSA signature, both parities, and every recovery of the `ecrecover` section.
 pub fn ecrecover() -> Result<Vec<Named>, VectorError> {
     let v: SigningVectors = load("signing_v2.json")?;
     let mut out = Vec::new();
@@ -380,45 +378,18 @@ pub fn ecrecover() -> Result<Vec<Named>, VectorError> {
             }
         }
     }
-    // go-ethereum core/vm/testdata/precompiles/ecRecover.json, "ValidKey", through its low-s twin
-    let digest = "18c547e4f7b0f325ad1e56f57e26c745b09a3e503d86e00e5255ff7f715d3d1c";
-    let r = "73b1693892219d736caba55bdb67216e485557ea6b6af75f37096c9aa6a5a75f";
-    let high_s = "eeb940b1d03b21e36b0e47e79769f095fe2ab855bd91e3a38756b7d75a9c4549";
-    let low_s = "1146bf4e2fc4de1c94f1b81868960f68bc842490f1b6bc98387ba6b57599fbf8";
-    let n = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141";
-    let gx = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
-    let address = bytes("a94f5374fce5edbc8e2a8697c15331677e6ebf0b")?;
-    let zero = "00".repeat(32);
-    let (one, five) = (format!("{}01", "00".repeat(31)), format!("{}05", "00".repeat(31)));
-    let none = || Expect::Output(Output::Address(None));
-    let fixed: [(&str, &str, &str, &str, u8, Expect); 10] = [
-        ("valid key", digest, r, low_s, 27, Expect::Output(Output::Address(Some(address.clone())))),
-        ("valid key, v = 0", digest, r, low_s, 0, Expect::Output(Output::Address(Some(address)))),
-        ("high s", digest, r, high_s, 28, none()),
-        ("r zero", digest, &zero, low_s, 27, none()),
-        ("s zero", digest, r, &zero, 27, none()),
-        ("r = n", digest, n, low_s, 27, none()),
-        ("s = n", digest, r, n, 27, none()),
-        ("r = 5, no point", digest, &five, low_s, 28, none()),
-        // R = G, s = 1, e = 1: s R - e G is the identity
-        ("recovers the identity", &one, gx, &one, 27, none()),
-        ("v = 29", digest, r, low_s, 29, invalid_recovery_id(29)?),
-    ];
-    for (name, digest, r, s, v, expect) in fixed {
-        let mut signature = bytes(r)?;
-        signature.extend(bytes(s)?);
-        signature.push(v);
-        out.push(named(format!("ecrecover {name}"), Case::EcRecover { digest: bytes(digest)?, signature }, expect));
+    // the ecrecover section: go-ethereum's precompile example, the signatures that recover no key, and every malformed
+    // length and recovery id, each with the address, no key or the whole refusal its row records
+    for row in &v.ecrecover.recoveries {
+        let expect = match &row.result {
+            EcrecoverRecovered::EcrecoverAddress(a) => Expect::Output(Output::Address(Some(bytes(&a.address)?))),
+            EcrecoverRecovered::NoKey => Expect::Output(Output::Address(None)),
+            EcrecoverRecovered::CryptoRefusal(r) => refused(r.error.clone())?,
+        };
+        let case = Case::EcRecover { digest: bytes(&row.digest)?, signature: bytes(&row.signature)? };
+        out.push(named(format!("ecrecover {}", row.name), case, expect));
     }
     Ok(out)
-}
-
-/// `ecrecover`'s refusal of a recovery id `v` other than 0, 1, 27 and 28: malformed, not a key that is not recovered.
-fn invalid_recovery_id(v: u8) -> Result<Expect, VectorError> {
-    refused(CryptoError::InvalidEncoding {
-        subject: CryptoSubject::EcrecoverSignature,
-        reason: CryptoEncodingReason::Recovery { error: EcrecoverError::InvalidRecoveryId { actual: u32::from(v) } },
-    })
 }
 
 /// The canonical value of a vector proposition, as the JLVM holds it.

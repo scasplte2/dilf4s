@@ -433,6 +433,9 @@ def test_wrong_types_are_type_mismatches_never_type_errors() -> None:
     assert Value.int(untyped(1.0)) == mismatch(argument("integer", 0)), "a float is not an int"
     assert jlvm.evaluate(untyped("program"), Value.null()) == mismatch(argument("programOrCompiled", 0))
     assert Value.text("\ud800") == Err(canonical.UnpairedSurrogate())
+    assert Value.map({"\udc00": ok(Value.text("a"), "a")}) == Err(canonical.UnpairedSurrogate()), "a map key"
+    assert Value.of("\ud800") == Err(canonical.UnpairedSurrogate()), "Python data's text"
+    assert Value.of({"a": [{"\udfff": 1}]}) == Err(canonical.UnpairedSurrogate()), "Python data's key"
     two = proofs.poseidon_hash([1, 2])
     assert isinstance(two, Ok)
     assert proofs.poseidon_hash((1, 2)) == two, "a tuple"
@@ -763,6 +766,11 @@ def test_json_text_with_a_surrogate_is_refused_where_it_stands() -> None:
         assert parse('"\\\\\ud800"') == Err(canonical.UnpairedSurrogate()), "after an escaped backslash"
         assert parse("[1, \ud800]") == Err(canonical.JsonSyntax(offset=4, reason="expectedValue")), "outside"
         assert parse('"\ud800\\udc00"') == Ok(ok(Value.text("\U00010000"), "pair")), "a pair, as UTF-16 joins it"
+        assert parse('{"\udc00": 1}') == Err(canonical.UnpairedSurrogate()), "a member name's, when its object closes"
+        assert parse('{"\ud800": 1, "\ud800": 2}') == parse('{"\\ud800": 1, "\\ud800": 2}'), "a repeat first"
+        assert parse('{"\ud800": 1, "\ud800": 2}') == Err(
+            canonical.DuplicateKey(key=Preview(head="\ufffd", length=3, truncated=False))
+        ), "a repeat first, previewed as its UTF-8 would be: U+FFFD, 3 bytes"
     assert jlvm.parse_value('"\\\ud800"') == Err(
         jlvm_errors.Malformed(reason=jlvm_malformed_reason.Canonical(cause=invalid_escape))
     ), "JLVM data: the parser's own refusal, where it stands"
