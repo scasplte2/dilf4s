@@ -446,8 +446,8 @@ fn secret_keys_are_redacted() {
     }
 }
 
-/// A deterministic stand-in for a cryptographic RNG.
-struct Counter(u8);
+/// A deterministic stand-in for a cryptographic RNG, counting the bytes it gives.
+struct Counter(u8, usize);
 
 impl rand_core::RngCore for Counter {
     fn next_u32(&mut self) -> u32 {
@@ -472,23 +472,100 @@ impl rand_core::CryptoRng for Counter {}
 impl Counter {
     fn next(&mut self) -> u8 {
         self.0 = self.0.wrapping_add(1);
+        self.1 += 1;
         self.0
     }
 }
+
+/// A generator that fails, with this code, on every draw: read through `try_fill_bytes`, as every entry point reads
+/// a generator; its `fill_bytes` (which a generator may implement by panicking) is never called.
+struct Failing(core::num::NonZeroU32);
+
+impl rand_core::RngCore for Failing {
+    fn next_u32(&mut self) -> u32 {
+        panic!("a failing generator is read through try_fill_bytes")
+    }
+    fn next_u64(&mut self) -> u64 {
+        panic!("a failing generator is read through try_fill_bytes")
+    }
+    fn fill_bytes(&mut self, _: &mut [u8]) {
+        panic!("a failing generator is read through try_fill_bytes")
+    }
+    fn try_fill_bytes(&mut self, _: &mut [u8]) -> Result<(), rand_core::Error> {
+        Err(rand_core::Error::from(self.0))
+    }
+}
+
+impl rand_core::CryptoRng for Failing {}
 
 #[test]
 fn rng_conveniences_draw_explicit_randomness() {
     let aux: [u8; 32] = core::array::from_fn(|i| (i + 1) as u8);
     let (sk, vk) = schnorr::tagged::from_seed(&[5; 32]).unwrap();
-    let via_rng = sk.sign_with_rng(b"m", &mut Counter(0)).unwrap();
+    let via_rng = sk.sign_with_rng(b"m", &mut Counter(0, 0)).unwrap();
     assert_eq!(via_rng, sk.sign(b"m", &aux).unwrap());
     assert!(schnorr::tagged::verify(&vk, b"m", &via_rng));
+    let (bsk, bvk) = schnorr::bip340::from_seed(&[5; 32]).unwrap();
+    let via_rng = bsk.sign_with_rng(&[7; 32], &mut Counter(0, 0)).unwrap();
+    assert_eq!(via_rng, bsk.sign(&[7; 32], &aux).unwrap());
+    assert!(schnorr::bip340::verify(&bvk, &[7; 32], &via_rng));
     let (rsk, rvk) = ristretto255::from_seed(&[5; 32]).unwrap();
-    let r = rsk.sign_with_rng(b"m", &mut Counter(0));
+    let r = rsk.sign_with_rng(b"m", &mut Counter(0, 0)).unwrap();
     assert_eq!(r, rsk.sign(b"m", &aux));
     assert!(ristretto255::verify(&rvk, b"m", &r));
     let words = dilf4s_signing::keys::bip39::WordList::english();
-    let m = dilf4s_signing::keys::bip39::generate(16, &words, &mut Counter(0)).unwrap();
+    let mut rng = Counter(0, 0);
+    let m = dilf4s_signing::keys::bip39::generate(16, &words, &mut rng).unwrap();
     assert_eq!(m.len(), 12);
-    assert!(dilf4s_signing::keys::bip39::generate(17, &words, &mut Counter(0)).is_err());
+    assert_eq!(rng.1, 16, "16 bytes of entropy drawn");
+    let entropy: Vec<u8> = (1..=16).collect();
+    assert_eq!(
+        m,
+        dilf4s_signing::keys::bip39::to_mnemonic(&entropy, &words).unwrap(),
+        "the mnemonic of what was drawn"
+    );
+}
+
+/// A generator that fails gives `Randomness`, holding its own error, from every entry point that draws: nothing is
+/// signed or generated, and nothing panics. A count BIP-39 refuses is refused before anything is drawn.
+#[test]
+fn a_generator_that_fails_is_a_typed_refusal_holding_its_error() {
+    use dilf4s_signing::RngError;
+    use dilf4s_signing::error::KeyError;
+
+    let code = core::num::NonZeroU32::new(rand_core::Error::CUSTOM_START + 11).unwrap();
+    let kept = |e: &rand_core::Error| assert_eq!(e.code(), Some(code), "the generator's own error");
+    let (sk, _) = schnorr::tagged::from_seed(&[5; 32]).unwrap();
+    match sk.sign_with_rng(b"m", &mut Failing(code)) {
+        Err(RngError::Randomness(e)) => kept(&e),
+        other => panic!("tagged Schnorr: expected the generator's failure, got {other:?}"),
+    }
+    let (bsk, _) = schnorr::bip340::from_seed(&[5; 32]).unwrap();
+    match bsk.sign_with_rng(&[7; 32], &mut Failing(code)) {
+        Err(RngError::Randomness(e)) => kept(&e),
+        other => panic!("BIP-340: expected the generator's failure, got {other:?}"),
+    }
+    let (rsk, _) = ristretto255::from_seed(&[5; 32]).unwrap();
+    match rsk.sign_with_rng(b"m", &mut Failing(code)) {
+        Err(e) => kept(&e),
+        Ok(s) => panic!("ristretto255: expected the generator's failure, got {s:?}"),
+    }
+    let words = dilf4s_signing::keys::bip39::WordList::english();
+    match dilf4s_signing::keys::bip39::generate(32, &words, &mut Failing(code)) {
+        Err(RngError::Randomness(e)) => kept(&e),
+        other => panic!("BIP-39: expected the generator's failure, got {other:?}"),
+    }
+    let mut rng = Counter(0, 0);
+    match dilf4s_signing::keys::bip39::generate(17, &words, &mut rng) {
+        Err(RngError::Refused(e)) => assert_eq!(e, KeyError::InvalidEntropy { actual: Some(17) }),
+        other => panic!("BIP-39: expected the count's refusal, got {other:?}"),
+    }
+    assert_eq!(rng.1, 0, "nothing drawn for a count BIP-39 refuses");
+    match dilf4s_signing::keys::bip39::generate(17, &words, &mut Failing(code)) {
+        Err(e @ RngError::Refused(_)) => {
+            let source = core::error::Error::source(&e).and_then(|s| s.downcast_ref::<KeyError>());
+            assert_eq!(source, Some(&KeyError::InvalidEntropy { actual: Some(17) }), "the refusal is the source");
+        }
+        other => panic!("BIP-39: the count is checked before the generator, got {other:?}"),
+    }
 }
