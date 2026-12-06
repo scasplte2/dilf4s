@@ -336,4 +336,81 @@ object CanonicalEmitterSuite extends FunSuite {
       .and(expect.same(Left(GenError.ReservedName("t:r", Language.Scala, "wait")), gen("r = { \"wait\": uint }\n")))
       .and(expect(gen("r = { \"copy\": uint, \"equals\": uint }\n").isRight, "members a field may overload stay available"))
   }
+
+  test("Scala walks a model that holds itself with stacks of its own, and derives the rest") {
+    val out = gen("e = a / b\na = { \"x\": e, \"y\": [* e] }\nb = { \"z\": uint }\nf = { \"w\": uint }\n")
+    // only the record of the cycle delegates to its pivot's walks; the alternative that holds none and the acyclic
+    // record derive them, and only the pivot has walks
+    expect
+      .same(Right(List("A")), out.map("final case class (\\w+)\\([^)]*\\) \\{".r.findAllMatchIn(_).map(_.group(1)).toList))
+      .and(expect.same(Right(1), out.map("override def equals".r.findAllIn(_).size)))
+      .and(
+        expect(
+          out.exists(_.contains("      case b: A => _root_.p.t.E.same(this, b)\n")),
+          "its equality is the pivot's, named in full, from the root"
+        )
+      )
+      .and(expect(out.exists(_.contains("  override def hashCode: Int = _root_.p.t.E.hashed(this)\n")), "its hash"))
+      .and(expect(out.exists(_.contains("  override def toString: String = _root_.p.t.E.rendered(this)\n")), "its rendering"))
+      .and(expect(out.exists(_.contains("final case class B(z: BigInt)\n")), "an alternative that holds none derives them"))
+      .and(expect(out.exists(_.contains("final case class F(w: BigInt)\n")), "an acyclic record too"))
+      // visible to every generated module, whose records a choice may hold
+      .and(expect.same(Right(List("E")), out.map("private\\[p\\] def same\\(a: (\\w+),".r.findAllMatchIn(_).map(_.group(1)).toList)))
+  }
+
+  test("Scala's equality checks a node's fields and shape, the cheap first, before it takes the nodes it holds") {
+    // a uint is a caller's BigInt, of any size until it is encoded: compared with the contents, after every length
+    val out = gen("n = { \"label\": text, \"w\": uint, \"i\": 0..255, ? \"next\": n, \"kids\": [* n], \"v\": any }\n")
+    val w = "xyz.kd5ujc.core.canonical.Walks"
+    val matched =
+      s"""    scala.Option.when(
+        |      $w.size(a.label) == $w.size(b.label) &&
+        |        a.i == b.i &&
+        |        $w.presence(a.next) == $w.presence(b.next) &&
+        |        $w.size(a.kids) == $w.size(b.kids) &&
+        |        a.label == b.label &&
+        |        a.w == b.w &&
+        |        a.v == b.v
+        |    )(
+        |      $w.both(a.next, b.next) ++
+        |      $w.zipped(a.kids, b.kids)
+        |    )
+        |""".stripMargin
+    expect(out.exists(_.contains(matched)), out.fold(_.toString, identity))
+  }
+
+  test("Scala refuses a cycle its walks cannot keep a stack of, as a typed refusal") {
+    def refused(rule: String, rules: String*) =
+      Left(
+        GenError.Unsupported(
+          rule,
+          UnsupportedFeature.OutsideProfile(
+            ProfileRefusal.ForLanguage(Language.Scala, ProfileRefusal.RecursionThroughSeveral(rules.toVector.map(QName("t", _))))
+          )
+        )
+      )
+    expect
+      .same(refused("t:a", "a", "b"), gen("a = { ? \"b\": b }\nb = { ? \"a\": a }\n"))
+      .and(
+        expect.same(
+          refused("t:a", "a", "b", "u"),
+          gen("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
+        )
+      )
+  }
+
+  test("Scala refuses an alias that reaches itself through aliases alone, which names no type, as Rust and Go do") {
+    def refused(rule: String, alias: String) =
+      Left(
+        GenError.Unsupported(
+          rule,
+          UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Scala, ProfileRefusal.AliasCycle(QName("t", alias))))
+        )
+      )
+    expect
+      .same(refused("t:b", "a"), gen("a = [* b]\nb = [* a]\n"))
+      .and(expect.same(refused("t:b", "a"), gen("a = { * text => b }\nb = [* a]\nr = { \"a\": a }\n")))
+      // a record between them breaks the cycle: each alias names a type
+      .and(expect(gen("a = [* b]\nb = [* r]\nr = { \"a\": a }\n").isRight, "an alias cycle through a record is generated"))
+  }
 }

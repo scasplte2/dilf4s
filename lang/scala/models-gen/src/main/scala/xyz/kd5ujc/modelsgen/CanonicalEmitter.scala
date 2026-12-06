@@ -27,6 +27,40 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
 
   private val profile = new Profile(schema)
 
+  /** Every rule of the schema the profile accepts, with its model: what the walks of a recursive model are read from. */
+  private lazy val recursion = new Recursion(
+    schema.modules.toVector
+      .flatMap((m, module) => module.rules.keys.map(QName(m, _)))
+      .flatMap(q => profile.rule(q).toOption.map(q -> _))
+      .toMap
+  )
+
+  /**
+   * The pivot of the cycle `rule` lies on ([[Recursion.pivotOf]]), if it lies on one: a cycle whose records hold more
+   * than one of its rules is refused for Scala, whose walks keep a stack of one rule, as for Rust.
+   */
+  private def pivotOf(rule: QName): Either[GenError, Option[QName]] = recursion.pivotOf(rule).leftMap(outside(rule, _))
+
+  /** `rule` outside what Scala can generate, for `what`. */
+  private def outside(rule: QName, what: ProfileRefusal): GenError =
+    GenError.Unsupported(rule.toString, UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Scala, what)))
+
+  /**
+   * Whether alias `rule`'s type `t` names a type: an alias that reaches itself through aliases alone (`a = [* b]`,
+   * `b = [* a]`) names none in Scala, and is refused as Rust and Go refuse it, at the alias that closes the cycle.
+   */
+  private def resolved(rule: QName, t: FieldType, resolving: Set[QName]): Either[GenError, Unit] = t match {
+    case FieldType.Ref(q) =>
+      profile.rule(q).flatMap {
+        case ModelRule.Alias(_) if resolving(q) => outside(rule, ProfileRefusal.AliasCycle(q)).asLeft
+        case ModelRule.Alias(target)            => resolved(q, target, resolving + q)
+        case _                                  => ().asRight
+      }
+    case FieldType.Vec(element, _, _) => resolved(rule, element, resolving)
+    case FieldType.TextMap(value)     => resolved(rule, value, resolving)
+    case _                            => ().asRight
+  }
+
   def typeName(q: QName): String = pascal(q.name)
   private def qualified(from: String, q: QName): String =
     if (q.module == from) typeName(q) else s"$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
@@ -93,7 +127,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
   }
 
   private def record(rule: QName, profiled: Vector[ProfileField]): Either[GenError, String] =
-    fields(rule, profiled).map { fs =>
+    (fields(rule, profiled), pivotOf(rule)).tupled.map { (fs, pivot) =>
       val n = typeName(rule)
       val params = fs.map(f => s"${f.name}: ${if (f.optional) s"Option[${f.tpe}]" else f.tpe}").mkString(", ")
       val enc = fs
@@ -104,9 +138,12 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
         .map(f => s"""        ${f.name} <- fields$$.${if (f.optional) "optional" else "required"}("${f.key}")(using ${f.codec}.decoder)""")
         .mkString("\n")
       val body =
-        if (fs.isEmpty) s"scala.util.Right($n())"
+        if (fs.isEmpty) s"CanonicalDecoder.decoded($n())"
         else s"for {\n$dec\n      } yield $n(${fs.map(_.name).mkString(", ")})"
-      s"""${recordDoc(rule, profiled, fs)}final case class $n($params)
+      // a record of a recursive model's cycle compares, hashes and renders through its pivot's walks
+      val walked = pivot.fold("")(p => walkedBy(n, typeName(p), fullName(p)))
+      val walks = pivot.filter(_ == rule).fold("")(_ => walksOf(rule, Right(parts(profiled, fs, rule))))
+      s"""${recordDoc(rule, profiled, fs)}final case class $n($params)$walked
          |
          |object $n {
          |  lazy val codec: Codec[$n] = Codec.leveled(
@@ -119,10 +156,265 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
          |    }
          |  )
          |  given Canonical[$n] = codec.canonical
-         |  given CanonicalDecoder[$n] = codec.decoder
+         |  given CanonicalDecoder[$n] = codec.decoder$walks
          |}
          |""".stripMargin
     }
+
+  // ---- recursive models: walks that keep their own stacks (conformance.md section 4)
+
+  /** A data field of a record a walk takes apart: its Scala name, its type, and where it holds the pivot, if it does. */
+  private final case class Part(name: String, optional: Boolean, tpe: FieldType, holds: Option[Recursion.Holding])
+
+  /** The parts of a record of fields `fs` (`profiled`'s), each with where it holds `pivot`. */
+  private def parts(profiled: Vector[ProfileField], fs: Vector[Field], pivot: QName): Vector[Part] =
+    profiled.zip(fs).map((p, f) => Part(f.name, f.optional, p.tpe, recursion.holding(p.tpe, pivot)))
+
+  /** A record of a recursive choice's cycle: its type, named in full, its name, and its parts. */
+  private final case class Node(tpe: String, name: String, parts: Vector[Part])
+
+  /**
+   * The walks of choice `rule` when it is its cycle's pivot, over the records of the cycle that are its alternatives;
+   * nothing for any other choice.
+   */
+  private def unionWalks(
+    rule:    QName,
+    ks:      Vector[UnionAlternative],
+    texts:   Vector[String],
+    choices: Vector[TextChoice]
+  ): Either[GenError, String] =
+    pivotOf(rule).flatMap {
+      case Some(p) if p == rule =>
+        val cycle = recursion.cycleOf(rule)
+        val (held, others) = ks.partition(a => cycle(a.rule))
+        held.traverse { a =>
+          profile
+            .rule(a.rule)
+            .flatMap {
+              case ModelRule.Record(profiled) => fields(a.rule, profiled).map(fs => parts(profiled, fs, rule))
+              case _                          => Vector.empty[Part].asRight
+            }
+            .map(Node(fullName(a.rule), typeName(a.rule), _))
+        }
+          .map(nodes => walksOf(rule, Left((nodes, others.nonEmpty || texts.nonEmpty || choices.nonEmpty))))
+      case _ => "".asRight
+    }
+
+  /**
+   * A rule's type named from the root (`_root_`), so no name in scope where it is written shadows its package: a
+   * record's own field named as the package's first segment (`xyz`) is in scope in the record's methods, as one named
+   * `scala` is, so they name `Any` from the root too.
+   */
+  private def fullName(q: QName): String = s"_root_.$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
+
+  /**
+   * A record of a recursive model's cycle: its equality, hash and rendering, its pivot's walks (`pivot`, named in full
+   * as `full`, as it may be another module's).
+   */
+  private def walkedBy(n: String, pivot: String, full: String): String =
+    s""" {
+       |
+       |  /** The derived equality, compared from a worklist: a `$pivot` holds itself as deep as a caller builds it. */
+       |  override def equals(that: _root_.scala.Any): Boolean =
+       |    that match {
+       |      case b: $n => $full.same(this, b)
+       |      case _ => false
+       |    }
+       |
+       |  /** The derived hash, computed on a stack of its own. */
+       |  override def hashCode: Int = $full.hashed(this)
+       |
+       |  /** The derived rendering to `Walks.Depth` levels of `$pivot`, each deeper one `…`. */
+       |  override def toString: String = $full.rendered(this)
+       |}""".stripMargin
+
+  /** What comparing two values of a field's Scala type costs, which orders a walk's checks: the cheap ones first. */
+  private enum Cost {
+
+    /** Compared in O(1): an `Int` or a `Long`, a flag, a literal, a choice of texts. */
+    case Scalar
+
+    /** A text, bytes, an array or a map: its length, compared first, then its contents. */
+    case Measured
+
+    /**
+     * Contents with no length to compare first: a `BigInt` (a caller's, of any size until it is encoded), fixed bytes, a
+     * value, a preview, a record, a choice of records.
+     */
+    case Content
+  }
+
+  /** The [[Cost]] of comparing values of `t`, as its Scala type ([[tc]]) holds them. */
+  private def cost(t: FieldType, seen: Set[QName] = Set.empty): Cost = t match {
+    case FieldType.Uint | FieldType.Int | FieldType.Nint                        => Cost.Content
+    case FieldType.IntRange(lo, hi) if lo < Long.MinValue || hi > Long.MaxValue => Cost.Content
+    case FieldType.SizedBytes(lo, hi) if lo == hi                               => Cost.Content
+    case FieldType.Bytes | FieldType.SizedBytes(_, _) | FieldType.Text | FieldType.SizedText(_, _) | FieldType.Matching(_, _) |
+        FieldType.Vec(_, _, _) | FieldType.TextMap(_) =>
+      Cost.Measured
+    case FieldType.AnyValue | FieldType.Preview => Cost.Content
+    case FieldType.Ref(q) if !seen(q) =>
+      profile.rule(q).toOption match {
+        case Some(ModelRule.Alias(target))                            => cost(target, seen + q)
+        case Some(ModelRule.Enumeration(_) | ModelRule.NamedTexts(_)) => Cost.Scalar
+        case Some(ModelRule.Union(as, _, _)) if as.isEmpty            => Cost.Scalar
+        case _                                                        => Cost.Content
+      }
+    case FieldType.Ref(_) => Cost.Content
+    case _                => Cost.Scalar
+  }
+
+  /**
+   * The walks of recursive model `rule` (a choice of `nodes`, with other alternatives when the flag says so, or a record
+   * of parts): its equality, compared from a worklist of pairs, each node's fields and shape checked before the pairs
+   * it holds are taken, the cheap first; its hash, the derived one, and its rendering, the derived one to `Walks.Depth`
+   * levels of it, each on a stack of its own. A field a caller left null is taken as the derived methods take it. Every
+   * name the code refers to is named in full, so neither a rule nor a choice's text can shadow it, and the walks are
+   * visible to every module generated with it, whose records a choice may hold.
+   */
+  private def walksOf(rule: QName, shape: Either[(Vector[Node], Boolean), Vector[Part]]): String = {
+    import Recursion.Holding
+    val n = typeName(rule)
+    val scope = packagePrefix.split('.').last
+    val W = s"$Core.Walks"
+    def all(cs: Vector[String]) = cs.mkString(" && ")
+    // what must agree besides the nodes held, at every level: what costs O(1) (a presence, a length, a scalar), then
+    // what may cost more (contents, keys, what is nested), so a cheap difference is found first
+    def shapeOf(h: Holding, x: String, y: String, i: Int): (Vector[String], Vector[String]) = h match {
+      case Holding.Node => (Vector.empty, Vector.empty)
+      case Holding.Elements(z) =>
+        val (c, d) = shapeOf(z, s"v$i", s"w$i", i + 1)
+        (
+          Vector(s"$W.size($x) == $W.size($y)"),
+          Option.when((c ++ d).nonEmpty)(s"$W.zipped($x, $y).forall((v$i, w$i) => ${all(c ++ d)})").toVector
+        )
+      case Holding.Values(z) =>
+        val (c, d) = shapeOf(z, s"v$i", s"w$i", i + 1)
+        val nested = Option.when((c ++ d).nonEmpty)(s"$W.pairs($x, $y).forall((v$i, w$i) => ${all(c ++ d)})")
+        (Vector(s"$W.size($x) == $W.size($y)"), s"$W.keysIn($x, $y)" +: nested.toVector)
+    }
+    def checkPart(p: Part, a: String, b: String): (Vector[String], Vector[String]) = {
+      val (x, y) = (s"$a.${p.name}", s"$b.${p.name}")
+      val present = s"$W.presence($x) == $W.presence($y)"
+      p.holds match {
+        case None =>
+          (cost(p.tpe), p.optional) match {
+            case (Cost.Scalar, _)       => (Vector(s"$x == $y"), Vector.empty)
+            case (Cost.Measured, false) => (Vector(s"$W.size($x) == $W.size($y)"), Vector(s"$x == $y"))
+            case (Cost.Measured, true) =>
+              (Vector(present, s"$W.both($x, $y).forall((v0, w0) => $W.size(v0) == $W.size(w0))"), Vector(s"$x == $y"))
+            case (Cost.Content, false) => (Vector.empty, Vector(s"$x == $y"))
+            case (Cost.Content, true)  => (Vector(present), Vector(s"$x == $y"))
+          }
+        case Some(h) if p.optional =>
+          val (c, d) = shapeOf(h, "v0", "w0", 1)
+          def within(cs: Vector[String]) = Option.when(cs.nonEmpty)(s"$W.both($x, $y).forall((v0, w0) => ${all(cs)})").toVector
+          (present +: within(c), within(d))
+        case Some(h) => shapeOf(h, x, y, 0)
+      }
+    }
+    def pairsOf(h: Holding, x: String, y: String, i: Int): String = h match {
+      case Holding.Node                   => s"scala.Iterator.single($x -> $y)"
+      case Holding.Elements(Holding.Node) => s"$W.zipped($x, $y)"
+      case Holding.Elements(z)            => s"$W.zipped($x, $y).flatMap((v$i, w$i) => ${pairsOf(z, s"v$i", s"w$i", i + 1)})"
+      case Holding.Values(Holding.Node)   => s"$W.pairs($x, $y)"
+      case Holding.Values(z)              => s"$W.pairs($x, $y).flatMap((v$i, w$i) => ${pairsOf(z, s"v$i", s"w$i", i + 1)})"
+    }
+    def pairPart(p: Part, a: String, b: String): Option[String] = p.holds.map { h =>
+      val (x, y) = (s"$a.${p.name}", s"$b.${p.name}")
+      (h, p.optional) match {
+        case (Holding.Node, true) => s"$W.both($x, $y)"
+        case (_, true)            => s"$W.both($x, $y).flatMap((v0, w0) => ${pairsOf(h, "v0", "w0", 1)})"
+        case (_, false)           => pairsOf(h, x, y, 0)
+      }
+    }
+    // the fields' and shapes' checks first, the cheap before the costly, so no pair is taken from nodes that differ
+    def matchedOf(ps: Vector[Part], a: String, b: String, indent: String): String = {
+      val (cheap, costly) = ps.map(checkPart(_, a, b)).unzip
+      val checks = cheap.flatten ++ costly.flatten
+      val pairs = ps.flatMap(pairPart(_, a, b)).mkString(s" ++\n$indent  ")
+      val held = if (pairs.isEmpty) "scala.Iterator.empty" else pairs
+      if (checks.isEmpty) s"scala.Some($held)"
+      else s"scala.Option.when(\n$indent  ${checks.mkString(s" &&\n$indent    ")}\n$indent)(\n$indent  $held\n$indent)"
+    }
+    // a hash's or a rendering's steps: `call` is the step of one node, taken when the walk reaches it, and `of` the
+    // runtime's step of a field that holds nodes (an array, an option, a map), from theirs
+    def stepOf(h: Holding, x: String, i: Int, call: String => String, of: String): String = h match {
+      case Holding.Node                                                  => s"$W.defer(${call(x)})"
+      case Holding.Elements(Holding.Node) | Holding.Values(Holding.Node) => s"$W.$of($x)(v$i => ${call(s"v$i")})"
+      case Holding.Elements(z)                                           => s"$W.$of($x)(v$i => ${stepOf(z, s"v$i", i + 1, call, of)})"
+      case Holding.Values(z)                                             => s"$W.$of($x)(v$i => ${stepOf(z, s"v$i", i + 1, call, of)})"
+    }
+    def stepPart(h: Holding, p: Part, a: String, call: String => String, of: String): String = (h, p.optional) match {
+      case (Holding.Node, true) => s"$W.$of($a.${p.name})(v0 => ${call("v0")})"
+      case (_, true)            => s"$W.$of($a.${p.name})(v0 => ${stepOf(h, "v0", 1, call, of)})"
+      case (_, false)           => stepOf(h, s"$a.${p.name}", 0, call, of)
+    }
+    // a node's hash or rendering (`combine`, given the node's name and fields), from the steps of the nodes it holds
+    def stepsOf(name: String, ps: Vector[Part], a: String, indent: String, call: String => String, of: String, combine: String): String = {
+      val named = ps.zipWithIndex.map((p, i) => (p, s"s$i"))
+      val steps = named.collect { case (p @ Part(_, _, _, Some(h)), v) => s"$indent  $v <- ${stepPart(h, p, a, call, of)}" }
+      val fields = named.map((p, v) => if (p.holds.nonEmpty) v else s"$a.${p.name}")
+      val value = s"""$W.$combine("$name"${fields.map(", " + _).mkString})"""
+      if (steps.isEmpty) s"$W.now($value)" else s"for {\n${steps.mkString("\n")}\n$indent} yield $value"
+    }
+    val hashCall = (x: String) => s"hashing($x)"
+    val showCall = (x: String) => s"shown($x, depth + 1)"
+    val (matched, hashing, shown) = shape match {
+      case Left((nodes, others)) =>
+        val i3 = "      "
+        val mismatched = Option.when(others)(s"${i3}case (_: (${nodes.map(_.tpe).mkString(" | ")}), _) => scala.None")
+        val rest = if (others) s"${i3}case _ => scala.Option.when(a == b)(scala.Iterator.empty)" else s"${i3}case _ => scala.None"
+        val matchedArms = nodes.map(x => s"${i3}case (a: ${x.tpe}, b: ${x.tpe}) =>\n$i3  ${matchedOf(x.parts, "a", "b", s"$i3  ")}") ++
+          mismatched.toVector ++ Option.when(others || nodes.size > 1)(rest).toVector
+        val hashArms =
+          nodes.map(x => s"${i3}case a: ${x.tpe} =>\n$i3  ${stepsOf(x.name, x.parts, "a", s"$i3  ", hashCall, "hashOf", "productHash")}") ++
+          Option.when(others)(s"${i3}case other => $W.now(other.##)").toVector
+        val shownArms =
+          nodes.map(x => s"${i3}case a: ${x.tpe} =>\n$i3  ${stepsOf(x.name, x.parts, "a", s"$i3  ", showCall, "showOf", "rendered")}") ++
+          Option.when(others)(s"${i3}case other => $W.now(other.toString)").toVector
+        (
+          s"    (a, b) match {\n${matchedArms.mkString("\n")}\n    }",
+          s"    e match {\n${hashArms.mkString("\n")}\n    }",
+          s"    e match {\n${shownArms.mkString("\n")}\n    }"
+        )
+      case Right(ps) =>
+        (
+          s"    ${matchedOf(ps, "a", "b", "    ")}",
+          s"    ${stepsOf(n, ps, "e", "    ", hashCall, "hashOf", "productHash")}",
+          s"    ${stepsOf(n, ps, "e", "    ", showCall, "showOf", "rendered")}"
+        )
+    }
+    // a branch's body, under its `else`
+    def under(code: String) = code.linesIterator.map("  " + _).mkString("\n")
+    s"""
+       |
+       |  /** Whether `a` and `b` are the same `$n`, compared from a worklist: the derived equality, on a stack of its own. */
+       |  private[$scope] def same(a: $n, b: $n): Boolean = $W.same[$n](a, b)(matched)
+       |
+       |  /** `a`'s hash, the derived one, computed on a stack of its own. */
+       |  private[$scope] def hashed(a: $n): Int = hashing(a).value
+       |
+       |  /** `a`'s rendering, the derived one to `Walks.Depth` levels of `$n`, each deeper one `…`, built on a stack of its own. */
+       |  private[$scope] def rendered(a: $n): String = shown(a, 0).value
+       |
+       |  /** The pairs of `$n`s that `a` and `b` hold, if they agree but for those: cheap checks first. */
+       |  private def matched(a: $n, b: $n): scala.Option[scala.collection.Iterator[($n, $n)]] =
+       |$matched
+       |
+       |  /** `e`'s derived hash, from those of the `$n`s it holds, each a step of the walk's own stack; a null's is 0. */
+       |  private def hashing(e: $n): $W.Step[Int] =
+       |    if ($W.isNull(e)) $W.nullHash
+       |    else
+       |${under(hashing)}
+       |
+       |  /** `e` as the derived rendering shows it, `depth` levels of `$n` in: `…` past `Walks.Depth`, as a step of its own stack. */
+       |  private def shown(e: $n, depth: Int): $W.Step[String] =
+       |    if ($W.isNull(e)) $W.nullShown
+       |    else if (depth >= $W.Depth) $W.now($W.Elided)
+       |    else
+       |${under(shown)}""".stripMargin
+  }
 
   private def enumeration(rule: QName, cases: Vector[(String, BigInt)]): Either[GenError, String] = {
     val n = typeName(rule)
@@ -134,8 +426,8 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
        |}
        |
        |object $n {
-       |  lazy val codec: Codec[$n] = Codec(
-       |    e => Codec.int.encode(e.wire),
+       |  lazy val codec: Codec[$n] = Codec.leveled(
+       |    (e, level) => Codec.int.encodeAt(e.wire, level),
        |    CanonicalDecoder.int.emap(i => $n.values.find(_.wire == i).toRight(xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(xyz.kd5ujc.core.canonical.Preview.of("$n"), i.signum < 0, xyz.kd5ujc.core.canonical.MagnitudeBits.of(i))))
        |  )
        |  given Canonical[$n] = codec.canonical
@@ -155,31 +447,32 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
     val literalMembers = texts.map(t => NamedText(pascal(t), t, Vector.empty))
     if (ks.isEmpty && choices.isEmpty) namedTexts(rule, literalMembers)
     else
-      validateTextMembers(rule, literalMembers, Set("Literal", "Set", "Vector")).map { _ =>
-        def full(q: QName): String = s"$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
-        val names = ks.map(a => full(a.rule)) ++ choices.map(c => full(c.rule))
-        val literalType = Option.when(texts.nonEmpty)(s"$n.Literal")
-        val enc = (names.map(t => s"        case a: $t => $t.codec.encodeAt(a, level)") ++
-          literalType.map(_ => "        case a: Literal => Codec.text.encodeAt(a.wire, level)"))
-          .mkString("\n")
-        val members = literalMembers.map(m => m.text -> s"$n.${m.name}") ++ choices.flatMap { c =>
-          c.texts.zip(c.names).map((t, m) => t -> s"${full(c.rule)}.$m")
-        }
-        val textAlts = members.map((t, v) => s"(${literal(t)}, $v: $n)").mkString(", ")
-        val values =
-          if (ks.nonEmpty) ""
-          else s"\n  /** Every alternative, in schema order. */\n  val values: Vector[$n] = Vector(${members.map(_._2).mkString(", ")})\n"
-        val literalCases =
-          if (literalMembers.isEmpty) ""
-          else {
-            val cases = literalMembers.map(m => s"    case ${m.name} extends Literal(${literal(m.text)})").mkString("\n")
-            s"\n  enum Literal(val wire: String) {\n$cases\n  }\n  export Literal.{${literalMembers.map(_.name).mkString(", ")}}\n"
+      (validateTextMembers(rule, literalMembers, Set("Literal", "Set", "Vector")), unionWalks(rule, ks, texts, choices)).tupled.map {
+        (_, walks) =>
+          def full(q: QName): String = s"$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
+          val names = ks.map(a => full(a.rule)) ++ choices.map(c => full(c.rule))
+          val literalType = Option.when(texts.nonEmpty)(s"$n.Literal")
+          val enc = (names.map(t => s"        case a: $t => $t.codec.encodeAt(a, level)") ++
+            literalType.map(_ => "        case a: Literal => Codec.text.encodeAt(a.wire, level)"))
+            .mkString("\n")
+          val members = literalMembers.map(m => m.text -> s"$n.${m.name}") ++ choices.flatMap { c =>
+            c.texts.zip(c.names).map((t, m) => t -> s"${full(c.rule)}.$m")
           }
-        def set(s: Set[String]) = s"Set(${s.toList.sorted.map(literal).mkString(", ")})"
-        val sel = ks.map { a =>
-          s"        (${set(a.required)}, ${set(a.allowed)}, ${full(a.rule)}.codec.decoder.map(x => x: $n))"
-        }.mkString(",\n")
-        s"""${doc(rule)}type $n = ${(names ++ literalType).mkString(" | ")}
+          val textAlts = members.map((t, v) => s"(${literal(t)}, $v: $n)").mkString(", ")
+          val values =
+            if (ks.nonEmpty) ""
+            else s"\n  /** Every alternative, in schema order. */\n  val values: Vector[$n] = Vector(${members.map(_._2).mkString(", ")})\n"
+          val literalCases =
+            if (literalMembers.isEmpty) ""
+            else {
+              val cases = literalMembers.map(m => s"    case ${m.name} extends Literal(${literal(m.text)})").mkString("\n")
+              s"\n  enum Literal(val wire: String) {\n$cases\n  }\n  export Literal.{${literalMembers.map(_.name).mkString(", ")}}\n"
+            }
+          def set(s: Set[String]) = s"Set(${s.toList.sorted.map(literal).mkString(", ")})"
+          val sel = ks.map { a =>
+            s"        (${set(a.required)}, ${set(a.allowed)}, ${full(a.rule)}.codec.decoder.map(x => x: $n))"
+          }.mkString(",\n")
+          s"""${doc(rule)}type $n = ${(names ++ literalType).mkString(" | ")}
          |
          |object $n {$literalCases$values
          |  lazy val codec: Codec[$n] = Codec.leveled(
@@ -187,11 +480,10 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
          |      value match {
          |$enc
          |      },
-         |    (v: CanonicalValue) =>
-         |      Codec.selectAlternative[$n](v, List(
+         |    Codec.choice[$n](List(
          |$sel
          |      ), List($textAlts))
-         |  )
+         |  )$walks
          |}
          |""".stripMargin
       }
@@ -238,7 +530,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
         case (c, fs) =>
           val keys = ("kind" +: fs.map(_.key)).map(literal).mkString(", ")
           val build =
-            if (fs.isEmpty) s"{ _ => scala.util.Right($n.${c.kind}) }"
+            if (fs.isEmpty) s"{ _ => $Core.CanonicalDecoder.decoded($n.${c.kind}) }"
             else {
               val dec = fs
                 .map(f =>
@@ -327,9 +619,9 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
          |  /** The member written as `wire`, if any. */
          |  def fromWire(wire: String): Option[$n] = byWire.get(wire)
          |
-         |  lazy val codec: Codec[$n] = Codec(
-         |    m => Codec.text.encode(m.wire),
-         |    (v: CanonicalValue) => Codec.selectAlternative[$n](v, List(), List($alts))
+         |  lazy val codec: Codec[$n] = Codec.leveled(
+         |    (m, level) => Codec.text.encodeAt(m.wire, level),
+         |    Codec.choice[$n](List(), List($alts))
          |  )
          |}
          |""".stripMargin
@@ -365,7 +657,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
     case ModelRule.Union(alts, texts, choices) => union(q, alts, texts, choices).map(Some(_))
     // a family, or a native family's wire view
     case ModelRule.ErrorFamily(kinds, cases) => errorFamily(q, kinds, cases).map(Some(_))
-    case ModelRule.Alias(t)                  => Some(alias(q, t)).asRight
+    case ModelRule.Alias(t)                  => resolved(q, t, Set(q)).as(Some(alias(q, t)))
     case ModelRule.Constant(v)               => Some(constant(q, v)).asRight
     case ModelRule.PreviewType               => None.asRight
     case ModelRule.NamedTexts(members)       => namedTexts(q, members).map(Some(_))
@@ -387,8 +679,9 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
         .orElse(rules.collectFirst { case q if reservedTypes(typeName(q)) => GenError.ReservedName(name, Language.Scala, typeName(q)) })
       problem match {
         case Some(e) => e.asLeft
-        case None =>
-          rules.traverse(q => profile.rule(q).flatMap(emitRule(q, _))).map { bodies =>
+        case None    =>
+          // every rule's profile first, then each rule's source, as the SDKs' emitters take them
+          rules.traverse(q => profile.rule(q).map(q -> _)).flatMap(_.traverse(emitRule)).map { bodies =>
             val code = bodies.flatten.mkString("\n")
             // what the code refers to unqualified: comments, string literals, declarations and qualified names are not
             // references to an import

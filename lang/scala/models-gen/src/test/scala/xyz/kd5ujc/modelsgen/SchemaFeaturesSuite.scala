@@ -458,7 +458,7 @@ object SchemaFeaturesSuite extends FunSuite {
     has(out, _.scala, "final case class Canonical(n: Int) extends X")
       .and(has(out, _.scala, "  given xyz.kd5ujc.core.canonical.Canonical[X] = codec.canonical"))
       .and(has(out, _.scala, "      case a: X.Canonical =>"))
-      .and(has(out, _.scala, "import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}\n"))
+      .and(has(out, _.scala, "import xyz.kd5ujc.core.canonical.{Codec}\n"))
       .and(
         expect(
           Main

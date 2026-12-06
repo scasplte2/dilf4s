@@ -37,7 +37,7 @@ object RefusalVectors {
   enum ReadError {
     case Json(cause: io.circe.Error)
     case InvalidHex(field: String, input: Preview)
-    case Canonical(cause: CanonicalError)
+    case Canonical(cause: Codec.Refusal)
     case Built(cause: BuiltValues.ReadError)
     case MissingBuiltValue
     case InvalidMode

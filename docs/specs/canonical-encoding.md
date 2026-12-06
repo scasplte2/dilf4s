@@ -312,11 +312,12 @@ Further rules:
   (`jlvm.md` §2), so whether a model fits depends on its value alone. The default budget is 2^24
   (`limits.max-proof-weight`) in every SDK, the budget of Go's zero `Encoding` and of each SDK's encoder without a
   budget; a caller gives another to Go's `EncodingWithin`, Rust's `Codec::encode_within` and
-  `Model::to_value_within`, and TypeScript's `encodeWithin`, and the default as `DEFAULT_ENCODING_WEIGHT`
-  (`DefaultEncodingWeight`). A budget of 0 is 0 in every SDK, never the default: every value weighs at least 1, so
-  none fits it. A budget past the encoding ceiling is applied as the ceiling, as no value is heavier than its
-  encoding is long, so none heavier encodes (a value whose weight saturates is refused under every budget), and
-  TypeScript's negative budget is 0. A model's
+  `Model::to_value_within`, TypeScript's `encodeWithin` and Scala's `Codec.encodeWithin` (Java's entry points, which
+  bind Scala's encoders, take the default or their family's limit), and the default as `DEFAULT_ENCODING_WEIGHT`
+  (`DefaultEncodingWeight`, Scala's `Codec.DefaultEncodingWeight`). A budget of 0 is 0 in every SDK, never the
+  default: every value weighs at least 1, so none fits it. A budget past the encoding ceiling is applied as the
+  ceiling, as no value is heavier than its encoding is long, so none heavier encodes (a value whose weight saturates
+  is refused under every budget), and TypeScript's and Scala's negative budget is 0. A model's
   CBOR within a byte limit (`ToCBORWithin`, `to_cbor_within`, `toCborWithin`) is encoded within a weight budget of the
   limit, as no encoding is shorter than its weight, a limit of 0 refused first. The charges, in order: an array's own
   node, then its length against the budget left (each element weighs at least 1), and then, past the ceiling's reach
