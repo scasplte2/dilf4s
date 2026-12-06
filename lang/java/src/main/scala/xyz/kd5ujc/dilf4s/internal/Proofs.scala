@@ -463,9 +463,10 @@ object Proofs {
     proof: CanonicalValue
   ) =
     trie(
-      // the root's width first, on a view: a refused root costs nothing proportional to the key
+      // the root's width, then the key's path, each on a view: a refused root or key costs nothing proportional to it
       TrieProofs
         .trustedRoot[H](ByteVector.view(root))(using h)
+        .flatMap(_ => m.path(ByteVector.view(key)))
         .flatMap(_ =>
           TrieProofs.verifyClaim[H](m, bv(root), bv(key), Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull)), proof)(
             using h,
@@ -475,15 +476,31 @@ object Proofs {
         .map(java.lang.Boolean.valueOf)
     )
 
-  private def pairs(entries: java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]]): List[(ByteVector, CanonicalValue)] =
-    entries.asScala.toList.map(e => bv(e.getKey) -> e.getValue)
+  /**
+   * The width of a listing's trusted root (`TrieProofs.trustedRoot`), checked on a view before the binding reads an
+   * element of the caller's entries (docs/specs/conformance.md section 4).
+   */
+  def trieRootFits(a: Algorithm, root: Array[Byte]): Result[java.lang.Boolean, JTrieError] =
+    trie(TrieProofs.trustedRoot(ByteVector.view(root))(using Hashes.hasher(a)).as(java.lang.Boolean.TRUE))
 
-  /** The caller's claimed entries, converted (their keys copied) only when [[triePrefixVerify]] or [[trieRangeVerify]] reads them. */
-  type Claims = java.util.function.Supplier[java.util.List[java.util.Map.Entry[Array[Byte], CanonicalValue]]]
+  /** The caller's claimed entries, their values as the binding holds them, and the conversion of those values. */
+  type Claims = java.util.List[? <: java.util.Map.Entry[Array[Byte], xyz.kd5ujc.dilf4s.Value]]
+  type ClaimValue = java.util.function.Function[xyz.kd5ujc.dilf4s.Value, CanonicalValue]
+
+  /**
+   * The claims, each checked in order as the reference checks it (`TrieProofs.claimedPath`: its value, then its key on
+   * a view) before its key is copied: the first refused entry is the refusal, and no entry after it is read.
+   */
+  private def claimed(m: KeyMode, entries: Claims, value: ClaimValue): Either[TrieError, List[(ByteVector, CanonicalValue)]] =
+    entries.asScala.toList.traverse(e => claimedOf(m, e.getKey, value(e.getValue)))
+
+  private def claimedOf(m: KeyMode, key: Array[Byte], v: CanonicalValue): Either[TrieError, (ByteVector, CanonicalValue)] =
+    TrieProofs.claimedPath(m, ByteVector.view(key), v).as(bv(key) -> v)
 
   /**
    * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`
-   * (`TrieProofs.verifyPrefixClaims`). The root's width is checked first, before the prefix is copied or `entries` read.
+   * (`TrieProofs.verifyPrefixClaims`): the root on a view, each entry before its key is copied, and the prefix copied
+   * only to list a verified proof.
    */
   def triePrefixVerify(
     a:       Algorithm,
@@ -491,8 +508,9 @@ object Proofs {
     root:    Array[Byte],
     prefix:  Array[Byte],
     entries: Claims,
+    value:   ClaimValue,
     proof:   CanonicalValue
-  ): Result[java.lang.Boolean, JTrieError] = triePrefixOf(Hashes.hasher(a), m, root, prefix, entries, proof)
+  ): Result[java.lang.Boolean, JTrieError] = triePrefixOf(Hashes.hasher(a), m, root, prefix, entries, value, proof)
 
   private def triePrefixOf[H](
     h:       Hasher[H],
@@ -500,14 +518,15 @@ object Proofs {
     root:    Array[Byte],
     prefix:  Array[Byte],
     entries: Claims,
+    value:   ClaimValue,
     proof:   CanonicalValue
   ) =
     trie(
-      // the root's width first, on a view: a refused root costs nothing proportional to the prefix or the entries
       TrieProofs
         .trustedRoot[H](ByteVector.view(root))(using h)
-        .flatMap(_ =>
-          TrieProofs.verifyPrefixClaims[H](m, bv(root), bv(prefix), pairs(entries.get), proof)(using h, TrieHashing.tagged[H](using h))
+        .flatMap(_ => claimed(m, entries, value))
+        .flatMap(claims =>
+          TrieProofs.verifyPrefixClaims[H](m, bv(root), bv(prefix), claims, proof)(using h, TrieHashing.tagged[H](using h))
         )
         .map(java.lang.Boolean.valueOf)
     )
@@ -515,7 +534,8 @@ object Proofs {
   /**
    * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries in `[from, until)`
    * (`TrieProofs.verifyRangeClaims`): the root, each entry (its null value, then its key), the claims' weight, then the
-   * proof. The root's width is checked first, before the bounds are copied or `entries` read.
+   * proof. The root is checked on a view, each entry before its key is copied, and the bounds copied only to list a
+   * verified proof.
    */
   def trieRangeVerify(
     a:       Algorithm,
@@ -524,8 +544,9 @@ object Proofs {
     from:    Array[Byte],
     until:   java.util.Optional[Array[Byte]],
     entries: Claims,
+    value:   ClaimValue,
     proof:   CanonicalValue
-  ): Result[java.lang.Boolean, JTrieError] = trieRangeOf(Hashes.hasher(a), m, root, from, until, entries, proof)
+  ): Result[java.lang.Boolean, JTrieError] = trieRangeOf(Hashes.hasher(a), m, root, from, until, entries, value, proof)
 
   private def trieRangeOf[H](
     h:       Hasher[H],
@@ -534,19 +555,20 @@ object Proofs {
     from:    Array[Byte],
     until:   java.util.Optional[Array[Byte]],
     entries: Claims,
+    value:   ClaimValue,
     proof:   CanonicalValue
   ) =
     trie(
-      // the root's width first, on a view: a refused root costs nothing proportional to the bounds or the entries
       TrieProofs
         .trustedRoot[H](ByteVector.view(root))(using h)
-        .flatMap(_ =>
+        .flatMap(_ => claimed(m, entries, value))
+        .flatMap(claims =>
           TrieProofs.verifyRangeClaims[H](
             m,
             bv(root),
             bv(from),
             Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv),
-            pairs(entries.get),
+            claims,
             proof
           )(using h, TrieHashing.tagged[H](using h))
         )

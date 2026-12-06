@@ -729,6 +729,20 @@ fn value_hash<H: Hasher>(b: &[u8], index: usize) -> Result<Digest<H>, TrieError>
     })
 }
 
+/// A caller's trusted root, measured (`actual` bytes) before any buffer is copied: one of another width is `Encoding`
+/// naming the root, as [`trie::root_of`] refuses it.
+fn trie_root_fits<H: Hasher>(actual: usize) -> Result<(), TrieError> {
+    if actual == H::OUTPUT_SIZE {
+        return Ok(());
+    }
+    let error = HashError::InvalidLength {
+        algorithm: H::ALGORITHM,
+        expected: index64(H::OUTPUT_SIZE),
+        actual: index64(actual),
+    };
+    Err(TrieEncodingReason::InvalidDigest { subject: TrieDigestSubject::Root, error }.into())
+}
+
 fn trie_hashing_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<HashAlgorithm, Fail<'py>> {
     obj.cast::<PyTrieHashing>().map(|t| t.get().alg).map_err(|_| place.refused(HostType::TrieHashing))
 }
@@ -990,9 +1004,12 @@ fn trie_verify(
     call(py, || {
         let alg = trie_hashing_of(hashing, at(0))?;
         let m = mode_of(mode, at(1))?;
-        let (r, k) = (bytes(root, at(2))?, bytes(key, at(3))?);
+        let (width, _) = (bytes_len(root, at(2))?, bytes_len(key, at(3))?);
         let v = if claimed.is_none() { Value::Null } else { value(claimed, at(4))? };
         let p = value(proof, at(5))?;
+        // every argument's type, then the root's width, before a buffer is copied
+        with_hasher!(alg, H => trie_root_fits::<H>(width)).map_err(trie_err(py))?;
+        let (r, k) = (bytes(root, at(2))?, bytes(key, at(3))?);
         let verdict =
             with_hasher!(alg, H => py.detach(|| trie::trie_verify(&TrieHashing::<H>::new(), m, &r, &k, &v, &p)));
         Ok(py_bool(py, verdict.map_err(trie_err(py))?))
@@ -1013,9 +1030,12 @@ fn trie_prefix_verify(
     call(py, || {
         let alg = trie_hashing_of(hashing, at(0))?;
         let m = mode_of(mode, at(1))?;
-        let (r, x) = (bytes(root, at(2))?, bytes(prefix, at(3))?);
+        let (width, _) = (bytes_len(root, at(2))?, bytes_len(prefix, at(3))?);
         let es = claims(entries, at(4))?;
         let p = value(proof, at(5))?;
+        // every argument's type, then the root's width, before a buffer is copied
+        with_hasher!(alg, H => trie_root_fits::<H>(width)).map_err(trie_err(py))?;
+        let (r, x) = (bytes(root, at(2))?, bytes(prefix, at(3))?);
         let mut reads = Reads::default();
         let keys = claim_keys(&mut reads, &es, at(4))?;
         let claimed: Vec<(&[u8], &Value)> = keys.iter().zip(&es).map(|(k, (_, v))| (reads.get(k), v)).collect();
@@ -1041,11 +1061,17 @@ fn trie_range_verify(
     call(py, || {
         let alg = trie_hashing_of(hashing, at(0))?;
         let m = mode_of(mode, at(1))?;
+        let (width, _) = (bytes_len(root, at(2))?, bytes_len(start, at(3))?);
+        if !until.is_none() {
+            bytes_len(until, at(4))?;
+        }
+        let es = claims(entries, at(5))?;
+        let p = value(proof, at(6))?;
+        // every argument's type, then the root's width, before a buffer is copied
+        with_hasher!(alg, H => trie_root_fits::<H>(width)).map_err(trie_err(py))?;
         let mut reads = Reads::default();
         let (r, f) = (reads.read(root, at(2))?, reads.read(start, at(3))?);
         let u = if until.is_none() { None } else { Some(reads.read(until, at(4))?) };
-        let es = claims(entries, at(5))?;
-        let p = value(proof, at(6))?;
         let keys = claim_keys(&mut reads, &es, at(5))?;
         let claimed: Vec<(&[u8], &Value)> = keys.iter().zip(&es).map(|(k, (_, v))| (reads.get(k), v)).collect();
         let verdict = with_hasher!(alg, H => py.detach(|| {

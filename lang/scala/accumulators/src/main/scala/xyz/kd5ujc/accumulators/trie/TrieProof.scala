@@ -374,20 +374,24 @@ object TrieProofs {
     } yield held
 
   /**
-   * A claimed listing's entries, in order: each entry's null value, then its key against the mode; then their values'
-   * weight together (`TooLarge`). None is hashed here: [[hashedEntries]] hashes them once the proof has verified.
+   * One claimed entry's own check: its value is not null (`Encoding` `NullEntryValue`), then its key's path under the
+   * mode. A binding runs it on a view of each caller key, in order, before it copies that key.
+   */
+  def claimedPath(mode: KeyMode, key: ByteVector, value: CanonicalValue): Either[TrieError, BitVector] =
+    if (value == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
+    else mode.path(key)
+
+  /**
+   * A claimed listing's entries, in order: each by [[claimedPath]]; then their values' weight together (`TooLarge`).
+   * None is hashed here: [[hashedEntries]] hashes them once the proof has verified.
    */
   private def claimedEntries(
     mode:    KeyMode,
     entries: List[(ByteVector, CanonicalValue)]
   ): Either[TrieError, List[(BitVector, CanonicalValue)]] =
     for {
-      paths <- entries.traverse {
-        case (k, v) =>
-          if (v == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
-          else mode.path(k).map(_ -> v)
-      }
-      _ <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
+      paths <- entries.traverse { case (k, v) => claimedPath(mode, k, v).map(_ -> v) }
+      _     <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
     } yield paths
 
   /** Checked entries hashed, after the proof's weight and structure have passed (cheap checks first). */
@@ -396,11 +400,14 @@ object TrieProofs {
   ): Either[TrieError, List[(BitVector, Digest[H])]] =
     checked.traverse { case (p, v) => claimHash[H](v).map(p -> _) }
 
-  /** `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`. */
+  /**
+   * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`, which is
+   * evaluated only to list a verified proof (a binding's copy of it then costs nothing before a refusal).
+   */
   def verifyPrefixClaims[H](
     mode:    KeyMode,
     root:    ByteVector,
-    prefix:  ByteVector,
+    prefix:  => ByteVector,
     entries: List[(ByteVector, CanonicalValue)],
     proof:   CanonicalValue
   )(
@@ -417,13 +424,13 @@ object TrieProofs {
   /**
    * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries from `from` (inclusive) to
    * `until` (exclusive; `None` is unbounded), checked as [[verifyPrefixClaims]] is: the root, the entries, their weight,
-   * then the proof. Nothing refuses the bounds, which are bytes.
+   * then the proof. Nothing refuses the bounds, which are bytes, evaluated only to list a verified proof.
    */
   def verifyRangeClaims[H](
     mode:    KeyMode,
     root:    ByteVector,
-    from:    ByteVector,
-    until:   Option[ByteVector],
+    from:    => ByteVector,
+    until:   => Option[ByteVector],
     entries: List[(ByteVector, CanonicalValue)],
     proof:   CanonicalValue
   )(

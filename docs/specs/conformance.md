@@ -101,8 +101,10 @@ A refusal costs no more than the spec says, whatever the input:
   size (`InvalidSizes`) in `Merkle.inclusionProof` and `consistencyProof`; the roots' and leaf hash's widths, then the
   proof's index within its size or old size within its new size, in `Merkle.verifyInclusion` and `verifyConsistency`; the input count in `Poseidon.hash` (`InputCount`); the depth and
   sibling count in `Poseidon.verifyInclusion` and `verifyAbsence` (`Depth`, `DepthMismatch`) the depth in `treeRoot`,
-  and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the word count in
+  and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the root's width in `Trie.verifyPrefix` and `verifyRange`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
+  `Trie.verify`, `verifyPrefix` and `verifyRange` check the key, or each claim in order (its value, then its key
+  against the mode), before copying it, and copy the prefix or bounds only to list a verified proof.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.

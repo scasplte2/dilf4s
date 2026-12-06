@@ -41,7 +41,7 @@ final class TrieErrorTest {
     assertEquals(new TrieError.RootMismatch("00".repeat(32), root), err(Trie.check(SHA256, mode, new byte[32], proof), "another root"));
   }
 
-  /** A claimed entry that counts the reads of its key: the boundary's type check is one, a conversion (a copy) another. */
+  /** A claimed entry that counts the reads of its key: the boundary's type check is one, the claim's own check another. */
   private static final class CountedEntry extends AbstractMap.SimpleImmutableEntry<byte[], Value> {
     private static final long serialVersionUID = 1L;
 
@@ -59,19 +59,26 @@ final class TrieErrorTest {
     }
   }
 
+  private static List<Integer> counts(List<AtomicInteger> reads) {
+    return reads.stream().map(AtomicInteger::get).toList();
+  }
+
   @Test
-  void listingsRefuseARootOfAnotherWidthBeforeTheirClaimsAreCopied() {
+  void listingsRefuseARootOfAnotherWidthBeforeTheyReadAClaim() {
     final Trie.KeyMode mode = ok(Trie.variable(4), "variable");
     final Value proof = Value.nul();
-    final AtomicInteger reads = new AtomicInteger();
-    final List<Map.Entry<byte[], Value>> entries = List.of(new CountedEntry(new byte[] {1}, Value.nul(), reads), new CountedEntry(new byte[] {2}, Value.nul(), reads));
+    final List<AtomicInteger> reads = List.of(new AtomicInteger(), new AtomicInteger(), new AtomicInteger());
+    final List<Map.Entry<byte[], Value>> entries = List.of(
+      new CountedEntry(new byte[] {1}, Value.integer(1), reads.get(0)),
+      new CountedEntry(new byte[] {2}, Value.nul(), reads.get(1)),
+      new CountedEntry(new byte[] {3}, Value.integer(3), reads.get(2)));
     assertEquals(rootWidth(31), err(Trie.verifyPrefix(SHA256, mode, new byte[31], new byte[0], entries, proof), "a prefix listing, a short root"));
-    assertEquals(2, reads.get(), "each key read once, for its type, and none copied");
     assertEquals(rootWidth(33), err(Trie.verifyRange(SHA256, mode, new byte[33], new byte[0], Optional.of(new byte[] {9}), entries, proof), "a range listing, a long root"));
-    assertEquals(4, reads.get(), "each key read once more, for its type, and none copied");
+    assertEquals(List.of(0, 0, 0), counts(reads), "a root of another width is refused before any entry is read");
     assertEquals(new TrieError.Encoding(new TrieError.EncodingReason.NullEntryValue()),
-      err(Trie.verifyRange(SHA256, mode, new byte[32], new byte[0], Optional.empty(), entries, proof), "a range listing, a root of the digest's width"));
-    assertEquals(8, reads.get(), "past the root, each key read for its type and again as it is copied");
+      err(Trie.verifyRange(SHA256, mode, new byte[32], new byte[0], Optional.empty(), entries, proof), "a range listing, a null second value"));
+    assertEquals(List.of(2, 2, 1), counts(reads),
+      "each key read once for its type; then each entry through the refused one once more, its own check before its key is copied, and none after it");
   }
 
   @Test

@@ -887,3 +887,18 @@ def test_caller_arguments_are_checked_before_the_proof() -> None:
         trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)
     ), "then the claim, before the proof"
     assert trie_prefix_verify(T, mode, root[:31], b"", [(b"\x01", heavy)], not_a_proof) == trie_root_refusal
+    assert trie_range_verify(T, mode, root[:31], b"", None, [(b"\x01", heavy)], not_a_proof) == trie_root_refusal
+
+    # mutable buffers are measured, never copied, until the root's width has passed: the same refusal, whatever holds them
+    short = bytearray(root[:31])
+    assert trie_verify(T, mode, memoryview(short), bytearray(b"\x01\x02"), heavy, not_a_proof) == trie_root_refusal
+    claims = [(bytearray(b"\x01"), heavy), (bytearray(b"\x02"), heavy)]
+    assert trie_prefix_verify(T, mode, short, bytearray(1 << 20), claims, not_a_proof) == trie_root_refusal
+    wide = Err(trie_errors.Encoding(reason=trie_encoding.InvalidDigest(subject=trie_subject.Root(), error=width(33))))
+    assert (
+        trie_range_verify(T, mode, bytearray(33), bytearray(1 << 20), memoryview(bytes(1 << 20)), claims, not_a_proof)
+        == wide
+    )
+    assert trie_range_verify(T, mode, bytearray(root), b"", None, claims, not_a_proof) == Err(
+        trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)
+    ), "past the root, the claims as the reference checks them"

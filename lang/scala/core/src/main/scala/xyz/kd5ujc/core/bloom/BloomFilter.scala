@@ -137,8 +137,9 @@ object BloomFilter {
         (m.get("m"), m.get("k"), m.get("b")) match {
           case (Some(CInt(bits)), Some(CInt(k)), Some(CBytes(b))) if bits.isValidInt && k.isValidInt =>
             BloomParams(bits.toInt, k.toInt).flatMap { p =>
+              // the byte count itself against m / 8 (m is a power of two of at least 64): `b.size * 8` overflows a Long
               Either.cond(
-                b.size * 8 == p.bits.toLong,
+                b.size == p.bits.toLong / 8,
                 new BloomFilter[H](p, b.bits),
                 BloomError.ByteLength(p.bits / 8, b.size)
               )
