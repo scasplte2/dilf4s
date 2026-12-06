@@ -15,8 +15,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyString};
 
 use crate::boundary::{
-    Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, entries, instance, is_int, py_bool, py_bytes, py_none,
-    py_u64, text, value,
+    Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, instance, is_int, py_bool, py_bytes, py_none, py_u64,
+    text,
 };
 use crate::errors::{Refusal, preview};
 use crate::jlvm::{jlvm, program_arg};
@@ -198,8 +198,8 @@ fn bindings_type<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result
     }
 }
 
-/// The bindings, in the dict's order. Every entry's type first, each in O(1) and nothing converted: a `str` name and a
-/// `Value` (else a `TypeMismatch`, `bindings`). Then the names, in order, each read as text (a `str` no Rust text holds
+/// The bindings, in the dict's order. Every entry's type first, each in O(1) as the dict's iterator gives it and
+/// nothing converted: a `str` name and a `Value` (else a `TypeMismatch`, `bindings`, and nothing past it taken). Then the names, in order, each read as text (a `str` no Rust text holds
 /// is no binding name: a `TypeMismatch`, `bindings`) up to the first found again ([`Unread::DuplicateBinding`]),
 /// compared and never hashed. Only then is a name or a value copied.
 fn env<'py>(
@@ -208,10 +208,16 @@ fn env<'py>(
 ) -> Result<Result<BTreeMap<String, Value>, Unread>, Fail<'py>> {
     let Some(b) = bindings.filter(|b| !b.is_none()) else { return Ok(Ok(BTreeMap::new())) };
     let not_bindings = || place.refused(HostType::Bindings);
-    let held = entries(b, HostType::Bindings, place)?;
-    if held.iter().any(|(k, v)| k.cast::<PyString>().is_err() || v.cast::<PyValue>().is_err()) {
-        return Err(not_bindings());
-    }
+    // each entry checked as the dict's iterator gives it, none past the first not of its type taken
+    let held = b
+        .cast::<PyDict>()
+        .map_err(|_| not_bindings())?
+        .iter()
+        .map(|(k, v)| match (k.cast_into::<PyString>(), v.cast_into::<PyValue>()) {
+            (Ok(k), Ok(v)) => Ok((k.into_any(), v)),
+            _ => Err(not_bindings()),
+        })
+        .collect::<Result<Vec<_>, Fail<'py>>>()?;
     let mut names = Vec::with_capacity(held.len());
     let mut seen = BTreeSet::new();
     for (k, _) in &held {
@@ -221,12 +227,7 @@ fn env<'py>(
         }
         names.push(name);
     }
-    names
-        .into_iter()
-        .zip(&held)
-        .map(|(name, (_, v))| Ok((String::from(name), value(v, place)?)))
-        .collect::<Result<BTreeMap<_, _>, Fail<'py>>>()
-        .map(Ok)
+    Ok(Ok(names.into_iter().zip(&held).map(|(name, (_, v))| (String::from(name), v.get().0.clone())).collect()))
 }
 
 #[pyfunction]

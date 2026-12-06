@@ -10,7 +10,7 @@ import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor}
-import xyz.kd5ujc.dilf4s.{Hashing, ProvedCall => J, Result, error => E}
+import xyz.kd5ujc.dilf4s.{Hashing, ProvedCall => J, Result, Value, error => E}
 import xyz.kd5ujc.jlvm.{Jlvm, Program, ProvedCall => S}
 import xyz.kd5ujc.models.{zk_jlvm => zk}
 
@@ -29,51 +29,88 @@ object Proved {
   val MaxGasLimit: BigInteger = S.MaxGasLimit.bigInteger
 
   private type Digest = JFunction[Array[Byte], Hashing.Digest]
+  private type Wrap = JFunction[Value, CanonicalValue]
 
   /** Why the gas limit is not a 64-bit unsigned integer, if it is not one: checked before the bindings are read. */
   def gasLimit(gasLimit: BigInteger): java.util.Optional[J.NoStatement] =
     S.readGasLimit(BigInt(gasLimit)).left.toOption.map(noStatement).toJava
 
+  /** Why the bridge's one read of the bindings refused them. */
+  private enum Unread {
+
+    /** An entry the caller's map gives as null, or holding a null name or value. */
+    case HostNull
+
+    /** A name given twice: the reference's refusal. */
+    case Refused(cause: S.NoStatement)
+  }
+
+  private val NullBinding: E.SchemaReason.ArgumentType =
+    new E.SchemaReason.ArgumentType(E.HostType.MAP, 3L, java.util.OptionalLong.empty())
+
   /**
-   * The first binding name the map holds twice, as two keys that are the same text (an `IdentityHashMap`'s), in its own
-   * iteration order: checked from the names alone, before any value is converted, as the guest refuses a call that
-   * names a binding twice.
+   * The bindings, read once, in the map's own iteration order: each entry, and its name and value, taken a single time,
+   * and nothing past the first entry that is null or holds a null. What is read is never read again, so each name and
+   * value is the one the caller returned. Then the names, up to the first given twice (a map holding two keys of the
+   * same text, an `IdentityHashMap`'s), compared and never hashed; only then is a value converted (`wrap`), into a map
+   * that compares its names.
    */
-  def distinctNames(names: java.util.Set[String]): java.util.Optional[J.NoStatement] =
-    S.distinctNames(names.asScala).left.toOption.map(noStatement).toJava
+  private def bindings(env: java.util.Map[String, ? <: Value], wrap: Wrap): Either[Unread, TreeMap[String, CanonicalValue]] =
+    env.entrySet.asScala
+      .to(LazyList)
+      .foldLeftM(Vector.empty[(String, Value)])((read, e) =>
+        Option(e).flatMap(x => (Option(x.getKey), Option[Value](x.getValue)).tupled).toRight(Unread.HostNull).map(read :+ _)
+      )
+      .flatTap(read => S.distinctNames(read.map(_._1)).leftMap(Unread.Refused(_)))
+      .map(read => TreeMap.from(read.iterator.map((name, v) => name -> wrap(v))))
 
-  /** The call, its bindings' names already checked distinct by [[distinctNames]], in a map that compares them. */
-  private def call(
-    p:        Program,
-    data:     CanonicalValue,
-    env:      java.util.List[java.util.Map.Entry[String, CanonicalValue]],
-    gasLimit: BigInteger
-  ): S =
-    S(p, data, TreeMap.from(env.asScala.iterator.map(e => e.getKey -> e.getValue)), BigInt(gasLimit))
-
+  /**
+   * The statement of a call whose arguments are present and whose gas limit is read ([[gasLimit]]): the bindings read
+   * once ([[bindings]]), then the reference's statement.
+   */
   def statement(
     j:        Jlvm,
     p:        Program,
     data:     CanonicalValue,
-    env:      java.util.List[java.util.Map.Entry[String, CanonicalValue]],
+    env:      java.util.Map[String, ? <: Value],
+    wrap:     Wrap,
     gasLimit: BigInteger,
     digest:   Digest
   ): Result[J.Statement, J.NoStatement] =
-    Values.result(S.statement(j, call(p, data, env, gasLimit)).bimap(noStatement, statementOf(digest)))
+    Values.result(
+      bindings(env, wrap).leftMap {
+        case Unread.HostNull       => new J.NoStatement.TypeMismatch(NullBinding)
+        case Unread.Refused(cause) => noStatement(cause)
+      }
+        .flatMap(b => S.statement(j, S(p, data, b, BigInt(gasLimit))).leftMap(noStatement))
+        .map(statementOf(digest))
+    )
 
   def decodeStatement(publicValues: Array[Byte], digest: Digest): Result[J.Statement, J.Undecodable] =
     Values.result(S.decodeStatement(ByteVector(publicValues)).bimap(undecodable, statementOf(digest)))
 
+  /**
+   * The check of a call whose arguments are present and whose gas limit is read ([[gasLimit]]): the bindings read once
+   * ([[bindings]]), then the reference's check.
+   */
   def checkStatement(
     j:            Jlvm,
     p:            Program,
     data:         CanonicalValue,
-    env:          java.util.List[java.util.Map.Entry[String, CanonicalValue]],
+    env:          java.util.Map[String, ? <: Value],
+    wrap:         Wrap,
     gasLimit:     BigInteger,
     publicValues: Array[Byte],
     digest:       Digest
   ): Result[J.Statement, J.Refusal] =
-    Values.result(S.checkStatement(j, call(p, data, env, gasLimit), ByteVector(publicValues)).bimap(refusal(digest), statementOf(digest)))
+    Values.result(
+      bindings(env, wrap).leftMap {
+        case Unread.HostNull       => new J.Refusal.TypeMismatch(NullBinding)
+        case Unread.Refused(cause) => new J.Refusal.NoStatement(noStatement(cause))
+      }
+        .flatMap(b => S.checkStatement(j, S(p, data, b, BigInt(gasLimit)), ByteVector(publicValues)).leftMap(refusal(digest)))
+        .map(statementOf(digest))
+    )
 
   private def tooLarge(e: Cbor.TooLarge): E.EncodeError.TooLarge = new E.EncodeError.TooLarge(e.limit)
 

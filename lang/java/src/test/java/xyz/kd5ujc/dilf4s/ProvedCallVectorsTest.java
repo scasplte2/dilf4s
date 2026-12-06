@@ -6,12 +6,17 @@ import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.util.AbstractMap;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -311,6 +316,57 @@ public class ProvedCallVectorsTest {
       ),
       () -> assertEquals(new NoStatement.GasLimit(false, 65), err(ProvedCall.statement(backends(), c.program(), c.data(), nullValue, over), "gas before entries")),
       () -> assertEquals(new NoStatement.TypeMismatch(mapNull), err(ProvedCall.statement(backends(), c.program(), c.data(), nullValue, c.gasLimit()), "a null value"))
+    );
+  }
+
+  /** An entry whose name and value are the first ones on their first read and null after it. */
+  private record OnceEntry(String name, Value value, AtomicInteger nameReads, AtomicInteger valueReads) implements Map.Entry<String, Value> {
+    OnceEntry(String name, Value value) {
+      this(name, value, new AtomicInteger(), new AtomicInteger());
+    }
+
+    @Override
+    public String getKey() {
+      return nameReads.getAndIncrement() == 0 ? name : null;
+    }
+
+    @Override
+    public Value getValue() {
+      return valueReads.getAndIncrement() == 0 ? value : null;
+    }
+
+    @Override
+    public Value setValue(Value replaced) {
+      throw new UnsupportedOperationException();
+    }
+  }
+
+  /** A map whose entries are {@code first}'s, each a {@link OnceEntry}, on its first read, and one null entry after it. */
+  private static final class OnceMap extends AbstractMap<String, Value> {
+    private final Map<String, Value> first;
+    private final AtomicInteger reads = new AtomicInteger();
+
+    OnceMap(Map<String, Value> first) {
+      this.first = first;
+    }
+
+    @Override
+    public Set<Map.Entry<String, Value>> entrySet() {
+      return reads.getAndIncrement() == 0
+        ? first.entrySet().stream().<Map.Entry<String, Value>>map(e -> new OnceEntry(e.getKey(), e.getValue())).collect(Collectors.toCollection(LinkedHashSet::new))
+        : Collections.singleton(null);
+    }
+  }
+
+  @Test
+  void theBindingsAreReadOnceAndAnsweredAsThatReadStands() {
+    final Value.Map row = calls().get(2);
+    final Call c = call(row);
+    final Statement expected = ok(c.statement(), "the call's statement");
+    assertAll(
+      () -> assertEquals(1, c.env().size(), "a call with a binding"),
+      () -> assertEquals(expected, ok(c.withEnv(new OnceMap(c.env())).statement(), "statement"), "statement"),
+      () -> assertEquals(expected, ok(c.withEnv(new OnceMap(c.env())).check(hexAt(row, "publicValues")), "checked"), "checked")
     );
   }
 
