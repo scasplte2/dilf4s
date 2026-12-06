@@ -728,6 +728,9 @@ def test_trie_prove_refuses_by_cheap_checks_first() -> None:
     assert trie_prove(T, mode, widths) == value_width(1, 31), "the first value hash of another width"
     assert trie_prove(T, mode, widths, [b"\x01"]) == value_width(1, 31), "every width before any key"
     assert trie_prove(T, mode, [(b"\x01", v + b"\x00")], [b"\x01"]) == value_width(0, 33), "too wide"
+    # trie_root checks its entries in the same order
+    assert trie_root(T, mode, widths) == value_width(1, 31), "trie_root: every width before any key"
+    assert trie_root(T, mode, [*entries, (b"\x01", v), (b"\x01\x02\x03", v)]) == fixed(1), "trie_root: then each key"
 
     # a proof over the cap is never made; one just under it is
     longest = ok(KeyMode.variable(65535), "the widest mode")

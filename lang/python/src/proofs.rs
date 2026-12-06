@@ -1106,7 +1106,18 @@ fn read_entries<'a, 'py>(
         .collect()
 }
 
-/// The root of the trie holding `(key, valueHash)` entries (later duplicates win), each key checked against the mode.
+/// The entries as building their trie refuses them, by measured lengths, before any buffer is copied: each value
+/// hash's width, in order (`Encoding`, naming `ValueHash` of its index), then each key against the mode, in order
+/// (`InvalidKey`).
+fn entries_fit<H: Hasher>(m: KeyMode, es: &[HashEntry<'_>]) -> Result<(), TrieError> {
+    es.iter().enumerate().try_for_each(|(i, (_, [_, width]))| {
+        trie_digest_fits::<H>(*width, TrieDigestSubject::ValueHash { index: index64(i) })
+    })?;
+    es.iter().try_for_each(|(_, [n, _])| m.check_len(*n))
+}
+
+/// The root of the trie holding `(key, valueHash)` entries (later duplicates win). Every argument's type, then each
+/// entry's (a pair of bytes, else `keyValueHash` at its place), then [`entries_fit`], before any buffer is copied.
 #[pyfunction]
 fn trie_root(hashing: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>, entries: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = hashing.py();
@@ -1114,6 +1125,7 @@ fn trie_root(hashing: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>, entries: &Boun
         let alg = trie_hashing_of(hashing, at(0))?;
         let m = mode_of(mode, at(1))?;
         let es = hash_entries(entries, at(2))?;
+        with_hasher!(alg, H => entries_fit::<H>(m, &es)).map_err(trie_err(py))?;
         let mut reads = Reads::default();
         let held = read_entries(&mut reads, &es, at(2))?;
         let e = trie_err(py);
@@ -1221,12 +1233,9 @@ fn trie_prove<'py>(
         let rs = ranges_of(rs, at(5))?;
         let e = trie_err(py);
         // the value hashes' widths, then the entries' keys, then the query keys, each in order, by measured lengths
-        with_hasher!(alg, H => es.iter().enumerate().try_for_each(|(i, (_, [_, width]))| {
-            trie_digest_fits::<H>(*width, TrieDigestSubject::ValueHash { index: index64(i) })
-        }))
-        .map_err(&e)?;
-        let mut key_lengths = es.iter().map(|(_, [n, _])| *n).chain(ks.iter().map(|(_, n)| *n));
-        key_lengths.try_for_each(|n| m.check_len(n)).map_err(&e)?;
+        with_hasher!(alg, H => entries_fit::<H>(m, &es))
+            .and_then(|()| ks.iter().try_for_each(|(_, n)| m.check_len(*n)))
+            .map_err(&e)?;
         // one snapshot of each buffer, however often the call names it
         let mut reads = Reads::default();
         let held = read_entries(&mut reads, &es, at(2))?;
