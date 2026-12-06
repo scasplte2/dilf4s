@@ -416,3 +416,41 @@ func TestAddValuesRefusesAValueBeforeCopyingTheFilter(t *testing.T) {
 		t.Errorf("AddValues allocated %d bytes before refusing", grown)
 	}
 }
+
+// A long batch with a value past core.MaxEncodedBytes is refused, by its cached weight, before any value is hashed or
+// room made for the batch's digests: first, where it is the first refusal, and last, after every valid value.
+func TestAddValuesRefusesALongBatchBeforeHashingIt(t *testing.T) {
+	f, err := bloom.Empty(bloom.Ledger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := core.Bytes(make([]byte, 1<<20))
+	shared := make([]core.Value, 2048)
+	for i := range shared {
+		shared[i] = chunk
+	}
+	heavy, err := core.Array(shared...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []struct {
+		name  string
+		index int
+	}{{"first", 0}, {"last", 1<<16 - 1}} {
+		batch := make([]core.Value, 1<<16)
+		for i := range batch {
+			batch[i] = core.Null()
+		}
+		batch[at.index] = heavy
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, addErr := f.AddValues(batch...)
+		runtime.ReadMemStats(&after)
+		if want := (core.TooLarge{Limit: core.MaxEncodedBytes}); addErr != want {
+			t.Errorf("%s: AddValues: %v, want %v", at.name, addErr, want)
+		}
+		if grown := after.TotalAlloc - before.TotalAlloc; grown >= 1<<16 {
+			t.Errorf("%s: AddValues allocated %d bytes before refusing", at.name, grown)
+		}
+	}
+}

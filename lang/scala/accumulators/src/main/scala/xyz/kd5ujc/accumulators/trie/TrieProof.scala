@@ -389,8 +389,8 @@ object TrieProofs {
 
   /**
    * A claimed listing's entries, in order: each by [[claimedPath]]; then their values' weight together (`TooLarge`).
-   * None is hashed here: [[hashedEntries]] hashes them once the proof has verified. A binding runs it on views of the
-   * caller's keys before it copies any.
+   * None is hashed here: [[hashedEntries]] hashes them once the proof has verified. A binding that copies each key as
+   * it fetches it (after [[claimedPath]] on a view of it, as Java's does) runs this on the copies.
    */
   def claimedEntries(
     mode:    KeyMode,
@@ -409,7 +409,7 @@ object TrieProofs {
 
   /**
    * `trie_prefix_verify`: whether `entries`, in key order, are exactly the trie's entries under `prefix`, which is
-   * evaluated only to list a verified proof (a binding's copy of it then costs nothing before a refusal).
+   * evaluated only to list a verified proof (a binding that copies it there pays nothing for it before a refusal).
    */
   def verifyPrefixClaims[H](
     mode:    KeyMode,

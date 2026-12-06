@@ -9,6 +9,7 @@
  * `TypeMismatch` for what a caller passes past the types, checked before anything else. A filter is immutable: adding
  * gives a new one.
  */
+import { tooLarge } from "./budget.js";
 import { copyBytes, isBytes, ownAny, ownCopyAny } from "./bytes.js";
 import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type CanonicalError, type TooLarge, type TypeMismatch } from "./error.js";
@@ -126,8 +127,9 @@ function itemDigests(items: readonly unknown[]): Result<readonly Uint8Array[], T
 
 /**
  * The digest of each of `values`, the argument at position 0: an array of canonical values, every element's type
- * checked before any is encoded. What is not an array, or an element that is not a value, is a `TypeMismatch`; a value
- * whose encoding is past `cbor.MAX_ENCODED_BYTES` is `TooLarge`.
+ * checked, then every value's cached weight, before any is encoded. What is not an array, or an element that is not a
+ * value, is a `TypeMismatch`; a value whose encoding is past `cbor.MAX_ENCODED_BYTES` is `TooLarge` (from its weight
+ * when that is over: no encoding is shorter than its value's weight).
  */
 function valueDigests(values: readonly unknown[]): Result<readonly Uint8Array[], TooLarge | TypeMismatch> {
   const count: unknown = isArrayGuarded(values) ? values.length : undefined;
@@ -138,6 +140,7 @@ function valueDigests(values: readonly unknown[]): Result<readonly Uint8Array[],
     if (!isValue(v)) return err(argumentType("value", 0, i));
     own.push(v);
   }
+  if (own.some((v) => v.weight > BigInt(MAX_ENCODED_BYTES))) return err(tooLarge(MAX_ENCODED_BYTES));
   const out: Uint8Array[] = [];
   for (const v of own) {
     const d = valueDigest(v);

@@ -160,16 +160,19 @@ func (f Filter) has(d []byte) bool {
 }
 
 // with is a copy of f with the digest of each of items set, by digest. Every digest is taken, and so every item's own
-// refusal given, before the filter's bits are copied.
+// refusal given, before the filter's bits are copied, and the first before room is made for the rest.
 func (f Filter) with(n int, digest func(i int) ([]byte, error)) (Filter, error) {
 	if err := f.params.check(); err != nil {
 		return Filter{}, err
 	}
-	digests := make([][]byte, 0, n)
+	var digests [][]byte
 	for i := range n {
 		d, err := digest(i)
 		if err != nil {
 			return Filter{}, err
+		}
+		if digests == nil {
+			digests = make([][]byte, 0, n)
 		}
 		digests = append(digests, d)
 	}
@@ -190,11 +193,20 @@ func (f Filter) Add(items ...[]byte) (Filter, error) {
 }
 
 // AddValues is f with each of values added as a typed value, by its canonical encoding; one whose encoding is longer
-// than core.MaxEncodedBytes is TooLarge, and nothing is added.
+// than core.MaxEncodedBytes is TooLarge, and nothing is added. Once the filter's parameters have passed, every value's
+// cached weight is checked before any value is hashed: no encoding is shorter than its value's weight.
 func (f Filter) AddValues(values ...core.Value) (Filter, error) {
 	t, err := tagged()
 	if err != nil {
 		return Filter{}, err
+	}
+	if err := f.params.check(); err != nil {
+		return Filter{}, err
+	}
+	for _, v := range values {
+		if v.Weight() > uint64(core.MaxEncodedBytes) {
+			return Filter{}, core.TooLarge{Limit: core.MaxEncodedBytes}
+		}
 	}
 	return f.with(len(values), func(i int) ([]byte, error) { return t.Content(values[i]) })
 }

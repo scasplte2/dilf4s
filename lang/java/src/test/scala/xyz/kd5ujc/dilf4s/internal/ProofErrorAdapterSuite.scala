@@ -344,25 +344,13 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
         refused,
         err(Proofs.trieVerify(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array[Byte](0), java.util.Optional.empty(), proof))
       )
+      .and(expect.same(refused, err(Proofs.triePrefixQuery(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array.emptyByteArray))))
       .and(
         expect.same(
-          refused,
-          err(
-            Proofs.triePrefixVerify(
-              Algorithm.SHA_256,
-              fixed1,
-              new Array[Byte](33),
-              Array.emptyByteArray,
-              4,
-              java.util.List.of[java.util.Map.Entry[Array[Byte], Value]](),
-              (_: Value) => xyz.kd5ujc.core.canonical.CanonicalValue.CNull,
-              proof
-            )
-          )
+          trieDigest(new JTrie.DigestSubject.Root(), 31L),
+          err(Proofs.trieRangeQuery(Algorithm.SHA_256, fixed1, new Array[Byte](31), Array.emptyByteArray, java.util.Optional.empty()))
         )
       )
-      .and(expect.same(refused, err(Proofs.trieRootFits(Algorithm.SHA_256, new Array[Byte](33)))))
-      .and(expect.same(trieDigest(new JTrie.DigestSubject.Root(), 31L), err(Proofs.trieRootFits(Algorithm.SHA_256, new Array[Byte](31)))))
   }
 
   pureTest("merkle_verify through the public API refuses a 31- or 33-byte head root, the call's root, before an oversized claim") {

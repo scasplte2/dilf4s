@@ -107,8 +107,9 @@ A refusal costs no more than the spec says, whatever the input:
   `verifyPrefix` and `verifyRange` check each claim as they fetch it (its value, then its key against the mode), read
   its value before its key and copy the key from that one read with none of the caller's code run between, so each key
   is the one its entry returned; then the claims' weight together and the proof's weight. An entry, key or value the
-  caller returns as null on that read is `TypeMismatch`, as the null check refuses it. All three copy the prefix or
-  bounds only to list a verified proof.
+  caller returns as null on that read is `TypeMismatch`, as the null check refuses it. Both copy the root once its
+  width passes, and the prefix or bounds to the mode's longest key plus one byte (no later byte decides a comparison),
+  before the null check runs any of the caller's code.
 - The Python binding's `trie_verify`, `trie_prefix_verify` and `trie_range_verify` check every argument's type, then
   the root's width and, by measured lengths, the key and its claim's weight, or each claim in order (its value, then
   its key's length) and the claims' weight together, then the proof's weight, before copying a `bytearray` or

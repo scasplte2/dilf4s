@@ -198,6 +198,72 @@ final class TrieErrorTest {
     assertEquals(true, ok(Trie.verifyPrefix(SHA256, mode, root, new byte[] {1}, reused.subList(0, 1), proof), "a prefix, one array for every key"));
   }
 
+  /** A claimed entry whose {@code getValue} first runs {@code rewrite}, the caller's code changing arrays it passed. */
+  private static final class Rewriting implements Map.Entry<byte[], Value> {
+    private final byte[] key;
+    private final Value value;
+    private final Runnable rewrite;
+
+    Rewriting(byte[] key, Value value, Runnable rewrite) {
+      this.key = key;
+      this.value = value;
+      this.rewrite = rewrite;
+    }
+
+    @Override
+    public byte[] getKey() {
+      return key;
+    }
+
+    @Override
+    public Value getValue() {
+      rewrite.run();
+      return value;
+    }
+
+    @Override
+    public Value setValue(Value v) {
+      throw new UnsupportedOperationException("a claim is read, never written");
+    }
+  }
+
+  @Test
+  void aListingAnswersTheRootAndQueryItWasGiven() throws IOException {
+    final List<Value.Map> cases = rows(file("refusals_v2.json"), "cases");
+    final Value.Map c = named(cases, "trie range verify: [0x01, 0x02) lists key 0x01");
+    final Trie.KeyMode mode = ok(Trie.fixed(1), "fixed");
+    final Value proof = built(get(c, "input"));
+    final Map.Entry<byte[], Value> first = Map.entry(hexAt(rows(c, "entries").getFirst(), "key"), built(get(rows(c, "entries").getFirst(), "value")));
+    final byte[] rangeRoot = hexAt(c, "root");
+    final byte[] until = hexAt(c, "until");
+    final Runnable rewriteRange = () -> {
+      java.util.Arrays.fill(until, (byte) 1);
+      java.util.Arrays.fill(rangeRoot, (byte) 0);
+    };
+    assertEquals(true, ok(Trie.verifyRange(SHA256, mode, rangeRoot, hexAt(c, "from"), Optional.of(until), List.of(new Rewriting(first.getKey(), first.getValue(), rewriteRange)), proof),
+      "a range whose root and until a claim's getter rewrites: [0x01, 0x02) still"));
+    final byte[] prefixRoot = hexAt(c, "root");
+    final byte[] prefix = new byte[] {1};
+    final Runnable rewritePrefix = () -> {
+      java.util.Arrays.fill(prefix, (byte) 2);
+      java.util.Arrays.fill(prefixRoot, (byte) 0);
+    };
+    assertEquals(true, ok(Trie.verifyPrefix(SHA256, mode, prefixRoot, prefix, List.of(new Rewriting(first.getKey(), first.getValue(), rewritePrefix)), proof),
+      "a prefix whose root and bytes a claim's getter rewrites: 0x01 still"));
+    // a query is taken to the mode's longest key plus one byte: a longer one answers as it would whole
+    final byte[] root = hexAt(c, "root");
+    final Value.Map both = named(cases, "trie range verify: [0x01, unbounded) lists both keys");
+    final List<Map.Entry<byte[], Value>> bothEntries = rows(both, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), built(get(e, "value")))).toList();
+    final byte[] longUntil = new byte[65];
+    longUntil[0] = 2;
+    final byte[] longPrefix = new byte[65];
+    longPrefix[0] = 1;
+    assertEquals(true, ok(Trie.verifyRange(SHA256, mode, root, new byte[] {1}, Optional.of(longUntil), bothEntries, proof), "[0x01, 0x02 00..): both keys"));
+    assertEquals(false, ok(Trie.verifyRange(SHA256, mode, root, new byte[] {1}, Optional.of(longUntil), List.of(first), proof), "[0x01, 0x02 00..): not key 0x01 alone"));
+    assertEquals(true, ok(Trie.verifyPrefix(SHA256, mode, root, longPrefix, List.of(), proof), "0x01 00..: no key"));
+    assertEquals(false, ok(Trie.verifyPrefix(SHA256, mode, root, longPrefix, List.of(first), proof), "0x01 00..: not key 0x01"));
+  }
+
   /** A claimed entry whose key or value the caller returns once, for the boundary's null check, and then as null. */
   private static final class Vanishing implements Map.Entry<byte[], Value> {
     private final byte[] key;
