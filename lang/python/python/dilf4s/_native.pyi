@@ -30,6 +30,7 @@ from dilf4s.errors import poseidon as _poseidon
 from dilf4s.errors import poseidon_merkle as _pmt
 from dilf4s.errors import render as _render
 from dilf4s.errors import sigma as _sigma
+from dilf4s.errors import sigma_prover as _sigma_prover
 from dilf4s.errors import state_key as _state_key
 from dilf4s.errors import trie as _trie
 from dilf4s.errors import versioned_trie as _vt
@@ -339,6 +340,9 @@ def sigma_verify(
     proposition: SigmaProposition | Value, proof: _Bytes, message: _Bytes
 ) -> _Result[bool, _sigma.SigmaError | _Mismatch]: ...
 def sigma_verify_dlog(key: _Bytes, message: _Bytes, proof: _Bytes) -> _Result[bool, _sigma.SigmaError | _Mismatch]: ...
+def sigma_prove[B: _Bytes](
+    proposition: SigmaProposition | Value, secrets: _Items[B], message: _Bytes, seed: _Bytes
+) -> _Result[bytes, _sigma_prover.SigmaProverError | _Mismatch]: ...
 
 # ------------------------------------------------------------------------------------------------ proofs
 

@@ -667,6 +667,14 @@ pub fn verify_dlog_bytes(key: &[u8], message: &[u8], proof: &[u8]) -> Result<boo
     verify(&Proposition::dlog(key)?, proof, message)
 }
 
+// Proving needs the `sign` feature, which the SP1 guest leaves off: declared after every item the guest compiles, so
+// none of their source positions (which panic locations hold, and so the guest's ELF) moves.
+#[cfg(feature = "sign")]
+mod prover;
+
+#[cfg(feature = "sign")]
+pub use prover::{ProveError, SEED_LENGTH, prove, prove_value, prove_value_with_seed, prove_with_seed};
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests fail by panicking")]

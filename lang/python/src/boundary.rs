@@ -143,8 +143,8 @@ macro_rules! modules {
 }
 
 // the base's modules, then proofs' and store's (L3), then crypto's (L2b), then the codec families' (L1), then the
-// signing families' (L2a), then the JLVM's reasons (L4), then its warning (L5a): no module is numbered, so an
-// appended one needs nothing else
+// signing families' (L2a), then the JLVM's reasons (L4), then its warning (L5a), then the sigma prover's: no module
+// is numbered, so an appended one needs nothing else
 modules! {
     Result => "dilf4s._result",
     Preview => "dilf4s._preview",
@@ -228,6 +228,7 @@ modules! {
     JlvmConstruct => "dilf4s.errors.jlvm_construct",
     JlvmLimitReason => "dilf4s.errors.jlvm_limit_reason",
     JlvmWarning => "dilf4s.errors.jlvm_warning",
+    SigmaProver => "dilf4s.errors.sigma_prover",
 }
 
 static OK: PyOnceLock<Py<PyType>> = PyOnceLock::new();

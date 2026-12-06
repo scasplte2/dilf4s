@@ -293,7 +293,8 @@ Within the families whose rows record the whole error, some reasons have no row 
 `BackendFailure` (the reference's gnark engine only; the vectors are the pure engines'), the KES inconsistency
 `Truncated` (the Rust SDK's decoder reports it rather than assume the key's layout; no input reaches it, the key's
 width being checked first), the VRF hash-to-curve reason `pointDecode` (the reference's prover only), every
-`sigma-prover-error` (only the reference has a prover), and the JLVM reasons no program's text or canonical form
+`sigma-prover-error` (no vector records a refusal to prove: the proofs the reference and the Rust SDK make are pinned
+byte for byte instead), and the JLVM reasons no program's text or canonical form
 reaches (`jlvm.md` §3: the evaluator's own faults, rendering, programs built through an API, a malformed text result
 and a negative gas limit).
 
@@ -376,7 +377,7 @@ a family in a wire type (§2), as a record field, an array element or a map valu
 choice is told apart by its keys: `{ "merkle": errors.merkle-error }`). No family holds free text (§2). A family a vector records whole (§3's table: `crypto-error`, `key-error`,
 `vrf-error`, `kes-error`, `sigma-error`, `zk-error`, `groth16-error`) has every field normative, its nested families'
 included (subjects and reasons; positions, sizes and bounds); a family no vector records (`sigma-prover-error`, the
-reference's prover only) has none but its kind. The one caller text a crypto family names, a BIP-39 phrase separator
+provers' own) has none but its kind. The one caller text a crypto family names, a BIP-39 phrase separator
 parsing does not split on, is `InvalidWordList`'s `separator`, a preview.
 
 **The hash family.** `shared/schemas/hash-errors.cddl` defines `hash-error` the same way, in every language the hash

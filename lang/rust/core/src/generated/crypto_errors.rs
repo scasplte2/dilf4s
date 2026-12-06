@@ -4596,8 +4596,8 @@ impl core::fmt::Display for SigmaPropositionType {
 
 /// `sigma-prover-error` (`shared/schemas/crypto-errors.cddl`). An error family: its kinds are [`SigmaProverErrorKind`].
 ///
-/// Why the reference's sigma prover refused to prove (sigma.md section 7; Scala's SigmaProver). Only the reference has
-/// a prover. A node path is the child indices from the root, at most 63 below it.
+/// Why a sigma prover refused to prove (sigma.md section 7): the reference's (Scala's SigmaProver) or the Rust SDK's,
+/// which Python binds. A node path is the child indices from the root, at most 63 below it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SigmaProverError {
     /// The proposition breaks section 3: the prover checks it again.
