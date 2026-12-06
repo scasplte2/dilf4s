@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { thrownCause, type Thrown } from "../src/index.js";
-import { attempt, isRevokedProxy, keepThrown, readGuarded, REVOKED } from "../src/internal.js";
+import { ArrayValue, hashCommitment, hashParts, NullValue, thrownCause, type Thrown } from "../src/index.js";
+import { attempt, isArrayGuarded, isReadableArray, isRevokedProxy, keepThrown, readGuarded, REVOKED } from "../src/internal.js";
 
 describe("attempt", () => {
   it("gives the call's value, with or without an argument", () => {
@@ -61,6 +61,19 @@ describe("the guard, for an object whose prototypes reach a revoked Proxy", () =
     }
     expect(isRevokedProxy(Object.create(null) as object), "no prototype").toBe(false);
     expect(readGuarded(Object.create({ kind: "y" }) as object, "kind"), "an ordinary chain").toBe("y");
+  });
+
+  it("refuses an array whose prototype is one even when it is empty, as a reader refuses a non-array, never taking it as empty", () => {
+    const empty: unknown[] = [];
+    Object.setPrototypeOf(empty, revoked.proxy);
+    expect(isArrayGuarded(empty), "an array by its brand").toBe(true);
+    expect(isReadableArray(empty), "no array a reader takes").toBe(false);
+    expect(isReadableArray([]), "an ordinary empty array").toBe(true);
+    const notAnArray = (position: number): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "array", position } } });
+    expect(ArrayValue.of(empty as never), "ArrayValue.of").toStrictEqual(notAnArray(0));
+    expect(hashParts("SHA-256", empty as never), "hashParts").toStrictEqual(notAnArray(1));
+    expect(hashCommitment("SHA-256", empty as never, NullValue.instance), "hashCommitment's prefix").toStrictEqual(notAnArray(1));
+    expect(ArrayValue.of([]).ok, "an ordinary empty array, taken").toBe(true);
   });
 
   it("asks each link again once a prototype trap, which the walk runs, has revoked one already passed", () => {

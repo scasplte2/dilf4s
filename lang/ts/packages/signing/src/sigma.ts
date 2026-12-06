@@ -17,12 +17,12 @@
  * JavaScript, or a cast) is core's `TypeMismatch`, checked for every argument, in order, before anything is decoded.
  */
 import { err, isValue, models, ok, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, attempt, bytesLength, hashPartsOf, keepThrown, mint, ownBytes } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, bytesLength, hashPartsOf, keepThrown, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 import type { SigmaError } from "./errors.js";
 import { beToBig, equal, isZero } from "./internal/bytes.js";
-import { verdict, viewOf } from "./internal/check.js";
+import { messageOf, verdict } from "./internal/check.js";
 import { evaluate, fromBytes as element192, toBytes, type Gf2_192 } from "./internal/gf2_192.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 
@@ -627,14 +627,15 @@ function check(p: Proposition, proof: Uint8Array | number, message: Uint8Array):
  *
  * A proof of the wrong length or with a response `z >= q` is malformed (Ergo ignores trailing bytes and reduces `z`);
  * a well-formed proof whose recomputed challenge differs from its root challenge is `false`. The proof is measured
- * before it is read, so a longer one is refused uncopied; the message is read as a view (core's byte boundary).
+ * before it is read, so a longer one is refused uncopied; the proof and the message are each copied once (core's byte
+ * boundary), and the check reads those snapshots.
  * A `proposition` that is not a {@link Proposition}, or bytes that are not a `Uint8Array`, are a `TypeMismatch`.
  */
 export function verify(proposition: Proposition, proof: Uint8Array, message: Uint8Array): Result<boolean, SigmaRefusal> {
   if (!PROPOSITION.has(proposition)) return err(NOT_A_PROPOSITION);
-  const pf = ownBytes(proof, proposition.proofLength);
+  const pf = ownCopy(proof, proposition.proofLength);
   if (pf === undefined) return err(PROOF_NOT_BYTES);
-  const m = viewOf(message);
+  const m = messageOf(message);
   return m === undefined ? err(MESSAGE_NOT_BYTES) : check(proposition, pf, m);
 }
 
@@ -646,12 +647,12 @@ export function verify(proposition: Proposition, proof: Uint8Array, message: Uin
 export function verifyValue(proposition: Value, proof: Uint8Array, message: Uint8Array): Result<boolean, SigmaRefusal> {
   if (!isValue(proposition)) return err(NOT_A_VALUE);
   if (bytesLength(proof) === undefined) return err(PROOF_NOT_BYTES);
-  const m = viewOf(message);
+  const m = messageOf(message);
   if (m === undefined) return err(MESSAGE_NOT_BYTES);
   const p = decode(proposition);
   if (!p.ok) return p;
   // measured by its own length when the proposition fixed it; no caller code ran since the check above
-  const pf = ownBytes(proof, p.value.proofLength);
+  const pf = ownCopy(proof, p.value.proofLength);
   return pf === undefined ? err(PROOF_NOT_BYTES) : check(p.value, pf, m);
 }
 
@@ -661,9 +662,9 @@ export function verifyValue(proposition: Value, proof: Uint8Array, message: Uint
  * it is read.
  */
 export function verifyDlogBytes(key: Uint8Array, message: Uint8Array, proof: Uint8Array): Result<boolean, SigmaRefusal> {
-  const k = ownBytes(key, ELEMENT_LENGTH);
-  const m = viewOf(message);
-  const pf = ownBytes(proof, DLOG_PROOF_LENGTH);
+  const k = ownCopy(key, ELEMENT_LENGTH);
+  const m = messageOf(message);
+  const pf = ownCopy(proof, DLOG_PROOF_LENGTH);
   // `verifyDlogBytes(key, message, proof)`: each read, then the first not of its type refused
   if (k === undefined) return err(argumentType("bytes", 0));
   if (m === undefined) return err(argumentType("bytes", 1));

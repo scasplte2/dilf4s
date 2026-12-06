@@ -6,53 +6,26 @@
  * randomness) propagates unchanged: `docs/specs/canonical-encoding.md` §1, "Caller code".
  */
 import { err, ok, type Err, type HostType, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, attempt, isArrayGuarded, isArrayLength, isRevokedProxy, keepThrown, ownBytes, ownCopy, readGuarded, REVOKED, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, isArrayLength, isReadableArray, isRevokedProxy, keepThrown, ownCopy, readGuarded, REVOKED, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 import { randomBytes } from "@noble/hashes/utils.js";
-
-/**
- * A message, through core's boundary as `read` takes it (`ownBytes`, or `ownCopy` for one copy always): a message to
- * sign or verify has no length bound in any scheme's spec.
- */
-function messageBytes(x: unknown, read: typeof ownBytes): Uint8Array | undefined {
-  const b = read(x, UNBOUNDED);
-  return typeof b === "number" ? undefined : b;
-}
 
 /** Whether `x` may have its properties read: an object (a Proxy's `get` traps are the caller's own code). */
 export const isObject = (x: unknown): x is object => ((typeof x === "object" && x !== null) || typeof x === "function") && !isRevokedProxy(x);
 
 /**
- * Bytes to verify, through core's byte boundary (`ownBytes`, unbounded): measured by their internal length, then a view of stable
- * memory (this realm's own unshared, non-resizable `ArrayBuffer`) or else one copy, so a check that reads them more than
- * once reads one snapshot; `undefined` if they are not a `Uint8Array`.
+ * A message to sign or verify, through core's byte boundary (`ownCopy`, unbounded: no scheme's spec bounds a message):
+ * measured by its internal length and copied once, or `undefined` if it is not a `Uint8Array`. Every scheme reads that
+ * snapshot, never the caller's memory: signing reads a message more than once (Ed25519 hashes it for the nonce and
+ * again for the challenge, ristretto255 likewise, a VRF's try-and-increment once per try), and a caller's buffer,
+ * even this realm's own unshared `ArrayBuffer`, can change between two reads: another thread writes shared memory, the
+ * host's asynchronous I/O (Node's `crypto.randomFill`, `fs.read`, a stream) writes any buffer from another thread
+ * while JavaScript runs, and caller code the SDK runs (a replaced host generator, which a blinded multiplication may
+ * ask) can write it too. Two messages under one nonce give the key away.
  */
-export const viewOf = (x: unknown): Uint8Array | undefined => messageBytes(x, ownBytes);
-
-/**
- * Bytes to sign, through core's byte boundary (`ownBytes`, unbounded). Signing reads a message more than once (Ed25519 hashes it
- * for the nonce and again for the challenge, BIP-340 likewise): another thread rewriting it between the reads would
- * give two signatures with one nonce over two messages, which reveals the key. So memory another thread can write (a
- * `SharedArrayBuffer`, told apart by the engine's brand check, never by a prototype), a resizable buffer or another
- * realm's is copied once here; this realm's own unshared, fixed `ArrayBuffer` is read in place, and each signer reads
- * it once (noble's ECDSA hashes it first) or copies it before its first read (noble's BIP-340 and Ed25519, and this
- * package's Ed25519 and ristretto255), since a blinded multiplication between two reads may ask the host's generator, which caller code
- * can replace.
- */
-export function signedOf(x: unknown): Uint8Array | undefined {
-  return messageBytes(x, ownBytes);
+export function messageOf(x: unknown): Uint8Array | undefined {
+  const b = ownCopy(x, UNBOUNDED);
+  return typeof b === "number" ? undefined : b;
 }
-
-/**
- * Bytes to sign, copied once, whatever memory they are in (core's `ownCopy`, unbounded): for a signer that asks the
- * host's generator, which caller code can replace, before its first read of the message.
- */
-export const signedCopy = (x: unknown): Uint8Array | undefined => messageBytes(x, ownCopy);
-
-/** {@link viewOf} as a `Result`: what is not bytes is the refusal of the argument at `position`. */
-export const bytesArg = (x: unknown, position: number): Result<Uint8Array, TypeMismatch> => {
-  const view = messageBytes(x, ownBytes);
-  return view === undefined ? err(argumentType("bytes", position)) : ok(view);
-};
 
 /**
  * A caller's array, the argument at `position`, read by index: `isArrayGuarded` first (no trap runs on a Proxy for it,
@@ -60,7 +33,7 @@ export const bytesArg = (x: unknown, position: number): Result<Uint8Array, TypeM
  * is the result. What is not an array (or one revoked while it is read) is refused as `expected` at `position`.
  */
 export function readArray<T, E>(x: unknown, expected: HostType, position: number, item: (v: unknown, i: number) => Result<T, E>): Result<T[], E | TypeMismatch> {
-  if (!isArrayGuarded(x)) return err(argumentType(expected, position));
+  if (!isReadableArray(x)) return err(argumentType(expected, position));
   const length: unknown = (x as readonly unknown[]).length;
   if (!isArrayLength(length)) return err(argumentType(expected, position));
   const out: T[] = [];

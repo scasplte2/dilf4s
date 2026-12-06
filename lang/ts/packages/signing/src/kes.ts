@@ -11,7 +11,7 @@ import { signSeed, verifyLibsodiumRule, verifyZip215 } from "./ed25519.js";
 import type { KesError, ZeroNonce } from "./errors.js";
 import { INSPECT } from "./keys.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
-import { movedTo, signedOf, verdict, viewOf } from "./internal/check.js";
+import { messageOf, movedTo, verdict } from "./internal/check.js";
 import { concat, copy, equal, isZero } from "./internal/bytes.js";
 import { literalTaggedHash, TAGS } from "./internal/tags.js";
 
@@ -60,17 +60,17 @@ function sized(subject: KesSubject, expected: number, bytes: unknown, position: 
   return typeof own !== "number" && got === expected ? own : err(sizeError(subject, expected, got));
 }
 
-/** A scheme's verification of checked arguments: a key and a signature of their lengths (copies), a period in range, a message's plain view. */
+/** A scheme's verification of checked arguments: a key and a signature of their lengths (copies), a period in range, a message's snapshot. */
 type KesCheck<S> = (scheme: S, vk: Uint8Array, period: number, message: Uint8Array, signature: Uint8Array) => boolean;
 
 /**
- * A KES verification: the message (a plain view), the period (a number), the key and the signature (each measured,
+ * A KES verification: the message (copied once), the period (a number), the key and the signature (each measured,
  * then copied), the period's range, in that order, then `check`'s verdict, shared and frozen. A passing check
- * allocates the message's view and the two copies, nothing else.
+ * allocates the three copies, nothing else.
  */
 function verifyChecked<S>(scheme: S, vkLength: number, sigLength: number, total: number, check: KesCheck<S>, vk: unknown, period: unknown, message: unknown, signature: unknown): Result<boolean, KesRefusal> {
   // `verify(vk, period, message, signature)`: the arguments at 0 to 3
-  const m = viewOf(message);
+  const m = messageOf(message);
   if (m === undefined) return err(argumentType("bytes", 2));
   const notInteger = integerError(period, 1);
   if (notInteger !== undefined) return err(notInteger);
@@ -315,7 +315,7 @@ export class KesSumKey extends KesKey {
   /** A signature at this key's period; a message that is not a `Uint8Array` is a `TypeMismatch`. */
   sign(message: Uint8Array): Result<Uint8Array, KesRefusal> {
     if (!SUM_KEY.has(this)) return err(NOT_KEY);
-    const m = signedOf(message);
+    const m = messageOf(message);
     if (m === undefined) return err(argumentType("bytes", 0));
     const s = this.#ops.sign(this.#tree, this.scheme.height, this.period, m);
     if (s === undefined) return err(erasedLeaf("sum"));
@@ -489,7 +489,7 @@ export class KesProductKey extends KesKey {
   /** `superSig || subRoot || subSig`; a message that is not a `Uint8Array` is a `TypeMismatch`. */
   sign(message: Uint8Array): Result<Uint8Array, KesRefusal> {
     if (!PRODUCT_KEY.has(this)) return err(NOT_KEY);
-    const m = signedOf(message);
+    const m = messageOf(message);
     if (m === undefined) return err(argumentType("bytes", 0));
     const { subTree, superSig } = this.#parts;
     const sub = this.#ops.sign(subTree, this.scheme.subHeight, this.period % 2 ** this.scheme.subHeight, m);
@@ -731,7 +731,7 @@ export class CardanoSumKesKey extends KesKey {
   /** A signature at this key's period; a message that is not a `Uint8Array` is a `TypeMismatch`, a leaf's zero nonce a {@link ZeroNonce}. */
   sign(message: Uint8Array): Result<Uint8Array, TypeMismatch | ZeroNonce> {
     if (!CARDANO_KEY.has(this)) return err(NOT_KEY);
-    const m = signedOf(message);
+    const m = messageOf(message);
     if (m === undefined) return err(argumentType("bytes", 0));
     const s = cardanoSign(this.bytes, this.scheme.depth, this.period, m);
     return s instanceof Uint8Array ? ok(s) : s;

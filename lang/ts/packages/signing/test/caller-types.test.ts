@@ -46,7 +46,7 @@ import {
   type Vrf,
   type VrfSuiteName,
 } from "../src/index.js";
-import { signedOf } from "../src/internal/check.js";
+import { messageOf } from "../src/internal/check.js";
 import { expectErr, expectOk } from "./vectors.js";
 
 /** What a JavaScript caller, or a cast, can pass past the types. */
@@ -129,6 +129,19 @@ function driven(): Driven[] {
     { name: "BLS", signEmpty: () => expectOk(blsPop.sign(b.signing, empty), "sign"), verify: (m, s) => blsPop.verify(b.verifying, bad(m), bad(s)), verifyBytes: (m, s) => blsPop.verifyBytes(b.verifying.bytes, bad(m), bytesOf(s)), signWith: (m) => blsPop.sign(b.signing, bad(m)) },
   ];
 }
+
+describe("an array whose prototype is a revoked Proxy", () => {
+  it("is refused even when empty, as an argument that is not an array, never taken as empty", () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const empty: unknown[] = [];
+    Object.setPrototypeOf(empty, revoked.proxy);
+    const notAnArray = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "array", position: 0 } } };
+    expect(blsPop.aggregate(empty as never), "BLS aggregate").toStrictEqual(notAnArray);
+    expect(blsPop.aggregate([]).ok, "an ordinary empty array is no TypeMismatch").toBe(false);
+    expect(blsPop.aggregate([]), "an ordinary empty array, refused for its own reason").not.toStrictEqual(notAnArray);
+  });
+});
 
 describe("a message that is not bytes is a TypeMismatch, never read as empty and never verified", { timeout: 60_000 }, () => {
   it("verifying a signature of the empty message against what is not bytes is refused, in every scheme", () => {
@@ -380,23 +393,26 @@ describe("bytes are read by their internal length; another realm's and shared by
     expect(expectOk(ed25519.sign(ed.signing, shared([1, 2])), "shared").equals(sig)).toBe(true);
   });
 
-  it("a message to sign is read from one snapshot: memory another thread can write is copied, stable memory read in place", () => {
+  it("a message is read from one snapshot: copied once, whatever memory holds it", () => {
     const s = shared([1, 2, 3]);
-    const own = signedOf(s);
+    const own = messageOf(s);
     expect(own?.buffer instanceof SharedArrayBuffer, "copied out of the shared buffer").toBe(false);
     s.fill(9);
     expect(Array.from(own ?? []), "the bytes as they were when read").toEqual([1, 2, 3]);
     // a SharedArrayBuffer given ArrayBuffer's prototype is still shared memory by the engine's brand check: copied
     const disguised = shared([1, 2, 3]);
     Object.setPrototypeOf(disguised.buffer, ArrayBuffer.prototype);
-    const copied = signedOf(disguised);
+    const copied = messageOf(disguised);
     disguised.fill(9);
     expect(Array.from(copied ?? []), "a disguised shared buffer is copied too").toEqual([1, 2, 3]);
-    // this realm's own fixed ArrayBuffer, which nothing changes while the signer runs: read in place, nothing copied
+    // this realm's own fixed ArrayBuffer, whose bytes the host's asynchronous I/O can write from another thread: copied
     const local = Uint8Array.of(1, 2, 3);
-    expect(signedOf(local)?.buffer === local.buffer, "local memory is read in place").toBe(true);
+    const snapshot = messageOf(local);
+    expect(snapshot?.buffer === local.buffer, "local memory is copied too").toBe(false);
+    local.fill(9);
+    expect(Array.from(snapshot ?? []), "the local bytes as they were when read").toEqual([1, 2, 3]);
     const other = foreign([1, 2, 3]);
-    expect(signedOf(other)?.buffer instanceof ArrayBuffer, "another realm's memory is copied into this realm's").toBe(true);
+    expect(messageOf(other)?.buffer instanceof ArrayBuffer, "another realm's memory is copied into this realm's").toBe(true);
   });
 });
 

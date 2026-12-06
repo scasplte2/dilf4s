@@ -10,7 +10,7 @@ import { JSONRPCMessageSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
 
 import { admitted, ReplyNotSent, TransportError, type NotAMessage, type StdioTransport } from "../src/index.js";
-import { stdioTransport } from "../src/stdio.js";
+import { stdioTransport, type Later } from "../src/stdio.js";
 import { serve, settle } from "./support.js";
 
 const ping = (id: number): string => `${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`;
@@ -368,6 +368,96 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect(e instanceof Error ? Reflect.get(e, "code") : undefined, "the stream's own refusal of the write it held").toBe("ERR_STREAM_DESTROYED");
     expect(output.listenerCount("error"), "released: nothing more is reported").toBe(0);
     expect(output.listenerCount("close")).toBe(0);
+  });
+
+  /** A scheduler the test runs by hand: each look asked for, kept until the test runs the ones pending. */
+  const byHand = (): { readonly later: Later; readonly pending: () => number; readonly run: () => void } => {
+    const looks: (() => void)[] = [];
+    return {
+      later: (look) => {
+        looks.push(look);
+      },
+      pending: () => looks.length,
+      run: () => {
+        for (const look of looks.splice(0)) look();
+      },
+    };
+  };
+
+  it("stops listening to an input with no close event once its asynchronous destroying at close succeeds, looking again", () => {
+    const finishes: ((error: Error | null) => void)[] = [];
+    const input = new Readable({
+      emitClose: false,
+      read: () => undefined,
+      destroy: (_error, done) => {
+        finishes.push(done);
+      },
+    });
+    const clock = byHand();
+    const transport = stdioTransport(input, sink(), 64, clock.later);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    void transport.start();
+    void transport.close();
+    expect([input.destroyed, input.closed], "destroyed, its destroying under way").toEqual([true, false]);
+    expect(input.listenerCount("error"), "listening while its destroying may still fail").toBe(1);
+    expect(clock.pending(), "a look asked for").toBe(1);
+    clock.run();
+    expect(input.listenerCount("error"), "still destroying: still listening").toBe(1);
+    expect(clock.pending(), "and another look asked for").toBe(1);
+    finishes[0]?.(null);
+    expect(input.closed, "closed, with no event").toBe(true);
+    expect(input.listenerCount("error"), "no event released it").toBe(1);
+    clock.run();
+    expect([input.listenerCount("error"), input.listenerCount("close")], "released at the next look").toEqual([0, 0]);
+    expect(clock.pending(), "no look asked for once released").toBe(0);
+    expect(reported, "nothing reported").toEqual([]);
+  });
+
+  it("stops listening to an idle output with no close event once its asynchronous destroying succeeds after close, looking again", () => {
+    const finishes: ((error: Error | null) => void)[] = [];
+    const output = new Writable({
+      emitClose: false,
+      write: (_chunk, _encoding, done) => {
+        done();
+      },
+      destroy: (_error, done) => {
+        finishes.push(done);
+      },
+    });
+    const clock = byHand();
+    const transport = stdioTransport(new PassThrough(), output, 64, clock.later);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    void transport.start();
+    output.destroy();
+    void transport.close();
+    expect(output.listenerCount("error"), "listening while its destroying may still fail").toBe(1);
+    clock.run();
+    expect(output.listenerCount("error"), "still destroying: still listening").toBe(1);
+    finishes[0]?.(null);
+    expect([output.closed, output.errored], "closed without an error, and no event").toEqual([true, null]);
+    clock.run();
+    expect([output.listenerCount("error"), output.listenerCount("close")], "released at the next look").toEqual([0, 0]);
+    expect(clock.pending(), "no look asked for once released").toBe(0);
+    expect(reported, "nothing reported").toEqual([]);
+  });
+
+  it("asks for no look when it listens to nothing at close, and none without the capability", () => {
+    const clock = byHand();
+    const idle = stdioTransport(new PassThrough(), sink(), 64, clock.later);
+    void idle.start();
+    void idle.close();
+    expect(clock.pending(), "every stream released at close").toBe(0);
+    const input = new Readable({
+      emitClose: false,
+      read: () => undefined,
+      destroy: () => undefined,
+    });
+    const without = stdioTransport(input, sink(), 64);
+    void without.start();
+    void without.close();
+    expect(input.listenerCount("error"), "kept, with no way to look again").toBe(1);
   });
 
   it("settles a write whose output throws before taking its callback: the sender gets that throw, and close releases", async () => {

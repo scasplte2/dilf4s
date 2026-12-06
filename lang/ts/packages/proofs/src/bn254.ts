@@ -8,7 +8,7 @@ import { err, ok, type Err, type models, type Result, type TypeMismatch } from "
 import { argumentType, bytesLength } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
-import { exactCopy } from "./check.js";
+import { exactBytes } from "./check.js";
 
 /** Why a BN254 operation refused its input (generated from `shared/schemas/crypto-errors.cddl`). */
 export type ZkError = models.cryptoErrors.ZkError;
@@ -58,7 +58,7 @@ export function measured(args: readonly (readonly [unknown, number, ZkEncoding, 
  * is not a `Uint8Array` is refused as the argument at `position`.
  */
 export function exact(x: unknown, width: number, encoding: ZkEncoding, position: number): Result<Uint8Array, ZkError | TypeMismatch> {
-  const own = exactCopy(x, width);
+  const own = exactBytes(x, width);
   if (own === undefined) return err(argumentType("bytes", position));
   const got = typeof own === "number" ? own : own.length;
   return typeof own !== "number" && got === width ? ok(own) : wrongWidth(encoding, width, got);

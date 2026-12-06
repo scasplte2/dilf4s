@@ -108,7 +108,9 @@ A revoked Proxy (or a Proxy whose target is one, or an object whose prototypes r
 the object lacks would meet, or an object with more than 4096 prototypes, `Object.prototype` not counted, whose links past that the guard does not ask:
 a chain far past any a program builds by design, and endless when a Proxy's trap makes it so) is refused like any other argument of the wrong type, as a
 `TypeMismatch`, in all three packages: every array and object reader first asks `Array.isArray` through core's one
-guard, whose catch sees only the engine's refusal of such an object (the call runs no caller code), and a function a
+guard, whose catch sees only the engine's refusal of such an object (the call runs no caller code), and an array
+reader asks its prototypes too, so an array whose prototypes reach one is refused even when it is empty and no read
+would meet it (`isReadableArray`), and a function a
 caller passes (an iterator's methods, a version key's, a source of randomness) is checked the same way each time it is
 called, since caller code may revoke it meanwhile. For the same reason every read of a caller's object or array after
 its first goes through the guard too (a getter or trap an earlier read ran may have revoked it), and what such a read
@@ -120,22 +122,29 @@ frozen results, shared but for a refusal keeping what a foreign call threw (core
 its call.
 
 **Caller bytes.** Every caller byte argument of a public function in core's hash API, proofs and signing passes once
-through core's one boundary (`ownBytes` and its forms, in `lang/scala/core/src/bytes.ts`). It is measured by its internal length
+through core's one boundary (`ownCopy` and its forms, in `lang/ts/packages/core/src/bytes.ts`). It is measured by its internal length
 through one fixed-length view (never its own `length`, so a subclass is not believed) against its bound: a fixed
 field's width, a key's bound, or none for a message or data to hash. Past the bound nothing is copied, and the boundary
 refuses nothing: the length flows on to the check that refused such bytes before (a digest's size, a key's mode, a
 leaf's weight), at the stage the specs and `refusals_v2.json` pin, so an oversized argument is refused exactly where a
 shorter wrong-sized one is. It flows as an `Oversized` value, a type of its own that the compiler keeps apart from
 bytes: nothing hashes, compares, encodes or returns one, and only a size check narrows a measured value to bytes. The
-boundary refuses only what is not bytes, as a `TypeMismatch`. Within the bound it is that
-view when its memory is stable (this realm's own `ArrayBuffer`, unshared and not resizable by the engine's brand
-checks, never by a prototype), which nothing changes while the SDK runs without calling caller code, so nothing is
-copied; and otherwise one copy of that view, so shared, resizable or another realm's memory is read from one snapshot.
-Bytes kept, or still in use while caller code may run (a later getter, a caller's function), are always copied once.
-Past the boundary, internals read only what it gave, never the caller's object again, so no byte read twice (a signer's
-nonce and challenge, a try-and-increment hash's tries, a trie walk's branch bit and segment) can differ between the
-reads. A test scans the sources, and fails on a planted violation, so no public-facing code reads caller bytes around
-the boundary.
+boundary refuses only what is not bytes, as a `TypeMismatch`. Within the bound, every input
+is snapshotted once: one copy of that view, which only the SDK holds. No implementation may read a caller's mutable
+buffer twice. A caller's memory can change at any moment while the SDK runs, whatever it is: another thread writes a
+`SharedArrayBuffer`, the host's asynchronous I/O (Node's `crypto.randomFill`, `fs.read`, a stream) writes even this
+realm's own unshared `ArrayBuffer` from another thread while JavaScript runs, and caller code the SDK calls (a getter,
+a replaced host generator, which a blinded multiplication may ask) can write it too. So past the boundary internals
+read only the snapshot, never the caller's object again, and no byte read twice (a signer's nonce and challenge, a
+try-and-increment hash's tries, a verifier's decoding and hashing of a key, a decoder's check and its decoding, a trie
+walk's branch bit and segment) can differ between the reads: two messages under one nonce would give a signing key
+away, and a verdict would be on no single input. The one exception is a reader that reads each byte once, in one pass,
+and runs no caller code meanwhile (data to hash, bytes rendered as hexadecimal): it reads the caller's memory in place
+when that memory is stable (this realm's own `ArrayBuffer`, unshared and not resizable by the engine's brand checks,
+never by a prototype, so its length cannot change), and otherwise one copy, so a write meanwhile changes what that one
+pass reads, never two reads apart. A test scans the sources of every package, and fails on a planted violation: no
+public-facing code reads caller bytes around the boundary, and each in-place reader is on an allowlist, by file, with
+what reads it once.
 
 <a id="caller-code"></a>**Caller code.** An exception raised by the caller's own code propagates unchanged, in all three packages: a getter,
 a Proxy's trap, a Proxy whose handler is itself revoked or otherwise unusable (the engine throws while running the
@@ -210,11 +219,9 @@ object or class it reaches that is not frozen; another tries every write on a ke
 prototype, and on the tables, in strict and in sloppy code, and checks that no verdict changes.
 
 Caller bytes are read through the typed array's internal slots, so a subclass that overrides `length`, its accessors
-or its iterator is not believed. `cbor.decode` reads its input in place when its memory is an `ArrayBuffer` of the
-caller's realm (by the engine's brand check, so a `SharedArrayBuffer` given `ArrayBuffer.prototype` is not one), which
-nothing can change while the decoder runs, and copies it once first when it is a `SharedArrayBuffer` (another thread
-may write it) or another realm's; each decoded byte string is copied once into its
-value, which holds no view of the input. Scala's and Rust's types rule these arguments out, so this refusal is the
+or its iterator is not believed. `cbor.decode` copies its input once before it decodes anything, whatever memory holds
+it (the decoder reads some bytes twice: a map key's, decoded as text and compared with the next key's), and each
+decoded byte string is copied once into its value, which holds no view of the input. Scala's and Rust's types rule these arguments out, so this refusal is the
 TypeScript SDK's alone and has no conformance vector.
 
 For other-language implementers, here is the same model in CDDL (RFC 8610). This block is **informative**: it is not

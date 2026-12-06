@@ -3,13 +3,13 @@
  * of libsodium implements it. The suites are distinct types, and none accepts another's proofs.
  */
 import { err, ok, type models, type Result, type Thrown, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, attempt, keepThrown, mint, ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, keepThrown, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ed25519_hasher } from "@noble/curves/ed25519.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import type { VrfError } from "./errors.js";
 import { SigningKey, signingKeyBytes, VerifyingKey, verifyingKeyBytes, type KeyPair } from "./keys.js";
-import { signedOf, viewOf } from "./internal/check.js";
+import { messageOf } from "./internal/check.js";
 import { bigToLE, concat, copy, equal, hex, leToBig, mod, powMod } from "./internal/bytes.js";
 import {
   decodeDraft03,
@@ -294,7 +294,7 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     return k.ok ? ok(publicOf(k.value)) : k;
   };
 
-  /** The check of plain, owned or viewed bytes: the key's, the message's and the proof's. */
+  /** The check of owned bytes (this package's, or a caller's snapshot): the key's, the message's and the proof's. */
   const verifyRaw = (key: Uint8Array, alpha: Uint8Array, proof: Uint8Array): Result<VrfOutput<S>, VrfError> => {
     if (proof.length !== 80) return err(malformed("proof", 80, proof.length));
     const y = decodeKey(key);
@@ -332,8 +332,9 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     prove: (key: SigningKey<S>, given: Uint8Array): Result<{ readonly proof: VrfProof<S>; readonly output: VrfOutput<S> }, VrfRefusal> => {
       const secret = signingKeyBytes(key, name, 0);
       if (!secret.ok) return secret;
-      // alpha may be hashed many times (TAI tries counters): read once into memory only this thread can change
-      const alpha = signedOf(given);
+      // one snapshot of alpha, taken before anything is multiplied (a blinded multiplication may ask the host's
+      // generator, caller code) and read by every try (TAI hashes it once per counter)
+      const alpha = messageOf(given);
       if (alpha === undefined) return err(argumentType("bytes", 1));
       const { scalar: x, prefix } = expandSeed(seedOf(secret.value));
       const pk = mulBase(x).toBytes();
@@ -353,17 +354,18 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
       if (!k.ok) return k;
       const p = proofBytesOf(proof);
       if (p === undefined || (proof as VrfProof<VrfSuiteName>).suite !== name) return err(argumentType("vrfProof", 2));
-      // owned (a view of stable memory, else one copy): a TAI verification hashes alpha once per try-and-increment
-      // counter, and every try must read one message
-      const a = viewOf(alpha);
+      // one snapshot: a TAI verification hashes alpha once per try-and-increment counter, and every try must read
+      // one message
+      const a = messageOf(alpha);
       return a === undefined ? err(argumentType("bytes", 1)) : verifyRaw(k.value, a, p);
     },
     verifyBytes: (key: Uint8Array, alpha: Uint8Array, proof: Uint8Array): Result<VrfOutput<S>, VrfRefusal> => {
-      // each through core's boundary, the key and proof within their widths (a longer one refused uncopied, as
-      // verifyRaw words it), alpha whole: every byte read more than once is read from one snapshot
-      const p = ownBytes(proof, 80);
-      const k = ownBytes(key, 32);
-      const a = viewOf(alpha);
+      // each copied once through core's boundary, the key and proof within their widths (a longer one refused
+      // uncopied, as verifyRaw words it), alpha whole: the key, the proof's Gamma and c, and alpha are each read more
+      // than once, and every read is of one snapshot
+      const p = ownCopy(proof, 80);
+      const k = ownCopy(key, 32);
+      const a = messageOf(alpha);
       // `verifyBytes(key, alpha, proof)`: refused in the order read, as the lengths are checked below
       if (p === undefined) return err(argumentType("bytes", 2));
       if (k === undefined) return err(argumentType("bytes", 0));

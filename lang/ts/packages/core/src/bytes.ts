@@ -55,18 +55,6 @@ export function bytesLength(x: unknown): number | undefined {
 }
 
 /**
- * Whether `view`'s memory is an `ArrayBuffer` of this realm, which only code running in this thread can change: not a
- * `SharedArrayBuffer` (another thread may write it at any time) nor another realm's buffer. It reads the buffer through
- * `%TypedArray%.prototype`'s own getter, compares its prototype, and asks the engine's own `ArrayBuffer` brand check
- * (core's guard), so a `SharedArrayBuffer` given `ArrayBuffer.prototype` is shared memory still. Nothing throws and no
- * caller code runs.
- */
-export function isLocalBuffer(view: Uint8Array): boolean {
-  const buffer: unknown = typedArrayBuffer === undefined ? undefined : typedArrayBuffer.call(view);
-  return typeof buffer === "object" && buffer !== null && Object.getPrototypeOf(buffer) === ArrayBuffer.prototype && isArrayBufferBranded(buffer);
-}
-
-/**
  * A fresh plain copy of caller bytes, or `undefined` if they are not bytes (see {@link isBytes}). The `Uint8Array`
  * constructor, given a typed array, copies from its internal slots in one block: a subclass's `length`, accessors or
  * iterator are never consulted. A detached or out-of-bounds array, which that constructor throws on, has length 0 (read
@@ -83,9 +71,11 @@ const arrayBufferResizable: unknown = Reflect.get(Object.getOwnPropertyDescripto
 const NO_ARGUMENTS: readonly unknown[] = Object.freeze([]);
 
 /**
- * Whether `view`'s memory nothing but this thread's own code can change, nor resize: an `ArrayBuffer` of this realm
- * ({@link isLocalBuffer}: the engine's brand check, never a prototype, so no `SharedArrayBuffer`) that is not
- * resizable. A view of it keeps its bytes and its length while the SDK runs without calling caller code.
+ * Whether `view`'s memory is this realm's own `ArrayBuffer`, unshared and not resizable (by the engine's brand check,
+ * never a prototype, so no `SharedArrayBuffer`): memory whose length nothing changes while the SDK runs without calling
+ * caller code, and which a host decoder (`TextDecoder`) takes as it is. Its bytes are another matter: the host's
+ * asynchronous I/O (Node's `crypto.randomFill`, `fs.read`, a stream) writes such a buffer from another thread while
+ * JavaScript runs, so only a reader that reads each byte once, in one pass, may read it in place ({@link onePassView}).
  */
 export function isStableBuffer(view: Uint8Array): boolean {
   const buffer: unknown = typedArrayBuffer?.call(view);
@@ -109,31 +99,32 @@ export const UNBOUNDED: number = Number.MAX_SAFE_INTEGER;
 /**
  * **The boundary** through which public code turns a caller's byte argument into bytes it reads
  * (docs/specs/canonical-encoding.md section 1, "Caller bytes"): `x` measured by its internal length (one fixed-length
- * view of its memory, never its own `length`), refused past `max` without anything copied, and then
- * - the view itself when its memory is stable ({@link isStableBuffer}: this realm's own, unshared, non-resizable
- *   `ArrayBuffer`), which nothing changes while the SDK runs without calling caller code: nothing copied;
- * - else one copy of that same view (shared, resizable or another realm's memory), so every later read sees one
- *   snapshot.
- * The result is `undefined` for what is not a `Uint8Array`, the length (a number) for one longer than `max`, and else
- * the bytes, which internals read from then on, never the caller's object. A caller whose code may run while the bytes
- * are still in use (a getter read later, a function called) takes {@link ownCopy} instead.
- */
-export function ownBytes(x: unknown, max: number): Uint8Array | number | undefined {
-  const view = plainBytes(x);
-  if (view === undefined) return undefined;
-  if (view.length > max) return view.length;
-  // an empty view is a fresh array of its own (plainBytes makes one): nothing in it can change
-  return view.length === 0 || isStableBuffer(view) ? view : copyBytes(view);
-}
-
-/**
- * {@link ownBytes} for bytes kept, or still in use while caller code runs (a later getter or trap, a caller's
- * function): always one copy of the one view measured, so nothing the caller does afterwards changes them.
+ * view of its memory, never its own `length`), refused past `max` without anything copied, and else one snapshot of
+ * that view, a copy only this SDK holds, which every later read sees whatever any thread, the host's I/O or caller
+ * code does to the caller's memory meanwhile. The result is `undefined` for what is not a `Uint8Array`, the length (a
+ * number) for one longer than `max`, and else the copy, which internals read from then on, never the caller's object.
  */
 export function ownCopy(x: unknown, max: number): Uint8Array | number | undefined {
   const view = plainBytes(x);
   if (view === undefined) return undefined;
   return view.length > max ? view.length : copyBytes(view);
+}
+
+/**
+ * {@link ownCopy}'s one exception, for a reader that reads each byte at most once, in one pass, and runs no caller code
+ * while it reads: data to hash, bytes rendered as hexadecimal. It is measured as `ownCopy` measures it, and then read in
+ * place when its memory is stable ({@link isStableBuffer}), nothing copied, and otherwise copied once (shared,
+ * resizable or another realm's memory, whose length may change too). A write meanwhile (another thread, the host's
+ * I/O) changes what that one pass reads, never two reads apart. Every other reader, and any that reads a byte twice
+ * (a signer's nonce and challenge, a try-and-increment hash's tries, a decoder's check and its decoding), takes
+ * `ownCopy`. A test lists every use, by file.
+ */
+export function onePassView(x: unknown, max: number): Uint8Array | number | undefined {
+  const view = plainBytes(x);
+  if (view === undefined) return undefined;
+  if (view.length > max) return view.length;
+  // an empty view is a fresh array of its own (plainBytes makes one): nothing in it can change
+  return view.length === 0 || isStableBuffer(view) ? view : copyBytes(view);
 }
 
 /**
@@ -145,18 +136,6 @@ export function ownCopyPrefix(x: unknown, n: number): Uint8Array | undefined {
   const view = plainBytes(x);
   if (view === undefined) return undefined;
   return copyBytes(view.length > n ? view.subarray(0, n) : view);
-}
-
-/** {@link ownBytes} with no bound: the bytes, or `undefined` for what is not a `Uint8Array`. */
-export function ownAny(x: unknown): Uint8Array | undefined {
-  const b = ownBytes(x, UNBOUNDED);
-  return typeof b === "number" ? undefined : b;
-}
-
-/** {@link ownCopy} with no bound: a copy, or `undefined` for what is not a `Uint8Array`. */
-export function ownCopyAny(x: unknown): Uint8Array | undefined {
-  const b = ownCopy(x, UNBOUNDED);
-  return typeof b === "number" ? undefined : b;
 }
 
 /** A fresh copy of one of this package's own plain arrays (never a caller's: see {@link takeBytes}). */

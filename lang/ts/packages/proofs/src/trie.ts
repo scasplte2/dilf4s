@@ -7,11 +7,12 @@
  * Every walk uses an explicit stack, never recursion: a proof's depth is bounded only by the mode (up to 524280 bits).
  *
  * Every exported function and method checks its arguments once before it reads them, in O(1) each (an array: once per
- * item): an argument of the wrong type is core's `TypeMismatch` (check.ts). A caller's key or bound is read through
- * one plain view of its own memory, used for the check and the walk alike, so its own `length` is never believed.
+ * item): an argument of the wrong type is core's `TypeMismatch` (check.ts). A caller's key or bound is measured through
+ * one plain view of its own memory, its own `length` never believed, and copied once (core's `ownCopy`): the check and
+ * the walk read that one snapshot.
  */
 import { BYTES_TAG, codec, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownBytes, ownCopy, ownCopyPrefix, magnitudeBitsOf, readGuarded, receiverType, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownCopy, ownCopyPrefix, magnitudeBitsOf, readGuarded, receiverType, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
 
 import * as B from "./bits.js";
 import * as L from "./listing.js";
@@ -697,11 +698,11 @@ const rootDigest = (h: TrieHashing, root: Measured): Result<Uint8Array, TrieErro
  * hashing's size is `Encoding`, before the proof is hashed (cheap checks first, conformance.md section 5).
  */
 export function check(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, proof: TrieProof): Result<VerifiedTrieProof, Refusal> {
-  // each check allocates nothing but the root's plain view; a refusal is a shared constant
+  // each check allocates nothing but the root's snapshot; a refusal is a shared constant
   if (!isHashing(hashing)) return err(argumentType("trieHashing", 0));
   if (!isMode(mode)) return err(argumentType("keyMode", 1));
   // within the digest size: a longer root is measured, never copied, and refused by its width
-  const r = ownBytes(root, hashing.size);
+  const r = ownCopy(root, hashing.size);
   if (r === undefined) return err(argumentType("bytes", 2));
   if (!isProof(proof)) return err(argumentType("trieProof", 3));
   return typeof r === "number" ? rootWidth(hashing, r) : checkOf(hashing, mode, r, proof);
@@ -806,8 +807,8 @@ export class VerifiedTrieProof {
     createVerified = (mode, top) => new VerifiedTrieProof(TOKEN, mode, top);
     verifiedTop = (v) => v.#top;
     lookupOf = (v, key) => {
-      // the key is owned (core's boundary: a view of stable memory, else one copy), so the walk, which reads a byte
-      // twice (a branch bit, then its segment), reads one snapshot
+      // the key is owned (core's boundary: one copy), so the walk, which reads a byte twice (a branch bit, then its
+      // segment), reads one snapshot
       const valid = checkKeyLength(v.mode, key.length);
       return valid.ok ? ok(lookupPath(v.#top, { bytes: key, length: key.length * 8 })) : valid;
     };
@@ -824,7 +825,7 @@ export class VerifiedTrieProof {
   lookup(key: Uint8Array): Result<Lookup, Refusal> {
     if (!VERIFIED.has(this)) return err(notVerified());
     // through core's boundary within the mode's bound, with no wrapper allocated: the walk reads one snapshot
-    const k = ownBytes(key, this.mode.bytes);
+    const k = ownCopy(key, this.mode.bytes);
     if (k === undefined) return err(argumentType("bytes", 0));
     if (typeof k !== "number") return lookupOf(this, k);
     // longer than the mode allows: refused as the mode words it, uncopied (it never passes the check)
@@ -957,9 +958,9 @@ export function trieVerify(hashing: TrieHashing, mode: KeyMode, root: Uint8Array
   const p = proof;
   const r = rootArg(h, root, 2);
   if (!r.ok) return r;
-  // the key through core's boundary within the mode's bound (a view of stable memory, else one copy, so the walk reads
-  // one snapshot; a longer one kept as its length): its length checked after the claim's type, as before
-  const own = ownBytes(key, m.bytes);
+  // the key through core's boundary within the mode's bound (one copy, so the walk reads one snapshot; a longer one
+  // kept as its length): its length checked after the claim's type, as before
+  const own = ownCopy(key, m.bytes);
   if (own === undefined) return err(argumentType("bytes", 3));
   const k = measured(own);
   const claim = claimArg(value, 4);

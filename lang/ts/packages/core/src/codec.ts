@@ -40,7 +40,7 @@ import {
   type TooLarge,
   type ValueKind,
 } from "./error.js";
-import { isArrayGuarded, isRevokedProxy, ownKeysGuarded, readGuarded, REVOKED } from "./guard.js";
+import { isArrayGuarded, isReadableArray, isRevokedProxy, ownKeysGuarded, readGuarded, REVOKED } from "./guard.js";
 import { close as closeIterator, isArrayLength, isResult, open, readStep, type Reader } from "./iterator.js";
 import { parse as parseJson } from "./json.js";
 import { decodedPreview, isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
@@ -614,7 +614,7 @@ export function intEnum<L extends string>(name: string, cases: readonly (readonl
 
 /** `x` as a copy of `[label, integer]` pairs, read by index as {@link stringList} reads, or `undefined`. */
 function enumCases(x: unknown): readonly (readonly [string, bigint])[] | undefined {
-  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  const length: unknown = isReadableArray(x) ? (x as readonly unknown[]).length : undefined;
   if (!isArrayLength(length)) return undefined;
   const out: (readonly [string, bigint])[] = [];
   for (let i = 0; i < length; i++) {
@@ -830,7 +830,7 @@ function fieldsOf(v: Value, allowed: readonly string[]): Result<MapValue, Decode
  * or its own methods), or `undefined` if it is not an array of strings.
  */
 function stringList(x: unknown): readonly string[] | undefined {
-  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  const length: unknown = isReadableArray(x) ? (x as readonly unknown[]).length : undefined;
   if (!isArrayLength(length)) return undefined;
   const out: string[] = [];
   for (let i = 0; i < length; i++) {
@@ -844,7 +844,7 @@ function stringList(x: unknown): readonly string[] | undefined {
 
 /** `x` as an array of `[required, allowed]` pairs of string arrays, copied as {@link stringList} copies, or `undefined`. */
 function recordList(x: unknown): readonly (readonly [readonly string[], readonly string[]])[] | undefined {
-  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  const length: unknown = isReadableArray(x) ? (x as readonly unknown[]).length : undefined;
   if (!isArrayLength(length)) return undefined;
   const out: (readonly [readonly string[], readonly string[]])[] = [];
   for (let i = 0; i < length; i++) {
@@ -895,7 +895,7 @@ function stringPair(x: unknown): readonly [readonly string[], readonly string[]]
  * them), or `undefined` if `x` is not an array of alternatives with string arrays for names.
  */
 function alternativeList(x: unknown): readonly Alternative<unknown>[] | undefined {
-  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  const length: unknown = isReadableArray(x) ? (x as readonly unknown[]).length : undefined;
   if (!isArrayLength(length)) return undefined;
   const out: Alternative<unknown>[] = [];
   for (let i = 0; i < length; i++) {
@@ -1231,7 +1231,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
       // read as ArrayValue.of reads one: the length once (a Proxy's need not be a number), then each item by index,
       // never through the array's iterator, so the size checked is the size written
-      const length: unknown = isArrayGuarded(value) ? (value as readonly unknown[]).length : undefined;
+      const length: unknown = isReadableArray(value) ? (value as readonly unknown[]).length : undefined;
       if (!isArrayLength(length)) return { done: notA("array") };
       if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: BigInt(length), lower: BigInt(s.min), ...upper(s.max) }) };
       return opened({ kind: "vector", items: value as readonly unknown[], length, at: 0, element: s.element, depth: depth + 1, out: [] }, stack);

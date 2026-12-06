@@ -1,6 +1,6 @@
 /** BIP-39 (`signing.md` 2.1): entropy to mnemonic and back, and mnemonic to seed. */
 import { err, ok, Preview, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, isArrayGuarded, isRevokedProxy, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isReadableArray, isRevokedProxy, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
@@ -87,7 +87,7 @@ export class WordList {
   static of(words: readonly string[], separator = " "): Result<WordList, Bip39Refusal> {
     // each argument's type first, in argument order, in O(1) and unread: a JavaScript caller's words that are not an
     // array, then a separator that is not a string
-    if (!isArrayGuarded(words)) return err(argumentType("array", 0));
+    if (!isReadableArray(words)) return err(argumentType("array", 0));
     if (typeof (separator as unknown) !== "string") return err(argumentType("text", 1));
     // the separator joins generated phrases, so it must be one that parsing splits on. It is one code point: other text
     // is refused by its length and at most its first two units, and named by no preview

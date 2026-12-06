@@ -20,7 +20,7 @@ import { pippenger } from "@noble/curves/abstract/curve.js";
 import { bn254 } from "@noble/curves/bn254.js";
 
 import { canonical, g1At, g1Of, g2Of, G1_BYTES, G2_BYTES, negate, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { bytesArg, exactBytes, exactCopy, readArray } from "./check.js";
+import { bytesArg, exactBytes, readArray } from "./check.js";
 
 /** Why a proof was not accepted (generated from `shared/schemas/crypto-errors.cddl`). */
 export type Groth16Error = models.cryptoErrors.Groth16Error;
@@ -111,7 +111,7 @@ export class VerifyingKey {
    */
   static of(alpha: Uint8Array, beta: Uint8Array, gamma: Uint8Array, delta: Uint8Array, ic: readonly Uint8Array[]): Result<VerifyingKey, Groth16Error | TypeMismatch> {
     const points = readArray(ic, "array", 4, (x, i) => {
-      const b = exactCopy(x, G1_BYTES);
+      const b = exactBytes(x, G1_BYTES);
       return b === undefined ? err(argumentType("bytes", 4, i)) : ok(b);
     });
     if (!points.ok) return points;
@@ -223,7 +223,7 @@ function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result
  */
 export function verify(vk: VerifyingKey, proof: Uint8Array, inputs: readonly bigint[]): Result<undefined, Groth16Error | TypeMismatch> {
   if (!isKey(vk)) return err(argumentType("groth16VerifyingKey", 0));
-  const own = exactCopy(proof, PROOF_BYTES);
+  const own = exactBytes(proof, PROOF_BYTES);
   if (own === undefined) return err(argumentType("bytes", 1));
   const parsed = parse(own);
   if (!parsed.ok) return parsed;

@@ -11,7 +11,7 @@ import { argumentType, bytesLength, ownCopy } from "@kd5ujc/dilf4s-core/internal
 
 import { lengthError, signatureSubject, verifyingKeySubject, type CryptoError, type CryptoSubject, type SigningScheme } from "./errors.js";
 import { ownSignature, ownSigningKey, ownVerifyingKey, Signature, SigningKey, VerifyingKey, type KeyPair, type SchemeName } from "./keys.js";
-import { movedTo, signedOf, verdict, viewOf } from "./internal/check.js";
+import { messageOf, movedTo, verdict } from "./internal/check.js";
 import { INTERNAL } from "./internal/token.js";
 
 /** A scheme's refusal, or an argument of the wrong type. */
@@ -81,8 +81,8 @@ export interface MessageReader<M> {
   readonly refusal: TypeMismatch;
 }
 
-/** A message to verify, as a plain view (see `viewOf`); what is not a `Uint8Array` is a `TypeMismatch`. */
-export const verifiedMessage: MessageReader<Uint8Array> = Object.freeze({ read: viewOf, refusal: argumentType("bytes", 1) });
+/** A message to verify, copied once (see `messageOf`); what is not a `Uint8Array` is a `TypeMismatch`. */
+export const verifiedMessage: MessageReader<Uint8Array> = Object.freeze({ read: messageOf, refusal: argumentType("bytes", 1) });
 
 /** A fixed-width encoding: the subject a refusal of another width names, and the width. Made only by this package. */
 export interface Encoding {
@@ -142,7 +142,7 @@ export type RawVerify<M> = (key: Uint8Array, message: M, signature: Uint8Array) 
 /**
  * `verify` for a scheme: the key and signature must be this scheme's (a copy of their bytes is read, as `keys.ts` gives
  * no instance's own), and the message is read by `messages`. A refusal is a shared constant, the verdict one of two
- * shared results; a passing check allocates the two copies and the message's plain view, where `messages` makes one.
+ * shared results; a passing check allocates the two copies and the message's, where `messages` makes one.
  */
 export function checkedVerify<S extends SchemeName, M>(
   scheme: S,
@@ -214,7 +214,7 @@ export function checkedPublicKey<S extends SchemeName>(scheme: S, of: (secret: U
 
 /**
  * `sign` for a scheme: the key must be this scheme's `SigningKey` (a copy of its bytes read, as `keys.ts` gives no
- * instance's own), and the message is copied once (see `signedOf`): the two allocations a passing check makes.
+ * instance's own), and the message is copied once (see `messageOf`): the two allocations a passing check makes.
  */
 export function checkedSign<S extends SchemeName, E = never>(
   scheme: S,
@@ -225,7 +225,7 @@ export function checkedSign<S extends SchemeName, E = never>(
   return (key, message) => {
     const k = ownSigningKey(key, scheme);
     if (k === undefined) return notKey;
-    const m = signedOf(message);
+    const m = messageOf(message);
     if (m === undefined) return notMessage;
     // the signer's bytes, or its own refusal once the arguments passed (a scheme's backend failure)
     const signed = raw(k, m);

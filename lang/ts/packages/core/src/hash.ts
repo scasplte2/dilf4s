@@ -11,11 +11,14 @@ import { blake2b } from "@noble/hashes/blake2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { keccak_256, sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
 
-import { ownBytes, ownCopy, UNBOUNDED } from "./bytes.js";
+import { onePassView, ownCopy, UNBOUNDED } from "./bytes.js";
 
-/** {@link ownBytes} of data to hash: it has no length bound of its own. */
+/**
+ * Data to hash, through {@link onePassView}: it has no length bound of its own, and the hash absorbs each byte once, in
+ * one pass, so it is read in place where its memory is stable. Nothing hashed this way is read again.
+ */
 const dataOf = (x: unknown): Uint8Array | undefined => {
-  const b = ownBytes(x, UNBOUNDED);
+  const b = onePassView(x, UNBOUNDED);
   return typeof b === "number" ? undefined : b;
 };
 import { checkedLimit } from "./budget.js";
@@ -23,7 +26,7 @@ import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type EncodeError, type TypeMismatch } from "./error.js";
 import type { ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind } from "./generated/hash_errors.js";
 import { firstNonDigit, fromHex } from "./hex.js";
-import { isArrayGuarded, readGuarded } from "./guard.js";
+import { isReadableArray, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
 import { mint } from "./mint.js";
 import { Preview } from "./preview.js";
@@ -327,7 +330,7 @@ export function expandMessageXmd(
 export function hashParts(algorithm: HashAlgorithm, parts: readonly Uint8Array[]): Result<Uint8Array, AlgorithmError> {
   const refused = refuseAlgorithm(algorithm);
   if (refused !== undefined) return refused;
-  const count: unknown = isArrayGuarded(parts) ? parts.length : undefined;
+  const count: unknown = isReadableArray(parts) ? parts.length : undefined;
   if (!isArrayLength(count)) return err(argumentType("array", 1));
   const h = startHashOf(algorithm);
   for (let i = 0; i < count; i++) {
