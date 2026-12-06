@@ -81,18 +81,22 @@ describe("the guard, for an object whose prototypes reach a revoked Proxy", () =
     expect(readGuarded(Object.create(middle) as object, "kind"), "a deeper link revoked by a trap above it").toBe(REVOKED);
   });
 
-  it("refuses a chain longer than it walks, 4096 prototypes or more, revoked past the bound or not, and an endless one", () => {
-    /** An object with `links` prototypes, the last `bottom`, above `bottom`'s own. */
+  it("asks 4096 prototypes whole, and refuses a longer chain, revoked past the bound or not, and an endless one", () => {
+    /** An object with `links` prototypes, the last `bottom`, `Object.prototype` (or none) not counted. */
     const chainOf = (bottom: object, links: number): object => {
       let o = bottom;
       for (let i = 1; i < links; i++) o = Object.create(o) as object;
       return Object.create(o) as object;
     };
-    expect(isRevokedProxy(chainOf({ kind: "w" }, 4095)), "4095 prototypes, every one asked").toBe(false);
-    expect(readGuarded(chainOf({ kind: "w" }, 4095), "kind"), "read through 4095").toBe("w");
-    expect(isRevokedProxy(chainOf(revoked.proxy, 4096)), "a revoked 4096th, past the walk").toBe(true);
-    expect(readGuarded(chainOf(revoked.proxy, 4096), "kind"), "read through it").toBe(REVOKED);
-    expect(isRevokedProxy(chainOf({ kind: "w" }, 4096)), "4096, none revoked: refused all the same").toBe(true);
+    const asked = Proxy.revocable({ kind: "w" }, {});
+    asked.revoke();
+    expect(isRevokedProxy(chainOf({ kind: "w" }, 4096)), "4096 prototypes, every one asked").toBe(false);
+    expect(readGuarded(chainOf({ kind: "w" }, 4096), "kind"), "read through 4096").toBe("w");
+    expect(isRevokedProxy(chainOf(Object.create(null) as object, 4096)), "4096 ending in a null prototype").toBe(false);
+    expect(isRevokedProxy(chainOf(asked.proxy, 4096)), "a revoked 4096th, asked").toBe(true);
+    expect(isRevokedProxy(chainOf(revoked.proxy, 4097)), "a revoked 4097th, past the walk").toBe(true);
+    expect(readGuarded(chainOf(revoked.proxy, 4097), "kind"), "read through it").toBe(REVOKED);
+    expect(isRevokedProxy(chainOf({ kind: "w" }, 4097)), "4097, none revoked: refused all the same").toBe(true);
     const endless: object = new Proxy({}, { getPrototypeOf: () => endless });
     expect(isRevokedProxy(endless), "a trap's endless chain").toBe(true);
   });

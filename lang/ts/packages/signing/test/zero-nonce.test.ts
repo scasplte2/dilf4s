@@ -19,7 +19,7 @@ vi.mock(import("@noble/hashes/sha2.js"), async (original) => {
 import { ed25519 as noble } from "@noble/curves/ed25519.js";
 import type { Result } from "@kd5ujc/dilf4s-core";
 
-import { CardanoSumKes, ed25519, ed25519Bip32, KesProduct, KesSum, ristretto255Schnorr } from "../src/index.js";
+import { CardanoSumKes, ed25519, ed25519Bip32, KesProduct, KesSum, ristretto255Schnorr, taggedSchnorr } from "../src/index.js";
 
 /** The value `r` holds, which must be one. */
 function okOf<T>(r: Result<T, unknown>, what: string): T {
@@ -124,5 +124,21 @@ describe("the message signed", () => {
     const { signed, asked } = signedWhileChanging(changing, (m) => ristretto255Schnorr.sign(pair.signing, m, randomness));
     expect(asked, "the generator was asked while signing").toBeGreaterThan(0);
     expect(okOf(signed, "signed").bytes, "the signature of the message as it began").toEqual(expected);
+  });
+
+  test("by ristretto255's signRandom is too, though the generator is first asked for its randomness", () => {
+    const pair = okOf(ristretto255Schnorr.fromSeed(seed), "a key pair");
+    const original = new TextEncoder().encode("signed as it was");
+    const { signed, asked } = signedWhileChanging(original.slice(), (m) => ristretto255Schnorr.signRandom(pair.signing, m));
+    expect(asked, "the generator was asked while signing").toBeGreaterThan(0);
+    expect(ristretto255Schnorr.verify(pair.verifying, original, okOf(signed, "signed")), "it verifies over the message as it began").toStrictEqual({ ok: true, value: true });
+  });
+
+  test("by tagged Schnorr's signRandom is too", () => {
+    const pair = okOf(taggedSchnorr.fromSeed(seed), "a key pair");
+    const original = new TextEncoder().encode("signed as it was");
+    const { signed, asked } = signedWhileChanging(original.slice(), (m) => taggedSchnorr.signRandom(pair.signing, m));
+    expect(asked, "the generator was asked while signing").toBeGreaterThan(0);
+    expect(taggedSchnorr.verify(pair.verifying, original, okOf(signed, "signed")), "it verifies over the message as it began").toStrictEqual({ ok: true, value: true });
   });
 });

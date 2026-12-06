@@ -29,8 +29,9 @@ const revokedHere = (x: object): boolean => !attempt("arrayIsArray", Array.isArr
 const prototypeOf = (x: object): object | null => Object.getPrototypeOf(x) as object | null;
 
 /**
- * The most prototypes a guard walks: an object whose chain goes past it (far past any a program builds by design, and
- * endless when a Proxy's trap makes it so) is refused, since a link past it, never asked, may be revoked.
+ * The most prototypes a guard walks, `Object.prototype` not counted: an object whose chain goes past it (far past any a
+ * program builds by design, and endless when a Proxy's trap makes it so) is refused, since a link past it, never asked,
+ * may be revoked.
  */
 const MAX_PROTOTYPES = 4096;
 
@@ -51,7 +52,8 @@ export function isRevokedProxy(x: unknown): boolean {
   if (above === null || above === Object.prototype) return revokedHere(x);
   const chain: object[] = [x];
   let p: object | null = above;
-  for (; p !== null && p !== Object.prototype && chain.length < MAX_PROTOTYPES; p = prototypeOf(p)) {
+  // `x` itself, then at most MAX_PROTOTYPES prototypes
+  for (; p !== null && p !== Object.prototype && chain.length <= MAX_PROTOTYPES; p = prototypeOf(p)) {
     if (revokedHere(p)) return true;
     chain.push(p);
   }

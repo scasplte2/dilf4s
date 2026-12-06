@@ -15,16 +15,17 @@
  * issue it finds, so a short message of many wrong values (an `initialize` with 25,000 nulls) would make a reply of
  * megabytes, or a string past the engine's limit. The bound is asked first, of the message as it arrives, before
  * anything expands it: a value reached twice (one row shared by 4,000 others) counts each time, as its text would repeat
- * it. Such a request is answered with a short error, in its turn; such a notification, or a message no reply can name,
- * is dropped. No tool's arguments come near the bound (each text argument is one value). A request the stdio transport
+ * it, and no getter runs. Such a request is answered with a short error, in its turn; such a notification, or a message
+ * no reply can name, is dropped. A reply names a message by the id the stdio transport's rule finds (`replyId`), here
+ * as there. No tool's arguments come near the bound (each text argument is one value). A request the stdio transport
  * could not validate (its `InvalidRequest`, given to `oninvalid`) is answered the same way, in its turn.
  *
  * What is passed on is each message's JSON snapshot, taken as it arrives (`boundary.ts`): nothing the SDK reads of it can
  * run caller code or meet a Proxy revoked meanwhile. The snapshot is bounded and validated again (a getter or `toJSON`
  * gave it), since the SDK answers no message it cannot dispatch, and a request it left unanswered would hold admission
- * forever: one that is no valid message is answered the same way when it names a request, and otherwise reported as the
- * transport's `NotJsonRpc`. A message with no JSON form is answered the same way when it names a request, by the id
- * read of it as it arrived, and otherwise reported ({@link UnreadableMessage}), what was thrown kept. Work that caller
+ * forever: one that is no valid message is answered the same way when a reply can name it, and otherwise reported as
+ * the transport's `NotJsonRpc`. A message with no JSON form is answered the same way when a reply can name it, by the
+ * id read of it as it arrived, and otherwise reported ({@link UnreadableMessage}), what was thrown kept. Work that caller
  * code does as it is read (a getter or `toJSON` that builds a large value) is its own.
  */
 import { map, type Thrown } from "@kd5ujc/dilf4s-core";
@@ -32,7 +33,7 @@ import { isArrayGuarded, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core
 import type { TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema, type JSONRPCMessage, type MessageExtraInfo, type RequestId } from "@modelcontextprotocol/sdk/types.js";
 
-import { elementsOf, jsonSnapshot, ownFields, type NoJsonSnapshot } from "./boundary.js";
+import { elementsOf, jsonSnapshot, ownFields, replyId, type NoJsonSnapshot } from "./boundary.js";
 import { TransportError, type NotAMessage, type StdioTransport } from "./stdio.js";
 
 /** The input's flow control: a readable stream's. */
@@ -53,12 +54,6 @@ const fieldOf = (m: unknown, key: string): unknown => (typeof m === "object" && 
 
 const isRequest = (m: unknown): boolean => has(m, "method") && has(m, "id");
 
-/** The id of request `m`, read once, guarded; none where it is one no reply can name. */
-function idOf(m: unknown): RequestId | undefined {
-  const id = fieldOf(m, "id");
-  return typeof id === "string" || typeof id === "number" ? id : undefined;
-}
-
 /** What becomes of a message past the bound that names no request: nothing, as for a notification. */
 const dropped = (): void => undefined;
 
@@ -70,8 +65,9 @@ export const MAX_MESSAGE_VALUES = 4096;
 
 /**
  * Whether `m` holds at most {@link MAX_MESSAGE_VALUES} values: counted without recursion, stopping at the bound. Each
- * array's elements are read once, by index, and each object's own enumerable fields once, through their descriptors
- * (`boundary.ts`); an object caller code revoked, before or while it is read, holds nothing more to count.
+ * array's slots are read once, by index, and each object's own enumerable fields once, all through their descriptors
+ * (`boundary.ts`), so no getter runs (an accessor holds one value); an object caller code revoked, before or while it
+ * is read, holds nothing more to count.
  */
 export function withinBound(m: unknown): boolean {
   const pending: unknown[] = [m];
@@ -240,11 +236,11 @@ export function admitted(inner: StdioTransport, input: Flow): StdioTransport {
     else input.resume();
   }
   /**
-   * Queues `refusal` as the answer to `m`, by the id read of it, guarded, when it names a request; else `unanswerable`
-   * is what becomes of it.
+   * Queues `refusal` as the answer to `m`, by the id a reply can name (`replyId`, the stdio transport's own rule), read
+   * of it, guarded; else `unanswerable` is what becomes of it.
    */
   function refuse(m: unknown, refusal: AdmissionRefusal, unanswerable: () => void): void {
-    const id = isRequest(m) ? idOf(m) : undefined;
+    const id = replyId(m);
     if (id === undefined) {
       unanswerable();
       return;

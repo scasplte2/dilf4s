@@ -271,6 +271,62 @@ describe("admission", { timeout: 60_000 }, () => {
     expect(snapshotted, "no snapshot taken of either").toBe(false);
   });
 
+  it("runs no getter before the snapshot: an indexed getter runs once, its value passed on, and one that throws is Unreadable, its throw kept", async () => {
+    const { inner } = recording();
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    const delivered: unknown[] = [];
+    const reported: Error[] = [];
+    outer.onmessage = (m) => delivered.push(m);
+    outer.onerror = (e) => reported.push(e);
+    await outer.start();
+    let runs = 0;
+    const counted: unknown[] = [0];
+    Object.defineProperty(counted, 0, {
+      enumerable: true,
+      get: () => {
+        runs += 1;
+        return runs;
+      },
+    });
+    inner.onmessage?.({ jsonrpc: "2.0", id: 4, method: "tools/list", params: { list: counted } } as unknown as JSONRPCMessage);
+    expect(runs, "run once, by the snapshot").toBe(1);
+    expect(delivered, "the value that one run gave").toStrictEqual([{ jsonrpc: "2.0", id: 4, method: "tools/list", params: { list: [1] } }]);
+    const thrown = new RangeError("a getter's own");
+    const throwing: unknown[] = [0];
+    Object.defineProperty(throwing, 0, {
+      enumerable: true,
+      get: () => {
+        throw thrown;
+      },
+    });
+    inner.onmessage?.({ jsonrpc: "2.0", method: "notifications/progress", params: { list: throwing } } as unknown as JSONRPCMessage);
+    const unread = reported[0];
+    const reason = unread instanceof UnreadableMessage ? unread.reason : undefined;
+    expect(reported, "reported once, never thrown").toHaveLength(1);
+    expect(reason?.kind === "Threw" ? reason.cause : undefined, "JSON.stringify's throw, the getter's own").toStrictEqual({ call: "jsonStringify", thrown });
+    expect(reason?.kind === "Threw" ? reason.cause.thrown : undefined, "that very value").toBe(thrown);
+  });
+
+  it("names a reply by the stdio transport's rule: an envelope with an id and no method is answered, a fractional id is not", async () => {
+    const { inner, replies } = recording();
+    const made = createServer();
+    if (!made.ok) throw new Error("a server");
+    const reported: Error[] = [];
+    const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
+    await made.value.connect(outer);
+    outer.onerror = (e) => reported.push(e);
+    inner.onmessage?.({ jsonrpc: "2.0", id: 11 } as unknown as JSONRPCMessage);
+    inner.onmessage?.({ jsonrpc: "2.0", id: 1.5, method: "ping", params: null } as unknown as JSONRPCMessage);
+    inner.onmessage?.({ jsonrpc: "2.0", id: 12, method: "ping" });
+    await settle(() => replies.length >= 2);
+    expect(replies, "id 11 answered Invalid Request, then the next").toStrictEqual([
+      { jsonrpc: "2.0", id: 11, error: { code: -32600, message: "the request is not a valid JSON-RPC message" } },
+      { jsonrpc: "2.0", id: 12, result: {} },
+    ]);
+    expect(reported.map((e) => (e instanceof TransportError ? e.fault.kind : undefined)), "the fractional id reported, as no reply can name it").toEqual(["NotJsonRpc"]);
+    await made.value.close();
+  });
+
   it("validates each snapshot before admitting it: one the SDK could not dispatch is answered or reported, and the server goes on", async () => {
     const { inner, replies } = recording();
     const made = createServer();

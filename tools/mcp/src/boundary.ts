@@ -7,7 +7,7 @@
  * caller's own, and propagates (`docs/specs/canonical-encoding.md` §1, "Caller code").
  */
 import { err, ok, type Result, type Thrown } from "@kd5ujc/dilf4s-core";
-import { attempt, isArrayLength, isRevokedProxy, readGuarded, REVOKED } from "@kd5ujc/dilf4s-core/internal";
+import { attempt, isArrayGuarded, isArrayLength, isRevokedProxy, readGuarded, REVOKED } from "@kd5ujc/dilf4s-core/internal";
 
 /** Why an object's or an array's parts were not read: caller code revoked it while it was read, or it holds more than `max`. */
 export type NoParts = { readonly kind: "Revoked" } | { readonly kind: "TooMany"; readonly max: number };
@@ -57,9 +57,10 @@ export function ownProperties(o: object, max: number): Result<readonly OwnProper
 }
 
 /**
- * The elements of the array `a`, at most `max`: its length read once, then each element once, by index, never through
- * its iterator. A revoked Proxy, or one revoked while it is read, is `Revoked`; a length that is no array's (a Proxy's
- * trap may give anything) holds no elements.
+ * The elements of the array `a`, at most `max`: its length read once, then each slot once, by index, through its
+ * descriptor, never through its iterator, so no getter runs (an accessor's slot, or a hole, holds `undefined`). A
+ * revoked Proxy, or one revoked while it is read, is `Revoked`; a length that is no array's (a Proxy's trap may give
+ * anything) holds no elements.
  */
 export function elementsOf(a: readonly unknown[], max: number): Result<readonly unknown[], NoParts> {
   const length: unknown = readGuarded(a, "length");
@@ -68,11 +69,28 @@ export function elementsOf(a: readonly unknown[], max: number): Result<readonly 
   if (length > max) return err({ kind: "TooMany", max });
   const out: unknown[] = [];
   for (let i = 0; i < length; i++) {
-    const x: unknown = readGuarded(a, i);
-    if (x === REVOKED) return err(REVOKED_PARTS);
-    out.push(x);
+    // guarded: the length's read, or an earlier slot's (a Proxy's trap), may have revoked it
+    if (isRevokedProxy(a)) return err(REVOKED_PARTS);
+    out.push(Object.getOwnPropertyDescriptor(a, i)?.value);
   }
   return ok(out);
+}
+
+/** Whether `o` has its own `key`, asked once, guarded: an earlier question's trap may have revoked it. */
+const hasOwnGuarded = (o: object, key: string): boolean => !isRevokedProxy(o) && Object.hasOwn(o, key);
+
+/**
+ * The id a reply to `m` can name, or none: `m` is an object, no array, with its own `id`, a string or a safe integer,
+ * and it names a method or, naming none, is no response (it has neither `result` nor `error` of its own). Each part is
+ * asked once, guarded. The one rule for every message answered before the SDK sees it: the stdio transport's
+ * `InvalidRequest`, and each request admission answers itself.
+ */
+export function replyId(m: unknown): string | number | undefined {
+  if (typeof m !== "object" || m === null || isRevokedProxy(m) || isArrayGuarded(m) || !hasOwnGuarded(m, "id")) return undefined;
+  const response = hasOwnGuarded(m, "result") || hasOwnGuarded(m, "error");
+  if (response && !hasOwnGuarded(m, "method")) return undefined;
+  const id = readGuarded(m, "id");
+  return typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id)) ? id : undefined;
 }
 
 /**

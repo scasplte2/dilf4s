@@ -307,6 +307,22 @@ describe("what the transport reports, typed", { timeout: 60_000 }, () => {
     expect(input.listenerCount("close"), "released once heard").toBe(0);
   });
 
+  it("keeps listening at close for an idle output's error Node has set but not yet emitted, and reports it, never unhandled", async () => {
+    const output = sink();
+    const transport = stdioTransport(new PassThrough(), output, 64);
+    const reported: Error[] = [];
+    transport.onerror = (e) => reported.push(e);
+    await transport.start();
+    const failure = new Error("the output's own, queued");
+    output.destroy(failure);
+    expect(output.errored, "set at once, its event still queued").toBe(failure);
+    await transport.close();
+    await settle(() => reported.length >= 1 && output.listenerCount("error") === 0);
+    expect(reported, "the output's error, reported as the transport's").toEqual([failure]);
+    expect(reported[0], "that very error").toBe(failure);
+    expect(output.listenerCount("close"), "released once heard").toBe(0);
+  });
+
   it("stops listening to an output destroyed without an error that never closes, once the write it held fails", async () => {
     const output = new Writable({
       emitClose: false,

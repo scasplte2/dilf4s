@@ -20,7 +20,7 @@ import {
 } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { beToBig, bigToBE, concat, copy } from "./internal/bytes.js";
-import { freshBytes, signedOf } from "./internal/check.js";
+import { freshBytes, signedOf, type RandomnessSource } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 import { literalTaggedHash, TAGS } from "./internal/tags.js";
 import {
@@ -172,9 +172,11 @@ const NOT_A_KEY: Err<TypeMismatch> = Object.freeze(err(argumentType("signingKey"
 /**
  * A signature by `key` over the 32 bytes `digest` derives from the caller's message, with auxiliary randomness `aux`
  * reads from `auxIn`. Each argument is checked in turn: the key must be the scheme's (its own bytes read), the message
- * of its type (nothing read), then the randomness; only then is the message read by `messages`. Every function here is
- * the module's own, made once: a passing check allocates the message's copy and the randomness's (for a tagged
- * message, a BIP-340 `Message32` is read in place), and no wrapper or closure.
+ * of its type (nothing read), then the caller's randomness, if `source` is it; only then is the message read by
+ * `messages` and its 32 bytes derived, the signer's own (a hash, or a `Message32`'s own bytes), and only after that is
+ * the host's generator asked, if `source` is it. Every function here is the module's own, made once: a passing check
+ * allocates the message's copy and the randomness's (for a tagged message, a BIP-340 `Message32` is read in place),
+ * and no wrapper or closure.
  */
 function signWith<S extends SchnorrName, E>(
   name: S,
@@ -184,15 +186,18 @@ function signWith<S extends SchnorrName, E>(
   digest: (m: Uint8Array) => Uint8Array,
   auxIn: unknown,
   aux: (x: unknown) => Uint8Array | Err<E>,
+  source: RandomnessSource,
 ): Result<Signature<S>, TypeMismatch | SignerFailure | E> {
   const k = ownSigningKey(key, name);
   if (k === undefined) return NOT_A_KEY;
   if (!messages.is(message)) return err(messages.refusal);
-  const a = aux(auxIn);
-  if (!(a instanceof Uint8Array)) return a;
+  const given = source === "Given" ? aux(auxIn) : undefined;
+  if (given !== undefined && !(given instanceof Uint8Array)) return given;
   const m = messages.read(message);
   if (m === undefined) return err(messages.refusal);
   const m32 = digest(m);
+  const a = given ?? aux(auxIn);
+  if (!(a instanceof Uint8Array)) return a;
   const signed = attempt("secp256k1SignSchnorr", () => schnorr.sign(m32, k, a));
   return signed.ok ? ok(signatureOf(name, signed.value)) : signRefusal(k, m32, a, signed.error);
 }
@@ -239,8 +244,8 @@ const own = (m: Uint8Array): Uint8Array => m;
 export const bip340: Bip340Scheme = Object.freeze({
   ...bip340Codec,
   ...seedIsKey(bip340Codec),
-  sign: (key: SigningKey<"BIP-340">, message: Message32, aux: Uint8Array) => signWith("BIP-340", key, message, message32s, own, aux, auxOf),
-  signRandom: (key: SigningKey<"BIP-340">, message: Message32) => signWith("BIP-340", key, message, message32s, own, undefined, freshAux),
+  sign: (key: SigningKey<"BIP-340">, message: Message32, aux: Uint8Array) => signWith("BIP-340", key, message, message32s, own, aux, auxOf, "Given"),
+  signRandom: (key: SigningKey<"BIP-340">, message: Message32) => signWith("BIP-340", key, message, message32s, own, undefined, freshAux, "Host"),
   encodings: BIP340,
   verify: checkedVerify("BIP-340", message32s, verifyRaw),
   verifyBytes: verifyBytesWith(bip340Codec, BIP340, rawMessage32s, verifyRaw),
@@ -267,9 +272,9 @@ export const taggedSchnorr: TaggedSchnorrScheme = Object.freeze({
   ...taggedCodec,
   ...seedIsKey(taggedCodec),
   sign: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array, aux: Uint8Array) =>
-    signWith("secp256k1-tagged-Schnorr", key, message, signedMessages, digestOf, aux, auxOf),
+    signWith("secp256k1-tagged-Schnorr", key, message, signedMessages, digestOf, aux, auxOf, "Given"),
   signRandom: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array) =>
-    signWith("secp256k1-tagged-Schnorr", key, message, signedMessages, digestOf, undefined, freshAux),
+    signWith("secp256k1-tagged-Schnorr", key, message, signedMessages, digestOf, undefined, freshAux, "Host"),
   encodings: TAGGED,
   verify: checkedVerify("secp256k1-tagged-Schnorr", verifiedMessage, taggedVerify),
   verifyBytes: verifyBytesWith(taggedCodec, TAGGED, verifiedMessage, taggedVerify),

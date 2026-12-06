@@ -13,7 +13,7 @@ import { attempt } from "@kd5ujc/dilf4s-core/internal";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 
-import { jsonText, type NoJsonText } from "./boundary.js";
+import { jsonText, replyId, type NoJsonText } from "./boundary.js";
 
 /** Why the SDK's schema refuses a message: its validator's own error, kept whole. */
 export type NotAMessage = Extract<ReturnType<typeof JSONRPCMessageSchema.safeParse>, { readonly success: false }>["error"];
@@ -109,7 +109,8 @@ export interface Input {
  * the text, with the error it failed with, if it did. The stream's `error` event is reported as its own, and listened
  * for whenever it may still report one of the transport's writes: while the transport is open, and while a write is
  * pending, before or after `close` (a reply admitted before the close may be written after it); and, once a write the
- * stream could still report has failed, until its `error` or `close` event. A Node stream emits `error` at most once,
+ * stream could still report has failed, or while it has an error (`errored`, perhaps still queued at the close), until
+ * its `error` or `close` event. A Node stream emits `error` at most once,
  * and nothing after `close`; one already `destroyed` or `errored` when a write begins reports none of that write's
  * failure, nor does one destroyed without an error by the time it fails it (it fails the writes it held). Its `closed`
  * flag is no such sign: Node sets it before the `error` event it has queued.
@@ -122,19 +123,6 @@ export interface Output {
   on(event: "close", listener: () => void): unknown;
   off(event: "error", listener: (e: Error) => void): unknown;
   off(event: "close", listener: () => void): unknown;
-}
-
-/**
- * The request id of a value that is not a valid message, if it has one a reply can name: any object with a string or
- * safe-integer id that names a method (a request, whatever else it holds) or, naming none, is not a response (it has
- * neither `result` nor `error`).
- */
-function requestId(value: unknown): string | number | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const response = Object.hasOwn(value, "result") || Object.hasOwn(value, "error");
-  if (response && !Object.hasOwn(value, "method")) return undefined;
-  const id: unknown = (value as Record<string, unknown>)["id"];
-  return typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id)) ? id : undefined;
 }
 
 /** Whether a stream has errored, read anew each time: a stream sets it as it goes. */
@@ -252,9 +240,12 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     output.on("close", onOutputClose);
     listening = true;
   }
-  /** Stops listening to the output once closed and the stream can report nothing more of the transport's writes. */
+  /**
+   * Stops listening to the output once closed and the stream can report nothing more: no write pending, and neither a
+   * failed write it could report nor an error of its own (one Node has set and queued) still to come.
+   */
   function release(): void {
-    if (!closed || !listening || pending > 0 || (awaiting && !silent)) return;
+    if (!closed || !listening || pending > 0 || ((awaiting || hasErrored(output)) && !silent)) return;
     output.off("error", onOutputError);
     output.off("close", onOutputClose);
     listening = false;
@@ -303,7 +294,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       transport.onmessage?.(message.data);
       return;
     }
-    const id = requestId(json.value);
+    const id = replyId(json.value);
     const answer = transport.oninvalid;
     if (id === undefined || answer === undefined) transport.onerror?.(new TransportError({ kind: "NotJsonRpc", cause: message.error }));
     else answer({ id, cause: message.error });

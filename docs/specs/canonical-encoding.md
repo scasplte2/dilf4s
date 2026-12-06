@@ -105,7 +105,7 @@ is copied before the claim or the proof is read, so their getters cannot change 
 "Caller bytes" below states.
 
 A revoked Proxy (or a Proxy whose target is one, or an object whose prototypes reach one, which a read of a property
-the object lacks would meet, or an object with more than 4096 prototypes, whose links past that the guard does not ask:
+the object lacks would meet, or an object with more than 4096 prototypes, `Object.prototype` not counted, whose links past that the guard does not ask:
 a chain far past any a program builds by design, and endless when a Proxy's trap makes it so) is refused like any other argument of the wrong type, as a
 `TypeMismatch`, in all three packages: every array and object reader first asks `Array.isArray` through core's one
 guard, whose catch sees only the engine's refusal of such an object (the call runs no caller code), and a function a
