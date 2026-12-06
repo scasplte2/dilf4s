@@ -17,7 +17,6 @@ import xyz.kd5ujc.dilf4s.error.{
   HostType,
   KesError => JKesError,
   KeyError => JKeyError,
-  SchemaReason,
   SigmaError => JSigmaError,
   VrfError => JVrfError
 }
@@ -267,41 +266,15 @@ object Signatures {
   )
   def blsCheckKey(b: Bls12381, k: Array[Byte]): Result[Array[Byte], JCryptoError] = checkKey(b.codec)(k)
 
-  /**
-   * Why a BLS call's read of a caller's list stopped: a key or signature the reference refuses, or an element (or an
-   * entry's key or message) the caller returns as null, refused as the boundary refuses a null element
-   * (`TypeMismatch`: `element` at the list's `position` and the element's index). The list is read here alone, once, so
-   * no second read can differ.
-   */
-  private enum BlsRead {
-    case Refused(error: CryptoError)
-    case HostNull(element: HostType, position: Int, index: Long)
-  }
+  /** A BLS call's outcome ([[CallerRead.outcome]]): a null element as the family's `TypeMismatch`. */
+  private def blsRead[A](e: Either[CallerRead[CryptoError], A]): Result[A, JCryptoError] =
+    CallerRead.outcome(e)(Errors.cryptoError, new JCryptoError.TypeMismatch(_))
 
-  private def blsRefused[A](e: Either[CryptoError, A]): Either[BlsRead, A] = e.leftMap(BlsRead.Refused(_))
-
-  private def blsRead[A](e: Either[BlsRead, A]): Result[A, JCryptoError] =
-    Values.result(e.left.map {
-      case BlsRead.Refused(error) => Errors.cryptoError(error)
-      case BlsRead.HostNull(element, position, index) =>
-        new JCryptoError.TypeMismatch(new SchemaReason.ArgumentType(element, position.toLong, java.util.OptionalLong.of(index)))
-    })
-
-  /**
-   * Each element of the caller's list read once, in order, and taken apart by `parts`, which reads each of its parts
-   * once: the first element that is null, or of which `parts` finds a part null, is `HostNull` of `element` at
-   * `position` and its index, and nothing past it is read.
-   */
-  private def captured[A, B](as: java.util.List[A], element: HostType, position: Int)(parts: A => Option[B]): Either[BlsRead, Vector[B]] =
-    as.asScala
-      .to(LazyList)
-      .foldLeftM(Vector.empty[B])((done, a) =>
-        Option(a).flatMap(parts).toRight(BlsRead.HostNull(element, position, done.size.toLong)).map(done :+ _)
-      )
+  private def blsRefused[A](e: Either[CryptoError, A]): Either[CallerRead[CryptoError], A] = CallerRead.refused(e)
 
   /** Each signature, read once, then decoded in order: its width, then its point. */
-  private def blsSignatures(b: Bls12381, ss: java.util.List[Array[Byte]]): Either[BlsRead, Vector[Signature[BlsPop]]] =
-    captured(ss, HostType.BYTES, 1)(Option(_)).flatMap(_.traverse(s => blsRefused(b.codec.signature(bv(s)))))
+  private def blsSignatures(b: Bls12381, ss: java.util.List[Array[Byte]]): Either[CallerRead[CryptoError], Vector[Signature[BlsPop]]] =
+    CallerRead.captured(ss, HostType.BYTES, 1)(Option(_)).flatMap(_.traverse(s => blsRefused(b.codec.signature(bv(s)))))
 
   /** BLS's order (`signing.md` section 1): every key's width, then the signature's, measured uncopied; then each key. */
   private def blsKeys(b: Bls12381, ks: Vector[Array[Byte]], s: Array[Byte]): Either[CryptoError, Vector[VerifyingKey[BlsPop]]] =
@@ -324,7 +297,7 @@ object Signatures {
     s:    Array[Byte]
   ): Result[java.lang.Boolean, JCryptoError] =
     blsRead(for {
-      read <- captured(keys, HostType.BYTES, 1)(Option(_))
+      read <- CallerRead.captured(keys, HostType.BYTES, 1)(Option(_))
       ks   <- blsRefused(blsKeys(b, read, s))
       sig  <- blsRefused(b.codec.signature(bv(s)))
     } yield java.lang.Boolean.valueOf(b.fastAggregateVerify(ks.toList, bv(m), sig)))
@@ -340,7 +313,7 @@ object Signatures {
     s:     Array[Byte]
   ): Result[java.lang.Boolean, JCryptoError] =
     blsRead(for {
-      read <- captured(pairs, HostType.MAP_ENTRY, 1)(e => Option(e.getKey).flatMap(k => Option(e.getValue).map(k -> _)))
+      read <- CallerRead.captured(pairs, HostType.MAP_ENTRY, 1)(e => Option(e.getKey).flatMap(k => Option(e.getValue).map(k -> _)))
       ks   <- blsRefused(blsKeys(b, read.map(_._1), s))
       sig  <- blsRefused(b.codec.signature(bv(s)))
     } yield java.lang.Boolean.valueOf(b.aggregateVerify(ks.toList.zip(read.map(p => bv(p._2))), sig)))

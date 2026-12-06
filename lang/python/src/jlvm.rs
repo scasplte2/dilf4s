@@ -13,14 +13,14 @@ use dilf4s_core::error::HostType;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_jlvm::{
     Compiled, Config, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, Program, Value,
-    Warning, decode, from_canonical, parse, parse_value,
+    Warning, decode, from_canonical, parse, parse_value, render,
 };
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
     Answer, At, Fail, Fault, Module, at, bytes, call, entries, gas_limit_arg, instance, json_text, of_kind, py_bool,
-    py_bytes, py_tuple, py_u64, text, value,
+    py_bytes, py_str, py_tuple, py_u64, text, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::{Refusal, preview};
@@ -141,6 +141,19 @@ fn jlvm_decode(data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     })
 }
 
+/// The program's surface text (jlvm.md section 1): `parse` reads it back as the same program, and rendering that is a
+/// fixed point. A literal holding `0x`-hex text is `Malformed` `HexTextSurface`; one with no JSON rendering (a
+/// non-terminating rational) is `Malformed` `Render`, with core's refusal of its rendering. The GIL is released while
+/// it runs.
+#[pyfunction]
+fn jlvm_render(program: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let py = program.py();
+    call(py, || {
+        let p = &program.cast::<PyProgram>().map_err(|_| at(0).refused(HostType::Program))?.get().0;
+        Ok(py_str(py, &py.detach(|| render(p)).map_err(|e| refuse(py, &e))?))
+    })
+}
+
 /// Checks a program's special forms, once, for any number of evaluations.
 #[pyfunction]
 fn jlvm_compile(program: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -247,6 +260,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(jlvm_parse_value, m)?)?;
     m.add_function(wrap_pyfunction!(jlvm_from_canonical, m)?)?;
     m.add_function(wrap_pyfunction!(jlvm_decode, m)?)?;
+    m.add_function(wrap_pyfunction!(jlvm_render, m)?)?;
     m.add_function(wrap_pyfunction!(jlvm_compile, m)?)?;
     m.add_function(wrap_pyfunction!(jlvm_evaluate, m)?)?;
     m.add("JLVM_VERSION", dilf4s_jlvm::VERSION)?;

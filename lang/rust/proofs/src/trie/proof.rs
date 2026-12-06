@@ -101,19 +101,23 @@ pub fn check_proof_weight(value: &Value) -> Result<(), TrieError> {
 /// value, and its segment is refused when it is checked). So a segment weighs `7 + |b|`, a stub `4 + |h|`, a leaf
 /// `6 + segment + |v|` and a branch `6 + segment`, `3 + |v|` more with a value; the array weighs 1 more.
 pub(crate) fn records_weight(records: &[TrieRecord], limit: u64) -> Option<u64> {
-    let bytes = |b: &[u8]| u64::try_from(b.len()).unwrap_or(u64::MAX);
-    let segment = |s: &TrieSegment| 7u64.saturating_add(bytes(&s.b));
     records.iter().try_fold(1u64, |spent, record| {
-        let weight = match record {
-            TrieRecord::TrieStub(TrieStub { h }) => 4u64.saturating_add(bytes(h)),
-            TrieRecord::TrieLeaf(TrieLeaf { s, v }) => 6u64.saturating_add(segment(s)).saturating_add(bytes(v)),
-            TrieRecord::TrieBranch(TrieBranch { s, v, .. }) => 6u64
-                .saturating_add(segment(s))
-                .saturating_add(v.as_deref().map_or(0, |v| 3u64.saturating_add(bytes(v)))),
-        };
-        let spent = spent.saturating_add(weight);
+        let spent = spent.saturating_add(record_weight(record));
         (spent <= limit).then_some(spent)
     })
+}
+
+/// One record's weight in the proof's value, as [`records_weight`] counts it.
+pub(crate) fn record_weight(record: &TrieRecord) -> u64 {
+    let bytes = |b: &[u8]| u64::try_from(b.len()).unwrap_or(u64::MAX);
+    let segment = |s: &TrieSegment| 7u64.saturating_add(bytes(&s.b));
+    match record {
+        TrieRecord::TrieStub(TrieStub { h }) => 4u64.saturating_add(bytes(h)),
+        TrieRecord::TrieLeaf(TrieLeaf { s, v }) => 6u64.saturating_add(segment(s)).saturating_add(bytes(v)),
+        TrieRecord::TrieBranch(TrieBranch { s, v, .. }) => {
+            6u64.saturating_add(segment(s)).saturating_add(v.as_deref().map_or(0, |v| 3u64.saturating_add(bytes(v))))
+        }
+    }
 }
 
 fn wire_segment(bits: &Bits) -> TrieSegment {
@@ -621,7 +625,7 @@ impl<'a, H: Hasher> VerifiedProof<'a, H> {
 
 /// The common prefix of `path` and `bound`, given `known`, its length over `path`'s first `upto` bits: extended over
 /// the bits after `upto` only while the two have agreed so far.
-fn advance(path: &Bits, known: u64, upto: u64, bound: &Bits) -> u64 {
+pub(super) fn advance(path: &Bits, known: u64, upto: u64, bound: &Bits) -> u64 {
     if known < upto { known } else { upto.saturating_add(path.common_prefix_from(upto, bound, upto)) }
 }
 
@@ -636,7 +640,7 @@ fn order(path: &Bits, common: u64, bound: &Bits) -> Ordering {
 }
 
 /// Whether the keys starting with `prefix` meet `[from, until)` (`bits::intersects`), from the common prefixes.
-fn meets(prefix: &Bits, cf: u64, from: &Bits, until: Option<(&Bits, u64)>) -> bool {
+pub(super) fn meets(prefix: &Bits, cf: u64, from: &Bits, until: Option<(&Bits, u64)>) -> bool {
     // wholly below: `from` does not extend the prefix, and the prefix sorts before it
     let from_extends = cf == prefix.len();
     let wholly_below = !from_extends && order(prefix, cf, from) == Ordering::Less;

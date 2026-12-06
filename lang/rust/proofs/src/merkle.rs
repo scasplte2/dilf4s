@@ -165,7 +165,11 @@ fn unencodable(e: ToCborError) -> MerkleError {
 fn path_fits<H: Hasher>(path: &[Digest<H>]) -> Result<(), MerkleError> {
     let digest = u64::try_from(H::OUTPUT_SIZE).unwrap_or(u64::MAX).saturating_add(1);
     let weight = u64::try_from(path.len()).unwrap_or(u64::MAX).saturating_mul(digest).saturating_add(1);
-    if weight > DEFAULT_ENCODING_WEIGHT { Err(MerkleError::TooLarge { limit: DEFAULT_ENCODING_WEIGHT }) } else { Ok(()) }
+    if weight > DEFAULT_ENCODING_WEIGHT {
+        Err(MerkleError::TooLarge { limit: DEFAULT_ENCODING_WEIGHT })
+    } else {
+        Ok(())
+    }
 }
 
 /// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
@@ -537,4 +541,105 @@ pub fn merkle_consistency_verify<H: Hasher, M: MerkleHashing<H>>(
         return Ok(false);
     }
     verify_consistency(profile, &old.root, &new.root, &p)
+}
+
+/// A Merkle tree over its leaf hashes, kept as levels of node hashes: the producer of inclusion and consistency proofs
+/// (docs/specs/merkle.md section 3). Level 0 holds the leaf hashes, and each level pairs the one below, promoting an
+/// unpaired last node (section 1), so node `i` of level `l` is the root of the leaves `[i * 2^l, min((i + 1) * 2^l, n))`.
+/// Built in O(n) hashes; each proof reads O(log n) nodes and hashes nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MerkleTree<H: Hasher> {
+    levels: Vec<Vec<Digest<H>>>,
+    empty: Digest<H>,
+}
+
+impl<H: Hasher> MerkleTree<H> {
+    /// The tree over `leaf_hashes`, in order, under `profile`. Its size is at most `MERKLE_MAX_TREE_INDEX` (2^63 - 1),
+    /// since no allocation holds more elements.
+    pub fn new<M: MerkleHashing<H>>(profile: &M, leaf_hashes: Vec<Digest<H>>) -> Self {
+        let mut levels = alloc::vec![leaf_hashes];
+        while let Some(below) = levels.last().filter(|l| l.len() > 1) {
+            let above = below
+                .chunks(2)
+                .filter_map(|pair| match pair {
+                    [l, r] => Some(profile.node_hash(l, r)),
+                    [single] => Some(single.clone()),
+                    _ => None,
+                })
+                .collect();
+            levels.push(above);
+        }
+        Self { levels, empty: profile.empty_hash() }
+    }
+
+    /// The number of leaves.
+    pub fn size(&self) -> u64 {
+        self.levels.first().map_or(0, |l| crate::index64(l.len()))
+    }
+
+    /// The leaf hashes, in order.
+    pub fn leaf_hashes(&self) -> &[Digest<H>] {
+        self.levels.first().map_or(&[], Vec::as_slice)
+    }
+
+    /// The root: the top level's only node, or the empty tree's hash.
+    pub fn root(&self) -> Digest<H> {
+        self.levels.last().and_then(|top| top.first()).map_or_else(|| self.empty.clone(), Clone::clone)
+    }
+
+    /// The RFC 9162 section 2.1.3.1 audit path of the leaf at `index`: `IndexOutOfRange` unless `index < size`, as the
+    /// verifier refuses it.
+    pub fn inclusion_proof(&self, index: u64) -> Result<InclusionProof<H>, MerkleError> {
+        let size = self.size();
+        let at = usize::try_from(index).ok().filter(|_| index < size);
+        let Some(at) = at else {
+            return Err(MerkleError::IndexOutOfRange { index: i128::from(index), size: i128::from(size) });
+        };
+        InclusionProof::new(index, size, self.audit_path(0, at))
+    }
+
+    /// The RFC 9162 section 2.1.4.1 consistency path from the tree's first `old_size` leaves to all of them: empty for
+    /// `old_size` 0 or the whole tree, and `InvalidSizes` for an `old_size` past the tree's, as the verifier refuses it.
+    ///
+    /// For `0 < m < n` it is the path the verifier (section 2.1.4.2) walks: the node holding leaf `m - 1` at the level
+    /// where its index is first even (the leaves `[m - 2^l, m)`, the old tree's last full subtree, left out when it is the
+    /// whole old tree, `m` a power of two), then that node's audit path in the new tree. That is RFC 9162's
+    /// `SUBPROOF(m, D[n], true)`, read off the stored levels rather than built by recursion.
+    pub fn consistency_proof(&self, old_size: u64) -> Result<ConsistencyProof<H>, MerkleError> {
+        let size = self.size();
+        if old_size > size {
+            return Err(MerkleError::InvalidSizes { old_size: i128::from(old_size), new_size: i128::from(size) });
+        }
+        if old_size == 0 || old_size == size {
+            return ConsistencyProof::new(old_size, size, Vec::new());
+        }
+        let last = old_size.saturating_sub(1);
+        let level = last.trailing_ones();
+        let index = usize::try_from(last.checked_shr(level).unwrap_or(0)).unwrap_or(usize::MAX);
+        let level = usize::try_from(level).unwrap_or(usize::MAX);
+        let start = if old_size.is_power_of_two() { None } else { self.node(level, index) };
+        let mut path: Vec<Digest<H>> = start.into_iter().cloned().collect();
+        path.extend(self.audit_path(level, index));
+        ConsistencyProof::new(old_size, size, path)
+    }
+
+    /// Node `index` of `level`, if the tree has it.
+    fn node(&self, level: usize, index: usize) -> Option<&Digest<H>> {
+        self.levels.get(level).and_then(|l| l.get(index))
+    }
+
+    /// The siblings of node `index` of `level` up to the root, lowest first: at each level the other node of its pair,
+    /// none where the node is promoted unpaired.
+    fn audit_path(&self, level: usize, index: usize) -> Vec<Digest<H>> {
+        let top = self.levels.len().saturating_sub(1);
+        let mut path = Vec::new();
+        let mut i = index;
+        for l in level..top {
+            if let Some(sibling) = self.node(l, i ^ 1) {
+                path.push(sibling.clone());
+            }
+            i /= 2;
+        }
+        path
+    }
 }
