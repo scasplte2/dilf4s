@@ -394,6 +394,44 @@ func TestABudgetPastTheCeilingIsTheCeiling(t *testing.T) {
 	}
 }
 
+// A budget of 0 is 0, as in Rust and TypeScript: no value fits it, a null at the root (which a container would charge)
+// included. The default is the zero Encoding, or EncodingWithin(DefaultEncodingWeight).
+func TestABudgetOf0Is0(t *testing.T) {
+	none, one, zero := EncodingWithin(0), EncodingWithin(1), TooLarge{Limit: 0}
+	if got := none.budget(); got != 0 {
+		t.Errorf("the budget as applied: %d", got)
+	}
+	if _, err := EncodeUint(1, none); err != error(zero) {
+		t.Errorf("an integer: %#v", err)
+	}
+	if _, err := EncodeAny(Null(), none); err != error(zero) {
+		t.Errorf("a null at the root: %#v", err)
+	}
+	if v, err := EncodeAny(Null(), one); err != nil || !v.IsNull() {
+		t.Errorf("a null at the root within its weight: %v, %v", v, err)
+	}
+	empty := VecOf[uint64]{Lo: 0, Hi: None[int](), Elem: UintCodec{}}
+	if _, err := empty.Encode(nil, none); err != error(zero) {
+		t.Errorf("an empty array: %#v", err)
+	}
+	// a null in an array is charged by the array, once
+	nulls := VecOf[Value]{Lo: 0, Hi: None[int](), Elem: AnyCodec{}}
+	if v, err := nulls.Encode([]Value{Null()}, EncodingWithin(2)); err != nil || v.Weight() != 2 {
+		t.Errorf("an array of a null within its weight: %v, %v", v, err)
+	}
+	if _, err := nulls.Encode([]Value{Null()}, one); err != error(TooLarge{Limit: 1}) {
+		t.Errorf("an array of a null past it: %#v", err)
+	}
+	for name, at := range map[string]Encoding{"the zero Encoding": {}, "EncodingWithin(DefaultEncodingWeight)": EncodingWithin(DefaultEncodingWeight)} {
+		if got := at.budget(); got != DefaultEncodingWeight {
+			t.Errorf("%s: %d", name, got)
+		}
+		if v, err := EncodeBytes(make([]byte, DefaultEncodingWeight-1), at); err != nil || v.Weight() != DefaultEncodingWeight {
+			t.Errorf("%s, a value at the default: %v", name, err)
+		}
+	}
+}
+
 // allocatedBy is the bytes f allocates.
 func allocatedBy(f func()) uint64 {
 	var before, after runtime.MemStats

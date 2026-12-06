@@ -38,6 +38,9 @@ fn the_default_budget_is_the_proof_weight_and_a_value_at_it_encodes() {
     let past = vec![0_u8; usize::try_from(DEFAULT_ENCODING_WEIGHT).unwrap()];
     assert_eq!(Bytes.encode(&past), Err(too_large(DEFAULT_ENCODING_WEIGHT)), "one past it");
     assert_eq!(Bytes.encode_within(&past, DEFAULT_ENCODING_WEIGHT + 1).unwrap().weight(), DEFAULT_ENCODING_WEIGHT + 1);
+    // the default given as a budget is the default; a budget of 0 is 0, which no value fits, never the default
+    assert_eq!(Bytes.encode_within(&at, DEFAULT_ENCODING_WEIGHT).unwrap().weight(), DEFAULT_ENCODING_WEIGHT);
+    assert_eq!(Bytes.encode_within(&Vec::new(), 0), Err(too_large(0)), "an empty byte string within 0");
 }
 
 #[test]

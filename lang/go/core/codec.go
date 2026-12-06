@@ -33,24 +33,29 @@ const DefaultEncodingWeight = MaxProofWeight
 // DefaultEncodingWeight. A root Encoding may be reused: each encode that starts from it counts its own.
 type Encoding struct {
 	level int
-	limit uint64
-	tally *tally
+	// limit is the caller's budget, when bounded (EncodingWithin); else the budget is DefaultEncodingWeight
+	limit   uint64
+	bounded bool
+	tally   *tally
 }
 
 // tally is what one encode has built: the weight its value keeps, and the weight of the null members (and their keys)
 // its maps have dropped.
 type tally struct{ kept, dropped uint64 }
 
-// EncodingWithin is the root of an encoding whose value may weigh at most maxWeight; 0 is DefaultEncodingWeight, and a
-// budget past MaxEncodedBytes is applied as it: no value heavier than its encoding is long, so none heavier encodes.
-func EncodingWithin(maxWeight uint64) Encoding { return Encoding{limit: maxWeight} }
+// EncodingWithin is the root of an encoding whose value may weigh at most maxWeight, as Rust's and TypeScript's
+// budgets: 0 is a budget no value fits (every value weighs at least 1, a null at the root too), and a budget past
+// MaxEncodedBytes is applied as it, as no value heavier than its encoding is long, so none heavier encodes. The default
+// is the zero Encoding, or EncodingWithin(DefaultEncodingWeight).
+func EncodingWithin(maxWeight uint64) Encoding { return Encoding{limit: maxWeight, bounded: true} }
 
 // Level is the nesting level: 0 at the root.
 func (e Encoding) Level() int { return e.level }
 
-// budget is the budget as applied: DefaultEncodingWeight for 0, and at most MaxEncodedBytes.
+// budget is the budget as applied: DefaultEncodingWeight for the zero Encoding, else the caller's, at most
+// MaxEncodedBytes.
 func (e Encoding) budget() uint64 {
-	if e.limit == 0 {
+	if !e.bounded {
 		return DefaultEncodingWeight
 	}
 	return min(e.limit, uint64(MaxEncodedBytes))
@@ -105,12 +110,12 @@ func (e Encoding) text(s string, build func(string) (Value, error)) (Value, erro
 }
 
 // built is a leaf v, charged by its weight, or err. A null is charged by its container, which keeps it (an array) or
-// drops it (a map).
+// drops it (a map), or, at the root, which has no container, here.
 func (e Encoding) built(v Value, err error) (Value, error) {
 	if err != nil {
 		return Value{}, err
 	}
-	if v.IsNull() {
+	if v.IsNull() && e.level > 0 {
 		return v, nil
 	}
 	if err := e.charge(v.Weight()); err != nil {
@@ -128,7 +133,7 @@ func (e Encoding) Nested() (Encoding, error) {
 	if e.tally == nil {
 		e.tally = new(tally)
 	}
-	return Encoding{level: e.level + 1, limit: e.limit, tally: e.tally}, nil
+	return Encoding{level: e.level + 1, limit: e.limit, bounded: e.bounded, tally: e.tally}, nil
 }
 
 // Codec is a typed value's codec as one value: its encoder, its decoder and its misuse. The entry points (FromCBOR,

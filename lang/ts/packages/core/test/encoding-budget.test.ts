@@ -18,6 +18,9 @@ describe("the encoding budget", () => {
     expect(at.weight).toBe(codec.DEFAULT_ENCODING_WEIGHT);
     expect(codec.bytes.encode(new Uint8Array(DEFAULT)), "one past it").toStrictEqual(tooLarge(DEFAULT));
     expect(expectOk(codec.encodeWithin(codec.bytes, new Uint8Array(DEFAULT), codec.DEFAULT_ENCODING_WEIGHT + 1n), "a larger budget").weight).toBe(codec.DEFAULT_ENCODING_WEIGHT + 1n);
+    // the default given as a budget is the default; a budget of 0 is 0, which no value fits, never the default
+    expect(expectOk(codec.encodeWithin(codec.bytes, new Uint8Array(DEFAULT - 1), codec.DEFAULT_ENCODING_WEIGHT), "the default given").weight).toBe(codec.DEFAULT_ENCODING_WEIGHT);
+    expect(codec.encodeWithin(codec.bytes, new Uint8Array(0), 0n), "an empty byte string within 0").toStrictEqual(tooLarge(0));
   });
 
   it("charges a caller's budget the value's weight exactly", () => {

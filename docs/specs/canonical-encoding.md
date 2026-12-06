@@ -310,9 +310,11 @@ Further rules:
   ceiling), before more than the budget is built: a model that shares its parts (a caller's `any` value held many
   times, an array of a zero-sized element) costs no more than its budget. The weight charged is the value's weight
   (`jlvm.md` §2), so whether a model fits depends on its value alone. The default budget is 2^24
-  (`limits.max-proof-weight`) in every SDK; a caller gives another to Go's `EncodingWithin` (where 0, the zero
-  `Encoding`, is the default), Rust's `Codec::encode_within` and `Model::to_value_within`, and TypeScript's
-  `encodeWithin`; a budget past the encoding ceiling is applied as the ceiling, as no value is heavier than its
+  (`limits.max-proof-weight`) in every SDK, the budget of Go's zero `Encoding` and of each SDK's encoder without a
+  budget; a caller gives another to Go's `EncodingWithin`, Rust's `Codec::encode_within` and
+  `Model::to_value_within`, and TypeScript's `encodeWithin`, and the default as `DEFAULT_ENCODING_WEIGHT`
+  (`DefaultEncodingWeight`). A budget of 0 is 0 in every SDK, never the default: every value weighs at least 1, so
+  none fits it. A budget past the encoding ceiling is applied as the ceiling, as no value is heavier than its
   encoding is long, so none heavier encodes (a value whose weight saturates is refused under every budget), and
   TypeScript's negative budget is 0. A model's
   CBOR within a byte limit (`ToCBORWithin`, `to_cbor_within`, `toCborWithin`) is encoded within a weight budget of the
