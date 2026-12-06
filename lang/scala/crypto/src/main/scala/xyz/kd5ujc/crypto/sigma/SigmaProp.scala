@@ -135,7 +135,7 @@ object SigmaProp {
         case Shown.Node(leaf: (Dlog | DhTuple)) :: rest => go(rest, leaf.toString :: out)
         case Shown.Node(c: Conjecture) :: rest =>
           val open = c match {
-            case Threshold(k, _) => s"Threshold($k, Vector("
+            case Threshold(k, _) => s"Threshold($k,Vector("
             case And(_)          => "And(Vector("
             case Or(_)           => "Or(Vector("
           }

@@ -136,7 +136,8 @@ A refusal costs no more than the spec says, whatever the input:
   constructors, walk it with a worklist (`sigma.md` §3). A trie proof, whose depth only its keys' length bounds, is
   rebuilt, hashed and walked with explicit stacks or heap continuations, never the host's stack (`trie.md` §5). A
   model or a proposition a caller builds may be as deep as it likes. A model's encoder checks its level before each
-  descent and refuses past the value's bound (256) before it encodes a child; a proposition holds its depth, leaves and
+  descent and refuses past the value's bound (256) before it encodes a child: a typed array is refused for the codec's
+  misuse, then for its depth, then for its length, then for its elements; a proposition holds its depth, leaves and
   proof length, computed as it was built, and compares and renders with a worklist; a parallel trie build constructs
   each level's work as it runs. Rust's generated recursive models clone, compare and drop with stacks of their own,
   and format 16 levels (as a value's `Debug`), recursing no deeper. Three walks do not yet meet this rule: Scala's

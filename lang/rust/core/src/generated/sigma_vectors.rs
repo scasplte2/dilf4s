@@ -203,7 +203,7 @@ impl SigmaProposition {
 
     /// Whether this node and `other` agree but for the `SigmaProposition`s they hold, each pushed with its counterpart.
     fn matched<'a>(&'a self, other: &'a Self, out: &mut Vec<(&'a Self, &'a Self)>) -> bool {
-        let agree = self.r#type == other.r#type && self.pk == other.pk && self.g == other.g && self.h == other.h && self.u == other.u && self.v == other.v && self.k == other.k && self.children.is_some() == other.children.is_some() && self.children.as_ref().zip(other.children.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len());
+        let agree = self.r#type == other.r#type && self.k == other.k && self.children.is_some() == other.children.is_some() && self.children.as_ref().zip(other.children.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len()) && self.pk == other.pk && self.g == other.g && self.h == other.h && self.u == other.u && self.v == other.v;
         if !agree {
             return false;
         }

@@ -127,7 +127,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
   test("committed Rust emitter fixtures match their schemas") {
     SdkSources
       .readSchemas(SdkSources.RustFixtureSchemas)
-      .flatMap(s => IO.fromEither(SdkSources.generate(s).leftMap(e => GenError.Failure(e))))
+      .flatMap(s => IO.fromEither(SdkSources.generate(s, "lang/rust/fixtures/schemas").leftMap(e => GenError.Failure(e))))
       .flatMap(g => compare("Rust fixture", SdkSources.RustFixtureDir, ".rs", g.rust, SdkSources.RegenerateFixtures))
   }
 
@@ -194,7 +194,15 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("fn leaf() -> Self {\n        Self::B(B { z: 0 })\n    }")), "its leaf holds none of it"))
       .and(expect(out.exists(_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct A {")), "an alternative derives them"))
       .and(expect(out.exists(_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct F {")), "an acyclic record too"))
-      .and(expect(out.exists(s => !s.contains("impl Drop for A") && !s.contains("impl Drop for F")), "and has no walks"))
+      .and(
+        expect.same(
+          Right(List.fill(5)(Set("E"))),
+          out.map(s =>
+            List("clone::Clone", "cmp::PartialEq", "cmp::Eq", "fmt::Debug", "ops::Drop")
+              .map(t => s"impl core::$t for (\\w+)".r.findAllMatchIn(s).map(_.group(1)).toSet)
+          )
+        )
+      )
   }
 
   pureTest("Rust's walks leave a value of the type where a child was: a family's kind, or an array the schema refuses") {
@@ -202,17 +210,28 @@ object SdkSourcesSuite extends SimpleIOSuite {
       "s-kind = \"A\" / \"B\"\ns = { \"kind\": \"A\", \"n\": uint // \"kind\": \"B\" }\nnode = { ? \"next\": node, \"status\": s }\n",
       "t-vectors"
     )
+    val previewed = rust(
+      "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\ns-kind = \"A\"\ns = { \"kind\": \"A\", \"p\": preview }\n" +
+      "node = { ? \"next\": node, \"status\": s }\n",
+      "t-vectors"
+    )
     val nonEmpty = rust("node = { \"children\": [1* node] }\n")
     def leaf(value: String) = s"fn leaf() -> Self {\n        $value\n    }"
     expect(family.exists(_.contains(leaf("Self { next: None, status: S::B }"))), family.map(identity).fixtureAt("the family's"))
+      .and(
+        expect(
+          previewed.exists(_.contains(leaf("Self { next: None, status: S::A { p: c::Preview::of(\"\") } }"))),
+          previewed.map(identity).fixtureAt("the preview's")
+        )
+      )
       .and(expect(nonEmpty.exists(_.contains(leaf("Self { children: Vec::new() }"))), nonEmpty.map(identity).fixtureAt("the array's")))
   }
 
-  pureTest("Rust's equality checks a node's fields and shape before it pushes the nodes it holds") {
-    val out = rust("e = a / b\na = { \"x\": e, \"y\": [* e], \"z\": uint }\nb = { \"z\": uint }\n")
+  pureTest("Rust's equality checks a node's fields and shape, the cheap first, before it pushes the nodes it holds") {
+    val out = rust("e = a / b\na = { \"x\": e, \"t\": text, \"y\": [* e], \"z\": uint }\nb = { \"z\": uint }\n")
     val matched =
       "(Self::A(a), Self::A(b)) => {\n" +
-      "                let agree = a.y.len() == b.y.len() && a.z == b.z;\n" +
+      "                let agree = a.y.len() == b.y.len() && a.z == b.z && a.t == b.t;\n" +
       "                if !agree {\n" +
       "                    return false;\n" +
       "                }\n" +

@@ -20,7 +20,11 @@ import cats.syntax.all._
  *
  * Output is deterministic and clippy-clean; it is not rustfmt-formatted (the parent module is `#[rustfmt::skip]`).
  */
-final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[String] = _ => Vector.empty) {
+final class RustEmitter(
+  models:  Map[QName, ModelRule],
+  docs:    QName => Vector[String] = _ => Vector.empty,
+  schemas: String = "shared/schemas"
+) {
 
   import RustEmitter._
 
@@ -137,7 +141,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
 
   /** A rule's doc comment: where it is defined (and `more`), then its CDDL comment. */
   private def doc(rule: QName, more: String = ""): String =
-    (s"/// `${rule.name}` (`shared/schemas/${rule.module}.cddl`).$more" +: Vector(lines(CanonicalEmitter.paragraph(docs(rule)), ""))
+    (s"/// `${rule.name}` (`$schemas/${rule.module}.cddl`).$more" +: Vector(lines(CanonicalEmitter.paragraph(docs(rule)), ""))
       .filter(_.nonEmpty))
       .mkString("\n")
 
@@ -284,6 +288,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
     case FieldType.IntRange(lo, hi)                      => Some(NativeInteger.forRange(lo, hi).fold("c::BigInt::default()")(_ => "0"))
     case FieldType.Bool                                  => Some("false")
     case FieldType.AnyValue                              => Some("c::Value::Null")
+    case FieldType.Preview                               => Some("c::Preview::of(\"\")")
     case FieldType.SizedBytes(lo, hi) if lo == hi        => Some(s"[0; $lo]")
     case FieldType.Bytes | FieldType.SizedBytes(_, _)    => Some("Vec::new()")
     case FieldType.Text | FieldType.SizedText(_, _) | FieldType.Matching(_, _) => Some("String::new()")
@@ -473,41 +478,39 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
         s"if let (Some(${v(0)}), Some(${w(0)})) = ($x.$r(), $y.$r()) { ${pushOf(h, v(0), w(0), false, 1)} }"
       } else pushOf(h, x, y, true, 0)
     }
-    // what must agree besides the nodes held: lengths and keys, at every level
-    def shapeOf(h: Holding, x: String, y: String, place: Boolean, i: Int): Option[String] = {
+    // what must agree besides the nodes held, at every level: what costs O(1) (a presence, a length, a copied value),
+    // then what may cost more (a text, keys, what is nested), so a cheap difference is found first
+    def shapeOf(h: Holding, x: String, y: String, place: Boolean, i: Int): (Vector[String], Vector[String]) = {
       val zipped = if (place) s"&$y" else y
+      def nested(z: Holding, pairs: String): Vector[String] = {
+        val (c, d) = shapeOf(z, v(i), w(i), false, i + 1)
+        Option.when((c ++ d).nonEmpty)(s"$pairs.all(|(${v(i)}, ${w(i)})| ${(c ++ d).mkString(" && ")})").toVector
+      }
       h match {
-        case Holding.Node => None
-        case Holding.Elements(z) =>
-          Some(
-            s"$x.len() == $y.len()" + shapeOf(z, v(i), w(i), false, i + 1).fold("")(c =>
-              s" && $x.iter().zip($zipped).all(|(${v(i)}, ${w(i)})| $c)"
-            )
-          )
+        case Holding.Node        => (Vector.empty, Vector.empty)
+        case Holding.Elements(z) => (Vector(s"$x.len() == $y.len()"), nested(z, s"$x.iter().zip($zipped)"))
         case Holding.Values(z) =>
-          Some(
-            s"$x.len() == $y.len() && $x.keys().eq($y.keys())" +
-            shapeOf(z, v(i), w(i), false, i + 1).fold("")(c => s" && $x.values().zip($y.values()).all(|(${v(i)}, ${w(i)})| $c)")
-          )
+          (Vector(s"$x.len() == $y.len()"), s"$x.keys().eq($y.keys())" +: nested(z, s"$x.values().zip($y.values())"))
       }
     }
-    def checkPart(p: Part, a: String, b: String): Option[String] = {
+    def checkPart(p: Part, a: String, b: String): (Vector[String], Vector[String]) = {
       val (x, y) = (s"$a.${p.name}", s"$b.${p.name}")
       p.holds match {
-        case None => Some(s"$x == $y")
+        case None if p.copy => (Vector(s"$x == $y"), Vector.empty)
+        case None           => (Vector.empty, Vector(s"$x == $y"))
         case Some(h) if p.optional =>
           val r = if (p.boxed) "as_deref" else "as_ref"
-          Some(
-            s"$x.is_some() == $y.is_some()" + shapeOf(h, v(0), w(0), false, 1).fold("")(c =>
-              s" && $x.$r().zip($y.$r()).is_none_or(|(${v(0)}, ${w(0)})| $c)"
-            )
-          )
+          def within(cs: Vector[String]) =
+            Option.when(cs.nonEmpty)(s"$x.$r().zip($y.$r()).is_none_or(|(${v(0)}, ${w(0)})| ${cs.mkString(" && ")})").toVector
+          val (c, d) = shapeOf(h, v(0), w(0), false, 1)
+          (s"$x.is_some() == $y.is_some()" +: within(c), within(d))
         case Some(h) => shapeOf(h, x, y, true, 0)
       }
     }
-    // the fields' and shapes' checks first, so no pair is pushed for nodes that already differ
+    // the fields' and shapes' checks first, the cheap before the costly, so no pair is pushed for nodes that differ
     def matchedBody(ps: Vector[Part], a: String, b: String, indent: String): String = {
-      val checks = ps.flatMap(checkPart(_, a, b))
+      val (cheap, costly) = ps.map(checkPart(_, a, b)).unzip
+      val checks = cheap.flatten ++ costly.flatten
       val pushes = holding(ps).flatMap(pushPart(_, a, b))
       val refused =
         Option.when(checks.nonEmpty)(s"let agree = ${checks.mkString(" && ")};\n${indent}if !agree {\n$indent    return false;\n$indent}")
@@ -1187,7 +1190,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
           "alloc::vec::Vec"              -> "Vec"
         ).collect { case (i, used) if s"(?<![A-Za-z0-9_:])$used\\b".r.findFirstIn(body).isDefined => s"use $i;" } ++
           Option.when(body.contains("c::"))("use crate::codec as c;")
-        s"""//! GENERATED by models-gen from `shared/schemas/$name.cddl`. Do not edit.
+        s"""//! GENERATED by models-gen from `$schemas/$name.cddl`. Do not edit.
            |
            |${imports.map(_ + "\n").mkString}${if (imports.isEmpty) "" else "\n"}$code""".stripMargin
       }
@@ -1196,7 +1199,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
 
   /** `generated/mod.rs`, declaring every module. */
   def index(modules: Vector[String]): String =
-    s"""//! The wire models of `shared/schemas`, one module per schema file. GENERATED by models-gen. Do not edit.
+    s"""//! The wire models of `$schemas`, one module per schema file. GENERATED by models-gen. Do not edit.
        |
        |// the schemas' comments are prose, which names kinds and types without code spans; a large family's codec is one
        |// long function, and a family or choice of two decodes by a two-armed match on the selector's index

@@ -106,8 +106,12 @@ object SigmaStackSuite extends SimpleIOSuite {
   pureTest("a shallow proposition renders as the derived rendering would") {
     leafOr { leaf =>
       val or = mirrorOr.fromProduct(Tuple1(Vector(leaf, leaf)))
-      val tree = mirrorThreshold.fromProduct((1, Vector(mirrorAnd.fromProduct(Tuple1(Vector(leaf, or))), leaf)))
-      expect.same(s"Threshold(1, Vector(And(Vector($leaf, Or(Vector($leaf, $leaf)))), $leaf))", tree.toString)
+      val inner = mirrorThreshold.fromProduct((2, Vector(leaf, leaf)))
+      val tree = mirrorThreshold.fromProduct((1, Vector(mirrorAnd.fromProduct(Tuple1(Vector(leaf, or))), inner)))
+      // the outer node as Scala's case-class renderer writes it, from its children's renderings
+      expect
+        .same(s"Threshold(1,Vector(And(Vector($leaf, Or(Vector($leaf, $leaf)))), Threshold(2,Vector($leaf, $leaf))))", tree.toString)
+        .and(expect.same(scala.runtime.ScalaRunTime._toString(tree), tree.toString))
     }
   }
 }

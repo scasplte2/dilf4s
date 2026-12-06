@@ -45,7 +45,11 @@ final class Codec[A] private (
       case Some(m) => EitherT.leftT(Codec.mismatch(SchemaReason.Misuse(m)))
     }
 
-  /** The encoding of `a` at `level` as a step of the encoding's own stack, its misuse checked by the caller. */
+  /**
+   * The encoding of `a` at `level` as a step of the encoding's own stack, its misuse refused already by the codec that
+   * carries this one ([[imap]], [[Codec.defer]], [[Codec.vector]], [[Codec.textMap]]), whose misuse is the first its
+   * parts reach: so each misuse is found once, not again a level down.
+   */
   private def deferred(a: A, level: Codec.Level): Codec.Encoded = EitherT(Eval.defer(encoding(a, level).value))
 
   def canonical: Canonical[A] = Canonical.instance(encode)
@@ -268,7 +272,7 @@ object Codec {
   def textMap[A](value: Codec[A]): Codec[CanonicalEntries[A]] =
     leveled(
       (m, level) =>
-        inside(level)(inner => m.toList.traverse { case (k, v) => value.encodeAt(v, inner).map(k -> _) }).subflatMap(CanonicalValue.map),
+        inside(level)(inner => m.toList.traverse { case (k, v) => value.deferred(v, inner).map(k -> _) }).subflatMap(CanonicalValue.map),
       CanonicalDecoder.carrying(List(value.decoder)) {
         case CMap(entries) =>
           entries.toList.traverse { case (k, v) => value.decoder.decodeUnchecked(v).leftMap(_.atKey(k)).map(k -> _) }
@@ -288,7 +292,7 @@ object Codec {
         (xs, level) =>
           inside(level) { inner =>
             if (xs.size < min || max.exists(xs.size > _)) EitherT.leftT(mismatch(SchemaReason.ArrayLength(xs.size.toLong, min, max)))
-            else xs.traverse(element.encodeAt(_, inner)).subflatMap(CanonicalValue.array)
+            else xs.traverse(element.deferred(_, inner)).subflatMap(CanonicalValue.array)
           },
         CanonicalDecoder.vector(min, max)(using element.decoder)
       )

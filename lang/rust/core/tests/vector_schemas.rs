@@ -146,8 +146,8 @@ fn encoding_a_model_nested_past_the_depth_limit_is_a_typed_error() {
     assert_eq!(refusal, Some(dilf4s_core::error::CanonicalError::DepthExceeded { limit: 256 }));
 }
 
-/// A caller builds a `JlvmExpr` as deep as it likes: one 20,000 deep is cloned, compared, formatted and dropped on a
-/// modest stack, each walk keeping its own (conformance.md section 4).
+/// A caller builds a `JlvmExpr` as deep as it likes: one 20,000 deep is cloned, compared and dropped on a modest stack,
+/// each walk keeping its own, and formatted 16 levels deep (conformance.md section 4).
 #[test]
 fn a_model_nested_past_the_depth_limit_is_cloned_compared_formatted_and_dropped() {
     use jlvm::{JlvmExpr, JlvmLit, JlvmNull, JlvmVarAt};
