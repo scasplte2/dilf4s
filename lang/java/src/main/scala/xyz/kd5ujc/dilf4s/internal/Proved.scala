@@ -49,19 +49,23 @@ object Proved {
     new E.SchemaReason.ArgumentType(E.HostType.MAP, 3L, java.util.OptionalLong.empty())
 
   /**
-   * The bindings, read once, in the map's own iteration order: each entry, and its name and value, taken a single time,
-   * and nothing past the first entry that is null or holds a null. What is read is never read again, so each name and
+   * The bindings, read once, from the entry set's own iterator (never its size): each entry, and its name and then its
+   * value, taken a single time, no value read for a null name, and nothing past the first entry that is null or holds
+   * a null. What is read is never read again, so each name and
    * value is the one the caller returned. Then the names, up to the first given twice (a map holding two keys of the
    * same text, an `IdentityHashMap`'s), compared and never hashed; only then is a value converted (`wrap`), into a map
    * that compares its names.
    */
   private def bindings(env: java.util.Map[String, ? <: Value], wrap: Wrap): Either[Unread, TreeMap[String, CanonicalValue]] =
-    env.entrySet.asScala
-      .to(LazyList)
+    LazyList
+      .from(env.entrySet.iterator.asScala)
       .foldLeftM(Vector.empty[(String, Value)])((read, e) =>
-        Option(e).flatMap(x => (Option(x.getKey), Option[Value](x.getValue)).tupled).toRight(Unread.HostNull).map(read :+ _)
+        Option(e)
+          .flatMap(x => Option(x.getKey).flatMap(name => Option[Value](x.getValue).map(name -> _)))
+          .toRight(Unread.HostNull)
+          .map(read :+ _)
       )
-      .flatTap(read => S.distinctNames(read.map(_._1)).leftMap(Unread.Refused(_)))
+      .flatTap(read => S.distinctNames(read.view.map(_._1)).leftMap(Unread.Refused(_)))
       .map(read => TreeMap.from(read.iterator.map((name, v) => name -> wrap(v))))
 
   /**

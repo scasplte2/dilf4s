@@ -7,9 +7,11 @@ import static xyz.kd5ujc.dilf4s.V.*;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.util.AbstractMap;
+import java.util.AbstractSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -367,6 +369,87 @@ public class ProvedCallVectorsTest {
       () -> assertEquals(1, c.env().size(), "a call with a binding"),
       () -> assertEquals(expected, ok(c.withEnv(new OnceMap(c.env())).statement(), "statement"), "statement"),
       () -> assertEquals(expected, ok(c.withEnv(new OnceMap(c.env())).check(hexAt(row, "publicValues")), "checked"), "checked")
+    );
+  }
+
+  /**
+   * A map of {@code n} entries, the first with a null name, that counts each entry its entry set's iterator gives and
+   * each value read. Its size is counted by iterating, so a read of it counts too.
+   */
+  private static final class Counted extends AbstractMap<String, Value> {
+    private final int n;
+    private final AtomicInteger entries = new AtomicInteger();
+    private final AtomicInteger values = new AtomicInteger();
+
+    Counted(int n) {
+      this.n = n;
+    }
+
+    private Map.Entry<String, Value> entry(int i) {
+      return new Map.Entry<>() {
+        @Override
+        public String getKey() {
+          return i == 0 ? null : "x" + i;
+        }
+
+        @Override
+        public Value getValue() {
+          values.incrementAndGet();
+          return Value.nul();
+        }
+
+        @Override
+        public Value setValue(Value replaced) {
+          throw new UnsupportedOperationException();
+        }
+      };
+    }
+
+    @Override
+    public Set<Map.Entry<String, Value>> entrySet() {
+      return new AbstractSet<>() {
+        @Override
+        public Iterator<Map.Entry<String, Value>> iterator() {
+          final AtomicInteger at = new AtomicInteger();
+          return new Iterator<>() {
+            @Override
+            public boolean hasNext() {
+              return at.get() < n;
+            }
+
+            @Override
+            public Map.Entry<String, Value> next() {
+              entries.incrementAndGet();
+              return entry(at.getAndIncrement());
+            }
+          };
+        }
+
+        @Override
+        public int size() {
+          int size = 0;
+          for (final Iterator<Map.Entry<String, Value>> all = iterator(); all.hasNext(); all.next()) {
+            size++;
+          }
+          return size;
+        }
+      };
+    }
+  }
+
+  @Test
+  void theBindingsAreReadUpToTheFirstEntryHoldingANullAndNoValueOfANullName() {
+    final Call c = call(calls().get(0));
+    final SchemaReason.ArgumentType mapNull = new SchemaReason.ArgumentType(HostType.MAP, 3, OptionalLong.empty());
+    final Counted stated = new Counted(100);
+    final Counted checked = new Counted(100);
+    assertAll(
+      () -> assertEquals(new NoStatement.TypeMismatch(mapNull), err(c.withEnv(stated).statement(), "statement")),
+      () -> assertEquals(1, stated.entries.get(), "statement: entries taken"),
+      () -> assertEquals(0, stated.values.get(), "statement: values read"),
+      () -> assertEquals(new Refusal.TypeMismatch(mapNull), err(c.withEnv(checked).check(new byte[0]), "checked")),
+      () -> assertEquals(1, checked.entries.get(), "checked: entries taken"),
+      () -> assertEquals(0, checked.values.get(), "checked: values read")
     );
   }
 

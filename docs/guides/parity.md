@@ -562,9 +562,9 @@ Each SDK's library computes a proved call's statement and checks a proof's publi
 typed refusal, `PublicValues` (not a statement, with its decode cause), `NoStatement`, or `Mismatch`, which names the
 first field that differs, in the check's order, and carries the call's value and the committed one. The Java binding
 binds Scala's (`ProvedCall.statement`, `checkStatement` and `decodeStatement`,
-`lang/java/src/main/java/xyz/kd5ujc/dilf4s/ProvedCall.java:569`, `:617`, gated at
-`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProvedCallVectorsTest.java:139`, `:202`, `:242`, `:299`), and the Python binding binds Rust's
-(`dilf4s.jlvm.statement`, `check_statement` and `decode_statement`, `lang/python/src/proved.rs:234`, `:269`, gated at
+`lang/java/src/main/java/xyz/kd5ujc/dilf4s/ProvedCall.java:571`, `:614`, gated at
+`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProvedCallVectorsTest.java:146`, `:209`, `:249`, `:306`), and the Python binding binds Rust's
+(`dilf4s.jlvm.statement`, `check_statement` and `decode_statement`, `lang/python/src/proved.rs:235`, `:270`, gated at
 `lang/python/tests/test_zk_jlvm.py:178`, `:244`, `:274`, `:324`); neither encodes a statement of its own, so their gates change public values
 through the SDK's CBOR codec. Go has no JLVM. A gas limit outside a 64-bit unsigned integer is `NoStatement`
 `GasLimit` in Scala, TypeScript, Java and Python (named by its sign and bit length), and cannot be given to Rust's
