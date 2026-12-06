@@ -811,6 +811,13 @@ describe("forged previews and schema arguments of the wrong type", () => {
       return [a, b];
     };
     const cases = encodeMisused("schemaCases");
+    // a record's first field reaches its misuse through a reference, its second holds one directly: the first is refused
+    const firstField = codec.record<{ readonly a?: never; readonly b?: Uint8Array }>({
+      a: codec.optional("a", codec.defer(() => codec.family<never>("F", {}))),
+      b: codec.optional("b", codec.sizedBytes(2, 1)),
+    });
+    expect(firstField.encode({}), "the first field's misuse, though only the second's is held directly").toStrictEqual(cases);
+    expect(firstField.decode(expectOk(Value.map([]), "map")), "the first field's misuse, decoding").toEqual(misused("schemaCases"));
     const [aFirst, bSecond] = ring();
     expect(aFirst.encode({}), "a, used first, meets b's misuse through its first field").toStrictEqual(cases);
     expect(bSecond.encode({}), "b, used second, meets a's").toStrictEqual(sizes);

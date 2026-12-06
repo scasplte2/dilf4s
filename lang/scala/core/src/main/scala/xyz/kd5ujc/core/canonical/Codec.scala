@@ -13,9 +13,13 @@ import scodec.bits.ByteVector
  * runtime of the code generated from the CDDL schemas in `shared/schemas`.
  *
  * `encoding` writes a value once the codec's misuse is refused: [[encode]], the only way to encode outside this package,
- * refuses it first, however the codec was built.
+ * refuses it first, however the codec was built. A plain class, built by [[Codec.apply]]: no product element, extractor
+ * or copy exposes `encoding`.
  */
-final case class Codec[A](private[canonical] val encoding: A => Either[CanonicalError, CanonicalValue], decoder: CanonicalDecoder[A]) {
+final class Codec[A] private (
+  private[canonical] val encoding: A => Either[CanonicalError, CanonicalValue],
+  val decoder:                     CanonicalDecoder[A]
+) {
 
   /** The codec's misuse, known from how it was built ([[CanonicalDecoder.misuse]]): both directions refuse it first. */
   def misuse: Option[CodecMisuse] = decoder.misuse
@@ -29,6 +33,10 @@ final case class Codec[A](private[canonical] val encoding: A => Either[Canonical
 }
 
 object Codec {
+
+  /** The codec of `encoding` and `decoder`: its [[Codec.encode]] refuses the decoder's misuse before `encoding` runs. */
+  def apply[A](encoding: A => Either[CanonicalError, CanonicalValue], decoder: CanonicalDecoder[A]): Codec[A] =
+    new Codec(encoding, decoder)
 
   private[canonical] def mismatch(reason: SchemaReason): CanonicalError = CanonicalError.TypeMismatch(reason)
 

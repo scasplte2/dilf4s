@@ -321,6 +321,13 @@ object GoEmitterSuite extends SimpleIOSuite {
           "a core module declaring what core declares"
         )
       )
+      .and(
+        expect.same(
+          Some(GenError.ReservedName("codec-errors", Language.Go, "HexTooLong")),
+          // a core module declaring the hex refusal core declares by hand
+          gen("codec-errors" -> "hex-too-long = uint\n").swap.toOption
+        )
+      )
   }
 
   pureTest("keys whose exported Go names collide are refused in every language") {

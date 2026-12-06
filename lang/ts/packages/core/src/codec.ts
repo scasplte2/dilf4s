@@ -143,10 +143,11 @@ interface RecordField {
 const plans = new WeakMap<Codec<unknown>, CodecShape>();
 
 /**
- * The misuse a codec of this module's carries from when it was built: its own (size bounds outside conformance.md
- * section 6, functions that are not functions) or a part's, so a codec built from a misused part is misused as it is
- * and no empty array, absent field or unchosen alternative hides it. Every entry point refuses it before it reads any
- * value or input, with what the codec reaches through its references ({@link misuseOf}).
+ * The misuse a codec of this module's was built with itself (size bounds outside conformance.md section 6, functions
+ * that are not functions), never a part's: what a codec reaches, its parts' and its references', is {@link misuseOf}'s,
+ * so a codec built from a misused part is misused as it is and no empty array, absent field or unchosen alternative
+ * hides it, and which misuse it refuses first follows the order of its parts alone. Every entry point refuses it
+ * before it reads any value or input.
  */
 const misuses = new WeakMap<Codec<unknown>, CodecMisuse>();
 
@@ -226,10 +227,6 @@ function codecOf<T>(plan: CodecShape): Codec<T> {
     },
   });
   plans.set(codec, plan);
-  const inherited = partsOf(plan)
-    .map((p) => misuses.get(p))
-    .find((m) => m !== undefined);
-  if (inherited !== undefined) misuses.set(codec, inherited);
   return codec;
 }
 
@@ -590,8 +587,8 @@ export function matching(pattern: TextPattern): Codec<string> {
 export function sizedMatching(pattern: TextPattern, lo: number, hi: number | null): Codec<string> {
   const sized = sizedText(lo, hi);
   const matched = matching(pattern);
-  // a new leaf has no parts to inherit from: either part's misuse is its own
-  const m = misuses.get(sized) ?? misuses.get(matched);
+  // a new leaf has no parts to walk: either part's misuse is its own
+  const m = misuseOf(sized) ?? misuseOf(matched);
   if (m !== undefined) return refusing(m);
   return leafOf(
     (s, depth) => {

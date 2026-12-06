@@ -968,6 +968,7 @@ object GoEmitter {
     "HashAlgorithms",
     "HashCommitment",
     "HashParts",
+    "HexTooLong",
     "Int",
     "Int32In",
     "Int64",

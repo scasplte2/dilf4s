@@ -354,6 +354,8 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .same(encoded, byHand.encode(ByteVector(1)))
       .and(expect.same(encoded, byHand.canonical.canonical(ByteVector(1))))
       .and(expect.same(encoded, Codec.defer(byHand).encode(ByteVector(1))))
+      // and no product element hands out the unchecked encoder
+      .and(expect((byHand: Any) match { case _: Product => false; case _ => true }))
     // a long chain of mapped codecs, each link reading the next unchecked, decodes and encodes
     val chain = (1 to 2000).foldLeft(Codec.vector(Codec.bytes, 0, None))((c, _) => c.imap(identity)(identity))
     val chained = expect

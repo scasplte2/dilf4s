@@ -65,9 +65,10 @@ pub fn cbor_depth_limit(bytes: &[u8], max_depth: usize) -> Result<(), Broken> {
     let within = full.as_ref().is_ok_and(|v| v.depth() <= max_depth.min(MAX_DEPTH));
     holds(limited.is_ok() == within, Broken::CborDepthLimit)?;
     let (Ok(v), Ok(f)) = (limited, full) else { return Ok(()) };
+    // the unlimited encoder refuses only at the ceiling, and says so
     let same = match cbor::encode(&v) {
         Ok(e) => e == bytes,
-        Err(TooLarge { .. }) => bytes.len() > cbor::MAX_ENCODED_BYTES && v == f,
+        Err(TooLarge { limit }) => limit == cbor::MAX_ENCODED_BYTES && bytes.len() > cbor::MAX_ENCODED_BYTES && v == f,
     };
     holds(same, Broken::CborDepthLimit)
 }
@@ -91,10 +92,12 @@ pub fn json_parse(text: &str, max_scale: u32) -> Result<(), Broken> {
         Err(RenderError::Canonical { .. }) => return Err(Broken::JsonRoundTrip),
     };
     let reparsed = json::parse_with_max_scale(&rendered, max_scale).map_err(|_| Broken::JsonRoundTrip)?;
-    // compared by their encodings, or, past the encoding ceiling, where neither has one, as values
+    // compared by their encodings, or, past the encoding ceiling, where neither has one (each refused at the ceiling,
+    // as the unlimited encoder refuses), as values
+    let at_ceiling = |limit: usize| limit == cbor::MAX_ENCODED_BYTES;
     let same = match (cbor::encode(&reparsed), cbor::encode(&value)) {
         (Ok(r), Ok(v)) => r == v,
-        (Err(TooLarge { .. }), Err(TooLarge { .. })) => reparsed == value,
+        (Err(TooLarge { limit: r }), Err(TooLarge { limit: v })) => at_ceiling(r) && at_ceiling(v) && reparsed == value,
         (Ok(_), Err(TooLarge { .. })) | (Err(TooLarge { .. }), Ok(_)) => false,
     };
     holds(same, Broken::JsonRoundTrip)?;
