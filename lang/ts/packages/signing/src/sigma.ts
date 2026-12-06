@@ -24,12 +24,13 @@
  */
 import { err, isValue, models, ok, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { argumentType, bytesLength, hashPartsOf, isArrayGuarded, isBytes, isRevokedProxy, mint, ownBytes, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { ScalarMultiplier } from "@noble/curves/abstract/curve.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 import type { SigmaError, SigmaProverError } from "./errors.js";
 import { attempt } from "./internal/attempt.js";
 import { beToBig, bigToBE, equal, isZero, mod, u32be } from "./internal/bytes.js";
-import { readArray, verdict, viewOf } from "./internal/check.js";
+import { readEach, verdict, viewOf } from "./internal/check.js";
 import { evaluate, fromBytes as element192, interpolate, toBytes, type Gf2_192 } from "./internal/gf2_192.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 
@@ -798,20 +799,51 @@ function usableOf(b: Uint8Array): Usable | undefined {
 }
 
 /**
- * The cheap checks, in argument order, before anything is copied: the secrets an array (O(1)), the message bytes, and
- * `last`, the last argument's own refusal (the seed not bytes, or no source of randomness), if any. When the message
- * or the last argument is refused, the secrets' items are first checked by type (each read once, by index, nothing
- * copied), so a secret that is not bytes, an earlier argument, still comes first.
+ * The cheap checks, before anything is copied: in argument order, the secrets an array (O(1)), the message bytes and
+ * `last`, the last argument's own refusal (the seed not bytes, or no source of randomness), if any; then `early`, a
+ * refusal of the call known in O(1) once every argument is of its type (a canonical form over the weight bound). When
+ * any of these refuses, the secrets' items are first checked by type alone (each read once, by index, nothing copied
+ * or kept), so a secret that is not bytes, an earlier argument, still comes first; and an `early` refusal waits for
+ * `recheck` (the source, which a secret's getter may have revoked), since every type refusal precedes it.
  */
-function shapeChecked(secrets: unknown, message: unknown, last: TypeMismatch | undefined): Result<undefined, TypeMismatch> {
+function preflight(
+  secrets: unknown,
+  message: unknown,
+  last: TypeMismatch | undefined,
+  early: SigmaProverError | undefined,
+  recheck: () => TypeMismatch | undefined,
+): Result<undefined, SigmaProverRefusal> {
   if (!isArrayGuarded(secrets)) return err(SECRETS_NOT_ARRAY);
-  const later = isBytes(message) ? last : MESSAGE_NOT_BYTES;
-  if (later === undefined) return SHAPED;
-  const items = readArray(secrets, "array", 1, (s, i): Result<undefined, TypeMismatch> => (isBytes(s) ? SHAPED : err(argumentType("bytes", 1, i))));
-  return items.ok ? err(later) : items;
+  const typed = isBytes(message) ? last : MESSAGE_NOT_BYTES;
+  if (typed === undefined && early === undefined) return SHAPED;
+  const items = readEach(secrets, "array", 1, (x, i) => (isBytes(x) ? undefined : argumentType("bytes", 1, i)));
+  if (!items.ok) return items;
+  if (typed !== undefined) return err(typed);
+  const again = recheck();
+  if (again !== undefined) return err(again);
+  return early === undefined ? SHAPED : err(early);
 }
 
 const SHAPED: Result<undefined, never> = Object.freeze({ ok: true, value: undefined });
+
+/** Nothing to check again: a seed's type cannot change once checked. */
+const NOTHING_AGAIN = (): undefined => undefined;
+
+/** The source of randomness checked again (argument 3). */
+const sourceAgain =
+  (random: unknown): (() => TypeMismatch | undefined) =>
+  () =>
+    isSource(random) ? undefined : NOT_RANDOMNESS;
+
+/**
+ * The refusal of a canonical form over the weight bound, known in O(1) from its cached weight: the decoder's first
+ * check (section 3), held whole as the prover's `InvalidProposition`.
+ */
+function overweight(value: Value): SigmaProverError | undefined {
+  if (value.weight <= MAX_WEIGHT) return undefined;
+  const p = decodeToProve(value);
+  return p.ok ? undefined : p.error;
+}
 
 /**
  * The secrets (argument 1): an array read by index, each element bytes, copied as it is read (a later element's getter
@@ -820,18 +852,18 @@ const SHAPED: Result<undefined, never> = Object.freeze({ ok: true, value: undefi
  */
 function secretsArg(x: unknown, owned: Owned): Result<readonly Usable[], TypeMismatch> {
   const usable: Usable[] = [];
-  const read = readArray(x, "array", 1, (s, i): Result<undefined, TypeMismatch> => {
+  const read = readEach(x, "array", 1, (s, i): TypeMismatch | undefined => {
     const b = ownedCopy(s);
-    if (b === undefined) return err(argumentType("bytes", 1, i));
+    if (b === undefined) return argumentType("bytes", 1, i);
     const u = usableOf(b);
     b.fill(0);
     if (u !== undefined) {
       owned.push(u.bytes);
       usable.push(u);
     }
-    return ok(undefined);
+    return undefined;
   });
-  return read.ok ? ok(usable) : err(read.error);
+  return read.ok ? ok(usable) : read;
 }
 
 /** What the prover reads of the caller's: the usable secrets and the message, its own copies. */
@@ -842,7 +874,7 @@ interface Given {
 
 /**
  * The secrets (their getters, caller code, run as each is read) and then the message, copied in argument order once
- * {@link shapeChecked} has passed. A message is still refused if it is no longer bytes.
+ * {@link preflight} has passed. A message is still refused if it is no longer bytes.
  */
 function copied(secrets: unknown, message: unknown, owned: Owned): Result<Given, TypeMismatch> {
   const ws = secretsArg(secrets, owned);
@@ -937,6 +969,14 @@ function scalarAt(key: Uint8Array, purpose: Purpose, path: readonly number[]): b
 /** A challenge: the first 24 bytes of block 0. */
 const challengeAt = (key: Uint8Array, purpose: Purpose, path: readonly number[]): Uint8Array => block(key, purpose, 0, path).slice(0, CHALLENGE_LENGTH);
 
+/**
+ * Constant-time multiplication by a secret scalar in `[1, q)` (a witness or a nonce): noble's `mulCT`, without the
+ * blinding `Point.multiply` adds, which draws from the platform's generator on every call and throws when that is
+ * unavailable, as a deterministic prover never may. Its tables are this module's own, built on first use.
+ */
+const SECRET = new ScalarMultiplier(Point);
+const secretTimes = (p: CurvePoint, k: bigint): CurvePoint => SECRET.mulCT(p, k).p;
+
 /** The witness of a leaf among the usable secrets, if any. */
 type Finder = (leaf: Leaf) => bigint | undefined;
 
@@ -949,14 +989,14 @@ function finder(p: Proposition, secrets: readonly Usable[]): Finder {
   const keys = new Map<bigint, bigint>();
   if (nodesOf(p).some((n) => n.kind === "dlog")) {
     for (const s of secrets) {
-      const pk = beToBig(encode(Point.BASE.multiply(s.w)));
+      const pk = beToBig(encode(secretTimes(Point.BASE, s.w)));
       if (!keys.has(pk)) keys.set(pk, s.w);
     }
   }
   return (leaf) => {
     if (leaf.kind === "dlog") return keys.get(beToBig(leaf.pk.bytes));
     const [g, h, u, v] = leaf.points;
-    return secrets.find((s) => g.point.multiply(s.w).equals(u.point) && h.point.multiply(s.w).equals(v.point))?.w;
+    return secrets.find((s) => secretTimes(g.point, s.w).equals(u.point) && secretTimes(h.point, s.w).equals(v.point))?.w;
   };
 }
 
@@ -1122,7 +1162,7 @@ function commit(plan: Real, w: Walk): Committed {
     case "leaf": {
       const r = scalarAt(w.key, Purpose.nonce, w.path);
       const leaf = plan.leaf;
-      const commitments = leaf.kind === "dlog" ? [encode(Point.BASE.multiply(r))] : [encode(leaf.points[0].point.multiply(r)), encode(leaf.points[1].point.multiply(r))];
+      const commitments = leaf.kind === "dlog" ? [encode(secretTimes(Point.BASE, r))] : [encode(secretTimes(leaf.points[0].point, r)), encode(secretTimes(leaf.points[1].point, r))];
       putLeaf(w.out, leaf, commitments);
       return { kind: "leaf", w: plan.w, r };
     }
@@ -1275,7 +1315,7 @@ function decodeToProve(value: Value): Result<Proposition, SigmaProverError> {
  */
 export function proveWithSeed(proposition: Proposition, secrets: readonly Uint8Array[], message: Uint8Array, seed: Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
   if (!PROPOSITION.has(proposition)) return err(NOT_A_PROPOSITION);
-  const shaped = shapeChecked(secrets, message, isBytes(seed) ? undefined : SEED_NOT_BYTES);
+  const shaped = preflight(secrets, message, isBytes(seed) ? undefined : SEED_NOT_BYTES, undefined, NOTHING_AGAIN);
   if (!shaped.ok) return shaped;
   return holding((owned) => {
     const given = copied(secrets, message, owned);
@@ -1290,11 +1330,11 @@ export function proveWithSeed(proposition: Proposition, secrets: readonly Uint8A
 /**
  * {@link proveWithSeed} of a proposition in its canonical form ({@link Proposition.fromValue}). Each argument's type is
  * checked first, then the form is decoded: one that does not decode is `InvalidProposition`, holding the decoder's
- * `SigmaError` whole.
+ * `SigmaError` whole. A form over the weight bound is refused from its cached weight before anything is copied.
  */
 export function proveValueWithSeed(proposition: Value, secrets: readonly Uint8Array[], message: Uint8Array, seed: Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
   if (!isValue(proposition)) return err(NOT_A_VALUE);
-  const shaped = shapeChecked(secrets, message, isBytes(seed) ? undefined : SEED_NOT_BYTES);
+  const shaped = preflight(secrets, message, isBytes(seed) ? undefined : SEED_NOT_BYTES, overweight(proposition), NOTHING_AGAIN);
   if (!shaped.ok) return shaped;
   return holding((owned) => {
     const given = copied(secrets, message, owned);
@@ -1321,7 +1361,7 @@ export function proveValueWithSeed(proposition: Value, secrets: readonly Uint8Ar
  */
 export function prove(proposition: Proposition, secrets: readonly Uint8Array[], message: Uint8Array, random: (n: number) => Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
   if (!PROPOSITION.has(proposition)) return err(NOT_A_PROPOSITION);
-  const shaped = shapeChecked(secrets, message, isSource(random) ? undefined : NOT_RANDOMNESS);
+  const shaped = preflight(secrets, message, isSource(random) ? undefined : NOT_RANDOMNESS, undefined, NOTHING_AGAIN);
   if (!shaped.ok) return shaped;
   return holding((owned) => {
     const given = copied(secrets, message, owned);
@@ -1335,11 +1375,12 @@ export function prove(proposition: Proposition, secrets: readonly Uint8Array[], 
 
 /**
  * {@link prove} of a proposition in its canonical form: each argument's type is checked, then the form is decoded (one
- * that does not decode is `InvalidProposition` and draws nothing), then the seed is drawn.
+ * that does not decode is `InvalidProposition` and draws nothing; one over the weight bound is refused from its cached
+ * weight before anything is copied), then the seed is drawn.
  */
 export function proveValue(proposition: Value, secrets: readonly Uint8Array[], message: Uint8Array, random: (n: number) => Uint8Array): Result<Uint8Array, SigmaProverRefusal> {
   if (!isValue(proposition)) return err(NOT_A_VALUE);
-  const shaped = shapeChecked(secrets, message, isSource(random) ? undefined : NOT_RANDOMNESS);
+  const shaped = preflight(secrets, message, isSource(random) ? undefined : NOT_RANDOMNESS, overweight(proposition), sourceAgain(random));
   if (!shaped.ok) return shaped;
   return holding((owned) => {
     const given = copied(secrets, message, owned);

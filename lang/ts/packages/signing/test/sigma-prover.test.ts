@@ -3,7 +3,7 @@
 // `sigma_refusals_v2.json` row whose proposition does not decode, the reference's recorded proofs of wide thresholds,
 // the closed GAP-40 nonce reuse, the prover's own behaviour and its arguments' types. Every proof made is checked by the
 // verifier, at its exact length, for its message only.
-import { describe, expect, it, test } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import { ArrayValue, BytesValue, cbor, type HostType, IntValue, MapValue, models, TextValue, type Value } from "@kd5ujc/dilf4s-core";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
@@ -409,6 +409,34 @@ function counted(): { readonly random: (n: number) => Uint8Array; readonly asked
   };
 }
 
+describe("the fixed-seed prover draws nothing from the platform's generator", { timeout: 60_000 }, () => {
+  test("with crypto.getRandomValues failing after start-up, every shape proves as before, byte for byte", () => {
+    const [g, hh] = [point(3n), point(5n)];
+    const cases: readonly (readonly [string, Value, readonly Uint8Array[]])[] = [
+      ["dlog", dlog(42n), [secret(42n)]],
+      ["dhtuple", tupleForm(g, hh, point(3n * 11n), point(5n * 11n)), [secret(11n)]],
+      ["2-of-3", thresholdForm(2, [dlog(1n), dlog(2n), dlog(3n)]), [secret(1n), secret(3n)]],
+      ["or", orForm([dlog(7n), andForm([dlog(8n), dlog(9n)])]), [secret(8n), secret(9n)]],
+    ];
+    const seed = new Uint8Array(32).fill(4);
+    const control = cases.map(([name, form, ws]) => hexOf(expectOk(sigma.proveValueWithSeed(form, ws, utf8(name), seed), name)));
+    const failing = vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementation(() => {
+      throw new Error("no randomness");
+    });
+    expect(() => secp256k1.Point.BASE.multiply(5n), "noble's blinded multiply needs it").toThrow("no randomness");
+    failing.mockClear();
+    const proofs = cases.map(([name, form, ws]) => {
+      const fromForm = hexOf(expectOk(sigma.proveValueWithSeed(form, ws, utf8(name), seed), name));
+      const fromDecoded = hexOf(expectOk(sigma.proveWithSeed(decoded(form), ws, utf8(name), seed), name));
+      return [fromForm, fromDecoded];
+    });
+    const calls = failing.mock.calls.length;
+    failing.mockRestore();
+    expect(calls, "the generator never asked").toBe(0);
+    expect(proofs, "the proofs as with the generator").toEqual(control.map((c) => [c, c]));
+  });
+});
+
 describe("prove and proveValue draw their seed from the caller's source", { timeout: 60_000 }, () => {
   const form = dlog(42n);
   const p = decoded(form);
@@ -618,6 +646,38 @@ describe("the prover's arguments of the wrong type are a TypeMismatch, in argume
       expect(call(secrets, proxy), name).toStrictEqual(mismatch("randomness", 3));
       expect(called, `${name}: the source never called`).toBe(0);
     }
+  });
+
+  test("a form over the weight bound is refused from its cached weight, after every argument's type and before anything is copied", () => {
+    // a dlog weighs 15 plus its key's length
+    const heavy = map([["type", text("dlog")], ["pk", bytes(new Uint8Array(Number(sigma.MAX_WEIGHT) - 14).fill(2))]]);
+    expect(heavy.weight, "one over the bound").toBe(sigma.MAX_WEIGHT + 1n);
+    const overweight = { ok: false, error: { kind: "InvalidProposition", error: { kind: "InvalidProposition", reason: { kind: "Weight", max: Number(sigma.MAX_WEIGHT) } } } };
+    let drawn = 0;
+    const source = (n: number): Uint8Array => {
+      drawn += 1;
+      return new Uint8Array(n);
+    };
+    expect(sigma.proveValueWithSeed(heavy, [], m, seed), "with a seed").toStrictEqual(overweight);
+    expect(sigma.proveValue(heavy, [secret(42n)], m, source), "with a source").toStrictEqual(overweight);
+    expect(drawn, "nothing drawn").toBe(0);
+    // the types still first, in argument order
+    expect(sigma.proveValueWithSeed(heavy, bad([secret(42n), 5]), m, seed), "a secret").toStrictEqual(mismatch("bytes", 1, 1));
+    expect(sigma.proveValueWithSeed(heavy, [], bad(null), seed), "the message").toStrictEqual(mismatch("bytes", 2));
+    expect(sigma.proveValueWithSeed(heavy, [], m, bad(null)), "the seed").toStrictEqual(mismatch("bytes", 3));
+    expect(sigma.proveValue(heavy, [], m, bad(null)), "the source").toStrictEqual(mismatch("randomness", 3));
+    // a source a secret's getter revokes is refused as no source, not as the weight
+    const { proxy, revoke } = Proxy.revocable(source, {});
+    const revoking: unknown[] = [];
+    Object.defineProperty(revoking, 0, {
+      enumerable: true,
+      get: () => {
+        revoke();
+        return secret(42n);
+      },
+    });
+    expect(sigma.proveValue(heavy, bad(revoking), m, proxy), "revoked by a getter").toStrictEqual(mismatch("randomness", 3));
+    expect(drawn, "still nothing drawn").toBe(0);
   });
 
   test("the types first: a form that does not decode, with secrets that are not an array, is the secrets' refusal", () => {
