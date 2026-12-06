@@ -86,6 +86,9 @@ object CryptoError {
     case BlsHashToCurve extends Operation("blst hash_to")
     case BlsMaster extends Operation("blst derive_master_eip2333")
     case BlsChild extends Operation("blst derive_child_eip2333")
+
+    /** An ECDSA signer's call (libsecp256k1's for secp256k1, BouncyCastle's for P-256). */
+    case EcdsaSign extends Operation("ECDSA sign")
   }
 
   enum DecodeFailure {
@@ -232,6 +235,7 @@ object CryptoError {
     case Operation.BlsHashToCurve  => wire.CryptoBackendOperation.BlsHashToCurve
     case Operation.BlsMaster       => wire.CryptoBackendOperation.BlsMasterKey
     case Operation.BlsChild        => wire.CryptoBackendOperation.BlsChildKey
+    case Operation.EcdsaSign       => wire.CryptoBackendOperation.EcdsaSign
   }
 
   /**

@@ -57,7 +57,7 @@ object SigningWireViewSuite extends FunSuite {
         schemes.map(_.wire)
       )
       .and(expect.same(wire.SigningScheme.values.toSet, schemes.toSet))
-      // each of the reference's calls, in its order; the Rust SDK's HKDF and ECDSA signing are the schema's rest
+      // each of the reference's calls, in its order; the Rust SDK's HKDF is the schema's rest
       .and(
         expect.same(
           Vector(
@@ -78,7 +78,8 @@ object SigningWireViewSuite extends FunSuite {
             "blsPairing",
             "blsHashToCurve",
             "blsMasterKey",
-            "blsChildKey"
+            "blsChildKey",
+            "ecdsaSign"
           ),
           operations.map(_.wire)
         )

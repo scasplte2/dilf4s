@@ -339,6 +339,7 @@ object Errors {
       case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsHashToCurve => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_HASH_TO_CURVE
       case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsMaster      => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_MASTER
       case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsChild       => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_CHILD
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.EcdsaSign      => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.ECDSA_SIGN
     }
 
   def keyError(e: xyz.kd5ujc.crypto.keys.KeyError): xyz.kd5ujc.dilf4s.error.KeyError =

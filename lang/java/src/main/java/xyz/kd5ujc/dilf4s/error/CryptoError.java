@@ -127,7 +127,9 @@ public sealed interface CryptoError
     /** {@code blst derive_master_eip2333}. */
     BLS_MASTER("blst derive_master_eip2333"),
     /** {@code blst derive_child_eip2333}. */
-    BLS_CHILD("blst derive_child_eip2333");
+    BLS_CHILD("blst derive_child_eip2333"),
+    /** An ECDSA signer's call: libsecp256k1's for secp256k1, BouncyCastle's for P-256. */
+    ECDSA_SIGN("ECDSA sign");
 
     private final String label;
 

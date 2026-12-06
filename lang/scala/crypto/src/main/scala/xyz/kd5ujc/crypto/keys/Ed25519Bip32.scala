@@ -58,10 +58,20 @@ object Ed25519Bip32 {
   private[crypto] def signWith(nonceHash: ByteVector => Array[Byte])(
     key:     SigningKey[Ed25519Bip32],
     message: ByteVector
-  ): Either[CryptoError.InvalidKey, Signature[Ed25519Bip32]] =
+  ): Either[CryptoError.InvalidKey, Signature[Ed25519Bip32]] = {
+    // one copy of the key, from which the scalar, the nonce prefix and the public key all come: a key may view an
+    // array its caller still writes, and one signature must use one key
+    val sk = ByteVector.view(key.bytes.toArray)
+    val s = scalarOf(sk.take(32))
     Ed25519
-      .signExpanded(nonceHash)(scalarOf(key.bytes.take(32)), key.bytes.drop(32), publicKeyOf.verifyingKey(key).bytes, message)
+      .signExpanded(nonceHash)(
+        s,
+        sk.drop(32),
+        ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(s).compress().toByteArray),
+        message
+      )
       .map(Signature[Ed25519Bip32](_))
+  }
 
   implicit val verifier: Verifier[Ed25519Bip32] =
     (key: VerifyingKey[Ed25519Bip32], message: ByteVector, signature: Signature[Ed25519Bip32]) =>

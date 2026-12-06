@@ -107,10 +107,10 @@ final class Secp256k1 private (native: Native) {
   val ecdsaPublicKeyOf: PublicKeyOf[Secp256k1Ecdsa] = (key: SigningKey[Secp256k1Ecdsa]) =>
     VerifyingKey[Secp256k1Ecdsa](ByteVector.view(native.pubKeyCompress(native.pubkeyCreate(key.bytes.toArray))))
 
+  /** A failure libsecp256k1 reports (a key whose bytes changed after it was decoded) is `BackendFailure`, its throw kept. */
   val ecdsaSigner: Signer[Secp256k1Ecdsa] = (key: SigningKey[Secp256k1Ecdsa], message: ByteVector) =>
-    Right(
-      Signature[Secp256k1Ecdsa](ByteVector.view(Secp256k1.Ffi.signRfc6979(native, sha256.digest(message).bytes.toArray, key.bytes.toArray)))
-    )
+    call(Operation.EcdsaSign)(Secp256k1.Ffi.signRfc6979(native, sha256.digest(message).bytes.toArray, key.bytes.toArray))
+      .map(b => Signature[Secp256k1Ecdsa](ByteVector.view(b)))
 
   val ecdsaVerifier: Verifier[Secp256k1Ecdsa] =
     (key: VerifyingKey[Secp256k1Ecdsa], message: ByteVector, signature: Signature[Secp256k1Ecdsa]) =>

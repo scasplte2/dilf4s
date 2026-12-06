@@ -141,6 +141,7 @@ final class WireViews {
       case BLS_HASH_TO_CURVE -> "blsHashToCurve";
       case BLS_MASTER -> "blsMasterKey";
       case BLS_CHILD -> "blsChildKey";
+      case ECDSA_SIGN -> "ecdsaSign";
     };
   }
 

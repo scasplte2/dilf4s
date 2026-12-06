@@ -134,4 +134,40 @@ object ZeroNonceSuite extends SimpleIOSuite with Checkers {
         )
       )
   }
+
+  pureTest(
+    "Ed25519-BIP32 and ristretto255 sign with one copy of the key: a write to its array between the nonce and the challenge changes nothing"
+  ) {
+    // a key decoded from a view of an array its caller keeps, which the nonce's hash writes (as another thread could)
+    def keyWrittenDuring[K](original: ByteVector, decode: ByteVector => K)(
+      sign: (ByteVector => Array[Byte], K) => Either[CryptoError, ByteVector]
+    ) = {
+      val backing = original.toArray
+      val key = decode(ByteVector.view(backing))
+      sign(
+        in => {
+          backing(5) = (backing(5) ^ 0xff).toByte
+          Ed25519.sha512(in)
+        },
+        key
+      )
+    }
+    val expanded = ByteVector.view(Ed25519.sha512(ByteVector.view("an Ed25519-BIP32 key".getBytes(US_ASCII))))
+    val bip32 = expanded.update(0, (expanded(0) & 0xf8).toByte).update(31, (expanded(31) & 0x7f).toByte)
+    val ristretto = Ristretto255Schnorr.seedDerivation.fromSeed(seed).fixture.signing.bytes
+    val randomness = ByteVector.fill(32)(0x42)
+    expect
+      .same(
+        Ed25519Bip32.signer.sign(Ed25519Bip32.codec.signingKey(bip32).fixture, message).map(_.bytes),
+        keyWrittenDuring(bip32, Ed25519Bip32.codec.signingKey(_).fixture)((hash, k) => Ed25519Bip32.signWith(hash)(k, message).map(_.bytes))
+      )
+      .and(
+        expect.same(
+          Ristretto255Schnorr.signWithRandomness(Ristretto255Schnorr.codec.signingKey(ristretto).fixture, message, randomness).map(_.bytes),
+          keyWrittenDuring(ristretto, Ristretto255Schnorr.codec.signingKey(_).fixture)((hash, k) =>
+            Ristretto255Schnorr.signWith(hash)(k, message, randomness).map(_.bytes)
+          )
+        )
+      )
+  }
 }
