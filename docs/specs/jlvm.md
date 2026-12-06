@@ -400,6 +400,13 @@ path:
 - Host bindings must be identical on every node that evaluates the program: consensus context such as the snapshot
   ordinal, never wall-clock time or any other per-node value. Deadlines are counted in ordinals; a time a caller
   asserts is part of the input data.
+- Host bindings are read as the host gives them, by name, and never merged: no binding is dropped or replaced. Before
+  the program is compiled or run, with no gas used, an evaluation refuses, in this order: a gas limit outside its
+  range (`Limit`, §7); a name the host gives twice, two keys of the same text (`Malformed` `DuplicateBinding`); a name
+  that is not text, one holding a lone surrogate (`Malformed` `BindingName`, previewed), the first such name in
+  code-point order with a lone surrogate as its own code point. Only then is the program compiled (a program that
+  does not compile uses no gas, §7). A host whose map cannot hold either (a Rust `BTreeMap<String, _>`) never reaches
+  them.
 
 ### 4.2 Lazy forms
 

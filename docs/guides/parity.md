@@ -568,11 +568,20 @@ binds Scala's (`ProvedCall.statement`, `checkStatement` and `decodeStatement`,
 `lang/python/tests/test_zk_jlvm.py:178`, `:244`, `:274`, `:324`); neither encodes a statement of its own, so their gates change public values
 through the SDK's CBOR codec. Go has no JLVM. A gas limit outside a 64-bit unsigned integer is `NoStatement`
 `GasLimit` in Scala, TypeScript, Java and Python (named by its sign and bit length), and cannot be given to Rust's
-`u64`. A binding name that is not text (a lone surrogate) is `BindingName` in Scala, TypeScript and Java, the first in
-code-point order with a lone surrogate as its own code point, and a `TypeMismatch` (`bindings`) at Python's boundary,
-as Python's `evaluate` refuses it; Rust's `String` cannot hold one. A name a host map holds twice, as two keys that are the same text
+`u64`. A binding name that is not text (a lone surrogate) is `BindingName` in Scala, TypeScript, Java and Python, the first in
+code-point order with a lone surrogate as its own code point, where the bindings' digest is computed (after the
+program's and the input's digests, and, checked, after the fields compared before the bindings), its cause
+`UnpairedSurrogate`; Python reads each name's code points before it converts any (`BindingNameUnencodable`,
+`lang/python/src/proved.rs:215`, `:244`, gated at `lang/python/tests/test_zk_jlvm.py:376`), and Rust's `String` cannot hold one. A name a host map holds twice, as two keys that are the same text
 (a Scala `TreeMap`'s with an ordering that tells them apart, a Java `IdentityHashMap`'s, or a Python `str`
-subclass's), is `DuplicateBinding` in Scala, Java and Python; Rust's and TypeScript's maps cannot hold one. Each decoder refuses an outcome no error has (`ErrorRecord`). The guest's `cases` crate and the SP1
+subclass's), is `DuplicateBinding` in Scala, Java and Python, before any name is checked as text; Rust's and TypeScript's maps cannot hold one.
+Evaluation (`jlvm.md` §4.1) refuses the same host maps before it compiles the program, with no gas used, after the gas
+limit: a name given twice (`Malformed` `DuplicateBinding`), then a name that is not text (`Malformed` `BindingName`),
+in Scala (`Jlvm.evaluate`, `lang/scala/jlvm/m/Jlvm.scala:99`, `lang/scala/jlvm/m/HostNames.scala:48`), Java (which
+passes the entries unmerged, `lang/java/src/main/scala/xyz/kd5ujc/dilf4s/internal/Programs.scala:71`) and Python
+(`lang/python/src/jlvm.rs:232`), gated at `lang/scala/jlvm/t/HostBindingsSuite.scala:53`, `:69`,
+`lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmHostBindingsTest.java:58`, `:74` and
+`lang/python/tests/test_jlvm_vectors.py:394`; TypeScript's does not refuse a name that is not text (**GAP-66**). Each decoder refuses an outcome no error has (`ErrorRecord`). The guest's `cases` crate and the SP1
 host call the Rust library, so the guest, the host and the SDK share one implementation (**GAP-10**, closed).
 
 ### 3.13 The JLVM (`jlvm.md`)

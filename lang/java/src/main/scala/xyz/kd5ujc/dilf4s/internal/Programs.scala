@@ -67,8 +67,9 @@ object Programs {
 
   private def evaluated(o: Outcome): Evaluated = new Evaluated(o.gasUsed.value, jlvm(o.result), o.warnings.map(warning).asJava)
 
-  private def bindings(env: java.util.List[java.util.Map.Entry[String, CanonicalValue]]): Map[String, CanonicalValue] =
-    env.asScala.iterator.map(e => e.getKey -> e.getValue).toMap
+  /** The bindings as given, never merged: the reference refuses a name given twice. */
+  private def bindings(env: java.util.List[java.util.Map.Entry[String, CanonicalValue]]): Vector[(String, CanonicalValue)] =
+    env.asScala.iterator.map(e => e.getKey -> e.getValue).toVector
 
   /** `schedule` 1, the only one published (`GasSchedule.Latest`). The limit as given, so one outside 0 to `MaxGasLimit` is `Limit`. */
   private def config(gasLimit: Long): Config = Config(limit = GasLimit.of(gasLimit), schedule = GasSchedule.V1)

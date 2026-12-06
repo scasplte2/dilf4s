@@ -1,25 +1,26 @@
 //! A proved call's statement and its check (docs/specs/zk-jlvm.md sections 2 and 3) for `dilf4s.jlvm`: the Rust SDK's
 //! `dilf4s_jlvm::proved`, its statement and refusals as the dataclasses of `dilf4s._proved_types`.
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
 use alloc::string::String;
-use dilf4s_core::cbor::TooLarge;
+use alloc::vec::Vec;
+use dilf4s_core::cbor::{self, TooLarge};
 use dilf4s_core::codec::ToCborError;
 
 use dilf4s_core::error::{DecodeRefusal, EncodeError, HostType};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError, ZkJlvmOutcome, ZkJlvmStatement};
-use dilf4s_core::{Preview, Value};
-use dilf4s_jlvm::GasLimit;
+use dilf4s_core::{CanonicalError, Preview, Value};
 use dilf4s_jlvm::proved::{self, Call, CheckRefusal, Mismatch, NoStatement, Undecodable};
+use dilf4s_jlvm::{GasLimit, Program};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyString};
 
 use crate::boundary::{
-    Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, instance, is_int, py_bool, py_bytes, py_none, py_u64,
-    text,
+    Answer, At, Fail, Fault, HostName, Module, at, bytes, bytes_len, call, first_not_text, host_name, instance, is_int,
+    py_bool, py_bytes, py_none, py_u64, repeated,
 };
 use crate::errors::{Refusal, preview};
-use crate::jlvm::{jlvm, program_arg};
+use crate::jlvm::{bindings_held, jlvm, program_arg};
 use crate::value::PyValue;
 
 /// A schema text (a kind, a site) as its wire text: the generated `Display` of a choice of texts writes each
@@ -88,7 +89,7 @@ fn no_statement<'py>(py: Python<'py>, e: &NoStatement) -> Result<Bound<'py, PyAn
         NoStatement::Program(cause) => proved(py, "ProgramUnencodable", &[("cause", cause.py(py)?)]),
         NoStatement::Input(cause) => proved(py, "InputTooLarge", &[("cause", too_large(py, *cause)?)]),
         NoStatement::BindingName { name, cause } => {
-            proved(py, "BindingNameTooLarge", &[("name", preview(py, name)?), ("cause", too_large(py, *cause)?)])
+            proved(py, "BindingNameUnencodable", &[("name", preview(py, name)?), ("cause", too_large(py, *cause)?)])
         }
         NoStatement::BindingValue { name, cause } => {
             proved(py, "BindingValueTooLarge", &[("name", preview(py, name)?), ("cause", too_large(py, *cause)?)])
@@ -198,36 +199,65 @@ fn bindings_type<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result
     }
 }
 
+/// The bindings as the guest reads them, or the names that refuse them where their digest is computed.
+enum Env {
+    /// Every name is text: the bindings by name.
+    Text(BTreeMap<String, Value>),
+    /// A name is not text (it holds a surrogate code point, which no CBOR text encodes): the first such name in
+    /// code-point order, previewed, and the text names before it in that order, which the bindings' digest reads first.
+    NotText { first: Preview, before: Vec<String> },
+}
+
 /// The bindings, in the dict's order. Every entry's type first, each in O(1) as the dict's iterator gives it and
-/// nothing converted: a `str` name and a `Value` (else a `TypeMismatch`, `bindings`, and nothing past it taken). Then the names, in order, each read as text (a `str` no Rust text holds
-/// is no binding name: a `TypeMismatch`, `bindings`) up to the first found again ([`Unread::DuplicateBinding`]),
-/// compared and never hashed. Only then is a name or a value copied.
-fn env<'py>(
-    bindings: Option<&Bound<'py, PyAny>>,
-    place: At,
-) -> Result<Result<BTreeMap<String, Value>, Unread>, Fail<'py>> {
-    let Some(b) = bindings.filter(|b| !b.is_none()) else { return Ok(Ok(BTreeMap::new())) };
-    let not_bindings = || place.refused(HostType::Bindings);
-    // each entry checked as the dict's iterator gives it, none past the first not of its type taken
-    let held = b
-        .cast::<PyDict>()
-        .map_err(|_| not_bindings())?
-        .iter()
-        .map(|(k, v)| match (k.cast_into::<PyString>(), v.cast_into::<PyValue>()) {
-            (Ok(k), Ok(v)) => Ok((k.into_any(), v)),
-            _ => Err(not_bindings()),
-        })
-        .collect::<Result<Vec<_>, Fail<'py>>>()?;
-    let mut names = Vec::with_capacity(held.len());
-    let mut seen = BTreeSet::new();
-    for (k, _) in &held {
-        let name = text(k, HostType::Bindings, place)?.ok_or_else(not_bindings)?;
-        if !seen.insert(name) {
-            return Ok(Err(Unread::DuplicateBinding(Preview::of(name))));
-        }
-        names.push(name);
+/// nothing converted: a `str` name and a `Value` (else a `TypeMismatch`, `bindings`, and nothing past it taken). Then
+/// the names, in order, each read once, up to the first found again ([`Unread::DuplicateBinding`]), compared and never
+/// hashed. Only then is a name or a value copied.
+fn env<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result<Result<Env, Unread>, Fail<'py>> {
+    let held = bindings_held(bindings, place)?;
+    let names = held.iter().map(|(k, _)| host_name(k)).collect::<PyResult<Vec<_>>>()?;
+    if let Some(name) = repeated(&names) {
+        return Ok(Err(Unread::DuplicateBinding(name.preview())));
     }
-    Ok(Ok(names.into_iter().zip(&held).map(|(name, (_, v))| (String::from(name), v.get().0.clone())).collect()))
+    Ok(Ok(match first_not_text(&names) {
+        Some(first) => Env::NotText {
+            first: first.preview(),
+            before: names
+                .iter()
+                .filter_map(HostName::text)
+                .filter(|t| t.as_bytes() < first.code_points())
+                .map(String::from)
+                .collect(),
+        },
+        None => Env::Text(
+            names
+                .iter()
+                .zip(&held)
+                .filter_map(|(n, (_, v))| n.text().map(|t| (String::from(t), v.get().0.clone())))
+                .collect(),
+        ),
+    }))
+}
+
+/// The refusal of bindings holding a name that is not text, where the bindings' digest is computed: after the
+/// program's and the input's digests, and after any text name before it in code-point order whose encoding passes the
+/// ceiling.
+fn before_not_text(program: &Program, data: &Value, before: &[String]) -> Result<(), NoStatement> {
+    proved::program_digest(program)?;
+    proved::input_digest(data)?;
+    before.iter().try_for_each(|name| {
+        cbor::encodable_text(name)
+            .map(drop)
+            .map_err(|cause| NoStatement::BindingName { name: Preview::of(name), cause })
+    })
+}
+
+/// The refusal of a name that is not text: `BindingName`, with the canonical refusal of its unpaired surrogate.
+fn not_text<'py>(py: Python<'py>, first: &Preview) -> Result<Bound<'py, PyAny>, Fault> {
+    proved(
+        py,
+        "BindingNameUnencodable",
+        &[("name", preview(py, first)?), ("cause", CanonicalError::UnpairedSurrogate.py(py)?)],
+    )
 }
 
 #[pyfunction]
@@ -247,7 +277,14 @@ fn jlvm_statement(
         bindings_type(bindings, at(2))?;
         let g = gas_type(gas_limit, at(3))?;
         let limit = self::gas_limit(g.as_ref())?.map_err(|u| refused(unread(py, &u)))?;
-        let env = env(bindings, at(2))?.map_err(|u| refused(unread(py, &u)))?;
+        let env = match env(bindings, at(2))?.map_err(|u| refused(unread(py, &u)))? {
+            Env::Text(env) => env,
+            Env::NotText { first, before } => {
+                let data = d.get().0.clone();
+                py.detach(|| before_not_text(p, &data, &before)).map_err(|e| refused(no_statement(py, &e)))?;
+                return Err(refused(not_text(py, &first)));
+            }
+        };
         let c = Call { program: p.clone(), data: d.get().0.clone(), env, gas_limit: limit };
         let jlvm = jlvm()?;
         let s = py.detach(|| proved::statement(jlvm, &c)).map_err(|e| refused(no_statement(py, &e)))?;
@@ -288,6 +325,20 @@ fn jlvm_check_statement(
         let limit = self::gas_limit(g.as_ref())?.map_err(no_statement)?;
         let env = env(bindings, at(3))?.map_err(no_statement)?;
         let b = bytes(public_values, at(2))?;
+        let env = match env {
+            Env::Text(env) => env,
+            Env::NotText { first, before } => {
+                let data = d.get().0.clone();
+                py.detach(|| {
+                    proved::check_before_bindings(p, &data, limit, &b)?;
+                    before_not_text(p, &data, &before).map_err(CheckRefusal::NoStatement)
+                })
+                .map_err(|e| refused(check_refusal(py, &e)))?;
+                return Err(refused(
+                    not_text(py, &first).and_then(|e| proved(py, "NoStatementRefused", &[("cause", e)])),
+                ));
+            }
+        };
         let c = Call { program: p.clone(), data: d.get().0.clone(), env, gas_limit: limit };
         let jlvm = jlvm()?;
         let s = py.detach(|| proved::check_statement(jlvm, &c, &b)).map_err(|e| refused(check_refusal(py, &e)))?;

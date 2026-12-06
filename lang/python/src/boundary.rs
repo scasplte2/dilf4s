@@ -468,6 +468,64 @@ fn surrogates_passed(s: &Bound<'_, PyString>) -> PyResult<Vec<u8>> {
     Ok(encoded.cast::<PyBytes>().map_err(PyErr::from)?.as_bytes().to_vec())
 }
 
+/// A host binding's name as the caller's `str` gives it (jlvm.md section 4.1): its text, or, when it holds a surrogate
+/// code point, which no text holds, its code points in generalized UTF-8 (each surrogate in its 3-byte form, as
+/// `surrogatepass` writes it). Either form's byte order is code-point order, a surrogate its own code point, as every
+/// SDK orders names.
+pub(crate) enum HostName<'a> {
+    Text(&'a str),
+    NotText(Vec<u8>),
+}
+
+impl HostName<'_> {
+    /// The name's code points, encoded.
+    pub(crate) fn code_points(&self) -> &[u8] {
+        match self {
+            Self::Text(t) => t.as_bytes(),
+            Self::NotText(b) => b,
+        }
+    }
+
+    /// The name previewed: each surrogate as U+FFFD, three UTF-8 bytes, as every SDK previews an unpaired surrogate.
+    pub(crate) fn preview(&self) -> dilf4s_core::Preview {
+        match self {
+            Self::Text(t) => dilf4s_core::Preview::of(t),
+            Self::NotText(b) => dilf4s_core::Preview::of(&from_wtf8(b, |out, _| out.push(char::REPLACEMENT_CHARACTER))),
+        }
+    }
+
+    /// The name's text, if it is text.
+    pub(crate) const fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(t) => Some(t),
+            Self::NotText(_) => None,
+        }
+    }
+}
+
+/// The name a `str` gives, read once with the concrete API.
+pub(crate) fn host_name<'a>(s: &'a Bound<'_, PyString>) -> PyResult<HostName<'a>> {
+    let py = s.py();
+    match s.to_str() {
+        Ok(t) => Ok(HostName::Text(t)),
+        Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => Ok(HostName::NotText(surrogates_passed(s)?)),
+        Err(e) => Err(e),
+    }
+}
+
+/// The first of `names` found again, in their order: the same code points as an earlier one. Names are compared, never
+/// hashed; a dict holds two keys of the same text apart only when a `str` subclass's `__eq__` or `__hash__` tells them
+/// apart. None past it is compared.
+pub(crate) fn repeated<'n, 'a>(names: &'n [HostName<'a>]) -> Option<&'n HostName<'a>> {
+    let mut seen = alloc::collections::BTreeSet::new();
+    names.iter().find(|n| !seen.insert(n.code_points()))
+}
+
+/// The first of `names`, in code-point order, that is not text.
+pub(crate) fn first_not_text<'n, 'a>(names: &'n [HostName<'a>]) -> Option<&'n HostName<'a>> {
+    names.iter().filter(|n| n.text().is_none()).min_by(|a, b| a.code_points().cmp(b.code_points()))
+}
+
 /// JSON text, each surrogate code point (which no Rust text holds) transcribed so the parser refuses it where it
 /// stands, as the TypeScript parser refuses a lone surrogate: inside a string, where it is a character of the string,
 /// as its `\uXXXX` escape (`UnpairedSurrogate`); anywhere else (outside a string, or just after a backslash, where it
