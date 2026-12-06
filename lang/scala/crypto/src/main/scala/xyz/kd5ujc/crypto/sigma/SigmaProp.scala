@@ -90,7 +90,7 @@ object SigmaProp {
     final override def toString: String = rendered(self)
   }
 
-  private def saturated(a: Long, b: Long): Long = if (b > 0 && a > Long.MaxValue - b) Long.MaxValue else a + b
+  private[sigma] def saturated(a: Long, b: Long): Long = if (b > 0 && a > Long.MaxValue - b) Long.MaxValue else a + b
 
   /** Whether `a` and `b` are the same tree, node by node from a worklist of pairs; never `==` on a connective. */
   private def same(a: SigmaProp, b: SigmaProp): Boolean = {

@@ -89,6 +89,20 @@ object SigmaStackSuite extends SimpleIOSuite {
     }
   }
 
+  pureTest("a tree that shares its child at every level counts it once per use, saturating its leaves and proof length") {
+    leafOr { leaf =>
+      def shared(n: Int) = nest(n, leaf)(c => mirrorAnd.fromProduct(Tuple1(Vector(c, c))))
+      val (below, at) = (shared(57), shared(58))
+      // 2^57 leaves, each a response: 2^62 bytes and a challenge; 2^58 leaves' responses are 2^63 bytes, past a Long
+      expect
+        .same(
+          (58, Int.MaxValue, Sigma.ChallengeSize.toLong + (1L << 57) * Secp256k1Group.ScalarSize),
+          (below.depth, below.leaves, Sigma.proofLength(below))
+        )
+        .and(expect.same((59, Int.MaxValue, Long.MaxValue), (at.depth, at.leaves, Sigma.proofLength(at))))
+    }
+  }
+
   pureTest("a shallow proposition renders as the derived rendering would") {
     leafOr { leaf =>
       val or = mirrorOr.fromProduct(Tuple1(Vector(leaf, leaf)))

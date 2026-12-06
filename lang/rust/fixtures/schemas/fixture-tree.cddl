@@ -1,5 +1,6 @@
 ; Emitter fixture (not a dilf4s format): models that hold themselves, in each place a field can hold one. Their walks
-; (Clone, PartialEq, Debug and Drop) keep stacks of their own, so a caller can build one as deep as it likes.
+; (Clone, PartialEq and Drop) keep stacks of their own, and their Debug shows 16 levels, so a caller can build one as
+; deep as it likes.
 
 ; A record that holds itself: optionally, in an array of arrays, and as a map's values.
 node = {
@@ -29,3 +30,14 @@ maybe = { ? "inner": tree, "tag": uint }
 bare = { "size": uint }
 
 mark = "red" / "blue"
+
+; Rules named like the traits the walks implement, which name them by path: these hide none of them.
+clone = uint
+
+partial-eq = uint
+
+eq = uint
+
+drop = uint
+
+debug = uint

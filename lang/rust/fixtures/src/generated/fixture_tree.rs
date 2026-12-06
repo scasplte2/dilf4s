@@ -54,6 +54,32 @@ impl c::Model for Branch {
     }
 }
 
+/// `clone` (`shared/schemas/fixture-tree.cddl`).
+///
+/// Rules named like the traits the walks implement, which name them by path: these hide none of them.
+pub type Clone = u64;
+
+/// The codec of [`Clone`].
+pub const CLONE: c::U64In = c::UINT;
+
+/// `debug` (`shared/schemas/fixture-tree.cddl`).
+pub type Debug = u64;
+
+/// The codec of [`Debug`].
+pub const DEBUG: c::U64In = c::UINT;
+
+/// `drop` (`shared/schemas/fixture-tree.cddl`).
+pub type Drop = u64;
+
+/// The codec of [`Drop`].
+pub const DROP: c::U64In = c::UINT;
+
+/// `eq` (`shared/schemas/fixture-tree.cddl`).
+pub type Eq = u64;
+
+/// The codec of [`Eq`].
+pub const EQ: c::U64In = c::UINT;
+
 /// `forest` (`shared/schemas/fixture-tree.cddl`).
 pub type Forest = Vec<Tree>;
 
@@ -143,8 +169,8 @@ pub const NAMED: c::TextMapOf<c::VecOf<c::ModelOf<Node>>> = c::TextMapOf(ROW);
 ///
 /// A record that holds itself: optionally, in an array of arrays, and as a map's values.
 ///
-/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq`, `Debug` and `Drop` keep their own
-/// stacks (conformance.md section 4).
+/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq` and `Drop` keep their own stacks, and
+/// its `Debug` shows `c::DEBUG_DEPTH` levels (conformance.md section 4).
 pub struct Node {
     /// The `label` entry.
     pub label: String,
@@ -201,10 +227,14 @@ impl Node {
 
     /// Whether this node and `other` agree but for the `Node`s they hold, each pushed with its counterpart.
     fn matched<'a>(&'a self, other: &'a Self, out: &mut Vec<(&'a Self, &'a Self)>) -> bool {
+        let agree = self.label == other.label && self.weight == other.weight && self.next.is_some() == other.next.is_some() && self.rows.len() == other.rows.len() && self.rows.iter().zip(&other.rows).all(|(v0, w0)| v0.len() == w0.len()) && self.named.len() == other.named.len() && self.named.keys().eq(other.named.keys()) && self.named.values().zip(other.named.values()).all(|(v0, w0)| v0.len() == w0.len());
+        if !agree {
+            return false;
+        }
         if let (Some(v0), Some(w0)) = (self.next.as_deref(), other.next.as_deref()) { out.push((v0, w0)); }
         for (v0, w0) in self.rows.iter().zip(&other.rows) { out.extend(v0.iter().zip(w0)); }
         for (v0, w0) in self.named.values().zip(other.named.values()) { out.extend(v0.iter().zip(w0)); }
-        self.label == other.label && self.weight == other.weight && self.next.is_some() == other.next.is_some() && self.rows.len() == other.rows.len() && self.rows.iter().zip(&other.rows).all(|(v0, w0)| v0.len() == w0.len()) && self.named.len() == other.named.len() && self.named.keys().eq(other.named.keys()) && self.named.values().zip(other.named.values()).all(|(v0, w0)| v0.len() == w0.len())
+        true
     }
 
     /// Moves the `Node`s this node holds to `out`, a [`Self::leaf`] left where one was boxed.
@@ -230,7 +260,7 @@ impl Node {
     }
 }
 
-impl Clone for Node {
+impl core::clone::Clone for Node {
     fn clone(&self) -> Self {
         let mut copy = self.shell();
         let mut work = Vec::new();
@@ -243,7 +273,7 @@ impl Clone for Node {
     }
 }
 
-impl PartialEq for Node {
+impl core::cmp::PartialEq for Node {
     fn eq(&self, other: &Self) -> bool {
         let mut work = Vec::from([(self, other)]);
         while let Some((a, b)) = work.pop() {
@@ -255,7 +285,7 @@ impl PartialEq for Node {
     }
 }
 
-impl Eq for Node {}
+impl core::cmp::Eq for Node {}
 
 impl core::fmt::Debug for Node {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -263,7 +293,7 @@ impl core::fmt::Debug for Node {
     }
 }
 
-impl Drop for Node {
+impl core::ops::Drop for Node {
     fn drop(&mut self) {
         let mut work = Vec::new();
         self.surrender(&mut work);
@@ -272,6 +302,12 @@ impl Drop for Node {
         }
     }
 }
+
+/// `partial-eq` (`shared/schemas/fixture-tree.cddl`).
+pub type PartialEq = u64;
+
+/// The codec of [`PartialEq`].
+pub const PARTIAL_EQ: c::U64In = c::UINT;
 
 /// `row` (`shared/schemas/fixture-tree.cddl`).
 pub type Row = Vec<Node>;
@@ -290,8 +326,8 @@ pub const ROWS: c::VecOf<c::VecOf<c::ModelOf<Node>>> = c::VecOf { element: ROW, 
 /// A choice that holds itself through its records: by value, through an alias, optionally; beside a record that holds
 /// none, a text and a choice of texts.
 ///
-/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq`, `Debug` and `Drop` keep their own
-/// stacks (conformance.md section 4).
+/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq` and `Drop` keep their own stacks, and
+/// its `Debug` shows `c::DEBUG_DEPTH` levels (conformance.md section 4).
 pub enum Tree {
     /// A [`Branch`].
     Branch(Branch),
@@ -368,13 +404,21 @@ impl Tree {
     fn matched<'a>(&'a self, other: &'a Self, out: &mut Vec<(&'a Self, &'a Self)>) -> bool {
         match (self, other) {
             (Self::Branch(a), Self::Branch(b)) => {
+                let agree = a.right.len() == b.right.len();
+                if !agree {
+                    return false;
+                }
                 out.push((&a.left, &b.left));
                 out.extend(a.right.iter().zip(&b.right));
-                a.right.len() == b.right.len()
+                true
             }
             (Self::Maybe(a), Self::Maybe(b)) => {
+                let agree = a.inner.is_some() == b.inner.is_some() && a.tag == b.tag;
+                if !agree {
+                    return false;
+                }
                 if let (Some(v0), Some(w0)) = (a.inner.as_deref(), b.inner.as_deref()) { out.push((v0, w0)); }
-                a.inner.is_some() == b.inner.is_some() && a.tag == b.tag
+                true
             }
             (Self::Bare(a), Self::Bare(b)) => a == b,
             (Self::Mark(a), Self::Mark(b)) => a == b,
@@ -419,7 +463,7 @@ impl Tree {
     }
 }
 
-impl Clone for Tree {
+impl core::clone::Clone for Tree {
     fn clone(&self) -> Self {
         let mut copy = self.shell();
         let mut work = Vec::new();
@@ -432,7 +476,7 @@ impl Clone for Tree {
     }
 }
 
-impl PartialEq for Tree {
+impl core::cmp::PartialEq for Tree {
     fn eq(&self, other: &Self) -> bool {
         let mut work = Vec::from([(self, other)]);
         while let Some((a, b)) = work.pop() {
@@ -444,7 +488,7 @@ impl PartialEq for Tree {
     }
 }
 
-impl Eq for Tree {}
+impl core::cmp::Eq for Tree {}
 
 impl core::fmt::Debug for Tree {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -452,7 +496,7 @@ impl core::fmt::Debug for Tree {
     }
 }
 
-impl Drop for Tree {
+impl core::ops::Drop for Tree {
     fn drop(&mut self) {
         let mut work = Vec::new();
         self.surrender(&mut work);

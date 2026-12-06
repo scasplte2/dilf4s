@@ -182,13 +182,45 @@ object SdkSourcesSuite extends SimpleIOSuite {
   pureTest("Rust walks a model that holds itself with stacks of its own, and derives the rest") {
     val out = rust("e = a / b\na = { \"x\": e, \"y\": [* e] }\nb = { \"z\": uint }\nf = { \"w\": uint }\n")
     val walked =
-      List("impl Clone for E {", "impl PartialEq for E {", "impl Eq for E {}", "impl core::fmt::Debug for E {", "impl Drop for E {")
+      List(
+        "impl core::clone::Clone for E {",
+        "impl core::cmp::PartialEq for E {",
+        "impl core::cmp::Eq for E {}",
+        "impl core::fmt::Debug for E {",
+        "impl core::ops::Drop for E {"
+      )
     expect(out.exists(s => walked.forall(s.contains)), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(!_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub enum E")), "the choice derives none of them"))
       .and(expect(out.exists(_.contains("fn leaf() -> Self {\n        Self::B(B { z: 0 })\n    }")), "its leaf holds none of it"))
       .and(expect(out.exists(_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct A {")), "an alternative derives them"))
       .and(expect(out.exists(_.contains("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct F {")), "an acyclic record too"))
       .and(expect(out.exists(s => !s.contains("impl Drop for A") && !s.contains("impl Drop for F")), "and has no walks"))
+  }
+
+  pureTest("Rust's walks leave a value of the type where a child was: a family's kind, or an array the schema refuses") {
+    val family = rust(
+      "s-kind = \"A\" / \"B\"\ns = { \"kind\": \"A\", \"n\": uint // \"kind\": \"B\" }\nnode = { ? \"next\": node, \"status\": s }\n",
+      "t-vectors"
+    )
+    val nonEmpty = rust("node = { \"children\": [1* node] }\n")
+    def leaf(value: String) = s"fn leaf() -> Self {\n        $value\n    }"
+    expect(family.exists(_.contains(leaf("Self { next: None, status: S::B }"))), family.map(identity).fixtureAt("the family's"))
+      .and(expect(nonEmpty.exists(_.contains(leaf("Self { children: Vec::new() }"))), nonEmpty.map(identity).fixtureAt("the array's")))
+  }
+
+  pureTest("Rust's equality checks a node's fields and shape before it pushes the nodes it holds") {
+    val out = rust("e = a / b\na = { \"x\": e, \"y\": [* e], \"z\": uint }\nb = { \"z\": uint }\n")
+    val matched =
+      "(Self::A(a), Self::A(b)) => {\n" +
+      "                let agree = a.y.len() == b.y.len() && a.z == b.z;\n" +
+      "                if !agree {\n" +
+      "                    return false;\n" +
+      "                }\n" +
+      "                out.push((&a.x, &b.x));\n" +
+      "                out.extend(a.y.iter().zip(&b.y));\n" +
+      "                true\n" +
+      "            }"
+    expect(out.exists(_.contains(matched)), out.map(identity).fixtureAt("the generated sources"))
   }
 
   pureTest("Rust refuses a cycle its walks cannot keep a stack of, as typed refusals") {

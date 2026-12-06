@@ -34,16 +34,24 @@ final class Codec[A] private (
    * container refuses to open past [[CanonicalValue.MaxDepth]] before it encodes a child ([[Codec.nested]]), so a model
    * nested past it, however deep a caller built it, is `DepthExceeded`, and its children are encoded as the encoding
    * runs, never on the host's stack (conformance.md section 4). A codec built with [[Codec.apply]] takes no level.
+   *
+   * [[Codec.Level]] is opaque to Scala, which reaches a level only through [[Codec.Level.Root]] and [[Codec.nested]].
+   * Java sees an `int`: a negative level it passes is not refused at the bound by [[Codec.nested]], and a value past
+   * [[CanonicalValue.MaxDepth]] is then refused by [[CanonicalValue.array]] or [[CanonicalValue.map]] as it is built.
    */
   def encodeAt(a: A, level: Codec.Level): Codec.Encoded =
     misuse match {
-      case None    => EitherT(Eval.defer(encoding(a, level).value))
+      case None    => deferred(a, level)
       case Some(m) => EitherT.leftT(Codec.mismatch(SchemaReason.Misuse(m)))
     }
 
+  /** The encoding of `a` at `level` as a step of the encoding's own stack, its misuse checked by the caller. */
+  private def deferred(a: A, level: Codec.Level): Codec.Encoded = EitherT(Eval.defer(encoding(a, level).value))
+
   def canonical: Canonical[A] = Canonical.instance(encode)
 
-  def imap[B](to: A => B)(from: B => A): Codec[B] = Codec.leveled((b, level) => encoding(from(b), level), decoder.map(to))
+  /** This codec through `to` and `from`: its misuse, refused by the mapped codec's [[encodeAt]], and a deferred step. */
+  def imap[B](to: A => B)(from: B => A): Codec[B] = Codec.leveled((b, level) => deferred(from(b), level), decoder.map(to))
 }
 
 object Codec {
@@ -118,7 +126,7 @@ object Codec {
   def defer[A](codec: => Codec[A]): Codec[A] = {
     lazy val c = codec
     leveled(
-      (a, level) => c.encoding(a, level),
+      (a, level) => c.deferred(a, level),
       CanonicalDecoder.carrying(List(c.decoder))((v: CanonicalValue) => c.decoder.decodeUnchecked(v))
     )
   }

@@ -56,8 +56,8 @@ impl c::Model for JlvmArray {
 
 /// `jlvm-expr` (`shared/schemas/jlvm.cddl`).
 ///
-/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq`, `Debug` and `Drop` keep their own
-/// stacks (conformance.md section 4).
+/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq` and `Drop` keep their own stacks, and
+/// its `Debug` shows `c::DEBUG_DEPTH` levels (conformance.md section 4).
 pub enum JlvmExpr {
     /// A [`JlvmNull`].
     JlvmNull(JlvmNull),
@@ -154,24 +154,44 @@ impl JlvmExpr {
             (Self::JlvmLit(a), Self::JlvmLit(b)) => a == b,
             (Self::JlvmVar(a), Self::JlvmVar(b)) => a == b,
             (Self::JlvmVarAt(a), Self::JlvmVarAt(b)) => {
+                let agree = a.default == b.default;
+                if !agree {
+                    return false;
+                }
                 out.push((&a.path, &b.path));
-                a.default == b.default
+                true
             }
             (Self::JlvmApply(a), Self::JlvmApply(b)) => {
+                let agree = a.op == b.op && a.args.len() == b.args.len();
+                if !agree {
+                    return false;
+                }
                 out.extend(a.args.iter().zip(&b.args));
-                a.op == b.op && a.args.len() == b.args.len()
+                true
             }
             (Self::JlvmSpread(a), Self::JlvmSpread(b)) => {
+                let agree = a.spread == b.spread;
+                if !agree {
+                    return false;
+                }
                 out.push((&a.arg, &b.arg));
-                a.spread == b.spread
+                true
             }
             (Self::JlvmArray(a), Self::JlvmArray(b)) => {
+                let agree = a.arr.len() == b.arr.len();
+                if !agree {
+                    return false;
+                }
                 out.extend(a.arr.iter().zip(&b.arr));
-                a.arr.len() == b.arr.len()
+                true
             }
             (Self::JlvmMap(a), Self::JlvmMap(b)) => {
+                let agree = a.map.len() == b.map.len() && a.map.keys().eq(b.map.keys());
+                if !agree {
+                    return false;
+                }
                 out.extend(a.map.values().zip(b.map.values()));
-                a.map.len() == b.map.len() && a.map.keys().eq(b.map.keys())
+                true
             }
             _ => false,
         }
@@ -231,7 +251,7 @@ impl JlvmExpr {
     }
 }
 
-impl Clone for JlvmExpr {
+impl core::clone::Clone for JlvmExpr {
     fn clone(&self) -> Self {
         let mut copy = self.shell();
         let mut work = Vec::new();
@@ -244,7 +264,7 @@ impl Clone for JlvmExpr {
     }
 }
 
-impl PartialEq for JlvmExpr {
+impl core::cmp::PartialEq for JlvmExpr {
     fn eq(&self, other: &Self) -> bool {
         let mut work = Vec::from([(self, other)]);
         while let Some((a, b)) = work.pop() {
@@ -256,7 +276,7 @@ impl PartialEq for JlvmExpr {
     }
 }
 
-impl Eq for JlvmExpr {}
+impl core::cmp::Eq for JlvmExpr {}
 
 impl core::fmt::Debug for JlvmExpr {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -264,7 +284,7 @@ impl core::fmt::Debug for JlvmExpr {
     }
 }
 
-impl Drop for JlvmExpr {
+impl core::ops::Drop for JlvmExpr {
     fn drop(&mut self) {
         let mut work = Vec::new();
         self.surrender(&mut work);

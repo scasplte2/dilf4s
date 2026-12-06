@@ -208,7 +208,11 @@ enum ProfileRefusal {
    */
   case RecursionThroughSeveral(rules: Vector[QName])
 
-  /** A recursive rule no value of which holds none of itself: nothing a walk could leave where it takes a child. */
+  /**
+   * A recursive rule whose generated type has no value that holds none of itself: nothing a walk could leave where it
+   * takes a child. This is the type's, not the wire's: an empty array the schema refuses (`[1* node]`) is such a
+   * value, and the walks are generated; a schema with no finite value is the schema's concern, not the walks'.
+   */
   case RecursionWithoutLeaf(rule: QName)
 
   def message: String = this match {
@@ -261,7 +265,7 @@ enum ProfileRefusal {
     case ForLanguage(language, reason)   => s"${reason.message} ($language)"
     case RecursionThroughSeveral(rules) =>
       s"a cycle whose records hold ${rules.map(_.name).mkString(", ")} (a recursive model's walks keep a stack of one rule)"
-    case RecursionWithoutLeaf(q) => s"recursive rule ${q.name} with no value that holds none of itself"
+    case RecursionWithoutLeaf(q) => s"recursive rule ${q.name} whose type has no value that holds none of itself"
   }
 
 }

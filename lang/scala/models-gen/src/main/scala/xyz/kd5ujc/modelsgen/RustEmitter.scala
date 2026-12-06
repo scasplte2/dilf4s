@@ -275,8 +275,9 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
 
   /**
    * A value of `t` that holds no rule of `avoid`, cheapest first (a text, then a choice of texts, then the record of
-   * fewest fields), written in module `from`; none when every value of `t` holds one. A walk puts it where a child is
-   * still to come or was taken, and never reads it.
+   * fewest fields, a family's kind of fewest fields), written in module `from`; none when every value of `t` holds one.
+   * A walk puts it where a child is still to come or was taken, and never reads it: it is a value of the Rust type, which
+   * the schema may refuse (an empty array of at least one element).
    */
   private def placeholder(t: FieldType, avoid: Set[QName], from: String, seen: Set[QName]): Option[String] = t match {
     case FieldType.Uint | FieldType.Int | FieldType.Nint => Some("0")
@@ -304,19 +305,27 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
       case ModelRule.Enumeration(cases)  => cases.headOption.map { case (l, _) => s"$name::${CanonicalEmitter.pascal(l)}" }
       case ModelRule.NamedTexts(members) => members.headOption.map(m => s"$name::${m.name}")
       case ModelRule.Record(fs) =>
-        fs.filter(f =>
-          f.tpe match {
-            case FieldType.LitInt(_) | FieldType.LitText(_) => false
-            case _                                          => true
-          }
-        ).traverse { f =>
-          val boxed = f.tpe match {
-            case FieldType.Ref(r) => reaches(r, q)
-            case _                => false
-          }
-          if (f.optional) Some(s"${fieldName(f.key)}: None")
-          else placeholder(f.tpe, avoid, from, seen).map(v => s"${fieldName(f.key)}: ${if (boxed) s"Box::new($v)" else v}")
-        }.map(vs => if (vs.isEmpty) name else s"$name { ${vs.mkString(", ")} }")
+        filled(
+          q,
+          fs.filter(f =>
+            f.tpe match {
+              case FieldType.LitInt(_) | FieldType.LitText(_) => false
+              case _                                          => true
+            }
+          ),
+          avoid,
+          from,
+          seen
+        ).map(vs => if (vs.isEmpty) name else s"$name { ${vs.mkString(", ")} }")
+      case ModelRule.ErrorFamily(_, cases) =>
+        cases
+          .sortBy(_.fields.size)
+          .iterator
+          .flatMap(c =>
+            filled(q, c.fields, avoid, from, seen)
+              .map(vs => if (vs.isEmpty) s"$name::${c.kind}" else s"$name::${c.kind} { ${vs.mkString(", ")} }")
+          )
+          .nextOption()
       case ModelRule.Union(as, texts, cs) =>
         def fewest(a: UnionAlternative) = models.get(a.rule).collect { case ModelRule.Record(fs) => fs.size }.getOrElse(Int.MaxValue)
         texts.headOption
@@ -334,6 +343,17 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
       case _ => None
     }
   }
+
+  /** `name: value` for each of rule `q`'s fields `fs`, a [[placeholder]] for each, `None` for an optional one. */
+  private def filled(q: QName, fs: Vector[ProfileField], avoid: Set[QName], from: String, seen: Set[QName]): Option[Vector[String]] =
+    fs.traverse { f =>
+      val boxed = f.tpe match {
+        case FieldType.Ref(r) => reaches(r, q)
+        case _                => false
+      }
+      if (f.optional) Some(s"${fieldName(f.key)}: None")
+      else placeholder(f.tpe, avoid, from, seen).map(v => s"${fieldName(f.key)}: ${if (boxed) s"Box::new($v)" else v}")
+    }
 
   /** A data field of a record a walk takes apart: its Rust name, and where it holds the recursive rule, if it does. */
   private final case class Part(name: String, optional: Boolean, boxed: Boolean, copy: Boolean, holds: Option[Holding]) {
@@ -388,13 +408,14 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
   /** The derive a model has: none of `Clone`, `Debug` and `PartialEq` for a recursive rule's pivot, whose walks implement them. */
   private def derives(walked: Option[String], all: String): String =
     walked.fold(s"#[derive($all)]")(_ =>
-      "///\n/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq`, `Debug` and `Drop` keep their own\n/// stacks (conformance.md section 4)."
+      "///\n/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq` and `Drop` keep their own stacks, and\n/// its `Debug` shows `c::DEBUG_DEPTH` levels (conformance.md section 4)."
     )
 
   /**
-   * The walks of recursive model `n` (a choice of `alternatives`, or a record of `fields`): its `Clone`, `PartialEq`,
-   * `Debug` and `Drop`, each with a stack of its own nodes, never the native one; `Debug` shows what a derived one would,
-   * to `c::DEBUG_DEPTH` levels. `leaf` is a value of it that holds none of it.
+   * The walks of recursive model `n` (a choice of `alternatives`, or a record of `fields`): its `Clone`, `PartialEq` and
+   * `Drop`, each with a stack of its own nodes, never the native one, and its `Debug`, which shows what a derived one
+   * would to `c::DEBUG_DEPTH` levels, recursing that far and no further. `leaf` is a value of it that holds none of it.
+   * The traits are named by path, so a rule named like one (`clone = uint`) does not hide it.
    */
   private def walks(n: String, leaf: String, shape: Either[Vector[Alternative], Vector[Part]]): String = {
     def v(i:        Int) = s"v$i"
@@ -484,9 +505,13 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
         case Some(h) => shapeOf(h, x, y, true, 0)
       }
     }
+    // the fields' and shapes' checks first, so no pair is pushed for nodes that already differ
     def matchedBody(ps: Vector[Part], a: String, b: String, indent: String): String = {
       val checks = ps.flatMap(checkPart(_, a, b))
-      (holding(ps).flatMap(pushPart(_, a, b)) :+ (if (checks.isEmpty) "true" else checks.mkString(" && "))).map(indent + _).mkString("\n")
+      val pushes = holding(ps).flatMap(pushPart(_, a, b))
+      val refused =
+        Option.when(checks.nonEmpty)(s"let agree = ${checks.mkString(" && ")};\n${indent}if !agree {\n$indent    return false;\n$indent}")
+      (refused.toVector ++ pushes :+ "true").map(indent + _).mkString("\n")
     }
     def ownedOf(h: Holding, e: String, boxed: Boolean, i: Int): String = h match {
       case Holding.Node                   => s"out.push(${if (boxed) s"*$e" else e});"
@@ -611,7 +636,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
        |    }
        |}
        |
-       |impl Clone for $n {
+       |impl core::clone::Clone for $n {
        |    fn clone(&self) -> Self {
        |        let mut copy = self.shell();
        |        let mut work = Vec::new();
@@ -624,7 +649,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
        |    }
        |}
        |
-       |impl PartialEq for $n {
+       |impl core::cmp::PartialEq for $n {
        |    fn eq(&self, other: &Self) -> bool {
        |        let mut work = Vec::from([(self, other)]);
        |        while let Some((a, b)) = work.pop() {
@@ -636,7 +661,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
        |    }
        |}
        |
-       |impl Eq for $n {}
+       |impl core::cmp::Eq for $n {}
        |
        |impl core::fmt::Debug for $n {
        |    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -644,7 +669,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
        |    }
        |}
        |
-       |impl Drop for $n {
+       |impl core::ops::Drop for $n {
        |    fn drop(&mut self) {
        |        let mut work = Vec::new();
        |        self.surrender(&mut work);

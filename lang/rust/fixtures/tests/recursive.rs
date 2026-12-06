@@ -1,6 +1,6 @@
-//! Models that hold themselves are cloned, compared, formatted and dropped with stacks of their own (conformance.md
-//! section 4): a model a caller nests 20,000 deep, through each place a field can hold one, on a thread of a normal
-//! stack.
+//! Models that hold themselves are cloned, compared and dropped with stacks of their own, and formatted 16 levels deep
+//! (conformance.md section 4): a model a caller nests 20,000 deep, through each place a field can hold one, on a thread
+//! of a normal stack.
 
 #![allow(clippy::expect_used, reason = "tests fail by panicking")]
 

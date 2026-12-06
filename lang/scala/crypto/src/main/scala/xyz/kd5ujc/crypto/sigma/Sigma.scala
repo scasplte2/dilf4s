@@ -35,8 +35,9 @@ object Sigma {
   /**
    * The exact length of every proof of `prop`, in O(1): each node holds the length of its part, computed as it was built
    * (a leaf's response, an `or`'s children's challenges but the last, a threshold's coefficients, and its children's).
+   * Saturated at `Long.MaxValue`, which no proof is long enough to have: a tree that shares a child may count more.
    */
-  def proofLength(prop: SigmaProp): Long = ChallengeSize.toLong + prop.proofBody
+  def proofLength(prop: SigmaProp): Long = SigmaProp.saturated(ChallengeSize.toLong, prop.proofBody)
 
   // ---- the checked tree: every node with its challenge, every leaf with its response
 

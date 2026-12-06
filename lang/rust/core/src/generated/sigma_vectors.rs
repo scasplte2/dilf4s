@@ -135,8 +135,8 @@ impl core::fmt::Display for SigmaKind {
 /// The JLVM form of a proposition (docs/specs/sigma.md section 3). Shape only: which fields each type takes is checked
 /// by the domain decoder (SigmaProp.fromCanonical).
 ///
-/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq`, `Debug` and `Drop` keep their own
-/// stacks (conformance.md section 4).
+/// It holds itself, as deep as a caller builds it: its `Clone`, `PartialEq` and `Drop` keep their own stacks, and
+/// its `Debug` shows `c::DEBUG_DEPTH` levels (conformance.md section 4).
 pub struct SigmaProposition {
     /// The `type` entry.
     pub r#type: SigmaType,
@@ -203,8 +203,12 @@ impl SigmaProposition {
 
     /// Whether this node and `other` agree but for the `SigmaProposition`s they hold, each pushed with its counterpart.
     fn matched<'a>(&'a self, other: &'a Self, out: &mut Vec<(&'a Self, &'a Self)>) -> bool {
+        let agree = self.r#type == other.r#type && self.pk == other.pk && self.g == other.g && self.h == other.h && self.u == other.u && self.v == other.v && self.k == other.k && self.children.is_some() == other.children.is_some() && self.children.as_ref().zip(other.children.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len());
+        if !agree {
+            return false;
+        }
         if let (Some(v0), Some(w0)) = (self.children.as_ref(), other.children.as_ref()) { out.extend(v0.iter().zip(w0)); }
-        self.r#type == other.r#type && self.pk == other.pk && self.g == other.g && self.h == other.h && self.u == other.u && self.v == other.v && self.k == other.k && self.children.is_some() == other.children.is_some() && self.children.as_ref().zip(other.children.as_ref()).is_none_or(|(v0, w0)| v0.len() == w0.len())
+        true
     }
 
     /// Moves the `SigmaProposition`s this node holds to `out`, a [`Self::leaf`] left where one was boxed.
@@ -231,7 +235,7 @@ impl SigmaProposition {
     }
 }
 
-impl Clone for SigmaProposition {
+impl core::clone::Clone for SigmaProposition {
     fn clone(&self) -> Self {
         let mut copy = self.shell();
         let mut work = Vec::new();
@@ -244,7 +248,7 @@ impl Clone for SigmaProposition {
     }
 }
 
-impl PartialEq for SigmaProposition {
+impl core::cmp::PartialEq for SigmaProposition {
     fn eq(&self, other: &Self) -> bool {
         let mut work = Vec::from([(self, other)]);
         while let Some((a, b)) = work.pop() {
@@ -256,7 +260,7 @@ impl PartialEq for SigmaProposition {
     }
 }
 
-impl Eq for SigmaProposition {}
+impl core::cmp::Eq for SigmaProposition {}
 
 impl core::fmt::Debug for SigmaProposition {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -264,7 +268,7 @@ impl core::fmt::Debug for SigmaProposition {
     }
 }
 
-impl Drop for SigmaProposition {
+impl core::ops::Drop for SigmaProposition {
     fn drop(&mut self) {
         let mut work = Vec::new();
         self.surrender(&mut work);

@@ -49,6 +49,14 @@ object CodecStackSuite extends SimpleIOSuite {
     }
   }
 
+  test("a codec mapped, or deferred, 20,000 times over encodes a step at a time") {
+    val mapped = (1 to Deep).foldLeft(Codec.bool)((c, _) => c.imap(identity)(identity))
+    val deferred = (1 to Deep).foldLeft(Codec.bool)((c, _) => Codec.defer(c))
+    StackProbe.fits("20,000 codecs")((mapped.encode(true), deferred.encode(false))) { rs =>
+      expect.same((Right(CanonicalValue.CBool(true)), Right(CanonicalValue.CBool(false))), rs)
+    }
+  }
+
   pureTest("an array is refused at the bound before its length is checked, and for its length a level above") {
     def at(n: Int) = (1 to n).toList.foldM(Codec.Level.Root)((level, _) => Codec.nested(level))
     val none = Codec.vector(Codec.bool, 0, Some(0))
