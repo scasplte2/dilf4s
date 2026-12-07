@@ -12,7 +12,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use dilf4s_core::Preview;
 
-use crate::error::{KeyError, MnemonicReason, PassphraseReason, WordListReason};
+use crate::error::{KeyError, MnemonicReason, PassphraseReason, RngError, WordListReason};
 use crate::keys::unicode15::assigned_text;
 use crate::secret::{Secret, SecretBytes};
 use crate::util::{sha256, size};
@@ -191,18 +191,19 @@ pub fn to_mnemonic(entropy: &[u8], list: &WordList) -> Result<Mnemonic, KeyError
     Ok(Mnemonic { words, separator: list.separator })
 }
 
-/// A fresh mnemonic from `entropy_bytes` (16, 20, 24, 28 or 32) of randomness drawn from `rng`.
+/// A fresh mnemonic from `entropy_bytes` (16, 20, 24, 28 or 32) of randomness drawn from `rng`. Another count is
+/// refused before anything is drawn; a generator that fails is `Randomness`.
 pub fn generate<R: rand_core::CryptoRng + rand_core::RngCore + ?Sized>(
     entropy_bytes: usize,
     list: &WordList,
     rng: &mut R,
-) -> Result<Mnemonic, KeyError> {
+) -> Result<Mnemonic, RngError<KeyError>> {
     if !ENTROPY_LENGTHS.contains(&entropy_bytes) {
-        return Err(KeyError::InvalidEntropy { actual: Some(size(entropy_bytes)) });
+        return Err(KeyError::InvalidEntropy { actual: Some(size(entropy_bytes)) }.into());
     }
     let mut entropy = Zeroizing::new(alloc::vec![0u8; entropy_bytes]);
-    rng.fill_bytes(&mut entropy);
-    to_mnemonic(&entropy, list)
+    rng.try_fill_bytes(&mut entropy).map_err(RngError::Randomness)?;
+    Ok(to_mnemonic(&entropy, list)?)
 }
 
 /// `InvalidWordList` for `reason`, naming no separator.

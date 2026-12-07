@@ -103,6 +103,19 @@ A refusal costs no more than the spec says, whatever the input:
   sibling count in `Poseidon.verifyInclusion` and `verifyAbsence` (`Depth`, `DepthMismatch`) the depth in `treeRoot`,
   and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
+- The TypeScript sigma prover (`sigma.prove`, `proveValue`, `proveWithSeed`, `proveValueWithSeed`) checks its
+  arguments' types in argument order, each in O(1), before it copies anything: the proposition, the secrets as an
+  array, the message as bytes, then the seed as bytes or the source of randomness as a function. A canonical form
+  (`proveValue`, `proveValueWithSeed`) over the weight bound is known from its cached weight in O(1) too, and is
+  refused after every type (`InvalidProposition` holding the decoder's `Weight`). Only when one of these refuses does
+  it read the secrets' items, by type alone, each once and keeping nothing, so a secret that is not bytes is still
+  refused first, and a source a secret's getter revoked is refused before the weight. A call of the right types then
+  copies the secrets, checks the source again, and decodes the form. A fixed-seed call plans (§7, step 1) next and
+  copies the message and the seed only once the secrets satisfy the proposition. A drawing call copies the message,
+  calls the source, and then plans, as Rust's `prove` draws before it plans. So a call refused before the message is
+  copied (for a type, the form's decoding or weight, or, in a fixed-seed call, secrets that do not satisfy the
+  proposition) copies neither the message nor the seed; a drawing call whose secrets do not satisfy the proposition is
+  refused after its message is copied and its seed drawn.
 
 - **`let`.** Compiling a `let` checks its arguments' shape, `[bindings, body]`, in O(1) before it reads any binding
   (`jlvm.md` §4.2), so arguments other than those are refused as `BindingsShape` without reading the bindings.
@@ -293,8 +306,8 @@ Within the families whose rows record the whole error, some reasons have no row 
 `BackendFailure` (the reference's gnark engine only; the vectors are the pure engines'), the KES inconsistency
 `Truncated` (the Rust SDK's decoder reports it rather than assume the key's layout; no input reaches it, the key's
 width being checked first), the VRF hash-to-curve reason `pointDecode` (the reference's prover only), every
-`sigma-prover-error` (no vector records a refusal to prove: the proofs the reference and the Rust SDK make are pinned
-byte for byte instead), and the JLVM reasons no program's text or canonical form
+`sigma-prover-error` (no vector records a refusal to prove: the proofs the reference, the Rust SDK and the TypeScript
+SDK make are pinned byte for byte instead), and the JLVM reasons no program's text or canonical form
 reaches (`jlvm.md` §3: the evaluator's own faults, rendering, programs built through an API, a malformed text result
 and a negative gas limit).
 
