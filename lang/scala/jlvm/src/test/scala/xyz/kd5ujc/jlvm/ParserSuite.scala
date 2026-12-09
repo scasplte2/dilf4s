@@ -432,6 +432,23 @@ object ParserSuite extends SimpleIOSuite with Checkers {
       )
   }
 
+  pureTest("a map expression is written and checked in code-point order of its keys, whatever ordering its map was built with") {
+    def number(n:        BigInt, d: BigInt): CanonicalValue = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(n, d).fixture).fixture
+    def reversed(fields: (String, Expr)*): Expr = Expr.Obj(scala.collection.immutable.TreeMap(fields*)(using Ordering.String.reverse))
+    val unwritable = reversed("b" -> Expr.Lit(number(1, BigInt(2).pow(10001))), "aa" -> Expr.Lit(number(1, 3)))
+    expect
+      .same(
+        Left(Malformed(MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(NotJson.NonTerminatingRational))))),
+        Program.from(unwritable).map(_ => ())
+      )
+      .and(
+        expect.same(
+          Right("""{"aa":1,"b":2}"""),
+          Program.from(reversed("b" -> Expr.Lit(CInt(2)), "aa" -> Expr.Lit(CInt(1)))).flatMap(Parser.render)
+        )
+      )
+  }
+
   pureTest("a computed var's path is rendered, and refused, before its default: in the program's order (jlvm.md section 1)") {
     val hexText = CanonicalValue.text("0xab").fixture
     val third = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fixture).fixture

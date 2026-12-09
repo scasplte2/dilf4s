@@ -32,8 +32,8 @@ function quoted(s: string): Rendered<string> {
   return r.ok ? r : bad(malformed({ kind: "Render", cause: r.error }));
 }
 
-const member = (name: string, arg: Out): Rendered<Out> => {
-  const k = quoted(name);
+const member = (name: string, arg: Out, w: Writer): Rendered<Out> => {
+  const k = w.name(name);
   return k.ok ? good({ t: "obj", fields: [[k.value, arg]] }) : k;
 };
 
@@ -124,28 +124,41 @@ function checkValue(root: Value): JlvmError | undefined {
   return hasHexText(root) ? malformed({ kind: "HexTextSurface" }) : undefined;
 }
 
-/** What the walk does with a literal or default: writes its rendering, or only checks that it has one. */
-type Literal = (v: Value) => Rendered<Out>;
+/**
+ * What the walk does with what it writes: renders it, or only checks that each literal and default has a surface form,
+ * writing no name, key or literal. A name or key never fails to render once a program's canonical form exists: it is
+ * valid text, far under the rendering bound.
+ */
+interface Writer {
+  readonly literal: (v: Value) => Rendered<Out>;
+  readonly name: (s: string) => Rendered<string>;
+}
 
-const written: Literal = (v) => {
-  const r = renderValue(v);
-  return r.ok ? good(raw(r.value)) : r;
+const written: Writer = {
+  literal: (v) => {
+    const r = renderValue(v);
+    return r.ok ? good(raw(r.value)) : r;
+  },
+  name: quoted,
 };
 
 const NOTHING: Out = raw("");
 
-const checked: Literal = (v) => {
-  const e = checkValue(v);
-  return e === undefined ? good(NOTHING) : bad(e);
+const checked: Writer = {
+  literal: (v) => {
+    const e = checkValue(v);
+    return e === undefined ? good(NOTHING) : bad(e);
+  },
+  name: () => good(""),
 };
 
-const quote = (v: Value, literal: Literal): Rendered<Out> => {
-  const l = literal(v);
-  return l.ok ? member("literal", l.value) : l;
+const quote = (v: Value, w: Writer): Rendered<Out> => {
+  const l = w.literal(v);
+  return l.ok ? member("literal", l.value, w) : l;
 };
 
 /** A default as written: an array or map is quoted. */
-const defaultJson = (d: Value, literal: Literal): Rendered<Out> => (d.kind === "array" || d.kind === "map" ? quote(d, literal) : literal(d));
+const defaultJson = (d: Value, w: Writer): Rendered<Out> => (d.kind === "array" || d.kind === "map" ? quote(d, w) : w.literal(d));
 
 /** A node's children to render, and how their JSON makes the node's. */
 interface Plan {
@@ -158,18 +171,18 @@ const isPlan = (p: Planned): p is Plan => "kids" in p;
 
 const NONE: Out = raw("null");
 
-function plan(e: Expr, literal: Literal): Planned {
+function plan(e: Expr, w: Writer): Planned {
   const v = view(e);
   switch (v.t) {
     case "lit":
       if (v.value === undefined) return good(raw("null"));
-      return v.value.kind === "array" || v.value.kind === "map" ? quote(v.value, literal) : literal(v.value);
+      return v.value.kind === "array" || v.value.kind === "map" ? quote(v.value, w) : w.literal(v.value);
     case "var": {
-      const r = quoted(v.path);
+      const r = w.name(v.path);
       if (!r.ok) return r;
-      if (v.default === undefined) return member("var", raw(r.value));
-      const d = defaultJson(v.default, literal);
-      return d.ok ? member("var", arr([raw(r.value), d.value])) : d;
+      if (v.default === undefined) return member("var", raw(r.value), w);
+      const d = defaultJson(v.default, w);
+      return d.ok ? member("var", arr([raw(r.value), d.value]), w) : d;
     }
     case "varAt": {
       // a literal path is quoted, or it would read as a static one; an object path with no default is written bare, so
@@ -177,14 +190,14 @@ function plan(e: Expr, literal: Literal): Planned {
       // The path is rendered, and refused, before the default (jlvm.md section 1: in the program's order).
       const dflt = v.default;
       const finish = (pj: Out): Rendered<Out> => {
-        if (dflt === undefined) return pj.t === "obj" ? member("var", pj) : member("var", arr([pj]));
-        const d = defaultJson(dflt, literal);
-        return d.ok ? member("var", arr([pj, d.value])) : d;
+        if (dflt === undefined) return pj.t === "obj" ? member("var", pj, w) : member("var", arr([pj]), w);
+        const d = defaultJson(dflt, w);
+        return d.ok ? member("var", arr([pj, d.value]), w) : d;
       };
       const p = view(v.path);
       if (p.t === "lit") {
         // every literal path is quoted, the null literal too: a bare null reads back as no path
-        const q = quote(p.value ?? Value.null, literal);
+        const q = quote(p.value ?? Value.null, w);
         return q.ok ? finish(q.value) : q;
       }
       return { kids: [v.path], combine: ([pj = NONE]) => finish(pj) };
@@ -209,23 +222,23 @@ function plan(e: Expr, literal: Literal): Planned {
               at += pair !== undefined ? 2 : 1;
               return o;
             });
-            return member("let", arr([arr(ps), outs[at] ?? NONE]));
+            return member("let", arr([arr(ps), outs[at] ?? NONE]), w);
           },
         };
       }
       const op = v.op;
-      return { kids: v.args, combine: (outs) => member(op, arr(outs)) };
+      return { kids: v.args, combine: (outs) => member(op, arr(outs), w) };
     }
     case "spread": {
       const op = v.op;
-      return { kids: [v.arg], combine: ([a = NONE]) => member(op, a) };
+      return { kids: [v.arg], combine: ([a = NONE]) => member(op, a, w) };
     }
     case "arr": {
       // a leading text naming a call is quoted: unquoted, the array would not parse
       const [first] = v.items;
       const head = first === undefined ? undefined : view(first);
       if (head?.t === "lit" && head.value?.kind === "text" && callName(head.value.value)) {
-        const q = quote(head.value, literal);
+        const q = quote(head.value, w);
         if (!q.ok) return q;
         const quotedHead = q.value;
         return { kids: v.items.slice(1), combine: (outs) => good(arr([quotedHead, ...outs])) };
@@ -239,15 +252,15 @@ function plan(e: Expr, literal: Literal): Planned {
         combine: (outs) => {
           const named: (readonly [string, Out])[] = [];
           for (const [i, [k]] of fields.entries()) {
-            const q = quoted(k);
+            const q = w.name(k);
             if (!q.ok) return q;
             named.push([q.value, outs[i] ?? NONE]);
           }
           const [only] = fields;
           const [onlyOut] = outs;
           if (fields.length === 1 && only !== undefined && onlyOut !== undefined && !only[0].startsWith("_")) {
-            const inner = member(only[0], onlyOut);
-            return inner.ok ? member("object", inner.value) : inner;
+            const inner = member(only[0], onlyOut, w);
+            return inner.ok ? member("object", inner.value, w) : inner;
           }
           return good({ t: "obj", fields: named });
         },
@@ -314,14 +327,14 @@ export function surfaceRefusal(expr: Expr): JlvmError | undefined {
 }
 
 /** The surface of `root`, still in parts: a worklist, so a deep tree never recurses. */
-function outOf(root: Expr, literal: Literal): Rendered<Out> {
-  const first = plan(root, literal);
+function outOf(root: Expr, w: Writer): Rendered<Out> {
+  const first = plan(root, w);
   if (!isPlan(first)) return first;
   const stack: { readonly plan: Plan; readonly out: Out[] }[] = [{ plan: first, out: [] }];
   for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
     const next = top.plan.kids[top.out.length];
     if (next !== undefined) {
-      const p = plan(next, literal);
+      const p = plan(next, w);
       if (!isPlan(p)) {
         if (!p.ok) return p;
         top.out.push(p.value);
