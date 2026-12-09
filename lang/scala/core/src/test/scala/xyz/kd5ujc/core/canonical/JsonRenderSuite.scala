@@ -3,6 +3,7 @@ package xyz.kd5ujc.core.canonical
 import java.nio.charset.StandardCharsets.UTF_8
 
 import cats.Eval
+import cats.data.State
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalError._
@@ -190,5 +191,118 @@ object JsonRenderSuite extends SimpleIOSuite with Checkers {
       Left(NotJsonRepresentable(NotJson.NonTerminatingRational)) -> 6
     )
     expect.same(Nil, mismatched).and(expect.same(expected, counts))
+  }
+
+  /**
+   * The seeded cases the Scala, Rust and TypeScript cores draw alike (splitmix64 from `0x6a6c766d`), so that each one's
+   * check is held to its own renderer on the same rationals, and the outcomes pinned below are the same three times
+   * over. A case is a denominator `2^twos 5^fives`, one time in twenty times 3, 7, 9, 11, 13 or `2^61 - 1`, over a
+   * numerator near the digit bound for it (`d 10^(10000 - max(twos, fives))`), near a power of two there, or of any
+   * width.
+   */
+  private object DecimalCases {
+    final case class Case(numerator: BigInt, denominator: BigInt)
+
+    private val next: State[Long, Long] = State { previous =>
+      val state = previous + 0x9e3779b97f4a7c15L
+      val mixed = (state ^ (state >>> 30)) * 0xbf58476d1ce4e5b9L
+      val again = (mixed ^ (mixed >>> 27)) * 0x94d049bb133111ebL
+      (state, again ^ (again >>> 31))
+    }
+
+    private def below(bound: Long): State[Long, Long] = next.map(java.lang.Long.remainderUnsigned(_, bound))
+
+    private val WordMask = (BigInt(1) << 64) - 1
+
+    /** A number exactly `width` bits wide: `ceil(width / 64)` draws, most significant first, cut to `width` bits, its top bit set. */
+    private def bits(width: Long): State[Long, BigInt] =
+      next.replicateA(((width + 63) / 64).toInt).map { words =>
+        val drawn = words.foldLeft(BigInt(0))((acc, w) => (acc << 64) | (BigInt(w) & WordMask))
+        (drawn & ((BigInt(1) << width.toInt) - 1)) | (BigInt(1) << (width.toInt - 1))
+      }
+
+    private def pick(small: Long, near: Long, wide: Long): State[Long, Long] =
+      below(3).flatMap {
+        case 0 => below(small)
+        case 1 => below(21).map(near + _)
+        case _ => below(wide)
+      }
+
+    private val exponents: State[Long, (Long, Long)] = below(10).flatMap { kind =>
+      if (kind < 4) (pick(41, 9990, 14001), pick(41, 9990, 14307)).tupled
+      else if (kind < 7)
+        for {
+          which <- below(3)
+          scale <- which match {
+            case 0 => below(10000).map(_ + 1)
+            case 1 => below(6).map(_ + 9995)
+            case _ => below(30).map(_ + 1)
+          }
+          side  <- below(2)
+          other <- below(scale + 1)
+        } yield if (side == 0) (scale, other) else (other, scale)
+      else (below(3001), below(3001)).tupled
+    }
+
+    /** `(twos, fives, d)`, drawn again until `d` is past 1 and within the width bound. */
+    private def denominator: State[Long, (Long, Long, BigInt)] =
+      for {
+        exps <- exponents
+        extra <- below(20).flatMap(e =>
+          if (e == 0) below(6).map(i => Vector(3L, 7L, 9L, 11L, 13L, (1L << 61) - 1)(i.toInt)) else State.pure(1L)
+        )
+        d = (BigInt(1) << exps._1.toInt) * BigInt(5).pow(exps._2.toInt) * extra
+        found <-
+          if (d > 1 && d.bitLength <= CanonicalValue.MaxRationalBits) State.pure[Long, (Long, Long, BigInt)]((exps._1, exps._2, d))
+          else denominator
+      } yield found
+
+    val draw: State[Long, Case] =
+      for {
+        over <- denominator
+        (twos, fives, d) = over
+        bound = d * BigInt(10).pow(math.max(0, 10000 - math.max(twos, fives).toInt))
+        mode <- below(20)
+        n <-
+          if (mode < 8) below(101).map(r => bound + r - 50)
+          else if (mode < 14) below(9).flatMap(r => bits(math.max(1L, bound.bitLength + r - 4)))
+          else if (mode < 17) (below(7), below(7)).mapN((r, o) => (BigInt(1) << math.max(0L, bound.bitLength + r - 3).toInt) + o - 3)
+          else below(CanonicalValue.MaxRationalBits.toLong).flatMap(r => bits(r + 1))
+        sign <- below(2)
+      } yield Case(if (sign == 0) -n else n, d)
+  }
+
+  pureTest("a rational's decimal is found without writing it, as writing it finds, on the seeded cases every core draws alike") {
+    // the outcomes, in order, fold into an FNV-1a digest of their tags (written 0, over-long 1, non-terminating 2,
+    // skipped 3); the Rust and TypeScript cores pin the same counts, digest and final generator state, all computed
+    // independently from canonical-encoding.md's rule (|n| 10^s < d 10^10000 for the reduced n/d)
+    val (state, cases) = DecimalCases.draw.replicateA(320).run(0x6a6c766dL).value
+    val outcomes = cases.map { c =>
+      // a numerator of 0 or past the width bound, or a case that reduces to an integer, is skipped
+      val rational =
+        if (c.numerator == 0 || c.numerator.abs.bitLength > CanonicalValue.MaxRationalBits) None
+        else
+          CanonicalValue.number(get(Ratio.of(c.numerator, c.denominator))).fixture match {
+            case r: CRational => Some(r)
+            case _            => None
+          }
+      rational.fold((3, Option.empty[(Either[CanonicalError, Unit], Either[CanonicalError, Unit])])) { r =>
+        val written = CanonicalJson.rationalText(r).void
+        val tag = written match {
+          case Right(())                                                  => 0
+          case Left(NotJsonRepresentable(NotJson.OverLongNumber))         => 1
+          case Left(NotJsonRepresentable(NotJson.NonTerminatingRational)) => 2
+          case Left(other)                                                => Left(other).fixtureAt("a rational's own refusal")
+        }
+        (tag, Option.when(CanonicalJson.rationalWithin(r) != written)((CanonicalJson.rationalWithin(r), written)))
+      }
+    }
+    val tags = outcomes.map(_._1)
+    val digest = tags.foldLeft(0xcbf29ce484222325L)((h, t) => (h ^ t.toLong) * 0x100000001b3L)
+    expect
+      .same(Nil, outcomes.flatMap(_._2))
+      .and(expect.same(List(185, 111, 15, 9), List(0, 1, 2, 3).map(t => tags.count(_ == t))))
+      .and(expect.same(0x08d1e0c2facede9fL, digest))
+      .and(expect.same(0x7c9732a444cd8830L, state))
   }
 }
