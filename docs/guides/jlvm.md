@@ -43,10 +43,11 @@ checks, never a translation into another language:
    never changes the identity.
 3. `Program.from`, the only way to make a program in every implementation, checks the size and depth bounds, the
    shapes no surface text writes, the rendered depth and the canonical form, and last that every literal and default
-   has a surface form (`jlvm/m/Ast.scala:158`, `rs/jlvm/src/ast.rs:168`, `ts/jlvm/src/ast.ts:457`).
+   has a surface form (`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Ast.scala:158`,
+   `lang/rust/jlvm/src/ast.rs:168`, `lang/ts/packages/jlvm/src/ast.ts:457`).
 4. Compilation checks each special form's shape and the bindings in scope, giving an evaluation tree of the same shape
-   (`Node.compile`, `jlvm/m/Node.scala:84`). It does no constant folding, no inlining and no lowering into another
-   instruction set.
+   (`Node.compile`, `lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Node.scala:84`). It does no constant folding, no
+   inlining and no lowering into another instruction set, and its result is never stored, hashed or shipped.
 
 Names survive into the hashed form: `var` paths, `let` names, map keys and operation names are fields of the
 canonical record. The operations are domain-level (`sigma_verify`, `trie_verify`, `merge`), not encodings of them.
@@ -57,12 +58,14 @@ proof commits to (`zk-jlvm.md`). A deployed program needs no source verification
 
 Canonical forms that no JSON text writes are refused, not read: a literal holding text in `0x`-hex form (which the
 surface reads as bytes), a rational with no terminating decimal (`1/3`), or a number past the JSON digit or scale
-bound. Nothing the surface can say is lost: a program computes such a value where it needs one (`{"/": [1, 3]}`,
-`{"cat": ["0x", "ab"]}`).
+bound. Nothing the surface can say is lost: a program computes hex text or a non-terminating rational where it needs
+one (`{"cat": ["0", "xab"]}`, `{"/": [1, 3]}`), and no program computes a number past the JSON bounds, which is past
+the JLVM's 4096-bit number bound too.
 
 ## 3. How it runs
 
-The evaluator is a small-step machine with an explicit continuation stack (`Machine.direct`, `jlvm/m/Machine.scala:556`):
+The evaluator is a small-step machine with an explicit continuation stack (`Machine.direct`,
+`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Machine.scala:556`):
 
 - **control**: the checked node being evaluated;
 - **environment**: the `Scope`, holding the input data, the `$` bindings (host bindings, `let` names, `$current`,
@@ -70,11 +73,15 @@ The evaluator is a small-step machine with an explicit continuation stack (`Mach
 - **continuation**: a stack of what to do with each value once it is computed;
 - **meter**: the gas used, against the limit.
 
-Each step is data (`Step`: done, fail, charge, evaluate, note a warning). A charge is paid before the work it pays
-for, so no work happens past the limit. The host's stack stays constant whatever the program's nesting.
+Each step returns one of five outcomes, which the loop interprets (`Step`: `Done`, `Fail`, `Charge`, `Eval`, `Note`).
+The work left is held as continuations (host functions of the next value) on that explicit stack, never on the host's
+call stack, so the host's stack stays constant whatever the program's nesting. A charge is paid before the work it
+pays for, so no work happens past the limit.
 
-This is the same family of machine as Cardano's CEK machine: control, environment, continuation. The JLVM differs
-from Untyped Plutus Core in the language the machine runs, not in the machine.
+This is the same family of machine as Cardano's CEK machine (control, environment, continuation), though not the same
+machine: the CEK machine's environment binds variables to values that include closures, and its continuation is a
+stack of frames held as data, while the JLVM's environment holds only data and its continuations are host functions.
+The difference that matters is the language each machine runs (below).
 
 ## 4. What the language can and cannot express
 
@@ -105,25 +112,26 @@ The JLVM is first-order and total:
 | Functions as values | no (internal calls are jumps) | yes: closures | no: values are data only |
 | Iteration | jumping backwards | recursion through fixpoint combinators | callbacks over a finite array |
 | Termination | the gas limit only | the execution budget only | every program terminates; gas prices the work |
-| On-chain form | opcodes | `flat`-encoded term: de Bruijn indices, names erased, data types encoded as functions | canonical CBOR of the syntax tree, names kept |
+| On-chain form | opcodes | `flat`-encoded term: de Bruijn indices, names erased, data types lowered to `constr`/`case` (Plutus V3) or to functions | canonical CBOR of the syntax tree, names kept |
 | Written by people? | rarely: compiled from Solidity, Vyper | rarely: compiled from Plutus Tx, Aiken, Plutarch | yes: the text is the program |
 | Turing-complete language? | yes, bounded by gas | yes, bounded by the budget | no, by construction |
 
 Both comparison targets have a source language that is compiled, and what runs is a lowering of what was written. For
 the EVM the gap is from structured source to jump-based bytecode. For Plutus it is not "text versus bytes": Untyped
 Plutus Core is itself a tree with a textual form that matches its binary form, but it is a compilation target. Names
-are erased, data types are encoded as functions, and recursion is a fixpoint, so reading on-chain UPLC is
-decompiling it. Both are Turing-complete languages whose executions are bounded from outside, by gas or by a budget;
-the JLVM is total as a language.
+are erased, data types are lowered to constructor tags or to functions, and recursion is a fixpoint, so reading
+on-chain UPLC is decompiling it. Both are Turing-complete languages whose executions are bounded from outside, by gas
+or by a budget; the JLVM is total as a language.
 
 ## 6. Claims, stated so they hold
 
 These hold, and the sections above say why:
 
-- **What is reviewed is what runs.** A JLVM program has no compiled form. Its JSON text and its canonical form, whose
-  hash is its identity, are two spellings of one syntax tree, and each reads back as the other, so any program identity
-  can be shown as the exact text that runs. EVM contracts run as bytecode compiled from Solidity or Vyper, and Cardano
-  scripts as Untyped Plutus Core compiled from Plutus Tx, Aiken or Plutarch.
+- **What is reviewed is what runs.** A JLVM program has no compiled form that is deployed, stored or hashed:
+  compilation only checks the tree and gives an evaluation tree of the same shape (section 2). Its JSON text and its
+  canonical form, whose hash is its identity, are two spellings of one syntax tree, and each reads back as the other,
+  so any program identity can be shown as the exact text that runs. EVM contracts run as bytecode compiled from
+  Solidity or Vyper, and Cardano scripts as Untyped Plutus Core compiled from Plutus Tx, Aiken or Plutarch.
 - **Readable by people and agents without tooling.** Operations, paths, bindings and keys keep their names on chain.
 - **Total.** No user-defined functions, recursion or unbounded loops: every program terminates on every input, and gas
   prices work rather than standing in for a termination guarantee. Computations that recurse to a depth the data

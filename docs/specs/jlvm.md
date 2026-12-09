@@ -98,8 +98,10 @@ refuse, and writes nothing:
   weight.
 
 Nothing the surface can say is lost: the surface writes no such literal (a `0x`-hex string is bytes, and a JSON number
-is a terminating decimal within the bounds), and a program computes such a value where it needs one:
-`{"/": [1, 3]}`, `{"cat": ["0x", "ab"]}`.
+is a terminating decimal within the bounds). A program computes hex text or a non-terminating rational where it needs
+one: `{"cat": ["0", "xab"]}` is the text `0xab` (`{"cat": ["0x", "ab"]}` is not: `"0x"` reads as empty bytes, and
+`cat` refuses bytes beside text), and `{"/": [1, 3]}` is 1/3. A number past the JSON bounds is past the number bound
+too (§2): its denominator, or its numerator, is wider than 4096 bits, so no program computes one.
 
 **Canonical form and identity.**
 - A program is the tagged syntax tree of `shared/schemas/jlvm.cddl`, not its JSON text.
