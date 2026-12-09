@@ -7,7 +7,7 @@
  * recurses, and no text is copied once per level.
  */
 import { ArrayValue, json, MapValue, TextValue, Value, type Result } from "@kd5ujc/dilf4s-core";
-import { toHexOf } from "@kd5ujc/dilf4s-core/internal";
+import { codePointValues, decimalRefusal, toHexOf } from "@kd5ujc/dilf4s-core/internal";
 
 import { programExpr, sortedFields, view, type Expr, type Program } from "./ast.js";
 import { malformed, type JlvmError } from "./error.js";
@@ -101,18 +101,51 @@ export function renderValue(v: Value): Rendered<string> {
   return hasHexText(v) ? bad(malformed({ kind: "HexTextSurface" })) : r;
 }
 
-const literal = (v: Value): Rendered<Out> => {
+/**
+ * Why `v` has no surface form, refused as {@link renderValue} refuses it, without writing it (`JsonSurface.check`): its
+ * weight against the rendering bound, then each number in the order its rendering writes them (a map's values in
+ * code-point order of their keys), refused as core's rendering refuses the first with no decimal within the JSON bounds
+ * (`decimalRefusal`, which writes no digit), then its text for the `0x`-hex form. Linear in its weight; a rendering
+ * past the bound for its length alone, which a program's size bound keeps every literal far under, is not looked for.
+ */
+function checkValue(root: Value): JlvmError | undefined {
+  if (root.weight > BigInt(json.MAX_RENDER_BYTES)) return malformed({ kind: "Render", cause: { kind: "TooLarge", limit: json.MAX_RENDER_BYTES } });
+  const todo: Value[] = [root];
+  for (let v = todo.pop(); v !== undefined; v = todo.pop()) {
+    if (v.kind === "rational") {
+      const what = decimalRefusal(v);
+      if (what !== undefined) return malformed({ kind: "Render", cause: { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what } } });
+    } else if (v.kind === "array" || v.kind === "map") {
+      // the first part the rendering writes is taken next; pushed one by one, so a wide part never spreads into arguments
+      const parts = v.kind === "array" ? v.items : codePointValues(v);
+      for (let i = parts.length - 1; i >= 0; i--) todo.push(parts[i] ?? Value.null);
+    }
+  }
+  return hasHexText(root) ? malformed({ kind: "HexTextSurface" }) : undefined;
+}
+
+/** What the walk does with a literal or default: writes its rendering, or only checks that it has one. */
+type Literal = (v: Value) => Rendered<Out>;
+
+const written: Literal = (v) => {
   const r = renderValue(v);
   return r.ok ? good(raw(r.value)) : r;
 };
 
-const quote = (v: Value): Rendered<Out> => {
+const NOTHING: Out = raw("");
+
+const checked: Literal = (v) => {
+  const e = checkValue(v);
+  return e === undefined ? good(NOTHING) : bad(e);
+};
+
+const quote = (v: Value, literal: Literal): Rendered<Out> => {
   const l = literal(v);
   return l.ok ? member("literal", l.value) : l;
 };
 
 /** A default as written: an array or map is quoted. */
-const defaultJson = (d: Value): Rendered<Out> => (d.kind === "array" || d.kind === "map" ? quote(d) : literal(d));
+const defaultJson = (d: Value, literal: Literal): Rendered<Out> => (d.kind === "array" || d.kind === "map" ? quote(d, literal) : literal(d));
 
 /** A node's children to render, and how their JSON makes the node's. */
 interface Plan {
@@ -125,17 +158,17 @@ const isPlan = (p: Planned): p is Plan => "kids" in p;
 
 const NONE: Out = raw("null");
 
-function plan(e: Expr): Planned {
+function plan(e: Expr, literal: Literal): Planned {
   const v = view(e);
   switch (v.t) {
     case "lit":
       if (v.value === undefined) return good(raw("null"));
-      return v.value.kind === "array" || v.value.kind === "map" ? quote(v.value) : literal(v.value);
+      return v.value.kind === "array" || v.value.kind === "map" ? quote(v.value, literal) : literal(v.value);
     case "var": {
       const r = quoted(v.path);
       if (!r.ok) return r;
       if (v.default === undefined) return member("var", raw(r.value));
-      const d = defaultJson(v.default);
+      const d = defaultJson(v.default, literal);
       return d.ok ? member("var", arr([raw(r.value), d.value])) : d;
     }
     case "varAt": {
@@ -145,13 +178,13 @@ function plan(e: Expr): Planned {
       const dflt = v.default;
       const finish = (pj: Out): Rendered<Out> => {
         if (dflt === undefined) return pj.t === "obj" ? member("var", pj) : member("var", arr([pj]));
-        const d = defaultJson(dflt);
+        const d = defaultJson(dflt, literal);
         return d.ok ? member("var", arr([pj, d.value])) : d;
       };
       const p = view(v.path);
       if (p.t === "lit") {
         // every literal path is quoted, the null literal too: a bare null reads back as no path
-        const q = quote(p.value ?? Value.null);
+        const q = quote(p.value ?? Value.null, literal);
         return q.ok ? finish(q.value) : q;
       }
       return { kids: [v.path], combine: ([pj = NONE]) => finish(pj) };
@@ -192,7 +225,7 @@ function plan(e: Expr): Planned {
       const [first] = v.items;
       const head = first === undefined ? undefined : view(first);
       if (head?.t === "lit" && head.value?.kind === "text" && callName(head.value.value)) {
-        const q = quote(head.value);
+        const q = quote(head.value, literal);
         if (!q.ok) return q;
         const quotedHead = q.value;
         return { kids: v.items.slice(1), combine: (outs) => good(arr([quotedHead, ...outs])) };
@@ -260,15 +293,35 @@ function print(root: Out): string {
   return pieces.join("");
 }
 
-/** A program's surface text (`Parser.render`): exact, so {@link parse} reads it back as the same program. */
+/**
+ * A program's surface text (`Parser.render`): exact, so {@link parse} reads it back as the same program. Every program
+ * has one: {@link programOf} refuses a tree without one ({@link surfaceRefusal}).
+ */
 export function renderProgram(program: Program): Result<string, JlvmError> {
-  const first = plan(programExpr(program));
-  if (!isPlan(first)) return first.ok ? { ok: true, value: print(first.value) } : first;
+  const out = outOf(programExpr(program), written);
+  return out.ok ? { ok: true, value: print(out.value) } : out;
+}
+
+/**
+ * Why `expr` has no surface form, if it has none (`Parser.surface`, jlvm.md section 1, "Every program has a surface
+ * form"): the first literal or default the text writes that does not render, or holds `0x`-hex text, refused as
+ * {@link renderProgram} refuses it: the same walk, each literal only checked ({@link checkValue}, which writes no
+ * digit), and no text joined.
+ */
+export function surfaceRefusal(expr: Expr): JlvmError | undefined {
+  const out = outOf(expr, checked);
+  return out.ok ? undefined : out.error;
+}
+
+/** The surface of `root`, still in parts: a worklist, so a deep tree never recurses. */
+function outOf(root: Expr, literal: Literal): Rendered<Out> {
+  const first = plan(root, literal);
+  if (!isPlan(first)) return first;
   const stack: { readonly plan: Plan; readonly out: Out[] }[] = [{ plan: first, out: [] }];
   for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
     const next = top.plan.kids[top.out.length];
     if (next !== undefined) {
-      const p = plan(next);
+      const p = plan(next, literal);
       if (!isPlan(p)) {
         if (!p.ok) return p;
         top.out.push(p.value);
@@ -279,7 +332,7 @@ export function renderProgram(program: Program): Result<string, JlvmError> {
     const done = top.plan.combine(top.out);
     if (!done.ok) return done;
     const below = stack.at(-1);
-    if (below === undefined) return { ok: true, value: print(done.value) };
+    if (below === undefined) return done;
     below.out.push(done.value);
   }
   // the stack is never empty before the root is combined: an evaluator's own fault, never an input's

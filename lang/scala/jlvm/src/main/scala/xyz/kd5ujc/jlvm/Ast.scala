@@ -149,6 +149,9 @@ object Program {
    * a `var` path is what its text reads back as, and no default is null (the canonical form drops null). Then requires
    * the rendered surface and the canonical form to fit the depth bound, so every program has an identity and an exact
    * rendering: an operation takes two canonical levels, so about 127 nest, fewer around deep literals and defaults.
+   * Last, the costliest: every literal and default must have a JSON surface form (no `0x`-hex text, no rational without
+   * a terminating decimal within the JSON bounds), so the canonical form and the surface are two spellings of one tree
+   * and [[Parser.render]] never refuses a program.
    *
    * Literal byte strings are expected to be arrays or slices of one, as the parser makes them (see `Jlvm.evaluate`).
    */
@@ -167,6 +170,7 @@ object Program {
       )
       program = new Program(expr)
       _ <- Parser.canonical(program)
+      _ <- Parser.surface(expr)
     } yield program
 
   private def unspellable(ref: VarRef): JlvmError =

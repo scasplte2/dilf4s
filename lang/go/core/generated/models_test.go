@@ -455,7 +455,7 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 	}{
 		{"refusals_v2.json values", refused, 187},
 		{"jlvm_v2.json bindings", bindings, 27},
-		{"jlvm_v2.json decodings", decodings, 22},
+		{"jlvm_v2.json decodings", decodings, 37},
 	} {
 		if n.got != n.want {
 			t.Errorf("%d %s built, not %d", n.got, n.what, n.want)

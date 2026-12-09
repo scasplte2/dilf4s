@@ -212,9 +212,6 @@ object JlvmErrorCoverageSuite extends SimpleIOSuite {
     Pin.Malformed(views.JlvmMalformedReasonKind.UnsupportedOperation),
     Pin.Malformed(views.JlvmMalformedReasonKind.IndexFault),
     Pin.Crypto(views.JlvmCryptoReasonKind.Unavailable),
-    // rendering a program's surface: no vector row renders one
-    Pin.Malformed(views.JlvmMalformedReasonKind.Render),
-    Pin.Malformed(views.JlvmMalformedReasonKind.HexTextSurface),
     // a program built through the API: neither the surface nor the canonical form reads as one
     Pin.Malformed(views.JlvmMalformedReasonKind.UnspellablePath),
     Pin.Malformed(views.JlvmMalformedReasonKind.NullDefault),

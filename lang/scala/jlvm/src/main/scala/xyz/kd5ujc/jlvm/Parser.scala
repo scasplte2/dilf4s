@@ -255,11 +255,30 @@ object Parser {
   // ------------------------------------------------------------------ the surface, written back
 
   /**
-   * The surface text of a program: [[parse]] reads it back as the same program. A literal holding `0x`-hex text or a
-   * non-terminating rational has no surface form (only the canonical form can carry it), and is an error. Scalars and
-   * literals are written by [[JsonSurface.render]].
+   * The surface text of a program: [[parse]] reads it back as the same program. Every program has one: a tree whose
+   * literal or default has no surface form (`0x`-hex text, a rational with no terminating decimal within the JSON
+   * bounds) is no program ([[surface]], from [[Program.from]]). Scalars and literals are written by
+   * [[JsonSurface.render]].
    */
-  def render(p: Program): Either[JlvmError, String] = toJson(p.expr).map(Out.print)
+  def render(p: Program): Either[JlvmError, String] = toJson(p.expr)(using Literals.Written).map(Out.print)
+
+  /**
+   * That every literal and default of `e` has a surface form, refusing the first the text writes as [[render]] would
+   * (jlvm.md section 1, "Every program has a surface form"): the same walk, each literal only checked
+   * ([[JsonSurface.check]], which writes no digit), and no text joined.
+   */
+  private[jlvm] def surface(e: Expr): Either[JlvmError, Unit] = toJson(e)(using Literals.Checked).void
+
+  /** What [[toJson]] does with a literal or default: writes its rendering, or only checks that it has one. */
+  private enum Literals {
+    case Written, Checked
+
+    def apply(v: CanonicalValue): Either[JlvmError, Out] =
+      this match {
+        case Written => JsonSurface.render(v).map(Out.Raw(_))
+        case Checked => JsonSurface.check(v).as(Out.Raw(""))
+      }
+  }
 
   /** JSON being written: text already rendered, or a container of it. A map expression may hold null fields, which no value can. */
   private enum Out {
@@ -306,18 +325,16 @@ object Parser {
 
   private def member(name: String, arg: Out): Either[JlvmError, Out] = text(name).map(k => Out.Obj(Vector(k -> arg)))
 
-  private def literal(v: CanonicalValue): Either[JlvmError, Out] = JsonSurface.render(v).map(Out.Raw(_))
+  private def quoted(v: CanonicalValue)(using literal: Literals): Either[JlvmError, Out] = literal(v).flatMap(member(Literal, _))
 
-  private def quoted(v: CanonicalValue): Either[JlvmError, Out] = literal(v).flatMap(member(Literal, _))
-
-  private def defaultJson(v: CanonicalValue): Either[JlvmError, Out] =
+  private def defaultJson(v: CanonicalValue)(using literal: Literals): Either[JlvmError, Out] =
     v match {
       case CanonicalValue.CArray(_) | CanonicalValue.CMap(_) => quoted(v)
       case other                                             => literal(other)
     }
 
   /** Depth is bounded by [[Program.MaxDepth]], so this recursion is bounded too. */
-  private def toJson(e: Expr): Either[JlvmError, Out] =
+  private def toJson(e: Expr)(using literal: Literals): Either[JlvmError, Out] =
     e match {
       case Expr.Lit(v @ (CanonicalValue.CArray(_) | CanonicalValue.CMap(_))) => quoted(v)
       case Expr.Lit(v)                                                       => literal(v)

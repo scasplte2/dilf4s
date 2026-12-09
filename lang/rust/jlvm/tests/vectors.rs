@@ -228,7 +228,7 @@ fn every_jlvm_error_kind_has_a_row() {
     let vectors = load();
     let (cases, decodings) = error_rows(&vectors);
     assert_eq!(cases.len(), 2333, "case error rows");
-    assert_eq!(decodings.len(), 18, "decoding error rows");
+    assert_eq!(decodings.len(), 32, "decoding error rows");
     for k in JlvmErrorKind::ALL {
         assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v2.json row has error {k:?}");
     }
@@ -267,7 +267,7 @@ fn read_as(r: Result<dilf4s_jlvm::Program, JlvmError>) -> Seen {
 #[test]
 fn every_canonical_form_is_read_as_its_row_says() {
     let vectors = load();
-    assert_eq!(vectors.decodings.len(), 22, "decodings rows");
+    assert_eq!(vectors.decodings.len(), 37, "decodings rows");
     let mut unwritten = Vec::new();
     let mut written = 0usize;
     let mut rendered = Vec::new();
@@ -299,7 +299,7 @@ fn every_canonical_form_is_read_as_its_row_says() {
         ],
         "the forms too heavy to write out as CBOR, each refused from its weight"
     );
-    assert_eq!(written, 20, "decodings rows also read from their CBOR");
+    assert_eq!(written, 35, "decodings rows also read from their CBOR");
     assert_eq!(
         rendered,
         [
@@ -307,6 +307,7 @@ fn every_canonical_form_is_read_as_its_row_says() {
             "a null var default reads as none: the canonical form drops null",
             "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
             "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+            "a 0x-hex map key, and text with an uppercase digit or an odd count of digits, are text: the program reads as itself",
         ],
         "the forms that read as programs, each rendered and read back"
     );

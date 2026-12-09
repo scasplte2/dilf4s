@@ -359,8 +359,8 @@ Within the families whose rows record the whole error, some reasons have no row 
 `Truncated` (the Rust SDK's decoder reports it rather than assume the key's layout; no input reaches it, the key's
 width being checked first), the VRF hash-to-curve reason `pointDecode` (the reference's prover only), every
 `sigma-prover-error` (only the reference has a prover), and the JLVM reasons no program's text or canonical form
-reaches (`jlvm.md` §3: the evaluator's own faults, rendering, programs built through an API, a malformed text result
-and a negative gas limit).
+reaches (`jlvm.md` §3: the evaluator's own faults, a literal's rendering past the rendering bound, programs built
+through an API, a malformed text result and a negative gas limit).
 
 **The gate, in every language.** The reference's `RefusalCoverageSuite` (the verifier families) and
 `CryptoRefusalCoverageSuite` (the others) list each error type's cases through the compiler (`Mirror.SumOf`; the path

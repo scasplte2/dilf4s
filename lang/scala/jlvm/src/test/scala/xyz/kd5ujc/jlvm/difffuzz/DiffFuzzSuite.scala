@@ -395,12 +395,19 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
         (CaseSource.Text, JlvmErrorKind.Malformed)         -> 204,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 331,
-        (CaseSource.Form, JlvmErrorKind.Limit)             -> 28
+        // 3 of them hold a literal with no JSON surface form (jlvm.md section 1), counted below
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 334,
+        (CaseSource.Form, JlvmErrorKind.Limit)     -> 28
       )
+      val unwritable = read.collect {
+        case (CaseSource.Form, Left(xyz.kd5ujc.jlvm.JlvmError.Malformed(r: xyz.kd5ujc.jlvm.JlvmError.MalformedReason.Render))) => r
+        case (CaseSource.Form, Left(xyz.kd5ujc.jlvm.JlvmError.Malformed(xyz.kd5ujc.jlvm.JlvmError.MalformedReason.HexTextSurface))) =>
+          xyz.kd5ujc.jlvm.JlvmError.MalformedReason.HexTextSurface
+      }
       expect
         .same(Set.empty[Op], Op.values.toSet -- roots)
         .and(expect.same(expected, refused))
+        .and(expect.same(3, unwritable.size))
         // the same counts, each named, so a moved count says which source and kind moved
         .and(expected.toList.foldMap { case (key, n) => expect(refused.get(key).contains(n), s"$key: $n, got ${refused.get(key)}") })
     }

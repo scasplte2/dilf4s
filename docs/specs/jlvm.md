@@ -6,6 +6,8 @@ and its data, with the outcome (a value's canonical CBOR, or an error's kind and
 schedule v1. Most are metakit's own test programs, rewritten into this surface and stored as its text. They agree with
 metakit's results, except where §8 says otherwise.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
+An informative overview (the machine, what the language can express, and how it compares with the EVM and Untyped
+Plutus Core) is `docs/guides/jlvm.md`.
 
 The JLVM is a strict, metered expression language for ledgers, written in JsonLogic syntax. A result is a function of
 exactly five things:
@@ -67,12 +69,37 @@ Some names read like operations but are not, and are parse errors whose message 
 - `noop`: nothing; omit it.
 
 **Rendering** (`Parser.render`) writes a program's surface text, emitting `{"object": ...}` for each single-key map
-expression. It is exact: parsing the rendered text gives the same program. A literal holding `0x`-hex text, or a
-non-terminating rational, has no surface form and is an error. The value is rendered first and then searched for hex
-text, so a value with both is refused for its rendering (`Malformed` `Render`), and only a value that renders is
-refused for its hex text (`HexTextSurface`). A program's literals and defaults are rendered, and refused, in the order
-its text writes them: of several with no surface form, the first in the text is refused, so a computed `var`'s path
-(and every literal in it) comes before its default.
+expression. It is exact: parsing the rendered text gives the same program, and every program renders.
+
+**Every program has a surface form.** Some canonical values have no JSON surface form:
+- text in `0x`-hex form, anywhere in a value, which would read back as bytes. A map key never reads as bytes, so a key
+  may have that form, and so may text with an uppercase hex digit or an odd number of digits;
+- a rational with no terminating decimal, such as `1/3`;
+- a number past the bounds JSON parsing accepts (`canonical-encoding.md` §3): more than 10,000 significant digits, or
+  more than 10,000 decimal places, such as `1/2^10001`.
+
+A syntax tree whose literal or default holds such a value is not a program (`Malformed`), however it was built, so the
+surface text of every program, and of every identity, can be shown. The check refuses exactly what rendering would
+refuse, and writes nothing:
+- each literal and default is checked for its numbers, then searched for hex text. Its numbers are checked in the
+  order its rendering writes them (an array's items in order, a map's values in code-point order of their keys), and
+  the first with no decimal within the bounds refuses the value (`Render`, holding core's refusal: a `not-json` of
+  `"non-terminating rational"` or `"over-long number"`). So a value with both faults is refused for its numbers, and
+  only a value whose numbers all have a decimal is refused for its hex text (`HexTextSurface`);
+- a number's decimal is never written. Its scale `s` comes from the denominator's factors, as in rendering; past
+  10,000 it has no decimal within the bounds, and otherwise the decimal of `n/d` has at most 10,000 significant digits
+  exactly when `|n|·10^s < d·10^10000`. Bit lengths decide that comparison unless the two sides are within about two
+  bits of each other, and only then are the two products formed. So the check's work on a number grows with the
+  widths of its parts, never with the digits it would write;
+- literals and defaults are checked in the order the text writes them, and the first with no surface form is refused:
+  a computed `var`'s path (and every literal in it) comes before its default, and a map expression's fields come in
+  code-point order of their keys;
+- a literal's rendering is never past core's rendering bound (`Render` `TooLarge`), since a program's size bounds its
+  weight.
+
+Nothing the surface can say is lost: the surface writes no such literal (a `0x`-hex string is bytes, and a JSON number
+is a terminating decimal within the bounds), and a program computes such a value where it needs one:
+`{"/": [1, 3]}`, `{"cat": ["0x", "ab"]}`.
 
 **Canonical form and identity.**
 - A program is the tagged syntax tree of `shared/schemas/jlvm.cddl`, not its JSON text.
@@ -83,7 +110,9 @@ its text writes them: of several with no surface form, the first in the text is 
     segment starts with `$`, or a binding name or segment holding `.` or empty has no text form; such keys are read
     with the exact-segment form `{"var": [[...]]}`;
   - no default is null. Canonical maps drop null, so a null default would encode as no default, which differs for
-    an unbound name (§4.1). The parser reads `{"var": [p, null]}` as no default.
+    an unbound name (§4.1). The parser reads `{"var": [p, null]}` as no default;
+  - every literal and default has a surface form (above), so the canonical form and the surface text are two
+    spellings of one tree: each reads back as the other.
 - **Depth.** A program's canonical form must fit the value depth bound of `canonical-encoding.md`, 256 levels, and
   so must the JSON text `Parser.render` writes for it, as `CanonicalJson.parse` counts depth: every array and object,
   an empty one included. So every program has an identity and an exact rendering. An operation takes two levels (its
@@ -115,6 +144,9 @@ that form's CBOR (`Parser.decode`). The refusals come in this order, which is no
    default cannot occur: the canonical form drops a null entry, so `{"var": "a", "default": null}` reads as
    `{"var": "a"}`.
 7. The rendered surface's depth, and the canonical form itself, as for every program.
+8. A literal or default with no surface form is `Malformed` (`Render` or `HexTextSurface`): of several, the first
+   the text writes (above). This is the costliest check, since it factors every rational's denominator (above), so
+   it comes last.
 
 `jlvm_v2.json`'s `decodings` pin the order, each a form built with shared parts.
 
@@ -271,7 +303,8 @@ reach has a row of `jlvm_v2.json`. The other reasons no input reaches, and no ro
   parsed program never reaches, `Unavailable` (`Crypto`), a cryptographic operation the evaluator has no
   implementation of, and `IndexFault` (`Malformed`), an operation's deduplicating index found inconsistent (the Rust
   SDK's, whose lints keep that index fallible);
-- rendering a program's surface (`Render`, `HexTextSurface`), which no evaluation does;
+- a literal's rendering past core's rendering bound (`Render` holding `TooLarge`), which a program's size bound keeps
+  every literal under (§1);
 - programs built through an SDK's API, which neither the surface nor the canonical form reads as: a `var` path with no
   text form (`UnspellablePath`), a null default (`NullDefault`; the canonical form drops null, so a null default reads
   as none), an object key that is not text (`ObjectKey`), a program deeper than the depth bound (`ProgramDepth`; the

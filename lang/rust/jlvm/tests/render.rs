@@ -88,9 +88,11 @@ fn malformed(reason: &JlvmError) -> MalformedReason {
     }
 }
 
-/// What has no surface form is refused by its typed reason: `0x`-hex text as `HexTextSurface`, a non-terminating
-/// rational as `Render` with core's own refusal of its rendering, and a value with both for its rendering, which comes
-/// first. Of a path and its default, the path is rendered first, as the reference writes them.
+/// A tree whose literal has no surface form is no program (jlvm.md section 1, "Every program has a surface form"):
+/// reading it is refused by the typed reason rendering it would give. `0x`-hex text is `HexTextSurface`; a
+/// non-terminating rational, and one past the JSON bounds, `Render` with core's own refusal of its rendering; and a
+/// value with both is refused for its rendering, which comes first. Of a path and its default, the path is rendered
+/// first, as the reference writes them.
 #[test]
 fn a_literal_with_no_surface_form_is_refused_by_its_reason() {
     let hex_text = Value::text("0xab");
@@ -99,10 +101,15 @@ fn a_literal_with_no_surface_form_is_refused_by_its_reason() {
         cause: CanonicalError::NotJsonRepresentable { what: NotJson::NonTerminatingRational },
     };
     assert_eq!(json::render_within(&third, usize::MAX), Err(unrendered.clone()), "core cannot render 1/3");
+    // 10,001 decimal places: one past the scale JSON reads
+    let fine = Value::number(&BigInt::from(1), &(BigInt::from(1) << 10_001u32)).unwrap();
+    let over_long =
+        RenderError::Canonical { cause: CanonicalError::NotJsonRepresentable { what: NotJson::OverLongNumber } };
 
-    let refusal = |expr| malformed(&render(&program_of(expr)).unwrap_err());
+    let refusal = |expr| malformed(&from_canonical(&JlvmProgram { expr }.to_value().unwrap()).unwrap_err());
     assert_eq!(refusal(lit(hex_text.clone())), MalformedReason::HexTextSurface, "0x text");
     assert_eq!(refusal(lit(third.clone())), MalformedReason::Render(unrendered.clone()), "1/3");
+    assert_eq!(refusal(lit(fine)), MalformedReason::Render(over_long), "1/2^10001");
     let both = Value::array(vec![hex_text.clone(), third.clone()]).unwrap();
     assert_eq!(refusal(lit(both)), MalformedReason::Render(unrendered.clone()), "both: the rendering first");
     // hex text in a map's value is refused; in a key, never

@@ -57,8 +57,8 @@ describe("jlvm_v2.json", { timeout: 600_000 }, () => {
   });
 
   it("every canonical form is read as its row says, its refusals whole and in the normative order (jlvm.md section 1)", () => {
-    expect(vectors.decodings.length).toBe(22);
-    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(18);
+    expect(vectors.decodings.length).toBe(37);
+    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(32);
     const rendered: string[] = [];
     for (const row of vectors.decodings) {
       const r = fromCanonical(built(row.form));
@@ -76,6 +76,7 @@ describe("jlvm_v2.json", { timeout: 600_000 }, () => {
       "a null var default reads as none: the canonical form drops null",
       "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
       "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+      "a 0x-hex map key, and text with an uppercase digit or an odd count of digits, are text: the program reads as itself",
     ]);
   });
 
