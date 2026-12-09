@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { magnitudeBitsOf, twosAndFives } from "../src/bigint.js";
+import { decimalRefusal } from "../src/decimal.js";
 import { json, RationalValue, Value, type Result } from "../src/index.js";
 import { expectOk, int } from "./vectors.js";
 
@@ -41,6 +43,37 @@ describe("JSON number bounds", () => {
     expect(json.renderWithin(wide, json.MAX_RENDER_BYTES)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "over-long number" } } });
     const third = expectOk(Value.number(1n, 3n), "1/3");
     expect(json.renderWithin(third, json.MAX_RENDER_BYTES)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "non-terminating rational" } } });
+  });
+
+  it("a rational's decimal is found without writing it, as writing it finds, at the digit and scale bounds", () => {
+    // every numerator within two of d 10^(10000 - s) and of the powers of two either side of it, of either sign, and 1
+    // and 3, over denominators of every kind: the cases of the reference's and the Rust SDK's own tests
+    const denominators = [2n, 5n, 10n, 3n, 7n * 2n ** 10n, 2n ** 4000n, 5n ** 4000n, 2n ** 3n * 5n ** 9997n, 2n ** 9999n * 5n, 2n ** 10000n, 5n ** 10000n, 2n ** 10001n];
+    const counts = new Map<string, number>();
+    for (const d of denominators) {
+      const [factors] = twosAndFives(d);
+      const scale = factors === undefined ? 0 : Math.max(...factors);
+      const atBound = d * 10n ** BigInt(Math.max(0, 10000 - scale));
+      const bits = BigInt(magnitudeBitsOf(atBound));
+      const centres = [atBound, 1n << bits, 1n << (bits - 1n)];
+      const numerators = [...centres.flatMap((c) => [-2n, -1n, 0n, 1n, 2n].map((delta) => c + delta)), 1n, 3n].flatMap((n) => [-n, n]);
+      for (const n of numerators) {
+        const v = Value.number(n, d);
+        if (!v.ok || v.value.kind !== "rational") continue;
+        const written = json.decimal(v.value);
+        const expected = written.ok ? undefined : written.error.kind === "NotJsonRepresentable" ? written.error.what : written.error.kind;
+        expect(decimalRefusal(v.value), `${n.toString()} / ${d.toString()}`).toBe(expected);
+        const key = expected ?? "written";
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    expect(counts).toEqual(
+      new Map([
+        ["written", 170],
+        ["over-long number", 102],
+        ["non-terminating rational", 6],
+      ]),
+    );
   });
 
   it("a malformed number is described by its length and offset, never its text", () => {

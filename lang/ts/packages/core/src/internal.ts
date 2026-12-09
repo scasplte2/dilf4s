@@ -8,6 +8,8 @@
 // the boundary for caller byte arguments: proofs and signing take their bytes through these alone (a test scans for it)
 export { bytesLength, copyBytes, isBytes, isLocalBuffer, isStableBuffer, ownAny, ownBytes, ownCopy, ownCopyAny, ownCopyPrefix, UNBOUNDED } from "./bytes.js";
 export { bitLengthOf, magnitudeBitsOf } from "./bigint.js";
+// the JLVM checks that a program's numbers have a JSON form without writing their digits (jlvm.md section 1)
+export { decimalRefusal } from "./decimal.js";
 // a commitment checked against the ceiling before anything is hashed, so that several are checked before any is
 export { commitmentFitsOf } from "./commitment.js";
 export { blockSizeOf, digestOf, hashPartsOf, isAlgorithm, isDomainTag, MAX_OUTPUT_SIZE, outputSizeOf, startHashOf, type RawHash } from "./hash.js";

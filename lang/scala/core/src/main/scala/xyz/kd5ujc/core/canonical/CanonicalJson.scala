@@ -256,6 +256,36 @@ object CanonicalJson {
       case scala.Some(_)                 => r.value.toDecimalString.toRight(nonTerminating).flatMap(within)
     }
 
+  /**
+   * Whether [[rationalText]] writes `r`, decided without writing a digit: the refusal it gives, or none. The scale comes
+   * from the denominator's factors, as there; the decimal of `n/d` at scale `s` has the digits of `|n| 10^s / d`, at
+   * most [[MaxDigits]] exactly when `|n| 10^s < d 10^MaxDigits`, which bit lengths decide unless the two sides are
+   * within about two bits of each other, and one product of powers of ten decides otherwise. So a value's numbers can be
+   * checked for a JSON form in time that never grows with the digits they would write.
+   */
+  private[kd5ujc] def rationalWithin(r: CRational): Either[CanonicalError, Unit] =
+    r.value.decimalScale match {
+      case scala.None                    => nonTerminating.asLeft
+      case scala.Some(s) if s > MaxScale => overLong.asLeft
+      case scala.Some(s) =>
+        val common = math.min(s, MaxDigits)
+        Either.cond(scaledBelow(r.value.numerator.abs, s - common, r.value.denominator, MaxDigits - common), (), overLong)
+    }
+
+  // log2(10) in millionths, rounded down and up: the bits per decimal digit, bracketed
+  private val MicroBitsPerDigitLow: Long = 3321928L
+  private val MicroBitsPerDigitHigh: Long = 3321929L
+
+  // whether a 10^i < b 10^j, for positive a and b: log2(x 10^k) lies in [bits(x) - 1 + k log2 10, bits(x) + k log2 10),
+  // so the bit lengths decide it unless those ranges overlap, and the products are compared only then
+  private def scaledBelow(a: BigInt, i: Int, b: BigInt, j: Int): Boolean = {
+    def low(x:  BigInt, k: Int): Long = (x.bitLength - 1).toLong * 1000000L + k.toLong * MicroBitsPerDigitLow
+    def high(x: BigInt, k: Int): Long = x.bitLength.toLong * 1000000L + k.toLong * MicroBitsPerDigitHigh
+    if (high(a, i) <= low(b, j)) true
+    else if (low(a, i) >= high(b, j)) false
+    else a * BigInt(10).pow(i) < b * BigInt(10).pow(j)
+  }
+
   // the digits of `text`, a plain decimal, leading zeros aside, and the digits after its point
   private def within(text: String): Either[CanonicalError, String] = {
     val unsigned = text.stripPrefix("-")

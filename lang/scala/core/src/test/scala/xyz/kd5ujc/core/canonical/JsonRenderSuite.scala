@@ -8,6 +8,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalJson.{RenderError, TextSink}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.numerics.Ratio
 import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import weaver.SimpleIOSuite
@@ -153,5 +154,41 @@ object JsonRenderSuite extends SimpleIOSuite with Checkers {
     expect
       .same(Left(RenderError.Canonical(NotJsonRepresentable(NotJson.Bytes))), CanonicalJson.renderWithin(withBytes, 1000L))
       .and(expect.same(Left(RenderError.TooLarge(20)), CanonicalJson.renderWithin(withBytes, 20L)))
+  }
+
+  pureTest("a rational's decimal is found without writing it, as writing it finds, at the digit and scale bounds") {
+    // every numerator within two of d 10^(10000 - s) and of the powers of two either side of it, of either sign, and
+    // 1 and 3, over denominators of every kind: the cases of the Rust SDK's own test of `has_decimal`
+    val (two, five, ten) = (BigInt(2), BigInt(5), BigInt(10))
+    val denominators = List(
+      two,
+      five,
+      ten,
+      BigInt(3),
+      BigInt(7) * two.pow(10),
+      two.pow(4000),
+      five.pow(4000),
+      two.pow(3) * five.pow(9997),
+      two.pow(9999) * 5,
+      two.pow(10000),
+      five.pow(10000),
+      two.pow(10001)
+    )
+    val outcomes = for {
+      d <- denominators
+      scale = get(Ratio.of(BigInt(1), d)).decimalScale.getOrElse(0)
+      atBound = d * ten.pow(math.max(0, 10000 - scale))
+      centres = List(atBound, BigInt(1) << atBound.bitLength, BigInt(1) << (atBound.bitLength - 1))
+      n <- (centres.flatMap(c => (-2 to 2).map(c + _)) ++ List(BigInt(1), BigInt(3))).flatMap(n => List(-n, n))
+      r <- CanonicalValue.number(get(Ratio.of(n, d))).toOption.collect { case r: CRational => r }
+    } yield (CanonicalJson.rationalWithin(r), CanonicalJson.rationalText(r).void)
+    val mismatched = outcomes.filter { case (checked, written) => checked != written }
+    val counts = outcomes.groupMapReduce(_._2)(_ => 1)(_ + _)
+    val expected: Map[Either[CanonicalError, Unit], Int] = Map(
+      Right(())                                                  -> 170,
+      Left(NotJsonRepresentable(NotJson.OverLongNumber))         -> 102,
+      Left(NotJsonRepresentable(NotJson.NonTerminatingRational)) -> 6
+    )
+    expect.same(Nil, mismatched).and(expect.same(expected, counts))
   }
 }

@@ -702,6 +702,53 @@ pub fn decimal(r: &Rational) -> Result<String, NotJson> {
     within(alloc::format!("{sign}{int_part}.{frac_part}")).ok_or(NotJson::OverLongNumber)
 }
 
+/// `log2(10)` in millionths, rounded down and up: the bits per decimal digit, bracketed.
+const MICRO_BITS_PER_DIGIT: (u64, u64) = (3_321_928, 3_321_929);
+
+/// Whether [`decimal`] writes `r`, decided without writing a digit: the refusal it gives, or none. The scale comes from
+/// the denominator's factors ([`twos_and_fives`]), as in [`decimal`]; the digits of the decimal of `n/d` at scale `s`
+/// are those of `|n| 10^s / d`, at most [`MAX_DIGITS`] exactly when `|n| 10^s < d 10^MAX_DIGITS`, which bit lengths
+/// decide unless the two sides are within about two bits of each other, and one product of powers of ten decides
+/// otherwise. So a value's numbers can be checked for a JSON form in time that never grows with the digits they would
+/// write.
+pub fn has_decimal(r: &Rational) -> Result<(), NotJson> {
+    let (twos, fives) = twos_and_fives(r.denominator()).0.ok_or(NotJson::NonTerminatingRational)?;
+    let scale = twos.max(fives);
+    if scale > u64::from(DEFAULT_MAX_SCALE) {
+        return Err(NotJson::OverLongNumber);
+    }
+    let digits = u64::try_from(MAX_DIGITS).unwrap_or(u64::MAX);
+    let common = scale.min(digits);
+    let (n, d) = (r.numerator().magnitude(), r.denominator().magnitude());
+    if below_scaled(n, scale.saturating_sub(common), d, digits.saturating_sub(common)) {
+        Ok(())
+    } else {
+        Err(NotJson::OverLongNumber)
+    }
+}
+
+/// Whether `a 10^i < b 10^j`, for positive `a` and `b`. `log2(x 10^k)` lies in `[bits(x) - 1 + k log2 10, bits(x) + k
+/// log2 10)`, so the bit lengths decide it unless those ranges overlap; then the products are compared.
+fn below_scaled(a: &num_bigint::BigUint, i: u64, b: &num_bigint::BigUint, j: u64) -> bool {
+    let (per_digit_low, per_digit_high) = MICRO_BITS_PER_DIGIT;
+    let low = |x: &num_bigint::BigUint, k: u64| {
+        x.bits().saturating_sub(1).saturating_mul(1_000_000).saturating_add(k.saturating_mul(per_digit_low))
+    };
+    let high = |x: &num_bigint::BigUint, k: u64| {
+        x.bits().saturating_mul(1_000_000).saturating_add(k.saturating_mul(per_digit_high))
+    };
+    if high(a, i) <= low(b, j) {
+        return true;
+    }
+    if low(a, i) >= high(b, j) {
+        return false;
+    }
+    let scaled = |x: &num_bigint::BigUint, k: u64| {
+        x * pow(num_bigint::BigUint::from(10u8), usize::try_from(k).unwrap_or(usize::MAX))
+    };
+    scaled(a, i) < scaled(b, j)
+}
+
 #[cfg(test)]
 mod tests {
     use num_bigint::BigInt;
@@ -803,5 +850,47 @@ mod tests {
             let Ok(crate::Value::Rational(r)) = crate::Value::number(&BigInt::one(), &d) else { panic!("a rational") };
             assert_eq!(super::decimal(&r), Err(crate::error::NotJson::OverLongNumber), "{} bits", d.bits());
         }
+    }
+
+    /// [`super::has_decimal`] refuses what [`super::decimal`] refuses, for the same reason, and nothing else: at the
+    /// digit bound (every numerator within two of `d 10^(10000 - s)` and of the powers of two either side of it, of
+    /// either sign), at the scale bound, and for denominators of every kind.
+    #[test]
+    fn a_decimal_is_found_without_writing_it_as_writing_it_finds() {
+        use crate::error::NotJson;
+        let (two, five, ten) = (BigInt::from(2u8), BigInt::from(5u8), BigInt::from(10u8));
+        let denominators = [
+            two.clone(),
+            five.clone(),
+            ten.clone(),
+            BigInt::from(3u8),
+            BigInt::from(7u8) * pow(two.clone(), 10),
+            pow(two.clone(), 4_000),
+            pow(five.clone(), 4_000),
+            pow(two.clone(), 3) * pow(five.clone(), 9_997),
+            pow(two.clone(), 9_999) * 5u8,
+            pow(two.clone(), 10_000),
+            pow(five.clone(), 10_000),
+            pow(two.clone(), 10_001),
+        ];
+        let (mut written, mut over_long, mut non_terminating) = (0u32, 0u32, 0u32);
+        for d in &denominators {
+            let scale = twos_and_fives(d).0.map_or(0, |(a, b)| a.max(b));
+            let at_bound = d * pow(ten.clone(), usize::try_from(10_000u64.saturating_sub(scale)).unwrap());
+            let centres = [at_bound.clone(), BigInt::one() << at_bound.bits(), BigInt::one() << (at_bound.bits() - 1)];
+            let near = centres.iter().flat_map(|c| (-2i8..=2).map(move |delta| c + delta));
+            for n in near.chain([BigInt::one(), BigInt::from(3u8)]).flat_map(|n| [-n.clone(), n]) {
+                let Ok(Value::Rational(r)) = Value::number(&n, d) else { continue };
+                let expected = super::decimal(&r).map(|_| ());
+                assert_eq!(super::has_decimal(&r), expected, "{} bits over {} bits", n.bits(), d.bits());
+                match expected {
+                    Ok(()) => written += 1,
+                    Err(NotJson::OverLongNumber) => over_long += 1,
+                    Err(NotJson::NonTerminatingRational) => non_terminating += 1,
+                    Err(other) => panic!("{other:?}"),
+                }
+            }
+        }
+        assert_eq!((written, over_long, non_terminating), (170, 102, 6));
     }
 }
