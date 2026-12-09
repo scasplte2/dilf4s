@@ -2,7 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import scala.annotation.tailrec
 
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, CodePointOrder, Preview}
 import xyz.kd5ujc.jlvm.JlvmError._
 
 /**
@@ -206,9 +206,10 @@ object Program {
 
   private def children(e: Expr): Vector[Expr] =
     e match {
-      case Expr.Apply(_, as)            => as
-      case Expr.Arr(is)                 => is
-      case Expr.Obj(fs)                 => fs.values.toVector
+      case Expr.Apply(_, as) => as
+      case Expr.Arr(is)      => is
+      // in code-point order of the keys, as the text writes them, whatever ordering the map was built with
+      case Expr.Obj(fs)                 => CodePointOrder.sorted(fs.toVector).map(_._2)
       case Expr.Spread(_, a)            => Vector(a)
       case Expr.VarAt(p, _)             => Vector(p)
       case Expr.Lit(_) | Expr.Var(_, _) => Vector.empty

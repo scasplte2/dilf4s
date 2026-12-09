@@ -447,6 +447,20 @@ object ParserSuite extends SimpleIOSuite with Checkers {
           Program.from(reversed("b" -> Expr.Lit(CInt(2)), "aa" -> Expr.Lit(CInt(1)))).flatMap(Parser.render)
         )
       )
+      // and its shapes are checked in that order too: the spread at "aa" before the one at "b"
+      .and(
+        expect.same(
+          Left(Malformed(MalformedReason.SpreadArgumentList(Op.Add))),
+          Program
+            .from(
+              reversed(
+                "b"  -> Expr.Spread(Op.Not, Expr.Var(VarRef.Data(Vector("a")), None)),
+                "aa" -> Expr.Spread(Op.Add, Expr.Arr(Vector.empty))
+              )
+            )
+            .map(_ => ())
+        )
+      )
   }
 
   pureTest("a computed var's path is rendered, and refused, before its default: in the program's order (jlvm.md section 1)") {
