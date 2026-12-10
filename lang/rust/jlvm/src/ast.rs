@@ -162,7 +162,9 @@ pub(crate) fn size(e: &Expr) -> u64 {
 
 impl Program {
     /// The size and depth bounds, then the shapes no surface text can produce, then the rendered surface's depth and
-    /// the canonical form (`Program.from`).
+    /// the canonical form, and last, the costliest, that every literal and default has a surface form
+    /// ([`crate::render::check`], which writes nothing), so [`crate::render`] never refuses a program (`Program.from`;
+    /// docs/specs/jlvm.md section 1, "Every program has a surface form").
     pub(crate) fn from(expr: Expr) -> Result<Self, JlvmError> {
         measure(&expr)?;
         check(&expr)?;
@@ -172,6 +174,7 @@ impl Program {
         }
         let program = Self { expr };
         program.canonical()?;
+        crate::render::check(&program.expr)?;
         Ok(program)
     }
 

@@ -10,6 +10,7 @@ import { argumentType, compareCodePoints, digestOf, hashPartsOf, isAlgorithm, re
 import { limit, malformed, type JlvmError, type PathRefusal } from "./error.js";
 import { amount } from "./gas.js";
 import { callName, isVariadic, opFromWire, type JlvmOp } from "./op.js";
+import { surfaceRefusal } from "./render.js";
 
 /** A program's expression: the canonical syntax tree (generated). */
 export type Expr = models.jlvm.JlvmExpr;
@@ -450,7 +451,8 @@ export class Program {
 
 /**
  * The program of `expr`: the size and depth bounds, then the shapes no surface text can produce, then the rendered
- * surface's depth and the canonical form (`Program.from`).
+ * surface's depth and the canonical form, and last, the costliest, that every literal and default has a surface form,
+ * so rendering a program never fails (`Program.from`).
  */
 export function programOf(expr: Expr): Result<Program, JlvmError> {
   // the normative order (jlvm.md section 1): `var` paths that do not parse, then the size and depth bounds, then the
@@ -461,8 +463,9 @@ export function programOf(expr: Expr): Result<Program, JlvmError> {
   if (surface > MAX_SURFACE_DEPTH) return { ok: false, error: limit({ kind: "SurfaceDepth", actual: surface, max: MAX_SURFACE_DEPTH }) };
   // within the heaviest form a program may have: past it is `Limit`, as a form decoded past it is
   const c = codec.encodeWithin(models.jlvm.JlvmProgram, { jlvm: 1n, expr }, MAX_CANONICAL_WEIGHT);
-  if (c.ok) return { ok: true, value: make(expr, c.value) };
-  return { ok: false, error: c.error.kind === "TooLarge" ? limit({ kind: "CanonicalWeight", max: c.error.limit }) : canonicalError(c.error) };
+  if (!c.ok) return { ok: false, error: c.error.kind === "TooLarge" ? limit({ kind: "CanonicalWeight", max: c.error.limit }) : canonicalError(c.error) };
+  const unwritable = surfaceRefusal(expr);
+  return unwritable === undefined ? { ok: true, value: make(expr, c.value) } : { ok: false, error: unwritable };
 }
 
 /** The program a canonical form denotes (`Parser.fromCanonical`): it must decode, then pass {@link programOf}. */

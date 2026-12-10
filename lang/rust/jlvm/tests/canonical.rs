@@ -115,13 +115,13 @@ fn an_overweight_form_is_refused_from_its_weight_without_being_expanded() {
     assert_eq!(kind(from_canonical(&f)), Err(JlvmErrorKind::Limit));
 }
 
-/// Forms no surface text writes but that are programs are read: a literal of `0x` text and a non-terminating
-/// rational have no rendering, yet a canonical form and an identity.
+/// A form no surface text writes is no program: a literal of `0x` text or a non-terminating rational has no rendering,
+/// so reading it is `Malformed`, and no identity names a program that cannot be shown (jlvm.md section 1, "Every
+/// program has a surface form"). The reasons are pinned in `render.rs` and by `jlvm_v2.json`'s `decodings`.
 #[test]
-fn a_program_with_no_surface_form_is_read() {
+fn a_form_with_no_surface_form_is_no_program() {
     for v in [text("0xab"), Value::number(&1.into(), &3.into()).unwrap()] {
-        let p = from_canonical(&form(lit(v.clone()))).unwrap();
-        assert_eq!(p.canonical().unwrap(), form(lit(v)));
+        assert_eq!(kind(from_canonical(&form(lit(v)))), Err(JlvmErrorKind::Malformed));
     }
 }
 

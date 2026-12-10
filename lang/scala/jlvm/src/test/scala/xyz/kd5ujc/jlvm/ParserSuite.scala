@@ -362,22 +362,103 @@ object ParserSuite extends SimpleIOSuite with Checkers {
       .and(expect(p("""{"var": ["x", []]}""").isLeft, "so could an array"))
   }
 
-  pureTest("values with no surface form are reported, not rendered wrongly") {
-    expect(Parser.render(Program.from(Expr.Lit(CanonicalValue.text("0xab").fixture)).fixture).isLeft, "0x-hex text")
+  pureTest("a tree whose literal has no surface form is no program, refused for the reason rendering gives (jlvm.md section 1)") {
+    val hexText = CanonicalValue.text("0xab").fixture
+    val third = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fixture).fixture
+    // 10,001 decimal places: one past the scale JSON reads
+    val fine = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(BigInt(1), BigInt(2).pow(10001)).fixture).fixture
+    def unrendered(what: NotJson): Either[JlvmError, Unit] =
+      Left(Malformed(MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(what)))))
+    def from(v: CanonicalValue): Either[JlvmError, Unit] = Program.from(Expr.Lit(v)).map(_ => ())
+    val both = CanonicalValue.array(Vector(hexText, third)).fixture
+    val keyed = CanonicalValue.map(List("0xab" -> CInt(1))).fixture
+    val upper = CanonicalValue.array(Vector(CanonicalValue.text("0xAB").fixture, CanonicalValue.text("0xabc").fixture)).fixture
+    expect
+      .same(Left(Malformed(MalformedReason.HexTextSurface)), from(hexText))
+      .and(expect.same(unrendered(NotJson.NonTerminatingRational), from(third)))
+      .and(expect.same(unrendered(NotJson.OverLongNumber), from(fine)))
+      .and(expect.same(unrendered(NotJson.NonTerminatingRational), from(both)))
+      .and(expect.same(Left(Malformed(MalformedReason.HexTextSurface)), from(CanonicalValue.map(List("k" -> hexText)).fixture)))
+      // a default is checked too
       .and(
-        expect(
-          Parser
-            .render(
-              Program
-                .from(
-                  Expr.Lit(
-                    CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fixture).fixture
-                  )
-                )
-                .fixture
+        expect.same(
+          Left(Malformed(MalformedReason.HexTextSurface)),
+          Program.from(Expr.Var(VarRef.Data(Vector("a")), Some(hexText))).map(_ => ())
+        )
+      )
+      // a 0x key is text, and so is text with an uppercase digit or an odd count: each is a program, and renders
+      .and(expect.same(Right("""{"literal":{"0xab":1}}"""), Program.from(Expr.Lit(keyed)).flatMap(Parser.render)))
+      .and(expect.same(Right("""{"literal":["0xAB","0xabc"]}"""), Program.from(Expr.Lit(upper)).flatMap(Parser.render)))
+  }
+
+  pureTest("a value is checked for a surface form as its rendering refuses it, writing nothing (jlvm.md section 1)") {
+    // the values of the Rust SDK's own test of its check: numbers at and past the digit and scale bounds, 0x-hex text,
+    // and values with several faults, whose first number is the one the rendering writes first (a map's values in
+    // code-point order of their keys, which is not their canonical order)
+    def number(n: BigInt, d: BigInt): CanonicalValue = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(n, d).fixture).fixture
+    val third = number(1, 3)
+    val pastScale = number(1, BigInt(2).pow(10001))
+    val hexText = CanonicalValue.text("0xab").fixture
+    def arr(vs:      CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fixture
+    def map(entries: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(entries.toList).fixture
+    val values = List(
+      third,
+      pastScale,
+      number(1, BigInt(2).pow(10000)),
+      // 10,000 significant digits, then 10,001: 5 10^9998 + 1/2, then 10^9999 + 1/2
+      number(BigInt(10).pow(9999) + 1, 2),
+      number(BigInt(2) * BigInt(10).pow(9999) + 1, 2),
+      hexText,
+      CanonicalValue.text("0xAB").fixture,
+      CanonicalValue.text("0xabc").fixture,
+      CBytes(scodec.bits.ByteVector(0xab)),
+      CInt(7),
+      number(BigInt(2).pow(33218), 1),
+      arr(hexText, third),
+      arr(arr(pastScale), third),
+      map("b"    -> pastScale, "aa" -> third),
+      map("b"    -> third, "aa"     -> pastScale),
+      map("0xab" -> CInt(1), "k"    -> hexText)
+    )
+    val mismatched = values.filter(v => JsonSurface.check(v) != JsonSurface.render(v).map(_ => ()))
+    expect
+      .same(Nil, mismatched)
+      .and(expect.same(9, values.count(v => JsonSurface.render(v).isLeft)))
+      .and(
+        expect.same(
+          Left(Malformed(MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(NotJson.NonTerminatingRational))))),
+          JsonSurface.check(map("b" -> pastScale, "aa" -> third))
+        )
+      )
+  }
+
+  pureTest("a map expression is written and checked in code-point order of its keys, whatever ordering its map was built with") {
+    def number(n:        BigInt, d: BigInt): CanonicalValue = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(n, d).fixture).fixture
+    def reversed(fields: (String, Expr)*): Expr = Expr.Obj(scala.collection.immutable.TreeMap(fields*)(using Ordering.String.reverse))
+    val unwritable = reversed("b" -> Expr.Lit(number(1, BigInt(2).pow(10001))), "aa" -> Expr.Lit(number(1, 3)))
+    expect
+      .same(
+        Left(Malformed(MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(NotJson.NonTerminatingRational))))),
+        Program.from(unwritable).map(_ => ())
+      )
+      .and(
+        expect.same(
+          Right("""{"aa":1,"b":2}"""),
+          Program.from(reversed("b" -> Expr.Lit(CInt(2)), "aa" -> Expr.Lit(CInt(1)))).flatMap(Parser.render)
+        )
+      )
+      // and its shapes are checked in that order too: the spread at "aa" before the one at "b"
+      .and(
+        expect.same(
+          Left(Malformed(MalformedReason.SpreadArgumentList(Op.Add))),
+          Program
+            .from(
+              reversed(
+                "b"  -> Expr.Spread(Op.Not, Expr.Var(VarRef.Data(Vector("a")), None)),
+                "aa" -> Expr.Spread(Op.Add, Expr.Arr(Vector.empty))
+              )
             )
-            .isLeft,
-          "1/3"
+            .map(_ => ())
         )
       )
   }

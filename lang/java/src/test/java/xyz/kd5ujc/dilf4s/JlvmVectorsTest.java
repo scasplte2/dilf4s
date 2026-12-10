@@ -61,14 +61,15 @@ public class JlvmVectorsTest {
   @Test
   void decodings() {
     final List<Value.Map> rows = rows(vectors, "decodings");
-    assertEquals(22, rows.size());
-    assertEquals(18L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
+    assertEquals(37, rows.size());
+    assertEquals(32L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
     assertEquals(
       List.of(
         "a program of shared parts reads as itself",
         "a null var default reads as none: the canonical form drops null",
         "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
-        "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself"
+        "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+        "a 0x-hex map key, and text with an uppercase digit or an odd count of digits, are text: the program reads as itself"
       ),
       rows.stream().filter(r -> map(get(r, "outcome")).get("error").isEmpty()).map(r -> str(r, "name")).toList(),
       "the forms that read as programs, each rendered and read back below"
@@ -98,16 +99,17 @@ public class JlvmVectorsTest {
     return ok(Value.map(Map.of(key, value)), key);
   }
 
+  /** A tree with no surface form is no program: reading its form is refused (jlvm.md section 1). */
   private static JlvmError unrendered(Value expr) {
-    return err(Jlvm.render(ok(Jlvm.fromCanonical(form(expr)), "a program")), "refused");
+    return err(Jlvm.fromCanonical(form(expr)), "refused");
   }
 
   /**
-   * Of a computed var's path and its default, the path is rendered, and refused, first: a program's literals in its
-   * order (jlvm.md section 1), a literal path or an expression's.
+   * Of a computed var's path and its default, the path is checked, and refused, first: a program's literals in its
+   * text's order (jlvm.md section 1, "Every program has a surface form"), a literal path or an expression's.
    */
   @Test
-  void aComputedPathIsRenderedBeforeItsDefault() {
+  void aComputedPathIsCheckedBeforeItsDefault() {
     final Value hexText = ok(Value.text("0xab"), "0x text");
     final Value third = ok(Value.number(BigInteger.ONE, BigInteger.valueOf(3)), "1/3");
     final JlvmError hexSurface = new JlvmError.Malformed(new JlvmError.MalformedReason.HexTextSurface());

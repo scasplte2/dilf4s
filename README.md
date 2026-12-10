@@ -2,7 +2,7 @@
 **Di**stributed **L**edger **F**unctionalities for **S**cala
 
 ## Description
-Canonical data, cryptography, authenticated storage and a deterministic, gas-metered JSON expression language (JLVM) for distributed ledger protocols. Scala is the reference implementation; the other languages implement the same specified behavior or expose it through bindings.
+Canonical data, cryptography, authenticated storage and a deterministic, gas-metered JSON expression language (JLVM) for distributed ledger protocols. Scala is the reference implementation; the other languages implement the same specified behavior or expose it through bindings. The [JLVM guide](docs/guides/jlvm.md) explains how the JLVM runs, what it can express, and how it compares with the EVM and Untyped Plutus Core.
 
 ## Repository layout
 

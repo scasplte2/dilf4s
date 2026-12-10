@@ -262,6 +262,59 @@ object JlvmVectors {
       BuiltValues.of(
         surface("""{"jlvm": 1, "expr": {"map": {"aa": {"spread": "!", "arg": {"var": "a"}}, "z": {"spread": "+", "arg": {"arr": []}}}}}""")
       )
+    ) ++ surfaceForms
+  }
+
+  /**
+   * Forms whose literal or default has no JSON surface form (jlvm.md section 1, "Every program has a surface form"):
+   * each leaf is a value no JSON text writes, held in a template by its `"$"`. `0x`-hex text, a rational with no
+   * terminating decimal, and one past the JSON digit or scale bound are no program; a `0x` key and text with an
+   * uppercase digit or an odd count of digits are text, and read. Of several, the first the text writes is refused;
+   * and every earlier step of the order comes first.
+   */
+  private def surfaceForms: List[(String, BuiltValues.Built)] = {
+    val hexText = CanonicalValue.text("0xab").fixture
+    def ratio(n: BigInt, d: BigInt) = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(n, d).fixture).fixture
+    val third = ratio(1, 3)
+    def fields(entries: (String, CanonicalValue)*) = CanonicalValue.map(entries.toList).fixture
+    def litExpr(v:      CanonicalValue) = fields("lit" -> v)
+    def lit(leaf:       CanonicalValue) = BuiltValues.of(leaf).wrap(surface("""{"jlvm": 1, "expr": {"lit": "$"}}"""))
+    def expr(e:         CanonicalValue) = BuiltValues.of(e).wrap(surface("""{"jlvm": 1, "expr": "$"}"""))
+    def arr(items:      CanonicalValue*) = fields("arr" -> CanonicalValue.array(items.toVector).fixture)
+    List(
+      "a literal of text in 0x-hex form is Malformed HexTextSurface: the surface would read it back as bytes" -> lit(hexText),
+      "a literal of 1/3 is Malformed Render: a rational with no terminating decimal has no JSON number"       -> lit(third),
+      "a literal of 1/2^10001 is Malformed Render: 10,001 decimal places are past the scale JSON reads" ->
+      lit(ratio(1, BigInt(2).pow(10001))),
+      "a literal of 10^9999 + 1/2 is Malformed Render: 10,001 significant digits are past the digits JSON reads" ->
+      lit(ratio(BigInt(10).pow(9999) * 2 + 1, 2)),
+      "0x-hex text inside a literal map's value is Malformed HexTextSurface" ->
+      BuiltValues.of(hexText).wrap(surface("""{"jlvm": 1, "expr": {"lit": {"k": ["$"]}}}""")),
+      "a var default of 0x-hex text is Malformed HexTextSurface: a default is checked as a literal is" ->
+      BuiltValues.of(hexText).wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}""")),
+      "a 0x-hex map key, and text with an uppercase digit or an odd count of digits, are text: the program reads as itself" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"lit": {"0xab": ["0xAB", "0xabc"]}}}""")),
+      "a value holding both 0x-hex text and 1/3 is refused for its rendering, which comes before the search for hex text" ->
+      lit(CanonicalValue.array(Vector(hexText, third)).fixture),
+      "a literal map's numbers are checked in code-point order of their keys, as the text writes them: 1/3 at aa before 1/2^10001 at b" ->
+      lit(fields("b" -> ratio(1, BigInt(2).pow(10001)), "aa" -> third)),
+      "of two literals with no surface form, the first the text writes is refused: 1/3 before 0x-hex text" ->
+      expr(arr(litExpr(third), litExpr(hexText))),
+      "of two literals with no surface form, the first the text writes is refused: 0x-hex text before 1/3" ->
+      expr(arr(litExpr(hexText), litExpr(third))),
+      "a map expression's fields are checked in code-point order of their keys, as the text writes them, not shorter first" ->
+      expr(fields("map" -> fields("aa" -> litExpr(third), "z" -> litExpr(hexText)))),
+      "a computed var's path is checked before its default" ->
+      expr(fields("path" -> litExpr(hexText), "default" -> third)),
+      "a spread the form rejects is refused before a literal with no surface form: shapes come first" ->
+      expr(
+        arr(
+          litExpr(hexText),
+          fields("spread" -> CanonicalValue.text("!").fixture, "arg" -> fields("var" -> CanonicalValue.text("a").fixture))
+        )
+      ),
+      "a surface too deep is Limit SurfaceDepth before a literal with no surface form: the depth comes first" ->
+      BuiltValues.of(hexText).wrap(surface("""["$"]"""), 254).wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}"""))
     )
   }
 
@@ -712,7 +765,8 @@ object JlvmVectorsSuite extends IOSuite {
               "a program of shared parts reads as itself",
               "a null var default reads as none: the canonical form drops null",
               "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
-              "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself"
+              "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+              "a 0x-hex map key, and text with an uppercase digit or an odd count of digits, are text: the program reads as itself"
             ),
             read.map(_._1)
           )
@@ -724,12 +778,15 @@ object JlvmVectorsSuite extends IOSuite {
       }
   }
 
-  test("a canonical form is refused in the normative order: weight, shape, var paths, size (jlvm.md section 1)") {
+  test("a canonical form is refused in the normative order: weight, shape, var paths, size, surface (jlvm.md section 1)") {
     case (_, _) =>
       IO {
         val kinds = JlvmVectors.decodingForms.map {
           case (name, b) => name -> Parser.fromCanonical(BuiltValues.build(b).fixtureAt(name)).map(_ => ())
         }
+        val hexSurface: Either[JlvmError, Unit] = Left(JlvmError.Malformed(JlvmError.MalformedReason.HexTextSurface))
+        def unrendered(what: NotJson): Either[JlvmError, Unit] =
+          Left(JlvmError.Malformed(JlvmError.MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(what)))))
         def version(negative: Boolean, bits: Int): Either[JlvmError, Unit] =
           Left(
             JlvmError.Malformed(
@@ -782,7 +839,27 @@ object JlvmVectorsSuite extends IOSuite {
               )
             ),
             // and the spreads it rejects in evaluation order, by code points ("aa" before "z")
-            Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadUnsupported(Op.Not)))
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadUnsupported(Op.Not))),
+            // no surface form (jlvm.md section 1): hex text, then core's refusals of the rationals' renderings
+            hexSurface,
+            unrendered(NotJson.NonTerminatingRational),
+            unrendered(NotJson.OverLongNumber),
+            unrendered(NotJson.OverLongNumber),
+            hexSurface,
+            hexSurface,
+            Right(()),
+            // both in one value: its numbers before its text is searched for hex
+            unrendered(NotJson.NonTerminatingRational),
+            // a literal map's numbers by code points ("aa" before "b"), not in its encoded order
+            unrendered(NotJson.NonTerminatingRational),
+            // the first in the text's order: array items, then map fields by code points ("aa" before "z"), a path before its default
+            unrendered(NotJson.NonTerminatingRational),
+            hexSurface,
+            unrendered(NotJson.NonTerminatingRational),
+            hexSurface,
+            // the earlier steps first: a rejected shape, the surface's depth
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadUnsupported(Op.Not))),
+            Left(JlvmError.Limit(JlvmError.LimitReason.SurfaceDepth(257, Program.MaxSurfaceDepth)))
           ),
           kinds.map(_._2)
         )

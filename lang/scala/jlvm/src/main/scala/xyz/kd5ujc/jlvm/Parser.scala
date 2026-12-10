@@ -5,7 +5,7 @@ import cats.syntax.all._
 import scala.annotation.tailrec
 import scala.collection.immutable.TreeMap
 
-import xyz.kd5ujc.core.canonical.{CanonicalEntries, CanonicalError, CanonicalJson, CanonicalValue, Cbor, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalEntries, CanonicalError, CanonicalJson, CanonicalValue, Cbor, CodePointOrder, Preview}
 import xyz.kd5ujc.core.hash.{Digest, DomainTag, Hasher, TaggedHash}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.jlvm.SurfaceTree.{Kind, Source}
@@ -255,11 +255,40 @@ object Parser {
   // ------------------------------------------------------------------ the surface, written back
 
   /**
-   * The surface text of a program: [[parse]] reads it back as the same program. A literal holding `0x`-hex text or a
-   * non-terminating rational has no surface form (only the canonical form can carry it), and is an error. Scalars and
-   * literals are written by [[JsonSurface.render]].
+   * The surface text of a program: [[parse]] reads it back as the same program. Every program has one: a tree whose
+   * literal or default has no surface form (`0x`-hex text, a rational with no terminating decimal within the JSON
+   * bounds) is no program ([[surface]], from [[Program.from]]). Scalars and literals are written by
+   * [[JsonSurface.render]].
    */
-  def render(p: Program): Either[JlvmError, String] = toJson(p.expr).map(Out.print)
+  def render(p: Program): Either[JlvmError, String] = toJson(p.expr)(using Literals.Written).map(Out.print)
+
+  /**
+   * That every literal and default of `e` has a surface form, refusing the first the text writes as [[render]] would
+   * (jlvm.md section 1, "Every program has a surface form"): the same walk, each literal only checked
+   * ([[JsonSurface.check]], which writes no digit), and no text joined.
+   */
+  private[jlvm] def surface(e: Expr): Either[JlvmError, Unit] = toJson(e)(using Literals.Checked).void
+
+  /**
+   * What [[toJson]] does with what it writes: renders it, or only checks that each literal and default has a surface
+   * form, writing no name, key or literal. A name or key never fails to render once a program's canonical form exists:
+   * it is valid text, far under the rendering bound.
+   */
+  private enum Literals {
+    case Written, Checked
+
+    def apply(v: CanonicalValue): Either[JlvmError, Out] =
+      this match {
+        case Written => JsonSurface.render(v).map(Out.Raw(_))
+        case Checked => JsonSurface.check(v).as(Out.Raw(""))
+      }
+
+    def name(s: String): Either[JlvmError, String] =
+      this match {
+        case Written => text(s)
+        case Checked => "".asRight
+      }
+  }
 
   /** JSON being written: text already rendered, or a container of it. A map expression may hold null fields, which no value can. */
   private enum Out {
@@ -304,25 +333,25 @@ object Parser {
       .leftMap(e => JlvmError.Malformed(MalformedReason.Canonical(e)))
       .flatMap(v => CanonicalJson.render(v).leftMap(e => JlvmError.Malformed(MalformedReason.Render(e))))
 
-  private def member(name: String, arg: Out): Either[JlvmError, Out] = text(name).map(k => Out.Obj(Vector(k -> arg)))
+  private def member(name: String, arg: Out)(using literal: Literals): Either[JlvmError, Out] =
+    literal.name(name).map(k => Out.Obj(Vector(k -> arg)))
 
-  private def literal(v: CanonicalValue): Either[JlvmError, Out] = JsonSurface.render(v).map(Out.Raw(_))
+  private def quoted(v: CanonicalValue)(using literal: Literals): Either[JlvmError, Out] = literal(v).flatMap(member(Literal, _))
 
-  private def quoted(v: CanonicalValue): Either[JlvmError, Out] = literal(v).flatMap(member(Literal, _))
-
-  private def defaultJson(v: CanonicalValue): Either[JlvmError, Out] =
+  private def defaultJson(v: CanonicalValue)(using literal: Literals): Either[JlvmError, Out] =
     v match {
       case CanonicalValue.CArray(_) | CanonicalValue.CMap(_) => quoted(v)
       case other                                             => literal(other)
     }
 
   /** Depth is bounded by [[Program.MaxDepth]], so this recursion is bounded too. */
-  private def toJson(e: Expr): Either[JlvmError, Out] =
+  private def toJson(e: Expr)(using literal: Literals): Either[JlvmError, Out] =
     e match {
       case Expr.Lit(v @ (CanonicalValue.CArray(_) | CanonicalValue.CMap(_))) => quoted(v)
       case Expr.Lit(v)                                                       => literal(v)
       case Expr.Var(ref, default) =>
-        text(ref.render)
+        literal
+          .name(ref.render)
           .map(Out.Raw(_))
           .flatMap(r => default.fold(r.asRight[JlvmError])(d => defaultJson(d).map(dj => Out.Arr(Vector(r, dj)))))
           .flatMap(member(Variable, _))
@@ -355,7 +384,8 @@ object Parser {
           case (x, _)                                                    => toJson(x)
         }.map(Out.Arr(_))
       case Expr.Obj(fields) =>
-        fields.toVector.traverse { case (k, x) => (text(k), toJson(x)).tupled.map(k -> _) }.flatMap {
+        // in code-point order of the keys, as the text writes them, whatever ordering the map was built with
+        CodePointOrder.sorted(fields.toVector).traverse { case (k, x) => (literal.name(k), toJson(x)).tupled.map(k -> _) }.flatMap {
           case Vector((k, (_, x))) if !k.startsWith(DataPrefix) => member(k, x).flatMap(member(ObjectKey, _))
           case fs                                               => Out.Obj(fs.map(_._2)).asRight
         }

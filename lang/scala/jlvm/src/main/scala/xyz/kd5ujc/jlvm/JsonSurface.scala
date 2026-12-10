@@ -5,7 +5,7 @@ import cats.syntax.all._
 import scala.annotation.tailrec
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, CanonicalValue}
 import xyz.kd5ujc.jlvm.JlvmError._
 
 import scodec.bits.ByteVector
@@ -63,6 +63,35 @@ object JsonSurface {
       .renderSurfaceWithin(v, CanonicalJson.MaxRenderBytes)
       .leftMap(e => JlvmError.Malformed(MalformedReason.Render(e)))
       .flatTap(_ => Either.cond(!hasHexText(List(v)), (), JlvmError.Malformed(MalformedReason.HexTextSurface)))
+
+  /**
+   * That `v` has a rendering, refused as [[render]] refuses it, without writing it: its weight against the rendering
+   * bound, then each number in the order the rendering writes them (a map's values in code-point order of their keys),
+   * refused as the first with no decimal within the JSON bounds is ([[CanonicalJson.rationalWithin]], which writes no
+   * digit), then its text for the `0x`-hex form. Linear in the weight; a rendering past the bound for its length alone,
+   * which a program's size keeps every literal far under, is not looked for.
+   */
+  def check(v: CanonicalValue): Either[JlvmError, Unit] =
+    for {
+      _ <- renderable(v)
+      _ <- unwritten(List(v)).toLeft(()).leftMap(e => JlvmError.Malformed(MalformedReason.Render(CanonicalJson.RenderError.Canonical(e))))
+      _ <- Either.cond(!hasHexText(List(v)), (), JlvmError.Malformed(MalformedReason.HexTextSurface))
+    } yield ()
+
+  /** Why the first number in `todo` that has no decimal within the JSON bounds has none, in the order JSON writes them. */
+  @tailrec
+  private def unwritten(todo: List[CanonicalValue]): Option[CanonicalError] =
+    todo match {
+      case Nil => None
+      case (r: CRational) :: rest =>
+        CanonicalJson.rationalWithin(r) match {
+          case Left(e)   => Some(e)
+          case Right(()) => unwritten(rest)
+        }
+      case CArray(vs) :: rest    => unwritten(vs.toList ::: rest)
+      case CMap(entries) :: rest => unwritten(entries.codePointOrdered.toList.map(_._2) ::: rest)
+      case _ :: rest             => unwritten(rest)
+    }
 
   // a value's rendering is never shorter than its weight
   private def renderable(v: CanonicalValue): Either[JlvmError, CanonicalValue] =

@@ -11,7 +11,7 @@ from typing import Final, get_args
 
 import pytest
 
-from dilf4s import Err, Ok, Preview, Value, jlvm
+from dilf4s import Err, Ok, Preview, Result, Value, jlvm
 from dilf4s.core import Data, TypeMismatch, cbor_encode, hash_algorithm, json_render
 from dilf4s.errors import (
     canonical,
@@ -144,7 +144,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
     assert len(cases) == 2333, f"{len(cases)} case error rows"
-    assert len(decodings) == 18, f"{len(decodings)} decoding error rows"
+    assert len(decodings) == 32, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
     families = {e.cause.kind for e in cases if isinstance(e, jlvm_errors.Crypto) and e.cause is not None}
@@ -183,7 +183,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
     weight, before anything reads them. Each form that reads as a program renders exactly, those at the depth bound
     included: its rendering parses back to it."""
     rows = VECTORS["decodings"]
-    assert len(rows) == 22, f"{len(rows)} decodings rows"
+    assert len(rows) == 37, f"{len(rows)} decodings rows"
     unwritten: list[tuple[str, Recorded]] = []
     written = 0
     rendered: list[str] = []
@@ -207,12 +207,13 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
         ("an overweight form that is not a map is Limit, before its shape is read", overweight),
         ("an overweight map with a wrong version is Limit, before its version is read", overweight),
     ], "the forms too heavy to write out as CBOR, each refused from its weight"
-    assert written == 20, f"{written} decodings rows also read from their CBOR"
+    assert written == 35, f"{written} decodings rows also read from their CBOR"
     assert rendered == [
         "a program of shared parts reads as itself",
         "a null var default reads as none: the canonical form drops null",
         "a var default 253 arrays deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
         "a var default 253 maps deep, an empty one innermost, renders 256 deep, at the bound, and reads as itself",
+        "a 0x-hex map key, and text with an uppercase digit or an odd count of digits, are text: the program reads as itself",
     ], "the forms that read as programs, each rendered and read back"
 
 
@@ -301,13 +302,23 @@ def program_of(expr: Data) -> Program:
     return ok(from_canonical(ok(Value.of({"jlvm": 1, "expr": expr}), "form")), "program")
 
 
+def read(expr: Data) -> Result[Program, JlvmError | TypeMismatch]:
+    """Reading the canonical form around a canonical expression (jlvm.cddl), built from Python data."""
+    return from_canonical(ok(Value.of({"jlvm": 1, "expr": expr}), "form"))
+
+
 def test_a_literal_with_no_surface_form_is_refused_by_its_reason() -> None:
-    """`0x`-hex text as `HexTextSurface`, a non-terminating rational as `Render` with core's own refusal of its rendering,
-    and a value with both for its rendering, which comes first; of a path and its default, the path first."""
+    """A tree whose literal has no surface form is no program (jlvm.md section 1, "Every program has a surface form"):
+    reading it is refused as rendering would refuse it. `0x`-hex text as `HexTextSurface`, a non-terminating rational
+    or one past the JSON bounds as `Render` with core's own refusal of its rendering, and a value with both for its
+    rendering, which comes first; of a path and its default, the path first."""
     hex_text = ok(Value.text("0xab"), "0x text")
     third = ok(Value.number(1, 3), "1/3")
     unrendered = err(json_render(third, 1 << 20), "core cannot render 1/3")
     assert unrendered == render_errors.Canonical(cause=canonical.NotJsonRepresentable(what="non-terminating rational"))
+    # 10,001 decimal places: one past the scale JSON reads
+    fine = ok(Value.number(1, 1 << 10001), "1/2^10001")
+    over_long = render_errors.Canonical(cause=canonical.NotJsonRepresentable(what="over-long number"))
 
     def refused(reason: jlvm_malformed_reason.JlvmMalformedReason) -> Err[JlvmError]:
         return Err(jlvm_errors.Malformed(reason=reason))
@@ -316,18 +327,19 @@ def test_a_literal_with_no_surface_form_is_refused_by_its_reason() -> None:
         refused(jlvm_malformed_reason.HexTextSurface()),
         refused(jlvm_malformed_reason.Render(cause=unrendered)),
     )
-    assert render(program_of({"lit": hex_text})) == hex_surface, "0x text"
-    assert render(program_of({"lit": third})) == rendering, "1/3"
-    assert render(program_of({"lit": [hex_text, third]})) == rendering, "both: the rendering first"
-    assert render(program_of({"lit": {"k": hex_text}})) == hex_surface, "a map value of 0x text"
+    assert read({"lit": hex_text}) == hex_surface, "0x text"
+    assert read({"lit": third}) == rendering, "1/3"
+    assert read({"lit": fine}) == refused(jlvm_malformed_reason.Render(cause=over_long)), "1/2^10001"
+    assert read({"lit": [hex_text, third]}) == rendering, "both: the rendering first"
+    assert read({"lit": {"k": hex_text}}) == hex_surface, "a map value of 0x text"
     assert render(program_of({"lit": {"0xab": 1}})) == Ok('{"literal":{"0xab":1}}'), "a 0x key is text"
-    assert render(program_of({"op": "+", "args": [{"lit": 1}, {"lit": third}]})) == rendering, "an argument"
-    # a computed path's literal is rendered before its default
-    assert render(program_of({"path": {"lit": hex_text}, "default": third})) == hex_surface, "the path first"
-    assert render(program_of({"path": {"lit": third}, "default": hex_text})) == rendering, "the path first"
-    # and an expression's: a program's literals are rendered, and refused, in its order
-    assert render(program_of({"path": {"arr": [{"lit": hex_text}]}, "default": third})) == hex_surface, "path first"
-    assert render(program_of({"path": {"arr": [{"lit": third}]}, "default": hex_text})) == rendering, "path first"
+    assert read({"op": "+", "args": [{"lit": 1}, {"lit": third}]}) == rendering, "an argument"
+    # a computed path's literal is checked before its default
+    assert read({"path": {"lit": hex_text}, "default": third}) == hex_surface, "the path first"
+    assert read({"path": {"lit": third}, "default": hex_text}) == rendering, "the path first"
+    # and an expression's: a program's literals are checked, and refused, in its text's order
+    assert read({"path": {"arr": [{"lit": hex_text}]}, "default": third}) == hex_surface, "path first"
+    assert read({"path": {"arr": [{"lit": third}]}, "default": hex_text}) == rendering, "path first"
     # a program, and nothing else, compiled programs included
     p = ok(parse('{"+": [1, 2]}'), "program")
     assert render(untyped(ok(p.canonical(), "form"))) == type_mismatch(argument("program", 0)), "its canonical form"
