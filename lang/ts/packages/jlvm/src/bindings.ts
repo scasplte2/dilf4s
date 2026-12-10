@@ -4,7 +4,7 @@
  * not a canonical map, which holds no null.
  */
 import { isValue, Preview, type CanonicalError, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, close, compareCodePoints, isArrayGuarded, isArrayLength, isResult, openWith, readGuarded, readStep, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, close, compareCodePoints, isArrayLength, isReadableArray, isResult, openWith, readGuarded, readStep, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
 
 /** The key the constructor takes, private to this module: without it, what it builds is no bindings. */
 const KEY: unique symbol = Symbol("bindings");
@@ -24,7 +24,7 @@ const NOT_ITERABLE = argumentType("iterable", 0);
  * entry: not an array, a name that is not a string, or a value that is not a canonical value.
  */
 function entry(kept: (readonly [string, Value])[], e: unknown, i: number): TypeMismatch | undefined {
-  if (!isArrayGuarded(e)) return argumentType("mapEntry", 0, i);
+  if (!isReadableArray(e)) return argumentType("mapEntry", 0, i);
   // guarded: the name's read (a Proxy's trap) may have revoked the entry; neither check takes REVOKED
   const name: unknown = readGuarded(e, 0);
   const value: unknown = readGuarded(e, 1);

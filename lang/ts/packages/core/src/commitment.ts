@@ -3,7 +3,7 @@ import { checkedLimit, tooLarge } from "./budget.js";
 import { encodeWithin, Feeding, feedFitting, fitsWithin, MAX_ENCODED_BYTES, type Absorber, type EncodeError } from "./cbor.js";
 import { argumentType, type TooLarge, type TypeMismatch } from "./error.js";
 import { isAlgorithm, startHashOf, type HashAlgorithm } from "./hash.js";
-import { isArrayGuarded, readGuarded } from "./guard.js";
+import { isArrayGuarded, isReadableArray, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
 import { err, ok, type Result } from "./result.js";
 import { ownCopy, UNBOUNDED } from "./bytes.js";
@@ -56,7 +56,7 @@ export function valueCommitmentWithin(value: Value, maxBytes: number): Result<Ui
  * prefix is a few tags, so copying them costs nothing that matters.
  */
 function prefixParts(prefix: unknown): Result<readonly Uint8Array[], TypeMismatch> {
-  const length: unknown = isArrayGuarded(prefix) ? prefix.length : undefined;
+  const length: unknown = isReadableArray(prefix) ? prefix.length : undefined;
   if (!isArrayLength(length) || !isArrayGuarded(prefix)) return err(argumentType("array", 1));
   const parts: Uint8Array[] = [];
   for (let i = 0; i < length; i++) {
@@ -80,7 +80,8 @@ function prefixParts(prefix: unknown): Result<readonly Uint8Array[], TypeMismatc
  */
 export function hashCommitment(algorithm: HashAlgorithm, prefix: readonly Uint8Array[], value: Value): Result<Uint8Array, EncodeError> {
   if (!isAlgorithm(algorithm)) return err(argumentType("hashAlgorithm", 0));
-  if (!isArrayGuarded(prefix)) return err(argumentType("array", 1));
+  // an array whose prototypes reach a revoked Proxy is no array a reader takes, even an empty one
+  if (!isReadableArray(prefix)) return err(argumentType("array", 1));
   const checked = checkedLimit(value, MAX_ENCODED_BYTES, 2);
   if (!checked.ok) return checked;
   // no commitment is shorter than its tag and its value's weight (a byte string's length)

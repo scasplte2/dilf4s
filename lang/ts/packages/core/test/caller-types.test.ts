@@ -527,7 +527,7 @@ describe("equality and inspection of what is not a value", () => {
   });
 });
 
-describe("cbor.decode reads its input in place, or copies it once when it may change", () => {
+describe("cbor.decode reads one snapshot of its input, copied once whatever memory holds it", () => {
   const encoded = [0x82, 0x42, 0x01, 0x02, 0x61, 0x61]; // [h'0102', "a"]
 
   it("a decoded byte string holds no view of the input", () => {

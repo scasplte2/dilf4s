@@ -29,7 +29,7 @@ import { copyBytes, takeBytes } from "./bytes.js";
 import { argumentType, receiverType, type CanonicalError, type NumberError, type TypeMismatch } from "./error.js";
 import { CANONICAL_MAX_DEPTH, CANONICAL_MAX_DIGITS, CANONICAL_MAX_INTEGER_BITS, CANONICAL_MAX_RATIONAL_BITS, CANONICAL_MAX_WEIGHT } from "./generated/limits.js";
 import { toHexOf } from "./hex.js";
-import { isArrayGuarded, readGuarded } from "./guard.js";
+import { isReadableArray, readGuarded, REVOKED } from "./guard.js";
 import { close, isArrayLength, isResult, openWith, readStep, walksAsArray } from "./iterator.js";
 import { KeySet } from "./keyset.js";
 import { Preview } from "./preview.js";
@@ -680,7 +680,7 @@ export class ArrayValue {
    */
   static of(items: readonly Value[]): Result<ArrayValue, CanonicalError> {
     // the length read once: a real array's is a number, a Proxy's need not be (and comparing a symbol throws)
-    const length: unknown = isArrayGuarded(items) ? items.length : undefined;
+    const length: unknown = isReadableArray(items) ? items.length : undefined;
     if (!isArrayLength(length)) return err(notAnArray);
     const kept: Value[] = [];
     let [deepest, weight] = [0, 1n];
@@ -863,7 +863,8 @@ export class MapValue {
 
   /** Checks and keeps the `i`th entry read: a `[string, Value]` array (read by index), with a key not seen before. */
   static #entry(seen: KeySet, kept: Entry[], entry: unknown, i: number): CanonicalError | undefined {
-    if (!isArrayGuarded(entry)) return argumentType("mapEntry", 0, i);
+    // an entry whose prototypes reach a revoked Proxy is no entry, as any array reader refuses it
+    if (!isReadableArray(entry)) return argumentType("mapEntry", 0, i);
     // guarded: the key's read (a Proxy's trap) may have revoked the entry; neither check takes REVOKED
     const key: unknown = readGuarded(entry, 0);
     const value: unknown = readGuarded(entry, 1);
@@ -1017,10 +1018,13 @@ export class MapShape {
    * first in the given order); a key given twice is `DuplicateKey`.
    */
   static of(keys: readonly string[]): Result<MapShape, CanonicalError> {
-    if (!isArrayGuarded(keys)) return err(notAnArray);
+    // the length read once, each key once, guarded: a key's read (a Proxy's trap) may revoke the array
+    const length: unknown = isReadableArray(keys) ? keys.length : undefined;
+    if (!isArrayLength(length)) return err(notAnArray);
     const order: (readonly [string, Uint8Array, number])[] = [];
-    for (let i = 0; i < keys.length; i++) {
-      const key: unknown = keys[i];
+    for (let i = 0; i < length; i++) {
+      const key: unknown = readGuarded(keys, i);
+      if (key === REVOKED) return err(notAnArray);
       if (typeof key !== "string") return err(argumentType("text", 0, i));
       if (!isWellFormed(key)) return err({ kind: "UnpairedSurrogate" });
       order.push([key, encodeUtf8(key), i]);
@@ -1040,10 +1044,12 @@ export class MapShape {
    */
   map(values: readonly Value[]): Result<MapValue, CanonicalError> {
     if (!MapShape.#isMade(this)) return err(receiverType("mapShape"));
-    if (!isArrayGuarded(values)) return err(notAnArray);
+    if (!isReadableArray(values)) return err(notAnArray);
     const entries: Entry[] = [];
     for (const [key, utf8, i] of this.#order) {
-      const value: unknown = values[i];
+      // guarded: an earlier value's read (a Proxy's trap) may have revoked the array
+      const value: unknown = readGuarded(values, i);
+      if (value === REVOKED) return err(notAnArray);
       if (value === undefined) continue;
       if (!isValue(value)) return err(argumentType("value", 0, i));
       if (value.kind !== "null") entries.push({ key, utf8, value });

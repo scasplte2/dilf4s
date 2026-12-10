@@ -10,12 +10,12 @@
  * gives a new one.
  */
 import { tooLarge } from "./budget.js";
-import { copyBytes, isBytes, ownAny, ownCopyAny } from "./bytes.js";
+import { copyBytes, isBytes, ownCopy, UNBOUNDED } from "./bytes.js";
 import { Feeding, feedFitting, fitsWithin, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type CanonicalError, type TooLarge, type TypeMismatch } from "./error.js";
 import type { BloomError } from "./generated/bloom_errors.js";
 import { BLOOM_MAX_BITS, BLOOM_MAX_HASHES, BLOOM_MIN_BITS } from "./generated/limits.js";
-import { isArrayGuarded, readGuarded } from "./guard.js";
+import { isReadableArray, readGuarded } from "./guard.js";
 import { digestOf, startHashOf, type RawHash } from "./hash.js";
 import { isArrayLength } from "./iterator.js";
 import { mint } from "./mint.js";
@@ -40,7 +40,16 @@ function tagged(): RawHash {
   return h;
 }
 
-/** The tagged hash of bytes this module owns or has just read through a plain view. */
+/**
+ * One snapshot of a caller's item, through core's boundary (`ownCopy`), or `undefined` if it is not bytes: an item has
+ * no length bound of its own, and the hash reads only the copy, never the caller's memory.
+ */
+function itemOf(x: unknown): Uint8Array | undefined {
+  const b = ownCopy(x, UNBOUNDED);
+  return typeof b === "number" ? undefined : b;
+}
+
+/** The tagged hash of bytes this module owns: a snapshot ({@link itemOf}), or its own. */
 function itemDigest(item: Uint8Array): Uint8Array {
   const h = tagged();
   h.update(item);
@@ -123,16 +132,16 @@ let bytesOf!: (f: BloomFilter) => Uint8Array;
  * The digest of each of `items`, the argument at position 0: an array (read by index, its length once, each element
  * once) of `Uint8Array`s, every element's type checked before any is hashed. What is not an array, or an element that
  * is not bytes, is a `TypeMismatch`. Each element is copied as it is read, since a later element's read (a getter, a
- * Proxy's trap) is caller code that could change it (canonical-encoding.md, "Bytes kept"); the copies are hashed once
- * every element is read.
+ * Proxy's trap) is caller code that could change it (canonical-encoding.md section 1, "Caller bytes"); the copies are
+ * hashed once every element is read.
  */
 function itemDigests(items: readonly unknown[]): Result<readonly Uint8Array[], TypeMismatch> {
-  const count: unknown = isArrayGuarded(items) ? items.length : undefined;
+  const count: unknown = isReadableArray(items) ? items.length : undefined;
   if (!isArrayLength(count)) return err(argumentType("array", 0));
   const given: Uint8Array[] = [];
   for (let i = 0; i < count; i++) {
     // guarded: an earlier element's read (a Proxy's trap) may have revoked the array
-    const item = ownCopyAny(readGuarded(items, i));
+    const item = itemOf(readGuarded(items, i));
     if (item === undefined) return err(argumentType("bytes", 0, i));
     given.push(item);
   }
@@ -147,7 +156,7 @@ function itemDigests(items: readonly unknown[]): Result<readonly Uint8Array[], T
  * weight).
  */
 function valueDigests(values: readonly unknown[]): Result<readonly Uint8Array[], TooLarge | TypeMismatch> {
-  const count: unknown = isArrayGuarded(values) ? values.length : undefined;
+  const count: unknown = isReadableArray(values) ? values.length : undefined;
   if (!isArrayLength(count)) return err(argumentType("array", 0));
   const own: Value[] = [];
   for (let i = 0; i < count; i++) {
@@ -221,8 +230,8 @@ export class BloomFilter {
 
   /** `taggedHash_SHA-256(BLOOM_TAG, item)`: the digest an item's indices come from. What is not bytes is a `TypeMismatch`. */
   static digest(item: Uint8Array): Result<Uint8Array, TypeMismatch> {
-    const view = ownAny(item);
-    return view === undefined ? err(argumentType("bytes", 0)) : ok(itemDigest(view));
+    const own = itemOf(item);
+    return own === undefined ? err(argumentType("bytes", 0)) : ok(itemDigest(own));
   }
 
   /**
@@ -236,8 +245,8 @@ export class BloomFilter {
     if (!isBytes(item)) return err(argumentType("bytes", 2));
     const refused = paramsError(bits, hashes);
     if (refused !== undefined) return err(refused);
-    const view = ownAny(item);
-    return view === undefined ? err(argumentType("bytes", 2)) : ok(Object.freeze(indicesOf(bits, hashes, itemDigest(view))));
+    const own = itemOf(item);
+    return own === undefined ? err(argumentType("bytes", 2)) : ok(Object.freeze(indicesOf(bits, hashes, itemDigest(own))));
   }
 
   /**
@@ -307,8 +316,8 @@ export class BloomFilter {
   /** Whether the filter may hold `item`: `false` is definitely absent. What is not bytes is a `TypeMismatch`. */
   contains(item: Uint8Array): Result<boolean, TypeMismatch> {
     if (!FILTER.has(this)) return err(notAFilter);
-    const view = ownAny(item);
-    return view === undefined ? err(argumentType("bytes", 0)) : ok(allSet(this.#bytes, indicesOf(this.bits, this.hashes, itemDigest(view))));
+    const own = itemOf(item);
+    return own === undefined ? err(argumentType("bytes", 0)) : ok(allSet(this.#bytes, indicesOf(this.bits, this.hashes, itemDigest(own))));
   }
 
   /**

@@ -112,7 +112,7 @@ function expectKept<T, E>(r: Result<T, E>, expected: unknown, call: ForeignCall,
 /** Valid encodings, made before any decoder is made to throw. */
 const seed = new Uint8Array(32).fill(7);
 const keyOf = (r: Result<{ readonly verifying: { readonly bytes: Uint8Array } }, unknown>, what: string): Uint8Array => {
-  if (!r.ok) throw new Error(`a ${what} key pair`);
+  if (!r.ok) throw new Error(`a ${what} key pair`, { cause: r.error });
   return r.value.verifying.bytes;
 };
 const k1 = keyOf(secp256k1Ecdsa.fromSeed(seed), "secp256k1");
@@ -123,7 +123,7 @@ const ristKey = keyOf(ristretto255Schnorr.fromSeed(seed), "ristretto255");
 const blsKey = keyOf(blsPop.fromSeed(seed), "BLS");
 const vrfKey = keyOf(ecvrfTai.fromSeed(seed), "VRF");
 const signingOf = <K>(r: Result<{ readonly signing: K }, unknown>): K => {
-  if (!r.ok) throw new Error("a key pair from a seed");
+  if (!r.ok) throw new Error("a key pair from a seed", { cause: r.error });
   return r.value.signing;
 };
 const k1Signing = signingOf(secp256k1Ecdsa.fromSeed(seed));

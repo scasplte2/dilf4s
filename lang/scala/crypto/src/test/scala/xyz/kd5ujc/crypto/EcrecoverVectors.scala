@@ -106,7 +106,7 @@ object EcrecoverVectors {
     // recovers the signer, and each v recovers what its parity's point gives
     val signed = keys.zipWithIndex.flatMap {
       case (kp, i) =>
-        val rs = secp.ecdsaSigner.sign(kp.signing, message).bytes
+        val rs = get(secp.ecdsaSigner.sign(kp.signing, message)).bytes
         val (r, s) = (BigInt(1, rs.take(32).toArray), BigInt(1, rs.drop(32).toArray))
         val byParity = List(0, 1).map(recovered(digestScalar(digest), r, s, _))
         val signer = keyAddress(uncompressed(kp.verifying.bytes))

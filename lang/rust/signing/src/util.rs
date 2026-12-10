@@ -125,3 +125,35 @@ pub(crate) fn canonical_y(encoding: &[u8; 32]) -> bool {
     }
     le_less_than(&y, &ED25519_P)
 }
+
+/// Nonce hashes for the signers' zero-nonce seams: each reduces to zero mod L, which no input of SHA-512 is known to.
+#[cfg(all(test, feature = "sign"))]
+pub(crate) mod zero_nonce {
+    use crate::error::{CryptoError, CryptoKeyReason};
+
+    /// Zero itself.
+    pub(crate) const fn zero(_: &[&[u8]]) -> [u8; 64] {
+        [0; 64]
+    }
+
+    /// L, little-endian: not zero, but zero once reduced mod L, as every signer reduces its nonce.
+    pub(crate) const fn order(_: &[&[u8]]) -> [u8; 64] {
+        [
+            0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]
+    }
+
+    /// One: the smallest nonce, which signs.
+    pub(crate) fn one(_: &[&[u8]]) -> [u8; 64] {
+        let mut out = [0u8; 64];
+        if let Some(first) = out.first_mut() {
+            *first = 1;
+        }
+        out
+    }
+
+    /// Every signer's refusal of a zero nonce.
+    pub(crate) const REFUSAL: CryptoError = CryptoError::InvalidKey { reason: CryptoKeyReason::ZeroNonce };
+}

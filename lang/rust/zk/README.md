@@ -463,9 +463,9 @@ In p256, `From<&SecretKey> for Scalar` is `unimplemented!()`.
 
 - **Short field inputs are accepted.** `Fq::from_slice` and `Fr::from_slice` accept 0 to 32 bytes and left-pad them;
   upstream requires exactly 32 (`arith.rs:202-220`). Every dilf4s call passes exactly 32 bytes:
-  - `proofs/src/zk/mod.rs:75`: exact words;
-  - `proofs/src/zk/groth16.rs:150`: `[u8; 32]` inputs;
-  - `proofs/src/zk/groth16.rs:169-170`: the halves of a 64-byte `A`.
+  - `proofs/src/zk/mod.rs:85`: exact words;
+  - `proofs/src/zk/groth16.rs:158`: `[u8; 32]` inputs;
+  - `proofs/src/zk/groth16.rs:177-178`: the halves of a 64-byte `A`.
 - **Unchanged:**
   - refusal of values `≥ p`;
   - the curve and G2-subgroup checks;

@@ -59,8 +59,8 @@ private[kes] object MerkleKes {
   }
 }
 
-/** The tree algorithms over hash `H`. */
-private[kes] final class MerkleKesOps[H](implicit H: Hasher[H]) {
+/** The tree algorithms over hash `H`, whose leaves sign with `leaf` (Ed25519's signer; a test's seam). */
+private[kes] final class MerkleKesOps[H](leaf: KesLeaf.Signer)(implicit H: Hasher[H]) {
   import MerkleKes._
 
   /** Digest length. */
@@ -110,12 +110,18 @@ private[kes] final class MerkleKesOps[H](implicit H: Hasher[H]) {
     case Join(rightSeed: ByteVector)
   }
 
-  /** `vk || sig || witnesses (bottom-up)`, or `None` if the active leaf was erased. */
-  def sign(t: Tree, d: Int, period: Long, msg: ByteVector): Option[ByteVector] = t match {
-    case Leaf(seed, vk) => seed.map(s => vk ++ Ed25519.signer.sign(new SigningKey[Ed25519](s), msg).bytes)
+  /**
+   * `vk || sig || witnesses (bottom-up)`; refused as an erased leaf of tree `role` if the active leaf was erased, or as
+   * the leaf's signer refuses (a nonce of zero).
+   */
+  def sign(t: Tree, d: Int, period: Long, msg: ByteVector, role: KesError.TreeRole): Either[KesRefusal, ByteVector] = t match {
+    case Leaf(seed, vk) =>
+      seed.fold[Either[KesRefusal, ByteVector]](Left(KesError.InconsistentKey(KesError.Inconsistency.ErasedLeaf(role))))(s =>
+        leaf(s, msg).map(vk ++ _)
+      )
     case Node(active, _, l, r) =>
       val half = 1L << (d - 1)
-      sign(active, d - 1, period % half, msg).map(_ ++ (if (period < half) r else l))
+      sign(active, d - 1, period % half, msg, role).map(_ ++ (if (period < half) r else l))
   }
 
   /**
@@ -194,9 +200,9 @@ private[kes] final class MerkleKesOps[H](implicit H: Hasher[H]) {
 }
 
 /** The dilf4s sum composition over hash `H`: `2^height` periods, signatures `vk || ed25519 sig || Merkle path` (`96 + n h` bytes). */
-final class KesSum[H] private (val height: Int)(implicit H: Hasher[H]) {
+final class KesSum[H] private (val height: Int, leaf: KesLeaf.Signer)(implicit H: Hasher[H]) {
   import MerkleKes._
-  private val ops = new MerkleKesOps[H]
+  private val ops = new MerkleKesOps[H](leaf)
   import ops._
 
   val totalPeriods: Long = 1L << height
@@ -221,10 +227,9 @@ final class KesSum[H] private (val height: Int)(implicit H: Hasher[H]) {
   /** The root: fixed for the key's lifetime. */
   def verifyingKey(key: Key): ByteVector = root(key.tree)
 
-  def sign(key: Key, message: ByteVector): Either[KesError, ByteVector] =
-    ops
-      .sign(key.tree, height, key.period, message)
-      .toRight(KesError.InconsistentKey(KesError.Inconsistency.ErasedLeaf(KesError.TreeRole.Sum)))
+  /** The signature at the key's period; a leaf's nonce of zero is refused ([[KesRefusal]]). */
+  def sign(key: Key, message: ByteVector): Either[KesRefusal, ByteVector] =
+    ops.sign(key.tree, height, key.period, message, KesError.TreeRole.Sum)
 
   def evolve(key: Key): Either[KesError, Key] =
     ops
@@ -260,11 +265,14 @@ object KesSum {
   /** The greatest height: of a sum tree, or of a product's super and sub heights together. */
   val MaxHeight: Int = xyz.kd5ujc.models.limits.KesMaxHeight
 
-  def apply[H](height: Int)(implicit H: Hasher[H]): Either[KesError, KesSum[H]] =
+  def apply[H](height: Int)(implicit H: Hasher[H]): Either[KesError, KesSum[H]] = withLeaf(height, KesLeaf.ed25519)
+
+  /** [[apply]] with leaves that sign with `leaf`: a test's seam. */
+  private[crypto] def withLeaf[H](height: Int, leaf: KesLeaf.Signer)(implicit H: Hasher[H]): Either[KesError, KesSum[H]] =
     for {
       _ <- Either.cond(H.outputSize >= 32L, (), KesError.Malformed(KesError.MalformedReason.HashOutput(H.outputSize, 32L)))
       _ <- Either.cond(height >= 0 && height <= MaxHeight, (), KesError.Malformed(KesError.MalformedReason.Height(height, MaxHeight)))
-    } yield new KesSum[H](height)
+    } yield new KesSum[H](height, leaf)
 }
 
 /**
@@ -273,9 +281,9 @@ object KesSum {
  * erased as soon as it has certified the current sub tree, so a leaked key cannot certify another sub tree for the
  * same super period. Signatures are `superSig || subRoot || subSig`.
  */
-final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(implicit H: Hasher[H]) {
+final class KesProduct[H] private (val superHeight: Int, val subHeight: Int, leaf: KesLeaf.Signer)(implicit H: Hasher[H]) {
   import MerkleKes._
-  private val ops = new MerkleKesOps[H]
+  private val ops = new MerkleKesOps[H](leaf)
   import ops._
 
   val totalPeriods: Long = 1L << (superHeight + subHeight)
@@ -296,30 +304,34 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
     def bytes: ByteVector = encode(superTree) ++ encode(subTree) ++ nextSeed ++ superSig
   }
 
-  /** Certifies a fresh sub tree from a chain seed with the super tree at `superPeriod`, then erases the super leaf. */
-  private def certify(superTree: Tree, superPeriod: Long, chainSeed: ByteVector, period: Long): Either[KesError, Key] = {
+  /**
+   * Certifies a fresh sub tree from a chain seed with the super tree at `superPeriod`, then erases the super leaf. The
+   * super leaf's nonce of zero is refused ([[KesRefusal]]).
+   */
+  private def certify(superTree: Tree, superPeriod: Long, chainSeed: ByteVector, period: Long): Either[KesRefusal, Key] = {
     val (subSeed, next) = expand(chainSeed)
     val sub = gen(subSeed, subHeight)
     ops
-      .sign(superTree, superHeight, superPeriod, productMessage(root(sub)))
-      .toRight(KesError.InconsistentKey(KesError.Inconsistency.ErasedLeaf(KesError.TreeRole.Super)))
+      .sign(superTree, superHeight, superPeriod, productMessage(root(sub)), KesError.TreeRole.Super)
       .map(sig => new Key(eraseActiveLeaf(superTree), sub, next, sig, period))
   }
 
-  def generate(seed: ByteVector): Either[KesError, Key] =
+  /** The period-0 key: its super leaf certifies the first sub tree, so a nonce of zero there is refused. */
+  def generate(seed: ByteVector): Either[KesRefusal, Key] =
     Either.cond(seed.size == 32L, expand(seed), width(KesError.Subject.Seed, 32L, seed.size)).flatMap {
       case (superSeed, chainSeed) => certify(gen(superSeed, superHeight), 0L, chainSeed, 0L)
     }
 
   def verifyingKey(key: Key): ByteVector = root(key.superTree)
 
-  def sign(key: Key, message: ByteVector): Either[KesError, ByteVector] =
+  /** The signature at the key's period; a sub leaf's nonce of zero is refused ([[KesRefusal]]). */
+  def sign(key: Key, message: ByteVector): Either[KesRefusal, ByteVector] =
     ops
-      .sign(key.subTree, subHeight, key.period % subPeriods, message)
-      .toRight(KesError.InconsistentKey(KesError.Inconsistency.ErasedLeaf(KesError.TreeRole.Sub)))
+      .sign(key.subTree, subHeight, key.period % subPeriods, message, KesError.TreeRole.Sub)
       .map(sub => key.superSig ++ root(key.subTree) ++ sub)
 
-  def evolve(key: Key): Either[KesError, Key] = {
+  /** The key for the next period; one that starts a sub tree is certified by the next super leaf, refused as [[generate]]. */
+  def evolve(key: Key): Either[KesRefusal, Key] = {
     val (tSup, tSub) = (key.period / subPeriods, key.period % subPeriods)
     if (tSub + 1 < subPeriods)
       ops.evolve(key.subTree, subHeight, tSub).map(s => new Key(key.superTree, s, key.nextSeed, key.superSig, key.period + 1))
@@ -347,10 +359,10 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
     } yield new Key(sup, sub, next, sig, period)
   }
 
-  /** The key at `target` (at or after the key's period), evolving one period at a time. */
-  def evolveTo(key: Key, target: Long): Either[KesError, Key] = {
+  /** The key at `target` (at or after the key's period), evolving one period at a time, refused as [[evolve]]. */
+  def evolveTo(key: Key, target: Long): Either[KesRefusal, Key] = {
     @scala.annotation.tailrec
-    def loop(k: Key): Either[KesError, Key] =
+    def loop(k: Key): Either[KesRefusal, Key] =
       if (k.period == target) Right(k)
       else
         evolve(k) match {
@@ -377,6 +389,12 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
 
 object KesProduct {
   def apply[H](superHeight: Int, subHeight: Int)(implicit H: Hasher[H]): Either[KesError, KesProduct[H]] =
+    withLeaf(superHeight, subHeight, KesLeaf.ed25519)
+
+  /** [[apply]] with leaves that sign with `leaf`: a test's seam. */
+  private[crypto] def withLeaf[H](superHeight: Int, subHeight: Int, leaf: KesLeaf.Signer)(
+    implicit H: Hasher[H]
+  ): Either[KesError, KesProduct[H]] =
     for {
       _ <- Either.cond(H.outputSize >= 32L, (), KesError.Malformed(KesError.MalformedReason.HashOutput(H.outputSize, 32L)))
       _ <- Either.cond(
@@ -384,5 +402,5 @@ object KesProduct {
         (),
         KesError.Malformed(KesError.MalformedReason.Heights(superHeight, subHeight, KesSum.MaxHeight))
       )
-    } yield new KesProduct[H](superHeight, subHeight)
+    } yield new KesProduct[H](superHeight, subHeight, leaf)
 }

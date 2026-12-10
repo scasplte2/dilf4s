@@ -10,7 +10,7 @@ import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject, ZERO_NONCE, type ZeroNonce } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
-import { freshBytes, signedCopy, type RandomnessSource } from "./internal/check.js";
+import { freshBytes, messageOf, type RandomnessSource } from "./internal/check.js";
 import { concat, leToBig, mod } from "./internal/bytes.js";
 import { L, scalarBytes } from "./internal/edwards.js";
 import {
@@ -145,7 +145,7 @@ const freshRandomness = (): Uint8Array | Err<TypeMismatch> => freshBytes(32, 2);
 /**
  * A signature by `key` over `message` with the nonce randomness `randomness` reads from `given`, each checked in turn:
  * the key must be the scheme's (a copy of its bytes read), the message bytes (nothing read), then the caller's
- * randomness, if `source` is it; only then is the message copied, once, from its internal slots (`signedCopy`),
+ * randomness, if `source` is it; only then is the message copied, once, from its internal slots (`messageOf`),
  * and only after that is the host's generator asked, if `source` is it. The functions are the module's own, made once:
  * a passing check allocates those copies and no wrapper or closure, and a nonce of zero is refused ({@link ZeroNonce}).
  */
@@ -161,7 +161,7 @@ function signChecked<E>(
   if (bytesLength(message) === undefined) return NOT_A_MESSAGE;
   const checked = source === "Given" ? randomness(given) : undefined;
   if (checked !== undefined && !(checked instanceof Uint8Array)) return checked;
-  const m = signedCopy(message);
+  const m = messageOf(message);
   if (m === undefined) return NOT_A_MESSAGE;
   const r = checked ?? randomness(given);
   return r instanceof Uint8Array ? signWith(k, m, r) : r;

@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp}
 
 import xyz.kd5ujc.core.hash.{Blake2b256, Sha3_512}
+import xyz.kd5ujc.crypto.signing.CryptoError
 import xyz.kd5ujc.crypto.{CryptoFixtureFailure, FixtureInvariant, FixtureViolation, WireJson}
 import xyz.kd5ujc.models.kes_vectors.{KesCheck, KesConstruction, KesOutcome}
 
@@ -23,10 +24,20 @@ object KesVectors {
   val seed: ByteVector = ByteVector((0 until 32).map(_.toByte))
   val message: ByteVector = hex"6b6573"
 
-  private def get[A](e: Either[KesError, A]): A = e.left.map(CryptoFixtureFailure(_)).toTry.get
+  private def get[A](e: Either[KesRefusal, A]): A = e.left.map(CryptoFixtureFailure(_)).toTry.get
+
+  /**
+   * The scheme's own outcome of an operation that signs with a leaf: no row's leaf refuses (a nonce of zero, which no
+   * input is known to reach), so a leaf's refusal fails the fixture with it, typed.
+   */
+  private def own[A](r: Either[KesRefusal, A]): Either[KesError, A] =
+    r.left.map {
+      case e: KesError                  => e
+      case leaf: CryptoError.InvalidKey => get[Nothing](Left(leaf))
+    }
 
   /** Every key from `k0` on, one per period: only the last period's `Exhausted` ends it; any other refusal fails generation. */
-  private def chain[K](k0: K, evolve: K => Either[KesError, K], period: K => Long, last: Long): Vector[K] =
+  private def chain[K](k0: K, evolve: K => Either[KesRefusal, K], period: K => Long, last: Long): Vector[K] =
     Vector.unfold(Option(k0))(_.map { k =>
       k -> (evolve(k) match {
         case Right(next)                                                     => Some(next)
@@ -40,12 +51,12 @@ object KesVectors {
     name:   String,
     params: Json,
     last:   Long,
-    gen:    ByteVector => Either[KesError, K],
+    gen:    ByteVector => Either[KesRefusal, K],
     vk:     K => ByteVector,
     bytes:  K => ByteVector,
     period: K => Long,
-    sign:   K => Either[KesError, ByteVector],
-    evolve: K => Either[KesError, K]
+    sign:   K => Either[KesRefusal, ByteVector],
+    evolve: K => Either[KesRefusal, K]
   ): Json = {
     val k0 = get(gen(seed))
     val keys = chain(k0, evolve, period, last)
@@ -69,10 +80,10 @@ object KesVectors {
     construction: KesConstruction,
     parameters:   Json,
     total:        Long,
-    generate:     ByteVector => Either[KesError, ?],
+    generate:     ByteVector => Either[KesRefusal, ?],
     keyAt:        Long => ByteVector,
     load:         (ByteVector, Long) => Either[KesError, ?],
-    evolve:       (ByteVector, Long) => Either[KesError, ?],
+    evolve:       (ByteVector, Long) => Either[KesRefusal, ?],
     vk:           ByteVector,
     signatureAt:  Long => ByteVector,
     verify:       (ByteVector, Long, ByteVector, ByteVector) => Either[KesError, Boolean],
@@ -166,7 +177,7 @@ object KesVectors {
     def load(name: String, key: ByteVector, period: Long, expected: Outcome) =
       row(name, KesCheck.Load, List("key" -> key.toHex.asJson, "period" -> period.asJson), expected)(accepted(o.load(key, period)))
     def evolve(name: String, key: ByteVector, period: Long, expected: Outcome) =
-      row(name, KesCheck.Evolve, List("key" -> key.toHex.asJson, "period" -> period.asJson), expected)(accepted(o.evolve(key, period)))
+      row(name, KesCheck.Evolve, List("key" -> key.toHex.asJson, "period" -> period.asJson), expected)(accepted(own(o.evolve(key, period))))
     def verify(name: String, vk: ByteVector, period: Long, m: ByteVector, sig: ByteVector, expected: Outcome) =
       row(
         name,
@@ -182,10 +193,10 @@ object KesVectors {
     val shortSignature = width(Subject.Signature, sig1.size, sig1.size - 1)
     List(
       row("seed-31-bytes", KesCheck.Generate, List("seed" -> seed.take(31).toHex.asJson), width(Subject.Seed, 32, 31))(
-        accepted(o.generate(seed.take(31)))
+        accepted(own(o.generate(seed.take(31))))
       ),
       row("seed-33-bytes", KesCheck.Generate, List("seed" -> (seed :+ 0.toByte).toHex.asJson), width(Subject.Seed, 32, 33))(
-        accepted(o.generate(seed :+ 0.toByte))
+        accepted(own(o.generate(seed :+ 0.toByte)))
       ),
       load("period-0", k0, 0L, ok),
       load("short", k0.dropRight(1), 0L, shortKey),
@@ -209,7 +220,7 @@ object KesVectors {
     )
   }
 
-  private def keys[K](generate: Either[KesError, K], evolve: K => Either[KesError, K], period: K => Long, total: Long): Vector[K] =
+  private def keys[K](generate: Either[KesRefusal, K], evolve: K => Either[KesRefusal, K], period: K => Long, total: Long): Vector[K] =
     chain(get(generate), evolve, period, total - 1)
 
   def refusals: List[Json] = {
@@ -258,7 +269,7 @@ object KesVectors {
         cardano.load,
         (k, p) => cardano.load(k, p).flatMap(cardano.evolve),
         cardano.verifyingKey(at(cardanoKeys, 0L)),
-        p => cardano.sign(at(cardanoKeys, p), message),
+        p => get(cardano.sign(at(cardanoKeys, p), message)),
         cardano.verify,
         Inconsistency.RightSeedState(1, 1),
         Inconsistency.RightSeedState(0, 2)
@@ -328,7 +339,7 @@ object KesVectors {
             cardano.verifyingKey,
             _.bytes,
             _.period,
-            k => Right(cardano.sign(k, message)),
+            cardano.sign(_, message),
             cardano.evolve
           )
         ).asJson,

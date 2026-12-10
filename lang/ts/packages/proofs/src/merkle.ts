@@ -8,11 +8,11 @@
  * view of their own memory, and what a proof keeps is copied; the walks run on that plain, owned data.
  */
 import { codec, err, models, ok, type CanonicalError, type HashAlgorithm, type Result, type TooLarge, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, digestOf, hashPartsOf, mint, outputSizeOf, ownBytes, ownCopy, readGuarded, receiverType, toHexOf, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, digestOf, hashPartsOf, mint, outputSizeOf, ownCopy, readGuarded, receiverType, toHexOf, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 import { bytesEqual, ConstantTag, copyBytes } from "./bytes.js";
 import { invalidLength } from "./causes.js";
-import { algorithmArg, bytesArg, int64Arg, isMeasuredBytes, isObject, isSized, measured, readArray, valueArg, type Measured } from "./check.js";
+import { algorithmArg, bytesArg, int64Arg, isObject, isSized, measured, readArray, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput, MAX_PROOF_WEIGHT } from "./input.js";
 
 /**
@@ -93,9 +93,9 @@ const nodeOf = (h: Profile, left: Uint8Array, right: Uint8Array): Uint8Array =>
 /** The empty tree's root under a profile, owned by the caller of this function. */
 const emptyOf = (h: Profile): Uint8Array => (h.profile === "tagged" ? taggedEmpty(h) : digestOf(h.algorithm, new Uint8Array(0)));
 
-/** A leaf as its profile takes it: a canonical value (tagged), or raw bytes (a plain view), and its weight. */
+/** A leaf as its profile takes it: a canonical value (tagged), or raw bytes measured but not yet read, and its weight. */
 interface Leaf {
-  readonly input: Value | Measured;
+  readonly input: unknown;
   readonly weight: bigint;
 }
 
@@ -108,25 +108,27 @@ function leafArg(h: Profile, input: unknown, position: number): Result<Leaf, Typ
     const v = valueArg(input, position);
     return v.ok ? ok({ input: v.value, weight: v.value.weight }) : v;
   }
-  // within the weight bound: a longer leaf is kept as its length (never copied), whose weight the weight check refuses,
-  // after the head, as the specs order them
-  const b = ownBytes(input, MAX_RAW_LEAF);
-  if (b === undefined) return err(argumentType("bytes", position));
-  const m = measured(b);
-  return ok({ input: m, weight: BigInt(m.length) + 1n });
+  // measured only, from its internal length: it is copied once the head, its weight and the proof have passed
+  const n = bytesLength(input);
+  return n === undefined ? err(argumentType("bytes", position)) : ok({ input, weight: BigInt(n) + 1n });
 }
 
-/** A checked leaf's hash. */
-function leafOf(h: Profile, leaf: Leaf): Result<Uint8Array, Refusal> {
+/** A checked leaf's hash, a raw leaf (the argument at `position`) copied now, within the weight bound. */
+function leafOf(h: Profile, leaf: Leaf, position: number): Result<Uint8Array, Refusal> {
   if (h.profile === "tagged") return taggedLeaf(h, leaf.input as Value);
-  const raw = leaf.input as Measured;
-  // a raw leaf reaches here past the weight check, which one past its bound never passes: refused as that check does
-  return isMeasuredBytes(raw) ? ok(hashPartsOf(h.algorithm, [Uint8Array.of(0), raw])) : err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
+  const raw = ownCopy(leaf.input, MAX_RAW_LEAF);
+  if (raw === undefined) return err(argumentType("bytes", position));
+  // past the weight check, which a leaf past its bound never passes: one grown since it was measured (a growable shared
+  // buffer), its length alone, is refused as that check refuses it
+  return typeof raw === "number" ? err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) }) : ok(hashPartsOf(h.algorithm, [Uint8Array.of(0), raw]));
 }
 
 /** Two digests, a node method's arguments 0 and 1, checked as bytes, and hashed as a node. */
 function checkedNode(h: Profile, left: unknown, right: unknown): Result<Uint8Array, TypeMismatch> {
-  // a node hashes the two digests it is given, of any length, as it always has
+  // a node hashes the two digests it is given, of any length, as it always has: both types in O(1) before either is
+  // copied
+  if (bytesLength(left) === undefined) return err(argumentType("bytes", 0));
+  if (bytesLength(right) === undefined) return err(argumentType("bytes", 1));
   const l = bytesArg(left, 0);
   if (!l.ok) return l;
   const r = bytesArg(right, 1);
@@ -471,12 +473,12 @@ function shiftUntilOddOrZero(fn: bigint, sn: bigint): readonly [bigint, bigint] 
  * not a profile, a `Uint8Array` or an `InclusionProof` is a `TypeMismatch`.
  */
 export function checkInclusion(hashing: MerkleHashing<unknown>, root: Uint8Array, leafHash: Uint8Array, proof: InclusionProof): Result<undefined, Refusal> {
-  // each check allocates nothing but the two digests' plain views; a refusal is a shared constant
+  // each check allocates nothing but the two digests' snapshots; a refusal is a shared constant
   if (!isTagged(hashing) && !isRfc(hashing)) return err(argumentType("merkleHashing", 0));
   // measured within the profile's digest size: a longer root or leaf hash is kept as its length (never copied), which
   // the size checks below refuse, after the proof's type, as before
-  const r = ownBytes(root, hashing.size);
-  const l = ownBytes(leafHash, hashing.size);
+  const r = ownCopy(root, hashing.size);
+  const l = ownCopy(leafHash, hashing.size);
   if (r === undefined) return err(argumentType("bytes", 1));
   if (l === undefined) return err(argumentType("bytes", 2));
   return isInclusion(proof) ? inclusionCheck(hashing, measured(r), measured(l), proof) : err(argumentType("inclusionProof", 3));
@@ -511,8 +513,8 @@ function inclusionCheck(h: Profile, root: Measured, leafHash: Measured, proof: I
 export function checkConsistency(hashing: MerkleHashing<unknown>, oldRoot: Uint8Array, newRoot: Uint8Array, proof: ConsistencyProof): Result<undefined, Refusal> {
   if (!isTagged(hashing) && !isRfc(hashing)) return err(argumentType("merkleHashing", 0));
   // measured as checkInclusion measures its digests: a longer one refused by the size checks, after the proof's type
-  const o = ownBytes(oldRoot, hashing.size);
-  const n = ownBytes(newRoot, hashing.size);
+  const o = ownCopy(oldRoot, hashing.size);
+  const n = ownCopy(newRoot, hashing.size);
   if (o === undefined) return err(argumentType("bytes", 1));
   if (n === undefined) return err(argumentType("bytes", 2));
   return isConsistency(proof) ? consistencyCheck(hashing, measured(o), measured(n), proof) : err(argumentType("consistencyProof", 3));
@@ -616,7 +618,8 @@ function checkHead(h: Profile, what: Head, head: HeadArg): Result<MerkleHead, Me
  * its canonical value. The leaf is a value for the tagged profile and raw bytes for RFC 6962. A proof whose size is not
  * the head's is `false`: a smaller tree's root can satisfy a proof that claims a larger size (merkle.md section 3).
  * Every argument's type is checked first (the head's fields read once each), then the head (its root's width, then its
- * size), then the leaf's weight, all before the proof is decoded (cheap checks first, conformance.md section 5).
+ * size), then the leaf's weight, all before the proof is decoded (cheap checks first, conformance.md section 5); a raw
+ * leaf is measured until then, and copied only once the proof's size is the head's.
  */
 export function merkleVerify<L>(hashing: MerkleHashing<L>, head: MerkleHead, leaf: L, proof: Value): Result<boolean, Refusal> {
   const h = profileArg(hashing, 0);
@@ -634,7 +637,7 @@ export function merkleVerify<L>(hashing: MerkleHashing<L>, head: MerkleHead, lea
   const p = decodeInclusion(h.value, v.value);
   if (!p.ok) return p;
   if (p.value.size !== hd.value.size) return ok(false);
-  const lh = leafOf(h.value, l.value);
+  const lh = leafOf(h.value, l.value, 2);
   return lh.ok ? outcome(inclusionCheck(h.value, c.value.root, lh.value, p.value)) : lh;
 }
 

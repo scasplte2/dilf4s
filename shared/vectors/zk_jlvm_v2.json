@@ -168,7 +168,7 @@
     }
   ],
   "circuit": "v6.1.0",
-  "elfSha256": "0430c8cf9f268240a21955a2d880ec54c822a1cdc34d32ec7cfd07da77e9c94c",
+  "elfSha256": "ac7dc4471be00f600bbda7ac10405f4393baf9436fcb226e12a9e938f1597b46",
   "programVKey": "009ed23fdd8f85675d146042e1295045a2040fcfd1cfa5a2f79e0a0e1c4ab57f",
   "sp1": "v6.10.0",
   "spec": "docs/specs/zk-jlvm.md",

@@ -61,14 +61,14 @@ fn signing_keys_verifying_keys_and_signatures_of_every_scheme() {
     let (sk, vk) = ed25519::from_seed(&SEED).unwrap();
     fits("ed25519 signing key", &crypto::ED25519_SIGNING_KEY, sk.as_bytes());
     fits("ed25519 verifying key", &crypto::ED25519_VERIFYING_KEY, vk.as_bytes());
-    fits("ed25519 signature", &crypto::ED25519_SIGNATURE, sk.sign(MESSAGE).as_bytes());
+    fits("ed25519 signature", &crypto::ED25519_SIGNATURE, sk.sign(MESSAGE).unwrap().as_bytes());
 
     let (_, entropy) =
         bip39::to_entropy(&format!("{} about", ["abandon"; 11].join(" ")), &bip39::WordList::english()).unwrap();
     let root = icarus::from_entropy(entropy.expose(), "").unwrap();
     fits("ed25519-bip32 signing key", &crypto::ED25519_BIP32_SIGNING_KEY, root.key.to_bytes().as_ref());
     fits("chain code", &crypto::CHAIN_CODE, &root.chain_code);
-    fits("ed25519-bip32 signature", &crypto::ED25519_SIGNATURE, root.key.sign(MESSAGE).as_bytes());
+    fits("ed25519-bip32 signature", &crypto::ED25519_SIGNATURE, root.key.sign(MESSAGE).unwrap().as_bytes());
 
     let (sk, vk) = ecdsa::p256::from_seed(&SEED).unwrap();
     fits("p256 signing key", &crypto::ECDSA_SIGNING_KEY, sk.to_bytes().as_ref());
@@ -92,7 +92,7 @@ fn signing_keys_verifying_keys_and_signatures_of_every_scheme() {
     let (sk, vk) = ristretto255::from_seed(&SEED).unwrap();
     fits("ristretto255 signing key", &crypto::RISTRETTO255_SIGNING_KEY, sk.to_bytes().as_ref());
     fits("ristretto255 verifying key", &crypto::RISTRETTO255_VERIFYING_KEY, vk.as_bytes());
-    fits("ristretto255 signature", &crypto::RISTRETTO255_SIGNATURE, sk.sign(MESSAGE, &SEED).as_bytes());
+    fits("ristretto255 signature", &crypto::RISTRETTO255_SIGNATURE, sk.sign(MESSAGE, &SEED).unwrap().as_bytes());
 
     let (sk, vk) = bls::from_seed(&SEED).unwrap();
     fits("bls signing key", &crypto::BLS_SIGNING_KEY, sk.as_bytes());
@@ -144,7 +144,7 @@ fn cardano_sum6_kes() {
     let key = sum6.generate(&SEED).unwrap();
     fits("sum6 signing key", &crypto::SUM6_KES_SIGNING_KEY, key.to_bytes().as_ref());
     fits("sum6 verifying key", &crypto::SUM6_KES_VERIFYING_KEY, &sum6.verifying_key(&key));
-    fits("sum6 signature", &crypto::SUM6_KES_SIGNATURE, &sum6.sign(&key, MESSAGE));
+    fits("sum6 signature", &crypto::SUM6_KES_SIGNATURE, &sum6.sign(&key, MESSAGE).unwrap());
 }
 
 /// The SP1 host's outputs, committed: the guest's verifying key, and the proved call's SP1 proof (a 4-byte verifier
