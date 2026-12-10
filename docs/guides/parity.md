@@ -1,10 +1,12 @@
 # Protocol implementation parity: coverage and remaining gaps
 
 This capability inventory began with the Scala, Rust and TypeScript implementations on `unify/base` at
-`958dc34e`. Every citation, row count and gap was re-checked against `unify/base` at `3ab5deff` on 2026-12-01. Each row is one capability the specs define (an operation, an encoding,
-a refusal family or a limit), or one section of a vector file in `shared/vectors`. Each cell gives the public entry
-point, the test that runs it against the shared vectors, and any known difference. Gaps are marked **GAP-n** and
-ranked in [section 8](#8-gaps-ranked-by-risk). `porting.md` says how a new language reaches every row.
+`958dc34e`. Every row count and gap was re-checked against `unify/base` at `3ab5deff` on 2026-12-01, and every line
+citation against `guest/v2` at `af105b89` on 2026-12-10.
+Each row is one capability the specs define (an operation, an encoding, a refusal family or a limit), or one section
+of a vector file in `shared/vectors`. Each cell gives the public entry point, the test that runs it against the shared
+vectors, and any known difference. Gaps are marked **GAP-n** and ranked in [section 8](#8-gaps-ranked-by-risk).
+`porting.md` says how a new language reaches every row.
 
 Line numbers drift. When you change an area, re-check its cells, and run `tools/docs/citations.py follow <base> --fix`
 before you push: it rewrites each citation your diff moved and names those whose cited line you changed or deleted.
