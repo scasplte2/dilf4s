@@ -1150,15 +1150,18 @@ class MalformedTrailer:
 
 
 def trailers_of(commit, message):
-    """The confirmations in a commit message, anywhere in it: a squash merge keeps them inside its body."""
+    """
+    The confirmations in a commit message: lines starting with a trailer's key, anywhere in it, as a squash merge
+    keeps the messages it squashed, unindented, inside its body. An indented line is prose.
+    """
     out = []
     for line in message.split('\n'):
-        m = TRAILER_LINE.fullmatch(line.strip())
+        m = TRAILER_LINE.fullmatch(line.rstrip())
         if m is None:
             continue
         claim = CLAIM.fullmatch(m.group(2).strip())
         if claim is None or not TOKEN.fullmatch(f'`{claim.group(2)}`'):
-            out.append(MalformedTrailer(commit, line.strip()))
+            out.append(MalformedTrailer(commit, line.rstrip()))
             continue
         doc, text, path, spans = claim.groups()
         out.append(Trailer(commit, Assertion(m.group(1)), Claim(doc, text, path, spans_of(spans))))
@@ -1491,11 +1494,10 @@ class Report(enum.Enum):
     ERROR = enum.auto()
     WARNING = enum.auto()
     CONFIRMED = enum.auto()
-    NOTE = enum.auto()
 
 
 REPORT_PREFIX = {Report.ERROR: ('error', 'error: '), Report.WARNING: ('warning', 'warning: '),
-                 Report.CONFIRMED: ('notice', 'confirmed: '), Report.NOTE: ('notice', 'note: ')}
+                 Report.CONFIRMED: ('notice', 'confirmed: ')}
 assert set(REPORT_PREFIX) == set(Report)
 
 
@@ -1560,7 +1562,7 @@ assert set(BEFORE_NOTE) == set(Before)
 
 def run_pushed(root, before):
     plan = push_plan(root, before)
-    print(report_line(Report.NOTE, None, None, BEFORE_NOTE[plan.before], in_actions()))
+    print(f'note: {BEFORE_NOTE[plan.before]}')
     failed = False
     for base in plan.bases:
         print(f'follow {base} --merged')
@@ -1789,6 +1791,11 @@ def git_config(pairs):
                 os.environ[k] = v
 
 
+def outside_actions():
+    """This process's environment without GitHub Actions' marker, so the script prints as it does outside a run."""
+    return {k: v for k, v in os.environ.items() if k != 'GITHUB_ACTIONS'}
+
+
 def moved_spans(r):
     """Where a result places its citation, for the selftest: the spans of a shift or a placed move, else ()."""
     if isinstance(r, (Shifted, MovedAndInsideChanged)):
@@ -1870,7 +1877,9 @@ def selftest_parsing():
 
     # trailers, anywhere in a message
     message = '\n'.join(['Subject', '', 'Body.', 'Citation-Confirmed: docs/p.md `:6` lang/rust/core/src/a.rs:6',
-                         '  Citation-Withdrawn: docs/p.md `rs/core/src/a.rs:1, 3` lang/rust/core/src/a.rs:1, 3',
+                         'Citation-Withdrawn: docs/p.md `rs/core/src/a.rs:1, 3` lang/rust/core/src/a.rs:1, 3\r',
+                         '- a bullet whose wrapped line starts with the key is prose:',
+                         '  Citation-Confirmed: <document> `<citation>` <path>:<lines>',
                          'Citation-Confirmed: docs/p.md a.rs:6', 'Citation-Confirmed: docs/p.md `a.rs` a.rs:6'])
     assert trailers_of('c0ffee', message) == [
         Trailer('c0ffee', Assertion.CONFIRMED, Claim('docs/p.md', ':6', 'lang/rust/core/src/a.rs', (Span(6, 6),))),
@@ -2275,7 +2284,7 @@ def selftest_repository():
 
         def script(*args):
             run = subprocess.run([sys.executable, os.path.abspath(__file__), *args], cwd=root, capture_output=True,
-                                 text=True)
+                                 text=True, env=outside_actions())
             return run.returncode, run.stdout, run.stderr
 
         assert script('check')[:2] == (0, '9 citations in 2 documents, 8 outside the repository, 0 failing\n'), \
@@ -2334,12 +2343,12 @@ def selftest_pushed():
         else:
             raise AssertionError('expected an unreachable remote')
         out = subprocess.run([sys.executable, os.path.abspath(__file__), 'pushed', two], cwd=work, capture_output=True,
-                             text=True)
+                             text=True, env=outside_actions())
         assert out.returncode == 0 and out.stdout.split('\n')[0] == 'note: the commit before the push is here', out
         assert [ln for ln in out.stdout.split('\n') if ln.startswith('follow ')] == [
             f'follow {two} --merged', f'follow {side} --merged'], out.stdout
         out = subprocess.run([sys.executable, os.path.abspath(__file__), 'pushed', '3' * 40], cwd=work,
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, env=outside_actions())
         assert out.returncode == 1 and 'refused: RemoteUnreachable' in out.stderr, out
 
 
